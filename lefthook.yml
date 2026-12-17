@@ -1,0 +1,13 @@
+pre-commit:
+  commands:
+    lint:
+      run: bun run lint
+    fmt:
+      run: bun run fmt:check
+    betterleaks:
+      run: betterleaks git --pre-commit --staged
+
+pre-push:
+  commands:
+    betterleaks:
+      run: betterleaks git

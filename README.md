@@ -1,2 +1,15 @@
-# hako
-A personal launcher for macOS
+<h1 align="center">Hako</h1>
+
+<p align="center">
+<i>A personal launcher for macOS.</i>
+</p>
+
+<p align="center">
+<a href="./LICENSE"><img src="https://img.shields.io/github/license/koki-develop/hako?style=flat" /></a>
+<a href="https://github.com/koki-develop/hako/actions/workflows/ci.yml"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/koki-develop/hako/ci.yml?branch=main&logo=github&style=flat" /></a>
+<img alt="macOS" src="https://img.shields.io/badge/platform-macOS-blue?style=flat" />
+</p>
+
+## License
+
+[MIT](./LICENSE)

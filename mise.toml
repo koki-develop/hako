@@ -1,0 +1,10 @@
+[tools]
+betterleaks = "1.10.1"
+bun = "1.4.5"
+lefthook = "2.3.2"
+node = "26.15.0"
+rust = "1.100.1"
+
+[tasks.bootstrap]
+description = "Install the git hooks and the dependencies"
+run = ["lefthook install", "bun install"]
