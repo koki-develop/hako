@@ -3,9 +3,10 @@ import { listen } from "@tauri-apps/api/event";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type Hit = { name: string; path: string };
-type Results = { hits: Hit[]; selected: number };
+// The apps listed, which query they answer, and which one is selected.
+type Results = { query: string; hits: Hit[]; selected: number };
 
-const NO_RESULTS: Results = { hits: [], selected: 0 };
+const NO_RESULTS: Results = { query: "", hits: [], selected: 0 };
 // The height Rust gives the window each time it shows the launcher: the input
 // alone. It matches the window's height in tauri.conf.json.
 const INPUT_HEIGHT = 60;
@@ -22,7 +23,8 @@ function App() {
   const windowHeight = useRef(INPUT_HEIGHT);
 
   // Lists the apps that match the text. With keepSelected, the app selected
-  // when the answer arrives stays selected if it is still listed.
+  // when the answer arrives stays selected if it is still listed and the list
+  // answers the same text; after new text, the first app is selected.
   function search(text: string, keepSelected = false) {
     queryRef.current = text;
     const count = ++searchCount.current;
@@ -34,9 +36,10 @@ function App() {
     void invoke<Hit[]>("search_apps", { query: text }).then((hits) => {
       if (count !== searchCount.current) return;
       setResults((current) => {
-        const path = keepSelected ? current.hits[current.selected]?.path : undefined;
+        const keep = keepSelected && current.query === text;
+        const path = keep ? current.hits[current.selected]?.path : undefined;
         const selected = hits.findIndex((hit) => hit.path === path);
-        return { hits, selected: Math.max(selected, 0) };
+        return { query: text, hits, selected: Math.max(selected, 0) };
       });
     });
   }
@@ -136,10 +139,12 @@ function App() {
 
 // ctrl+n moves the selection down one app and ctrl+p up one, as in Emacs and
 // the macOS text fields. Any other modifier makes it a different shortcut.
+// Caps Lock reports the letter in upper case, and changes nothing here.
 function selectionStep(event: KeyboardEvent): number {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return 0;
-  if (event.key === "n") return 1;
-  if (event.key === "p") return -1;
+  const key = event.key.toLowerCase();
+  if (key === "n") return 1;
+  if (key === "p") return -1;
   return 0;
 }
 

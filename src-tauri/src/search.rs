@@ -145,7 +145,8 @@ mod tests {
 
     #[test]
     fn matches_each_word_on_its_own() {
-        assert_eq!(names(&apps(), "system set"), ["システム設定"]);
+        // Out of order, so only words matched one by one find it.
+        assert_eq!(names(&apps(), "set sys"), ["システム設定"]);
     }
 
     #[test]

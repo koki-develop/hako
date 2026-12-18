@@ -114,6 +114,17 @@ test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends"
   expect(moved).toBe(false);
 });
 
+test("moves the selection with ctrl+n and ctrl+p while Caps Lock is on", async () => {
+  render(<App />);
+  await type("n");
+
+  press({ key: "N", ctrlKey: true });
+  press({ key: "N", ctrlKey: true });
+  press({ key: "P", ctrlKey: true });
+
+  expect(selected()).toBe("Numbers");
+});
+
 test.each([
   { name: "ctrl+shift+n", init: { key: "N", ctrlKey: true, shiftKey: true } },
   { name: "ctrl+alt+n", init: { key: "n", ctrlKey: true, altKey: true } },
@@ -154,15 +165,33 @@ test("searches again when the apps change, keeping the selected app", async () =
   render(<App />);
   await type("n");
   press({ key: "n", ctrlKey: true });
-  answer = () => [nova, numbers];
+  answer = () => [nova, notes, numbers];
 
   await act(async () => {
     await emit("apps-changed");
   });
 
   expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n", "n"]);
-  expect(listed()).toEqual(["Nova", "Numbers"]);
+  expect(listed()).toEqual(["Nova", "メモ", "Numbers"]);
   expect(selected()).toBe("Numbers");
+});
+
+test("selects the first app when the apps change before more typed text is answered", async () => {
+  render(<App />);
+  await type("n");
+  press({ key: "n", ctrlKey: true });
+  let asked = 0;
+  // The answer to the typing never arrives: the search after the change
+  // replaces it.
+  answer = () => (++asked === 1 ? new Promise(() => {}) : [notes, numbers]);
+  await type("nu");
+
+  await act(async () => {
+    await emit("apps-changed");
+  });
+
+  expect(listed()).toEqual(["メモ", "Numbers"]);
+  expect(selected()).toBe("メモ");
 });
 
 test("selects the first app when the selected app is gone after the apps change", async () => {
