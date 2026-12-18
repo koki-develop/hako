@@ -43,6 +43,8 @@ Development happens on Linux, so the Rust code has to compile there: APIs that e
 | `bun run fmt:check` | `oxfmt --check` (check formatting)                                      |
 | `bun run test`      | `vitest run` once                                                       |
 
+`bun run doctor` also looks up each direct dependency, by name and version, at `firewall-api.socket.dev`, and passes when it cannot reach it. In CI and in an agent's session, react-doctor prints an "Agent guidance" block. It is the tool's own text, and where it differs from this file (it suggests `npx react-doctor@latest`), this file wins.
+
 The Rust commands run in `src-tauri/`:
 
 | Command                                     | What it does                                                                                    |
@@ -65,7 +67,7 @@ The version of the app lives in `package.json` only. `src-tauri/tauri.conf.json`
 lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file matches its `glob`:
 
 - `bun run lint` and `bun run fmt:check`, on the staged files they cover.
-- `bun run doctor --staged`, when a JavaScript or TypeScript file is staged.
+- `bun run doctor --staged`, when a JavaScript, TypeScript or HTML file is staged.
 - `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when `Cargo.toml` or `Cargo.lock` is).
 - `betterleaks git --pre-commit --staged`, always.
 
