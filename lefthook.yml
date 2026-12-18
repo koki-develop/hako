@@ -1,9 +1,19 @@
 pre-commit:
   commands:
     lint:
-      run: bun run lint
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      run: bun run lint {staged_files}
     fmt:
-      run: bun run fmt:check
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,json,jsonc,yml,yaml,toml,md,html,css}"
+      run: bun run fmt:check {staged_files}
+    rustfmt:
+      root: src-tauri/
+      glob: "*.rs"
+      run: cargo fmt --check
+    clippy:
+      root: src-tauri/
+      glob: "*.{rs,toml,lock}"
+      run: cargo clippy --all-targets -- -D warnings
     betterleaks:
       run: betterleaks git --pre-commit --staged
 

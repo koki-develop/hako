@@ -10,7 +10,9 @@ const LOGIN_ARG: &str = "--login";
 
 /// The plugin that owns the login item, which starts Hako with [`LOGIN_ARG`].
 pub fn plugin() -> TauriPlugin<Wry> {
-    tauri_plugin_autostart::Builder::new().arg(LOGIN_ARG).build()
+    tauri_plugin_autostart::Builder::new()
+        .arg(LOGIN_ARG)
+        .build()
 }
 
 /// Whether Hako is set to start at login.
@@ -42,12 +44,17 @@ mod tests {
 
     #[test]
     fn is_a_login_start_with_the_login_argument() {
-        assert!(launched_at_login(["/Applications/Hako.app/Contents/MacOS/hako", "--login"]));
+        assert!(launched_at_login([
+            "/Applications/Hako.app/Contents/MacOS/hako",
+            "--login"
+        ]));
     }
 
     #[test]
     fn is_not_a_login_start_without_arguments() {
-        assert!(!launched_at_login(["/Applications/Hako.app/Contents/MacOS/hako"]));
+        assert!(!launched_at_login([
+            "/Applications/Hako.app/Contents/MacOS/hako"
+        ]));
     }
 
     #[test]

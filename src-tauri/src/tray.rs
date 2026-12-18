@@ -27,7 +27,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, QUIT_ID, "Hako を終了", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&launch_at_login, &PredefinedMenuItem::separator(app)?, &quit],
+        &[
+            &launch_at_login,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
     )?;
 
     TrayIconBuilder::new()

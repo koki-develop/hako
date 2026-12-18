@@ -24,7 +24,7 @@ Development happens on Linux, so the Rust code has to compile there: APIs that e
 - **Desktop**: Tauri v2 (Rust backend, system webview). macOS only.
 - **Frontend**: React 19 + TypeScript 7 + Vite 8
 - **Package manager**: Bun (not npm / pnpm / yarn). Tool versions managed by `mise`.
-- **Lint / format**: oxlint + oxfmt
+- **Lint / format**: oxlint + oxfmt for the frontend, clippy + rustfmt for Rust
 
 ## Commands
 
@@ -40,7 +40,13 @@ Development happens on Linux, so the Rust code has to compile there: APIs that e
 | `bun run fmt:check` | `oxfmt --check` (check formatting)                                      |
 | `bun run test`      | `vitest run` once                                                       |
 
-The Rust tests run with `cargo test` in `src-tauri/`. They need the frontend built first (`bun run build`), because the Tauri context embeds `dist/`.
+The Rust commands run in `src-tauri/`:
+
+| Command                                     | What it does                                                           |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| `cargo test`                                | Run the tests. Needs `bun run build` first: the context embeds `dist/` |
+| `cargo fmt`                                 | rustfmt (format). `cargo fmt --check` checks formatting                |
+| `cargo clippy --all-targets -- -D warnings` | clippy on the code and its tests (warnings fail)                       |
 
 ## Dependencies
 
@@ -53,7 +59,13 @@ The version of the app lives in `package.json` only. `src-tauri/tauri.conf.json`
 
 ## Git hooks
 
-lefthook (`lefthook.yml`). pre-commit runs `bun run lint`, `bun run fmt:check` and `betterleaks git --pre-commit --staged`. pre-push runs `betterleaks git`.
+lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file matches its `glob`:
+
+- `bun run lint` and `bun run fmt:check`, on the staged files they cover.
+- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when `Cargo.toml` or `Cargo.lock` is).
+- `betterleaks git --pre-commit --staged`, always.
+
+pre-push runs `betterleaks git`.
 
 ## Tests
 
@@ -65,7 +77,9 @@ Rust unit tests sit at the bottom of the module they cover. What only a real Mac
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`.
 
-- `lint` (Ubuntu): `bun run fmt:check`, `bun run lint`, `bun run typecheck`, `bun run test`.
-- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape) to check that the launcher shows and hides, then uploads the dmg as the `hako-macos-arm64` artifact.
+- `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run typecheck`, `bun run test`.
+- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape) to check that the launcher shows and hides, then uploads the dmg as the `hako-macos-arm64` artifact.
+
+clippy sees only the code of the platform it runs on. CI runs it on macOS, where the app is built; the pre-commit hook runs it wherever the commit is made, which covers the Linux side.
 
 The app is ad-hoc signed (`bundle.macOS.signingIdentity` is `-`). There is no Developer ID signing, notarization, release workflow or auto update.
