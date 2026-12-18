@@ -61,4 +61,6 @@ defaults write -g AppleLanguages -array ja en
 echo "== same, inside a .app that declares CFBundleLocalizations en and ja"
 /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" -c "Add :CFBundleLocalizations:0 string en" -c "Add :CFBundleLocalizations:1 string ja" "$bundle/Info.plist"
 "$bundle/MacOS/names" /System/Applications/Notes.app "/System/Applications/System Settings.app" /System/Applications/Utilities/Terminal.app /System/Library/CoreServices/Finder.app "/System/Library/CoreServices/Applications/Archive Utility.app" /Applications/Safari.app
+echo "== same declared bundle, launched with -AppleLanguages (en)"
+"$bundle/MacOS/names" /System/Applications/Notes.app "/System/Applications/System Settings.app" -AppleLanguages '(en)'
 echo "== mdls"; mdls -name kMDItemDisplayName -name kMDItemAlternateNames /System/Applications/Notes.app || true
