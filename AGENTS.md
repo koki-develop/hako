@@ -42,11 +42,11 @@ Development happens on Linux, so the Rust code has to compile there: APIs that e
 
 The Rust commands run in `src-tauri/`:
 
-| Command                                     | What it does                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------- |
-| `cargo test`                                | Run the tests. Needs `bun run build` first: the context embeds `dist/` |
-| `cargo fmt`                                 | rustfmt (format). `cargo fmt --check` checks formatting                |
-| `cargo clippy --all-targets -- -D warnings` | clippy on the code and its tests (warnings fail)                       |
+| Command                                     | What it does                                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `cargo test`                                | Run the tests. Works without `dist/`: only `bun run tauri build` embeds it, and builds it first |
+| `cargo fmt`                                 | rustfmt (format). `cargo fmt --check` checks formatting                                         |
+| `cargo clippy --all-targets -- -D warnings` | clippy on the code and its tests (warnings fail)                                                |
 
 ## Dependencies
 
