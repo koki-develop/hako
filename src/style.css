@@ -3,21 +3,29 @@
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 
+/* The window itself draws the glass, so the page stays see-through. */
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
+  overflow: hidden;
+  background: transparent;
 }
 
-main {
-  display: grid;
+.search {
+  box-sizing: border-box;
+  width: 100%;
   height: 100%;
-  place-items: center;
+  padding: 0 20px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: CanvasText;
+  font: inherit;
+  font-size: 22px;
 }
 
-h1 {
-  margin: 0;
-  font-size: 3rem;
-  font-weight: 700;
+.search::placeholder {
+  color: color-mix(in srgb, CanvasText 45%, transparent);
 }
