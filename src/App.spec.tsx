@@ -82,6 +82,12 @@ test("names the search input for assistive technology", () => {
   expect(screen.getByRole("textbox", { name: "検索" })).toBe(searchInput());
 });
 
+test("focuses the search input from the start", () => {
+  render(<App />);
+
+  expect(document.activeElement).toBe(searchInput());
+});
+
 test("lists the apps that match what is typed, with the first one selected", async () => {
   render(<App />);
 
@@ -97,6 +103,16 @@ test("lists nothing and asks for nothing when the input is emptied", async () =>
   await type("n");
 
   await type("");
+
+  expect(listed()).toEqual([]);
+  expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n"]);
+});
+
+test("lists nothing and asks for nothing when only spaces are left", async () => {
+  render(<App />);
+  await type("n");
+
+  await type(" \u3000");
 
   expect(listed()).toEqual([]);
   expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n"]);
@@ -167,6 +183,18 @@ test("ignores an answer that comes after the answer to a later query", async () 
   expect(listed()).toEqual(["Nova"]);
 });
 
+test("ignores an answer that comes after the input is emptied", async () => {
+  let answerFirst: (hits: Hit[]) => void = () => {};
+  answer = () => new Promise((resolve) => (answerFirst = resolve));
+  render(<App />);
+  await type("n");
+  await type("");
+
+  await act(async () => answerFirst([notes, numbers]));
+
+  expect(listed()).toEqual([]);
+});
+
 test("searches again when the apps change, keeping the selected app", async () => {
   render(<App />);
   await type("n");
@@ -211,6 +239,16 @@ test("selects the first app when the selected app is gone after the apps change"
   });
 
   expect(selected()).toBe("Nova");
+});
+
+test("asks for nothing when the apps change while the input is empty", async () => {
+  render(<App />);
+
+  await act(async () => {
+    await emit("apps-changed");
+  });
+
+  expect(callsOf("search_apps")).toEqual([]);
 });
 
 test("opens the selected app on Enter", async () => {
@@ -312,4 +350,16 @@ test("fits the window to the apps listed", async () => {
   await type("");
 
   expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([180, 60]);
+});
+
+test("fits the window again after the launcher is shown again", async () => {
+  render(<App />);
+  await type("n");
+  await act(async () => {
+    await emit("launcher-shown");
+  });
+
+  await type("n");
+
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([180, 180]);
 });

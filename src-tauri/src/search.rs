@@ -188,6 +188,22 @@ mod tests {
     }
 
     #[test]
+    fn puts_the_closer_match_before_the_shorter_name() {
+        let items = vec![item("Sol", &[]), item("Slack", &[])];
+        assert_eq!(names(&items, "sl"), ["Slack", "Sol"]);
+    }
+
+    #[test]
+    fn finds_nothing_when_one_of_the_words_matches_no_name() {
+        assert!(names(&apps(), "set xyz").is_empty());
+    }
+
+    #[test]
+    fn ignores_spaces_around_the_words() {
+        assert_eq!(names(&apps(), " slk\u{3000}"), ["Slack"]);
+    }
+
+    #[test]
     fn breaks_ties_by_length_then_by_name() {
         let items = vec![item("Xb", &[]), item("Abc", &[]), item("Ab", &[])];
         assert_eq!(names(&items, "b"), ["Ab", "Xb", "Abc"]);
