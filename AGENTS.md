@@ -1,23 +1,25 @@
 # Hako — A personal launcher for macOS
 
-Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher, a one-line search input on the display under the cursor; pressing it again, Escape, or giving the keyboard to anything else hides it. The input does nothing yet.
+Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher, a search input on the display under the cursor; pressing it again, Escape, or giving the keyboard to anything else hides it. Typing lists up to 8 apps that match, by their Japanese or English name; ctrl+n / ctrl+p move the selection and Enter opens the selected app.
 
 ## Layout
 
-The behaviour lives in Rust (`src-tauri/src/`); the webview only draws the input.
+The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and the list.
 
 - `lib.rs` — wires the modules into the Tauri app.
-- `launcher.rs` — the launcher window: show, hide, toggle, and the `hide_launcher` command.
+- `launcher.rs` — the launcher window: show, hide, toggle, and the `hide_launcher` and `resize_launcher` commands. The window is as tall as the input when shown, and the page asks for more room for the list.
+- `apps.rs` — the apps the launcher can open: where it looks, their names, and the `search_apps` and `open_app` commands. The list is rebuilt on a background thread at start and each time the launcher is shown, and the page hears `apps-changed` when it is ready.
+- `search.rs` — fuzzy matching of a query against names, and the order of the results. Pure, no Tauri types.
 - `placement.rs` — where the launcher goes on a display. Pure, no Tauri types.
 - `hotkey.rs` — the global hotkeys. Every system-wide key is defined here.
 - `tray.rs` — the menu bar icon and its menu.
 - `menu.rs` — the application menu, which is what makes ⌘C / ⌘V work in the input.
 - `autostart.rs` — starting at login. A start at login passes `--login`, and does not show the launcher.
-- `src/App.tsx` — the input. It asks Rust to hide the launcher on Escape (`hide_launcher`) and empties itself when Rust says the launcher was shown (`launcher-shown`).
+- `src/App.tsx` — the input and the list. It asks Rust for the apps that match (`search_apps`), opens the selected one (`open_app`), hides the launcher on Escape (`hide_launcher`), sizes the window to what it shows (`resize_launcher`), and empties itself when Rust says the launcher was shown (`launcher-shown`).
 
-The window (size, glass, no decorations) is declared in `src-tauri/tauri.conf.json`. `src-tauri/Info.plist` is merged into the bundle and hides the Dock icon.
+The window (size, glass, no decorations) is declared in `src-tauri/tauri.conf.json`. `src-tauri/Info.plist` is merged into the bundle: it hides the Dock icon, and declares Japanese and English, without which macOS gives Hako the English names of apps.
 
-Development happens on Linux, so the Rust code has to compile there: APIs that exist on macOS alone go behind `#[cfg(target_os = "macos")]`. Linux builds are for `cargo check` and `cargo test`, not for use.
+Development happens on Linux, so the Rust code has to compile there: APIs that exist on macOS alone go behind `#[cfg(target_os = "macos")]`, and crates that build only for Apple targets (objc2 and its frameworks) go under `[target.'cfg(target_os = "macos")'.dependencies]`. Linux builds are for `cargo check` and `cargo test`, not for use.
 
 ## Stack
 
@@ -71,14 +73,14 @@ pre-push runs `betterleaks git`.
 
 Vitest + Testing Library in jsdom. Spec files are `*.spec.ts` / `*.spec.tsx`, colocated next to the source they cover.
 
-Rust unit tests sit at the bottom of the module they cover. What only a real Mac can show (the hotkey, focus, the window appearing) is checked in CI by `.github/scripts/check-app.sh`.
+Rust unit tests sit at the bottom of the module they cover. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, opening them) is checked in CI by `.github/scripts/check-app.sh`.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`.
 
 - `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run typecheck`, `bun run test`.
-- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape) to check that the launcher shows and hides, then uploads the dmg as the `hako-macos-arm64` artifact.
+- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape, typing, ctrl+n, Enter) to check that the launcher shows and hides and that apps are found and opened, then uploads the dmg as the `hako-macos-arm64` artifact.
 
 clippy sees only the code of the platform it runs on. CI runs it on macOS, where the app is built; the pre-commit hook runs it wherever the commit is made, which covers the Linux side.
 

@@ -1,48 +1,146 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+type Hit = { name: string; path: string };
+type Results = { hits: Hit[]; selected: number };
+
+const NO_RESULTS: Results = { hits: [], selected: 0 };
+// The height Rust gives the window each time it shows the launcher: the input
+// alone. It matches the window's height in tauri.conf.json.
+const INPUT_HEIGHT = 60;
 
 function App() {
   const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Results>(NO_RESULTS);
+  const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The query the latest search asked about, read when the apps change.
+  const queryRef = useRef("");
+  // Counts the searches, so that an answer to an older one is dropped.
+  const searchCount = useRef(0);
+  const windowHeight = useRef(INPUT_HEIGHT);
+
+  // Lists the apps that match the text. With keepSelected, the app selected
+  // when the answer arrives stays selected if it is still listed.
+  function search(text: string, keepSelected = false) {
+    queryRef.current = text;
+    const count = ++searchCount.current;
+    if (text.trim() === "") {
+      setResults(NO_RESULTS);
+      return;
+    }
+
+    void invoke<Hit[]>("search_apps", { query: text }).then((hits) => {
+      if (count !== searchCount.current) return;
+      setResults((current) => {
+        const path = keepSelected ? current.hits[current.selected]?.path : undefined;
+        const selected = hits.findIndex((hit) => hit.path === path);
+        return { hits, selected: Math.max(selected, 0) };
+      });
+    });
+  }
 
   useEffect(() => {
-    const unlisten = listen("launcher-shown", () => {
+    const stopShown = listen("launcher-shown", () => {
+      // Rust has already brought the window back to the input alone.
+      windowHeight.current = INPUT_HEIGHT;
       setQuery("");
+      search("");
       inputRef.current?.focus();
     });
+    const stopChanged = listen("apps-changed", () => search(queryRef.current, true));
 
     return () => {
-      void unlisten.then((stop) => stop());
+      void stopShown.then((stop) => stop());
+      void stopChanged.then((stop) => stop());
     };
   }, []);
 
+  // The window is only as tall as what it shows, so it grows with the list.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    if (height === windowHeight.current) return;
+
+    windowHeight.current = height;
+    void invoke("resize_launcher", { height });
+  }, [results.hits]);
+
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Escape") return;
-    // Escape during a composition belongs to the input method. WebKit reports
+    // Keys during a composition belong to the input method. WebKit reports
     // the key that ends a composition with keyCode 229 and isComposing false.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
 
+    if (event.key === "Escape") {
+      event.preventDefault();
+      void invoke("hide_launcher");
+      return;
+    }
+
+    if (event.key === "Enter") {
+      const hit = results.hits[results.selected];
+      if (!hit) return;
+      event.preventDefault();
+      void invoke("open_app", { path: hit.path });
+      return;
+    }
+
+    const step = selectionStep(event);
+    if (step === 0) return;
+    // Otherwise the input would move its cursor as well.
     event.preventDefault();
-    void invoke("hide_launcher");
+    setResults((current) => ({
+      ...current,
+      selected: Math.min(Math.max(current.selected + step, 0), current.hits.length - 1),
+    }));
   }
 
   return (
-    <input
-      ref={inputRef}
-      className="search"
-      type="text"
-      placeholder="検索"
-      value={query}
-      onChange={(event) => setQuery(event.target.value)}
-      onKeyDown={handleKeyDown}
-      autoFocus
-      spellCheck={false}
-      autoCorrect="off"
-      autoComplete="off"
-      autoCapitalize="off"
-    />
+    <div ref={rootRef} className="launcher">
+      <input
+        ref={inputRef}
+        className="search"
+        type="text"
+        placeholder="検索"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          search(event.target.value);
+        }}
+        onKeyDown={handleKeyDown}
+        autoFocus
+        spellCheck={false}
+        autoCorrect="off"
+        autoComplete="off"
+        autoCapitalize="off"
+      />
+      {results.hits.length > 0 && (
+        <ul className="hits" role="listbox" aria-label="アプリ">
+          {results.hits.map((hit, index) => (
+            <li
+              key={hit.path}
+              className="hit"
+              role="option"
+              aria-selected={index === results.selected}
+            >
+              {hit.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
+}
+
+// ctrl+n moves the selection down one app and ctrl+p up one, as in Emacs and
+// the macOS text fields. Any other modifier makes it a different shortcut.
+function selectionStep(event: KeyboardEvent): number {
+  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return 0;
+  if (event.key === "n") return 1;
+  if (event.key === "p") return -1;
+  return 0;
 }
 
 export default App;
