@@ -1,9 +1,11 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, Monitor, WebviewWindow, Window, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, WebviewWindow, Window,
+    WindowEvent,
 };
 
+use crate::apps;
 use crate::placement::{self, Display, Point};
 
 /// The label `tauri.conf.json` gives the one window by default.
@@ -13,11 +15,18 @@ const WINDOW_LABEL: &str = "main";
 /// empty, focused input.
 const SHOWN_EVENT: &str = "launcher-shown";
 
+/// The height of the launcher with the input alone, in points. It matches the
+/// window's height in `tauri.conf.json` and the input's in `style.css`.
+const INPUT_HEIGHT: f64 = 60.0;
+
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
+/// The list of apps is rebuilt meanwhile, so an app installed since the last
+/// time is found.
 pub fn show(app: &AppHandle) {
     if let Err(error) = try_show(app) {
         eprintln!("failed to show the launcher: {error}");
     }
+    apps::rebuild(app);
 }
 
 /// Hides the launcher and hands the keyboard back to the app that had it.
@@ -36,10 +45,27 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
+/// Hides the launcher window alone, for when another app is about to take the
+/// keyboard.
+pub fn hide_window(app: &AppHandle) {
+    if let Err(error) = window(app).hide() {
+        eprintln!("failed to hide the launcher: {error}");
+    }
+}
+
 /// Hides the launcher when the webview asks, which it does on Escape.
 #[tauri::command]
 pub fn hide_launcher(app: AppHandle) {
     hide(&app);
+}
+
+/// Makes the launcher `height` points tall, which the webview asks for when
+/// the candidates under the input change. The top edge stays where it is.
+#[tauri::command]
+pub fn resize_launcher(app: AppHandle, height: f64) {
+    if let Err(error) = try_resize(&app, height) {
+        eprintln!("failed to resize the launcher: {error}");
+    }
 }
 
 /// Hides the launcher when it loses the keyboard: a click outside it, or a
@@ -55,6 +81,8 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 fn try_show(app: &AppHandle) -> tauri::Result<()> {
     let window = window(app);
+    // However the launcher was last hidden, it comes back with the input alone.
+    set_height(&window, INPUT_HEIGHT)?;
     if let Some(position) = position(app, &window)? {
         window.set_position(position)?;
     }
@@ -72,6 +100,23 @@ fn try_hide(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     app.hide()?;
     Ok(())
+}
+
+fn try_resize(app: &AppHandle, height: f64) -> tauri::Result<()> {
+    let window = window(app);
+    // macOS keeps the bottom edge in place when a window changes size, so the
+    // top edge is put back.
+    let position = window.outer_position()?;
+    set_height(&window, height)?;
+    window.set_position(position)
+}
+
+fn set_height(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
+    let width = window
+        .inner_size()?
+        .to_logical::<f64>(window.scale_factor()?)
+        .width;
+    window.set_size(LogicalSize::new(width, height))
 }
 
 fn window(app: &AppHandle) -> WebviewWindow {

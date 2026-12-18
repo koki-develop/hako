@@ -1,0 +1,206 @@
+//! Matching what was typed against names, the way fzf does: the letters in
+//! order, not necessarily next to each other (slk finds Slack). Pure, no Tauri
+//! types.
+
+use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
+use nucleo_matcher::{Config, Matcher, Utf32Str};
+use unicode_normalization::UnicodeNormalization;
+
+/// The most candidates a search returns. More are found by typing more.
+pub const MAX_HITS: usize = 8;
+
+/// Something a search can find.
+pub trait Searchable {
+    /// The name shown for it, which also breaks ties.
+    fn name(&self) -> &str;
+    /// The names it is found by, each made with [`key`].
+    fn keys(&self) -> &[String];
+}
+
+/// Puts a name, or what was typed, in the form both are compared in.
+///
+/// NFKC joins voiced marks that macOS file names keep apart (ガ written as カ
+/// and ゙), which the matcher would otherwise read as two letters, and turns
+/// full-width letters into plain ones. Katakana becomes hiragana, so メモ is
+/// found by めも, which is what a Japanese input method shows before it
+/// converts.
+pub fn key(text: &str) -> String {
+    text.nfkc().map(hiragana).collect()
+}
+
+fn hiragana(c: char) -> char {
+    match c {
+        // Katakana from ァ to ヶ, and the marks ヽ ヾ, sit 0x60 above their
+        // hiragana.
+        'ァ'..='ヶ' | 'ヽ'..='ヾ' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
+        _ => c,
+    }
+}
+
+/// The items `query` finds, best first, at most [`MAX_HITS`].
+///
+/// The query is split into words at whitespace, and an item has to match
+/// every word. Symbols such as `!` and `^` are letters like any other, and
+/// case does not matter. Items with the same score come shortest name first,
+/// then by name.
+pub fn search<'a, T: Searchable>(items: &'a [T], query: &str) -> Vec<&'a T> {
+    let query = key(query);
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    let pattern = Pattern::new(
+        &query,
+        CaseMatching::Ignore,
+        Normalization::Smart,
+        AtomKind::Fuzzy,
+    );
+    let mut matcher = Matcher::new(Config::DEFAULT);
+    let mut buf = Vec::new();
+
+    let mut hits: Vec<(u32, &T)> = items
+        .iter()
+        .filter_map(|item| {
+            let score = item
+                .keys()
+                .iter()
+                .filter_map(|key| pattern.score(Utf32Str::new(key, &mut buf), &mut matcher))
+                .max()?;
+            Some((score, item))
+        })
+        .collect();
+    hits.sort_by(|(a_score, a), (b_score, b)| {
+        b_score
+            .cmp(a_score)
+            .then_with(|| a.name().chars().count().cmp(&b.name().chars().count()))
+            .then_with(|| a.name().cmp(b.name()))
+    });
+    hits.into_iter()
+        .take(MAX_HITS)
+        .map(|(_, item)| item)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Item {
+        name: String,
+        keys: Vec<String>,
+    }
+
+    impl Searchable for Item {
+        fn name(&self) -> &str {
+            &self.name
+        }
+        fn keys(&self) -> &[String] {
+            &self.keys
+        }
+    }
+
+    /// An item shown as `name` and found by `name` and `others`.
+    fn item(name: &str, others: &[&str]) -> Item {
+        Item {
+            name: name.to_owned(),
+            keys: std::iter::once(name)
+                .chain(others.iter().copied())
+                .map(key)
+                .collect(),
+        }
+    }
+
+    fn names(items: &[Item], query: &str) -> Vec<String> {
+        search(items, query)
+            .into_iter()
+            .map(|item| item.name.clone())
+            .collect()
+    }
+
+    fn apps() -> Vec<Item> {
+        vec![
+            item("Slack", &[]),
+            item("Safari", &[]),
+            item("メモ", &["Notes"]),
+            item("システム設定", &["System Settings"]),
+            item("ターミナル", &["Terminal"]),
+            item("Hako!^", &[]),
+        ]
+    }
+
+    #[test]
+    fn finds_by_either_name_and_shows_the_first() {
+        assert_eq!(names(&apps(), "notes"), ["メモ"]);
+        assert_eq!(names(&apps(), "メモ"), ["メモ"]);
+    }
+
+    #[test]
+    fn finds_letters_that_are_not_next_to_each_other() {
+        assert_eq!(names(&apps(), "slk"), ["Slack"]);
+    }
+
+    #[test]
+    fn ignores_case() {
+        assert_eq!(names(&apps(), "SLK"), ["Slack"]);
+    }
+
+    #[test]
+    fn matches_each_word_on_its_own() {
+        // Out of order, so only words matched one by one find it.
+        assert_eq!(names(&apps(), "set sys"), ["システム設定"]);
+    }
+
+    #[test]
+    fn treats_symbols_as_letters() {
+        assert_eq!(names(&apps(), "!"), ["Hako!^"]);
+        assert_eq!(names(&apps(), "^"), ["Hako!^"]);
+    }
+
+    #[test]
+    fn finds_names_whose_voiced_marks_are_kept_apart() {
+        // ガレージバンド with ガ written as カ and ゙.
+        let decomposed = "\u{30AB}\u{3099}レージバンド";
+        let items = vec![item(decomposed, &[])];
+        assert_eq!(names(&items, "ガレ"), [decomposed]);
+        assert_eq!(names(&items, "\u{30AB}\u{3099}レ"), [decomposed]);
+    }
+
+    #[test]
+    fn finds_full_width_letters() {
+        assert_eq!(names(&apps(), "Ｓｌａｃｋ"), ["Slack"]);
+    }
+
+    #[test]
+    fn finds_katakana_by_hiragana_and_half_width_katakana() {
+        assert_eq!(names(&apps(), "めも"), ["メモ"]);
+        assert_eq!(names(&apps(), "ﾒﾓ"), ["メモ"]);
+        assert_eq!(names(&apps(), "たーみなる"), ["ターミナル"]);
+    }
+
+    #[test]
+    fn finds_nothing_for_letters_no_name_has() {
+        assert!(names(&apps(), "xyz").is_empty());
+    }
+
+    #[test]
+    fn finds_nothing_for_an_empty_query() {
+        assert!(names(&apps(), "").is_empty());
+        assert!(names(&apps(), "  \u{3000}").is_empty());
+    }
+
+    #[test]
+    fn breaks_ties_by_length_then_by_name() {
+        let items = vec![item("Xb", &[]), item("Abc", &[]), item("Ab", &[])];
+        assert_eq!(names(&items, "b"), ["Ab", "Xb", "Abc"]);
+    }
+
+    #[test]
+    fn returns_at_most_eight() {
+        let items: Vec<Item> = (0..12).map(|i| item(&format!("App {i:02}"), &[])).collect();
+        assert_eq!(
+            names(&items, "app"),
+            [
+                "App 00", "App 01", "App 02", "App 03", "App 04", "App 05", "App 06", "App 07"
+            ]
+        );
+    }
+}

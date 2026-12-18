@@ -1,8 +1,10 @@
+mod apps;
 mod autostart;
 mod hotkey;
 mod launcher;
 mod menu;
 mod placement;
+mod search;
 mod tray;
 
 pub fn run() {
@@ -10,7 +12,13 @@ pub fn run() {
         .plugin(autostart::plugin())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .menu(menu::build)
-        .invoke_handler(tauri::generate_handler![launcher::hide_launcher])
+        .manage(apps::Catalog::default())
+        .invoke_handler(tauri::generate_handler![
+            launcher::hide_launcher,
+            launcher::resize_launcher,
+            apps::search_apps,
+            apps::open_app,
+        ])
         .on_window_event(launcher::on_window_event)
         .setup(|app| {
             let app = app.handle();
@@ -19,6 +27,7 @@ pub fn run() {
                 eprintln!("failed to register the global hotkey: {error}");
             }
             tray::build(app)?;
+            apps::rebuild(app);
             if !autostart::launched_at_login(std::env::args()) {
                 launcher::show(app);
             }
