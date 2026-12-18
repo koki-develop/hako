@@ -8,14 +8,17 @@ The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and 
 
 - `lib.rs` — wires the modules into the Tauri app.
 - `launcher.rs` — the launcher window: show, hide, toggle, and the `hide_launcher` and `resize_launcher` commands. The window is as tall as the input when shown, and the page asks for more room for the list.
-- `apps.rs` — the apps the launcher can open: where it looks, their names, and the `search_apps` and `open_app` commands. The list is rebuilt on a background thread at start and each time the launcher is shown, and the page hears `apps-changed` when it is ready.
+- `apps.rs` — the apps the launcher can open: the list of them, and the `search_apps` and `open_app` commands. The list is rebuilt on a background thread at start and each time the launcher is shown, and the page hears `apps-changed` when it is ready.
+- `apps/scan.rs` — looking for the apps on disk: where it looks, and their names. No Tauri types.
+- `apps/platform.rs` — what only macOS can do for the apps: the name the Finder shows for one, and opening one. Linux gets stand-ins.
 - `search.rs` — fuzzy matching of a query against names, and the order of the results. Pure, no Tauri types.
 - `placement.rs` — where the launcher goes on a display. Pure, no Tauri types.
 - `hotkey.rs` — the global hotkeys. Every system-wide key is defined here.
 - `tray.rs` — the menu bar icon and its menu.
 - `menu.rs` — the application menu, which is what makes ⌘C / ⌘V work in the input.
 - `autostart.rs` — starting at login. A start at login passes `--login`, and does not show the launcher.
-- `src/App.tsx` — the input and the list. It asks Rust for the apps that match (`search_apps`), opens the selected one (`open_app`), hides the launcher on Escape (`hide_launcher`), sizes the window to what it shows (`resize_launcher`), and empties itself when Rust says the launcher was shown (`launcher-shown`).
+- `src/App.tsx` — the input and the list. It asks Rust for the apps that match, opens the selected one, hides the launcher on Escape, sizes the window to what it shows, empties itself when Rust says the launcher was shown, and searches again when Rust says the apps changed.
+- `src/backend.ts` — what the page asks of Rust (`search_apps`, `open_app`, `hide_launcher`, `resize_launcher`) and hears from it (`launcher-shown`, `apps-changed`). The names of the commands and the events are written here and nowhere else in the page.
 
 The window (size, glass, no decorations) is declared in `src-tauri/tauri.conf.json`. `src-tauri/Info.plist` is merged into the bundle: it hides the Dock icon, and declares Japanese and English, without which macOS gives Hako the English names of apps.
 

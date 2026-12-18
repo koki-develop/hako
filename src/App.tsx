@@ -1,8 +1,15 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-type Hit = { name: string; path: string };
+import {
+  type Hit,
+  hideLauncher,
+  onAppsChanged,
+  onLauncherShown,
+  openApp,
+  resizeLauncher,
+  searchApps,
+} from "./backend";
+
 // The apps listed, which query they answer, and which one is selected.
 type Results = { query: string; hits: Hit[]; selected: number };
 
@@ -33,7 +40,7 @@ function App() {
       return;
     }
 
-    void invoke<Hit[]>("search_apps", { query: text }).then((hits) => {
+    void searchApps(text).then((hits) => {
       if (count !== searchCount.current) return;
       setResults((current) => {
         const keep = keepSelected && current.query === text;
@@ -45,14 +52,14 @@ function App() {
   }
 
   useEffect(() => {
-    const stopShown = listen("launcher-shown", () => {
+    const stopShown = onLauncherShown(() => {
       // Rust has already brought the window back to the input alone.
       windowHeight.current = INPUT_HEIGHT;
       setQuery("");
       search("");
       inputRef.current?.focus();
     });
-    const stopChanged = listen("apps-changed", () => search(queryRef.current, true));
+    const stopChanged = onAppsChanged(() => search(queryRef.current, true));
 
     return () => {
       void stopShown.then((stop) => stop());
@@ -68,7 +75,7 @@ function App() {
     if (height === windowHeight.current) return;
 
     windowHeight.current = height;
-    void invoke("resize_launcher", { height });
+    void resizeLauncher(height);
   }, [results.hits]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -78,7 +85,7 @@ function App() {
 
     if (event.key === "Escape") {
       event.preventDefault();
-      void invoke("hide_launcher");
+      void hideLauncher();
       return;
     }
 
@@ -86,7 +93,7 @@ function App() {
       const hit = results.hits[results.selected];
       if (!hit) return;
       event.preventDefault();
-      void invoke("open_app", { path: hit.path });
+      void openApp(hit.path);
       return;
     }
 
@@ -115,7 +122,7 @@ function App() {
         }}
         onKeyDown={handleKeyDown}
         // The launcher exists to type into this input, and the first time it is
-        // shown, "launcher-shown" can fire before the page listens for it.
+        // shown, Rust can say so before the page listens for it.
         // react-doctor-disable-next-line react-doctor/no-autofocus
         autoFocus
         spellCheck={false}
