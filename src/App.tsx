@@ -106,6 +106,7 @@ function App() {
         ref={inputRef}
         className="search"
         type="text"
+        aria-label="検索"
         placeholder="検索"
         value={query}
         onChange={(event) => {
@@ -113,6 +114,9 @@ function App() {
           search(event.target.value);
         }}
         onKeyDown={handleKeyDown}
+        // The launcher exists to type into this input, and the first time it is
+        // shown, "launcher-shown" can fire before the page listens for it.
+        // react-doctor-disable-next-line react-doctor/no-autofocus
         autoFocus
         spellCheck={false}
         autoCorrect="off"

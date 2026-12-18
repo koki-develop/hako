@@ -9,6 +9,7 @@
     "typecheck": "tsc",
     "tauri": "tauri",
     "lint": "oxlint --deny-warnings",
+    "doctor": "react-doctor --no-telemetry",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "vitest run"
@@ -28,6 +29,7 @@
     "jsdom": "31.1.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
+    "react-doctor": "0.9.23",
     "typescript": "7.0.2",
     "vite": "8.4.2",
     "vitest": "5.1.2"

@@ -76,6 +76,12 @@ test("shows the search input", () => {
   expect(searchInput().placeholder).toBe("検索");
 });
 
+test("names the search input for assistive technology", () => {
+  render(<App />);
+
+  expect(screen.getByRole("textbox", { name: "検索" })).toBe(searchInput());
+});
+
 test("lists the apps that match what is typed, with the first one selected", async () => {
   render(<App />);
 

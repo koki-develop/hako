@@ -26,7 +26,7 @@ Development happens on Linux, so the Rust code has to compile there: APIs that e
 - **Desktop**: Tauri v2 (Rust backend, system webview). macOS only.
 - **Frontend**: React 19 + TypeScript 7 + Vite 8
 - **Package manager**: Bun (not npm / pnpm / yarn). Tool versions managed by `mise`.
-- **Lint / format**: oxlint + oxfmt for the frontend, clippy + rustfmt for Rust
+- **Lint / format**: oxlint + react-doctor + oxfmt for the frontend, clippy + rustfmt for Rust
 
 ## Commands
 
@@ -38,6 +38,7 @@ Development happens on Linux, so the Rust code has to compile there: APIs that e
 | `bun run typecheck` | `tsc` (typecheck only)                                                  |
 | `bun run tauri`     | Tauri CLI passthrough (e.g. `bun run tauri dev`, `bun run tauri build`) |
 | `bun run lint`      | `oxlint --deny-warnings` (warnings fail)                                |
+| `bun run doctor`    | `react-doctor --no-telemetry` (React checks, warnings fail)             |
 | `bun run fmt`       | `oxfmt` (format)                                                        |
 | `bun run fmt:check` | `oxfmt --check` (check formatting)                                      |
 | `bun run test`      | `vitest run` once                                                       |
@@ -64,6 +65,7 @@ The version of the app lives in `package.json` only. `src-tauri/tauri.conf.json`
 lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file matches its `glob`:
 
 - `bun run lint` and `bun run fmt:check`, on the staged files they cover.
+- `bun run doctor --staged`, when a JavaScript or TypeScript file is staged.
 - `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when `Cargo.toml` or `Cargo.lock` is).
 - `betterleaks git --pre-commit --staged`, always.
 
@@ -79,7 +81,7 @@ Rust unit tests sit at the bottom of the module they cover. What only a real Mac
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`.
 
-- `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run typecheck`, `bun run test`.
+- `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
 - `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape, typing, ctrl+n, Enter) to check that the launcher shows and hides and that apps are found and opened, then uploads the dmg as the `hako-macos-arm64` artifact.
 
 clippy sees only the code of the platform it runs on. CI runs it on macOS, where the app is built; the pre-commit hook runs it wherever the commit is made, which covers the Linux side.
