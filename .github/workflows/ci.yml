@@ -26,6 +26,7 @@ jobs:
       - run: cargo fmt --check
         working-directory: src-tauri
       - run: bun run lint
+      - run: bun run doctor
       - run: bun run typecheck
       - run: bun run test
 
