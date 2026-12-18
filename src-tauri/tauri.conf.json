@@ -13,8 +13,18 @@
     "windows": [
       {
         "title": "Hako",
-        "width": 800,
-        "height": 600
+        "width": 750,
+        "height": 60,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "visible": false,
+        "windowEffects": {
+          "effects": ["hudWindow"],
+          "radius": 16
+        }
       }
     ],
     "security": {
