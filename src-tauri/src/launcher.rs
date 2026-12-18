@@ -1,6 +1,8 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
-use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Monitor, WebviewWindow, Window, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, Manager, Monitor, WebviewWindow, Window, WindowEvent,
+};
 
 use crate::placement::{self, Display, Point};
 
@@ -78,7 +80,10 @@ fn window(app: &AppHandle) -> WebviewWindow {
 }
 
 /// Where to put the launcher, or `None` when no display is connected.
-fn position(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<Option<LogicalPosition<f64>>> {
+fn position(
+    app: &AppHandle,
+    window: &WebviewWindow,
+) -> tauri::Result<Option<LogicalPosition<f64>>> {
     let Some(primary) = app.primary_monitor()? else {
         return Ok(None);
     };

@@ -182,13 +182,7 @@ mod tests {
 
         let position = launcher_position(cursor, primary, &[primary, left], WINDOW_WIDTH);
 
-        assert_eq!(
-            position,
-            Point {
-                x: -1655.0,
-                y: 0.0
-            }
-        );
+        assert_eq!(position, Point { x: -1655.0, y: 0.0 });
     }
 
     #[test]

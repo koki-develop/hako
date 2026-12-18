@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - run: bun run fmt:check
+      - run: cargo fmt --check
+        working-directory: src-tauri
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
@@ -38,6 +40,8 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - run: bun run tauri build
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
       - name: Check the app by starting it and pressing its keys
