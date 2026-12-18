@@ -31,7 +31,9 @@ for app in /System/Applications/Notes.app "/System/Applications/System Settings.
   fi
 done
 
-mapfile -t sample < <( (find /System/Applications -maxdepth 2 -name '*.app' -prune; ls -d /System/Library/CoreServices/Applications/*.app /System/Library/CoreServices/Finder.app; find /Applications -maxdepth 2 -name '*.app' -prune) | sort)
+# macOS ships bash 3.2, which has no mapfile.
+sample=()
+while IFS= read -r line; do sample+=("$line"); done < <( (find /System/Applications -maxdepth 2 -name '*.app' -prune; ls -d /System/Library/CoreServices/Applications/*.app /System/Library/CoreServices/Finder.app; find /Applications -maxdepth 2 -name '*.app' -prune) | sort)
 
 echo "== names, CLI, default languages"
 "$work/names" "${sample[@]}"
@@ -56,4 +58,7 @@ echo "== same, global AppleLanguages ja"
 defaults write -g AppleLanguages -array ja en
 "$bundle/MacOS/names" /System/Applications/Notes.app "/System/Applications/System Settings.app" /System/Applications/Utilities/Terminal.app /System/Library/CoreServices/Finder.app
 "$work/names" /System/Applications/Notes.app /System/Applications/Utilities/Terminal.app
+echo "== same, inside a .app that declares CFBundleLocalizations en and ja"
+/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" -c "Add :CFBundleLocalizations:0 string en" -c "Add :CFBundleLocalizations:1 string ja" "$bundle/Info.plist"
+"$bundle/MacOS/names" /System/Applications/Notes.app "/System/Applications/System Settings.app" /System/Applications/Utilities/Terminal.app /System/Library/CoreServices/Finder.app "/System/Library/CoreServices/Applications/Archive Utility.app" /Applications/Safari.app
 echo "== mdls"; mdls -name kMDItemDisplayName -name kMDItemAlternateNames /System/Applications/Notes.app || true
