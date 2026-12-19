@@ -56,6 +56,14 @@ The Rust commands run in `src-tauri/`:
 | `cargo fmt`                                 | rustfmt (format). `cargo fmt --check` checks formatting                                         |
 | `cargo clippy --all-targets -- -D warnings` | clippy on the code and its tests (warnings fail)                                                |
 
+clippy sees only the code of the platform it checks for, so on Linux the command above misses what is behind `#[cfg(target_os = "macos")]`. This one checks that code from Linux:
+
+```sh
+CC_aarch64_apple_darwin=clang cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings
+```
+
+It needs the target (`rustup target add aarch64-apple-darwin`, once for each version of Rust) and `clang`: a dependency compiles Objective-C, and without the variable it calls `cc`, which on Linux does not take Apple's flags. It only checks. Tests for macOS cannot run on Linux, and CI runs them.
+
 ## Dependencies
 
 Only versions published at least 7 days ago are installed.
@@ -72,6 +80,7 @@ lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file match
 - `bun run lint` and `bun run fmt:check`, on the staged files they cover.
 - `bun run doctor --staged`, when a JavaScript, TypeScript or HTML file is staged.
 - `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when `Cargo.toml` or `Cargo.lock` is).
+- The clippy for macOS (see the Rust commands), on the same files as clippy, when the commit is made on Linux. On a Mac, clippy is that check already.
 - `betterleaks git --pre-commit --staged`, always.
 
 pre-push runs `betterleaks git`.
@@ -89,6 +98,6 @@ Rust unit tests sit at the bottom of the module they cover. What only a real Mac
 - `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
 - `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape, typing, ctrl+n, Enter) to check that the launcher shows and hides and that apps are found and opened, then uploads the dmg as the `hako-macos-arm64` artifact.
 
-clippy sees only the code of the platform it runs on. CI runs it on macOS, where the app is built; the pre-commit hook runs it wherever the commit is made, which covers the Linux side.
+clippy sees only the code of the platform it checks for. CI runs it on macOS, where the app is built. The pre-commit hook runs it for the platform the commit is made on. Commits are made on Linux, which covers the Linux side, and there the hook runs it for macOS too, so that a mistake in the macOS side shows before CI does.
 
 The app is ad-hoc signed (`bundle.macOS.signingIdentity` is `-`). There is no Developer ID signing, notarization, release workflow or auto update.

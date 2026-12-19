@@ -17,6 +17,14 @@ pre-commit:
       root: src-tauri/
       glob: "*.{rs,toml,lock}"
       run: cargo clippy --all-targets -- -D warnings
+    clippy-macos:
+      root: src-tauri/
+      glob: "*.{rs,toml,lock}"
+      skip:
+        - run: test "$(uname)" = Darwin
+      env:
+        CC_aarch64_apple_darwin: clang
+      run: cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings
     betterleaks:
       run: betterleaks git --pre-commit --staged
 
