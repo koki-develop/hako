@@ -180,23 +180,38 @@ func measure(_ label: String) {
     Thread.sleep(forTimeInterval: 2)
 }
 
+/// Presses the radio button with the name under the icon styles.
+func pickRadio(_ name: String) {
+    guard let radio = styleArea().first(where: {
+        $0.2.contains("Role=AXRadioButton")
+            && $0.2.range(of: "Description=\(name)( |$)", options: .regularExpression) != nil
+            && $0.0.contains("/3/5/")
+    }) else { say("   no radio \(name)"); return }
+    say("   pick \(name) \(radio.0): \(AXUIElementPerformAction(radio.1, kAXPressAction as CFString).rawValue)")
+}
+
+func radios() {
+    for e in styleArea() where e.2.contains("Role=AXRadioButton") && e.0.contains("/3/5/") {
+        say("   \(e.0) \(e.2)")
+    }
+}
+
 func drive() {
     say(sh("open 'x-apple.systempreferences:com.apple.Appearance-Settings.extension'; sleep 8; echo opened"))
     say("macOS " + sh("sw_vers -productVersion"))
-    dumpArea("at first")
-    for style in ["Default", "Tinted", "Dark", "Clear"] {
-        say("== \(style)")
+    for (style, sub) in [("Dark", "Auto"), ("Clear", "Auto"), ("Tinted", "Auto"), ("Tinted", "Dark"), ("Clear", "Light")] {
+        say("== \(style) \(sub)")
         pressStyle(style)
-        Thread.sleep(forTimeInterval: 4)
-        dumpArea("after \(style)")
-        popups(pick: nil)
-        measure(style)
-        if style == "Dark" || style == "Clear" {
-            popups(pick: "Auto")
-            dumpArea("\(style) after picking Auto")
-            measure("\(style) Auto")
-        }
+        Thread.sleep(forTimeInterval: 3)
+        pickRadio(sub)
+        Thread.sleep(forTimeInterval: 3)
+        radios()
+        measure("\(style) \(sub)")
     }
+    // Back to how a runner starts.
+    pressStyle("Dark"); Thread.sleep(forTimeInterval: 2); pickRadio("Always")
+    pressStyle("Clear"); Thread.sleep(forTimeInterval: 2); pickRadio("Dark")
+    pressStyle("Tinted"); Thread.sleep(forTimeInterval: 2); pickRadio("Light")
     pressStyle("Default")
     Thread.sleep(forTimeInterval: 2)
     say("done")
