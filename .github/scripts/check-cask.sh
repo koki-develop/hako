@@ -58,6 +58,8 @@ wait_until() {
 started() { [[ -n "$(running)" ]]; }
 restarted() { [[ -n "$(running)" && "$(running)" != "$before" ]]; }
 stopped() { [[ -z "$(running)" ]]; }
+wrote_record() { [[ -d "$HOME/Library/Logs/me.koki.hako" ]]; }
+wrote_data() { [[ -d "$HOME/Library/Application Support/me.koki.hako" ]]; }
 
 hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg" >/dev/null
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mountpoint/Hako.app/Contents/Info.plist")"
@@ -117,6 +119,12 @@ brew upgrade --cask "$cask"
 wait_until "Hako was not running again after the upgrade" restarted
 echo "ok: an upgrade quits Hako and opens the new one (pid $(running))"
 
+# The Hako that runs has written its record and its data, which zapping is to
+# remove. Nothing else runs Hako in this job before it.
+wait_until "Hako wrote no record in ~/Library/Logs" wrote_record
+wait_until "Hako wrote no data in ~/Library/Application Support" wrote_data
+echo "ok: Hako wrote its record and its data"
+
 brew uninstall --cask --zap "$cask"
 wait_until "Hako still runs after it was uninstalled" stopped
 echo "ok: uninstalling quits Hako"
@@ -124,7 +132,7 @@ echo "ok: uninstalling quits Hako"
 echo "ok: uninstalling removes $app"
 
 # What Hako wrote in the Library is under its identifier, or its name for the
-# login item. check-app.sh ran it before this, so the record is there too.
+# login item.
 left="$(find "$HOME/Library" -maxdepth 3 \( -iname '*me.koki.hako*' -o -name 'Hako.plist' \) 2>/dev/null || true)"
 if [[ -n "$left" ]]; then
   fail "zapping the cask left these behind:
