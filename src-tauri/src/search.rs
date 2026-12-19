@@ -3,6 +3,8 @@
 //! types.
 
 use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization, Pattern};
+use std::cmp::Reverse;
+
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_normalization::UnicodeNormalization;
 
@@ -34,25 +36,49 @@ fn hiragana(c: char) -> char {
     }
 }
 
-/// The items `query` finds, all of them, best first. The items may come from
-/// several lists joined into one.
+/// Items opened at least this much lately are put first when nothing is
+/// typed: about once in the last 60 days. See usage.rs for the weights.
+pub const FREQUENT: f64 = 0.25;
+
+/// How many points use can add to how well an item matches, at most: less
+/// than half of what one matched letter scores (16), so use only reorders
+/// items that match about as well, and never passes one that clearly matches
+/// better.
+const MOST_ADDED: f64 = 8.0;
+
+/// The weight of use that adds half of [`MOST_ADDED`]: about two openings
+/// lately.
+const HALF_ADDED_AT: f64 = 2.0;
+
+/// The points are compared in steps of 1/1024, as whole numbers, so that
+/// what use adds stays below [`MOST_ADDED`] however it rounds.
+const STEPS: u64 = 1024;
+
+/// The items `query` finds, best first, given how much each was used lately
+/// (`weight`, 0 for an item never opened). The items may come from several
+/// lists joined into one.
 ///
 /// The query is split into words at whitespace, and an item has to match
 /// every word. Symbols such as `!`, `^` and `\` are letters like any other,
-/// and case does not matter. Items with the same score come shortest name
-/// first, then by name, then in the order they were given.
+/// and case does not matter. Items come by how well they match, plus a little
+/// for use; then shortest name first, then by name, then in the order they
+/// were given.
+///
+/// With no words, every item comes: the ones used lately ([`FREQUENT`]) first,
+/// most used first, then the rest by name.
 pub fn search<'a, T: Searchable + 'a>(
     items: impl IntoIterator<Item = &'a T>,
     query: &str,
+    weight: impl Fn(&T) -> f64,
 ) -> Vec<&'a T> {
     let pattern = words(&key(query));
     if pattern.atoms.is_empty() {
-        return Vec::new();
+        return everything(items, weight);
     }
     let mut matcher = Matcher::new(Config::DEFAULT);
     let mut buf = Vec::new();
 
-    let mut hits: Vec<(u32, &T)> = items
+    let mut hits: Vec<(u64, &T)> = items
         .into_iter()
         .filter_map(|item| {
             let score = item
@@ -60,16 +86,65 @@ pub fn search<'a, T: Searchable + 'a>(
                 .iter()
                 .filter_map(|key| pattern.score(Utf32Str::new(key, &mut buf), &mut matcher))
                 .max()?;
-            Some((score, item))
+            Some((u64::from(score) * STEPS + added(weight(item)), item))
         })
         .collect();
-    hits.sort_by(|(a_score, a), (b_score, b)| {
-        b_score
-            .cmp(a_score)
-            .then_with(|| a.name().chars().count().cmp(&b.name().chars().count()))
-            .then_with(|| a.name().cmp(b.name()))
+    hits.sort_by_cached_key(|&(points, item)| {
+        (
+            Reverse(points),
+            item.name().chars().count(),
+            NameOrder::of(item),
+        )
     });
     hits.into_iter().map(|(_, item)| item).collect()
+}
+
+/// Whether `query` has no words to find, as when nothing is typed: then
+/// [`search`] lists every item.
+pub fn is_blank(query: &str) -> bool {
+    words(&key(query)).atoms.is_empty()
+}
+
+/// Every item: the ones used lately first, most used first, then the rest by
+/// name.
+fn everything<'a, T: Searchable + 'a>(
+    items: impl IntoIterator<Item = &'a T>,
+    weight: impl Fn(&T) -> f64,
+) -> Vec<&'a T> {
+    let mut all: Vec<(f64, &T)> = items.into_iter().map(|item| (weight(item), item)).collect();
+    all.sort_by_cached_key(|&(weight, item)| {
+        let used = weight >= FREQUENT;
+        // Weights are never negative or NaN, so their bits order as they do.
+        let most_used = if used {
+            Reverse(weight.to_bits())
+        } else {
+            Reverse(0)
+        };
+        (!used, most_used, NameOrder::of(item))
+    });
+    all.into_iter().map(|(_, item)| item).collect()
+}
+
+/// The points use adds for `weight`, in steps: up to [`MOST_ADDED`], never
+/// reaching it.
+fn added(weight: f64) -> u64 {
+    if weight <= 0.0 {
+        return 0;
+    }
+    let most = MOST_ADDED as u64 * STEPS - 1;
+    let added = MOST_ADDED * weight / (weight + HALF_ADDED_AT) * STEPS as f64;
+    (added as u64).min(most)
+}
+
+/// The order of names: as they are found (full and half width alike, katakana
+/// as hiragana), ignoring case, then as written.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct NameOrder(String, String);
+
+impl NameOrder {
+    fn of(item: &impl Searchable) -> NameOrder {
+        NameOrder(key(item.name()).to_lowercase(), item.name().to_owned())
+    }
 }
 
 /// The words of a query, each to be found on its own.
@@ -123,7 +198,19 @@ mod tests {
     }
 
     fn names(items: &[Item], query: &str) -> Vec<String> {
-        search(items, query)
+        used(items, query, &[])
+    }
+
+    /// The names `query` finds, with the items named in `weights` used that
+    /// much lately and the rest never.
+    fn used(items: &[Item], query: &str, weights: &[(&str, f64)]) -> Vec<String> {
+        let weight = |item: &Item| {
+            weights
+                .iter()
+                .find(|(name, _)| *name == item.name)
+                .map_or(0.0, |(_, weight)| *weight)
+        };
+        search(items, query, weight)
             .into_iter()
             .map(|item| item.name.clone())
             .collect()
@@ -221,9 +308,120 @@ mod tests {
     }
 
     #[test]
-    fn finds_nothing_for_an_empty_query() {
-        assert!(names(&apps(), "").is_empty());
-        assert!(names(&apps(), "  \u{3000}").is_empty());
+    fn lists_every_item_by_name_for_an_empty_query() {
+        let all = [
+            "Hako!^",
+            "Safari",
+            "Slack",
+            "システム設定",
+            "ターミナル",
+            "メモ",
+        ];
+        assert_eq!(names(&apps(), ""), all);
+        assert_eq!(names(&apps(), "  \u{3000}"), all);
+    }
+
+    #[test]
+    fn says_a_query_of_spaces_alone_is_blank() {
+        assert!(is_blank(""));
+        assert!(is_blank(" \u{3000}\t\n"));
+        assert!(!is_blank(" s "));
+    }
+
+    #[test]
+    fn lists_the_items_used_lately_first_for_an_empty_query() {
+        let weights = [("メモ", 0.25), ("Slack", 3.0), ("ターミナル", 0.2)];
+        assert_eq!(
+            used(&apps(), "", &weights),
+            // ターミナル was used too little lately, and goes by its name.
+            [
+                "Slack",
+                "メモ",
+                "Hako!^",
+                "Safari",
+                "システム設定",
+                "ターミナル"
+            ]
+        );
+        assert_eq!(used(&apps(), " ", &weights)[..2], ["Slack", "メモ"]);
+    }
+
+    #[test]
+    fn orders_names_ignoring_case_and_width_and_kana() {
+        let items = vec![
+            item("Zoom", &[]),
+            item("iMovie", &[]),
+            item("ｶﾒﾗ", &[]),
+            item("あいうえお", &[]),
+            item("カメラ", &[]),
+            item("計算機", &[]),
+            item("Image Capture", &[]),
+        ];
+        assert_eq!(
+            names(&items, ""),
+            [
+                "Image Capture",
+                "iMovie",
+                "Zoom",
+                "あいうえお",
+                // The same name either way: then as written.
+                "カメラ",
+                "ｶﾒﾗ",
+                "計算機",
+            ]
+        );
+    }
+
+    #[test]
+    fn puts_the_more_used_of_items_that_match_as_well_first() {
+        // Each starts with s: 36 points each.
+        let items = vec![
+            item("Slack", &[]),
+            item("Safari", &[]),
+            item("Spotify", &[]),
+        ];
+        assert_eq!(names(&items, "s"), ["Slack", "Safari", "Spotify"]);
+        assert_eq!(
+            used(&items, "s", &[("Spotify", 1.0), ("Safari", 4.0)]),
+            ["Safari", "Spotify", "Slack"]
+        );
+    }
+
+    #[test]
+    fn lets_an_item_used_a_few_times_lately_pass_one_that_matches_a_little_better() {
+        // ms: Messages 49 points, Microsoft Teams 46.
+        let items = vec![item("Messages", &[]), item("Microsoft Teams", &[])];
+        assert_eq!(names(&items, "ms"), ["Messages", "Microsoft Teams"]);
+        // Once lately adds 8/3 points, short of the 3 between them.
+        assert_eq!(
+            used(&items, "ms", &[("Microsoft Teams", 1.0)]),
+            ["Messages", "Microsoft Teams"]
+        );
+        assert_eq!(
+            used(&items, "ms", &[("Microsoft Teams", 3.0)]),
+            ["Microsoft Teams", "Messages"]
+        );
+    }
+
+    #[test]
+    fn never_lets_use_pass_an_item_that_clearly_matches_better() {
+        // sa: Safari 62 points, Slack 49.
+        let items = vec![item("Slack", &[]), item("Safari", &[])];
+        assert_eq!(used(&items, "sa", &[("Slack", 1e6)]), ["Safari", "Slack"]);
+    }
+
+    #[test]
+    fn never_lets_use_pass_an_item_that_matches_eight_points_better() {
+        let most = added(f64::MAX);
+        assert!(most < 8 * STEPS, "{most}");
+        assert!(most > 8 * STEPS - 8, "{most}");
+        assert_eq!(added(1e300), most);
+    }
+
+    #[test]
+    fn adds_nothing_for_an_item_never_used() {
+        assert_eq!(added(0.0), 0);
+        assert_eq!(added(2.0), 4 * STEPS);
     }
 
     #[test]
@@ -252,7 +450,7 @@ mod tests {
     fn orders_lists_joined_together_as_one_list() {
         let first = [item("Sol", &[]), item("Xb", &[])];
         let second = [item("Slack", &[]), item("Ab", &[])];
-        let joined: Vec<String> = search(first.iter().chain(&second), "s")
+        let joined: Vec<String> = search(first.iter().chain(&second), "s", |_| 0.0)
             .into_iter()
             .map(|item| item.name.clone())
             .collect();

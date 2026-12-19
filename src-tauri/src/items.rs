@@ -5,9 +5,9 @@
 //! An item is known by its id, "<kind>:<key>": the kind names its source and
 //! the key tells it apart there (an app's key is its path). The page passes
 //! ids back as they came and reads nothing in them. Sources record the keys of
-//! the items they run, and ids will be kept to order items by use, so a key
-//! never holds what the user typed or the content they work with (the text on
-//! the clipboard, say).
+//! the items they run, and the ids of the items opened are kept to order items
+//! by use (usage.rs), so a key never holds what the user typed or the content
+//! they work with (the text on the clipboard, say).
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -16,6 +16,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::search::{self, Searchable};
+use crate::usage::{self, Usage};
 
 /// Tells the webview the items of a source have changed, so it searches again
 /// with what is typed.
@@ -28,6 +29,13 @@ pub trait Source: Send + Sync {
 
     /// Its items as they are now.
     fn items(&self) -> Arc<[Item]>;
+
+    /// Whether all its items are listed when nothing is typed, after the ones
+    /// used lately. A source whose items are not leaves this out: then only
+    /// its items used lately are.
+    fn listed_when_empty(&self) -> bool {
+        false
+    }
 
     /// Brings its items up to date, which the launcher asks for each time it
     /// is shown and each time the look of the Mac changes (light or dark, the
@@ -163,21 +171,35 @@ pub fn parse(id: &str) -> Result<(&str, &str), String> {
     Ok((kind, key))
 }
 
-/// Every source of items, in the order lib.rs registers them.
+/// Every source of items, in the order lib.rs registers them, and how much
+/// each item was used.
 pub struct Items {
     sources: Vec<Box<dyn Source>>,
+    usage: Arc<Usage>,
 }
 
 impl Items {
-    pub fn new(sources: Vec<Box<dyn Source>>) -> Items {
-        Items { sources }
+    pub fn new(sources: Vec<Box<dyn Source>>, usage: Arc<Usage>) -> Items {
+        Items { sources, usage }
     }
 
-    /// The items of every source that `query` finds, in one order, best
-    /// first.
-    fn search(&self, query: &str) -> Vec<Hit> {
-        let lists: Vec<Arc<[Item]>> = self.sources.iter().map(|source| source.items()).collect();
-        search::search(lists.iter().flat_map(|items| items.iter()), query)
+    /// The items of every source that `query` finds at `now`, in one order,
+    /// best first.
+    fn search(&self, query: &str, now: i64) -> Vec<Hit> {
+        let weights = self.usage.weights(now);
+        let weight = |item: &Item| weights.of(&item.id);
+        let empty = search::is_blank(query);
+        let lists: Vec<(bool, Arc<[Item]>)> = self
+            .sources
+            .iter()
+            .map(|source| (!empty || source.listed_when_empty(), source.items()))
+            .collect();
+        let candidates = lists.iter().flat_map(|(all, items)| {
+            items
+                .iter()
+                .filter(move |item| *all || weight(item) >= search::FREQUENT)
+        });
+        search::search(candidates, query, weight)
             .into_iter()
             .map(Hit::from)
             .collect()
@@ -210,18 +232,41 @@ pub fn changed(app: &AppHandle) {
 /// The items `query` finds, best first.
 #[tauri::command]
 pub fn search_items(items: State<Items>, query: String) -> Vec<Hit> {
-    items.search(&query)
+    items.search(&query, usage::now())
 }
 
 /// Runs the item with `id`, which has to be one a search returned, and
 /// answers once the run is over. It is async so that waiting holds up neither
-/// the launcher nor the main thread.
+/// the launcher nor the main thread. An item that ran is recorded as used,
+/// and the webview hears the items changed once it is.
 #[tauri::command]
 pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Result<(), String> {
     let (source, key) = items.route(&id).inspect_err(|error| {
         log::error!("failed to run an item: {error}");
     })?;
-    source.run(&app, key).wait().await
+    let outcome = source.run(&app, key).wait().await;
+    let usage = Arc::clone(&items.usage);
+    let ran = outcome.clone();
+    // Off the async runtime's threads: it writes to the disk.
+    let recorded =
+        tauri::async_runtime::spawn_blocking(move || record_use(&usage, &id, &ran, usage::now()))
+            .await;
+    if matches!(recorded, Ok(true)) {
+        changed(&app);
+    }
+    outcome
+}
+
+/// Records that the item with `id` was used, when its run went well, and says
+/// whether it did. Its use is remembered even when it cannot be kept.
+fn record_use(usage: &Usage, id: &str, outcome: &Result<(), String>, now: i64) -> bool {
+    if outcome.is_err() {
+        return false;
+    }
+    if let Err(error) = usage.record(id, now) {
+        log::error!("failed to keep that an item was opened: {error}");
+    }
+    true
 }
 
 #[cfg(test)]
@@ -232,6 +277,7 @@ mod tests {
     struct Fixed {
         kind: &'static str,
         items: Arc<[Item]>,
+        listed_when_empty: bool,
     }
 
     impl Source for Fixed {
@@ -241,13 +287,21 @@ mod tests {
         fn items(&self) -> Arc<[Item]> {
             Arc::clone(&self.items)
         }
+        fn listed_when_empty(&self) -> bool {
+            self.listed_when_empty
+        }
         fn run(&self, _app: &AppHandle, _key: &str) -> Outcome {
             Outcome::now(Ok(()))
         }
     }
 
-    /// A source of `kind` whose items are named `names`, each keyed by its name.
+    /// A source of `kind` whose items are named `names`, each keyed by its
+    /// name, all listed when nothing is typed.
     fn fixed(kind: &'static str, names: &[&str]) -> Box<dyn Source> {
+        source(kind, names, true)
+    }
+
+    fn source(kind: &'static str, names: &[&str], listed_when_empty: bool) -> Box<dyn Source> {
         let items = names
             .iter()
             .map(|name| {
@@ -260,11 +314,27 @@ mod tests {
                 )
             })
             .collect();
-        Box::new(Fixed { kind, items })
+        Box::new(Fixed {
+            kind,
+            items,
+            listed_when_empty,
+        })
+    }
+
+    /// Some time in December 2026.
+    const NOW: i64 = 1_797_000_000_000;
+
+    /// The sources, with nothing used yet.
+    fn sources(sources: Vec<Box<dyn Source>>) -> Items {
+        Items::new(sources, Arc::default())
     }
 
     fn ids(items: &Items, query: &str) -> Vec<String> {
-        items.search(query).into_iter().map(|hit| hit.id).collect()
+        items
+            .search(query, NOW)
+            .into_iter()
+            .map(|hit| hit.id)
+            .collect()
     }
 
     fn routed<'a>(items: &Items, id: &'a str) -> Result<(&'static str, &'a str), String> {
@@ -273,7 +343,7 @@ mod tests {
 
     #[test]
     fn orders_the_items_of_every_source_as_one_list() {
-        let items = Items::new(vec![
+        let items = sources(vec![
             fixed("app", &["Sol", "Xylophone"]),
             fixed("command", &["Slack", "Sleep"]),
         ]);
@@ -287,13 +357,13 @@ mod tests {
 
     #[test]
     fn keeps_the_order_sources_were_registered_in_for_equal_items() {
-        let items = Items::new(vec![fixed("b", &["Notes"]), fixed("a", &["Notes"])]);
+        let items = sources(vec![fixed("b", &["Notes"]), fixed("a", &["Notes"])]);
         assert_eq!(ids(&items, "notes"), ["b:Notes", "a:Notes"]);
     }
 
     #[test]
     fn finds_the_items_of_other_sources_beside_an_empty_one() {
-        let items = Items::new(vec![fixed("empty", &[]), fixed("app", &["Notes"])]);
+        let items = sources(vec![fixed("empty", &[]), fixed("app", &["Notes"])]);
         assert_eq!(ids(&items, "notes"), ["app:Notes"]);
     }
 
@@ -326,13 +396,13 @@ mod tests {
             &["Notes".to_owned()],
             String::new(),
         );
-        assert_eq!(search::search([&item], "notes").len(), 1);
-        assert_eq!(search::search([&item], "めも").len(), 1);
+        assert_eq!(search::search([&item], "notes", |_| 0.0).len(), 1);
+        assert_eq!(search::search([&item], "めも", |_| 0.0).len(), 1);
     }
 
     #[test]
     fn hands_the_key_to_the_source_of_the_kind() {
-        let items = Items::new(vec![fixed("app", &[]), fixed("command", &[])]);
+        let items = sources(vec![fixed("app", &[]), fixed("command", &[])]);
         assert_eq!(routed(&items, "command:sleep"), Ok(("command", "sleep")));
         // Only the first ':' ends the kind: a path can hold more.
         assert_eq!(
@@ -373,9 +443,64 @@ mod tests {
 
     #[test]
     fn refuses_an_id_no_source_runs() {
-        let items = Items::new(vec![fixed("app", &[])]);
+        let items = sources(vec![fixed("app", &[])]);
         for id in ["window:left", "/Applications/Slack.app", "app:", ""] {
             assert!(routed(&items, id).is_err(), "{id}");
         }
+    }
+
+    #[test]
+    fn lists_every_item_of_a_source_that_lists_them_when_nothing_is_typed() {
+        let items = sources(vec![
+            source("app", &["Safari", "Notes"], true),
+            source("clip", &["copied"], false),
+        ]);
+        assert_eq!(ids(&items, ""), ["app:Notes", "app:Safari"]);
+        assert_eq!(ids(&items, "  "), ["app:Notes", "app:Safari"]);
+    }
+
+    #[test]
+    fn lists_the_items_used_lately_of_any_source_first_when_nothing_is_typed() {
+        let items = sources(vec![
+            source("app", &["Safari", "Notes"], true),
+            source("clip", &["copied", "old"], false),
+        ]);
+        items.usage.record("clip:copied", NOW).unwrap();
+        items.usage.record("app:Safari", NOW).unwrap();
+        items.usage.record("app:Safari", NOW).unwrap();
+        // Too long ago to be listed when nothing is typed.
+        items
+            .usage
+            .record("clip:old", NOW - 90 * 24 * 60 * 60 * 1000)
+            .unwrap();
+        assert_eq!(ids(&items, ""), ["app:Safari", "clip:copied", "app:Notes"]);
+        // Typed, every item of every source can be found.
+        assert_eq!(ids(&items, "old"), ["clip:old"]);
+    }
+
+    #[test]
+    fn puts_an_item_used_lately_first_among_items_that_match_as_well() {
+        let items = sources(vec![fixed("app", &["Notes"]), fixed("command", &["Notes"])]);
+        items.usage.record("command:Notes", NOW).unwrap();
+        assert_eq!(ids(&items, "notes"), ["command:Notes", "app:Notes"]);
+    }
+
+    #[test]
+    fn records_an_item_that_ran() {
+        let usage = Usage::default();
+        assert!(record_use(&usage, "command:sleep", &Ok(()), NOW));
+        assert!(usage.weights(NOW).of("command:sleep") > 0.0);
+    }
+
+    #[test]
+    fn records_nothing_for_an_item_that_failed_to_run() {
+        let usage = Usage::default();
+        assert!(!record_use(
+            &usage,
+            "app:/Applications/Gone.app",
+            &Err("macOS could not open it".to_owned()),
+            NOW
+        ));
+        assert_eq!(usage.weights(NOW).of("app:/Applications/Gone.app"), 0.0);
     }
 }

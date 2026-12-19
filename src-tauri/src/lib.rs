@@ -7,7 +7,13 @@ mod logging;
 mod menu;
 mod placement;
 mod search;
+mod store;
 mod tray;
+mod usage;
+
+use std::sync::Arc;
+
+use tauri::{AppHandle, Manager};
 
 /// The commit Hako was built from, shortened, as CI passes it in
 /// `HAKO_COMMIT`. A build made elsewhere says "local".
@@ -18,16 +24,38 @@ fn commit() -> &'static str {
     }
 }
 
+/// Opens the database in Hako's data folder and has `usage` keep what was
+/// used there. Without it, Hako remembers what was used until it quits.
+fn remember(app: &AppHandle, usage: &usage::Usage) {
+    let opened = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("could not find Hako's data folder: {error}"))
+        .and_then(|folder| store::Store::open(&folder.join(store::FILE_NAME)))
+        .and_then(|store| usage.attach(store, usage::now()));
+    match opened {
+        Ok(()) => {
+            log::info!("opened the database");
+            items::changed(app);
+        }
+        Err(error) => log::error!("failed to open the database: {error}"),
+    }
+}
+
 pub fn run() {
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();
     let icon_style = apps.clone();
+    // What was used is remembered in memory from the start, and kept once the
+    // database is open, in setup.
+    let usage = Arc::new(usage::Usage::default());
+    let remembered = Arc::clone(&usage);
     let builder = tauri::Builder::default()
         .plugin(autostart::plugin())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .menu(menu::build)
-        .manage(items::Items::new(vec![Box::new(apps)]))
+        .manage(items::Items::new(vec![Box::new(apps)], usage))
         .register_asynchronous_uri_scheme_protocol(
             apps::ICON_SCHEME,
             move |_context, request, responder| icons.serve_icon(request, responder),
@@ -57,6 +85,7 @@ pub fn run() {
             }
             tray::build(app)?;
             icon_style.watch_icon_style(app);
+            remember(app, &remembered);
             items::refresh(app);
             if !at_login {
                 launcher::show(app);

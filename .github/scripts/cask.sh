@@ -10,7 +10,8 @@ version="$1"
 sha256="$2"
 url="$3"
 
-# What Hako writes outside the app: the record (logging.rs), the login item
+# What Hako writes outside the app: what it remembers (store.rs), the record
+# (logging.rs), the login item
 # (tauri-plugin-autostart names it after the app), and what the web view and
 # macOS keep for it. An upgrade runs `uninstall` too, so these go in `zap`
 # alone, which leaves the login item in place across upgrades.
@@ -35,6 +36,7 @@ cask "hako" do
   uninstall quit: "me.koki.hako"
 
   zap trash: [
+    "~/Library/Application Support/me.koki.hako",
     "~/Library/Caches/me.koki.hako",
     "~/Library/HTTPStorages/me.koki.hako",
     "~/Library/LaunchAgents/Hako.plist",
