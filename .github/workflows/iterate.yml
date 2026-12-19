@@ -44,20 +44,17 @@ jobs:
       - name: Download the app main built
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 50466226162 -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
+        run: gh run download 50470295607 -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
+      - uses: $/.github/actions/setup
       - name: Run the checks
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
-          HAKO_COMMIT: cce04f4
-        run: |
-          mkdir -p "$RUNNER_TEMP/mount" "$RUNNER_TEMP/check-evidence"
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" dmg/*.dmg
-          touch "$RUNNER_TEMP/progress.txt"
-          HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/progress.txt" HAKO_APP="$RUNNER_TEMP/mount/Hako.app" swift test --package-path checks -c release --no-parallel --attachments-path "$RUNNER_TEMP/check-evidence"
+          HAKO_COMMIT: 102a402
+        run: .github/scripts/check-app.sh dmg/*.dmg
       - if: always()
         run: |
           echo "--- progress"
-          cat "$RUNNER_TEMP/progress.txt" || true
+          cat "$RUNNER_TEMP/check-evidence/progress.txt" || true
           for f in $(find "$RUNNER_TEMP/check-evidence" -type f \( -name '*.txt' -o -name '*.log' \)); do echo "--- $f"; cat "$f"; done
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

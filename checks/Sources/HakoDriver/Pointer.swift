@@ -28,7 +28,8 @@ public enum Pointer {
                 wheel2: 0, wheel3: 0))
     }
 
-    private static func move(to point: CGPoint) async throws {
+    /// Moves the pointer to the point, as over a row of the list.
+    public static func move(to point: CGPoint) async throws {
         try await post(mouse(.mouseMoved, point))
     }
 

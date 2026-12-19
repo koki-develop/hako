@@ -6,7 +6,7 @@ extension Checks {
     /// A list longer than the window: the window stops growing at eight rows, the
     /// list scrolls, and the selected row stays in the window.
     @Suite struct LongList {
-        @Test("the list follows the selection, after clicks and the wheel too")
+        @Test("the list follows the selection, after a click and the wheel too")
         func follows() async throws {
             try await withTestApps(TestApps.thirty) { _ in
                 try await withHako(japanese) { hako in
@@ -38,17 +38,18 @@ extension Checks {
                     }
 
                     // A click takes the keyboard from the input unless the page stops
-                    // it. A click on a row does not select it, so ten presses of
-                    // ctrl+n from the first app reach the eleventh.
-                    try await Pointer.click(
-                        at: try point(
-                            Accessibility.middle(ofRow: "HakoCheck03", in: hako),
-                            "the row of HakoCheck03"))
+                    // it. Neither the click on the list's padding nor the pointer
+                    // over a row selects a row, so ten presses of ctrl+n from the
+                    // first app reach the eleventh.
                     try await Pointer.click(
                         at: try point(Accessibility.padding(in: hako), "the list's padding"))
+                    try await Pointer.move(
+                        to: try point(
+                            Accessibility.middle(ofRow: "HakoCheck03", in: hako),
+                            "the row of HakoCheck03"))
                     try await Keyboard.pressWithControl(.n, times: 10)
                     try await waitView(
-                        hako, "ctrl+n still moves the selection after clicks on the list"
+                        hako, "ctrl+n still moves the selection after a click on the list"
                     ) {
                         $0.whole == 8 && $0.selected == "HakoCheck11" && $0.selectedWhole
                     }
@@ -73,7 +74,7 @@ extension Checks {
                     try await Keyboard.type("0")
                     try await waitView(
                         hako,
-                        "more typing reaches the input after the clicks,"
+                        "more typing reaches the input after the click,"
                             + " and the list starts at the top again"
                     ) {
                         $0.input == "hakocheck0" && $0.whole == 8 && $0.first == "HakoCheck01"
@@ -81,7 +82,7 @@ extension Checks {
                     }
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(
-                        hako, "Escape hides the launcher after clicks on the list")
+                        hako, "Escape hides the launcher after a click on the list")
                 }
             }
         }

@@ -14,3 +14,7 @@ dist-ssr
 .idea
 .DS_Store
 *.sw?
+
+# The Swift checks of the app
+checks/.build
+checks/.swiftpm

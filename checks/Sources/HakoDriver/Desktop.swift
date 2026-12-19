@@ -55,4 +55,20 @@ public enum Desktop {
             found as text
             """)
     }
+
+    /// Presses OK on the alerts macOS shows for itself, such as the one that says
+    /// an app opened as it was removed cannot be found. An alert left on the
+    /// screen would be in front of the launcher of the next check.
+    public static func closeAlerts() throws {
+        try osascript(
+            """
+            tell application "System Events"
+                if exists process "CoreServicesUIAgent" then
+                    repeat with shown in windows of process "CoreServicesUIAgent"
+                        if exists button "OK" of shown then click button "OK" of shown
+                    end repeat
+                end if
+            end tell
+            """)
+    }
 }

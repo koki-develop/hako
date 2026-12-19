@@ -68,6 +68,7 @@ func attach(_ files: [URL]) async {
 /// dark desktop.
 func tidyDesktop() {
     do {
+        try Desktop.closeAlerts()
         try Desktop.closeFinderWindows()
         try Desktop.quit("TextEdit")
     } catch {
