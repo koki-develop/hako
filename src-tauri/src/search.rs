@@ -6,9 +6,6 @@ use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization, Patte
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_normalization::UnicodeNormalization;
 
-/// The most candidates a search returns. More are found by typing more.
-pub const MAX_HITS: usize = 8;
-
 /// Something a search can find.
 pub trait Searchable {
     /// The name shown for it, which also breaks ties.
@@ -37,7 +34,7 @@ fn hiragana(c: char) -> char {
     }
 }
 
-/// The items `query` finds, best first, at most [`MAX_HITS`].
+/// The items `query` finds, all of them, best first.
 ///
 /// The query is split into words at whitespace, and an item has to match
 /// every word. Symbols such as `!`, `^` and `\` are letters like any other,
@@ -68,10 +65,7 @@ pub fn search<'a, T: Searchable>(items: &'a [T], query: &str) -> Vec<&'a T> {
             .then_with(|| a.name().chars().count().cmp(&b.name().chars().count()))
             .then_with(|| a.name().cmp(b.name()))
     });
-    hits.into_iter()
-        .take(MAX_HITS)
-        .map(|(_, item)| item)
-        .collect()
+    hits.into_iter().map(|(_, item)| item).collect()
 }
 
 /// The words of a query, each to be found on its own.
@@ -251,12 +245,16 @@ mod tests {
     }
 
     #[test]
-    fn returns_at_most_eight() {
-        let items: Vec<Item> = (0..12).map(|i| item(&format!("App {i:02}"), &[])).collect();
+    fn returns_every_match_in_order() {
+        let items: Vec<Item> = (0..12)
+            .rev()
+            .map(|i| item(&format!("App {i:02}"), &[]))
+            .collect();
         assert_eq!(
             names(&items, "app"),
             [
-                "App 00", "App 01", "App 02", "App 03", "App 04", "App 05", "App 06", "App 07"
+                "App 00", "App 01", "App 02", "App 03", "App 04", "App 05", "App 06", "App 07",
+                "App 08", "App 09", "App 10", "App 11"
             ]
         );
     }

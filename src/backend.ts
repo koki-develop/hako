@@ -18,6 +18,12 @@ export function openApp(path: string): Promise<void> {
   return invoke("open_app", { path });
 }
 
+// Has Rust keep a failure in Hako's record. A failure to keep it is dropped:
+// let out, it would be one more failure to keep.
+export function recordError(message: string): void {
+  invoke("record_page_error", { message }).catch(() => {});
+}
+
 export function hideLauncher(): Promise<void> {
   return invoke("hide_launcher");
 }
@@ -30,6 +36,11 @@ export function resizeLauncher(height: number): Promise<void> {
 // Rust says so each time it shows the launcher.
 export function onLauncherShown(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-shown", handler);
+}
+
+// Rust says so each time it hides the launcher, however it was hidden.
+export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-hidden", handler);
 }
 
 // Rust says so each time it has rebuilt the list of apps.

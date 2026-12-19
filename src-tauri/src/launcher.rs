@@ -11,9 +11,14 @@ use crate::placement::{self, Display, Point};
 /// The label `tauri.conf.json` gives the one window by default.
 const WINDOW_LABEL: &str = "main";
 
-/// Tells the webview the launcher has just been shown, so it starts from an
-/// empty, focused input.
+/// Tells the webview the launcher has just been shown, so it focuses the input
+/// and empties it of anything that reached it after the launcher was hidden.
 const SHOWN_EVENT: &str = "launcher-shown";
+
+/// Tells the webview the launcher has just been hidden, so it empties itself
+/// while nobody sees it: macOS shows the window again with what it drew last,
+/// before the webview can draw anything new.
+const HIDDEN_EVENT: &str = "launcher-hidden";
 
 /// The height of the launcher with the input alone, in points. It matches the
 /// window's height in `tauri.conf.json` and the input's in `style.css`.
@@ -24,7 +29,7 @@ const INPUT_HEIGHT: f64 = 60.0;
 /// time is found.
 pub fn show(app: &AppHandle) {
     if let Err(error) = try_show(app) {
-        eprintln!("failed to show the launcher: {error}");
+        log::error!("failed to show the launcher: {error}");
     }
     apps::rebuild(app);
 }
@@ -32,7 +37,7 @@ pub fn show(app: &AppHandle) {
 /// Hides the launcher and hands the keyboard back to the app that had it.
 pub fn hide(app: &AppHandle) {
     if let Err(error) = try_hide(app) {
-        eprintln!("failed to hide the launcher: {error}");
+        log::error!("failed to hide the launcher: {error}");
     }
 }
 
@@ -41,15 +46,15 @@ pub fn toggle(app: &AppHandle) {
     match window(app).is_visible() {
         Ok(true) => hide(app),
         Ok(false) => show(app),
-        Err(error) => eprintln!("failed to read whether the launcher is showing: {error}"),
+        Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
     }
 }
 
 /// Hides the launcher window alone, for when another app is about to take the
 /// keyboard.
 pub fn hide_window(app: &AppHandle) {
-    if let Err(error) = window(app).hide() {
-        eprintln!("failed to hide the launcher: {error}");
+    if let Err(error) = try_hide_window(app) {
+        log::error!("failed to hide the launcher: {error}");
     }
 }
 
@@ -64,18 +69,18 @@ pub fn hide_launcher(app: AppHandle) {
 #[tauri::command]
 pub fn resize_launcher(app: AppHandle, height: f64) {
     if let Err(error) = try_resize(&app, height) {
-        eprintln!("failed to resize the launcher: {error}");
+        log::error!("failed to resize the launcher: {error}");
     }
 }
 
 /// Hides the launcher when it loses the keyboard: a click outside it, or a
 /// switch to another app. The app that took the keyboard keeps it, so this
-/// hides the window alone.
+/// hides the window alone. It can also come after one of the other ways has
+/// hidden the launcher: the webview then empties itself twice, which changes
+/// nothing.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(false) = event
-        && let Err(error) = window.hide()
-    {
-        eprintln!("failed to hide the launcher: {error}");
+    if let WindowEvent::Focused(false) = event {
+        hide_window(window.app_handle());
     }
 }
 
@@ -94,11 +99,21 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn try_hide(app: &AppHandle) -> tauri::Result<()> {
-    window(app).hide()?;
+    try_hide_window(app)?;
     // Hiding the app as well makes macOS give the keyboard back to the app
     // that had it before the launcher was shown.
     #[cfg(target_os = "macos")]
     app.hide()?;
+    Ok(())
+}
+
+/// Every way the launcher is hidden comes here, so the webview hears of each.
+/// A webview that did not hear of it is no reason to stop hiding the app.
+fn try_hide_window(app: &AppHandle) -> tauri::Result<()> {
+    window(app).hide()?;
+    if let Err(error) = app.emit(HIDDEN_EVENT, ()) {
+        log::error!("failed to tell the webview the launcher was hidden: {error}");
+    }
     Ok(())
 }
 

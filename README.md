@@ -13,3 +13,5 @@
 ## License
 
 [MIT](./LICENSE)
+
+Hako is built with open source libraries. Their licenses are in the app, under `Contents/Resources/licenses`.
