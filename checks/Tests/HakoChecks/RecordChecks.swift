@@ -9,10 +9,7 @@ extension Checks {
         /// The app is removed only once the rebuild that listed it is done; the one
         /// the start asks for is the only one, as the launcher is shown while it
         /// runs, and it is not shown again before Enter.
-        @Test(
-            "an app that is gone when Enter is pressed: the record says so,"
-                + " and the keyboard goes back"
-        )
+        @Test("an app gone when Enter is pressed is recorded, and the keyboard goes back")
         func goneApp() async throws {
             try await withTestApps(TestApps.init) { apps in
                 try apps.make("HakoLogGone")
