@@ -130,7 +130,7 @@ Each of those tests starts Hako afresh from the app in `HAKO_APP`, with an empty
 
 ## CI
 
-The workflows in `.github/workflows/` are of two kinds, kept apart by file. A workflow that an event starts never calls another one that an event starts. A workflow that only other workflows call (`workflow_call` and nothing else) has a name that starts with `_`. What two workflows share goes in such a workflow, or in a composite action (like `.github/actions/setup`) when it is steps rather than jobs.
+The workflows in `.github/workflows/` are of two kinds, kept apart by file. A workflow that an event starts never calls another one that an event starts. The file of a workflow that only other workflows call (`workflow_call` and nothing else) has a name that starts with `_`. What two workflows share goes in such a workflow, or in a composite action (like `.github/actions/setup`) when it is steps rather than jobs.
 
 - `ci.yml` (CI) runs on pull requests and on pushes to `main`, and only calls `_verify.yml`.
 - `release.yml` (Release) runs on pushes to `main` and makes the releases (see Releases).
