@@ -41,8 +41,18 @@ public enum Launcher {
     /// The launcher windows the process has on screen. The menu bar icon is a
     /// window of the process too, so the width tells them apart.
     public static func windows(of hako: Hako) -> [LauncherWindow] {
+        windows(of: hako, [.optionOnScreenOnly])
+    }
+
+    /// The launcher window whether it shows or not: Hako sizes it while it is
+    /// hidden too.
+    public static func anyWindow(of hako: Hako) -> LauncherWindow? {
+        windows(of: hako, [.optionAll]).first
+    }
+
+    private static func windows(of hako: Hako, _ options: CGWindowListOption) -> [LauncherWindow] {
         let windows =
-            CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+            CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]
             ?? []
         return windows.compactMap { window in
             guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber,

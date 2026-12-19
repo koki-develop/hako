@@ -23,7 +23,7 @@
         "visibleOnAllWorkspaces": true,
         "visible": false,
         "windowEffects": {
-          "effects": ["hudWindow"],
+          "effects": ["liquidGlassRegular", "hudWindow"],
           "radius": 16
         }
       }

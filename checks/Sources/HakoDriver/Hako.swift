@@ -101,13 +101,37 @@ public final class Hako {
         if let first = failed.first, !opensAnAppThatFails {
             problems.append("an app that opened was recorded as failed (\(first))")
         }
+        problems += materialProblems(text)
         for words in pasted where text.contains(words) {
             problems.append("the record has the text pasted into the launcher (\(words))")
         }
         try check(problems.isEmpty, problems.joined(separator: "; "))
         say(
             "ok: the content security policy blocked nothing, every app opened was recorded as"
-                + " opened, and the record has nothing pasted")
+                + " opened, the launcher has its material, and the record has nothing pasted")
+    }
+
+    /// The launcher shows Liquid Glass on macOS 26 and later, and finishing the
+    /// window to it failed nowhere.
+    private func materialProblems(_ text: String) -> [String] {
+        var problems: [String] = []
+        let glass = "the launcher shows Liquid Glass"
+        if ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0)),
+            !text.contains(glass)
+        {
+            problems.append("the record does not say \"\(glass)\"")
+        }
+        let failures = [
+            "the launcher has no material", "failed to finish the launcher",
+            "failed to redraw the launcher's shadow",
+        ]
+        for failure in failures {
+            if let line = text.split(separator: "\n").first(where: { $0.contains(failure) }) {
+                problems.append("the record has a failure of the material (\(line))")
+            }
+        }
+        return problems
     }
 
     /// Prints the record, so that the log of the check shows it.
