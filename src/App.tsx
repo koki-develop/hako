@@ -47,6 +47,10 @@ function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // The placement the list in the page has taken. Until it has taken the
+  // placement of the view in the state, the page still scrolls an earlier
+  // list, and how far it is scrolled says nothing about this one.
+  const shownPlacement = useRef(NO_RESULTS.view.placed);
   // The query the latest search asked about, read when the apps change.
   const queryRef = useRef("");
   // Counts the searches, so that an answer to an older one is dropped.
@@ -125,12 +129,16 @@ function App() {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = placed.top;
+    shownPlacement.current = placed;
   }, [placed]);
 
-  // Takes the view the list has after something happened to it.
-  function see(change: (view: View) => View) {
+  // Follows how far the page has scrolled the list, then, with a step, moves
+  // the selection by that many rows.
+  function see(top: number, step?: number) {
     setResults((current) => {
-      const view = change(current.view);
+      const shown = current.view.placed === shownPlacement.current;
+      const followed = shown ? scrolled(current.view, top) : current.view;
+      const view = step === undefined ? followed : moved(followed, step);
       return view === current.view ? current : { ...current, view };
     });
   }
@@ -160,8 +168,7 @@ function App() {
     event.preventDefault();
     // A scroll by hand is heard of a moment after it happens, and the key can
     // come first.
-    const top = listRef.current?.scrollTop ?? 0;
-    see((view) => moved(scrolled(view, top), step));
+    see(listRef.current?.scrollTop ?? 0, step);
   }
 
   const rows = drawn(results.view);
@@ -194,10 +201,7 @@ function App() {
           ref={listRef}
           className="hits"
           style={LIST_SIZES}
-          onScroll={(event) => {
-            const top = event.currentTarget.scrollTop;
-            see((view) => scrolled(view, top));
-          }}
+          onScroll={(event) => see(event.currentTarget.scrollTop)}
         >
           {/* Only the apps near the window are drawn. The padding stands in for the rest. */}
           <ul

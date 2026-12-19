@@ -112,8 +112,8 @@ wait_for_height() {
 #   selected=<the name in the selected row, or nothing when it is not drawn>
 #   selected_whole=<1 when the selected row is in the window from top to bottom, or 0>
 # With "row <name>", the middle of that row, and with "padding", a point in the
-# space under the last row, each as "<x> <y>" in points from the top left of
-# the screens.
+# list's padding left of the first row in the window, each as "<x> <y>" in
+# points from the top left of the screens.
 cat >"$workdir/list.swift" <<'SWIFT'
 import ApplicationServices
 import Foundation
@@ -173,7 +173,10 @@ case "row":
         print(Int(frame(row).midX), Int(frame(row).midY))
     }
 case "padding":
-    print(Int(bounds.midX), Int(bounds.maxY) - 4)
+    // The rows start 8 points in from the edge of the window.
+    if let row = rows.first(where: isWhole) {
+        print(Int(bounds.minX) + 4, Int(frame(row).midY))
+    }
 default:
     print("input=\(attribute(input, "AXValue") as? String ?? "")")
     print("drawn=\(rows.count)")
@@ -417,6 +420,11 @@ wait_for_launcher 1 "Option+Space shows the launcher for a long list"
 press 'keystroke "hakocheck"'
 wait_for_list "a long list starts at its first app, with eight apps in the window" \
   whole=8 first=HakoCheck01 selected=HakoCheck01 selected_whole=1
+# The list's border, its padding (6 and 8) and eight rows of 40.
+read -r top height <<<"$(launcher_frame)"
+[[ "$height" == "$((input_height + 335))" ]] ||
+  fail "the launcher stops growing at eight rows (height: $height, input alone: $input_height)"
+echo "ok: the launcher stops growing at eight rows"
 drawn="$("$workdir/list" "$pid" | sed -n 's/^drawn=//p')"
 [[ "$drawn" -ge 8 && "$drawn" -lt 30 ]] || fail "only the apps near the window are drawn (drawn: $drawn)"
 echo "ok: only the apps near the window are drawn"

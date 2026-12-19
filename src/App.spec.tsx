@@ -569,3 +569,57 @@ test("keeps the keyboard in the input when anything but the input is pressed", a
   expect(fireEvent.mouseDown(document.body)).toBe(false);
   expect(fireEvent.mouseDown(searchInput())).toBe(true);
 });
+
+test("starts a new list at the top even when a key comes before the list is drawn", async () => {
+  let answerMore: (hits: Hit[]) => void = () => {};
+  answer = (query) => (query === "app" ? many : new Promise((resolve) => (answerMore = resolve)));
+  render(<App />);
+  await type("app");
+  down(20);
+  expect(list().scrollTop).toBe(520);
+  await type("app ");
+
+  // The answer arrives, and the key is pressed before the page draws it.
+  await act(async () => {
+    answerMore(many);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    press({ key: "n", ctrlKey: true });
+  });
+
+  expect(selected()).toBe("App 02");
+  expect(list().scrollTop).toBe(0);
+});
+
+test("leaves room for the apps it does not draw, above and below", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  const rows = screen.getByRole("listbox");
+
+  // 17 apps drawn: the padding above the list, and 13 rows and the padding below.
+  expect([rows.style.paddingTop, rows.style.paddingBottom]).toEqual(["6px", "528px"]);
+
+  scrollByHand(880);
+
+  // 17 apps drawn from the 14th: 13 rows and the padding above, the padding below.
+  expect([rows.style.paddingTop, rows.style.paddingBottom]).toEqual(["526px", "8px"]);
+});
+
+test("starts the list at the top when the apps change before more typed text is answered", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  down(12);
+  let asked = 0;
+  // The answer to the typing never arrives: the search after the change
+  // replaces it.
+  answer = () => (++asked === 1 ? new Promise(() => {}) : many);
+  await type("app ");
+
+  await act(async () => {
+    await emit("apps-changed");
+  });
+
+  expect(selected()).toBe("App 01");
+  expect(list().scrollTop).toBe(0);
+});
