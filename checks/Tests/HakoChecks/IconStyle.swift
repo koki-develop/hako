@@ -39,8 +39,8 @@ extension Checks {
                         ) { $0.magenta == 0 }
                         try check(
                             tinted.allSatisfy { !$0.drawn || $0.magenta == 0 },
-                            "the test icon never shows its colour again once in Tinted: \(tinted)")
-                        say("ok: the test icon never shows its colour again once in Tinted")
+                            "the test icon shows no colour once it changed to Tinted: \(tinted)")
+                        say("ok: the test icon shows no colour once it changed to Tinted")
 
                         try await changeLook(
                             "the Default style is chosen again", in: hako,
@@ -252,9 +252,9 @@ private func iconShots(of name: String, in hako: Hako, _ what: String) async thr
 
 /// Pictures of the launcher until the icon in the row with the name is drawn
 /// as `changed` says, and the ones from there until two more are drawn. A row
-/// shows the icon it had until the new one has loaded, and the first time a
-/// Mac makes the icons of a style can take it tens of seconds, so a check of
-/// that waits longer (`timeout`).
+/// already drawn shows the icon it had until the new one has loaded, a row
+/// drawn anew shows none, and the first time a Mac makes the icons of a style
+/// can take it tens of seconds, so a check of that waits longer (`timeout`).
 private func iconShotsOnceChanged(
     of name: String, in hako: Hako, _ what: String, timeout: Duration = patience,
     changed: (IconShot) -> Bool
