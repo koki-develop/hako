@@ -774,6 +774,13 @@ if grep -q 'テキスト' "$log_file"; then
   fail "the record has the text typed into the launcher"
 fi
 echo "ok: the record does not have the text typed into the launcher"
+
+# The page's content security policy blocked nothing it needs: not the
+# script, the style, the icons, nor its calls to Rust, which would quietly
+# take another way.
+blocked="$(log_lines 'content security policy blocked')"
+((blocked == 0)) || fail "the content security policy blocked what the page needs ($(grep 'content security policy blocked' "$log_file"))"
+echo "ok: the content security policy blocked nothing the page needs"
 stop_app
 
 # An app that is gone by the time Enter is pressed cannot be opened, and the
