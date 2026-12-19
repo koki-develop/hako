@@ -50,11 +50,12 @@ done
 echo "shard $shard of $count takes ${#mine[@]} of the ${#all[@]} tests:"
 printf '  %s\n' "${mine[@]}"
 
-# Each test is picked by its whole identifier, with what a regular expression
-# reads as special escaped.
+# Each test is picked by its identifier, with what a regular expression reads
+# as special escaped. Swift Testing matches a filter against the identifier
+# followed by "/" and where the test is in its file.
 filters=()
 for id in "${mine[@]}"; do
-  filters+=(--filter "^$(sed -E 's/[][\\.^$|?*+(){}]/\\&/g' <<<"$id")\$")
+  filters+=(--filter "^$(sed -E 's/[][\\.^$|?*+(){}]/\\&/g' <<<"$id")/")
 done
 
 # swift test prints what the checks say only when it ends, so they also write
