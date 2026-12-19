@@ -41,23 +41,37 @@ jobs:
   # The jobs below sign and check that run's build as usual, notarize it, and
   # only then put it on the release and in the tap.
   release-please:
-    if: github.event_name == 'push'
     permissions:
       contents: write # for the tag and the draft release
       pull-requests: write # for the pull request of the next release
       issues: write # for the labels it puts on that pull request
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One at a time on main, so that two runs never make the same release. A
+    # pull request does not wait on main, nor on other pull requests.
     concurrency:
-      group: release-please
+      group: ${{ github.event_name == 'push' && 'release-please' || format('release-please-{0}', github.run_id) }}
       cancel-in-progress: false
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
     steps:
-      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+      # Skipped on a pull request rather than the job, so that the jobs after
+      # it run there too.
+      - if: github.event_name == 'push'
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         id: release
+      # The release is of the commit this run built, or of none: a release
+      # made by a later run (after this one's release-please was cancelled or
+      # failed) would get a build of another commit.
+      - if: steps.release.outputs.release_created == 'true' && steps.release.outputs.sha != github.sha
+        run: |
+          echo "FAILED: release-please released $TAG_NAME at $RELEASED_SHA, but this run built $GITHUB_SHA. Delete the draft release and its tag, and release again." >&2
+          exit 1
+        env:
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          RELEASED_SHA: ${{ steps.release.outputs.sha }}
 
   build:
     permissions:
@@ -85,8 +99,6 @@ jobs:
   # of the build's dependencies runs in this job.
   sign:
     needs: [build, release-please]
-    # release-please runs on a push to main alone; a pull request still signs.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
     permissions:
       contents: read
     runs-on: macos-latest
@@ -170,7 +182,7 @@ jobs:
             echo "FAILED: the build made $(ls dmg), not $dmg for $TAG_NAME" >&2
             exit 1
           fi
-          gh release upload "$TAG_NAME" "$dmg" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG_NAME" "$dmg" --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$TAG_NAME" --draft=false --latest --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

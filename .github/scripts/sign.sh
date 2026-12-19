@@ -111,16 +111,24 @@ notarize() {
   local submission="$workdir/submission.json"
   local credentials=(--key "$workdir/api-key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
   echo "Notarizing $(basename "$file")"
-  xcrun notarytool submit "$file" "${credentials[@]}" --wait --timeout 45m --output-format json >"$submission"
-  local id status
-  id="$(plutil -extract id raw -o - "$submission")"
-  status="$(plutil -extract status raw -o - "$submission")"
-  echo "Submission $id: $status"
-  xcrun notarytool log "$id" "${credentials[@]}" "$workdir/notary-log.json" >/dev/null
-  cat "$workdir/notary-log.json"
+  # notarytool exits non-zero when the submission is rejected or the wait runs
+  # out; the submission and its log are printed all the same.
+  xcrun notarytool submit "$file" "${credentials[@]}" --wait --timeout 45m --output-format json >"$submission" || true
+  cat "$submission"
   echo
+  local id status
+  id="$(plutil -extract id raw -o - "$submission" 2>/dev/null || true)"
+  status="$(plutil -extract status raw -o - "$submission" 2>/dev/null || true)"
+  if [[ -n "$id" ]]; then
+    if xcrun notarytool log "$id" "${credentials[@]}" "$workdir/notary-log.json" >/dev/null; then
+      cat "$workdir/notary-log.json"
+      echo
+    else
+      echo "The log of submission $id could not be fetched"
+    fi
+  fi
   if [[ "$status" != Accepted ]]; then
-    echo "FAILED: Apple did not notarize $(basename "$file"): $status" >&2
+    echo "FAILED: Apple did not notarize $(basename "$file"): ${status:-no answer}" >&2
     exit 1
   fi
 }

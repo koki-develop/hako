@@ -90,6 +90,10 @@ else
   fail "the signature of the app has no secure timestamp"
 fi
 
+# Whether Gatekeeper assesses at all on this Mac, for whoever reads the log:
+# a release depends on it.
+spctl --status || true
+
 # What Gatekeeper decided, by its source rather than its exit status: where
 # assessments are turned off, spctl accepts anything.
 notarized_by_gatekeeper() {
@@ -106,7 +110,6 @@ notarized_by_gatekeeper() {
 }
 
 if [[ "$notarized" == true ]]; then
-  spctl --status || true
   if xcrun stapler validate "$app"; then
     echo "ok: the app carries its notarization ticket"
   else

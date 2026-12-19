@@ -24,7 +24,7 @@ cask "hako" do
 
   url "$url"
   name "Hako"
-  desc "Personal launcher"
+  desc "Everyday tools in one box"
   homepage "https://github.com/koki-develop/hako"
 
   depends_on arch: :arm64

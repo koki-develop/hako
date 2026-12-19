@@ -1,7 +1,7 @@
 <h1 align="center">Hako</h1>
 
 <p align="center">
-<i>A personal launcher for macOS.</i>
+<i>Everyday tools in one box for macOS</i>
 </p>
 
 <p align="center">
