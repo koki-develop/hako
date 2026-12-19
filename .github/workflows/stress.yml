@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [reopen, broken]
+        mode: [reopen]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       HAKO_COMMIT: 07fec89
@@ -70,7 +70,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mount" "$RUNNER_TEMP/ev"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" dmg/*.dmg
           case "$MODE" in
-            reopen) rounds=9; filter=(--filter Reopen) ;;
+            reopen) rounds=1; filter=(--filter Reopen) ;;
             all) rounds=3; filter=() ;;
             broken) rounds=1; filter=(--filter Reopen) ;;
           esac

@@ -77,9 +77,6 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
         return Double(ticks) * Double(base.numer) / Double(base.denom) / 1_000_000_000
     }
 
-    /// PROBE: the longest a frame waited before it was measured.
-    public var lastLag: Double = 0
-
     /// Stops recording, and returns the frames that changed.
     public func stop() async throws -> [Frame] {
         try await stream?.stopCapture()
@@ -105,7 +102,6 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
         // Frames can wait in the queue while the ones before them are measured,
         // so a frame is timed by when the screen showed it, not when it arrived.
         let shown = (info.first?[.displayTime] as? UInt64).map(Self.seconds) ?? Self.now()
-        lastLag = max(lastLag, Self.now() - shown)
         let frame = Frame(time: shown, brightness: look.brightness, edges: look.edges)
         lock.withLock { frames.append(frame) }
     }

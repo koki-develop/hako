@@ -49,6 +49,9 @@ extension Checks {
                     guard let frame = Launcher.window(of: hako)?.frame else {
                         throw CheckFailure("the launcher is not showing to be recorded")
                     }
+                    let shownPicture = FileManager.default.temporaryDirectory.appending(path: "shown.png")
+                    try Screen.shootAll(to: shownPicture)
+                    say("probe: shown look \(try Look.measure(picture: shownPicture, left: Int(frame.minX), top: Int(placement.top), width: Int(frame.width)))")
                     let recording = try await Recording.start(
                         left: Int(frame.minX), top: Int(placement.top), width: Int(frame.width))
                     // What is where the launcher was, while it is hidden.
@@ -87,7 +90,6 @@ extension Checks {
                     let verdict = ReopenVerdict(
                         frames, hiddenAt: hiddenAt, pressedAt: pressedAt, whileHidden: whileHidden)
                     let problems = verdict.problems(hiddenBy: name)
-                    say("probe: \(name) lag \(recording.lastLag) hiddenAt \(hiddenAt) pressedAt \(pressedAt) first \(frames.first?.time ?? 0) last \(frames.last?.time ?? 0)")
                     if !problems.isEmpty {
                         let text =
                             frames.map(String.init(describing:)).joined(separator: "\n") + "\n"
@@ -103,7 +105,7 @@ extension Checks {
                             + ReopenVerdict.summary(frames) + ")")
                     say(
                         "ok: the launcher shown again after \(name) has an empty input from its"
-                            + " first frame (\(verdict.shownAgain) frames recorded; probe lag \(recording.lastLag))")
+                            + " first frame (\(verdict.shownAgain) frames recorded")
                 }
             }
         }
