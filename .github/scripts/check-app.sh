@@ -3,8 +3,8 @@
 # a person would, with the Swift tests in checks/.
 #
 # The tests are shared among several runners, which check at the same time:
-# each takes every <count>-th of them, starting at the <shard>-th, in the
-# order `swift test list` gives them, so a new test is always taken by one.
+# each sorts what `swift test list` gives and takes every <count>-th test,
+# starting at the <shard>-th, so a new test is always taken by one.
 #
 # usage: check-app.sh <path to the .dmg> <shard, from 1> <count>
 #
