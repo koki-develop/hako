@@ -14,7 +14,6 @@ const WINDOW_LABEL: &str = "main";
 /// Tells the webview the launcher has just been shown, so it starts from an
 /// empty, focused input.
 const SHOWN_EVENT: &str = "launcher-shown";
-const HIDDEN_EVENT: &str = "launcher-hidden";
 
 /// The height of the launcher with the input alone, in points. It matches the
 /// window's height in `tauri.conf.json` and the input's in `style.css`.
@@ -52,7 +51,6 @@ pub fn hide_window(app: &AppHandle) {
     if let Err(error) = window(app).hide() {
         eprintln!("failed to hide the launcher: {error}");
     }
-    let _ = app.emit(HIDDEN_EVENT, ());
 }
 
 /// Hides the launcher when the webview asks, which it does on Escape.
@@ -74,11 +72,10 @@ pub fn resize_launcher(app: AppHandle, height: f64) {
 /// switch to another app. The app that took the keyboard keeps it, so this
 /// hides the window alone.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(false) = event {
-        if let Err(error) = window.hide() {
-            eprintln!("failed to hide the launcher: {error}");
-        }
-        let _ = window.app_handle().emit(HIDDEN_EVENT, ());
+    if let WindowEvent::Focused(false) = event
+        && let Err(error) = window.hide()
+    {
+        eprintln!("failed to hide the launcher: {error}");
     }
 }
 
@@ -98,7 +95,6 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
 
 fn try_hide(app: &AppHandle) -> tauri::Result<()> {
     window(app).hide()?;
-    app.emit(HIDDEN_EVENT, ())?;
     // Hiding the app as well makes macOS give the keyboard back to the app
     // that had it before the launcher was shown.
     #[cfg(target_os = "macos")]
