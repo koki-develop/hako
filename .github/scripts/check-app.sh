@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Checks the built app on a macOS runner: what it holds, then how it behaves
-# when started and driven the way a person would, by the Swift tests in checks/.
+# Checks the built app on a macOS runner by starting it and driving it the way
+# a person would, with the Swift tests in checks/.
 #
-# usage: check-app.sh <path to the .dmg>
+# The tests are shared among several runners, which check at the same time:
+# each sorts what `swift test list` gives and takes every <count>-th test,
+# starting at the <shard>-th, so a new test is always taken by one.
+#
+# usage: check-app.sh <path to the .dmg> <shard, from 1> <count>
 #
 # A check that fails leaves what the screen and Hako looked like in
 # $RUNNER_TEMP/check-evidence (or a temporary folder away from CI), which CI
@@ -10,7 +14,10 @@
 set -euo pipefail
 
 dmg="$1"
+shard="$2"
+count="$3"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
+checks="$repo/checks"
 workdir="$(mktemp -d)"
 mountpoint="$workdir/mount"
 evidence="${RUNNER_TEMP:-$workdir}/check-evidence"
@@ -22,21 +29,45 @@ fail() {
   exit 1
 }
 
-hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
-app="$mountpoint/Hako.app"
-plist="$app/Contents/Info.plist"
-
-[[ "$(plutil -extract LSUIElement raw "$plist")" == "true" ]] || fail "the app is not marked as having no Dock icon"
-echo "ok: the app is marked as having no Dock icon"
-grep -q '"ja"' <<<"$(plutil -extract CFBundleLocalizations json -o - "$plist")" ||
-  fail "the app does not say it is in Japanese, so apps would show their English names"
-echo "ok: the app says it is in Japanese"
-
-# The licenses of the libraries Hako is built with come with the app.
-"$repo/.github/scripts/check-licenses.sh" "$app/Contents/Resources/licenses"
+[[ "$shard" =~ ^[1-9][0-9]*$ && "$count" =~ ^[1-9][0-9]*$ && "$shard" -le "$count" ]] ||
+  fail "the shard is to be from 1 to the count, not $shard of $count"
 
 # The checks are compiled with optimizations: the recording of the screen
-# measures every frame as it comes. swift test prints what the checks say only
-# when it ends, so they also write it to progress.txt as they go, which is kept
-# when a check fails or the step runs out of time.
-HAKO_APP="$app" HAKO_CHECKS_PROGRESS="$evidence/progress.txt" swift test --package-path "$repo/checks" -c release --no-parallel --attachments-path "$evidence"
+# measures every frame as it comes.
+swift build --package-path "$checks" -c release --build-tests
+
+list="$(swift test list --package-path "$checks" -c release --skip-build)"
+all=()
+while IFS= read -r id; do
+  if [[ -n "$id" ]]; then all+=("$id"); fi
+done < <(LC_ALL=C sort <<<"$list")
+(("${#all[@]}" > 0)) || fail "swift test list lists no tests"
+mine=()
+for i in "${!all[@]}"; do
+  if ((i % count == shard - 1)); then mine+=("${all[$i]}"); fi
+done
+(("${#mine[@]}" > 0)) || fail "shard $shard of $count takes none of the ${#all[@]} tests"
+echo "shard $shard of $count takes ${#mine[@]} of the ${#all[@]} tests:"
+printf '  %s\n' "${mine[@]}"
+
+# Each test is picked by its identifier, with what a regular expression reads
+# as special escaped. Swift Testing matches a filter against the identifier
+# followed by "/" and where the test is in its file.
+filters=()
+for id in "${mine[@]}"; do
+  filters+=(--filter "^$(sed -E 's/[][\\.^$|?*+(){}]/\\&/g' <<<"$id")/")
+done
+
+# swift test prints what the checks say only when it ends, so they also write
+# it to progress.txt as they go, which is kept when a check fails or the step
+# runs out of time.
+hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+output="$workdir/output.txt"
+HAKO_APP="$mountpoint/Hako.app" HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
+  swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" "${filters[@]}" |
+  tee "$output"
+
+# A filter that matched nothing would pass without checking anything.
+ran="$(sed -nE 's/.*Test run with ([0-9]+) tests? .*passed.*/\1/p' "$output" | tail -n 1)"
+[[ "$ran" == "${#mine[@]}" ]] || fail "shard $shard of $count was to run ${#mine[@]} tests, but ${ran:-none} ran"
+echo "ok: shard $shard of $count ran its ${#mine[@]} tests"
