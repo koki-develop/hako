@@ -258,6 +258,7 @@ log_lines() {
 wait_for_log() {
   local pattern="$1" count="$2" step="$3"
   for _ in $(seq 1 30); do
+    kill -0 "$pid" 2>/dev/null || fail "$step: Hako is no longer running"
     if [[ "$(log_lines "$pattern")" -ge "$count" ]]; then
       echo "ok: $step"
       return
@@ -401,8 +402,8 @@ press 'keystroke "hakologgone"'
 wait_for_height list "the app about to be removed is listed"
 rm -rf "$HOME/Applications/HakoLogGone.app"
 press "key code 36"
-wait_for_log '\[ERROR\]\[hako_lib::apps\] failed to open an app: .*HakoLogGone\.app' 1 "the record says the app could not be opened"
-wait_for_log '\[ERROR\]\[page\] unhandled rejection: .*HakoLogGone\.app' 1 "the record has the failure the page did not handle"
+wait_for_log '\[ERROR\]\[hako_lib::apps\] failed to open an app: macOS could not open .*HakoLogGone\.app' 1 "the record says the app could not be opened"
+wait_for_log '\[ERROR\]\[page\] unhandled rejection: macOS could not open .*HakoLogGone\.app' 1 "the record has the failure the page did not handle"
 stop_app
 
 # With a file where the folder of the record goes, Hako cannot keep its
