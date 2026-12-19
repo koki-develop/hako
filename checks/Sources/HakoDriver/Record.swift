@@ -32,6 +32,16 @@ public enum Record {
         return try (text() ?? "").split(separator: "\n").filter { $0.contains(regex) }.count
     }
 
+    /// The number of the look of the last rebuild of the list of apps, which
+    /// Hako counts up each time the look of the Mac changes, or -1 before the
+    /// first.
+    public static func lastLook() throws -> Int {
+        let regex = /rebuilt the list of apps: .*, look ([0-9]+)/
+        return try (text() ?? "").split(separator: "\n").compactMap { line in
+            line.firstMatch(of: regex).flatMap { Int($0.1) }
+        }.max() ?? -1
+    }
+
     /// Waits until the record has at least that many lines matching the pattern.
     /// Hako writes some of them from other threads, so they come a moment later.
     public static func wait(

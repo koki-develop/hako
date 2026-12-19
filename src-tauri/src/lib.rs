@@ -46,6 +46,7 @@ pub fn run() {
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();
+    let icon_style = apps.clone();
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
     let usage = Arc::new(usage::Usage::default());
@@ -83,8 +84,10 @@ pub fn run() {
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
             tray::build(app)?;
+            icon_style.watch_icon_style(app);
             remember(app, &remembered);
             items::refresh(app);
+            launcher::finish(app);
             if !at_login {
                 launcher::show(app);
             }

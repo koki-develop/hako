@@ -1,12 +1,15 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
+mod platform;
+
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, WebviewWindow, Window,
-    WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, Theme, WebviewWindow,
+    Window, WindowEvent,
 };
 
 use crate::items;
 use crate::placement::{self, Display, Point};
+use platform::Material;
 
 /// The label `tauri.conf.json` gives the one window by default.
 const WINDOW_LABEL: &str = "main";
@@ -19,6 +22,22 @@ const SHOWN_EVENT: &str = "launcher-shown";
 /// while nobody sees it: macOS shows the window again with what it drew last,
 /// before the webview can draw anything new.
 const HIDDEN_EVENT: &str = "launcher-hidden";
+
+/// How far the glass is tinted toward black in dark mode, as dark as
+/// Spotlight, and toward white in light mode, so that the names on it read
+/// over a page of the other brightness too.
+const GLASS_TINT: f64 = 0.85;
+
+/// Finishes the window to the material `tauri.conf.json` put behind the page,
+/// and records which material that is. Once, before the launcher is first shown.
+pub fn finish(app: &AppHandle) {
+    match platform::finish(&window(app), corner_radius(app), GLASS_TINT) {
+        Ok(Material::LiquidGlass) => log::info!("the launcher shows Liquid Glass"),
+        Ok(Material::Hud) => log::info!("the launcher shows the HUD"),
+        Ok(Material::None) => log::error!("the launcher has no material"),
+        Err(error) => log::error!("failed to finish the launcher's material: {error}"),
+    }
+}
 
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
 /// The items are brought up to date meanwhile, so an app installed since the
@@ -93,14 +112,32 @@ pub fn resize_launcher(app: AppHandle, height: f64) {
     }
 }
 
+/// Whether the launcher is drawn in light or in dark: the appearance of the
+/// Mac, which the launcher follows.
+pub fn theme(app: &AppHandle) -> tauri::Result<Theme> {
+    window(app).theme()
+}
+
 /// Hides the launcher when it loses the keyboard: a click outside it, or a
 /// switch to another app. The app that took the keyboard keeps it, so this
 /// hides the window alone. It can also come after one of the other ways has
 /// hidden the launcher: the webview then empties itself twice, which changes
 /// nothing.
+///
+/// When the Mac changes between light and dark, the items are brought up to
+/// date, as some icons are drawn otherwise in each.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(false) = event {
-        hide_window(window.app_handle());
+    match event {
+        WindowEvent::Focused(false) => hide_window(window.app_handle()),
+        WindowEvent::ThemeChanged(theme) if window.label() == WINDOW_LABEL => {
+            let appearance = match theme {
+                Theme::Dark => "dark",
+                _ => "light",
+            };
+            log::info!("the appearance changed to {appearance}");
+            items::refresh(window.app_handle());
+        }
+        _ => {}
     }
 }
 
@@ -115,6 +152,7 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     app.show()?;
     window.show()?;
+    redraw_shadow(&window);
     window.set_focus()?;
     app.emit(SHOWN_EVENT, ())
 }
@@ -144,7 +182,30 @@ fn try_resize(app: &AppHandle, height: f64) -> tauri::Result<()> {
     // top edge is put back.
     let position = window.outer_position()?;
     set_height(&window, height)?;
-    window.set_position(position)
+    window.set_position(position)?;
+    redraw_shadow(&window);
+    Ok(())
+}
+
+/// macOS keeps the shadow of the window's shape when it was last drawn, which
+/// the glass leaves square at the corners, so it is drawn again whenever the
+/// window shows or changes size.
+fn redraw_shadow(window: &WebviewWindow) {
+    if let Err(error) = platform::redraw_shadow(window) {
+        log::error!("failed to redraw the launcher's shadow: {error}");
+    }
+}
+
+/// The radius of the corners `tauri.conf.json` gives the window effect.
+fn corner_radius(app: &AppHandle) -> f64 {
+    app.config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == WINDOW_LABEL)
+        .and_then(|window| window.window_effects.as_ref())
+        .and_then(|effects| effects.radius)
+        .unwrap_or(0.0)
 }
 
 fn set_height(window: &WebviewWindow, height: f64) -> tauri::Result<()> {

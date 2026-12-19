@@ -280,7 +280,10 @@ function App() {
                   aria-posinset={index + 1}
                   onClick={() => run(hit)}
                 >
-                  {/* The name beside it says all the icon does, and a row is not for dragging. */}
+                  {/* The name beside it says all the icon does, and a row is not for dragging.
+                      An icon at a new address keeps its image: WebKit shows the picture it had
+                      until the new one has loaded, which can take macOS seconds after the icon
+                      style changes, and an empty row would say less. */}
                   <img className="hit-icon" src={hit.icon} alt="" draggable={false} />
                   <span className="hit-name">{hit.name}</span>
                 </li>
