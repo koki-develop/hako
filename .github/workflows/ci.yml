@@ -70,4 +70,4 @@ jobs:
       - name: Check how the app is signed
         run: .github/scripts/check-signature.sh dmg/*.dmg
         env:
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID || 'ABCDE12345' }}
