@@ -11,9 +11,12 @@ struct Checks {}
 /// Hako, whether the check failed or not. A check that failed leaves what the
 /// screen and Hako looked like as attachments.
 ///
-/// `before` runs once the record is cleared and before Hako starts.
+/// `before` runs once the record is cleared and before Hako starts. With
+/// `remembering`, Hako starts with what it remembered when it last stopped,
+/// such as the apps opened from it; otherwise it starts remembering nothing.
 func withHako(
     _ arguments: [String] = [],
+    remembering: Bool = false,
     before: () throws -> Void = {},
     record: RecordSource = .file,
     _ body: (Hako) async throws -> Void
@@ -21,6 +24,9 @@ func withHako(
     try HakoApp.requireCI()
     tidyDesktop()
     try Record.clear()
+    if !remembering {
+        try Remembered.clear()
+    }
     try before()
     try await Pointer.park()
     say("--- starting Hako \(arguments.joined(separator: " "))")
@@ -78,7 +84,8 @@ func tidyDesktop() {
 }
 
 /// Hides the launcher Hako showed at its start and shows it again, as a person
-/// does before typing, and returns where it is. The launcher Hako shows when
+/// does before typing, and returns where it is. It shows every app, as nothing
+/// is typed. The launcher Hako shows when
 /// the checks start it does not always have the keyboard: macOS may leave it
 /// with the app that was in front. Option+Space gives it the keyboard.
 func showAgain(_ hako: Hako) async throws -> Placement {

@@ -23,6 +23,14 @@ const nova: Hit = {
   id: "app:/Applications/Nova.app",
   icon: "icon://localhost/%2FApplications%2FNova%2Eapp?v=3",
 };
+const calendar: Hit = {
+  name: "カレンダー",
+  id: "app:/System/Applications/Calendar.app",
+  icon: "icon://localhost/%2FSystem%2FApplications%2FCalendar%2Eapp?v=4",
+};
+// What Rust lists for an empty input: every app, the ones used lately first.
+const everyApp: Hit[] = [numbers, calendar, notes, nova];
+const everyName = ["Numbers", "カレンダー", "メモ", "Nova"];
 // App 01 to App 30: more apps than the eight the list shows at once.
 const many: Hit[] = Array.from({ length: 30 }, (_, index) => {
   const name = `App ${String(index + 1).padStart(2, "0")}`;
@@ -40,7 +48,7 @@ let answer: (query: string) => Hit[] | Promise<Hit[]>;
 beforeEach(() => {
   calls = [];
   commands = [];
-  answer = () => [notes, numbers, nova];
+  answer = (query) => (query.trim() === "" ? everyApp : [notes, numbers, nova]);
   mockIPC(
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
@@ -85,6 +93,35 @@ function selected(): string | undefined {
 
 function callsOf(command: string): Call[] {
   return calls.filter((call) => call.command === command);
+}
+
+// What the page asked of Rust besides the list, which it asks for from the
+// start.
+function asked(): string[] {
+  return commands.filter((command) => command !== "search_items");
+}
+
+// What the page searched for, in order.
+function queries(): unknown[] {
+  return callsOf("search_items").map((call) => call.args.query);
+}
+
+async function hide() {
+  await act(async () => {
+    await emit("launcher-hidden");
+  });
+}
+
+async function show() {
+  await act(async () => {
+    await emit("launcher-shown");
+  });
+}
+
+async function itemsChanged() {
+  await act(async () => {
+    await emit("items-changed");
+  });
 }
 
 // Presses ctrl+n as many times.
@@ -145,7 +182,7 @@ test("lists the apps that match what is typed, with the first one selected", asy
 
   await type("n");
 
-  expect(callsOf("search_items")).toEqual([{ command: "search_items", args: { query: "n" } }]);
+  expect(queries()).toEqual(["", "n"]);
   expect(listed()).toEqual(["メモ", "Numbers", "Nova"]);
   expect(selected()).toBe("メモ");
 });
@@ -175,24 +212,42 @@ test("names each row by its app alone for assistive technology", async () => {
   expect(screen.getByRole("option", { name: "メモ" })).toBe(screen.getAllByRole("option")[0]);
 });
 
-test("lists nothing and asks for nothing when the input is emptied", async () => {
+test("lists every app, with the first one selected, before anything is typed", async () => {
+  render(<App />);
+  await act(async () => {});
+
+  expect(queries()).toEqual([""]);
+  expect(listed()).toEqual(everyName);
+  expect(selected()).toBe("Numbers");
+});
+
+test("lists every app again when the input is emptied", async () => {
   render(<App />);
   await type("n");
 
   await type("");
 
-  expect(listed()).toEqual([]);
-  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n"]);
+  expect(listed()).toEqual(everyName);
+  expect(queries()).toEqual(["", "n", ""]);
 });
 
-test("lists nothing and asks for nothing when only spaces are left", async () => {
+test("lists every app when only spaces are left", async () => {
   render(<App />);
   await type("n");
 
   await type(" \u3000");
 
-  expect(listed()).toEqual([]);
-  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n"]);
+  expect(listed()).toEqual(everyName);
+  expect(queries()).toEqual(["", "n", " \u3000"]);
+});
+
+test("opens the first app listed on Enter before anything is typed", async () => {
+  render(<App />);
+  await act(async () => {});
+
+  press({ key: "Enter" });
+
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: numbers.id } }]);
 });
 
 test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends", async () => {
@@ -262,14 +317,15 @@ test("ignores an answer that comes after the answer to a later query", async () 
 
 test("ignores an answer that comes after the input is emptied", async () => {
   let answerFirst: (hits: Hit[]) => void = () => {};
-  answer = () => new Promise((resolve) => (answerFirst = resolve));
+  answer = (query) =>
+    query === "n" ? new Promise((resolve) => (answerFirst = resolve)) : everyApp;
   render(<App />);
   await type("n");
   await type("");
 
   await act(async () => answerFirst([notes, numbers]));
 
-  expect(listed()).toEqual([]);
+  expect(listed()).toEqual(everyName);
 });
 
 test("searches again when the apps change, keeping the selected app", async () => {
@@ -282,7 +338,7 @@ test("searches again when the apps change, keeping the selected app", async () =
     await emit("items-changed");
   });
 
-  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n", "n"]);
+  expect(queries()).toEqual(["", "n", "n"]);
   expect(listed()).toEqual(["Nova", "メモ", "Numbers"]);
   expect(selected()).toBe("Numbers");
 });
@@ -318,14 +374,17 @@ test("selects the first app when the selected app is gone after the apps change"
   expect(selected()).toBe("Nova");
 });
 
-test("asks for nothing when the apps change while the input is empty", async () => {
+test("lists every app again when the apps change while the input is empty, keeping the selected app", async () => {
   render(<App />);
+  await act(async () => {});
+  press({ key: "n", ctrlKey: true });
+  answer = () => [nova, calendar, numbers];
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
-  expect(callsOf("search_items")).toEqual([]);
+  expect(queries()).toEqual(["", ""]);
+  expect(listed()).toEqual(["Nova", "カレンダー", "Numbers"]);
+  expect(selected()).toBe("カレンダー");
 });
 
 test("opens the selected app on Enter", async () => {
@@ -348,7 +407,8 @@ test("keeps the selected item by its id when two items share a name", async () =
   answer = () => [first, second];
   render(<App />);
   await type("d");
-  // The first is selected. Kept by name or by place, the second would be
+  press({ key: "n", ctrlKey: true });
+  // The second is selected. Kept by name or by place, the first would be
   // selected once the order changes.
   answer = () => [second, first];
 
@@ -357,7 +417,7 @@ test("keeps the selected item by its id when two items share a name", async () =
   });
   press({ key: "Enter" });
 
-  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: first.id } }]);
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: second.id } }]);
 });
 
 test("names the list of items for assistive technology", async () => {
@@ -400,7 +460,7 @@ test("hides the launcher on Escape", () => {
 
   fireEvent.keyDown(searchInput(), { key: "Escape" });
 
-  expect(commands).toEqual(["hide_launcher"]);
+  expect(asked()).toEqual(["hide_launcher"]);
 });
 
 test("hides the launcher on Escape while apps are listed", async () => {
@@ -423,7 +483,7 @@ test.each([
 
   fireEvent.keyDown(searchInput(), init);
 
-  expect(commands).toEqual([]);
+  expect(asked()).toEqual([]);
 });
 
 test("keeps the launcher on other keys", () => {
@@ -431,73 +491,130 @@ test("keeps the launcher on other keys", () => {
 
   fireEvent.keyDown(searchInput(), { key: "a" });
 
-  expect(commands).toEqual([]);
+  expect(asked()).toEqual([]);
 });
 
-test("clears the input and the apps, and focuses the input, each time the launcher is shown", async () => {
+test("focuses the input each time the launcher is shown", async () => {
   render(<App />);
-  await type("n");
+  await hide();
   const input = searchInput();
   input.blur();
 
-  await act(async () => {
-    await emit("launcher-shown");
-  });
+  await show();
 
-  expect(input.value).toBe("");
-  expect(listed()).toEqual([]);
   expect(document.activeElement).toBe(input);
 });
 
-test("empties the input and the apps when the launcher is hidden, before it is shown again", async () => {
+test("empties text that reached the input after the launcher was hidden, when it is shown", async () => {
   render(<App />);
+  await hide();
   await type("n");
 
-  await act(async () => {
-    await emit("launcher-hidden");
-  });
+  await show();
 
   expect(searchInput().value).toBe("");
-  expect(listed()).toEqual([]);
+  expect(listed()).toEqual(everyName);
 });
 
-test("fits the window to the input alone when the launcher is hidden", async () => {
+test("keeps the list made while the launcher was hidden, and a selection moved since it was shown", async () => {
   render(<App />);
+  await hide();
+  await show();
+
+  press({ key: "n", ctrlKey: true });
+  await act(async () => {});
+
+  expect(queries()).toEqual(["", ""]);
+  expect(selected()).toBe("カレンダー");
+});
+
+test("lists every app at once when the launcher is hidden, before the new list comes", async () => {
+  render(<App />);
+  await act(async () => {});
+  await type("n");
+  // The list asked for when the launcher is hidden never comes.
+  answer = () => new Promise(() => {});
+
+  await hide();
+
+  expect(searchInput().value).toBe("");
+  expect(listed()).toEqual(everyName);
+  expect(selected()).toBe("Numbers");
+});
+
+test("lists every app again when the launcher is hidden, with the first selected", async () => {
+  render(<App />);
+  await act(async () => {});
+  press({ key: "n", ctrlKey: true });
+  answer = () => [nova, numbers];
+
+  await hide();
+
+  expect(queries()).toEqual(["", ""]);
+  expect(listed()).toEqual(["Nova", "Numbers"]);
+  expect(selected()).toBe("Nova");
+});
+
+test("fits the window to every app when the launcher is hidden", async () => {
+  render(<App />);
+  await act(async () => {});
   await type("n");
 
-  await act(async () => {
-    await emit("launcher-hidden");
-  });
+  await hide();
 
-  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([180, 60]);
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 180, 220]);
 });
 
 test("ignores an answer that comes after the launcher is hidden", async () => {
   let answerFirst: (hits: Hit[]) => void = () => {};
-  answer = () => new Promise((resolve) => (answerFirst = resolve));
+  answer = (query) =>
+    query === "n" ? new Promise((resolve) => (answerFirst = resolve)) : everyApp;
   render(<App />);
   await type("n");
-  await act(async () => {
-    await emit("launcher-hidden");
-  });
+  await hide();
 
   await act(async () => answerFirst([notes, numbers]));
 
-  expect(listed()).toEqual([]);
+  expect(listed()).toEqual(everyName);
 });
 
-test("asks for nothing when the apps change after the launcher is hidden", async () => {
+test("selects the first app when the apps change their order under a selection nobody moved", async () => {
   render(<App />);
-  await type("n");
-  await act(async () => {
-    await emit("launcher-hidden");
-  });
+  await act(async () => {});
+  // An app opened from the launcher is recorded as used after it is shown again.
+  answer = () => [nova, numbers, calendar, notes];
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
-  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n"]);
+  expect(listed()).toEqual(["Nova", "Numbers", "カレンダー", "メモ"]);
+  expect(selected()).toBe("Nova");
+});
+
+test("keeps a selection moved right after the launcher is shown, when the list asked for on hiding comes late", async () => {
+  render(<App />);
+  await act(async () => {});
+  let answerHidden: (hits: Hit[]) => void = () => {};
+  answer = () => new Promise((resolve) => (answerHidden = resolve));
+  await hide();
+  await show();
+  press({ key: "n", ctrlKey: true });
+
+  await act(async () => answerHidden([nova, calendar, numbers]));
+
+  expect(listed()).toEqual(["Nova", "カレンダー", "Numbers"]);
+  expect(selected()).toBe("カレンダー");
+});
+
+test("selects the first app when the apps change while the launcher is hidden", async () => {
+  render(<App />);
+  await hide();
+  // An app opened from the launcher is now used the most.
+  answer = () => [nova, numbers, calendar, notes];
+
+  await itemsChanged();
+
+  expect(listed()).toEqual(["Nova", "Numbers", "カレンダー", "メモ"]);
+  expect(selected()).toBe("Nova");
 });
 
 test("starts the list at the top, with the first app selected, when the launcher comes back", async () => {
@@ -521,23 +638,22 @@ test("starts the list at the top, with the first app selected, when the launcher
 
 test("fits the window to the apps listed", async () => {
   render(<App />);
+  await act(async () => {});
 
   await type("n");
   await type("");
 
-  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([180, 60]);
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 180, 220]);
 });
 
-test("fits the window again after the launcher is shown again", async () => {
+test("fits the window as it was left when the launcher is shown again", async () => {
   render(<App />);
-  await type("n");
-  await act(async () => {
-    await emit("launcher-shown");
-  });
+  await hide();
 
+  await show();
   await type("n");
 
-  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([180, 180]);
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 180]);
 });
 
 test("lists every app that matches, and draws only the ones near the window", async () => {

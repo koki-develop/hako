@@ -21,13 +21,14 @@ extension Checks {
                         for: "the list of apps is rebuilt after the start", in: hako,
                         lines: "rebuilt the list of apps")
                     let rebuilt = try Record.count("rebuilt the list of apps")
-                    let placement = try await showAgain(hako)
+                    _ = try await showAgain(hako)
                     try await Record.wait(
                         for: "the list of apps is rebuilt when the launcher is shown again",
                         in: hako, lines: "rebuilt the list of apps", count: rebuilt + 1)
                     try await Keyboard.type("hakologgone")
-                    try await Launcher.waitHeight(
-                        .list, placement, hako, "the app about to be removed is listed")
+                    try await waitView(hako, "the app about to be removed is listed") {
+                        $0.input == "hakologgone" && $0.selected == "HakoLogGone"
+                    }
                     try apps.remove("HakoLogGone")
                     try await Keyboard.press(.enter)
                     try await Record.wait(
