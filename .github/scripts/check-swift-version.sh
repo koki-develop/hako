@@ -12,6 +12,11 @@ if [ -z "$have" ]; then
   echo "FAILED: could not read the version of swift" >&2
   exit 1
 fi
+# swift prints a release x.y.0 as x.y, and mise.toml names it x.y.0.
+case "$have" in
+  *.*.*) ;;
+  *) have="$have.0" ;;
+esac
 if [ "$want" != "$have" ]; then
   echo "FAILED: mise.toml gives Linux Swift $want, and the Xcode of CI has Swift $have." >&2
   echo "Change them together: the version of swift in mise.toml and DEVELOPER_DIR in .github/workflows/_verify.yml." >&2
