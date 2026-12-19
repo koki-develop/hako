@@ -1,4 +1,11 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   type Hit,
@@ -9,11 +16,27 @@ import {
   resizeLauncher,
   searchApps,
 } from "./backend";
+import {
+  drawn,
+  listed,
+  MAX_HEIGHT,
+  moved,
+  relisted,
+  ROW_HEIGHT,
+  scrolled,
+  type View,
+} from "./list";
 
-// The apps listed, which query they answer, and which one is selected.
-type Results = { query: string; hits: Hit[]; selected: number };
+// The apps listed, which query they answer, and the list as it is seen: which
+// app is selected and how far the list is scrolled.
+type Results = { query: string; hits: Hit[]; view: View };
 
-const NO_RESULTS: Results = { query: "", hits: [], selected: 0 };
+const NO_RESULTS: Results = { query: "", hits: [], view: listed(0) };
+// The sizes the list is drawn with come from where its scrolling is worked out.
+const LIST_SIZES = {
+  "--list-height": `${MAX_HEIGHT}px`,
+  "--row-height": `${ROW_HEIGHT}px`,
+} as CSSProperties;
 // The height Rust gives the window each time it shows the launcher: the input
 // alone. It matches the window's height in tauri.conf.json.
 const INPUT_HEIGHT = 60;
@@ -23,6 +46,7 @@ function App() {
   const [results, setResults] = useState<Results>(NO_RESULTS);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   // The query the latest search asked about, read when the apps change.
   const queryRef = useRef("");
   // Counts the searches, so that an answer to an older one is dropped.
@@ -30,23 +54,26 @@ function App() {
   const windowHeight = useRef(INPUT_HEIGHT);
 
   // Lists the apps that match the text. With keepSelected, the app selected
-  // when the answer arrives stays selected if it is still listed and the list
-  // answers the same text; after new text, the first app is selected.
+  // when the answer arrives stays selected, and the list stays where it is, if
+  // the app is still listed and the list answers the same text; after new
+  // text, the first app is selected and the list starts at the top.
   function search(text: string, keepSelected = false) {
     queryRef.current = text;
-    const count = ++searchCount.current;
+    const asked = ++searchCount.current;
     if (text.trim() === "") {
       setResults(NO_RESULTS);
       return;
     }
 
     void searchApps(text).then((hits) => {
-      if (count !== searchCount.current) return;
+      if (asked !== searchCount.current) return;
       setResults((current) => {
         const keep = keepSelected && current.query === text;
-        const path = keep ? current.hits[current.selected]?.path : undefined;
+        const path = keep ? current.hits[current.view.selected]?.path : undefined;
         const selected = hits.findIndex((hit) => hit.path === path);
-        return { query: text, hits, selected: Math.max(selected, 0) };
+        const view =
+          selected < 0 ? listed(hits.length) : relisted(current.view, hits.length, selected);
+        return { query: text, hits, view };
       });
     });
   }
@@ -67,7 +94,21 @@ function App() {
     };
   }, []);
 
-  // The window is only as tall as what it shows, so it grows with the list.
+  // A press anywhere but in the input would take the keyboard from the input,
+  // and with it the keys that move the selection, open an app and hide the
+  // launcher. So nothing else in the window answers a press.
+  useEffect(() => {
+    function keepFocus(event: MouseEvent) {
+      if (event.target !== inputRef.current) event.preventDefault();
+    }
+
+    document.addEventListener("mousedown", keepFocus);
+    return () => document.removeEventListener("mousedown", keepFocus);
+  }, []);
+
+  // The window is only as tall as what it shows, so it grows with the list,
+  // until the list is as tall as it gets and scrolls.
+  const count = results.hits.length;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -76,7 +117,23 @@ function App() {
 
     windowHeight.current = height;
     void resizeLauncher(height);
-  }, [results.hits]);
+  }, [count]);
+
+  // Scrolls the list each time it places itself, and at no other time: a
+  // scroll by hand is only followed.
+  const { placed } = results.view;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = placed.top;
+  }, [placed]);
+
+  // Takes the view the list has after something happened to it.
+  function see(change: (view: View) => View) {
+    setResults((current) => {
+      const view = change(current.view);
+      return view === current.view ? current : { ...current, view };
+    });
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Keys during a composition belong to the input method. WebKit reports
@@ -90,7 +147,7 @@ function App() {
     }
 
     if (event.key === "Enter") {
-      const hit = results.hits[results.selected];
+      const hit = results.hits[results.view.selected];
       if (!hit) return;
       event.preventDefault();
       void openApp(hit.path);
@@ -101,11 +158,13 @@ function App() {
     if (step === 0) return;
     // Otherwise the input would move its cursor as well.
     event.preventDefault();
-    setResults((current) => ({
-      ...current,
-      selected: Math.min(Math.max(current.selected + step, 0), current.hits.length - 1),
-    }));
+    // A scroll by hand is heard of a moment after it happens, and the key can
+    // come first.
+    const top = listRef.current?.scrollTop ?? 0;
+    see((view) => moved(scrolled(view, top), step));
   }
+
+  const rows = drawn(results.view);
 
   return (
     <div ref={rootRef} className="launcher">
@@ -130,19 +189,40 @@ function App() {
         autoComplete="off"
         autoCapitalize="off"
       />
-      {results.hits.length > 0 && (
-        <ul className="hits" role="listbox" aria-label="アプリ">
-          {results.hits.map((hit, index) => (
-            <li
-              key={hit.path}
-              className="hit"
-              role="option"
-              aria-selected={index === results.selected}
-            >
-              {hit.name}
-            </li>
-          ))}
-        </ul>
+      {count > 0 && (
+        <div
+          ref={listRef}
+          className="hits"
+          style={LIST_SIZES}
+          onScroll={(event) => {
+            const top = event.currentTarget.scrollTop;
+            see((view) => scrolled(view, top));
+          }}
+        >
+          {/* Only the apps near the window are drawn. The padding stands in for the rest. */}
+          <ul
+            className="rows"
+            role="listbox"
+            aria-label="アプリ"
+            style={{ paddingTop: rows.before, paddingBottom: rows.after }}
+          >
+            {results.hits.slice(rows.first, rows.last).map((hit, offset) => {
+              const index = rows.first + offset;
+              return (
+                <li
+                  key={hit.path}
+                  className="hit"
+                  role="option"
+                  aria-selected={index === results.view.selected}
+                  aria-setsize={count}
+                  aria-posinset={index + 1}
+                >
+                  {hit.name}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );
