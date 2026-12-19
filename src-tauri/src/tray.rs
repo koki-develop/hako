@@ -13,7 +13,7 @@ const QUIT_ID: &str = "quit";
 /// Puts the icon in the menu bar. The app keeps it there until it exits.
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let launches_at_login = autostart::is_enabled(app).unwrap_or_else(|error| {
-        eprintln!("failed to read whether Hako starts at login: {error}");
+        log::error!("failed to read whether Hako starts at login: {error}");
         false
     });
     let launch_at_login = CheckMenuItem::with_id(
@@ -44,6 +44,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             if event.id() == LAUNCH_AT_LOGIN_ID {
                 apply_launch_at_login(app, &launch_at_login);
             } else if event.id() == QUIT_ID {
+                log::info!("quitting from the menu bar");
                 app.exit(0);
             }
         })
@@ -58,14 +59,17 @@ fn apply_launch_at_login(app: &AppHandle, item: &CheckMenuItem<Wry>) {
     let enabled = match item.is_checked() {
         Ok(enabled) => enabled,
         Err(error) => {
-            eprintln!("failed to read the launch at login check mark: {error}");
+            log::error!("failed to read the launch at login check mark: {error}");
             return;
         }
     };
-    if let Err(error) = autostart::set_enabled(app, enabled) {
-        eprintln!("failed to change whether Hako starts at login: {error}");
-        if let Err(error) = item.set_checked(!enabled) {
-            eprintln!("failed to restore the launch at login check mark: {error}");
+    match autostart::set_enabled(app, enabled) {
+        Ok(()) => log::info!("set Hako to start at login: {enabled}"),
+        Err(error) => {
+            log::error!("failed to change whether Hako starts at login: {error}");
+            if let Err(error) = item.set_checked(!enabled) {
+                log::error!("failed to restore the launch at login check mark: {error}");
+            }
         }
     }
 }

@@ -12,6 +12,10 @@ mountpoint="$workdir/mount"
 mkdir "$mountpoint"
 pid=""
 test_apps=()
+# The folder of the record Hako keeps, and whether a file stands in its place.
+log_dir=""
+log_file=""
+log_blocked=""
 
 stop_app() {
   if [[ -n "$pid" ]]; then
@@ -22,7 +26,16 @@ stop_app() {
 }
 
 cleanup() {
+  local status=$?
   stop_app
+  if [[ -n "$log_blocked" ]]; then
+    rm -f "$log_dir"
+    if [[ -d "$workdir/record" ]]; then mv "$workdir/record" "$log_dir"; fi
+  fi
+  if [[ -f "$log_file" ]]; then
+    echo "--- the record Hako kept, $log_file (exit status $status):"
+    cat "$log_file"
+  fi
   hdiutil detach "$mountpoint" >/dev/null 2>&1 || true
   if ((${#test_apps[@]})); then rm -rf "${test_apps[@]}"; fi
 }
@@ -412,6 +425,30 @@ wait_for_opened() {
   fail "$step (opened: $(opened))"
 }
 
+# Prints how many lines of the record match the pattern, 0 when there is none.
+log_lines() {
+  if [[ -f "$log_file" ]]; then
+    grep -c -E -- "$1" "$log_file" || true
+  else
+    echo 0
+  fi
+}
+
+# Waits until the record has at least that many lines matching the pattern.
+# Hako writes some of them from other threads, so they come a moment later.
+wait_for_log() {
+  local pattern="$1" count="$2" step="$3"
+  for _ in $(seq 1 30); do
+    kill -0 "$pid" 2>/dev/null || fail "$step: Hako is no longer running"
+    if [[ "$(log_lines "$pattern")" -ge "$count" ]]; then
+      echo "ok: $step"
+      return
+    fi
+    sleep 0.5
+  done
+  fail "$step (lines like \"$pattern\": $(log_lines "$pattern"))"
+}
+
 # Presses a key the way a person does: a moment after the window has changed.
 press() {
   sleep 1
@@ -437,6 +474,17 @@ app="$mountpoint/Hako.app"
 plist="$app/Contents/Info.plist"
 executable="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
 
+# The record is kept in the folder macOS keeps the logs of apps in, named by
+# the identifier of the app. The checks start from none, so what is in it
+# comes from this run.
+log_dir="$HOME/Library/Logs/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
+log_file="$log_dir/hako.log"
+rm -rf "$log_dir"
+# The commit the build says it was made from: CI passes it, and a build
+# without it says "local".
+expected_commit="${HAKO_COMMIT:-local}"
+expected_commit="${expected_commit:0:7}"
+
 [[ "$(plutil -extract LSUIElement raw "$plist")" == "true" ]] || fail "the app is not marked as having no Dock icon"
 echo "ok: the app is marked as having no Dock icon"
 plutil -extract CFBundleLocalizations json -o - "$plist" | grep -q '"ja"' ||
@@ -450,9 +498,13 @@ echo "ok: the app says it is in Japanese"
 "$executable" &
 pid=$!
 wait_for_launcher 1 "starting Hako shows the launcher"
+wait_for_log "started \\(commit $expected_commit, at login: false\\)" 1 "the record says Hako started, and from which commit"
+wait_for_log "registered the global hotkeys" 1 "the record says the hotkeys were registered"
+wait_for_log "rebuilt the list of apps: [0-9]+ apps" 1 "the record says the list of apps was rebuilt"
 
 press "key code 49 using option down"
 wait_for_launcher 0 "Option+Space hides the launcher"
+wait_for_log "Option\\+Space pressed" 1 "the record says Option+Space was pressed"
 press "key code 49 using option down"
 wait_for_launcher 1 "Option+Space shows the launcher"
 
@@ -474,6 +526,7 @@ for _ in $(seq 1 10); do
   sleep 0.5
 done
 echo "ok: a start at login does not show the launcher"
+wait_for_log "started \\(commit $expected_commit, at login: true\\)" 1 "the record says Hako started at login"
 press "key code 49 using option down"
 wait_for_launcher 1 "Option+Space shows the launcher after a start at login"
 stop_app
@@ -571,3 +624,46 @@ wait_for_height list "the Finder is listed"
 press "key code 36"
 wait_for_front Finder "Enter opens the Finder"
 wait_for_launcher 0 "opening the Finder hides the launcher"
+
+# The record keeps nothing typed into the launcher.
+[[ -f "$log_file" ]] || fail "there is no record at $log_file"
+if grep -q 'テキスト' "$log_file"; then
+  fail "the record has the text typed into the launcher"
+fi
+echo "ok: the record does not have the text typed into the launcher"
+stop_app
+
+# An app that is gone by the time Enter is pressed cannot be opened, and the
+# record keeps that twice: Rust saying so, and the page not handling it. The
+# app is removed only once the rebuild that listed it is done; the one the
+# start asks for is the only one, as the launcher is shown while it runs.
+make_test_app HakoLogGone "$workdir/gone-opened"
+rebuilt="$(log_lines 'rebuilt the list of apps')"
+"$executable" -AppleLanguages '(ja)' &
+pid=$!
+wait_for_launcher 1 "starting Hako to open an app that will be gone shows the launcher"
+read -r shown_top input_height <<<"$(launcher_frame)"
+wait_for_log 'rebuilt the list of apps' "$((rebuilt + 1))" "the list of apps is rebuilt after the start"
+press 'keystroke "hakologgone"'
+wait_for_height list "the app about to be removed is listed"
+rm -rf "$HOME/Applications/HakoLogGone.app"
+press "key code 36"
+wait_for_log '\[ERROR\]\[hako_lib::apps\] failed to open an app: macOS could not open .*HakoLogGone\.app' 1 "the record says the app could not be opened"
+wait_for_log '\[ERROR\]\[page\] unhandled rejection: macOS could not open .*HakoLogGone\.app' 1 "the record has the failure the page did not handle"
+stop_app
+
+# With a file where the folder of the record goes, Hako cannot keep its
+# record. It starts all the same, and says why on standard error.
+mv "$log_dir" "$workdir/record"
+log_blocked=1
+touch "$log_dir"
+"$executable" 2>"$workdir/stderr" &
+pid=$!
+wait_for_launcher 1 "Hako starts when it cannot keep its record in a file"
+for _ in $(seq 1 30); do
+  grep -q "could not keep the record in a file" "$workdir/stderr" && break
+  sleep 0.5
+done
+grep -q "could not keep the record in a file" "$workdir/stderr" ||
+  fail "standard error does not say why the record is not kept ($(cat "$workdir/stderr"))"
+echo "ok: standard error says why the record is not kept"

@@ -21,6 +21,8 @@ percent-encoding = "=2.3.2"
 plist = "=1.10.5"
 serde = { version = "=1.0.230", features = ["derive"] }
 unicode-normalization = "=0.1.26"
+tauri-plugin-log = "=2.10.2"
+log = "=0.4.35"
 
 # objc2 does not build for targets other than Apple's.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -45,3 +47,9 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSWorkspace",
   "objc2-core-foundation",
 ] }
+
+# Failures go to Hako's record (logging.rs) through `log`, not straight to
+# standard output or error, where nothing keeps them.
+[lints.clippy]
+print_stderr = "deny"
+print_stdout = "deny"

@@ -7,6 +7,7 @@ Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher
 The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and the list.
 
 - `lib.rs` — wires the modules into the Tauri app.
+- `logging.rs` — the record Hako keeps of what it did and what failed (see "The record" below), and the `record_page_error` command.
 - `launcher.rs` — the launcher window: show, hide, toggle, and the `hide_launcher` and `resize_launcher` commands. The window is as tall as the input when shown, and the page asks for more room for the list.
 - `apps.rs` — the apps the launcher can open: the list of them, the `search_apps` and `open_app` commands, and the `icon` protocol. The list is rebuilt on a background thread at start and each time the launcher is shown, and the page hears `apps-changed` when it is ready. A search result carries the address of each app's icon, not the picture, and the protocol answers the page asking at that address, for the apps in the list alone.
 - `apps/scan.rs` — looking for the apps on disk: where it looks, their names, and when each last changed. No Tauri types.
@@ -21,11 +22,21 @@ The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and 
 - `licenses/` (in `src-tauri/`, not `src-tauri/src/`) — the licenses of the libraries Hako is built with, which go in the app. `generate.sh` writes them, `about.toml` says which licenses a crate may have and where the text of a license is for the crates cargo-about finds none for, and `rust-crates.hbs` is the page cargo-about fills in. oxfmt leaves `.hbs` files alone (`ignorePatterns` in `.oxfmtrc.json`): it reads them as Glimmer templates, and cannot read this one.
 - `src/App.tsx` — the input and the list, a row of which is the icon of an app and its name. It asks Rust for the apps that match, opens the selected one, hides the launcher on Escape, sizes the window to what it shows, empties itself when Rust says the launcher was shown, and searches again when Rust says the apps changed. It draws only the rows `list.ts` says to, scrolls the list only when `list.ts` places it, and keeps the keyboard in the input when anything else is pressed.
 - `src/list.ts` — a list longer than the window that shows it: which row is selected, how far it is scrolled, and which rows are drawn. The sizes of the list are written here, and the page hands them to the CSS. Pure, no React and nothing about apps.
-- `src/backend.ts` — what the page asks of Rust (`search_apps`, `open_app`, `hide_launcher`, `resize_launcher`) and hears from it (`launcher-shown`, `apps-changed`). The names of the commands and the events are written here and nowhere else in the page.
+- `src/uncaught.ts` — hands Rust the errors and rejections nothing on the page handled, for the record. `main.tsx` starts it before the first render.
+- `src/backend.ts` — what the page asks of Rust (`search_apps`, `open_app`, `hide_launcher`, `resize_launcher`, `record_page_error`) and hears from it (`launcher-shown`, `apps-changed`). The names of the commands and the events are written here and nowhere else in the page.
 
 The window (size, glass, no decorations) is declared in `src-tauri/tauri.conf.json`. So is what goes in the app besides the code: the licenses, in `Contents/Resources/licenses`. `src-tauri/Info.plist` is merged into the bundle: it hides the Dock icon, and declares Japanese and English, without which macOS gives Hako the English names of apps.
 
 Development happens on Linux, so the Rust code has to compile there: APIs that exist on macOS alone go behind `#[cfg(target_os = "macos")]`, and crates that build only for Apple targets (objc2 and its frameworks) go under `[target.'cfg(target_os = "macos")'.dependencies]`. Linux builds are for `cargo check` and `cargo test`, not for use.
+
+## The record
+
+Hako keeps a record of what it did and what failed in `~/Library/Logs/me.koki.hako/hako.log`, through the official log plugin (`tauri-plugin-log`), set up in `logging.rs` alone. The rest of the code writes to it with the `log` macros: `log::error!` for a failure, `log::info!` for an event worth knowing about later (starting, the hotkeys, a rebuild of the list, opening an app). Printing to standard output or error is denied by clippy (`[lints.clippy]` in `Cargo.toml`), as nothing keeps it; a build script that has to print allows it there alone.
+
+- A file is set aside at 1 MB and four are kept, so the record stays under about 5 MB and the oldest lines go first. Nothing is removed by age. When the file cannot be kept, the record goes to standard error alone and Hako starts all the same.
+- Panics are recorded. A failure before `setup` runs, while Tauri makes the window and the plugins, is not: the record starts in `setup`.
+- The start says the commit Hako was built from, which CI passes in `HAKO_COMMIT` (the head of a pull request). A build made elsewhere says `local`.
+- The record keeps what Hako tried to do and what happened: paths of apps, counts, times, the text of errors. It never keeps what the user typed or the content they work with (the clipboard, tasks, what is said to an agent), and Hako's own errors do not put that content in their text. A message from the page is put on one line and cut. The lines of dependencies are theirs: when a dependency is added, look at what it records at Info and above.
 
 ## Stack
 
@@ -98,14 +109,14 @@ pre-push runs `betterleaks git`.
 
 Vitest + Testing Library in jsdom. Spec files are `*.spec.ts` / `*.spec.tsx`, colocated next to the source they cover.
 
-Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the list scrolling, clicks) is checked in CI by `.github/scripts/check-app.sh`.
+Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the list scrolling, clicks, the record) is checked in CI by `.github/scripts/check-app.sh`.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`.
 
 - `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
-- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, checks that the app has the licenses of its libraries, starts the app, presses its keys (Option+Space, Escape, typing, ctrl+n, ctrl+p, Enter), clicks and turns the wheel, to check that the launcher shows and hides, that apps are found, shown with their icons and opened, and that a long list scrolls and keeps the selected app in the window, then uploads the dmg as the `hako-macos-arm64` artifact.
+- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, checks that the app has the licenses of its libraries, starts the app, presses its keys (Option+Space, Escape, typing, ctrl+n, ctrl+p, Enter), clicks and turns the wheel, to check that the launcher shows and hides, that apps are found, shown with their icons and opened, that a long list scrolls and keeps the selected app in the window, and what the record keeps, then uploads the dmg as the `hako-macos-arm64` artifact.
 
 The licenses are checked by `.github/scripts/check-licenses.sh`, against what cargo links into the app and what `package.json` depends on. It takes a folder, so it runs on Linux too, on what `bun run licenses` wrote: `.github/scripts/check-licenses.sh src-tauri/target/licenses aarch64-apple-darwin`.
 

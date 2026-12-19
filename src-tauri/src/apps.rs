@@ -12,7 +12,7 @@ mod testing;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use serde::Serialize;
 use tauri::http::header::CONTENT_TYPE;
@@ -200,12 +200,18 @@ pub fn rebuild(app: &AppHandle) {
     let home = app.path().home_dir().ok();
     let app = app.clone();
     std::thread::spawn(move || {
+        let started = Instant::now();
         let apps = platform::with_pool(|| {
             scan::collect(&scan::locations(home.as_deref()), platform::display_name)
         });
+        log::info!(
+            "rebuilt the list of apps: {} apps in {} ms",
+            apps.len(),
+            started.elapsed().as_millis()
+        );
         app.state::<Catalog>().finish_rebuild(apps);
         if let Err(error) = app.emit(CHANGED_EVENT, ()) {
-            eprintln!("failed to tell the webview the apps changed: {error}");
+            log::error!("failed to tell the webview the apps changed: {error}");
         }
     });
 }
@@ -238,7 +244,11 @@ pub fn search_apps(catalog: State<Catalog>, query: String) -> Vec<Hit> {
 pub fn open_app(app: AppHandle, catalog: State<Catalog>, path: String) -> Result<(), String> {
     // Asked while Hako is in front: since macOS 14 an app opened at the
     // request of one that is not in front may stay behind.
-    open_listed(&catalog, &path, platform::open)?;
+    if let Err(error) = open_listed(&catalog, &path, platform::open) {
+        log::error!("failed to open an app: {error}");
+        return Err(error);
+    }
+    log::info!("opened {path}");
     launcher::hide_window(&app);
     Ok(())
 }
