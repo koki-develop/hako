@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [broken]
+        mode: [reopen, broken]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       HAKO_COMMIT: 07fec89
@@ -83,4 +83,4 @@ jobs:
           done
       - if: always()
         run: |
-          grep -E "^(FAILED|ok: the launcher shown again)" "$RUNNER_TEMP/ev/progress.txt" | cut -c1-600 || true
+          grep -E "^(FAILED|ok: the launcher shown again|probe)" "$RUNNER_TEMP/ev/progress.txt" | cut -c1-600 || true

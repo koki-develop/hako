@@ -7,6 +7,7 @@ import ScreenCaptureKit
 /// One frame of the screen that changed: how bright the input of the launcher is
 /// on average, and how many pixels of its text area are an edge of a letter.
 public struct Frame: Sendable, CustomStringConvertible {
+    /// When the screen showed it, in the seconds of `Recording.now()`.
     public let time: Double
     public let brightness: Int
     public let edges: Int
@@ -65,6 +66,20 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
         return recording
     }
 
+    /// The time of the clock frames are timed by, in seconds.
+    public static func now() -> Double {
+        seconds(mach_absolute_time())
+    }
+
+    private static func seconds(_ ticks: UInt64) -> Double {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        return Double(ticks) * Double(base.numer) / Double(base.denom) / 1_000_000_000
+    }
+
+    /// PROBE: the longest a frame waited before it was measured.
+    public var lastLag: Double = 0
+
     /// Stops recording, and returns the frames that changed.
     public func stop() async throws -> [Frame] {
         try await stream?.stopCapture()
@@ -87,8 +102,11 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
         let look = Look.measure(
             address.assumingMemoryBound(to: UInt8.self),
             rowBytes: CVPixelBufferGetBytesPerRow(buffer), left: left, top: top, width: width)
-        let frame = Frame(
-            time: Date().timeIntervalSince1970, brightness: look.brightness, edges: look.edges)
+        // Frames can wait in the queue while the ones before them are measured,
+        // so a frame is timed by when the screen showed it, not when it arrived.
+        let shown = (info.first?[.displayTime] as? UInt64).map(Self.seconds) ?? Self.now()
+        lastLag = max(lastLag, Self.now() - shown)
+        let frame = Frame(time: shown, brightness: look.brightness, edges: look.edges)
         lock.withLock { frames.append(frame) }
     }
 }

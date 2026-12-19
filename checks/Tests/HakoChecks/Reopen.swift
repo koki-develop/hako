@@ -64,14 +64,14 @@ extension Checks {
                         try await way.hide()
                         try await Launcher.waitHidden(
                             hako, "\(name) hides the launcher while it shows typed text")
-                        hiddenAt = Date().timeIntervalSince1970
+                        hiddenAt = Recording.now()
                         try await pause(.seconds(1))
                         try Screen.shootAll(to: hidden)
                         whileHidden = try Look.measure(
                             picture: hidden, left: Int(frame.minX), top: Int(placement.top),
                             width: Int(frame.width))
                         try await pause(.seconds(1))
-                        pressedAt = Date().timeIntervalSince1970
+                        pressedAt = Recording.now()
                         try await Keyboard.optionSpace()
                         try await Launcher.waitShown(
                             hako, "Option+Space shows the launcher again after \(name)")
@@ -87,6 +87,7 @@ extension Checks {
                     let verdict = ReopenVerdict(
                         frames, hiddenAt: hiddenAt, pressedAt: pressedAt, whileHidden: whileHidden)
                     let problems = verdict.problems(hiddenBy: name)
+                    say("probe: \(name) lag \(recording.lastLag) hiddenAt \(hiddenAt) pressedAt \(pressedAt) first \(frames.first?.time ?? 0) last \(frames.last?.time ?? 0)")
                     if !problems.isEmpty {
                         let text =
                             frames.map(String.init(describing:)).joined(separator: "\n") + "\n"
@@ -102,7 +103,7 @@ extension Checks {
                             + ReopenVerdict.summary(frames) + ")")
                     say(
                         "ok: the launcher shown again after \(name) has an empty input from its"
-                            + " first frame (\(verdict.shownAgain) frames recorded)")
+                            + " first frame (\(verdict.shownAgain) frames recorded; probe lag \(recording.lastLag))")
                 }
             }
         }
