@@ -24,14 +24,15 @@ const SHOWN_EVENT: &str = "launcher-shown";
 /// before the webview can draw anything new.
 const HIDDEN_EVENT: &str = "launcher-hidden";
 
-/// How far the glass is tinted toward black in dark mode: as dark as
-/// Spotlight, so that the names on it are readable over a white page too.
-const DARK_TINT: f64 = 0.7;
+/// How far the glass is tinted toward black in dark mode, as dark as
+/// Spotlight, and toward white in light mode, so that the names on it read
+/// over a page of the other brightness too.
+const GLASS_TINT: f64 = 0.7;
 
 /// Finishes the window to the material `tauri.conf.json` put behind the page,
 /// and records which material that is. Once, before the launcher is first shown.
 pub fn finish(app: &AppHandle) {
-    match platform::finish(&window(app), corner_radius(app), DARK_TINT) {
+    match platform::finish(&window(app), corner_radius(app), GLASS_TINT) {
         Ok(Material::LiquidGlass) => log::info!("the launcher shows Liquid Glass"),
         Ok(Material::Hud) => log::info!("the launcher shows the HUD"),
         Ok(Material::None) => log::error!("the launcher has no material"),

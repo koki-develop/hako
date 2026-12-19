@@ -31,9 +31,11 @@ mod imp {
 
     /// Tells which material is behind the page. With Liquid Glass, it clips
     /// the window to its rounded corners, which the glass leaves square for
-    /// the shadow, and tints the glass toward black by `dark_tint` in dark
-    /// mode, so that text on it stays readable over a white page.
-    pub fn finish(window: &WebviewWindow, radius: f64, dark_tint: f64) -> Result<Material, String> {
+    /// the shadow, and tints the glass by `tint` toward black in dark mode and
+    /// toward white in light mode: on its own the glass takes the brightness of
+    /// what is behind it, and the text on it would not read over a page of the
+    /// other brightness.
+    pub fn finish(window: &WebviewWindow, radius: f64, tint: f64) -> Result<Material, String> {
         let ns_window = ns_window(window)?;
         let content = ns_window
             .contentView()
@@ -47,9 +49,8 @@ mod imp {
                 .find_map(|view| view.downcast::<NSGlassEffectView>().ok())
         });
         if let Some(glass) = glass {
-            diagnose(&ns_window, &glass, "finish");
             clip(&content, radius)?;
-            glass.setTintColor(Some(&tint(dark_tint)));
+            glass.setTintColor(Some(&self::tint(tint)));
             ns_window.invalidateShadow();
             return Ok(Material::LiquidGlass);
         }
@@ -61,20 +62,8 @@ mod imp {
     /// Has macOS draw the window's shadow again in the window's shape, now and
     /// once more on the next turn of the run loop, as the shape it reads now
     /// may still be the one before the change.
-    #[allow(clippy::collapsible_if)]
     pub fn redraw_shadow(window: &WebviewWindow) -> Result<(), String> {
         let ns_window = ns_window(window)?;
-        if let Some(content) = ns_window.contentView() {
-            if AnyClass::get(c"NSGlassEffectView").is_some() {
-                if let Some(glass) = content
-                    .subviews()
-                    .iter()
-                    .find_map(|view| view.downcast::<NSGlassEffectView>().ok())
-                {
-                    diagnose(&ns_window, &glass, "shown or resized");
-                }
-            }
-        }
         ns_window.invalidateShadow();
         let object: &NSObject = &ns_window;
         // SAFETY: `invalidateShadow` is a method of NSWindow that takes no
@@ -82,44 +71,6 @@ mod imp {
         // it calls it.
         unsafe { object.performSelector_withObject_afterDelay(sel!(invalidateShadow), None, 0.0) };
         Ok(())
-    }
-
-    // TEMPORARY: what the glass and its window are, to find why the glass lets
-    // a black desktop through in light mode.
-    fn diagnose(ns_window: &NSWindow, glass: &NSGlassEffectView, when: &str) {
-        use objc2_app_kit::{NSAppearanceCustomization, NSApplication};
-        let mtm = MainThreadMarker::new().expect("main thread");
-        let app = NSApplication::sharedApplication(mtm);
-        let names = |view: &NSView| {
-            view.subviews()
-                .iter()
-                .map(|v| v.class().name().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join(",")
-        };
-        log::info!(
-            "diagnose {when}: level {} opaque {} alpha {} window appearance {:?} window effective {} glass effective {} glass appearance {:?} style {} glass alpha {} hidden {} glass frame {:?} app active {} app effective {} content {} glass content {:?}",
-            ns_window.level(),
-            ns_window.isOpaque(),
-            ns_window.alphaValue(),
-            ns_window.appearance().map(|a| a.name().to_string()),
-            ns_window.effectiveAppearance().name(),
-            glass.effectiveAppearance().name(),
-            glass.appearance().map(|a| a.name().to_string()),
-            glass.style().0,
-            glass.alphaValue(),
-            glass.isHidden(),
-            glass.frame(),
-            app.isActive(),
-            app.effectiveAppearance().name(),
-            ns_window
-                .contentView()
-                .map(|c| names(&c))
-                .unwrap_or_default(),
-            glass
-                .contentView()
-                .map(|c| c.class().name().to_string_lossy().into_owned()),
-        );
     }
 
     /// The launcher's NSWindow, which is only to be touched on the main thread.
@@ -142,12 +93,13 @@ mod imp {
         Ok(())
     }
 
-    /// Black at `dark` in dark mode, and nothing in light mode. macOS asks
-    /// again each time the appearance changes, and the dark appearance with
-    /// more contrast counts as dark.
-    fn tint(dark: f64) -> Retained<NSColor> {
-        let dark = NSColor::colorWithWhite_alpha(0.0, dark);
-        let light = NSColor::clearColor();
+    /// Black at `alpha` in dark mode and white at `alpha` in light mode, so
+    /// that the glass stays dark or light whatever is behind it. macOS asks
+    /// again each time the appearance changes, and the appearances with more
+    /// contrast count as their light or dark.
+    fn tint(alpha: f64) -> Retained<NSColor> {
+        let dark = NSColor::colorWithWhite_alpha(0.0, alpha);
+        let light = NSColor::colorWithWhite_alpha(1.0, alpha);
         let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
             // SAFETY: AppKit passes the appearance it asks for, valid for the
             // call, and the names are constants of AppKit.
@@ -176,11 +128,7 @@ mod imp {
 
     use super::Material;
 
-    pub fn finish(
-        _window: &WebviewWindow,
-        _radius: f64,
-        _dark_tint: f64,
-    ) -> Result<Material, String> {
+    pub fn finish(_window: &WebviewWindow, _radius: f64, _tint: f64) -> Result<Material, String> {
         Ok(Material::None)
     }
 
