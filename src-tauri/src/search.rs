@@ -2,7 +2,7 @@
 //! order, not necessarily next to each other (slk finds Slack). Pure, no Tauri
 //! types.
 
-use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
+use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_normalization::UnicodeNormalization;
 
@@ -40,20 +40,14 @@ fn hiragana(c: char) -> char {
 /// The items `query` finds, best first, at most [`MAX_HITS`].
 ///
 /// The query is split into words at whitespace, and an item has to match
-/// every word. Symbols such as `!` and `^` are letters like any other, and
-/// case does not matter. Items with the same score come shortest name first,
-/// then by name.
+/// every word. Symbols such as `!`, `^` and `\` are letters like any other,
+/// and case does not matter. Items with the same score come shortest name
+/// first, then by name.
 pub fn search<'a, T: Searchable>(items: &'a [T], query: &str) -> Vec<&'a T> {
-    let query = key(query);
-    if query.trim().is_empty() {
+    let pattern = words(&key(query));
+    if pattern.atoms.is_empty() {
         return Vec::new();
     }
-    let pattern = Pattern::new(
-        &query,
-        CaseMatching::Ignore,
-        Normalization::Smart,
-        AtomKind::Fuzzy,
-    );
     let mut matcher = Matcher::new(Config::DEFAULT);
     let mut buf = Vec::new();
 
@@ -78,6 +72,27 @@ pub fn search<'a, T: Searchable>(items: &'a [T], query: &str) -> Vec<&'a T> {
         .take(MAX_HITS)
         .map(|(_, item)| item)
         .collect()
+}
+
+/// The words of a query, each to be found on its own.
+///
+/// They are split here and not by `Pattern::new`, which splits at spaces
+/// alone and takes a backslash before one to join two words.
+fn words(query: &str) -> Pattern {
+    let word = |word| {
+        // The `false` keeps a backslash a letter, where `true` makes it an
+        // escape.
+        Atom::new(
+            word,
+            CaseMatching::Ignore,
+            Normalization::Smart,
+            AtomKind::Fuzzy,
+            false,
+        )
+    };
+    let mut pattern = Pattern::default();
+    pattern.atoms.extend(query.split_whitespace().map(word));
+    pattern
 }
 
 #[cfg(test)]
@@ -153,6 +168,32 @@ mod tests {
     fn treats_symbols_as_letters() {
         assert_eq!(names(&apps(), "!"), ["Hako!^"]);
         assert_eq!(names(&apps(), "^"), ["Hako!^"]);
+    }
+
+    #[test]
+    fn splits_words_at_a_space_after_a_backslash() {
+        // One word, "c: tools", would not find it: the name has no space.
+        let items = vec![item("C:\\Tools", &[])];
+        assert_eq!(names(&items, "c:\\ tools"), ["C:\\Tools"]);
+    }
+
+    #[test]
+    fn finds_nothing_for_a_backslash_no_name_has() {
+        // One word, "system set", would find システム設定.
+        assert!(names(&apps(), "system\\ set").is_empty());
+    }
+
+    #[test]
+    fn finds_a_backslash_next_to_japanese_letters() {
+        let items = vec![item("メモ\\帳", &[])];
+        assert_eq!(names(&items, "メモ\\帳"), ["メモ\\帳"]);
+    }
+
+    #[test]
+    fn splits_words_at_tabs_and_line_breaks() {
+        assert_eq!(names(&apps(), "set\tsys"), ["システム設定"]);
+        assert_eq!(names(&apps(), "set\nsys"), ["システム設定"]);
+        assert_eq!(names(&apps(), "set\r\nsys"), ["システム設定"]);
     }
 
     #[test]
