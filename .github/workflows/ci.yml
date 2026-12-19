@@ -53,7 +53,7 @@ jobs:
       group: ${{ github.event_name == 'push' && 'release-please' || format('release-please-{0}', github.run_id) }}
       cancel-in-progress: false
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
+      release_created: ${{ steps.commit.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
     steps:
@@ -62,13 +62,17 @@ jobs:
       - if: github.event_name == 'push'
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         id: release
-      # The release is of the commit this run built, or of none: a release
-      # made by a later run (after this one's release-please was cancelled or
-      # failed) would get a build of another commit.
-      - if: steps.release.outputs.release_created == 'true' && steps.release.outputs.sha != github.sha
+      # A release is made of the commit this run built, or not at all: a
+      # release made by a later run (after this one's release-please was
+      # cancelled or failed) would get a build of another commit.
+      - id: commit
+        if: steps.release.outputs.release_created == 'true'
         run: |
-          echo "FAILED: release-please released $TAG_NAME at $RELEASED_SHA, but this run built $GITHUB_SHA. Delete the draft release and its tag, and release again." >&2
-          exit 1
+          if [[ "$RELEASED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "FAILED: release-please released $TAG_NAME at $RELEASED_SHA, but this run built $GITHUB_SHA. See Releases in AGENTS.md to release it again." >&2
+            exit 1
+          fi
+          echo "release_created=true" >>"$GITHUB_OUTPUT"
         env:
           TAG_NAME: ${{ steps.release.outputs.tag_name }}
           RELEASED_SHA: ${{ steps.release.outputs.sha }}
@@ -93,12 +97,17 @@ jobs:
           name: hako-unsigned
           path: src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
           retention-days: 1
 
   # The signing key is used here alone, by Apple's tools and sign.sh. Nothing
   # of the build's dependencies runs in this job.
   sign:
     needs: [build, release-please]
+    # A build is signed and checked even when release-please failed; it is
+    # notarized and released only when release-please made its release.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     permissions:
       contents: read
     runs-on: macos-latest
@@ -129,6 +138,8 @@ jobs:
           name: hako-macos-arm64
           path: dmg/*.dmg
           if-no-files-found: error
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
 
   check:
     needs: sign
@@ -215,6 +226,8 @@ jobs:
           name: hako-cask
           path: hako.rb
           if-no-files-found: error
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
 
   # Writes the cask that passed to koki-develop/homebrew-tap. The key of the
   # app that may write there is in the release environment, which main alone

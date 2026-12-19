@@ -116,7 +116,6 @@ sed -i '' "s/^  version \"$version\"$/  version \"$version.1\"/" "$tap_dir/Casks
 brew upgrade --cask "$cask"
 wait_until "Hako was not running again after the upgrade" restarted
 echo "ok: an upgrade quits Hako and opens the new one (pid $(running))"
-xattr -dr com.apple.quarantine "$app"
 
 brew uninstall --cask --zap "$cask"
 wait_until "Hako still runs after it was uninstalled" stopped
