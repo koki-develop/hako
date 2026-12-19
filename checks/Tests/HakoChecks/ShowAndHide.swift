@@ -13,7 +13,7 @@ extension Checks {
                     lines: "started \\(commit \(HakoApp.commit), at login: false\\)")
                 try await Record.wait(
                     for: "the record says the hotkeys were registered", in: hako,
-                    lines: "registered the global hotkeys")
+                    lines: "registered the global hotkeys, on purpose never")
                 try await Record.wait(
                     for: "the record says the list of apps was rebuilt", in: hako,
                     lines: "rebuilt the list of apps: [0-9]+ apps")
