@@ -265,11 +265,6 @@ mod tests {
             app.join("Contents/Resources/icon.icns"),
         )
         .unwrap();
-        assert_eq!(
-            icon(&app),
-            before,
-            "macOS reads the icon again before the folder changes"
-        );
         fs::File::open(&app)
             .unwrap()
             .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000))

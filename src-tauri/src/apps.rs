@@ -12,14 +12,14 @@ mod testing;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use tauri::http::header::CONTENT_TYPE;
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, UriSchemeResponder};
 
 pub use icons::SCHEME as ICON_SCHEME;
-use icons::{Icons, Png};
+use icons::{Changed, Icons, Png};
 
 use crate::items::{self, Item, Outcome, Source};
 use crate::launcher;
@@ -32,19 +32,18 @@ const KIND: &str = "app";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
     path: PathBuf,
-    /// When its folder last changed, which is when macOS reads its icon
-    /// again.
-    modified: SystemTime,
+    /// When it last changed in the ways that tell its icon may have.
+    changed: Changed,
 }
 
 impl App {
     /// An app shown as `display_name` and also found by `other_names`, which
-    /// last changed at `modified`, and the item it is listed as.
+    /// last changed as `changed` says, and the item it is listed as.
     fn new(
         path: PathBuf,
         display_name: &str,
         other_names: &[String],
-        modified: SystemTime,
+        changed: Changed,
     ) -> (App, Item) {
         let name = display_name
             .strip_suffix(".app")
@@ -56,9 +55,9 @@ impl App {
             &key,
             name,
             other_names,
-            icons::address(&path, modified),
+            icons::address(&path, changed),
         );
-        (App { path, modified }, item)
+        (App { path, changed }, item)
     }
 }
 
@@ -114,7 +113,7 @@ impl Catalog {
         let (apps, items): (Vec<App>, Vec<Item>) = found.into_iter().unzip();
         let listed = apps
             .iter()
-            .map(|app| (app.path.clone(), app.modified))
+            .map(|app| (app.path.clone(), app.changed))
             .collect();
         *self
             .listing
@@ -150,7 +149,7 @@ impl Catalog {
         let Some(app) = icons::path_in(address_path).and_then(|path| self.find(&path)) else {
             return respond(icon_response(None));
         };
-        self.icons.get(&app.path, app.modified, move |png| {
+        self.icons.get(&app.path, app.changed, move |png| {
             respond(icon_response(png));
         });
     }
@@ -288,7 +287,7 @@ fn listed(catalog: &Catalog, path: &str) -> Result<PathBuf, String> {
 mod tests {
     use std::sync::atomic::AtomicU8;
     use std::sync::mpsc::{self, Receiver};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use tauri::http::Uri;
 
@@ -297,16 +296,19 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(10);
 
-    /// An app named as its file is, which last changed `seconds` after 1970,
-    /// and its item.
+    /// An app named as its file is, whose folder and Info.plist last changed
+    /// `seconds` after 1970, and its item.
     fn app(path: &str, seconds: u64) -> (App, Item) {
         let name = Path::new(path).file_stem().unwrap().to_string_lossy();
-        App::new(
-            path.into(),
-            &name,
-            &[],
-            SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
-        )
+        App::new(path.into(), &name, &[], changed_at(seconds))
+    }
+
+    fn changed_at(seconds: u64) -> Changed {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        Changed {
+            folder: time,
+            info_plist: time,
+        }
     }
 
     /// A list whose icons are the path of the app as bytes, and the paths
@@ -336,7 +338,7 @@ mod tests {
             "/Applications/Safari.app".into(),
             "Safari.app",
             &[],
-            SystemTime::UNIX_EPOCH,
+            changed_at(0),
         );
         assert_eq!(item.name(), "Safari");
     }
@@ -401,8 +403,8 @@ mod tests {
         assert_eq!(
             icons,
             [
-                "icon://localhost/%2FApplications%2FSlack%2Eapp?v=5000000000",
-                "icon://localhost/%2FApplications%2FSlack%20Helper%2Eapp?v=7000000000",
+                "icon://localhost/%2FApplications%2FSlack%2Eapp?v=5000000000.5000000000",
+                "icon://localhost/%2FApplications%2FSlack%20Helper%2Eapp?v=7000000000.7000000000",
             ]
         );
     }
