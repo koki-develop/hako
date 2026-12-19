@@ -284,6 +284,86 @@ sheetContext.flushGraphics()
 NSGraphicsContext.restoreGraphicsState()
 try! sheet.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("sheet.png"))
 
+
+print("== 3b. where the time goes, second look at every app")
+func variants() {
+    var draw: [Double] = [], encode: [Double] = [], cg: [Double] = [], cgEncode: [Double] = [], low: [Double] = [], best: [Double] = []
+    for app in apps {
+        autoreleasepool {
+            let image = workspace.icon(forFile: app)
+            // draw into a bitmap, then encode, timed apart
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 56, pixelsHigh: 56, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep.size = NSSize(width: 56, height: 56)
+            let context = NSGraphicsContext(bitmapImageRep: rep)!
+            draw.append(ms {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                context.imageInterpolation = .high
+                image.draw(in: NSRect(x: 0, y: 0, width: 56, height: 56), from: .zero, operation: .copy, fraction: 1)
+                context.flushGraphics()
+                NSGraphicsContext.restoreGraphicsState()
+            })
+            encode.append(ms { _ = rep.representation(using: .png, properties: [:]) })
+            // the image picks a representation
+            var cgImage: CGImage?
+            cg.append(ms {
+                var rect = NSRect(x: 0, y: 0, width: 56, height: 56)
+                cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            })
+            cgEncode.append(ms { if let cgImage { _ = NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:]) } })
+            // default interpolation
+            let rep2 = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 56, pixelsHigh: 56, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep2.size = NSSize(width: 56, height: 56)
+            let context2 = NSGraphicsContext(bitmapImageRep: rep2)!
+            low.append(ms {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context2
+                image.draw(in: NSRect(x: 0, y: 0, width: 56, height: 56), from: .zero, operation: .copy, fraction: 1)
+                context2.flushGraphics()
+                NSGraphicsContext.restoreGraphicsState()
+            })
+            // one representation drawn directly
+            let rep3 = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 56, pixelsHigh: 56, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep3.size = NSSize(width: 56, height: 56)
+            let context3 = NSGraphicsContext(bitmapImageRep: rep3)!
+            best.append(ms {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context3
+                let rect = NSRect(x: 0, y: 0, width: 56, height: 56)
+                _ = image.bestRepresentation(for: rect, context: context3, hints: nil)?.draw(in: rect)
+                context3.flushGraphics()
+                NSGraphicsContext.restoreGraphicsState()
+            })
+        }
+    }
+    stats("draw into a bitmap ms", draw)
+    stats("encode png ms", encode)
+    stats("cgImage(forProposedRect:) ms", cg)
+    stats("encode that cgImage ms", cgEncode)
+    stats("draw again, default interpolation ms", low)
+    stats("draw the best representation ms", best)
+}
+let done2 = DispatchSemaphore(value: 0)
+DispatchQueue.global().async {
+    variants()
+    done2.signal()
+}
+done2.wait()
+print("cpu: \(ProcessInfo.processInfo.activeProcessorCount) cores, \(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) GB")
+
+print("== 3c. the pictures, to look at")
+for name in ["256-noicon-tmp.png", "noicon-tmp.png", "bare.png", "colour.png", "textedit.png", "nonexistent.png"] {
+    if let data = try? Data(contentsOf: out.appendingPathComponent(name)) {
+        print("BASE64 \(name) \(data.base64EncodedString())")
+    }
+}
+
 print("== 4. can the runner take a screenshot")
 let capture = Process()
 capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
