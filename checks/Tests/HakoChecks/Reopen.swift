@@ -49,9 +49,6 @@ extension Checks {
                     guard let frame = Launcher.window(of: hako)?.frame else {
                         throw CheckFailure("the launcher is not showing to be recorded")
                     }
-                    let shownPicture = FileManager.default.temporaryDirectory.appending(path: "shown.png")
-                    try Screen.shootAll(to: shownPicture)
-                    say("probe: shown look \(try Look.measure(picture: shownPicture, left: Int(frame.minX), top: Int(placement.top), width: Int(frame.width)))")
                     let recording = try await Recording.start(
                         left: Int(frame.minX), top: Int(placement.top), width: Int(frame.width))
                     // What is where the launcher was, while it is hidden.
