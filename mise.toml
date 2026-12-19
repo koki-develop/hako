@@ -2,9 +2,11 @@
 betterleaks = "1.10.1"
 bun = "1.4.5"
 "github:EmbarkStudios/cargo-about" = "0.9.3"
+"github:koki-develop/ghasec" = "0.19.0"
 lefthook = "2.3.2"
 node = "26.15.0"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
+shellcheck = "0.12.0"
 
 [tasks.bootstrap]
 description = "Install the git hooks and the dependencies"
