@@ -53,7 +53,7 @@ web >/dev/null
 sleep 1
 echo "== before the click"
 web
-row="$(web | grep 'title=HakoCheck03' | sed -E 's/.*frame=([0-9]+),([0-9]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/')"
+row="$(web | grep 'title=HakoCheck3 ' | sed -E 's/.*frame=([0-9]+),([0-9]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/')"
 read -r x y w h <<<"$row"
 echo "== clicking the third row at $((x + w / 2)) $((y + h / 2))"
 "$workdir/click" "$((x + w / 2))" "$((y + h / 2))"
