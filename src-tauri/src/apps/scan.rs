@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use super::App;
 
@@ -60,7 +61,12 @@ pub fn collect(locations: &[Location], display_name: impl Fn(&Path) -> String) -
             if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
                 other_names.push(stem.to_owned());
             }
-            apps.push(App::new(path.clone(), &display_name(&path), &other_names));
+            apps.push(App::new(
+                path.clone(),
+                &display_name(&path),
+                &other_names,
+                modified(&path),
+            ));
         }
     }
     apps
@@ -91,6 +97,12 @@ fn is_bundle(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == "app") && path.is_dir()
 }
 
+/// When the app last changed: when its Info.plist did, which an update
+/// rewrites, or the app itself when it has none.
+fn modified(_app: &Path) -> SystemTime {
+    SystemTime::UNIX_EPOCH
+}
+
 /// The names the app gives itself in its Info.plist. They are the English
 /// names: the Japanese ones live in its localizations.
 fn bundle_names(app: &Path) -> Vec<String> {
@@ -107,37 +119,11 @@ fn bundle_names(app: &Path) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     use super::*;
     use crate::apps::Catalog;
-
-    /// A new, empty folder under the system's temporary folder, removed when
-    /// dropped.
-    struct TempFolder(PathBuf);
-
-    impl TempFolder {
-        fn new() -> TempFolder {
-            static COUNT: AtomicUsize = AtomicUsize::new(0);
-            let folder = std::env::temp_dir().join(format!(
-                "hako-apps-{}-{}",
-                std::process::id(),
-                COUNT.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir_all(&folder).unwrap();
-            TempFolder(folder)
-        }
-
-        fn join(&self, path: &str) -> PathBuf {
-            self.0.join(path)
-        }
-    }
-
-    impl Drop for TempFolder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::apps::testing::TempFolder;
 
     fn make_app(path: &Path) {
         fs::create_dir_all(path.join("Contents")).unwrap();
@@ -270,5 +256,52 @@ mod tests {
             .map(|hit| hit.name)
             .collect();
         assert_eq!(names, ["Code"]);
+    }
+
+    /// The address of the icon of the one app in `folder`.
+    fn icon_address(folder: &TempFolder) -> String {
+        let catalog = Catalog::default();
+        catalog.finish_rebuild(collect(&[Location::Folder(folder.0.clone())], |_| {
+            "App".to_owned()
+        }));
+        catalog.search("app").remove(0).icon
+    }
+
+    fn set_modified(path: &Path, seconds: u64) {
+        fs::File::open(path)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+            .unwrap();
+    }
+
+    #[test]
+    fn gives_an_app_another_icon_address_when_its_info_plist_is_rewritten() {
+        let folder = TempFolder::new();
+        let app = folder.join("Notes.app");
+        make_app(&app);
+        fs::write(app.join("Contents/Info.plist"), "").unwrap();
+        set_modified(&app.join("Contents/Info.plist"), 1_000);
+        let before = icon_address(&folder);
+        assert!(before.ends_with("?v=1000000000000"), "{before}");
+
+        set_modified(&app.join("Contents/Info.plist"), 2_000);
+
+        let after = icon_address(&folder);
+        assert!(after.ends_with("?v=2000000000000"), "{after}");
+    }
+
+    #[test]
+    fn tells_an_app_without_info_plist_changed_by_its_folder() {
+        let folder = TempFolder::new();
+        let app = folder.join("Notes.app");
+        make_app(&app);
+        set_modified(&app, 1_000);
+        let before = icon_address(&folder);
+        assert!(before.ends_with("?v=1000000000000"), "{before}");
+
+        set_modified(&app, 2_000);
+
+        let after = icon_address(&folder);
+        assert!(after.ends_with("?v=2000000000000"), "{after}");
     }
 }

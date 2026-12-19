@@ -13,6 +13,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .menu(menu::build)
         .manage(apps::Catalog::default())
+        .register_asynchronous_uri_scheme_protocol(apps::ICON_SCHEME, apps::serve_icon)
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
