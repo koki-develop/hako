@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   type Hit,
   hideLauncher,
@@ -117,6 +118,11 @@ function App() {
       // selection moved since it was shown.
       if (queryRef.current !== "") empty();
       inputRef.current?.focus();
+    });
+    void listen("probe-reveal", () => {
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => void invoke("launcher_painted")),
+      );
     });
     const stopChanged = onItemsChanged(() => search(queryRef.current));
 

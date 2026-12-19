@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [main, branch]
+        app: [main, branch, alpha]
     permissions:
       contents: read
       actions: read
@@ -44,6 +44,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       CI: "true"
+      HAKO_PROBE: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "$(cat probe-run-id)" -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
       - name: Download the branch's app
-        if: matrix.app == 'branch'
+        if: matrix.app != 'main'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: probe-dmg

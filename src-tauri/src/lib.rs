@@ -64,6 +64,7 @@ pub fn run() {
             launcher::hide_launcher,
             launcher::resize_launcher,
             launcher::launcher_ready,
+            launcher::launcher_painted,
             items::search_items,
             items::run_item,
             logging::record_page_error,
