@@ -28,6 +28,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - run: ghasec --online --format github-actions
+        env:
+          GHASEC_GITHUB_TOKEN: ${{ github.token }}
       - run: bun run fmt:check
       - run: cargo fmt --check
         working-directory: src-tauri

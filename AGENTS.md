@@ -44,7 +44,7 @@ Hako keeps a record of what it did and what failed in `~/Library/Logs/me.koki.ha
 - **Desktop**: Tauri v2 (Rust backend, system webview). macOS only.
 - **Frontend**: React 19 + TypeScript 7 + Vite 8
 - **Package manager**: Bun (not npm / pnpm / yarn). Tool versions managed by `mise`.
-- **Lint / format**: oxlint + react-doctor + oxfmt for the frontend, clippy + rustfmt for Rust
+- **Lint / format**: oxlint + react-doctor + oxfmt for the frontend, clippy + rustfmt for Rust, ghasec (with ShellCheck for the `run:` steps) for the GitHub Actions workflows
 - **Licenses of the libraries**: cargo-about for the crates, Vite for the packages in the page
 
 ## Commands
@@ -88,7 +88,7 @@ It needs the target (`rustup target add aarch64-apple-darwin`, once for each ver
 Only versions published at least 7 days ago are installed.
 
 - **npm**: `bunfig.toml` enforces it (`minimumReleaseAge`), and versions are pinned exactly.
-- **Tools** (`mise.toml`): nothing enforces it, and versions are pinned exactly. Each tool is installed from the builds its project publishes, never built from source: a crate comes from its GitHub releases through mise's `github:` backend, not `cargo:`, which builds it. CI installs every tool in both jobs, and the cache of the tools is made again each time `mise.toml` changes, so a tool built from source slows every job after each change.
+- **Tools** (`mise.toml`): nothing enforces it, and versions are pinned exactly. Each tool is installed from the builds its project publishes, never built from source: a crate comes from its GitHub releases through mise's `github:` backend, not `cargo:`, which builds it. CI installs every tool in each job that sets them up, and the cache of the tools is made again each time `mise.toml` changes, so a tool built from source slows every job after each change.
 - **Cargo**: nothing enforces it. Direct dependencies are pinned with `=` in `src-tauri/Cargo.toml`. After a change to `Cargo.lock`, check the publish date of every changed crate and pin back the ones that are too new with `cargo update -p <crate> --precise <version>`.
 
 The licenses in the app are written from `Cargo.lock` and from what Vite bundles, each time the app is built, so a dependency that is added, updated or removed needs nothing done by hand. Two things stop the build. One is a crate under a license that `accepted` in `src-tauri/licenses/about.toml` does not list: read the license, and add it to the list if Hako can be given to people under it. The other is a crate that comes with the text of its license where cargo-about does not find it, which it would replace with the text the license is published with, leaving out the crate's copyright notice: say where the text is, under `clarify` in `about.toml`. A crate that comes with no text gets the published one, and the page says so. The list of crates is wider than what is in the app: cargo-about also lists the crates that procedural macros are made of, which only run while Hako is built.
@@ -103,6 +103,7 @@ lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file match
 - `bun run doctor --staged`, when a JavaScript, TypeScript or HTML file is staged.
 - `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when a `.toml` or `.lock` file in `src-tauri/` is, which takes in `licenses/about.toml`).
 - The clippy for macOS (see the Rust commands), on the same files as clippy, when the commit is made on Linux. On a Mac, clippy is that check already.
+- `ghasec` on the staged workflows and `action.yml` files. Its online rules need a GitHub token, so the hook runs the others and CI runs them all.
 - `betterleaks git --pre-commit --staged`, always.
 
 pre-push runs `betterleaks git`.
@@ -117,7 +118,7 @@ Rust unit tests sit at the bottom of the module they cover, and what the tests o
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`.
 
-- `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
+- `lint` (Ubuntu): `ghasec --online`, which checks the workflows and the actions in the repository with the job's own read-only token, `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
 - `build` (macOS, Apple silicon): `bun run tauri build --no-sign`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then uploads the unsigned dmg as `hako-unsigned`. It has no secrets.
 - `sign` (macOS): signs the app in that dmg, then the dmg, with the Developer ID Application certificate (`.github/scripts/sign.sh`), and uploads it as the `hako-macos-arm64` artifact. The certificate comes from the secrets `APPLE_CERTIFICATE` (a `.p12` in base64) and `APPLE_CERTIFICATE_PASSWORD`, given to that one step. The job sets up neither Bun nor Rust and only Apple's tools touch the key, so that no dependency of the build sees it: keep third-party code out of it. An expired certificate fails it. Without the secrets (a pull request from a fork or from Dependabot) it fails.
 - `check` (macOS): `.github/scripts/check-signature.sh`, which checks that the app and the dmg are signed with the Developer ID of the team in the repository variable `APPLE_TEAM_ID` and that the app has the designated requirement every build has, then `.github/scripts/check-app.sh`, which mounts the dmg, checks that the app has the licenses of its libraries, starts the app, presses its keys (Option+Space, Escape, typing, ctrl+n, ctrl+p, Enter), clicks and turns the wheel, to check that the launcher shows and hides, that apps are found, shown with their icons and opened, that a long list scrolls and keeps the selected app in the window, that the launcher shown again has none of the text it was hidden with, that an app that cannot be opened hides the launcher and gives the keyboard back, recording the screen frame by frame, what the record keeps, and that the content security policy blocked nothing the page needs. It has no secrets.

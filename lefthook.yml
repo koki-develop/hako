@@ -25,6 +25,15 @@ pre-commit:
       env:
         CC_aarch64_apple_darwin: clang
       run: cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings
+    ghasec:
+      glob:
+        - ".github/workflows/*.{yml,yaml}"
+        - "action.{yml,yaml}"
+        - "*/action.{yml,yaml}"
+      env:
+        GHASEC_DISABLE_OFFLINE_WARNING: "true"
+        GHASEC_DISABLE_UPDATE_CHECK: "true"
+      run: ghasec {staged_files}
     betterleaks:
       run: betterleaks git --pre-commit --staged
 
