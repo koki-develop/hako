@@ -1,0 +1,25 @@
+# A probe, not for merge: what changes on disk and in NSWorkspace when the
+# picture of an app changes.
+name: Probe
+
+permissions: {}
+
+on:
+  push:
+    branches: [claude/project-thread-1ju9sb]
+
+jobs:
+  icon:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Probe the icons
+        run: |
+          mkdir -p out
+          swiftc -O probe/icon.swift -o out/icon
+          probe/icon.sh
