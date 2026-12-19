@@ -11,6 +11,7 @@ import {
   type Hit,
   hideLauncher,
   onAppsChanged,
+  onLauncherHidden,
   onLauncherShown,
   openApp,
   resizeLauncher,
@@ -82,17 +83,29 @@ function App() {
     });
   }
 
+  // Empties the input and the list of apps.
+  function empty() {
+    setQuery("");
+    search("");
+  }
+
   useEffect(() => {
+    // macOS shows the window again with what it drew last, so the page empties
+    // itself while the launcher is hidden, and is empty from the first frame
+    // shown again.
+    const stopHidden = onLauncherHidden(empty);
     const stopShown = onLauncherShown(() => {
       // Rust has already brought the window back to the input alone.
       windowHeight.current = INPUT_HEIGHT;
-      setQuery("");
-      search("");
+      // Text can still reach the input after the launcher was hidden, as when
+      // an input method finishes what was typed as the input loses the keyboard.
+      empty();
       inputRef.current?.focus();
     });
     const stopChanged = onAppsChanged(() => search(queryRef.current, true));
 
     return () => {
+      void stopHidden.then((stop) => stop());
       void stopShown.then((stop) => stop());
       void stopChanged.then((stop) => stop());
     };

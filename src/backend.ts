@@ -32,6 +32,11 @@ export function onLauncherShown(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-shown", handler);
 }
 
+// Rust says so each time it hides the launcher, however it was hidden.
+export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-hidden", handler);
+}
+
 // Rust says so each time it has rebuilt the list of apps.
 export function onAppsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("apps-changed", handler);
