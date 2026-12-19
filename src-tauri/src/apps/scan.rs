@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::App;
+use super::icons::Changed;
 use crate::items::Item;
 
 /// A place apps are looked for.
@@ -66,7 +67,7 @@ pub fn collect(locations: &[Location], display_name: impl Fn(&Path) -> String) -
                 path.clone(),
                 &display_name(&path),
                 &other_names,
-                modified(&path),
+                changed(&path),
             ));
         }
     }
@@ -98,13 +99,22 @@ fn is_bundle(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == "app") && path.is_dir()
 }
 
-/// When the app last changed: when its Info.plist did, which an update
-/// rewrites, or the app itself when it has none.
-fn modified(app: &Path) -> SystemTime {
-    [app.join("Contents/Info.plist").as_path(), app]
-        .into_iter()
-        .find_map(|path| fs::metadata(path).ok()?.modified().ok())
-        .unwrap_or(SystemTime::UNIX_EPOCH)
+/// When the app last changed in the ways that tell its icon may have: its
+/// folder and its Info.plist. macOS reads the icon again when the folder
+/// changes, which setting or removing a custom icon does, and so do an update
+/// that replaces the app and the end of a copy that keeps the times of the
+/// original, as the Finder's does. An update that rewrites the Info.plist in
+/// place leaves the folder as it was.
+fn changed(app: &Path) -> Changed {
+    let modified = |path: &Path| {
+        fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH)
+    };
+    Changed {
+        folder: modified(app),
+        info_plist: modified(&app.join("Contents/Info.plist")),
+    }
 }
 
 /// The names the app gives itself in its Info.plist. They are the English
@@ -279,34 +289,42 @@ mod tests {
             .unwrap();
     }
 
+    /// An app whose Info.plist and folder last changed `seconds` after 1970.
+    fn make_app_changed_at(path: &Path, seconds: u64) {
+        make_app(path);
+        fs::write(path.join("Contents/Info.plist"), "").unwrap();
+        set_modified(&path.join("Contents/Info.plist"), seconds);
+        set_modified(path, seconds);
+    }
+
+    #[test]
+    fn gives_an_app_another_icon_address_when_its_folder_changes() {
+        let folder = TempFolder::new();
+        let app = folder.join("Notes.app");
+        make_app_changed_at(&app, 1_000);
+        let before = icon_address(&folder);
+        assert!(
+            before.ends_with("?v=1000000000000.1000000000000"),
+            "{before}"
+        );
+
+        // As when a custom icon is set or removed, or a copy of the app is
+        // finished and its folder gets the time of the original back.
+        set_modified(&app, 2_000);
+
+        let after = icon_address(&folder);
+        assert!(after.ends_with("?v=2000000000000.1000000000000"), "{after}");
+    }
+
     #[test]
     fn gives_an_app_another_icon_address_when_its_info_plist_is_rewritten() {
         let folder = TempFolder::new();
         let app = folder.join("Notes.app");
-        make_app(&app);
-        fs::write(app.join("Contents/Info.plist"), "").unwrap();
-        set_modified(&app.join("Contents/Info.plist"), 1_000);
-        let before = icon_address(&folder);
-        assert!(before.ends_with("?v=1000000000000"), "{before}");
+        make_app_changed_at(&app, 1_000);
 
         set_modified(&app.join("Contents/Info.plist"), 2_000);
 
         let after = icon_address(&folder);
-        assert!(after.ends_with("?v=2000000000000"), "{after}");
-    }
-
-    #[test]
-    fn tells_an_app_without_info_plist_changed_by_its_folder() {
-        let folder = TempFolder::new();
-        let app = folder.join("Notes.app");
-        make_app(&app);
-        set_modified(&app, 1_000);
-        let before = icon_address(&folder);
-        assert!(before.ends_with("?v=1000000000000"), "{before}");
-
-        set_modified(&app, 2_000);
-
-        let after = icon_address(&folder);
-        assert!(after.ends_with("?v=2000000000000"), "{after}");
+        assert!(after.ends_with("?v=1000000000000.2000000000000"), "{after}");
     }
 }

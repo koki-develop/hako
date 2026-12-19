@@ -163,7 +163,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime};
 
     use super::*;
     use crate::apps::testing::TempFolder;
@@ -241,6 +241,36 @@ mod tests {
 
         assert_eq!(one, two);
         assert_ne!(one, icon(Path::new("/System/Applications/TextEdit.app")));
+    }
+
+    #[test]
+    fn gives_the_new_icon_once_the_folder_of_the_app_changes() {
+        let folder = TempFolder::new();
+        let app = folder.join("Copied.app");
+        // An app being copied: its Info.plist names an icon that is not
+        // there yet.
+        make_app_without_icon(&app);
+        let info = app.join("Contents/Info.plist");
+        let named = fs::read_to_string(&info).unwrap().replace(
+            "</dict>",
+            "<key>CFBundleIconFile</key><string>icon</string></dict>",
+        );
+        fs::write(&info, named).unwrap();
+        let before = icon(&app);
+
+        // The rest arrives, and the folder gets the time of the original.
+        fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        fs::copy(
+            "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/AlertStopIcon.icns",
+            app.join("Contents/Resources/icon.icns"),
+        )
+        .unwrap();
+        fs::File::open(&app)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+            .unwrap();
+
+        assert_ne!(icon(&app), before);
     }
 
     #[test]
