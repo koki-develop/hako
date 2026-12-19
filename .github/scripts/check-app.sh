@@ -50,24 +50,37 @@ done
 echo "shard $shard of $count takes ${#mine[@]} of the ${#all[@]} tests:"
 printf '  %s\n' "${mine[@]}"
 
-# Each test is picked by its identifier, with what a regular expression reads
-# as special escaped. Swift Testing matches a filter against the identifier
-# followed by "/" and where the test is in its file.
-filters=()
+# The checks of the icon style change System Settings, so they run apart,
+# after the others of the shard: a check of another suite never sees the Mac
+# in their look.
+others=()
+style=()
 for id in "${mine[@]}"; do
-  filters+=(--filter "^$(sed -E 's/[][\\.^$|?*+(){}]/\\&/g' <<<"$id")/")
+  if [[ "$id" == *"/IconStyle/"* ]]; then style+=("$id"); else others+=("$id"); fi
 done
 
-# swift test prints what the checks say only when it ends, so they also write
-# it to progress.txt as they go, which is kept when a check fails or the step
-# runs out of time.
 hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
-output="$workdir/output.txt"
-HAKO_APP="$mountpoint/Hako.app" HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
-  swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" "${filters[@]}" |
-  tee "$output"
 
-# A filter that matched nothing would pass without checking anything.
-ran="$(sed -nE 's/.*Test run with ([0-9]+) tests? .*passed.*/\1/p' "$output" | tail -n 1)"
-[[ "$ran" == "${#mine[@]}" ]] || fail "shard $shard of $count was to run ${#mine[@]} tests, but ${ran:-none} ran"
+# Runs the tests named, each picked by its identifier, with what a regular
+# expression reads as special escaped. Swift Testing matches a filter against
+# the identifier followed by "/" and where the test is in its file. swift test
+# prints what the checks say only when it ends, so they also write it to
+# progress.txt as they go, which is kept when a check fails or the step runs
+# out of time.
+run_tests() {
+  local filters=() id output ran
+  for id in "$@"; do
+    filters+=(--filter "^$(sed -E 's/[][\\.^$|?*+(){}]/\\&/g' <<<"$id")/")
+  done
+  output="$workdir/output.txt"
+  HAKO_APP="$mountpoint/Hako.app" HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
+    swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" "${filters[@]}" |
+    tee "$output"
+  # A filter that matched nothing would pass without checking anything.
+  ran="$(sed -nE 's/.*Test run with ([0-9]+) tests? .*passed.*/\1/p' "$output" | tail -n 1)"
+  [[ "$ran" == "$#" ]] || fail "shard $shard of $count was to run $# tests, but ${ran:-none} ran"
+}
+
+if (("${#others[@]}" > 0)); then run_tests "${others[@]}"; fi
+if (("${#style[@]}" > 0)); then run_tests "${style[@]}"; fi
 echo "ok: shard $shard of $count ran its ${#mine[@]} tests"

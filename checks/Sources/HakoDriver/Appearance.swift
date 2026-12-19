@@ -66,7 +66,7 @@ public enum Appearance {
         try save()
         try setAccessibility("reduceTransparency", look.reduceTransparency)
         try setAccessibility("increaseContrast", look.increaseContrast)
-        try setDark(look.mode == .dark)
+        try SystemSettings.setDark(look.mode == .dark)
         try setPicture(try picture(of: look.desktop).path)
         try await waitMode(look.mode)
         try await wait(
@@ -82,7 +82,7 @@ public enum Appearance {
     /// Switches the Mac between light and dark, and waits until it has.
     public static func setMode(_ mode: MacLook.Mode) async throws {
         try save()
-        try setDark(mode == .dark)
+        try SystemSettings.setDark(mode == .dark)
         try await waitMode(mode)
     }
 
@@ -119,7 +119,7 @@ public enum Appearance {
     private static func save() throws {
         guard !FileManager.default.fileExists(atPath: savedFile.path) else { return }
         let saved = Saved(
-            dark: try isDark(), picture: picturePath(),
+            dark: try SystemSettings.isDark(), picture: picturePath(),
             reduceTransparency: readAccessibility("reduceTransparency"),
             increaseContrast: readAccessibility("increaseContrast"))
         try JSONEncoder().encode(saved).write(to: savedFile)
@@ -128,25 +128,13 @@ public enum Appearance {
     private static func putBack(_ saved: Saved) throws {
         try setAccessibility("reduceTransparency", saved.reduceTransparency)
         try setAccessibility("increaseContrast", saved.increaseContrast)
-        try setDark(saved.dark)
+        try SystemSettings.setDark(saved.dark)
         try setPicture(saved.picture)
-    }
-
-    private static func isDark() throws -> Bool {
-        try osascript(
-            "tell application \"System Events\" to tell appearance preferences to get dark mode")
-            == "true"
-    }
-
-    private static func setDark(_ dark: Bool) throws {
-        try osascript(
-            "tell application \"System Events\" to tell appearance preferences"
-                + " to set dark mode to \(dark)")
     }
 
     private static func waitMode(_ mode: MacLook.Mode) async throws {
         try await wait(for: "the Mac is \(mode.rawValue)") {
-            try isDark() == (mode == .dark)
+            try SystemSettings.isDark() == (mode == .dark)
         }
     }
 

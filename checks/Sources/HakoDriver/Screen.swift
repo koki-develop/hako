@@ -59,4 +59,23 @@ public enum Screen {
         }
         return (count, count > 0 ? "\(left),\(top) to \(right),\(bottom)" : "nowhere")
     }
+
+    /// The pixels of a picture inside `box`, given in pixels from its top left,
+    /// as red, green and blue from 0 to 1. A box partly outside the picture
+    /// gives the pixels inside it.
+    public static func colours(in url: URL, box: CGRect) throws -> [(Double, Double, Double)] {
+        let picture = try Picture(contentsOf: url)
+        let box = box.integral.intersection(
+            CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        guard !box.isNull, !box.isEmpty else { return [] }
+        var colours: [(Double, Double, Double)] = []
+        for y in Int(box.minY)..<Int(box.maxY) {
+            for x in Int(box.minX)..<Int(box.maxX) {
+                if let (red, green, blue) = picture.color(x: x, y: y) {
+                    colours.append((red, green, blue))
+                }
+            }
+        }
+        return colours
+    }
 }

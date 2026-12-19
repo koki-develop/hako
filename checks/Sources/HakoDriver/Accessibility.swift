@@ -91,17 +91,17 @@ public enum Accessibility {
             top: frame(input).maxY)
     }
 
-    private static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
         var value: AnyObject?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success
             ? value : nil
     }
 
-    private static func children(_ element: AXUIElement) -> [AXUIElement] {
+    static func children(_ element: AXUIElement) -> [AXUIElement] {
         attribute(element, "AXChildren") as? [AXUIElement] ?? []
     }
 
-    private static func frame(_ element: AXUIElement) -> CGRect {
+    static func frame(_ element: AXUIElement) -> CGRect {
         var position = CGPoint.zero
         var size = CGSize.zero
         if let value = attribute(element, "AXPosition") {
