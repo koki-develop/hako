@@ -17,7 +17,7 @@ The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and 
 - `tray.rs` — the menu bar icon and its menu.
 - `menu.rs` — the application menu, which is what makes ⌘C / ⌘V work in the input.
 - `autostart.rs` — starting at login. A start at login passes `--login`, and does not show the launcher.
-- `licenses/` (in `src-tauri/`, not `src-tauri/src/`) — the licenses of the libraries Hako is built with, which go in the app. `generate.sh` writes them, `about.toml` says which licenses a crate may have, and `rust-crates.hbs` is the page cargo-about fills in. oxfmt leaves `.hbs` files alone (`ignorePatterns` in `.oxfmtrc.json`): it reads them as Glimmer templates, and would take the doctype out of this one.
+- `licenses/` (in `src-tauri/`, not `src-tauri/src/`) — the licenses of the libraries Hako is built with, which go in the app. `generate.sh` writes them, `about.toml` says which licenses a crate may have and where the text of a license is for the crates cargo-about finds none for, and `rust-crates.hbs` is the page cargo-about fills in. oxfmt leaves `.hbs` files alone (`ignorePatterns` in `.oxfmtrc.json`): it reads them as Glimmer templates, and cannot read this one.
 - `src/App.tsx` — the input and the list. It asks Rust for the apps that match, opens the selected one, hides the launcher on Escape, sizes the window to what it shows, empties itself when Rust says the launcher was shown, and searches again when Rust says the apps changed.
 - `src/backend.ts` — what the page asks of Rust (`search_apps`, `open_app`, `hide_launcher`, `resize_launcher`) and hears from it (`launcher-shown`, `apps-changed`). The names of the commands and the events are written here and nowhere else in the page.
 
@@ -76,7 +76,7 @@ Only versions published at least 7 days ago are installed.
 - **npm**: `bunfig.toml` enforces it (`minimumReleaseAge`), and versions are pinned exactly.
 - **Cargo**: nothing enforces it. Direct dependencies are pinned with `=` in `src-tauri/Cargo.toml`. After a change to `Cargo.lock`, check the publish date of every changed crate and pin back the ones that are too new with `cargo update -p <crate> --precise <version>`.
 
-The licenses in the app are written from `Cargo.lock` and from what Vite bundles, each time the app is built, so a dependency that is added, updated or removed needs nothing done by hand. One thing stops the build: a crate under a license that `accepted` in `src-tauri/licenses/about.toml` does not list. Read the license, and add it to the list if Hako can be given to people under it. The list of crates is wider than what is in the app: cargo-about also lists the crates that procedural macros are made of, which only run while Hako is built.
+The licenses in the app are written from `Cargo.lock` and from what Vite bundles, each time the app is built, so a dependency that is added, updated or removed needs nothing done by hand. Two things stop the build. One is a crate under a license that `accepted` in `src-tauri/licenses/about.toml` does not list: read the license, and add it to the list if Hako can be given to people under it. The other is a crate that comes with the text of its license where cargo-about does not find it, which it would replace with the text the license is published with, leaving out the crate's copyright notice: say where the text is, under `clarify` in `about.toml`. A crate that comes with no text gets the published one, and the page says so. The list of crates is wider than what is in the app: cargo-about also lists the crates that procedural macros are made of, which only run while Hako is built.
 
 The version of the app lives in `package.json` only. `src-tauri/tauri.conf.json` reads it from there.
 
@@ -86,7 +86,7 @@ lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file match
 
 - `bun run lint` and `bun run fmt:check`, on the staged files they cover.
 - `bun run doctor --staged`, when a JavaScript, TypeScript or HTML file is staged.
-- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when `Cargo.toml` or `Cargo.lock` is).
+- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when a `.toml` or `.lock` file in `src-tauri/` is, which takes in `licenses/about.toml`).
 - The clippy for macOS (see the Rust commands), on the same files as clippy, when the commit is made on Linux. On a Mac, clippy is that check already.
 - `betterleaks git --pre-commit --staged`, always.
 

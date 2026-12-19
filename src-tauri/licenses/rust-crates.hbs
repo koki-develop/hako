@@ -37,9 +37,15 @@
     </ul>
     {{#each licenses}}
     <h2{{#if first_of_kind}} id="{{id}}"{{/if}}>{{name}}</h2>
+    {{#unless source_path}}
+    <p>
+      The crates below come with no text of this license and no copyright notice. This is the text
+      the license is published with.
+    </p>
+    {{/unless}}
     <ul>
       {{#each used_by}}
-      <li><a href="https://crates.io/crates/{{crate.name}}/{{crate.version}}">{{crate.name}} {{crate.version}}</a></li>
+      <li{{#unless ../source_path}} class="standard-text"{{/unless}}><a href="https://crates.io/crates/{{crate.name}}/{{crate.version}}">{{crate.name}} {{crate.version}}</a></li>
       {{/each}}
     </ul>
     <pre>{{text}}</pre>
