@@ -157,12 +157,6 @@ wait_for_height() {
 magenta_in_launcher() {
   screencapture -x -o -l "$("$workdir/windows" "$pid" id)" "$workdir/launcher.png"
   "$workdir/magenta" count "$workdir/launcher.png"
-  {
-    echo "[probe] launcher.png $(sips -g pixelWidth -g pixelHeight "$workdir/launcher.png" | tr '\n' ' ')"
-    base64 -i "$workdir/launcher.png" | tr -d '\n'
-    echo
-    echo "[probe] end"
-  } >&2
 }
 
 # Waits until the launcher shows the test icon. A row shows it at 28 points,
