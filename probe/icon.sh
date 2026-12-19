@@ -35,9 +35,12 @@ mkdir -p "$APP/Contents/MacOS"; mkplist "$APP" a
 printf '#!/bin/sh\n' > "$APP/Contents/MacOS/run"; chmod +x "$APP/Contents/MacOS/run"
 sleep 1.1
 # one process that lives across every change
-coproc SAME { $P same "$APP" x y; }
-r() { echo render >&"${SAME[1]}"; read -r h <&"${SAME[0]}"; echo "same-process=$h new-process=$($P render "$APP")"; }
-n() { echo note >&"${SAME[1]}"; read -r h <&"${SAME[0]}"; echo "after note: same-process=$(echo render >&"${SAME[1]}"; read -r x <&"${SAME[0]}"; echo $x)"; }
+mkfifo "$W/in" "$W/out"
+$P same "$APP" x y < "$W/in" > "$W/out" &
+exec 3>"$W/in"; exec 4<"$W/out"
+ask() { echo "$1" >&3; read -r h <&4; echo "$h"; }
+r() { echo "same-process=$(ask render) new-process=$($P render "$APP")"; }
+n() { ask note >/dev/null; echo "after note: same-process=$(ask render)"; }
 stamp "$APP"; r
 GENERIC=$($P render "$APP")
 
@@ -87,5 +90,5 @@ echo "theme=deleted default=$($P render $T)"
 defaults write -g AppleInterfaceStyle Dark
 echo "interface=Dark default=$($P render $T) generic-app=$($P render "$W/Dest/Probe.app")"
 defaults delete -g AppleInterfaceStyle
-exec {SAME[1]}>&-
+exec 3>&-
 echo done
