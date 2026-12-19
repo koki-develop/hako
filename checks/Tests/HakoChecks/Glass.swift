@@ -25,7 +25,7 @@ extension Checks {
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
                 if look.mode == .light, look.desktop == .black {
-                    // Tinted toward white, the glass is about 0.43 over the
+                    // Tinted toward white, the glass is about 0.64 over the
                     // black desktop; an opaque launcher would be about 0.91.
                     try check(
                         rows.plainBackground < 0.75,
@@ -43,7 +43,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
-                // The glass that lets the black desktop through is about 0.43.
+                // The glass that lets the black desktop through is about 0.64.
                 try check(
                     rows.plainBackground >= 0.85,
                     "with less transparency, the launcher is opaque"
@@ -94,7 +94,7 @@ extension Checks {
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
                 // Over the black desktop, the glass tinted for light mode is
-                // about 0.43, and the one tinted for dark mode about 0.
+                // about 0.64, and the one tinted for dark mode about 0.
                 try check(
                     rows.plainBackground >= 0.2,
                     "in light mode, the glass is tinted for light"
@@ -215,7 +215,7 @@ private func launcherFrame(_ hako: Hako) throws -> CGRect {
 }
 
 /// Waits until the glass behind the input has turned to the mode: light is
-/// about 0.43 or brighter, and dark about 0.11 or darker, over either desktop.
+/// about 0.64 or brighter, and dark about 0.04 or darker, over either desktop.
 private func waitGlassTurns(_ mode: MacLook.Mode, _ hako: Hako) async throws {
     var seen = -1.0
     try await wait(

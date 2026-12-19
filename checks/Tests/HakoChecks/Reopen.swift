@@ -42,7 +42,7 @@ extension Checks {
 
         /// The runners of CI make the glass opaque, as with less transparency.
         /// Let through, the glass over the black desktop, tinted toward white in
-        /// light mode, is about 175 of 255, still brighter than what the
+        /// light mode, is about 210 of 255, still brighter than what the
         /// recording takes for the launcher.
         @Test(
             "with the glass let through, the launcher shown again has no text from its first frame"
