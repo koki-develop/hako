@@ -199,6 +199,8 @@ jobs:
           name: check-evidence
           path: ${{ runner.temp }}/check-evidence
           if-no-files-found: ignore
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
           retention-days: 7
 
   # The jobs below run for a release alone, once everything above has passed.
