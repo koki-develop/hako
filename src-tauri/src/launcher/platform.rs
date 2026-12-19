@@ -78,6 +78,21 @@ mod imp {
         Ok(())
     }
 
+    pub fn debug(window: &WebviewWindow) -> String {
+        match ns_window(window) {
+            Ok(w) => format!(
+                "visible {} alpha {} key {} ignores {} occlusion {} onActiveSpace {}",
+                w.isVisible(),
+                w.alphaValue(),
+                w.isKeyWindow(),
+                w.ignoresMouseEvents(),
+                w.occlusionState().0,
+                w.isOnActiveSpace()
+            ),
+            Err(e) => e,
+        }
+    }
+
     pub fn prewarm(window: &WebviewWindow, on: bool) -> Result<(), String> {
         let w = ns_window(window)?;
         if on {
@@ -162,6 +177,10 @@ mod imp {
     pub fn prewarm(_window: &WebviewWindow, _on: bool) -> Result<(), String> {
         Ok(())
     }
+
+    pub fn debug(_window: &WebviewWindow) -> String {
+        String::new()
+    }
 }
 
-pub use imp::{finish, prewarm, redraw_shadow, set_alpha};
+pub use imp::{debug, finish, prewarm, redraw_shadow, set_alpha};

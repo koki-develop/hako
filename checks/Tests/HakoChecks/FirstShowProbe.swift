@@ -92,7 +92,7 @@ final class Scan: NSObject, SCStreamOutput, @unchecked Sendable {
 
 extension Checks {
     @Suite struct FirstShowProbe {
-        @Test("probe: the first show after start", arguments: [5.0, 5.0])
+        @Test("probe: the first show after start", arguments: [5.0, 5.01, 5.02, 5.03])
         func firstShow(_ delay: Double) async throws {
             try await withHako { hako in
                 let started = Recording.now()

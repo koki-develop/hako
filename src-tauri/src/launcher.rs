@@ -52,6 +52,7 @@ pub fn launcher_ready(app: AppHandle) {
     }
     log::info!("PROBE page ready, prewarming");
     let _ = platform::prewarm(&window(&app), true);
+    log::info!("PROBE after prewarm on: {}", platform::debug(&window(&app)));
     let _ = app.emit("probe-reveal", ());
 }
 
@@ -64,11 +65,20 @@ pub fn launcher_painted(app: AppHandle) {
         s.1
     };
     let _ = platform::prewarm(&window(&app), false);
-    log::info!("PROBE prewarmed, wanted {wanted}");
+    log::info!("PROBE prewarmed, wanted {wanted}: {}", platform::debug(&window(&app)));
     if wanted {
         if let Err(error) = try_show(&app) {
             log::error!("failed to show the launcher: {error}");
         }
+        log::info!("PROBE after show: {}", platform::debug(&window(&app)));
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let h2 = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                log::info!("PROBE 0.5s after show: {}", platform::debug(&window(&h2)));
+            });
+        });
     }
 }
 
