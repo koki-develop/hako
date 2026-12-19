@@ -407,7 +407,8 @@ test("keeps the selected item by its id when two items share a name", async () =
   answer = () => [first, second];
   render(<App />);
   await type("d");
-  // The first is selected. Kept by name or by place, the second would be
+  press({ key: "n", ctrlKey: true });
+  // The second is selected. Kept by name or by place, the first would be
   // selected once the order changes.
   answer = () => [second, first];
 
@@ -416,7 +417,7 @@ test("keeps the selected item by its id when two items share a name", async () =
   });
   press({ key: "Enter" });
 
-  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: first.id } }]);
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: second.id } }]);
 });
 
 test("names the list of items for assistive technology", async () => {
@@ -575,6 +576,33 @@ test("ignores an answer that comes after the launcher is hidden", async () => {
   await act(async () => answerFirst([notes, numbers]));
 
   expect(listed()).toEqual(everyName);
+});
+
+test("selects the first app when the apps change their order under a selection nobody moved", async () => {
+  render(<App />);
+  await act(async () => {});
+  // An app opened from the launcher is recorded as used after it is shown again.
+  answer = () => [nova, numbers, calendar, notes];
+
+  await itemsChanged();
+
+  expect(listed()).toEqual(["Nova", "Numbers", "カレンダー", "メモ"]);
+  expect(selected()).toBe("Nova");
+});
+
+test("keeps a selection moved right after the launcher is shown, when the list asked for on hiding comes late", async () => {
+  render(<App />);
+  await act(async () => {});
+  let answerHidden: (hits: Hit[]) => void = () => {};
+  answer = () => new Promise((resolve) => (answerHidden = resolve));
+  await hide();
+  await show();
+  press({ key: "n", ctrlKey: true });
+
+  await act(async () => answerHidden([nova, calendar, numbers]));
+
+  expect(listed()).toEqual(["Nova", "カレンダー", "Numbers"]);
+  expect(selected()).toBe("カレンダー");
 });
 
 test("selects the first app when the apps change while the launcher is hidden", async () => {

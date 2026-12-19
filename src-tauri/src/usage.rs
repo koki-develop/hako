@@ -78,13 +78,13 @@ pub struct Usage {
 
 impl Usage {
     /// Starts keeping openings in `store`, and reads the ones it has, after
-    /// deleting those too old to count.
+    /// deleting those too old to count. A database whose openings cannot be
+    /// read is not kept in.
     pub fn attach(&self, store: Store, now: i64) -> Result<(), String> {
-        let read = read(&store, now);
+        let opened = read(&store, now)?;
         if self.store.set(store).is_err() {
             return Err("the openings already have a database".to_owned());
         }
-        let opened = read?;
         let mut weights = self.lock();
         for (item, at) in opened {
             let weight = weights.entry(item).or_insert(Weight { value: 0.0, at });
@@ -285,15 +285,31 @@ mod tests {
     }
 
     #[test]
-    fn remembers_an_opening_it_could_not_keep_and_says_so() {
+    fn keeps_nothing_in_a_database_whose_openings_cannot_be_read() {
         let store = Store::in_memory();
         store
             .connection()
             .execute("DROP TABLE item_uses", [])
             .unwrap();
         let usage = Usage::default();
-        // The table is gone, so reading fails too.
         assert!(usage.attach(store, NOW).is_err());
+
+        assert!(usage.store.get().is_none());
+        usage.record("app:/a", NOW).unwrap();
+        assert!(close(usage.weights(NOW).of("app:/a"), 1.0));
+    }
+
+    #[test]
+    fn remembers_an_opening_it_could_not_keep_and_says_so() {
+        let usage = Usage::default();
+        usage.attach(Store::in_memory(), NOW).unwrap();
+        usage
+            .store
+            .get()
+            .unwrap()
+            .connection()
+            .execute("DROP TABLE item_uses", [])
+            .unwrap();
 
         assert!(usage.record("app:/a", NOW).is_err());
         assert!(close(usage.weights(NOW).of("app:/a"), 1.0));

@@ -99,6 +99,12 @@ pub fn search<'a, T: Searchable + 'a>(
     hits.into_iter().map(|(_, item)| item).collect()
 }
 
+/// Whether `query` has no words to find, as when nothing is typed: then
+/// [`search`] lists every item.
+pub fn is_blank(query: &str) -> bool {
+    words(&key(query)).atoms.is_empty()
+}
+
 /// Every item: the ones used lately first, most used first, then the rest by
 /// name.
 fn everything<'a, T: Searchable + 'a>(
@@ -313,6 +319,13 @@ mod tests {
         ];
         assert_eq!(names(&apps(), ""), all);
         assert_eq!(names(&apps(), "  \u{3000}"), all);
+    }
+
+    #[test]
+    fn says_a_query_of_spaces_alone_is_blank() {
+        assert!(is_blank(""));
+        assert!(is_blank(" \u{3000}\t\n"));
+        assert!(!is_blank(" s "));
     }
 
     #[test]

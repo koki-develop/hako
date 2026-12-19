@@ -57,9 +57,6 @@ function App() {
   // The latest answer for an empty input, put back at once each time the
   // launcher is hidden, so that no row of the text it was hidden with is left.
   const emptyHits = useRef<Hit[]>([]);
-  // Whether the launcher is showing. While it is hidden, a new list starts at
-  // the top: it is what the launcher is shown again with.
-  const showing = useRef(true);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
@@ -68,11 +65,13 @@ function App() {
   const [pointerMoved, setPointerMoved] = useState(false);
 
   // Lists the items that match the text: with no text, every item, the ones
-  // used lately first. With keepSelected, the item selected when the answer
-  // arrives stays selected, and the list stays where it is, if the item is
-  // still listed and the list answers the same text; after new text, the first
-  // item is selected and the list starts at the top.
-  function search(text: string, keepSelected = false) {
+  // used lately first. When the answer is for the text already listed and the
+  // selection was moved off the first item, that item stays selected and the
+  // list stays where it is, if the item is still listed. Otherwise the first
+  // item is selected and the list starts at the top: the list may have changed
+  // its order under a selection nobody moved, as when an item opened from the
+  // launcher is recorded as used.
+  function search(text: string) {
     queryRef.current = text;
     const asked = ++searchCount.current;
 
@@ -80,7 +79,7 @@ function App() {
       if (asked !== searchCount.current) return;
       if (text === "") emptyHits.current = hits;
       setResults((current) => {
-        const keep = keepSelected && current.query === text;
+        const keep = current.query === text && current.view.selected > 0;
         const id = keep ? current.hits[current.view.selected]?.id : undefined;
         const selected = hits.findIndex((hit) => hit.id === id);
         const view =
@@ -107,12 +106,10 @@ function App() {
     // itself while the launcher is hidden, and sizes the window to the list
     // for an empty input: it is shown with that list from its first frame.
     const stopHidden = onLauncherHidden(() => {
-      showing.current = false;
       empty();
       setPointerMoved(false);
     });
     const stopShown = onLauncherShown(() => {
-      showing.current = true;
       // Text can still reach the input after the launcher was hidden: an input
       // method could finish what was typed once the input loses the keyboard.
       // Otherwise the list made while it was hidden stays, and so does a
@@ -120,9 +117,7 @@ function App() {
       if (queryRef.current !== "") empty();
       inputRef.current?.focus();
     });
-    // While the launcher is hidden, the list it is shown again with starts at
-    // the top, whichever item was selected.
-    const stopChanged = onItemsChanged(() => search(queryRef.current, showing.current));
+    const stopChanged = onItemsChanged(() => search(queryRef.current));
 
     return () => {
       void stopHidden.then((stop) => stop());

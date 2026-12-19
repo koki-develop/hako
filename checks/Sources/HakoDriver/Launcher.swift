@@ -14,6 +14,21 @@ public struct Placement {
     public let top: CGFloat
 }
 
+/// How tall the launcher is.
+public enum Height: CustomStringConvertible {
+    /// As tall as the input alone: nothing is listed.
+    case input
+    /// As tall as the input and a list of eight apps or more.
+    case eightRows
+
+    public var description: String {
+        switch self {
+        case .input: "the input alone"
+        case .eightRows: "eight rows"
+        }
+    }
+}
+
 public enum Launcher {
     /// The height of the input, in points.
     public static let inputHeight: CGFloat = 60
@@ -67,27 +82,32 @@ public enum Launcher {
         return Placement(top: frame.minY)
     }
 
-    /// Whether the launcher is as tall as the input and a list of eight apps or
-    /// more, with its top where it was.
-    public static func isEightRows(_ placement: Placement, _ hako: Hako) -> Bool {
-        guard let frame = window(of: hako)?.frame else { return false }
-        return frame.minY == placement.top && frame.height == inputHeight + eightRows
+    /// Whether the launcher is as tall as that, with its top where it was: it
+    /// grows and shrinks downwards.
+    public static func isHeight(_ height: Height, _ placement: Placement, _ hako: Hako) -> Bool {
+        guard let frame = window(of: hako)?.frame, frame.minY == placement.top else {
+            return false
+        }
+        switch height {
+        case .input: return frame.height == inputHeight
+        case .eightRows: return frame.height == inputHeight + eightRows
+        }
     }
 
     private static func frameText(_ hako: Hako) -> String {
         window(of: hako).map { "\($0.frame.minY) \($0.frame.height)" } ?? "none"
     }
 
-    /// Waits until the launcher is as tall as the input and a list of eight apps
-    /// or more, with its top where it was when it was shown: it grows downwards.
-    public static func waitEightRows(
-        _ placement: Placement, _ hako: Hako, _ what: String
+    /// Waits until the launcher is as tall as that, with its top where it was
+    /// when it was shown.
+    public static func waitHeight(
+        _ height: Height, _ placement: Placement, _ hako: Hako, _ what: String
     ) async throws {
         try await wait(
             for: what, in: hako,
             seen: "top and height: \(frameText(hako)), shown at \(placement.top)"
         ) {
-            isEightRows(placement, hako)
+            isHeight(height, placement, hako)
         }
     }
 }

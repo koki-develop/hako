@@ -9,11 +9,16 @@ extension Checks {
         func everyApp() async throws {
             try await withTestApps(TestApps.thirty) { _ in
                 try await withHako(japanese) { hako in
+                    // The apps are found in the background after the start.
+                    try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+                    try await waitView(hako, "every app is listed once the apps are found") {
+                        $0.input == "" && $0.whole == 8
+                    }
                     let placement = try await showAgain(hako)
                     // At once: the page got the list ready while the launcher was hidden.
                     let frame = Launcher.window(of: hako)?.frame
                     try check(
-                        Launcher.isEightRows(placement, hako),
+                        Launcher.isHeight(.eightRows, placement, hako),
                         "the launcher shown again is eight rows tall at once (its frame:"
                             + " \(frame.map { "\($0)" } ?? "none"))")
                     say("ok: the launcher shown again is eight rows tall at once")
@@ -37,6 +42,9 @@ extension Checks {
                     try await Keyboard.press(.enter)
                     try await apps.waitOpened("HakoCheck05", "Enter opens HakoCheck05")
                     try await Launcher.waitHidden(hako, "opening HakoCheck05 hides the launcher")
+                    try await Record.wait(
+                        for: "macOS says HakoCheck05 opened", in: hako,
+                        lines: "opened .*HakoCheck05\\.app")
 
                     try await Keyboard.optionSpace()
                     try await Launcher.waitShown(hako, "Option+Space shows the launcher again")

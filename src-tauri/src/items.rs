@@ -186,7 +186,7 @@ impl Items {
     fn search(&self, query: &str, now: i64) -> Vec<Hit> {
         let weights = self.usage.weights(now);
         let weight = |item: &Item| weights.of(&item.id);
-        let empty = query.trim().is_empty();
+        let empty = search::is_blank(query);
         let lists: Vec<(bool, Arc<[Item]>)> = self
             .sources
             .iter()
