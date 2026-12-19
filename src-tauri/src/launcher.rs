@@ -58,6 +58,29 @@ pub fn hide_window(app: &AppHandle) {
     }
 }
 
+/// Hands the keyboard back to the app that had it before the launcher was
+/// shown, unless the launcher is showing again: for when the launcher hid its
+/// window for an app that then did not take the keyboard.
+pub fn return_keyboard(app: &AppHandle) {
+    let handle = app.clone();
+    // On the main thread, which also shows the launcher, so that it cannot be
+    // shown again between the look and the hiding.
+    let asked = app.run_on_main_thread(move || match window(&handle).is_visible() {
+        Ok(true) => {}
+        Ok(false) =>
+        {
+            #[cfg(target_os = "macos")]
+            if let Err(error) = handle.hide() {
+                log::error!("failed to give the keyboard back: {error}");
+            }
+        }
+        Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
+    });
+    if let Err(error) = asked {
+        log::error!("failed to give the keyboard back: {error}");
+    }
+}
+
 /// Hides the launcher when the webview asks, which it does on Escape.
 #[tauri::command]
 pub fn hide_launcher(app: AppHandle) {

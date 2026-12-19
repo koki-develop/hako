@@ -21,7 +21,7 @@ use tauri::{AppHandle, Manager, UriSchemeResponder};
 pub use icons::SCHEME as ICON_SCHEME;
 use icons::{Icons, Png};
 
-use crate::items::{self, Item, Source};
+use crate::items::{self, Item, Outcome, Source};
 use crate::launcher;
 
 /// The kind of the items the apps are listed as. An app's key is its path.
@@ -226,32 +226,61 @@ impl Source for Apps {
         });
     }
 
-    /// Opens the app at `path`, which has to be one the launcher listed, then
-    /// hides the launcher. The opened app takes the keyboard, so this hides
-    /// the window alone.
-    fn run(&self, app: &AppHandle, path: &str) -> Result<(), String> {
-        // Asked while Hako is in front: since macOS 14 an app opened at the
-        // request of one that is not in front may stay behind.
-        if let Err(error) = open_listed(&self.0, path, platform::open) {
+    /// Opens the app at `path`, which has to be one the launcher listed, and
+    /// hides the launcher. macOS says later whether the app opened: that is
+    /// the outcome, and what the record keeps.
+    fn run(&self, app: &AppHandle, path: &str) -> Outcome {
+        let path = match listed(&self.0, path) {
+            Ok(path) => path,
+            Err(error) => {
+                log::error!("failed to open an app: {error}");
+                return Outcome::now(Err(error));
+            }
+        };
+        let (outcome, report) = Outcome::later();
+        let handle = app.clone();
+        // On the main thread, which shows and hides the launcher, and while
+        // Hako is in front: since macOS 14 an app opened at the request of
+        // one that is not in front may stay behind.
+        let asked = app.run_on_main_thread(move || {
+            let app = handle.clone();
+            let opened = path.clone();
+            platform::open(&path, move |result| {
+                record_opening(&app, &opened, &result);
+                report.send(result);
+            });
+            // The opened app takes the keyboard, so this hides the window
+            // alone.
+            launcher::hide_window(&handle);
+        });
+        if let Err(error) = asked {
+            let error = format!("Hako could not ask to open an app: {error}");
             log::error!("failed to open an app: {error}");
-            return Err(error);
+            return Outcome::now(Err(error));
         }
-        log::info!("opened {path}");
-        launcher::hide_window(app);
-        Ok(())
+        outcome
     }
 }
 
-/// Opens the app at `path` with `open`, if it is in the list.
-fn open_listed(
-    catalog: &Catalog,
-    path: &str,
-    open: impl FnOnce(&Path) -> Result<(), String>,
-) -> Result<(), String> {
-    let Some(app) = catalog.find(path) else {
-        return Err(format!("{path} is not an app the launcher listed"));
-    };
-    open(&app.path)
+/// Records how opening the app at `path` ended. When it failed, no app took
+/// the keyboard the launcher gave up, so it goes back to the app that had it.
+fn record_opening(app: &AppHandle, path: &Path, result: &Result<(), String>) {
+    match result {
+        Ok(()) => log::info!("opened {}", path.display()),
+        Err(error) => {
+            log::error!("failed to open an app: {error}");
+            launcher::return_keyboard(app);
+        }
+    }
+}
+
+/// The path of the app at `path`, if it is in the list. Nothing else is
+/// opened.
+fn listed(catalog: &Catalog, path: &str) -> Result<PathBuf, String> {
+    catalog
+        .find(path)
+        .map(|app| app.path)
+        .ok_or_else(|| format!("{path} is not an app the launcher listed"))
 }
 
 #[cfg(test)]
@@ -333,18 +362,12 @@ mod tests {
     fn opens_only_apps_in_the_list() {
         let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(vec![app("/Applications/Slack.app", 0)]);
-        let mut opened = Vec::new();
-        let mut open = |path: &Path| {
-            opened.push(path.to_path_buf());
-            Ok(())
-        };
 
         assert_eq!(
-            open_listed(&catalog, "/Applications/Slack.app", &mut open),
-            Ok(())
+            listed(&catalog, "/Applications/Slack.app"),
+            Ok(PathBuf::from("/Applications/Slack.app"))
         );
-        assert!(open_listed(&catalog, "/tmp/Other.app", &mut open).is_err());
-        assert_eq!(opened, [PathBuf::from("/Applications/Slack.app")]);
+        assert!(listed(&catalog, "/tmp/Other.app").is_err());
     }
 
     #[test]
@@ -356,15 +379,8 @@ mod tests {
         let found = catalog.search("グラフ");
         let (kind, key) = items::parse(found[0].id()).unwrap();
         assert_eq!(kind, KIND);
-        let mut opened = Vec::new();
 
-        let result = open_listed(&catalog, key, |path| {
-            opened.push(path.to_path_buf());
-            Ok(())
-        });
-
-        assert_eq!(result, Ok(()));
-        assert_eq!(opened, [PathBuf::from(path)]);
+        assert_eq!(listed(&catalog, key), Ok(PathBuf::from(path)));
     }
 
     #[test]
