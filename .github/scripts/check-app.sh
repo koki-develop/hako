@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks the built app on a macOS runner, driving it the way a person would:
-# it mounts the disk image, starts Hako from it and presses real keys.
+# it mounts the disk image, starts Hako from it, presses real keys, and clicks
+# and scrolls with a real pointer.
 #
 # usage: check-app.sh <path to the .dmg>
 set -euo pipefail
@@ -127,13 +128,14 @@ launcher_frame() {
   "$workdir/windows" "$pid" frame
 }
 
-# What a list of two apps adds to the height of the launcher, in points: the
-# line above the list (1), the space around it (6 and 8) and two rows of 40.
-two_rows=95
+# What a list of eight apps or more adds to the height of the launcher, in
+# points: the line above the list (1), the space around it (6 and 8) and the
+# eight rows of 40 it shows at once.
+eight_rows=335
 
 # Waits until the launcher is as tall as the input alone ("input"), taller
-# ("list") or as tall as the input and a list of two apps ("two rows"), with
-# its top where it was when the launcher was shown.
+# ("list") or as tall as the input and a list of eight apps or more ("eight
+# rows"), with its top where it was when the launcher was shown.
 wait_for_height() {
   local expected="$1" step="$2" top height
   for _ in $(seq 1 30); do
@@ -142,7 +144,7 @@ wait_for_height() {
     if [[ -n "$height" && "$top" == "$shown_top" ]]; then
       if [[ "$expected" == "input" && "$height" == "$input_height" ]] ||
         [[ "$expected" == "list" && "$height" -gt "$input_height" ]] ||
-        [[ "$expected" == "two rows" && "$height" == "$((input_height + two_rows))" ]]; then
+        [[ "$expected" == "eight rows" && "$height" == "$((input_height + eight_rows))" ]]; then
         echo "ok: $step"
         return
       fi
@@ -173,6 +175,163 @@ wait_for_icon() {
     sleep 0.5
   done
   fail "$step ($count pixels of its colour, at $where)"
+}
+
+# Prints what assistive technology reads of the launcher. With no more
+# arguments, a fact to a line:
+#   input=<what the input holds>
+#   drawn=<how many rows the page has drawn>
+# and, when rows are drawn:
+#   whole=<how many of them are in the window from top to bottom>
+#   first=<the name in the first of those>
+#   selected=<the name in the selected row, or nothing when it is not drawn>
+#   selected_whole=<1 when the selected row is in the window from top to bottom, or 0>
+# With "row <name>", the middle of that row, and with "padding", a point in the
+# list's padding left of the first row in the window, each as "<x> <y>" in
+# points from the top left of the screens.
+cat >"$workdir/list.swift" <<'SWIFT'
+import ApplicationServices
+import Foundation
+
+func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    var value: AnyObject?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+
+func children(_ element: AXUIElement) -> [AXUIElement] {
+    attribute(element, "AXChildren") as? [AXUIElement] ?? []
+}
+
+func frame(_ element: AXUIElement) -> CGRect {
+    var position = CGPoint.zero
+    var size = CGSize.zero
+    if let value = attribute(element, "AXPosition") { AXValueGetValue(value as! AXValue, .cgPoint, &position) }
+    if let value = attribute(element, "AXSize") { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+    return CGRect(origin: position, size: size)
+}
+
+func find(_ role: String, in element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+    if attribute(element, "AXRole") as? String == role { return element }
+    if depth == 20 { return nil }
+    for child in children(element) {
+        if let found = find(role, in: child, depth: depth + 1) { return found }
+    }
+    return nil
+}
+
+// A row holds the icon and the name, and the name may be read on the row or
+// only on the text inside it.
+func name(_ row: AXUIElement) -> String {
+    for key in ["AXTitle", "AXValue", "AXDescription"] {
+        if let words = attribute(row, key) as? String, !words.isEmpty { return words }
+    }
+    return children(row).lazy.map(name).first { !$0.isEmpty } ?? ""
+}
+
+// The page is not there to read the first time anything asks for it. The
+// script asks again until it is.
+let app = AXUIElementCreateApplication(pid_t(CommandLine.arguments[1])!)
+guard let window = children(app).first(where: { find("AXTextField", in: $0) != nil }),
+      let input = find("AXTextField", in: window)
+else { exit(0) }
+let rows = find("AXList", in: window).map(children) ?? []
+let bounds = frame(window)
+let top = frame(input).maxY
+
+func isWhole(_ row: AXUIElement) -> Bool {
+    frame(row).minY >= top - 0.5 && frame(row).maxY <= bounds.maxY + 0.5
+}
+
+func isSelected(_ row: AXUIElement) -> Bool {
+    attribute(row, "AXSelected") as? Bool == true
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst(2))
+switch arguments.first ?? "" {
+case "row":
+    if let row = rows.first(where: { name($0) == arguments[1] }) {
+        print(Int(frame(row).midX), Int(frame(row).midY))
+    }
+case "padding":
+    // The rows start 8 points in from the edge of the window.
+    if let row = rows.first(where: isWhole) {
+        print(Int(bounds.minX) + 4, Int(frame(row).midY))
+    }
+default:
+    print("input=\(attribute(input, "AXValue") as? String ?? "")")
+    print("drawn=\(rows.count)")
+    if rows.isEmpty { break }
+    let whole = rows.filter(isWhole)
+    let selected = rows.first(where: isSelected)
+    print("whole=\(whole.count)")
+    print("first=\(whole.first.map(name) ?? "")")
+    print("selected=\(selected.map(name) ?? "")")
+    print("selected_whole=\(selected.map(isWhole) == true ? 1 : 0)")
+}
+SWIFT
+swiftc -O "$workdir/list.swift" -o "$workdir/list"
+
+# Waits until what assistive technology reads of the launcher says each fact
+# ("selected=HakoCheck30").
+wait_for_list() {
+  local step="$1" facts="" fact met
+  shift
+  for _ in $(seq 1 30); do
+    kill -0 "$pid" 2>/dev/null || fail "$step: Hako is no longer running"
+    facts="$("$workdir/list" "$pid")"
+    met=1
+    for fact in "$@"; do
+      grep -Fxq -- "$fact" <<<"$facts" || met=0
+    done
+    if ((met)); then
+      echo "ok: $step"
+      return
+    fi
+    sleep 0.5
+  done
+  fail "$step (read: $(tr '\n' ' ' <<<"$facts"))"
+}
+
+# Moves the pointer to a point on the screen, then clicks there ("click") or
+# turns the wheel by as many pixels ("wheel").
+cat >"$workdir/pointer.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+
+let point = CGPoint(x: Double(CommandLine.arguments[2])!, y: Double(CommandLine.arguments[3])!)
+
+func post(_ event: CGEvent?) {
+    event!.post(tap: .cghidEventTap)
+    usleep(150_000)
+}
+
+func mouse(_ type: CGEventType) {
+    post(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left))
+}
+
+mouse(.mouseMoved)
+if CommandLine.arguments[1] == "click" {
+    mouse(.leftMouseDown)
+    mouse(.leftMouseUp)
+} else {
+    let pixels = Int32(CommandLine.arguments[4])!
+    post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: pixels, wheel2: 0, wheel3: 0))
+}
+SWIFT
+swiftc -O "$workdir/pointer.swift" -o "$workdir/pointer"
+
+# Clicks in the launcher ("click"), or turns the wheel there by as many pixels
+# ("wheel <pixels>"), at the place the last words name to `list.swift`.
+pointer() {
+  local action="$1" pixels="" x y
+  shift
+  if [[ "$action" == "wheel" ]]; then
+    pixels="$1"
+    shift
+  fi
+  read -r x y <<<"$("$workdir/list" "$pid" "$@")"
+  [[ -n "$y" ]] || fail "not in the launcher: $*"
+  "$workdir/pointer" "$action" "$x" "$y" $pixels
 }
 
 frontmost_app() {
@@ -231,10 +390,46 @@ PLIST
   chmod +x "$bundle/Contents/MacOS/run"
 }
 
+# Prints the numbers of the test apps that were opened, as "02 30".
+opened() {
+  local marker numbers=""
+  for marker in "$workdir"/opened-*; do
+    if [[ -e "$marker" ]]; then numbers="$numbers ${marker##*-}"; fi
+  done
+  echo "${numbers# }"
+}
+
+# Waits until the test apps that were opened are the ones with these numbers.
+wait_for_opened() {
+  local expected="$1" step="$2"
+  for _ in $(seq 1 30); do
+    if [[ "$(opened)" == "$expected" ]]; then
+      echo "ok: $step"
+      return
+    fi
+    sleep 0.5
+  done
+  fail "$step (opened: $(opened))"
+}
+
 # Presses a key the way a person does: a moment after the window has changed.
 press() {
   sleep 1
   osascript -e "tell application \"System Events\" to $1"
+}
+
+# Presses ctrl and a key as many times, as fast as a held key repeats.
+press_with_control() {
+  local key="$1" times="$2"
+  sleep 1
+  osascript <<OSA
+tell application "System Events"
+  repeat $times times
+    key code $key using control down
+    delay 0.03
+  end repeat
+end tell
+OSA
 }
 
 hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
@@ -280,11 +475,14 @@ press "key code 49 using option down"
 wait_for_launcher 1 "Option+Space shows the launcher after a start at login"
 stop_app
 
-# Finding and opening apps, with Japanese as the language. The two test apps
-# have the same score for "hakocheck", so the shorter-then-alphabetical order
-# puts One first. One has an icon and Two has none.
-make_test_app HakoCheckOne "$workdir/one-opened" magenta
-make_test_app HakoCheckTwo "$workdir/two-opened"
+# Finding and opening apps, with Japanese as the language. The thirty test
+# apps, more than the list shows at once, have the same score for "hakocheck",
+# so the shorter-then-alphabetical order lists them from 01 to 30. The first
+# has an icon and the others have none.
+make_test_app HakoCheck01 "$workdir/opened-01" magenta
+for number in $(seq -w 2 30); do
+  make_test_app "HakoCheck$number" "$workdir/opened-$number"
+done
 "$executable" -AppleLanguages '(ja)' &
 pid=$!
 wait_for_launcher 1 "starting Hako in Japanese shows the launcher"
@@ -307,16 +505,61 @@ read -r count where <<<"$(magenta_in_launcher)"
 [[ "$count" == 0 ]] || fail "the launcher has the colour of the test icon before an app is listed ($count pixels, at $where)"
 echo "ok: the launcher does not have the colour of the test icon before an app is listed"
 press 'keystroke "hakocheck"'
-wait_for_height "two rows" "the test apps are listed, in rows as tall as rows without icons were"
+wait_for_height "eight rows" "the test apps are listed, and the launcher stops growing at eight rows as tall as rows without icons were"
 wait_for_icon "the icon of the first test app is drawn in its row"
 press "key code 45 using control down"
 press "key code 36"
-for _ in $(seq 1 30); do
-  [[ -e "$workdir/two-opened" ]] && break
-  sleep 0.5
-done
-[[ -e "$workdir/two-opened" && ! -e "$workdir/one-opened" ]] || fail "ctrl+n then Enter opens the app in the second row"
-echo "ok: ctrl+n then Enter opens the app in the second row"
+wait_for_opened "02" "ctrl+n then Enter opens the app in the second row"
+wait_for_launcher 0 "opening a test app hides the launcher"
+
+# A list longer than the window: the window stops growing at eight rows, the
+# list scrolls, and the selected row stays in the window.
+press "key code 49 using option down"
+wait_for_launcher 1 "Option+Space shows the launcher for a long list"
+press 'keystroke "hakocheck"'
+wait_for_list "a long list starts at its first app, with eight apps in the window" \
+  whole=8 first=HakoCheck01 selected=HakoCheck01 selected_whole=1
+drawn="$("$workdir/list" "$pid" | sed -n 's/^drawn=//p')"
+[[ "$drawn" -ge 8 && "$drawn" -lt 30 ]] || fail "only the apps near the window are drawn (drawn: $drawn)"
+echo "ok: only the apps near the window are drawn"
+
+press_with_control 45 29
+wait_for_list "ctrl+n reaches the last app, and the list follows it" \
+  whole=8 selected=HakoCheck30 selected_whole=1
+press_with_control 35 29
+wait_for_list "ctrl+p reaches the first app, and the list follows it" \
+  whole=8 first=HakoCheck01 selected=HakoCheck01 selected_whole=1
+
+# A click takes the keyboard from the input unless the page stops it.
+pointer click row HakoCheck03
+pointer click padding
+press_with_control 45 10
+wait_for_list "ctrl+n still moves the selection after clicks on the list" \
+  whole=8 selected=HakoCheck11 selected_whole=1
+
+# The wheel may turn either way: the selected app is eight rows or more from
+# both ends of the list.
+pointer wheel -2000 row HakoCheck11
+wait_for_list "the wheel scrolls the list away from the selected app" whole=8 selected_whole=0
+press "key code 45 using control down"
+wait_for_list "ctrl+n brings the list back to the selected app" \
+  whole=8 selected=HakoCheck12 selected_whole=1
+
+press 'keystroke "0"'
+wait_for_list "more typing reaches the input after the clicks, and the list starts at the top again" \
+  input=hakocheck0 whole=8 first=HakoCheck01 selected=HakoCheck01 selected_whole=1
+press "key code 53"
+wait_for_launcher 0 "Escape hides the launcher after clicks on the list"
+
+press "key code 49 using option down"
+wait_for_launcher 1 "Option+Space shows the launcher for the last app"
+press 'keystroke "hakocheck"'
+wait_for_list "the long list is there again" whole=8 selected=HakoCheck01
+press_with_control 45 29
+wait_for_list "ctrl+n reaches the last app again" selected=HakoCheck30 selected_whole=1
+press "key code 36"
+wait_for_opened "02 30" "Enter opens the last app of a long list"
+wait_for_launcher 0 "opening the last app hides the launcher"
 
 press "key code 49 using option down"
 wait_for_launcher 1 "Option+Space shows the launcher once more"

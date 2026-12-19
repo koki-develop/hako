@@ -23,6 +23,11 @@ const nova: Hit = {
   path: "/Applications/Nova.app",
   icon: "icon://localhost/%2FApplications%2FNova%2Eapp?v=3",
 };
+// App 01 to App 30: more apps than the eight the list shows at once.
+const many: Hit[] = Array.from({ length: 30 }, (_, index) => {
+  const name = `App ${String(index + 1).padStart(2, "0")}`;
+  return { name, path: `/Applications/${name}.app`, icon: `icon://localhost/${index + 1}` };
+});
 
 let calls: Call[];
 let commands: string[];
@@ -46,10 +51,10 @@ beforeEach(() => {
   );
 
   // jsdom lays nothing out, so the launcher measures as the input, 60 high,
-  // and 40 more for each app listed.
+  // and 40 more for each app listed, up to the eight the list shows at once.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const rows = this.querySelectorAll('[role="option"]').length;
-    return DOMRect.fromRect({ width: 720, height: 60 + 40 * rows });
+    return DOMRect.fromRect({ width: 720, height: 60 + 40 * Math.min(rows, 8) });
   });
 });
 
@@ -80,6 +85,41 @@ function selected(): string | undefined {
 
 function callsOf(command: string): Call[] {
   return calls.filter((call) => call.command === command);
+}
+
+// Presses ctrl+n as many times.
+function down(times: number) {
+  for (let i = 0; i < times; i++) press({ key: "n", ctrlKey: true });
+}
+
+// What scrolls the apps.
+function list(): HTMLElement {
+  const scroller = screen.getByRole("listbox").parentElement;
+  if (!scroller) throw new Error("the list is not in the page");
+  return scroller;
+}
+
+// Scrolls the list as a wheel or a drag does: the list is already there when
+// the page hears of it.
+function scrollByHand(top: number) {
+  list().scrollTop = top;
+  fireEvent.scroll(list());
+}
+
+// Collects each place the page scrolls the list to from here on.
+function placements(): number[] {
+  const element = list();
+  const tops: number[] = [];
+  let current = element.scrollTop;
+  Object.defineProperty(element, "scrollTop", {
+    configurable: true,
+    get: () => current,
+    set: (top: number) => {
+      tops.push(top);
+      current = top;
+    },
+  });
+  return tops;
 }
 
 test("shows the search input", () => {
@@ -399,4 +439,224 @@ test("fits the window again after the launcher is shown again", async () => {
   await type("n");
 
   expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([180, 180]);
+});
+
+test("lists every app that matches, and draws only the ones near the window", async () => {
+  answer = () => many;
+  render(<App />);
+
+  await type("app");
+
+  const options = screen.getAllByRole("option");
+  expect(listed()).toEqual(many.slice(0, 17).map((hit) => hit.name));
+  expect(options.map((option) => option.getAttribute("aria-setsize"))).toEqual(
+    options.map(() => "30"),
+  );
+  expect(options.map((option) => option.getAttribute("aria-posinset"))).toEqual(
+    options.map((_, index) => String(index + 1)),
+  );
+});
+
+test("scrolls the list when the selection moves past the window", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+
+  down(7);
+  expect(selected()).toBe("App 08");
+  expect(list().scrollTop).toBe(0);
+
+  down(1);
+  expect(selected()).toBe("App 09");
+  expect(list().scrollTop).toBe(40);
+
+  press({ key: "p", ctrlKey: true });
+  expect(list().scrollTop).toBe(40);
+});
+
+test("reaches the last app of a long list, and opens it", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+
+  down(40);
+  expect(selected()).toBe("App 30");
+  expect(list().scrollTop).toBe(880);
+  expect(listed()).toContain("App 30");
+
+  press({ key: "Enter" });
+  expect(callsOf("open_app")).toEqual([{ command: "open_app", args: { path: many[29].path } }]);
+});
+
+test("leaves the list where a scroll by hand put it", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  list().scrollTop = 400;
+  const placed = placements();
+
+  fireEvent.scroll(list());
+
+  expect(placed).toEqual([]);
+  expect(listed()).toContain("App 20");
+  expect(listed()).not.toContain("App 01");
+});
+
+test("opens the selected app on Enter after a scroll by hand took it out of the window", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  press({ key: "n", ctrlKey: true });
+  scrollByHand(880);
+
+  press({ key: "Enter" });
+
+  expect(callsOf("open_app")).toEqual([{ command: "open_app", args: { path: many[1].path } }]);
+});
+
+test("comes back to the selection on the next move after a scroll by hand", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  scrollByHand(880);
+
+  press({ key: "n", ctrlKey: true });
+
+  expect(selected()).toBe("App 02");
+  expect(list().scrollTop).toBe(40);
+});
+
+test("comes back to the selection after a scroll by hand the page has not heard of yet", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  list().scrollTop = 880;
+
+  press({ key: "n", ctrlKey: true });
+
+  expect(selected()).toBe("App 02");
+  expect(list().scrollTop).toBe(40);
+});
+
+test("starts the list at the top again after more is typed", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  down(12);
+  expect(list().scrollTop).toBe(200);
+
+  await type("app ");
+
+  expect(selected()).toBe("App 01");
+  expect(list().scrollTop).toBe(0);
+});
+
+test("starts the list at the top again after more is typed, wherever a scroll by hand left it", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  list().scrollTop = 400;
+
+  await type("app ");
+
+  expect(list().scrollTop).toBe(0);
+});
+
+test("leaves the list where it is when the apps change and the selected app is still listed", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  down(12);
+  scrollByHand(600);
+  const placed = placements();
+
+  await act(async () => {
+    await emit("apps-changed");
+  });
+
+  expect(placed).toEqual([]);
+  expect(list().scrollTop).toBe(600);
+  press({ key: "Enter" });
+  expect(callsOf("open_app")).toEqual([{ command: "open_app", args: { path: many[12].path } }]);
+});
+
+test("starts the list at the top when the selected app is gone after the apps change", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  down(12);
+  answer = () => many.filter((hit) => hit !== many[12]);
+
+  await act(async () => {
+    await emit("apps-changed");
+  });
+
+  expect(selected()).toBe("App 01");
+  expect(list().scrollTop).toBe(0);
+});
+
+test("keeps the keyboard in the input when anything but the input is pressed", async () => {
+  render(<App />);
+  await type("n");
+
+  // The browser would otherwise take the focus from the input.
+  expect(fireEvent.mouseDown(screen.getAllByRole("option")[1])).toBe(false);
+  expect(fireEvent.mouseDown(screen.getByRole("listbox"))).toBe(false);
+  expect(fireEvent.mouseDown(list())).toBe(false);
+  expect(fireEvent.mouseDown(document.body)).toBe(false);
+  expect(fireEvent.mouseDown(searchInput())).toBe(true);
+});
+
+test("starts a new list at the top even when a key comes before the list is drawn", async () => {
+  let answerMore: (hits: Hit[]) => void = () => {};
+  answer = (query) => (query === "app" ? many : new Promise((resolve) => (answerMore = resolve)));
+  render(<App />);
+  await type("app");
+  down(20);
+  expect(list().scrollTop).toBe(520);
+  await type("app ");
+
+  // The answer arrives, and the key is pressed before the page draws it.
+  await act(async () => {
+    answerMore(many);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    press({ key: "n", ctrlKey: true });
+  });
+
+  expect(selected()).toBe("App 02");
+  expect(list().scrollTop).toBe(0);
+});
+
+test("leaves room for the apps it does not draw, above and below", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  const rows = screen.getByRole("listbox");
+
+  // 17 apps drawn: the padding above the list, and 13 rows and the padding below.
+  expect([rows.style.paddingTop, rows.style.paddingBottom]).toEqual(["6px", "528px"]);
+
+  scrollByHand(880);
+
+  // 17 apps drawn from the 14th: 13 rows and the padding above, the padding below.
+  expect([rows.style.paddingTop, rows.style.paddingBottom]).toEqual(["526px", "8px"]);
+});
+
+test("starts the list at the top when the apps change before more typed text is answered", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  down(12);
+  let asked = 0;
+  // The answer to the typing never arrives: the search after the change
+  // replaces it.
+  answer = () => (++asked === 1 ? new Promise(() => {}) : many);
+  await type("app ");
+
+  await act(async () => {
+    await emit("apps-changed");
+  });
+
+  expect(selected()).toBe("App 01");
+  expect(list().scrollTop).toBe(0);
 });
