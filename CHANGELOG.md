@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/koki-develop/hako/compare/v0.1.0...v0.2.0) (2026-12-19)
+
+
+### Features
+
+* list every app with nothing typed, and put the apps opened from Hako first ([#32](https://github.com/koki-develop/hako/issues/32)) ([9c78f04](https://github.com/koki-develop/hako/commit/9c78f047985b056fa3f388fdadc8aa4bb7b0800d))
+* open an app with a click on its row, and light the row under the mouse ([#27](https://github.com/koki-develop/hako/issues/27)) ([07fec89](https://github.com/koki-develop/hako/commit/07fec89d3eb06e406e06122bf6b9a59e30af36a8))
+
 ## 0.1.0 (2026-12-19)
 
 
