@@ -32,4 +32,27 @@ public enum Desktop {
         try osascript(
             "if application \"\(app)\" is running then tell application \"\(app)\" to quit")
     }
+
+    /// What the windows macOS shows for itself say, such as an alert that an app
+    /// could not be opened: the texts and buttons of each, one window to a line.
+    public static func alerts() throws -> String {
+        try osascript(
+            """
+            set found to {}
+            tell application "System Events"
+                repeat with agent in {"CoreServicesUIAgent", "UserNotificationCenter"}
+                    if exists process agent then
+                        repeat with shown in windows of process agent
+                            set texts to value of static texts of shown
+                            set names to name of buttons of shown
+                            set entry to (agent as text) & ": " & (texts as text)
+                            set end of found to entry & " [" & (names as text) & "]"
+                        end repeat
+                    end if
+                end repeat
+            end tell
+            set AppleScript's text item delimiters to linefeed
+            found as text
+            """)
+    }
 }

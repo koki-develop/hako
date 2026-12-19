@@ -2,7 +2,9 @@ import CoreGraphics
 import Foundation
 
 /// Moves the pointer, clicks and turns the wheel, through the events macOS gets
-/// from a mouse.
+/// from a mouse. Every event says that no modifier key is held: an event made
+/// without a source takes the keys macOS last saw held, and ctrl+click opens the
+/// page's menu.
 public enum Pointer {
     /// Moves the pointer to the bottom left corner of the main display, away from
     /// the launcher, so that it is over nothing the checks look at.
@@ -36,6 +38,7 @@ public enum Pointer {
     }
 
     private static func post(_ event: CGEvent?) async throws {
+        event?.flags = []
         event?.post(tap: .cghidEventTap)
         try await pause(.milliseconds(150))
     }

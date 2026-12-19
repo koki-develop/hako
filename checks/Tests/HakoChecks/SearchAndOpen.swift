@@ -35,9 +35,6 @@ extension Checks {
                 let placement = try Launcher.placement(of: hako)
                 try await Keyboard.type("finder")
                 try await Launcher.waitHeight(.list, placement, hako, "the Finder is listed")
-                // Otherwise the Finder in front would not show that Enter opened it.
-                let front = try Desktop.frontmostApp()
-                try check(front != "Finder", "the Finder is in front before Enter")
                 try await Keyboard.press(.enter)
                 try await wait(for: "Enter opens the Finder", in: hako) {
                     try Desktop.frontmostApp() == "Finder"

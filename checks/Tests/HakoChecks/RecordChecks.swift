@@ -46,6 +46,7 @@ extension Checks {
                     ) {
                         try Desktop.frontmostApp().lowercased() != "hako"
                     }
+                    say("probe: in front \((try? Desktop.frontmostApp()) ?? "?"), alerts: \((try? Desktop.alerts()) ?? "?")")
                 }
             }
         }

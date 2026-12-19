@@ -15,7 +15,9 @@ public enum Evidence {
             files.append(screen)
         }
         let windows = folder.appending(path: "windows.txt")
-        if (try? onScreenWindows().write(to: windows, atomically: true, encoding: .utf8)) != nil {
+        let alerts = (try? Desktop.alerts()) ?? "could not be read"
+        let listed = onScreenWindows() + "\nwhat macOS shows for itself:\n\(alerts)\n"
+        if (try? listed.write(to: windows, atomically: true, encoding: .utf8)) != nil {
             files.append(windows)
         }
         if let record = try? Record.file(), FileManager.default.fileExists(atPath: record.path) {
