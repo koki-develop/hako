@@ -28,6 +28,10 @@ pre-commit:
         # check links nothing, so it goes without them: see AGENTS.md.
         LIBSQLITE3_SYS_USE_PKG_CONFIG: "1"
       run: cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings
+    swift-format:
+      root: checks/
+      glob: "*.swift"
+      run: swift format lint --strict --recursive Sources Tests Package.swift
     ghasec:
       glob:
         - ".github/workflows/*.{yml,yaml}"

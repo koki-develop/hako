@@ -7,6 +7,10 @@ lefthook = "2.3.2"
 node = "26.15.0"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 shellcheck = "0.12.0"
+# The Swift that the Xcode of CI has (DEVELOPER_DIR in _verify.yml), for the
+# formatting of the Swift checks on Linux: a Mac uses the swift of its Xcode.
+# CI checks that the two are the same version.
+swift = { version = "6.3.3", os = ["linux"] }
 
 [tasks.bootstrap]
 description = "Install the git hooks and the dependencies"
