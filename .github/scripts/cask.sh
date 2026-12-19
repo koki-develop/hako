@@ -27,8 +27,8 @@ cask "hako" do
   desc "Everyday tools in one box"
   homepage "https://github.com/koki-develop/hako"
 
-  depends_on :macos
   depends_on arch: :arm64
+  depends_on :macos
 
   app "Hako.app"
 
