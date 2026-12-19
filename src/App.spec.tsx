@@ -706,6 +706,117 @@ test("keeps the keyboard in the input when anything but the input is pressed", a
   expect(fireEvent.mouseDown(searchInput())).toBe(true);
 });
 
+test("opens the app in a row that is clicked, whichever app is selected", async () => {
+  render(<App />);
+  await type("n");
+
+  fireEvent.click(screen.getAllByRole("option")[1]);
+
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: numbers.id }]);
+  expect(selected()).toBe("メモ");
+});
+
+test("opens the app whose name is clicked in a row far down a list scrolled by hand", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  scrollByHand(800);
+
+  fireEvent.click(screen.getByText("App 21"));
+
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: many[20].id }]);
+});
+
+test("opens nothing when the list is clicked outside its rows", async () => {
+  render(<App />);
+  await type("n");
+
+  fireEvent.click(screen.getByRole("listbox"));
+  fireEvent.click(list());
+
+  expect(callsOf("run_item")).toEqual([]);
+});
+
+// Whether the row under the pointer is lit: the launcher says so for its rows
+// to style themselves by.
+function pointerLit(): boolean {
+  const launcher = searchInput().parentElement;
+  if (!launcher) throw new Error("the input is not in the launcher");
+  return launcher.hasAttribute("data-pointer");
+}
+
+test("leaves the selection where it is when the pointer moves over a row", async () => {
+  render(<App />);
+  await type("n");
+  const nova = screen.getAllByRole("option")[2];
+
+  fireEvent.mouseOver(nova);
+  fireEvent.mouseMove(nova, { movementX: 5 });
+
+  expect(pointerLit()).toBe(true);
+  expect(selected()).toBe("メモ");
+  press({ key: "n", ctrlKey: true });
+  expect(selected()).toBe("Numbers");
+  press({ key: "Enter" });
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: numbers.id }]);
+});
+
+test("lights the row under the pointer once the pointer moves, and not when the list moves under it", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  const row = screen.getAllByRole("option")[2];
+  expect(pointerLit()).toBe(false);
+
+  // WebKit says the pointer moved when the list scrolls or grows under it, at
+  // another place in the page, but by nothing.
+  fireEvent.mouseMove(row, { clientX: 300, clientY: 140 });
+  fireEvent.mouseMove(row, { clientX: 300, clientY: 180 });
+  expect(pointerLit()).toBe(false);
+
+  fireEvent.mouseMove(row, { clientX: 300, clientY: 183, movementY: 3 });
+  expect(pointerLit()).toBe(true);
+});
+
+test("lights the row under the pointer once the list is scrolled with the wheel", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+
+  fireEvent.wheel(list(), { deltaY: 40 });
+
+  expect(pointerLit()).toBe(true);
+});
+
+test.each([
+  ["a letter", { key: "a" }],
+  ["ctrl+n", { key: "n", ctrlKey: true }],
+  ["a key an input method takes", { key: "a", keyCode: 229 }],
+  ["Enter ending a composition", { key: "Enter", isComposing: true }],
+])("stops lighting the row under the pointer when %s is pressed", async (_, init) => {
+  render(<App />);
+  await type("n");
+  fireEvent.mouseMove(screen.getAllByRole("option")[1], { movementX: 4 });
+  expect(pointerLit()).toBe(true);
+
+  press(init);
+
+  expect(pointerLit()).toBe(false);
+});
+
+test("stops lighting the row under the pointer when the launcher is hidden", async () => {
+  render(<App />);
+  await type("n");
+  fireEvent.mouseMove(screen.getAllByRole("option")[1], { movementX: 4 });
+  expect(pointerLit()).toBe(true);
+
+  await act(async () => {
+    await emit("launcher-hidden");
+  });
+
+  expect(pointerLit()).toBe(false);
+});
+
 test("starts a new list at the top even when a key comes before the list is drawn", async () => {
   let answerMore: (hits: Hit[]) => void = () => {};
   answer = (query) => (query === "app" ? many : new Promise((resolve) => (answerMore = resolve)));

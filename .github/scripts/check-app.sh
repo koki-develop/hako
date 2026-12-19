@@ -310,8 +310,8 @@ wait_for_list() {
   fail "$step (read: $(tr '\n' ' ' <<<"$facts"))"
 }
 
-# Moves the pointer to a point on the screen, then clicks there ("click") or
-# turns the wheel by as many pixels ("wheel").
+# Moves the pointer to a point on the screen, then clicks there ("click"),
+# turns the wheel by as many pixels ("wheel") or does nothing more ("move").
 cat >"$workdir/pointer.swift" <<'SWIFT'
 import CoreGraphics
 import Foundation
@@ -327,19 +327,29 @@ func mouse(_ type: CGEventType) {
     post(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left))
 }
 
-mouse(.mouseMoved)
-if CommandLine.arguments[1] == "click" {
+// The move says how far the pointer went, as a mouse's does. The page lights
+// the row under the pointer only on a move that went somewhere.
+let from = CGEvent(source: nil)!.location
+let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)!
+move.setIntegerValueField(.mouseEventDeltaX, value: Int64((point.x - from.x).rounded()))
+move.setIntegerValueField(.mouseEventDeltaY, value: Int64((point.y - from.y).rounded()))
+post(move)
+switch CommandLine.arguments[1] {
+case "click":
     mouse(.leftMouseDown)
     mouse(.leftMouseUp)
-} else {
+case "wheel":
     let pixels = Int32(CommandLine.arguments[4])!
     post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: pixels, wheel2: 0, wheel3: 0))
+default:
+    break
 }
 SWIFT
 swiftc -O "$workdir/pointer.swift" -o "$workdir/pointer"
 
-# Clicks in the launcher ("click"), or turns the wheel there by as many pixels
-# ("wheel <pixels>"), at the place the last words name to `list.swift`.
+# Clicks in the launcher ("click"), turns the wheel there by as many pixels
+# ("wheel <pixels>") or moves the pointer there ("move"), at the place the last
+# words name to `list.swift`.
 pointer() {
   local action="$1" pixels="" x y
   shift
@@ -718,11 +728,15 @@ press_with_control 35 29
 wait_for_list "ctrl+p reaches the first app, and the list follows it" \
   whole=8 first=HakoCheck01 selected=HakoCheck01 selected_whole=1
 
-# A click takes the keyboard from the input unless the page stops it.
-pointer click row HakoCheck03
+# A click takes the keyboard from the input unless the page stops it. The
+# pointer over a row leaves the selection where it is, and the keys move the
+# selected row: from HakoCheck05, ten would reach HakoCheck15.
 pointer click padding
+pointer move row HakoCheck05
+wait_for_list "the pointer over an app leaves the selection where it is" \
+  whole=8 selected=HakoCheck01 selected_whole=1
 press_with_control 45 10
-wait_for_list "ctrl+n still moves the selection after clicks on the list" \
+wait_for_list "ctrl+n moves the selection from the selected app after a click on the list, with the pointer over another app" \
   whole=8 selected=HakoCheck11 selected_whole=1
 
 # The wheel may turn either way: the selected app is eight rows or more from
@@ -734,10 +748,10 @@ wait_for_list "ctrl+n brings the list back to the selected app" \
   whole=8 selected=HakoCheck12 selected_whole=1
 
 press 'keystroke "0"'
-wait_for_list "more typing reaches the input after the clicks, and the list starts at the top again" \
+wait_for_list "more typing reaches the input after the click, and the list starts at the top again" \
   input=hakocheck0 whole=8 first=HakoCheck01 selected=HakoCheck01 selected_whole=1
 press "key code 53"
-wait_for_launcher 0 "Escape hides the launcher after clicks on the list"
+wait_for_launcher 0 "Escape hides the launcher after a click on the list"
 
 press "key code 49 using option down"
 wait_for_launcher 1 "Option+Space shows the launcher for the last app"
@@ -748,6 +762,15 @@ wait_for_list "ctrl+n reaches the last app again" selected=HakoCheck30 selected_
 press "key code 36"
 wait_for_opened "02 30" "Enter opens the last app of a long list"
 wait_for_launcher 0 "opening the last app hides the launcher"
+
+# A click on a row opens its app, whichever app is selected.
+press "key code 49 using option down"
+wait_for_launcher 1 "Option+Space shows the launcher to click an app"
+press 'keystroke "hakocheck"'
+wait_for_list "the test apps are listed to click one" whole=8 first=HakoCheck01 selected=HakoCheck01
+pointer click row HakoCheck05
+wait_for_opened "02 05 30" "a click on the row of the fifth app opens it"
+wait_for_launcher 0 "opening an app with a click hides the launcher"
 
 # Shown again, the launcher has nothing in it from the time it was hidden,
 # not even for a frame: whichever way it was hidden, the page empties itself
