@@ -48,6 +48,15 @@ public enum Accessibility {
         return CGPoint(x: frame.midX, y: frame.midY)
     }
 
+    /// The frame of the row with the name, in points from the top left of the
+    /// screens.
+    public static func frame(ofRow named: String, in hako: Hako) -> CGRect? {
+        guard let launcher = read(hako),
+            let row = launcher.rows.first(where: { name($0) == named })
+        else { return nil }
+        return frame(row)
+    }
+
     /// A point in the list's padding, left of the first row in the window: the
     /// rows start 8 points in from the edge of the window.
     public static func padding(in hako: Hako) -> CGPoint? {
@@ -80,17 +89,17 @@ public enum Accessibility {
             top: frame(input).maxY)
     }
 
-    private static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
         var value: AnyObject?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success
             ? value : nil
     }
 
-    private static func children(_ element: AXUIElement) -> [AXUIElement] {
+    static func children(_ element: AXUIElement) -> [AXUIElement] {
         attribute(element, "AXChildren") as? [AXUIElement] ?? []
     }
 
-    private static func frame(_ element: AXUIElement) -> CGRect {
+    static func frame(_ element: AXUIElement) -> CGRect {
         var position = CGPoint.zero
         var size = CGSize.zero
         if let value = attribute(element, "AXPosition") {

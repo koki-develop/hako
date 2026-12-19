@@ -38,12 +38,16 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSError",
   "NSFileManager",
   "NSGeometry",
+  "NSNotification",
+  "NSOperation",
   "NSString",
   "NSURL",
+  "block2",
   "objc2-core-foundation",
 ] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "std",
+  "NSAppearance",
   "NSBitmapImageRep",
   "NSGraphics",
   "NSGraphicsContext",
@@ -54,6 +58,10 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "block2",
   "objc2-core-foundation",
 ] }
+
+# What only the tests on macOS draw with.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSColor"] }
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to
 # standard output or error, where nothing keeps them.

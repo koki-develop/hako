@@ -22,6 +22,7 @@ pub fn run() {
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();
+    let icon_style = apps.clone();
     let builder = tauri::Builder::default()
         .plugin(autostart::plugin())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -39,7 +40,7 @@ pub fn run() {
             logging::record_page_error,
         ])
         .on_window_event(launcher::on_window_event)
-        .setup(|app| {
+        .setup(move |app| {
             let app = app.handle();
             // First, so that what follows is recorded.
             logging::start(app);
@@ -55,6 +56,7 @@ pub fn run() {
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
             tray::build(app)?;
+            icon_style.watch_icon_style(app);
             items::refresh(app);
             if !at_login {
                 launcher::show(app);

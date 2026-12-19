@@ -39,4 +39,8 @@ echo "ok: the app says it is in Japanese"
 # measures every frame as it comes. swift test prints what the checks say only
 # when it ends, so they also write it to progress.txt as they go, which is kept
 # when a check fails or the step runs out of time.
-HAKO_APP="$app" HAKO_CHECKS_PROGRESS="$evidence/progress.txt" swift test --package-path "$repo/checks" -c release --no-parallel --attachments-path "$evidence"
+#
+# The checks of the icon style change System Settings, so they run apart,
+# after the others: a check of another suite never sees the Mac in their look.
+HAKO_APP="$app" HAKO_CHECKS_PROGRESS="$evidence/progress.txt" swift test --package-path "$repo/checks" -c release --no-parallel --attachments-path "$evidence" --skip IconStyle
+HAKO_APP="$app" HAKO_CHECKS_PROGRESS="$evidence/progress.txt" swift test --package-path "$repo/checks" -c release --no-parallel --attachments-path "$evidence" --filter IconStyle
