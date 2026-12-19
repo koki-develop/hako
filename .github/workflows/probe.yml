@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [main, branch, alpha]
+        app: [main, branch]
     permissions:
       contents: read
       actions: read

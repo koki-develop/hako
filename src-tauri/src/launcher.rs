@@ -46,32 +46,30 @@ static STATE: std::sync::Mutex<(bool, bool)> = std::sync::Mutex::new((false, fal
 
 #[tauri::command]
 pub fn launcher_ready(app: AppHandle) {
+    {
+        let s = STATE.lock().unwrap();
+        if s.0 { return; }
+    }
+    log::info!("PROBE page ready, prewarming");
+    let _ = platform::prewarm(&window(&app), true);
+    let _ = app.emit("probe-reveal", ());
+}
+
+#[tauri::command]
+pub fn launcher_painted(app: AppHandle) {
     let wanted = {
         let mut s = STATE.lock().unwrap();
         if s.0 { return; }
         s.0 = true;
         s.1
     };
-    log::info!("PROBE page ready, wanted {wanted}");
+    let _ = platform::prewarm(&window(&app), false);
+    log::info!("PROBE prewarmed, wanted {wanted}");
     if wanted {
-        let reveal = std::env::var("HAKO_PROBE").as_deref() == Ok("alpha");
-        if reveal {
-            let _ = platform::set_alpha(&window(&app), 0.0);
-        }
         if let Err(error) = try_show(&app) {
             log::error!("failed to show the launcher: {error}");
         }
-        if reveal {
-            let _ = app.emit("probe-reveal", ());
-            log::info!("PROBE shown at alpha 0, waiting for a frame");
-        }
     }
-}
-
-#[tauri::command]
-pub fn launcher_painted(app: AppHandle) {
-    log::info!("PROBE page painted, alpha 1");
-    let _ = platform::set_alpha(&window(&app), 1.0);
 }
 
 pub fn show(app: &AppHandle) {

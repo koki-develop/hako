@@ -78,6 +78,20 @@ mod imp {
         Ok(())
     }
 
+    pub fn prewarm(window: &WebviewWindow, on: bool) -> Result<(), String> {
+        let w = ns_window(window)?;
+        if on {
+            w.setAlphaValue(0.0);
+            w.setIgnoresMouseEvents(true);
+            w.orderFrontRegardless();
+        } else {
+            w.orderOut(None);
+            w.setIgnoresMouseEvents(false);
+            w.setAlphaValue(1.0);
+        }
+        Ok(())
+    }
+
     /// The launcher's NSWindow, which is only to be touched on the main thread.
     fn ns_window(window: &WebviewWindow) -> Result<Retained<NSWindow>, String> {
         MainThreadMarker::new().ok_or("not on the main thread")?;
@@ -144,6 +158,10 @@ mod imp {
     pub fn set_alpha(_window: &WebviewWindow, _alpha: f64) -> Result<(), String> {
         Ok(())
     }
+
+    pub fn prewarm(_window: &WebviewWindow, _on: bool) -> Result<(), String> {
+        Ok(())
+    }
 }
 
-pub use imp::{finish, redraw_shadow, set_alpha};
+pub use imp::{finish, prewarm, redraw_shadow, set_alpha};
