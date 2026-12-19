@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Checks the Homebrew cask of Hako by putting it in a tap of its own on this
+# Mac and installing the app with it, the way a person installs it from
+# koki-develop/homebrew-tap.
+#
+# For a pull request, the cask points at the disk image this run built: the
+# app is installed, started, upgraded and uninstalled, and nothing it wrote is
+# left once the cask zaps it. For a release, it points at the disk image on
+# the release, as published: the app is installed, and Gatekeeper is to take
+# it as notarized. The cask that passed is written to the path given, for the
+# job that puts it in the tap.
+#
+# usage: check-cask.sh <path to the .dmg> [<url of the .dmg on the release> <path to write the cask to>]
+set -euo pipefail
+
+dmg="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+release_url="${2:-}"
+cask_out="${3:-}"
+scripts="$(cd "$(dirname "$0")" && pwd)"
+
+export HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_ANALYTICS=1
+export HOMEBREW_NO_INSTALL_CLEANUP=1
+
+tap="hako-check/local"
+cask="$tap/hako"
+app="/Applications/Hako.app"
+workdir="$(mktemp -d)"
+mountpoint="$workdir/mount"
+mkdir "$mountpoint"
+
+cleanup() {
+  hdiutil detach "$mountpoint" >/dev/null 2>&1 || true
+  brew uninstall --cask --force "$cask" >/dev/null 2>&1 || true
+  brew untap --force "$tap" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+fail() {
+  echo "FAILED: $1" >&2
+  exit 1
+}
+
+# The process of the app installed in /Applications, not of any other copy.
+running() {
+  pgrep -f "^$app/Contents/MacOS/" || true
+}
+
+# Waits up to 10 seconds for a check, a function named after what it checks.
+wait_until() {
+  local what="$1" check="$2"
+  for _ in $(seq 1 100); do
+    if "$check"; then return 0; fi
+    sleep 0.1
+  done
+  fail "$what"
+}
+started() { [[ -n "$(running)" ]]; }
+restarted() { [[ -n "$(running)" && "$(running)" != "$before" ]]; }
+stopped() { [[ -z "$(running)" ]]; }
+
+hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg" >/dev/null
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mountpoint/Hako.app/Contents/Info.plist")"
+hdiutil detach "$mountpoint" >/dev/null
+sha256="$(shasum -a 256 "$dmg" | awk '{ print $1 }')"
+
+brew tap-new --no-git "$tap" >/dev/null
+tap_dir="$(brew --repository "$tap")"
+mkdir -p "$tap_dir/Casks"
+"$scripts/cask.sh" "$version" "$sha256" "${release_url:-file://$dmg}" >"$tap_dir/Casks/hako.rb"
+cat "$tap_dir/Casks/hako.rb"
+
+if brew style --cask "$cask"; then
+  echo "ok: the cask passes brew style"
+else
+  fail "the cask does not pass brew style"
+fi
+
+brew install --cask "$cask"
+installed="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+[[ "$installed" == "$version" ]] || fail "the cask installed version $installed, not $version"
+echo "ok: the cask installs Hako $version in /Applications"
+
+if [[ -n "$release_url" ]]; then
+  # Gatekeeper is asked about the app as Homebrew left it, quarantined. The
+  # source is read rather than the exit status: where assessments are turned
+  # off, spctl accepts anything.
+  spctl --status || true
+  assessment="$(spctl --assess --verbose=2 --type execute "$app" 2>&1 || true)"
+  echo "$assessment"
+  grep -q 'source=Notarized Developer ID' <<<"$assessment" ||
+    fail "Gatekeeper does not take the installed app as notarized"
+  echo "ok: Gatekeeper takes the installed app as notarized"
+  if xcrun stapler validate "$app"; then
+    echo "ok: the installed app carries its notarization ticket"
+  else
+    fail "the installed app carries no notarization ticket"
+  fi
+  brew uninstall --cask "$cask"
+  [[ ! -e "$app" ]] || fail "the cask left $app behind"
+  if [[ -n "$cask_out" ]]; then cp "$tap_dir/Casks/hako.rb" "$cask_out"; fi
+  exit 0
+fi
+
+# A build of a pull request is signed but not notarized, so Gatekeeper would
+# stop it opening; the quarantine Homebrew put on it is taken off, as the
+# steps for trying a build by hand do.
+xattr -dr com.apple.quarantine "$app"
+open "$app"
+wait_until "Hako did not start from $app" started
+before="$(running)"
+echo "ok: Hako runs from $app (pid $before)"
+
+# An upgrade quits Hako, puts the new app in its place and opens it again.
+sed -i '' "s/^  version \"$version\"$/  version \"$version.1\"/" "$tap_dir/Casks/hako.rb"
+brew upgrade --cask "$cask"
+wait_until "Hako was not running again after the upgrade" restarted
+echo "ok: an upgrade quits Hako and opens the new one (pid $(running))"
+xattr -dr com.apple.quarantine "$app"
+
+brew uninstall --cask --zap "$cask"
+wait_until "Hako still runs after it was uninstalled" stopped
+echo "ok: uninstalling quits Hako"
+[[ ! -e "$app" ]] || fail "the cask left $app behind"
+echo "ok: uninstalling removes $app"
+
+# What Hako wrote in the Library is under its identifier, or its name for the
+# login item. check-app.sh ran it before this, so the record is there too.
+left="$(find "$HOME/Library" -maxdepth 3 \( -iname '*me.koki.hako*' -o -name 'Hako.plist' \) 2>/dev/null || true)"
+if [[ -n "$left" ]]; then
+  fail "zapping the cask left these behind:
+$left"
+fi
+echo "ok: zapping the cask leaves nothing of Hako in ~/Library"

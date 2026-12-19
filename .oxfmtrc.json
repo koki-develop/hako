@@ -1,4 +1,4 @@
 {
   "sortImports": true,
-  "ignorePatterns": ["*.hbs"]
+  "ignorePatterns": ["*.hbs", "CHANGELOG.md"]
 }

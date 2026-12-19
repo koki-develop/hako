@@ -10,6 +10,12 @@
 <img alt="macOS" src="https://img.shields.io/badge/platform-macOS-blue?style=flat" />
 </p>
 
+## Install
+
+```sh
+brew install --cask koki-develop/tap/hako
+```
+
 ## License
 
 [MIT](./LICENSE)

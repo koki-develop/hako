@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
 # Signs the app in the disk image, then the disk image, with the Developer ID
-# Application certificate. Only Apple's tools touch the key here: the build,
-# and the code of its dependencies, ran in a job of its own without it.
+# Application certificate. For a release it also has Apple notarize the app,
+# then the disk image, and staples each ticket to what it is for. Only Apple's
+# tools touch the keys here: the build, and the code of its dependencies, ran
+# in a job of its own without them.
 #
 # usage: sign.sh <path to the .dmg>
 # environment:
 #   APPLE_CERTIFICATE           the certificate and its private key, a .p12 in base64
 #   APPLE_CERTIFICATE_PASSWORD  the password of the .p12
+#   NOTARIZE                    "true" to notarize; then also:
+#   APPLE_API_KEY               a Team API key of App Store Connect, the .p8 as it is
+#   APPLE_API_KEY_ID            the ID of that key
+#   APPLE_API_ISSUER_ID         the issuer ID of the team's keys
 set -euo pipefail
 
 dmg="$1"
+notarizing="${NOTARIZE:-}"
 
 if [[ -z "${APPLE_CERTIFICATE:-}" || -z "${APPLE_CERTIFICATE_PASSWORD:-}" ]]; then
   echo "FAILED: APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD are not set. Secrets are not passed to a pull request from a fork or from Dependabot." >&2
+  exit 1
+fi
+if [[ "$notarizing" == true ]] &&
+  [[ -z "${APPLE_API_KEY:-}" || -z "${APPLE_API_KEY_ID:-}" || -z "${APPLE_API_ISSUER_ID:-}" ]]; then
+  echo "FAILED: notarizing needs APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID" >&2
   exit 1
 fi
 
@@ -91,13 +103,51 @@ if ! openssl x509 -noout -checkend $((30 * 24 * 60 * 60)) <<<"$certificate" >/de
   echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD."
 fi
 
+# Has Apple notarize a ZIP archive or a disk image and waits for the answer.
+# The log is printed whatever the answer, as Apple asks: it can hold warnings
+# even when the submission is accepted.
+notarize() {
+  local file="$1"
+  local submission="$workdir/submission.json"
+  local credentials=(--key "$workdir/api-key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
+  echo "Notarizing $(basename "$file")"
+  xcrun notarytool submit "$file" "${credentials[@]}" --wait --timeout 45m --output-format json >"$submission"
+  local id status
+  id="$(plutil -extract id raw -o - "$submission")"
+  status="$(plutil -extract status raw -o - "$submission")"
+  echo "Submission $id: $status"
+  xcrun notarytool log "$id" "${credentials[@]}" "$workdir/notary-log.json" >/dev/null
+  cat "$workdir/notary-log.json"
+  echo
+  if [[ "$status" != Accepted ]]; then
+    echo "FAILED: Apple did not notarize $(basename "$file"): $status" >&2
+    exit 1
+  fi
+}
+
+if [[ "$notarizing" == true ]]; then
+  (umask 077 && printf '%s\n' "$APPLE_API_KEY" >"$workdir/api-key.p8")
+fi
+
 # A compressed disk image cannot be written to, so the app is signed in a copy
 # that can, which then becomes the disk image again.
 hdiutil convert "$dmg" -format UDRW -o "$readwrite" >/dev/null
 hdiutil attach "$readwrite" -readwrite -nobrowse -noverify -noautoopen -mountpoint "$mountpoint" >/dev/null
 codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app"
+# The app gets a ticket of its own, so that it opens without a network once it
+# is out of the disk image. Apple takes an app in a ZIP archive.
+if [[ "$notarizing" == true ]]; then
+  ditto -c -k --keepParent "$mountpoint/Hako.app" "$workdir/Hako.zip"
+  notarize "$workdir/Hako.zip"
+  xcrun stapler staple "$mountpoint/Hako.app"
+fi
 hdiutil detach "$mountpoint" >/dev/null || hdiutil detach "$mountpoint" -force >/dev/null
 rm "$dmg"
 hdiutil convert "$readwrite" -format UDZO -imagekey zlib-level=9 -o "$dmg" >/dev/null
 codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$dmg"
 echo "Signed $dmg"
+if [[ "$notarizing" == true ]]; then
+  notarize "$dmg"
+  xcrun stapler staple "$dmg"
+  echo "Notarized $dmg"
+fi
