@@ -1,0 +1,41 @@
+# A probe, not for merge: the new check of the launcher shown again, against
+# the build of main, which should fail it, once for each way of hiding.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-3vw7hl]
+
+jobs:
+  main:
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [enter, escape, hotkey, another-app]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the app main built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 50449939065 -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
+      - name: Check one way of hiding
+        env:
+          WAY: ${{ matrix.way }}
+        run: |
+          way="${WAY//-/ }"
+          sed "s/^for way in enter escape hotkey \"another app\"; do/for way in \"$way\"; do/" .github/scripts/check-app.sh >check.sh
+          grep -n '^for way in' check.sh
+          bash check.sh dmg/*.dmg
