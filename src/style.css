@@ -37,11 +37,20 @@ body,
   color: color-mix(in srgb, CanvasText 45%, transparent);
 }
 
+/* The list scrolls in here once it is taller than this. The page sets both sizes. */
 .hits {
-  margin: 0;
-  padding: 6px 8px 8px;
+  max-height: var(--list-height);
+  overflow-y: auto;
   border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+}
+
+/* The page sets the padding above and below, which is where the rows it does not draw would be. */
+.rows {
+  margin: 0;
+  padding: 0 8px;
   list-style: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .hit {
@@ -49,7 +58,7 @@ body,
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  height: 40px;
+  height: var(--row-height);
   padding: 0 12px;
   border-radius: 8px;
   color: CanvasText;
