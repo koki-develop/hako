@@ -56,16 +56,30 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
 security list-keychains -d user -s "$keychain" "${searched[@]}"
 
 # By its hash, not its name: when the certificate is renewed, the old and the
-# new one have the same name. Without -v, an expired certificate is listed too,
+# new one have the same name. A valid one first; failing that, an expired one,
 # so that the run says it has expired.
-identity="$(security find-identity -p codesigning "$keychain" |
-  awk '/"Developer ID Application: / { print $2; exit }')"
+developer_id() {
+  awk '/"Developer ID Application: / { print $2; exit }'
+}
+identity="$(security find-identity -v -p codesigning "$keychain" | developer_id)"
+if [[ -z "$identity" ]]; then
+  identity="$(security find-identity -p codesigning "$keychain" | developer_id)"
+fi
 if [[ -z "$identity" ]]; then
   echo "FAILED: APPLE_CERTIFICATE holds no Developer ID Application certificate with its key" >&2
   exit 1
 fi
 
-certificate="$(security find-certificate -c "Developer ID Application: " -p "$keychain")"
+certificate="$(security find-certificate -a -Z -p "$keychain" |
+  awk -v hash="$identity" '
+    /^SHA-1 hash: / { mine = ($3 == hash) }
+    mine && /^-----BEGIN CERTIFICATE-----$/ { keep = 1 }
+    keep { print }
+    keep && /^-----END CERTIFICATE-----$/ { exit }')"
+if [[ -z "$certificate" ]]; then
+  echo "FAILED: the certificate of the identity $identity is not in the keychain" >&2
+  exit 1
+fi
 expires="$(openssl x509 -noout -enddate <<<"$certificate")"
 expires="${expires#notAfter=}"
 if ! openssl x509 -noout -checkend 0 <<<"$certificate" >/dev/null; then
