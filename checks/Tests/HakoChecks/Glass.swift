@@ -77,6 +77,7 @@ extension Checks {
                 try await Appearance.setMode(.dark)
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher in dark mode")
+                try await waitGlassTurns(.dark, hako)
                 let look = MacLook(.dark, .white)
                 try await checkPlaceholder(hako, look)
                 _ = try await checkNames(hako, look)
@@ -88,6 +89,7 @@ extension Checks {
             try await withGlassApps(MacLook(.dark, .black)) { hako in
                 _ = try await showAgain(hako)
                 try await Appearance.setMode(.light)
+                try await waitGlassTurns(.light, hako)
                 let look = MacLook(.light, .black)
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
@@ -210,6 +212,20 @@ private func launcherFrame(_ hako: Hako) throws -> CGRect {
         throw CheckFailure("the launcher is not showing to be measured")
     }
     return frame
+}
+
+/// Waits until the glass behind the input has turned to the mode: light is
+/// about 0.43 or brighter, and dark about 0.11 or darker, over either desktop.
+private func waitGlassTurns(_ mode: MacLook.Mode, _ hako: Hako) async throws {
+    var seen = -1.0
+    try await wait(
+        for: "the glass turns \(mode.rawValue)", in: hako,
+        seen: "behind the input: \(format(seen))"
+    ) {
+        guard let input = Accessibility.inputFrame(in: hako) else { return false }
+        seen = try Picture.screen().meanLuminance(in: inputBackground(input))
+        return mode == .light ? seen >= 0.3 : seen <= 0.2
+    }
 }
 
 /// A picture of the screen once the launcher has stopped changing: the glass

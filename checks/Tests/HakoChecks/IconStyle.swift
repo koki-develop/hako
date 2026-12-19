@@ -169,6 +169,9 @@ private func oneTestApp() throws -> TestApps {
 /// Runs the check, then puts the Mac back in the Default icon style and in the
 /// appearance it had, whether the check failed or ran out of time.
 private func withLookRestored(_ body: () async throws -> Void) async throws {
+    // What a check of the glass left changed is put back first, so that the
+    // appearance read here is the one the Mac had.
+    try await Appearance.restore()
     let dark = try SystemSettings.isDark()
     defer { SystemSettings.restore(dark: dark) }
     try await body()

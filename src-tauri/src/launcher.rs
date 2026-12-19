@@ -26,7 +26,7 @@ const HIDDEN_EVENT: &str = "launcher-hidden";
 /// How far the glass is tinted toward black in dark mode, as dark as
 /// Spotlight, and toward white in light mode, so that the names on it read
 /// over a page of the other brightness too.
-const GLASS_TINT: f64 = 0.7;
+const GLASS_TINT: f64 = 0.85;
 
 /// Finishes the window to the material `tauri.conf.json` put behind the page,
 /// and records which material that is. Once, before the launcher is first shown.

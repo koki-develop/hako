@@ -103,9 +103,10 @@ public enum Appearance {
         try? FileManager.default.removeItem(at: savedFile)
         try await waitMode(saved.dark ? .dark : .light)
         try await wait(
-            for: "the desktop picture is put back", seen: "picture: \(picturePath())"
+            for: "the desktop picture is put back",
+            seen: "picture: \((try? picturePath()) ?? "none")"
         ) {
-            picturePath() == saved.picture
+            try picturePath() == saved.picture
         }
         try await wait(for: "the accessibility settings are put back") {
             readAccessibility("reduceTransparency") == saved.reduceTransparency
@@ -119,7 +120,7 @@ public enum Appearance {
     private static func save() throws {
         guard !FileManager.default.fileExists(atPath: savedFile.path) else { return }
         let saved = Saved(
-            dark: try SystemSettings.isDark(), picture: picturePath(),
+            dark: try SystemSettings.isDark(), picture: try picturePath(),
             reduceTransparency: readAccessibility("reduceTransparency"),
             increaseContrast: readAccessibility("increaseContrast"))
         try JSONEncoder().encode(saved).write(to: savedFile)
@@ -138,9 +139,13 @@ public enum Appearance {
         }
     }
 
-    private static func picturePath() -> String {
-        (try? osascript("tell application \"System Events\" to get picture of first desktop"))
-            ?? ""
+    /// The desktop picture. It fails rather than give nothing, which could
+    /// not be put back.
+    private static func picturePath() throws -> String {
+        let path = try osascript(
+            "tell application \"System Events\" to get picture of first desktop")
+        try check(!path.isEmpty, "System Events gives no desktop picture")
+        return path
     }
 
     private static func setPicture(_ path: String) throws {
