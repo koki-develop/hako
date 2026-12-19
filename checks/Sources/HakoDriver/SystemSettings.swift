@@ -140,7 +140,8 @@ public enum SystemSettings {
             let heading = find(in: AXUIElementCreateApplication(app), where: isIconStyleHeading),
             let group = Accessibility.attribute(heading, "AXParent")
         else { return nil }
-        return group as! AXUIElement
+        let element: AXUIElement = group as! AXUIElement
+        return element
     }
 
     /// The choice with the name among the ones the chosen icon style shows
