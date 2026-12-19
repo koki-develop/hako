@@ -51,20 +51,27 @@ extension Checks {
                     }
                     let recording = try await Recording.start(
                         left: Int(frame.minX), top: Int(placement.top), width: Int(frame.width))
-                    // What is behind the launcher while it is hidden, for when the
-                    // recording does not see the dark desktop.
+                    // What is where the launcher was, while it is hidden.
                     let hidden = FileManager.default.temporaryDirectory.appending(
                         path: "hidden-\(way).png")
                     let frames: [Frame]
+                    let hiddenAt: Double
+                    let pressedAt: Double
+                    let whileHidden: Look
                     do {
                         let started = ContinuousClock.now
                         try await pause(.seconds(2))
                         try await way.hide()
                         try await Launcher.waitHidden(
                             hako, "\(name) hides the launcher while it shows typed text")
+                        hiddenAt = Date().timeIntervalSince1970
                         try await pause(.seconds(1))
                         try Screen.shootAll(to: hidden)
+                        whileHidden = try Look.measure(
+                            picture: hidden, left: Int(frame.minX), top: Int(placement.top),
+                            width: Int(frame.width))
                         try await pause(.seconds(1))
+                        pressedAt = Date().timeIntervalSince1970
                         try await Keyboard.optionSpace()
                         try await Launcher.waitShown(
                             hako, "Option+Space shows the launcher again after \(name)")
@@ -77,8 +84,10 @@ extension Checks {
                         throw error
                     }
 
-                    let verdict = ReopenVerdict(frames)
-                    if verdict.phase != 3 || verdict.withText != 0 {
+                    let verdict = ReopenVerdict(
+                        frames, hiddenAt: hiddenAt, pressedAt: pressedAt, whileHidden: whileHidden)
+                    let problems = verdict.problems(hiddenBy: name)
+                    if !problems.isEmpty {
                         let text =
                             frames.map(String.init(describing:)).joined(separator: "\n") + "\n"
                         let file = FileManager.default.temporaryDirectory.appending(
@@ -87,15 +96,10 @@ extension Checks {
                         await attach([file, hidden])
                     }
                     try check(
-                        verdict.phase == 3,
-                        "the recording did not see the text, then the desktop, then the launcher,"
-                            + " for \(name) (reached \(verdict.phase) of 3; brightness and edges,"
-                            + " frame by frame: \(ReopenVerdict.summary(frames)))")
-                    try check(
-                        verdict.withText == 0,
-                        "the launcher shown again after \(name) had the text it was hidden with,"
-                            + " in \(verdict.withText) frames, with \(verdict.shownAgain) frames"
-                            + " of the launcher recorded after it was shown again")
+                        problems.isEmpty,
+                        problems.joined(separator: "; ")
+                            + " (brightness and edges, frame by frame: "
+                            + ReopenVerdict.summary(frames) + ")")
                     say(
                         "ok: the launcher shown again after \(name) has an empty input from its"
                             + " first frame (\(verdict.shownAgain) frames recorded)")
