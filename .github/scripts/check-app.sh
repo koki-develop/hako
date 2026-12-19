@@ -31,8 +31,8 @@ cleanup() {
     rm -f "$log_dir"
     if [[ -d "$workdir/record" ]]; then mv "$workdir/record" "$log_dir"; fi
   fi
-  if ((status != 0)) && [[ -f "$log_file" ]]; then
-    echo "--- the record Hako kept, $log_file:"
+  if [[ -f "$log_file" ]]; then
+    echo "--- the record Hako kept, $log_file (exit status $status):"
     cat "$log_file"
   fi
   hdiutil detach "$mountpoint" >/dev/null 2>&1 || true
