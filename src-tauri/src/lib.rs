@@ -2,10 +2,20 @@ mod apps;
 mod autostart;
 mod hotkey;
 mod launcher;
+mod logging;
 mod menu;
 mod placement;
 mod search;
 mod tray;
+
+/// The commit Hako was built from, shortened, as CI passes it in
+/// `HAKO_COMMIT`. A build made elsewhere says "local".
+fn commit() -> &'static str {
+    match option_env!("HAKO_COMMIT") {
+        Some(commit) if !commit.is_empty() => commit.get(..7).unwrap_or(commit),
+        _ => "local",
+    }
+}
 
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -19,17 +29,27 @@ pub fn run() {
             launcher::resize_launcher,
             apps::search_apps,
             apps::open_app,
+            logging::record_page_error,
         ])
         .on_window_event(launcher::on_window_event)
         .setup(|app| {
             let app = app.handle();
+            // First, so that what follows is recorded.
+            logging::start(app);
+            let at_login = autostart::launched_at_login(std::env::args());
+            log::info!(
+                "Hako {} started (commit {}, at login: {at_login})",
+                app.package_info().version,
+                commit(),
+            );
             // Without the hotkey Hako still opens from the Finder or Spotlight.
-            if let Err(error) = hotkey::register(app) {
-                eprintln!("failed to register the global hotkey: {error}");
+            match hotkey::register(app) {
+                Ok(()) => log::info!("registered the global hotkeys"),
+                Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
             tray::build(app)?;
             apps::rebuild(app);
-            if !autostart::launched_at_login(std::env::args()) {
+            if !at_login {
                 launcher::show(app);
             }
             Ok(())

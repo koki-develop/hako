@@ -16,6 +16,7 @@ pub fn register(app: &AppHandle) -> Result<(), tauri_plugin_global_shortcut::Err
     app.global_shortcut()
         .on_shortcut(toggle_launcher(), |app, _shortcut, event| {
             if let ShortcutState::Pressed = event.state {
+                log::info!("Option+Space pressed");
                 launcher::toggle(app);
             }
         })
