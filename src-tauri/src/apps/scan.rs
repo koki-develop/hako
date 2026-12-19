@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::App;
+use crate::items::Item;
 
 /// A place apps are looked for.
 #[derive(Debug)]
@@ -37,9 +38,9 @@ pub fn locations(home: Option<&Path>) -> Vec<Location> {
     locations
 }
 
-/// The apps in `locations`, each once, named by `display_name`. A location
-/// that does not exist is skipped.
-pub fn collect(locations: &[Location], display_name: impl Fn(&Path) -> String) -> Vec<App> {
+/// The apps in `locations`, each once, named by `display_name`, with the
+/// items they are listed as. A location that does not exist is skipped.
+pub fn collect(locations: &[Location], display_name: impl Fn(&Path) -> String) -> Vec<(App, Item)> {
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
     for location in locations {
@@ -127,6 +128,7 @@ mod tests {
     use super::*;
     use crate::apps::Catalog;
     use crate::apps::testing::TempFolder;
+    use crate::search::Searchable;
 
     fn make_app(path: &Path) {
         fs::create_dir_all(path.join("Contents")).unwrap();
@@ -140,7 +142,7 @@ mod tests {
     fn collected(locations: &[Location]) -> Vec<String> {
         let mut names: Vec<String> = collect(locations, file_name)
             .iter()
-            .map(|app| file_name(&app.path))
+            .map(|(app, _)| file_name(&app.path))
             .collect();
         names.sort();
         names
@@ -230,7 +232,7 @@ mod tests {
             let names: Vec<String> = catalog
                 .search(query)
                 .into_iter()
-                .map(|hit| hit.name)
+                .map(|item| item.name().to_owned())
                 .collect();
             assert_eq!(names, ["メモ"], "{query}");
         }
@@ -256,7 +258,7 @@ mod tests {
         let names: Vec<String> = catalog
             .search("visual")
             .into_iter()
-            .map(|hit| hit.name)
+            .map(|item| item.name().to_owned())
             .collect();
         assert_eq!(names, ["Code"]);
     }
@@ -267,7 +269,7 @@ mod tests {
         catalog.finish_rebuild(collect(&[Location::Folder(folder.0.clone())], |_| {
             "App".to_owned()
         }));
-        catalog.search("app").remove(0).icon
+        catalog.search("app")[0].icon().to_owned()
     }
 
     fn set_modified(path: &Path, seconds: u64) {

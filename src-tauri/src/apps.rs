@@ -1,5 +1,5 @@
-//! The apps the launcher can open: the list of them, finding them by what was
-//! typed, their icons, and opening one. Looking for them on disk is in `scan`,
+//! The apps the launcher can open, as one source of its items: the list of
+//! them, their icons, and opening one. Looking for them on disk is in `scan`,
 //! making and keeping their icons is in `icons`, and what only macOS can do is
 //! in `platform`.
 
@@ -14,81 +14,65 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
-use serde::Serialize;
 use tauri::http::header::CONTENT_TYPE;
 use tauri::http::{Request, Response, StatusCode};
-use tauri::{AppHandle, Emitter, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
+use tauri::{AppHandle, Manager, UriSchemeResponder};
 
 pub use icons::SCHEME as ICON_SCHEME;
 use icons::{Icons, Png};
 
+use crate::items::{self, Item, Source};
 use crate::launcher;
-use crate::search::{self, Searchable};
 
-/// Tells the webview the list of apps has been rebuilt, so it searches again
-/// with what is typed.
-const CHANGED_EVENT: &str = "apps-changed";
+/// The kind of the items the apps are listed as. An app's key is its path.
+const KIND: &str = "app";
 
-/// An app the launcher can open.
+/// An app the launcher can open. What it is called and found by is in the
+/// item it is listed as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
-    /// The name shown for it: what the Finder shows, without ".app".
-    name: String,
     path: PathBuf,
-    /// The names it is found by, made with [`search::key`].
-    keys: Vec<String>,
     /// When it last changed, which is when its icon may have.
     modified: SystemTime,
 }
 
 impl App {
     /// An app shown as `display_name` and also found by `other_names`, which
-    /// last changed at `modified`.
-    fn new(path: PathBuf, display_name: &str, other_names: &[String], modified: SystemTime) -> App {
+    /// last changed at `modified`, and the item it is listed as.
+    fn new(
+        path: PathBuf,
+        display_name: &str,
+        other_names: &[String],
+        modified: SystemTime,
+    ) -> (App, Item) {
         let name = display_name
             .strip_suffix(".app")
             .unwrap_or(display_name)
             .to_owned();
-        let mut keys = Vec::new();
-        for key in std::iter::once(&name)
-            .chain(other_names)
-            .map(|name| search::key(name))
-        {
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-        App {
+        let key = path.to_string_lossy();
+        let item = Item::new(
+            KIND,
+            &key,
             name,
-            path,
-            keys,
-            modified,
-        }
+            other_names,
+            icons::address(&path, modified),
+        );
+        (App { path, modified }, item)
     }
 }
 
-impl Searchable for App {
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn keys(&self) -> &[String] {
-        &self.keys
-    }
-}
-
-/// An app as the webview gets it.
-#[derive(Debug, Serialize)]
-pub struct Hit {
-    name: String,
-    path: String,
-    /// The address its icon is asked for at.
-    icon: String,
+/// The apps found by the last rebuild, and the items they are listed as,
+/// replaced together.
+#[derive(Default)]
+struct Listing {
+    apps: Vec<App>,
+    items: Arc<[Item]>,
 }
 
 /// The list of apps, rebuilt in the background while the launcher is used,
 /// and their icons.
-pub struct Catalog {
-    apps: Mutex<Arc<Vec<App>>>,
+struct Catalog {
+    listing: Mutex<Arc<Listing>>,
     rebuilding: AtomicBool,
     icons: Icons,
 }
@@ -103,16 +87,16 @@ impl Catalog {
     /// An empty list, whose icons `render` makes from the path of an app.
     fn new(render: impl Fn(&Path) -> Option<Vec<u8>> + Send + 'static) -> Catalog {
         Catalog {
-            apps: Mutex::default(),
+            listing: Mutex::default(),
             rebuilding: AtomicBool::default(),
             icons: Icons::new(render),
         }
     }
 
-    fn apps(&self) -> Arc<Vec<App>> {
+    fn listing(&self) -> Arc<Listing> {
         Arc::clone(
             &self
-                .apps
+                .listing
                 .lock()
                 .expect("the list of apps is never poisoned"),
         )
@@ -125,34 +109,28 @@ impl Catalog {
 
     /// Puts the rebuilt list in place and marks the rebuild as done. The
     /// icons of its apps are made ahead, so that a row does not wait for one.
-    fn finish_rebuild(&self, apps: Vec<App>) {
+    fn finish_rebuild(&self, found: Vec<(App, Item)>) {
+        let (apps, items): (Vec<App>, Vec<Item>) = found.into_iter().unzip();
         let listed = apps
             .iter()
             .map(|app| (app.path.clone(), app.modified))
             .collect();
         *self
-            .apps
+            .listing
             .lock()
-            .expect("the list of apps is never poisoned") = Arc::new(apps);
+            .expect("the list of apps is never poisoned") = Arc::new(Listing {
+            apps,
+            items: items.into(),
+        });
         self.rebuilding.store(false, Ordering::Release);
         self.icons.make_ahead(listed);
-    }
-
-    fn search(&self, query: &str) -> Vec<Hit> {
-        search::search(&self.apps(), query)
-            .into_iter()
-            .map(|app| Hit {
-                name: app.name.clone(),
-                path: app.path.to_string_lossy().into_owned(),
-                icon: icons::address(&app.path, app.modified),
-            })
-            .collect()
     }
 
     /// The app at `path`, if it is in the list. Nothing else is opened, and
     /// nothing else has its icon handed out.
     fn find(&self, path: &str) -> Option<App> {
-        self.apps()
+        self.listing()
+            .apps
             .iter()
             .find(|app| app.path.as_os_str() == path)
             .cloned()
@@ -175,6 +153,16 @@ impl Catalog {
             respond(icon_response(png));
         });
     }
+
+    /// The items `query` finds among the apps alone, best first.
+    #[cfg(test)]
+    fn search(&self, query: &str) -> Vec<Item> {
+        let listing = self.listing();
+        crate::search::search(listing.items.iter(), query)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
 }
 
 /// What the page gets for an icon: the PNG, or "not found" without one.
@@ -191,66 +179,67 @@ fn icon_response(png: Option<Png>) -> Response<Vec<u8>> {
     response.expect("a status and a header that are constants make a response")
 }
 
-/// Rebuilds the list of apps in the background, unless a rebuild is already
-/// running, and tells the webview when it is done.
-pub fn rebuild(app: &AppHandle) {
-    if !app.state::<Catalog>().start_rebuild() {
-        return;
-    }
-    let home = app.path().home_dir().ok();
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let started = Instant::now();
-        let apps = platform::with_pool(|| {
-            scan::collect(&scan::locations(home.as_deref()), platform::display_name)
-        });
-        log::info!(
-            "rebuilt the list of apps: {} apps in {} ms",
-            apps.len(),
-            started.elapsed().as_millis()
-        );
-        app.state::<Catalog>().finish_rebuild(apps);
-        if let Err(error) = app.emit(CHANGED_EVENT, ()) {
-            log::error!("failed to tell the webview the apps changed: {error}");
-        }
-    });
-}
+/// The apps, as a source of the launcher's items. Clones share one list.
+#[derive(Clone, Default)]
+pub struct Apps(Arc<Catalog>);
 
-/// Answers the page asking for an icon at an address a search returned.
-pub fn serve_icon<R: Runtime>(
-    context: UriSchemeContext<'_, R>,
-    request: Request<Vec<u8>>,
-    responder: UriSchemeResponder,
-) {
-    context
-        .app_handle()
-        .state::<Catalog>()
-        .answer_icon(request.uri().path(), move |response| {
+impl Apps {
+    /// Answers the page asking for an icon at an address a search returned.
+    pub fn serve_icon(&self, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+        self.0.answer_icon(request.uri().path(), move |response| {
             // The answer may go out from the thread that makes the icons.
             platform::with_pool(|| responder.respond(response));
         });
-}
-
-/// The apps `query` finds, best first.
-#[tauri::command]
-pub fn search_apps(catalog: State<Catalog>, query: String) -> Vec<Hit> {
-    catalog.search(&query)
-}
-
-/// Opens the app at `path`, which has to be one the launcher listed, then
-/// hides the launcher. The opened app takes the keyboard, so this hides the
-/// window alone.
-#[tauri::command]
-pub fn open_app(app: AppHandle, catalog: State<Catalog>, path: String) -> Result<(), String> {
-    // Asked while Hako is in front: since macOS 14 an app opened at the
-    // request of one that is not in front may stay behind.
-    if let Err(error) = open_listed(&catalog, &path, platform::open) {
-        log::error!("failed to open an app: {error}");
-        return Err(error);
     }
-    log::info!("opened {path}");
-    launcher::hide_window(&app);
-    Ok(())
+}
+
+impl Source for Apps {
+    fn kind(&self) -> &'static str {
+        KIND
+    }
+
+    fn items(&self) -> Arc<[Item]> {
+        Arc::clone(&self.0.listing().items)
+    }
+
+    /// Rebuilds the list of apps in the background, unless a rebuild is
+    /// already running, so an app installed since the last time is found.
+    fn refresh(&self, app: &AppHandle) {
+        if !self.0.start_rebuild() {
+            return;
+        }
+        let home = app.path().home_dir().ok();
+        let catalog = Arc::clone(&self.0);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let found = platform::with_pool(|| {
+                scan::collect(&scan::locations(home.as_deref()), platform::display_name)
+            });
+            log::info!(
+                "rebuilt the list of apps: {} apps in {} ms",
+                found.len(),
+                started.elapsed().as_millis()
+            );
+            catalog.finish_rebuild(found);
+            items::changed(&app);
+        });
+    }
+
+    /// Opens the app at `path`, which has to be one the launcher listed, then
+    /// hides the launcher. The opened app takes the keyboard, so this hides
+    /// the window alone.
+    fn run(&self, app: &AppHandle, path: &str) -> Result<(), String> {
+        // Asked while Hako is in front: since macOS 14 an app opened at the
+        // request of one that is not in front may stay behind.
+        if let Err(error) = open_listed(&self.0, path, platform::open) {
+            log::error!("failed to open an app: {error}");
+            return Err(error);
+        }
+        log::info!("opened {path}");
+        launcher::hide_window(app);
+        Ok(())
+    }
 }
 
 /// Opens the app at `path` with `open`, if it is in the list.
@@ -274,11 +263,13 @@ mod tests {
     use tauri::http::Uri;
 
     use super::*;
+    use crate::search::Searchable;
 
     const WAIT: Duration = Duration::from_secs(10);
 
-    /// An app named as its file is, which last changed `seconds` after 1970.
-    fn app(path: &str, seconds: u64) -> App {
+    /// An app named as its file is, which last changed `seconds` after 1970,
+    /// and its item.
+    fn app(path: &str, seconds: u64) -> (App, Item) {
         let name = Path::new(path).file_stem().unwrap().to_string_lossy();
         App::new(
             path.into(),
@@ -311,13 +302,19 @@ mod tests {
 
     #[test]
     fn shows_the_display_name_without_app() {
-        let app = App::new(
+        let (_, item) = App::new(
             "/Applications/Safari.app".into(),
             "Safari.app",
             &[],
             SystemTime::UNIX_EPOCH,
         );
-        assert_eq!(app.name, "Safari");
+        assert_eq!(item.name(), "Safari");
+    }
+
+    #[test]
+    fn lists_an_app_as_an_item_of_kind_app_keyed_by_its_path() {
+        let (_, item) = app("/Applications/Slack.app", 5);
+        assert_eq!(item.id(), "app:/Applications/Slack.app");
     }
 
     #[test]
@@ -327,7 +324,8 @@ mod tests {
         assert!(!catalog.start_rebuild());
 
         catalog.finish_rebuild(vec![app("/Applications/Slack.app", 0)]);
-        assert_eq!(catalog.apps().len(), 1);
+        assert_eq!(catalog.listing().apps.len(), 1);
+        assert_eq!(catalog.listing().items.len(), 1);
         assert!(catalog.start_rebuild());
     }
 
@@ -350,15 +348,17 @@ mod tests {
     }
 
     #[test]
-    fn opens_an_app_by_the_path_a_search_returned() {
+    fn opens_an_app_by_the_key_in_the_id_a_search_returned() {
         // A name whose voiced mark is kept apart, as macOS writes file names.
         let path = "/Applications/ク\u{3099}ラフ.app";
         let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(vec![app(path, 0)]);
-        let hits = catalog.search("グラフ");
+        let found = catalog.search("グラフ");
+        let (kind, key) = items::parse(found[0].id()).unwrap();
+        assert_eq!(kind, KIND);
         let mut opened = Vec::new();
 
-        let result = open_listed(&catalog, &hits[0].path, |path| {
+        let result = open_listed(&catalog, key, |path| {
             opened.push(path.to_path_buf());
             Ok(())
         });
@@ -368,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn gives_each_hit_the_address_of_its_icon() {
+    fn gives_each_item_the_address_of_its_icon() {
         let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(vec![
             app("/Applications/Slack.app", 5),
@@ -378,7 +378,7 @@ mod tests {
         let icons: Vec<String> = catalog
             .search("slack")
             .into_iter()
-            .map(|hit| hit.icon)
+            .map(|item| item.icon().to_owned())
             .collect();
 
         assert_eq!(
@@ -391,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn answers_the_address_of_a_hit_with_the_icon_of_that_app() {
+    fn answers_the_address_of_an_item_with_the_icon_of_that_app() {
         // A voiced mark kept apart, a space, and the characters an address
         // gives a meaning to.
         let paths = [
@@ -405,11 +405,11 @@ mod tests {
 
         for path in paths {
             let name = Path::new(path).file_stem().unwrap().to_string_lossy();
-            let hits = catalog.search(&name);
-            let hit = hits.first().expect(path);
-            assert_eq!(hit.path, path);
+            let found = catalog.search(&name);
+            let item = found.first().expect(path);
+            assert_eq!(item.id(), format!("app:{path}"));
 
-            let response = answer_icon(&catalog, &hit.icon);
+            let response = answer_icon(&catalog, item.icon());
 
             assert_eq!(response.status(), StatusCode::OK, "{path}");
             assert_eq!(response.headers()[CONTENT_TYPE], "image/png", "{path}");
@@ -424,10 +424,10 @@ mod tests {
         let made = AtomicU8::new(0);
         let catalog = Catalog::new(move |_| Some(vec![made.fetch_add(1, Ordering::Relaxed)]));
         catalog.finish_rebuild(vec![app(path, 1)]);
-        let old = catalog.search("slack").remove(0).icon;
+        let old = catalog.search("slack")[0].icon().to_owned();
         let before = answer_icon(&catalog, &old);
         catalog.finish_rebuild(vec![app(path, 2)]);
-        let new = catalog.search("slack").remove(0).icon;
+        let new = catalog.search("slack")[0].icon().to_owned();
         assert_ne!(old, new);
 
         let from_old = answer_icon(&catalog, &old);
@@ -468,9 +468,9 @@ mod tests {
     fn answers_not_found_when_no_icon_could_be_made() {
         let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(vec![app("/Applications/Slack.app", 1)]);
-        let hit = catalog.search("slack").remove(0);
+        let item = catalog.search("slack").remove(0);
 
-        let response = answer_icon(&catalog, &hit.icon);
+        let response = answer_icon(&catalog, item.icon());
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
@@ -500,8 +500,8 @@ mod tests {
             Ok(PathBuf::from("/Applications/Safari.app"))
         );
         // And asking for one then makes nothing.
-        let hit = catalog.search("notes").remove(0);
-        assert_eq!(answer_icon(&catalog, &hit.icon).status(), StatusCode::OK);
+        let item = catalog.search("notes").remove(0);
+        assert_eq!(answer_icon(&catalog, item.icon()).status(), StatusCode::OK);
         assert_eq!(log.try_iter().count(), 0);
     }
 }

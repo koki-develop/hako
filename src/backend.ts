@@ -4,18 +4,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-// An app as Rust lists it. Its icon is the address the picture is asked for
-// at, which Rust answers.
-export type Hit = { name: string; path: string; icon: string };
+// An item as Rust lists it: an app, for now. Its id tells it apart from every
+// other item, whatever its kind, and the page passes it back as it came,
+// reading nothing in it. Its icon is the address the picture is asked for at,
+// which Rust answers.
+export type Hit = { id: string; name: string; icon: string };
 
-// The apps the text finds, best first.
-export function searchApps(query: string): Promise<Hit[]> {
-  return invoke<Hit[]>("search_apps", { query });
+// The items the text finds, best first.
+export function searchItems(query: string): Promise<Hit[]> {
+  return invoke<Hit[]>("search_items", { query });
 }
 
-// Opens the app at a path the launcher listed, and hides the launcher.
-export function openApp(path: string): Promise<void> {
-  return invoke("open_app", { path });
+// Runs the item with an id the launcher listed: opening an app also hides the
+// launcher.
+export function runItem(id: string): Promise<void> {
+  return invoke("run_item", { id });
 }
 
 // Has Rust keep a failure in Hako's record. A failure to keep it is dropped:
@@ -43,7 +46,8 @@ export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-hidden", handler);
 }
 
-// Rust says so each time it has rebuilt the list of apps.
-export function onAppsChanged(handler: () => void): Promise<UnlistenFn> {
-  return listen("apps-changed", handler);
+// Rust says so each time the items of a kind have changed, such as when it has
+// rebuilt the list of apps.
+export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("items-changed", handler);
 }

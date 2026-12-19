@@ -5,33 +5,33 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import App from "./App";
 
-type Hit = { name: string; path: string; icon: string };
+type Hit = { id: string; name: string; icon: string };
 type Call = { command: string; args: Record<string, unknown> };
 
 const notes: Hit = {
   name: "メモ",
-  path: "/System/Applications/Notes.app",
+  id: "app:/System/Applications/Notes.app",
   icon: "icon://localhost/%2FSystem%2FApplications%2FNotes%2Eapp?v=1",
 };
 const numbers: Hit = {
   name: "Numbers",
-  path: "/Applications/Numbers.app",
+  id: "app:/Applications/Numbers.app",
   icon: "icon://localhost/%2FApplications%2FNumbers%2Eapp?v=2",
 };
 const nova: Hit = {
   name: "Nova",
-  path: "/Applications/Nova.app",
+  id: "app:/Applications/Nova.app",
   icon: "icon://localhost/%2FApplications%2FNova%2Eapp?v=3",
 };
 // App 01 to App 30: more apps than the eight the list shows at once.
 const many: Hit[] = Array.from({ length: 30 }, (_, index) => {
   const name = `App ${String(index + 1).padStart(2, "0")}`;
-  return { name, path: `/Applications/${name}.app`, icon: `icon://localhost/${index + 1}` };
+  return { id: `app:/Applications/${name}.app`, name, icon: `icon://localhost/${index + 1}` };
 });
 
 let calls: Call[];
 let commands: string[];
-// What search_apps answers. A test can hand back a promise to decide when the
+// What search_items answers. A test can hand back a promise to decide when the
 // answer arrives.
 let answer: (query: string) => Hit[] | Promise<Hit[]>;
 
@@ -45,7 +45,7 @@ beforeEach(() => {
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
       commands.push(command);
-      if (command === "search_apps") return answer((args as { query: string }).query);
+      if (command === "search_items") return answer((args as { query: string }).query);
     },
     { shouldMockEvents: true },
   );
@@ -145,7 +145,7 @@ test("lists the apps that match what is typed, with the first one selected", asy
 
   await type("n");
 
-  expect(callsOf("search_apps")).toEqual([{ command: "search_apps", args: { query: "n" } }]);
+  expect(callsOf("search_items")).toEqual([{ command: "search_items", args: { query: "n" } }]);
   expect(listed()).toEqual(["メモ", "Numbers", "Nova"]);
   expect(selected()).toBe("メモ");
 });
@@ -182,7 +182,7 @@ test("lists nothing and asks for nothing when the input is emptied", async () =>
   await type("");
 
   expect(listed()).toEqual([]);
-  expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n"]);
+  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n"]);
 });
 
 test("lists nothing and asks for nothing when only spaces are left", async () => {
@@ -192,7 +192,7 @@ test("lists nothing and asks for nothing when only spaces are left", async () =>
   await type(" \u3000");
 
   expect(listed()).toEqual([]);
-  expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n"]);
+  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n"]);
 });
 
 test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends", async () => {
@@ -279,10 +279,10 @@ test("searches again when the apps change, keeping the selected app", async () =
   answer = () => [nova, notes, numbers];
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
-  expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n", "n"]);
+  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n", "n"]);
   expect(listed()).toEqual(["Nova", "メモ", "Numbers"]);
   expect(selected()).toBe("Numbers");
 });
@@ -298,7 +298,7 @@ test("selects the first app when the apps change before more typed text is answe
   await type("nu");
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
   expect(listed()).toEqual(["メモ", "Numbers"]);
@@ -312,7 +312,7 @@ test("selects the first app when the selected app is gone after the apps change"
   answer = () => [nova, notes];
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
   expect(selected()).toBe("Nova");
@@ -322,10 +322,10 @@ test("asks for nothing when the apps change while the input is empty", async () 
   render(<App />);
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
-  expect(callsOf("search_apps")).toEqual([]);
+  expect(callsOf("search_items")).toEqual([]);
 });
 
 test("opens the selected app on Enter", async () => {
@@ -335,7 +335,36 @@ test("opens the selected app on Enter", async () => {
 
   press({ key: "Enter" });
 
-  expect(callsOf("open_app")).toEqual([{ command: "open_app", args: { path: numbers.path } }]);
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: numbers.id } }]);
+});
+
+test("keeps the selected item by its id when two items share a name", async () => {
+  const first: Hit = { id: "app:/Applications/Dup.app", name: "Dup", icon: "icon://localhost/a" };
+  const second: Hit = {
+    id: "app:/Users/koki/Applications/Dup.app",
+    name: "Dup",
+    icon: "icon://localhost/b",
+  };
+  answer = () => [first, second];
+  render(<App />);
+  await type("d");
+  // The first is selected. Kept by name or by place, the second would be
+  // selected once the order changes.
+  answer = () => [second, first];
+
+  await act(async () => {
+    await emit("items-changed");
+  });
+  press({ key: "Enter" });
+
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: first.id } }]);
+});
+
+test("names the list of items for assistive technology", async () => {
+  render(<App />);
+  await type("n");
+
+  expect(screen.getByRole("listbox", { name: "候補" })).toBeDefined();
 });
 
 test("opens nothing on Enter when no app matches", async () => {
@@ -345,7 +374,7 @@ test("opens nothing on Enter when no app matches", async () => {
 
   press({ key: "Enter" });
 
-  expect(callsOf("open_app")).toEqual([]);
+  expect(callsOf("run_item")).toEqual([]);
 });
 
 test.each([
@@ -363,7 +392,7 @@ test.each([
   press(init);
 
   expect(selected()).toBe("Numbers");
-  expect(callsOf("open_app")).toEqual([]);
+  expect(callsOf("run_item")).toEqual([]);
 });
 
 test("hides the launcher on Escape", () => {
@@ -381,7 +410,7 @@ test("hides the launcher on Escape while apps are listed", async () => {
   press({ key: "Escape" });
 
   expect(callsOf("hide_launcher")).toHaveLength(1);
-  expect(callsOf("open_app")).toEqual([]);
+  expect(callsOf("run_item")).toEqual([]);
 });
 
 test.each([
@@ -465,10 +494,10 @@ test("asks for nothing when the apps change after the launcher is hidden", async
   });
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
-  expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n"]);
+  expect(callsOf("search_items").map((call) => call.args.query)).toEqual(["n"]);
 });
 
 test("starts the list at the top, with the first app selected, when the launcher comes back", async () => {
@@ -555,7 +584,7 @@ test("reaches the last app of a long list, and opens it", async () => {
   expect(listed()).toContain("App 30");
 
   press({ key: "Enter" });
-  expect(callsOf("open_app")).toEqual([{ command: "open_app", args: { path: many[29].path } }]);
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: many[29].id } }]);
 });
 
 test("leaves the list where a scroll by hand put it", async () => {
@@ -581,7 +610,7 @@ test("opens the selected app on Enter after a scroll by hand took it out of the 
 
   press({ key: "Enter" });
 
-  expect(callsOf("open_app")).toEqual([{ command: "open_app", args: { path: many[1].path } }]);
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: many[1].id } }]);
 });
 
 test("comes back to the selection on the next move after a scroll by hand", async () => {
@@ -641,13 +670,13 @@ test("leaves the list where it is when the apps change and the selected app is s
   const placed = placements();
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
   expect(placed).toEqual([]);
   expect(list().scrollTop).toBe(600);
   press({ key: "Enter" });
-  expect(callsOf("open_app")).toEqual([{ command: "open_app", args: { path: many[12].path } }]);
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: many[12].id } }]);
 });
 
 test("starts the list at the top when the selected app is gone after the apps change", async () => {
@@ -658,7 +687,7 @@ test("starts the list at the top when the selected app is gone after the apps ch
   answer = () => many.filter((hit) => hit !== many[12]);
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
   expect(selected()).toBe("App 01");
@@ -724,7 +753,7 @@ test("starts the list at the top when the apps change before more typed text is 
   await type("app ");
 
   await act(async () => {
-    await emit("apps-changed");
+    await emit("items-changed");
   });
 
   expect(selected()).toBe("App 01");
