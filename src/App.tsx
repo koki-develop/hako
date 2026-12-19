@@ -97,8 +97,8 @@ function App() {
     const stopShown = onLauncherShown(() => {
       // Rust has already brought the window back to the input alone.
       windowHeight.current = INPUT_HEIGHT;
-      // Text can still reach the input after the launcher was hidden, as when
-      // an input method finishes what was typed as the input loses the keyboard.
+      // Text can still reach the input after the launcher was hidden: an input
+      // method could finish what was typed once the input loses the keyboard.
       empty();
       inputRef.current?.focus();
     });

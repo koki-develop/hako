@@ -11,7 +11,8 @@ use crate::placement::{self, Display, Point};
 /// The label `tauri.conf.json` gives the one window by default.
 const WINDOW_LABEL: &str = "main";
 
-/// Tells the webview the launcher has just been shown, so it focuses the input.
+/// Tells the webview the launcher has just been shown, so it focuses the input
+/// and empties it of anything that reached it after the launcher was hidden.
 const SHOWN_EVENT: &str = "launcher-shown";
 
 /// Tells the webview the launcher has just been hidden, so it empties itself
@@ -74,9 +75,9 @@ pub fn resize_launcher(app: AppHandle, height: f64) {
 
 /// Hides the launcher when it loses the keyboard: a click outside it, or a
 /// switch to another app. The app that took the keyboard keeps it, so this
-/// hides the window alone. Hiding the launcher takes the keyboard from it too,
-/// so this also follows each of the other ways it is hidden, which empties an
-/// empty webview.
+/// hides the window alone. It can also come after one of the other ways has
+/// hidden the launcher: the webview then empties itself twice, which changes
+/// nothing.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::Focused(false) = event {
         hide_window(window.app_handle());
