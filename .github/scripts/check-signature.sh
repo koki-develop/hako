@@ -5,10 +5,15 @@
 # signed with the Developer ID of one team, so they all carry the same DR and
 # a permission given to one build carries over to the next.
 #
-# usage: APPLE_TEAM_ID=<team id> check-signature.sh <path to the .dmg>
+# A release is notarized as well, and then NOTARIZED is "true": the app and the
+# disk image are to carry their tickets, and Gatekeeper is to take them as
+# notarized.
+#
+# usage: APPLE_TEAM_ID=<team id> [NOTARIZED=true] check-signature.sh <path to the .dmg>
 set -euo pipefail
 
 dmg="$1"
+notarized="${NOTARIZED:-}"
 workdir="$(mktemp -d)"
 mountpoint="$workdir/mount"
 mkdir "$mountpoint"
@@ -85,12 +90,49 @@ else
   fail "the signature of the app has no secure timestamp"
 fi
 
+# Whether Gatekeeper assesses at all on this Mac, for whoever reads the log:
+# a release depends on it.
+spctl --status || true
+
+# What Gatekeeper decided, by its source rather than its exit status: where
+# assessments are turned off, spctl accepts anything.
+notarized_by_gatekeeper() {
+  local what="$1"
+  shift
+  local assessment
+  assessment="$(spctl --assess --verbose=2 "$@" 2>&1 || true)"
+  echo "$assessment"
+  if grep -q 'source=Notarized Developer ID' <<<"$assessment"; then
+    echo "ok: Gatekeeper takes $what as notarized"
+  else
+    fail "Gatekeeper does not take $what as notarized"
+  fi
+}
+
+if [[ "$notarized" == true ]]; then
+  if xcrun stapler validate "$app"; then
+    echo "ok: the app carries its notarization ticket"
+  else
+    fail "the app carries no notarization ticket"
+  fi
+  notarized_by_gatekeeper "the app" --type execute "$app"
+fi
+
 hdiutil detach "$mountpoint" >/dev/null
 
 if codesign --verify -R "=$developer_id" "$dmg"; then
   echo "ok: the disk image is signed with the Developer ID of the team"
 else
   fail "the disk image is not signed with the Developer ID of the team"
+fi
+
+if [[ "$notarized" == true ]]; then
+  if xcrun stapler validate "$dmg"; then
+    echo "ok: the disk image carries its notarization ticket"
+  else
+    fail "the disk image carries no notarization ticket"
+  fi
+  notarized_by_gatekeeper "the disk image" --type open --context context:primary-signature "$dmg"
 fi
 
 if ((failures > 0)); then

@@ -1,6 +1,6 @@
 [package]
 name = "hako"
-description = "A personal launcher for macOS"
+description = "Everyday tools in one box for macOS"
 authors = ["Koki Sato"]
 edition = "2024"
 publish = false
