@@ -11,6 +11,7 @@ body.fresh{background:#ffffff}
 </style></head><body class="fresh"><script>
 function reset(){document.body.className='fresh'}
 function dirty(){document.body.className='dirty'}
+function paintThen(){requestAnimationFrame(()=>requestAnimationFrame(()=>webkit.messageHandlers.probe.postMessage('painted')))}
 function resetThenPaint(){reset();requestAnimationFrame(()=>requestAnimationFrame(()=>webkit.messageHandlers.probe.postMessage('painted')))}
 </script></body></html>
 """
@@ -52,6 +53,7 @@ func js(_ s: String, _ done: @escaping () -> Void = {}) {
 func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
 
 func show() {
+    log("show")
     app.unhide(nil)
     window.makeKeyAndOrderFront(nil)
     app.activate(ignoringOtherApps: true)
@@ -70,7 +72,7 @@ func trial(_ variant: String, _ mode: String, _ hidden: Double, _ next: @escapin
     after(1.0) {
         log("hide \(variant) \(mode) \(hidden)")
         hide(mode)
-        if variant == "B" { js("reset()") }
+        if variant == "B" || variant == "F" { js("reset()") { log("reset done \(variant)") } }
         after(hidden) {
             func shown() {
                 log("shown \(variant) \(mode) \(hidden)")
@@ -78,12 +80,12 @@ func trial(_ variant: String, _ mode: String, _ hidden: Double, _ next: @escapin
             }
             switch variant {
             case "A":
-                show(); js("reset()"); shown()
+                show(); js("reset()") { log("reset done A") }; shown()
             case "B":
                 show(); shown()
             case "C":
                 js("reset()") { after(0.1) { show(); shown() } }
-            case "D":
+            case "D", "F":
                 window.alphaValue = 0
                 var done = false
                 let reveal = { (how: String) in
@@ -95,7 +97,7 @@ func trial(_ variant: String, _ mode: String, _ hidden: Double, _ next: @escapin
                 }
                 handler.painted = { reveal("painted") }
                 show()
-                js("resetThenPaint()")
+                js(variant == "D" ? "resetThenPaint()" : "paintThen()")
                 after(0.5) { reveal("timeout") }
             default: fatalError()
             }
@@ -105,7 +107,7 @@ func trial(_ variant: String, _ mode: String, _ hidden: Double, _ next: @escapin
 
 var plan: [(String, String, Double)] = []
 for mode in ["app", "window"] {
-    for variant in ["A", "B", "C", "D"] {
+    for variant in ["A", "B", "C", "D", "F"] {
         for _ in 0..<3 { plan.append((variant, mode, 1.5)) }
     }
 }
