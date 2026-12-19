@@ -72,6 +72,8 @@ fi
 
 # Notarization needs the hardened runtime and a secure timestamp.
 details="$(codesign --display --verbose=2 "$app" 2>&1)"
+# Who signed it, for whoever reads the log.
+grep -E '^(Authority|TeamIdentifier|Timestamp)=' <<<"$details" || true
 if grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<<"$details"; then
   echo "ok: the app runs with the hardened runtime"
 else
