@@ -43,7 +43,8 @@ public enum Evidence {
             let owner = window[kCGWindowOwnerName as String] as? String ?? "?"
             let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? 0
             let title = window[kCGWindowName as String] as? String ?? ""
-            let frame = (window[kCGWindowBounds as String] as? NSDictionary)
+            let frame =
+                (window[kCGWindowBounds as String] as? NSDictionary)
                 .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) } ?? .zero
             return "layer \(layer)\t\(owner) (\(pid))\t\"\(title)\"\t\(frame)"
         }.joined(separator: "\n") + "\n"

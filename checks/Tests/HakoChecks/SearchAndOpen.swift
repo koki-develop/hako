@@ -21,7 +21,8 @@ extension Checks {
                 try await Launcher.waitHidden(hako, "opening an app hides the launcher")
                 try Desktop.quit("TextEdit")
                 try await Keyboard.optionSpace()
-                try await Launcher.waitShown(hako, "Option+Space shows the launcher after an app was opened")
+                try await Launcher.waitShown(
+                    hako, "Option+Space shows the launcher after an app was opened")
                 try await Launcher.waitHeight(
                     .input, placement, hako, "the launcher shows the input alone again")
             }
@@ -45,7 +46,8 @@ extension Checks {
                 // macOS says it opened after the launcher is hidden, and the record
                 // keeps that.
                 try await Record.wait(
-                    for: "the record says the Finder opened", in: hako, lines: "opened .*Finder\\.app")
+                    for: "the record says the Finder opened", in: hako,
+                    lines: "opened .*Finder\\.app")
                 try check(
                     try Record.count("failed to open an app") == 0,
                     "an app that opened was recorded as failed")

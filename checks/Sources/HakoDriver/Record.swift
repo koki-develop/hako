@@ -38,7 +38,8 @@ public enum Record {
         for what: String, in hako: Hako, lines pattern: String, count: Int = 1
     ) async throws {
         try await HakoDriver.wait(
-            for: what, in: hako, seen: { "lines like \"\(pattern)\": \((try? Record.count(pattern)) ?? 0)" }
+            for: what, in: hako,
+            seen: "lines like \"\(pattern)\": \((try? Record.count(pattern)) ?? 0)"
         ) {
             try Record.count(pattern) >= count
         }

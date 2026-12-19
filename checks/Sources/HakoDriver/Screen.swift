@@ -66,7 +66,9 @@ public enum Screen {
                 // The screen and the glass shift a colour a little, so near enough counts.
                 guard red > 0.75, green < 0.35, blue > 0.75 else { continue }
                 count += 1
-                (left, top, right, bottom) = (min(left, x), min(top, y), max(right, x), max(bottom, y))
+                (left, top, right, bottom) = (
+                    min(left, x), min(top, y), max(right, x), max(bottom, y)
+                )
             }
         }
         return (count, count > 0 ? "\(left),\(top) to \(right),\(bottom)" : "nowhere")

@@ -24,7 +24,9 @@ public func run(_ tool: String, _ arguments: [String], input: String? = nil) thr
     process.waitUntilExit()
     try check(
         process.terminationStatus == 0,
-        "\(tool) \(arguments.joined(separator: " ")) failed (\(process.terminationStatus)): \(printed)")
+        "\(tool) \(arguments.joined(separator: " ")) failed"
+            + " (\(process.terminationStatus)): \(printed)"
+    )
     return printed
 }
 

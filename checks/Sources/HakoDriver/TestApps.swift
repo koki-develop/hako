@@ -39,12 +39,14 @@ public final class TestApps {
             let iconset = markers.appending(path: "\(name).iconset")
             let resources = contents.appending(path: "Resources")
             try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: resources, withIntermediateDirectories: true)
             for points in [16, 32, 128, 256, 512] {
                 try Screen.paintMagenta(
                     side: points, to: iconset.appending(path: "icon_\(points)x\(points).png"))
                 try Screen.paintMagenta(
-                    side: points * 2, to: iconset.appending(path: "icon_\(points)x\(points)@2x.png"))
+                    side: points * 2, to: iconset.appending(path: "icon_\(points)x\(points)@2x.png")
+                )
             }
             try run(
                 "/usr/bin/iconutil",
@@ -53,7 +55,8 @@ public final class TestApps {
         }
         let plist = """
             <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" \
+            "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
             <plist version="1.0">
             <dict>
             \t<key>CFBundleExecutable</key>
@@ -68,18 +71,21 @@ public final class TestApps {
             </plist>
 
             """
-        try plist.write(to: contents.appending(path: "Info.plist"), atomically: true, encoding: .utf8)
+        try plist.write(
+            to: contents.appending(path: "Info.plist"), atomically: true, encoding: .utf8)
         let executable = contents.appending(path: "MacOS/run")
         let marker = markers.appending(path: "opened-\(name)")
         try "#!/bin/sh\ntouch \"\(marker.path)\"\n".write(
             to: executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: executable.path)
     }
 
     /// Removes one app, as if it were deleted while Hako listed it.
     public func remove(_ name: String) throws {
         try FileManager.default.removeItem(
-            at: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications/\(name).app"))
+            at: FileManager.default.homeDirectoryForCurrentUser.appending(
+                path: "Applications/\(name).app"))
     }
 
     /// The names of the apps that were opened, in order, as "HakoCheck02 HakoCheck30".
@@ -91,7 +97,7 @@ public final class TestApps {
 
     /// Waits until the apps that were opened are these.
     public func waitOpened(_ expected: String, _ what: String) async throws {
-        try await wait(for: what, seen: { "opened: \(self.opened())" }) { opened() == expected }
+        try await wait(for: what, seen: "opened: \(self.opened())") { opened() == expected }
     }
 
     public func removeAll() {

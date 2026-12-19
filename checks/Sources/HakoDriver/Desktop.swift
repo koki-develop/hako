@@ -5,7 +5,8 @@ public enum Desktop {
     /// The name of the app in front.
     public static func frontmostApp() throws -> String {
         try osascript(
-            "tell application \"System Events\" to name of first application process whose frontmost is true"
+            "tell application \"System Events\" to name of first application process"
+                + " whose frontmost is true"
         )
     }
 
@@ -28,6 +29,7 @@ public enum Desktop {
     /// Quits the app when it is running. Asking an app that is not running to
     /// quit would start it first.
     public static func quit(_ app: String) throws {
-        try osascript("if application \"\(app)\" is running then tell application \"\(app)\" to quit")
+        try osascript(
+            "if application \"\(app)\" is running then tell application \"\(app)\" to quit")
     }
 }

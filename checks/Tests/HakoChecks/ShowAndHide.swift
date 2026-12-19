@@ -68,7 +68,8 @@ extension Checks {
                     for: "the record says Hako started at login", in: hako,
                     lines: "started \\(commit \(HakoApp.commit), at login: true\\)")
                 try await Keyboard.optionSpace()
-                try await Launcher.waitShown(hako, "Option+Space shows the launcher after a start at login")
+                try await Launcher.waitShown(
+                    hako, "Option+Space shows the launcher after a start at login")
             }
         }
     }

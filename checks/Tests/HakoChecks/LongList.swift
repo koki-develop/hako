@@ -12,20 +12,27 @@ extension Checks {
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
-                    try await waitView(hako, "a long list starts at its first app, with eight apps in the window") {
+                    try await waitView(
+                        hako, "a long list starts at its first app, with eight apps in the window"
+                    ) {
                         $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
                             && $0.selectedWhole
                     }
                     let drawn = Accessibility.view(of: hako)?.drawn ?? 0
-                    try check(drawn >= 8 && drawn < 30, "only the apps near the window are drawn (drawn: \(drawn))")
+                    try check(
+                        drawn >= 8 && drawn < 30,
+                        "only the apps near the window are drawn (drawn: \(drawn))")
                     print("ok: only the apps near the window are drawn")
 
                     try await Keyboard.pressWithControl(.n, times: 29)
-                    try await waitView(hako, "ctrl+n reaches the last app, and the list follows it") {
+                    try await waitView(hako, "ctrl+n reaches the last app, and the list follows it")
+                    {
                         $0.whole == 8 && $0.selected == "HakoCheck30" && $0.selectedWhole
                     }
                     try await Keyboard.pressWithControl(.p, times: 29)
-                    try await waitView(hako, "ctrl+p reaches the first app, and the list follows it") {
+                    try await waitView(
+                        hako, "ctrl+p reaches the first app, and the list follows it"
+                    ) {
                         $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
                             && $0.selectedWhole
                     }
@@ -33,19 +40,29 @@ extension Checks {
                     // A click takes the keyboard from the input unless the page stops
                     // it. A click on a row does not select it, so ten presses of
                     // ctrl+n from the first app reach the eleventh.
-                    try await Pointer.click(at: try point(Accessibility.middle(ofRow: "HakoCheck03", in: hako), "the row of HakoCheck03"))
-                    try await Pointer.click(at: try point(Accessibility.padding(in: hako), "the list's padding"))
+                    try await Pointer.click(
+                        at: try point(
+                            Accessibility.middle(ofRow: "HakoCheck03", in: hako),
+                            "the row of HakoCheck03"))
+                    try await Pointer.click(
+                        at: try point(Accessibility.padding(in: hako), "the list's padding"))
                     try await Keyboard.pressWithControl(.n, times: 10)
-                    try await waitView(hako, "ctrl+n still moves the selection after clicks on the list") {
+                    try await waitView(
+                        hako, "ctrl+n still moves the selection after clicks on the list"
+                    ) {
                         $0.whole == 8 && $0.selected == "HakoCheck11" && $0.selectedWhole
                     }
 
                     // The wheel may turn either way: the selected app is eight rows or
                     // more from both ends of the list.
                     try await Pointer.wheel(
-                        at: try point(Accessibility.middle(ofRow: "HakoCheck11", in: hako), "the row of HakoCheck11"),
+                        at: try point(
+                            Accessibility.middle(ofRow: "HakoCheck11", in: hako),
+                            "the row of HakoCheck11"),
                         pixels: -2000)
-                    try await waitView(hako, "the wheel scrolls the list away from the selected app") {
+                    try await waitView(
+                        hako, "the wheel scrolls the list away from the selected app"
+                    ) {
                         $0.whole == 8 && !$0.selectedWhole
                     }
                     try await Keyboard.press(.n, .maskControl)
@@ -55,13 +72,16 @@ extension Checks {
 
                     try await Keyboard.type("0")
                     try await waitView(
-                        hako, "more typing reaches the input after the clicks, and the list starts at the top again"
+                        hako,
+                        "more typing reaches the input after the clicks,"
+                            + " and the list starts at the top again"
                     ) {
                         $0.input == "hakocheck0" && $0.whole == 8 && $0.first == "HakoCheck01"
                             && $0.selected == "HakoCheck01" && $0.selectedWhole
                     }
                     try await Keyboard.press(.escape)
-                    try await Launcher.waitHidden(hako, "Escape hides the launcher after clicks on the list")
+                    try await Launcher.waitHidden(
+                        hako, "Escape hides the launcher after clicks on the list")
                 }
             }
         }
@@ -80,7 +100,8 @@ extension Checks {
                         $0.selected == "HakoCheck30" && $0.selectedWhole
                     }
                     try await Keyboard.press(.enter)
-                    try await apps.waitOpened("HakoCheck30", "Enter opens the last app of a long list")
+                    try await apps.waitOpened(
+                        "HakoCheck30", "Enter opens the last app of a long list")
                     try await Launcher.waitHidden(hako, "opening the last app hides the launcher")
                     try check(
                         try Record.count("failed to open an app") == 0,
@@ -97,7 +118,7 @@ func waitView(
 ) async throws {
     try await wait(
         for: what, in: hako,
-        seen: { "read: \(Accessibility.view(of: hako).map(String.init(describing:)) ?? "nothing")" }
+        seen: "read: \(Accessibility.view(of: hako).map(String.init(describing:)) ?? "nothing")"
     ) {
         Accessibility.view(of: hako).map(holds) ?? false
     }

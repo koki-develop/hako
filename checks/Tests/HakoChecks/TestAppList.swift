@@ -16,7 +16,10 @@ extension Checks {
                         before.count == 0,
                         "the launcher has the colour of the test icon before an app is listed"
                             + " (\(before.count) pixels, at \(before.box))")
-                    print("ok: the launcher does not have the colour of the test icon before an app is listed")
+                    print(
+                        "ok: the launcher does not have the colour of the test icon"
+                            + " before an app is listed"
+                    )
                     try await Keyboard.type("hakocheck")
                     try await Launcher.waitHeight(
                         .eightRows, placement, hako,
@@ -25,13 +28,14 @@ extension Checks {
                     // its colour on a display with one pixel a point.
                     try await wait(
                         for: "the icon of the first test app is drawn in its row", in: hako,
-                        seen: { "\((try? magentaInLauncher(hako))?.count ?? 0) pixels of its colour" }
+                        seen: "\((try? magentaInLauncher(hako))?.count ?? 0) pixels of its colour"
                     ) {
                         try magentaInLauncher(hako).count >= 150
                     }
                     try await Keyboard.press(.n, .maskControl)
                     try await Keyboard.press(.enter)
-                    try await apps.waitOpened("HakoCheck02", "ctrl+n then Enter opens the app in the second row")
+                    try await apps.waitOpened(
+                        "HakoCheck02", "ctrl+n then Enter opens the app in the second row")
                     try await Launcher.waitHidden(hako, "opening a test app hides the launcher")
                     try check(
                         try Record.count("failed to open an app") == 0,

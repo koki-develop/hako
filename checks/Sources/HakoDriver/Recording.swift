@@ -60,13 +60,12 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
     /// Stops recording, and returns the frames that changed.
     public func stop() async throws -> [Frame] {
         try await stream?.stopCapture()
-        lock.lock()
-        defer { lock.unlock() }
-        return frames
+        return lock.withLock { frames }
     }
 
     public func stream(
-        _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType
+        _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
+        of type: SCStreamOutputType
     ) {
         guard type == .screen,
             let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
@@ -93,7 +92,8 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
             }
         }
         for y in (top + 12)..<(top + 48) {
-            for x in (left + 90)..<(left + width - 24) where abs(luminance(x, y) - luminance(x + 2, y)) > 80 {
+            for x in (left + 90)..<(left + width - 24)
+            where abs(luminance(x, y) - luminance(x + 2, y)) > 80 {
                 edges += 1
             }
         }

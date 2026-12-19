@@ -62,14 +62,14 @@ public enum Launcher {
 
     /// Waits until the launcher is showing.
     public static func waitShown(_ hako: Hako, _ what: String) async throws {
-        try await wait(for: what, in: hako, seen: { "\(windows(of: hako).count) windows" }) {
+        try await wait(for: what, in: hako, seen: "\(windows(of: hako).count) windows") {
             windows(of: hako).count == 1
         }
     }
 
     /// Waits until the launcher is hidden.
     public static func waitHidden(_ hako: Hako, _ what: String) async throws {
-        try await wait(for: what, in: hako, seen: { "\(windows(of: hako).count) windows" }) {
+        try await wait(for: what, in: hako, seen: "\(windows(of: hako).count) windows") {
             windows(of: hako).isEmpty
         }
     }
@@ -82,6 +82,10 @@ public enum Launcher {
         return Placement(top: frame.minY, inputHeight: frame.height)
     }
 
+    private static func frameText(_ hako: Hako) -> String {
+        window(of: hako).map { "\($0.frame.minY) \($0.frame.height)" } ?? "none"
+    }
+
     /// Waits until the launcher is as tall as expected, with its top where it was
     /// when it was shown: it grows downwards.
     public static func waitHeight(
@@ -89,11 +93,8 @@ public enum Launcher {
     ) async throws {
         try await wait(
             for: what, in: hako,
-            seen: {
-                let frame = window(of: hako)?.frame
-                return "top and height: \(frame.map { "\($0.minY) \($0.height)" } ?? "none"),"
-                    + " shown at \(placement.top) with \(placement.inputHeight)"
-            }
+            seen: "top and height: \(frameText(hako)), shown at \(placement.top) with"
+                + " \(placement.inputHeight)"
         ) {
             guard let frame = window(of: hako)?.frame, frame.minY == placement.top else {
                 return false

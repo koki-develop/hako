@@ -83,10 +83,13 @@ public final class Hako {
         }
         try check(
             blocked.isEmpty,
-            "the content security policy blocked what the page needs: \(blocked.joined(separator: " | "))"
+            "the content security policy blocked what the page needs: "
+                + blocked.joined(separator: " | ")
         )
         for words in pasted {
-            try check(!text.contains(words), "the record has the text pasted into the launcher (\(words))")
+            try check(
+                !text.contains(words), "the record has the text pasted into the launcher (\(words))"
+            )
         }
         print("ok: the content security policy blocked nothing, and the record has nothing pasted")
     }

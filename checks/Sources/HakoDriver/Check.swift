@@ -27,7 +27,7 @@ public func wait(
     for what: String,
     in hako: Hako? = nil,
     timeout: Duration = patience,
-    seen: () -> String = { "" },
+    seen: @autoclosure () -> String = "",
     until done: () throws -> Bool
 ) async throws {
     let clock = ContinuousClock()
@@ -42,7 +42,8 @@ public func wait(
         }
         if clock.now >= end {
             let instead = seen()
-            throw CheckFailure("\(what) (not within \(timeout)\(instead.isEmpty ? "" : "; \(instead)"))")
+            throw CheckFailure(
+                "\(what) (not within \(timeout)\(instead.isEmpty ? "" : "; \(instead)"))")
         }
         try await pause(.milliseconds(500), while: what)
     }
