@@ -153,14 +153,16 @@ extension Checks {
 /// The two apps the checks of the glass list, by typing "hakoglass": the
 /// selected row and a plain one.
 private func withGlassApps(_ look: MacLook, _ body: (Hako) async throws -> Void) async throws {
-    try await withTestApps({
-        let apps = try TestApps()
-        try apps.make("HakoGlass1")
-        try apps.make("HakoGlass2")
-        return apps
-    }) { _ in
+    try await withTestApps(glassApps) { _ in
         try await withHako(japanese, look: look, body)
     }
+}
+
+private func glassApps() throws -> TestApps {
+    let apps = try TestApps()
+    try apps.make("HakoGlass1")
+    try apps.make("HakoGlass2")
+    return apps
 }
 
 /// The contrast WCAG asks of text, and of the edges of what can be used.

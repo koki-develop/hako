@@ -102,8 +102,9 @@ public enum Appearance {
         try putBack(saved)
         try? FileManager.default.removeItem(at: savedFile)
         try await waitMode(saved.dark ? .dark : .light)
-        try await wait(for: "the desktop picture is put back", seen: "picture: \(picturePath())")
-        {
+        try await wait(
+            for: "the desktop picture is put back", seen: "picture: \(picturePath())"
+        ) {
             picturePath() == saved.picture
         }
         try await wait(for: "the accessibility settings are put back") {
