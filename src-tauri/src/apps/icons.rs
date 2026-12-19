@@ -166,10 +166,7 @@ impl<R: Fn(&Path) -> Option<Vec<u8>>> Maker<R> {
                     if let Some((path, modified)) = ahead.pop_front() {
                         self.make(path, modified);
                     }
-                    if !ahead.is_empty() {
-                        continue;
-                    }
-                    if let Some((started, listed)) = probe.take() {
+                    if let (true, Some((started, listed))) = (ahead.is_empty(), probe.take()) {
                         eprintln!(
                             "[probe] icons made ahead: {listed} apps listed, {} kept, {:?}",
                             self.kept.0.lock().unwrap().len(),
