@@ -62,7 +62,7 @@ clippy sees only the code of the platform it checks for, so on Linux the command
 CC_aarch64_apple_darwin=clang cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings
 ```
 
-It needs the target (`rustup target add aarch64-apple-darwin`, once) and `clang`: a dependency compiles Objective-C, and without the variable it calls `cc`, which on Linux does not take Apple's flags. It only checks. Tests for macOS cannot run on Linux, and CI runs them.
+It needs the target (`rustup target add aarch64-apple-darwin`, once for each version of Rust) and `clang`: a dependency compiles Objective-C, and without the variable it calls `cc`, which on Linux does not take Apple's flags. It only checks. Tests for macOS cannot run on Linux, and CI runs them.
 
 ## Dependencies
 
@@ -98,6 +98,6 @@ Rust unit tests sit at the bottom of the module they cover. What only a real Mac
 - `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
 - `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape, typing, ctrl+n, Enter) to check that the launcher shows and hides and that apps are found and opened, then uploads the dmg as the `hako-macos-arm64` artifact.
 
-clippy sees only the code of the platform it checks for. CI runs it on macOS, where the app is built. The pre-commit hook runs it for the platform the commit is made on, which covers the Linux side, and on Linux for macOS too, so that a mistake in the macOS side shows before CI does.
+clippy sees only the code of the platform it checks for. CI runs it on macOS, where the app is built. The pre-commit hook runs it for the platform the commit is made on. Commits are made on Linux, which covers the Linux side, and there the hook runs it for macOS too, so that a mistake in the macOS side shows before CI does.
 
 The app is ad-hoc signed (`bundle.macOS.signingIdentity` is `-`). There is no Developer ID signing, notarization, release workflow or auto update.
