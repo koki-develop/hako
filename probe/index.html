@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+:root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+#q { box-sizing: border-box; width: 100%; height: 60px; padding: 0 20px; border: 0; outline: 0; font-size: 22px; }
+.hits { max-height: 334px; overflow-y: auto; border-top: 1px solid #8884; }
+.rows { margin: 0; padding: 6px 8px 8px; list-style: none; -webkit-user-select: none; user-select: none; }
+.hit { box-sizing: border-box; height: 40px; padding: 0 12px; border-radius: 8px; line-height: 40px; font-size: 15px; }
+.hit:hover { background: color-mix(in srgb, CanvasText 6%, transparent); }
+</style>
+</head>
+<body>
+<input id="q" autofocus autocapitalize="off" autocomplete="off" spellcheck="false" />
+<div class="hits" id="hits"><ul class="rows" id="rows"></ul></div>
+<script>
+const q = document.getElementById("q");
+const hits = document.getElementById("hits");
+const rows = document.getElementById("rows");
+const say = (m) => window.webkit.messageHandlers.probe.postMessage(typeof m === "string" ? m : JSON.stringify(m));
+const name = (n) => (n === q ? "input" : n === hits ? "hits" : n === rows ? "ul" : n && n.className === "hit" ? n.textContent : n ? n.nodeName : "null");
+function fill(prefix) {
+  rows.innerHTML = "";
+  for (let i = 0; i < 30; i++) {
+    const li = document.createElement("li");
+    li.className = "hit";
+    li.textContent = prefix + String(i).padStart(2, "0");
+    li.addEventListener("click", (e) => say({ ev: "click-on-row", row: li.textContent, detail: e.detail }));
+    rows.appendChild(li);
+  }
+}
+fill("A");
+document.addEventListener("mousedown", (e) => { if (e.target !== q) e.preventDefault(); }, false);
+for (const type of ["mousemove", "mouseover", "mouseenter", "mousedown", "mouseup", "click", "contextmenu"]) {
+  document.addEventListener(type, (e) => say({ ev: type, t: name(e.target), x: e.clientX, y: e.clientY, mx: e.movementX, my: e.movementY, buttons: e.buttons }), true);
+}
+hits.addEventListener("scroll", () => say({ ev: "scroll", top: hits.scrollTop }));
+q.addEventListener("blur", () => say({ ev: "input-blur" }));
+q.addEventListener("focus", () => say({ ev: "input-focus" }));
+window.probe = {
+  state: () => JSON.stringify({ active: name(document.activeElement), top: hits.scrollTop, hover: [...document.querySelectorAll(".hit:hover")].map((n) => n.textContent), value: q.value, scrollbar: hits.offsetWidth - hits.clientWidth, hasFocus: document.hasFocus() }),
+  row: (i) => { const r = rows.children[i].getBoundingClientRect(); return JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]); },
+  list: () => { const r = hits.getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.right, r.bottom]); },
+  rowAt: (y) => { const el = document.elementFromPoint(100, y); return name(el); },
+  scrollTo: (n) => { hits.scrollTop = n; return "ok"; },
+  fill: (p) => { fill(p); return "ok"; },
+  empty: () => { rows.innerHTML = ""; return "ok"; },
+};
+say("loaded");
+</script>
+</body>
+</html>
