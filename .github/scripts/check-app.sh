@@ -509,7 +509,7 @@ reopen_without_text() {
   read -r left width <<<"$("$workdir/windows" "$pid" left)"
   top="$shown_top"
   recording="$workdir/frames-${way// /-}.txt"
-  "$workdir/frames" 9 "$left" "$top" "$width" >"$recording" &
+  "$workdir/frames" 15 "$left" "$top" "$width" >"$recording" &
   local recorder=$!
   sleep 2
   case "$way" in
@@ -537,7 +537,7 @@ reopen_without_text() {
   local phase frames seen
   read -r phase frames seen <<<"$verdict"
   ((phase == 3)) || fail "the recording did not see the text, then the desktop, then the launcher, for $way (reached $phase of 3; brightness and edges, frame by frame: $(awk '{ k = $2 " " $3; if (k != last && n) { printf "%s x%d, ", last, n; n = 0 } last = k; n++ } END { printf "%s x%d", last, n }' "$recording"))"
-  ((seen == 0)) || fail "the launcher shown again after $way had the text it was hidden with, in $seen of its first $frames frames"
+  ((seen == 0)) || fail "the launcher shown again after $way had the text it was hidden with, in $seen of the $frames frames recorded after it was shown again"
   echo "ok: the launcher shown again after $way has an empty input from its first frame ($frames frames recorded)"
 }
 

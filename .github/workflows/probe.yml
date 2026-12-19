@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [enter, escape, hotkey, a-click-outside]
+        way: [a-click-outside]
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
