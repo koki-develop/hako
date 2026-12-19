@@ -15,7 +15,7 @@ if [ "$(uname)" = Linux ]; then
   # 1: a badly formatted .swift is staged
   printf 'import Foundation\nstruct  Messy{\nlet a:Int ; var b = 1\n}\n' >checks/Sources/HakoDriver/Messy.swift
   git add checks/Sources/HakoDriver/Messy.swift
-  lefthook run pre-commit --commands swift-format >one.txt 2>&1
+  lefthook run pre-commit --command swift-format --no-tty >one.txt 2>&1
   rc=$?
   cat one.txt
   result 1 "rc=$rc errors=$(grep -c 'error: \[' one.txt)"
@@ -23,7 +23,7 @@ if [ "$(uname)" = Linux ]; then
   # 2: the same file formatted
   swift format format --in-place checks/Sources/HakoDriver/Messy.swift
   git add checks/Sources/HakoDriver/Messy.swift
-  lefthook run pre-commit --commands swift-format >two.txt 2>&1
+  lefthook run pre-commit --command swift-format --no-tty >two.txt 2>&1
   rc=$?
   cat two.txt
   result 2 "rc=$rc"
@@ -33,7 +33,7 @@ if [ "$(uname)" = Linux ]; then
   rm checks/Sources/HakoDriver/Messy.swift
   echo >>README.md
   git add README.md
-  lefthook run pre-commit --commands swift-format >three.txt 2>&1
+  lefthook run pre-commit --command swift-format --no-tty >three.txt 2>&1
   rc=$?
   cat three.txt
   result 3 "rc=$rc"
