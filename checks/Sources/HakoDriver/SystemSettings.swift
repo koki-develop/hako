@@ -58,10 +58,11 @@ public enum SystemSettings {
         say("ok: chose the icon style \(name)")
     }
 
-    /// Puts the Mac back in the Default icon style and in light or dark as
-    /// `dark` says, and quits System Settings. It does not throw and does not
-    /// wait for anything to be scheduled, so that it runs whole when a check
-    /// fails or runs out of time: what it leaves would be the next check's Mac.
+    /// Puts the Mac back in the Default icon style, which a runner starts in,
+    /// and in light or dark as `dark` says, and quits System Settings. It does
+    /// not throw and does not wait for anything to be scheduled, so that it runs
+    /// whole when a check fails or runs out of time: what it leaves would be the
+    /// next check's Mac.
     public static func restore(dark: Bool) {
         do {
             if iconStyle("Default") == nil {
@@ -77,9 +78,21 @@ public enum SystemSettings {
             say("could not put the appearance back: \(error)")
         }
         do {
-            try Desktop.quit("System Settings")
+            try quit()
         } catch {
             say("could not quit System Settings: \(error)")
+        }
+    }
+
+    /// Quits System Settings and waits until it has quit: asked to open while
+    /// it quits, it does not open.
+    public static func quit() throws {
+        try Desktop.quit("System Settings")
+        let end = Date().addingTimeInterval(10)
+        while !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty
+        {
+            try check(Date() < end, "System Settings did not quit")
+            Thread.sleep(forTimeInterval: 0.2)
         }
     }
 

@@ -72,7 +72,7 @@ func tidyDesktop() {
         try Desktop.closeAlerts()
         try Desktop.closeFinderWindows()
         try Desktop.quit("TextEdit")
-        try Desktop.quit("System Settings")
+        try SystemSettings.quit()
     } catch {
         say("could not tidy the desktop: \(error)")
     }

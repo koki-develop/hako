@@ -8,7 +8,8 @@ extension Checks {
     /// Icons in the look of the Mac, changed while Hako runs: the icon style
     /// (System Settings, Appearance, "Icon & widget style") and light or dark.
     /// These change System Settings, so check-app.sh runs them apart, after the
-    /// other suites, and each puts the Mac back as it found it.
+    /// other suites, and each puts the Mac back in the Default icon style and in
+    /// light or dark as it was.
     @Suite struct IconStyle {
         @Test("the icon of a test app takes the Tinted style once it is chosen, and Default back")
         func style() async throws {
@@ -102,7 +103,7 @@ extension Checks {
             }
         }
 
-        @Test("Hako started in dark draws TextEdit's tinted icon for dark, and for light later")
+        @Test("Hako started in dark draws TextEdit's tinted icon as it does once put in dark")
         func startInDark() async throws {
             try await withLookRestored {
                 try await withHako(
@@ -115,8 +116,9 @@ extension Checks {
                 ) { hako in
                     _ = try await showAgain(hako)
                     try await Keyboard.type("textedit")
-                    let dark = try lastBrightness(
-                        try await iconShots(of: textEdit, in: hako, "TextEdit is drawn in dark"))
+                    let atStart = try lastBrightness(
+                        try await iconShots(
+                            of: textEdit, in: hako, "TextEdit is drawn at the start"))
 
                     try await changeLook(
                         "the Mac is put in light", in: hako,
@@ -124,13 +126,22 @@ extension Checks {
                     ) {
                         try SystemSettings.setDark(false)
                     }
-                    let light = try await iconShots(
-                        of: textEdit, in: hako, "TextEdit is drawn in light")
+                    let light = try lastBrightness(
+                        try await iconShots(of: textEdit, in: hako, "TextEdit is drawn in light"))
+
+                    try await changeLook(
+                        "the Mac is put in dark again", in: hako,
+                        line: "the appearance changed to dark", query: "textedit"
+                    ) {
+                        try SystemSettings.setDark(true)
+                    }
+                    let dark = try lastBrightness(
+                        try await iconShots(of: textEdit, in: hako, "TextEdit is drawn in dark"))
                     try check(
-                        light.allSatisfy { !$0.drawn || abs($0.brightness - dark) > 0.1 },
-                        "TextEdit drawn at the start in dark (\(dark)) is not as in light: \(light)"
-                    )
-                    say("ok: TextEdit drawn at the start in dark is not as in light")
+                        abs(atStart - dark) < abs(atStart - light) && abs(atStart - light) > 0.1,
+                        "TextEdit drawn at the start in dark (\(atStart)) is as once put in dark"
+                            + " (\(dark)), not as in light (\(light))")
+                    say("ok: TextEdit drawn at the start in dark is as once put in dark")
                 }
             }
         }
@@ -185,7 +196,9 @@ struct IconShot: CustomStringConvertible {
     let drawn: Bool
     /// How many pixels of the launcher have the test colour.
     let magenta: Int
-    /// The mean brightness of the place of the icon, from 0 to 1.
+    /// The mean brightness of the middle of the icon, from 0 to 1: the half of
+    /// its side in the middle, which the icon covers whole, so that the glass
+    /// around it does not count.
     let brightness: Double
     /// How much of the place of the icon differs from the glass.
     let unlike: Double
@@ -227,15 +240,16 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
     // A row is 12 points of padding, the icon of 28, and the name; the icon is
     // in the middle of the row's height. The glass is sampled at the other end
     // of the row, past the name.
-    func box(x: CGFloat) -> CGRect {
+    func box(x: CGFloat, side: CGFloat = 28) -> CGRect {
         CGRect(
             x: (x - window.frame.minX) * scale,
-            y: (row.midY - 14 - window.frame.minY) * scale,
-            width: 28 * scale, height: 28 * scale)
+            y: (row.midY - side / 2 - window.frame.minY) * scale,
+            width: side * scale, height: side * scale)
     }
     let icon = try Screen.colours(in: picture, box: box(x: row.minX + 12))
+    let middle = try Screen.colours(in: picture, box: box(x: row.minX + 12 + 7, side: 14))
     let glass = try Screen.colours(in: picture, box: box(x: row.maxX - 12 - 28))
-    guard !icon.isEmpty, !glass.isEmpty else { return nil }
+    guard !icon.isEmpty, !middle.isEmpty, !glass.isEmpty else { return nil }
     let mean = { (pixels: [(Double, Double, Double)]) -> (Double, Double, Double) in
         let count = Double(pixels.count)
         return (
@@ -250,7 +264,7 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
                 abs($0.0 - background.0) + abs($0.1 - background.1) + abs($0.2 - background.2)
                     > 0.15
             }.count) / Double(icon.count)
-    let (red, green, blue) = mean(icon)
+    let (red, green, blue) = mean(middle)
     return IconShot(
         drawn: unlike > 0.2,
         magenta: try Screen.magenta(in: picture).count,
