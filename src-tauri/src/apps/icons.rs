@@ -132,6 +132,7 @@ impl<R: Fn(&Path) -> Option<Vec<u8>>> Maker<R> {
     fn run(self, queue: &Receiver<Job>) {
         // The apps whose icons are still to be made ahead.
         let mut ahead = VecDeque::new();
+        let mut probe = None;
         loop {
             // What the page asks for goes before what is made ahead, so the
             // thread waits to be told only when nothing is left to make.
@@ -146,10 +147,20 @@ impl<R: Fn(&Path) -> Option<Vec<u8>>> Maker<R> {
                     modified,
                     reply,
                 }) => reply(self.make(path, modified)),
-                Ok(Job::Listed(apps)) => ahead = apps.into(),
+                Ok(Job::Listed(apps)) => {
+                    ahead = apps.into();
+                    probe = Some((std::time::Instant::now(), ahead.len()));
+                }
                 Err(TryRecvError::Empty) => {
                     if let Some((path, modified)) = ahead.pop_front() {
                         self.make(path, modified);
+                    }
+                    if let (true, Some((started, listed))) = (ahead.is_empty(), probe.take()) {
+                        eprintln!(
+                            "[probe] icons made ahead: {listed} apps listed, {} kept, {:?}",
+                            self.kept.lock().unwrap().len(),
+                            started.elapsed()
+                        );
                     }
                 }
                 Err(TryRecvError::Disconnected) => return,
