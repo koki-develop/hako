@@ -784,10 +784,18 @@ blocked="$(log_lines 'content security policy blocked')"
 echo "ok: the content security policy blocked nothing the page needs"
 stop_app
 
+# Every app opened so far said it opened: macOS reports the end of a launch
+# after Enter has hidden the launcher, so a failure shows only in the record.
+failed="$(log_lines 'failed to open an app')"
+((failed == 0)) || fail "an app that opened was recorded as failed ($(grep 'failed to open an app' "$log_file"))"
+echo "ok: every app opened so far is recorded as opened"
+
 # An app that is gone by the time Enter is pressed cannot be opened, and the
 # record keeps that twice: Rust saying so, and the page not handling it. The
-# app is removed only once the rebuild that listed it is done; the one the
-# start asks for is the only one, as the launcher is shown while it runs.
+# launcher hides on Enter all the same, and as no app takes the keyboard, Hako
+# gives it back. The app is removed only once the rebuild that listed it is
+# done; the one the start asks for is the only one, as the launcher is shown
+# while it runs.
 make_test_app HakoLogGone "$workdir/gone-opened"
 rebuilt="$(log_lines 'rebuilt the list of apps')"
 "$executable" -AppleLanguages '(ja)' &
@@ -801,6 +809,17 @@ rm -rf "$HOME/Applications/HakoLogGone.app"
 press "key code 36"
 wait_for_log '\[ERROR\]\[hako_lib::apps\] failed to open an app: macOS could not open .*HakoLogGone\.app' 1 "the record says the app could not be opened"
 wait_for_log '\[ERROR\]\[page\] unhandled rejection: macOS could not open .*HakoLogGone\.app' 1 "the record has the failure the page did not handle"
+wait_for_launcher 0 "an app that could not be opened hides the launcher"
+# Hako is "hako" or "Hako", as it was started from its executable.
+hako_in_front() {
+  [[ "$(frontmost_app | tr '[:upper:]' '[:lower:]')" == hako ]]
+}
+for _ in $(seq 1 30); do
+  hako_in_front || break
+  sleep 0.5
+done
+! hako_in_front || fail "an app that could not be opened leaves Hako in front ($(frontmost_app))"
+echo "ok: an app that could not be opened gives the keyboard back"
 stop_app
 
 # With a file where the folder of the record goes, Hako cannot keep its
