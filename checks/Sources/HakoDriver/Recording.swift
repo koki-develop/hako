@@ -33,6 +33,9 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
     private let width: Int
     private let lock = NSLock()
     private var frames: [Frame] = []
+    /// The frames that came without the time the screen showed them, and were
+    /// left out.
+    private var untimed = 0
     private var stream: SCStream?
 
     private init(left: Int, top: Int, width: Int) {
@@ -77,10 +80,16 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
         return Double(ticks) * Double(base.numer) / Double(base.denom) / 1_000_000_000
     }
 
-    /// Stops recording, and returns the frames that changed.
+    /// Stops recording, and returns the frames that changed. A frame without the
+    /// time the screen showed it would be counted on the wrong side of a time
+    /// the check took, so the recording fails instead.
     public func stop() async throws -> [Frame] {
         try await stream?.stopCapture()
-        return lock.withLock { frames }
+        let (frames, untimed) = lock.withLock { (self.frames, self.untimed) }
+        try check(
+            untimed == 0,
+            "\(untimed) frames of the recording came without the time they were shown")
+        return frames
     }
 
     public func stream(
@@ -101,8 +110,11 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
             rowBytes: CVPixelBufferGetBytesPerRow(buffer), left: left, top: top, width: width)
         // Frames can wait in the queue while the ones before them are measured,
         // so a frame is timed by when the screen showed it, not when it arrived.
-        let shown = (info.first?[.displayTime] as? UInt64).map(Self.seconds) ?? Self.now()
-        let frame = Frame(time: shown, brightness: look.brightness, edges: look.edges)
+        guard let ticks = info.first?[.displayTime] as? UInt64 else {
+            lock.withLock { untimed += 1 }
+            return
+        }
+        let frame = Frame(time: Self.seconds(ticks), brightness: look.brightness, edges: look.edges)
         lock.withLock { frames.append(frame) }
     }
 }

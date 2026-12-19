@@ -102,7 +102,7 @@ extension Checks {
                             + ReopenVerdict.summary(frames) + ")")
                     say(
                         "ok: the launcher shown again after \(name) has an empty input from its"
-                            + " first frame (\(verdict.shownAgain) frames recorded")
+                            + " first frame (\(verdict.shownAgain) frames recorded)")
                 }
             }
         }
