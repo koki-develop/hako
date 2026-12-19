@@ -38,8 +38,8 @@ const LIST_SIZES = {
   "--list-height": `${MAX_HEIGHT}px`,
   "--row-height": `${ROW_HEIGHT}px`,
 } as CSSProperties;
-// The height Rust gives the window each time it shows the launcher: the input
-// alone. It matches the window's height in tauri.conf.json.
+// The height the window has before the page first sizes it: the input alone. It
+// matches the window's height in tauri.conf.json.
 const INPUT_HEIGHT = 60;
 
 function App() {
@@ -54,6 +54,12 @@ function App() {
   const shownPlacement = useRef(NO_RESULTS.view.placed);
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
+  // The latest answer for an empty input, put back at once each time the
+  // launcher is hidden, so that no row of the text it was hidden with is left.
+  const emptyHits = useRef<Hit[]>([]);
+  // Whether the launcher is showing. While it is hidden, a new list starts at
+  // the top: it is what the launcher is shown again with.
+  const showing = useRef(true);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
@@ -61,20 +67,18 @@ function App() {
   // until a key is pressed or the launcher is hidden.
   const [pointerMoved, setPointerMoved] = useState(false);
 
-  // Lists the items that match the text. With keepSelected, the item selected
-  // when the answer arrives stays selected, and the list stays where it is, if
-  // the item is still listed and the list answers the same text; after new
-  // text, the first item is selected and the list starts at the top.
+  // Lists the items that match the text: with no text, every item, the ones
+  // used lately first. With keepSelected, the item selected when the answer
+  // arrives stays selected, and the list stays where it is, if the item is
+  // still listed and the list answers the same text; after new text, the first
+  // item is selected and the list starts at the top.
   function search(text: string, keepSelected = false) {
     queryRef.current = text;
     const asked = ++searchCount.current;
-    if (text.trim() === "") {
-      setResults(NO_RESULTS);
-      return;
-    }
 
     void searchItems(text).then((hits) => {
       if (asked !== searchCount.current) return;
+      if (text === "") emptyHits.current = hits;
       setResults((current) => {
         const keep = keepSelected && current.query === text;
         const id = keep ? current.hits[current.view.selected]?.id : undefined;
@@ -86,29 +90,39 @@ function App() {
     });
   }
 
-  // Empties the input and the list of items.
+  // Empties the input, and lists every item at once with the list for an empty
+  // input it had last, until the new one comes.
   function empty() {
     setQuery("");
+    const hits = emptyHits.current;
+    setResults({ query: "", hits, view: listed(hits.length) });
     search("");
   }
 
   useEffect(() => {
+    // The list for an empty input is there from the start.
+    search("");
+
     // macOS shows the window again with what it drew last, so the page empties
-    // itself while the launcher is hidden, and is empty from the first frame
-    // shown again.
+    // itself while the launcher is hidden, and sizes the window to the list
+    // for an empty input: it is shown with that list from its first frame.
     const stopHidden = onLauncherHidden(() => {
+      showing.current = false;
       empty();
       setPointerMoved(false);
     });
     const stopShown = onLauncherShown(() => {
-      // Rust has already brought the window back to the input alone.
-      windowHeight.current = INPUT_HEIGHT;
+      showing.current = true;
       // Text can still reach the input after the launcher was hidden: an input
       // method could finish what was typed once the input loses the keyboard.
-      empty();
+      // Otherwise the list made while it was hidden stays, and so does a
+      // selection moved since it was shown.
+      if (queryRef.current !== "") empty();
       inputRef.current?.focus();
     });
-    const stopChanged = onItemsChanged(() => search(queryRef.current, true));
+    // While the launcher is hidden, the list it is shown again with starts at
+    // the top, whichever item was selected.
+    const stopChanged = onItemsChanged(() => search(queryRef.current, showing.current));
 
     return () => {
       void stopHidden.then((stop) => stop());

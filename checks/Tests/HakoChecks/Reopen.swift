@@ -42,10 +42,11 @@ extension Checks {
                 try await withHako(japanese) { hako in
                     let placement = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
-                    try await Launcher.waitHeight(
-                        .eightRows, placement, hako,
-                        "the test apps are listed before the launcher is hidden by \(name)"
-                    )
+                    try await waitView(
+                        hako, "the test apps are listed before the launcher is hidden by \(name)"
+                    ) {
+                        $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 8
+                    }
                     guard let frame = Launcher.window(of: hako)?.frame else {
                         throw CheckFailure("the launcher is not showing to be recorded")
                     }

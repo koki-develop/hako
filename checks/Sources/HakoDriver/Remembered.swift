@@ -1,0 +1,19 @@
+import Foundation
+
+/// What Hako remembers from one run to the next, such as the apps opened from
+/// the launcher: its database in its data folder.
+public enum Remembered {
+    /// The folder macOS keeps the data of apps in, named by the app's identifier.
+    public static func folder() throws -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Library/Application Support/\(try HakoApp.identifier())")
+    }
+
+    /// Removes it, so that Hako starts remembering nothing.
+    public static func clear() throws {
+        let folder = try folder()
+        if FileManager.default.fileExists(atPath: folder.path) {
+            try FileManager.default.removeItem(at: folder)
+        }
+    }
+}

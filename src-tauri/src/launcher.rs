@@ -20,10 +20,6 @@ const SHOWN_EVENT: &str = "launcher-shown";
 /// before the webview can draw anything new.
 const HIDDEN_EVENT: &str = "launcher-hidden";
 
-/// The height of the launcher with the input alone, in points. It matches the
-/// window's height in `tauri.conf.json` and the input's in `style.css`.
-const INPUT_HEIGHT: f64 = 60.0;
-
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
 /// The items are brought up to date meanwhile, so an app installed since the
 /// last time is found.
@@ -88,7 +84,8 @@ pub fn hide_launcher(app: AppHandle) {
 }
 
 /// Makes the launcher `height` points tall, which the webview asks for when
-/// the candidates under the input change. The top edge stays where it is.
+/// the candidates under the input change, also while it is hidden. The top
+/// edge stays where it is.
 #[tauri::command]
 pub fn resize_launcher(app: AppHandle, height: f64) {
     if let Err(error) = try_resize(&app, height) {
@@ -109,8 +106,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 fn try_show(app: &AppHandle) -> tauri::Result<()> {
     let window = window(app);
-    // However the launcher was last hidden, it comes back with the input alone.
-    set_height(&window, INPUT_HEIGHT)?;
+    // It comes back as tall as the page last made it: the page gets the list
+    // for an empty input ready, and sizes the window to it, while the launcher
+    // is hidden.
     if let Some(position) = position(app, &window)? {
         window.set_position(position)?;
     }

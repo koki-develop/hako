@@ -10,7 +10,13 @@ extension Checks {
         func iconsAndSecond() async throws {
             try await withTestApps(TestApps.thirty) { apps in
                 try await withHako(japanese) { hako in
-                    let placement = try await showAgain(hako)
+                    _ = try await showAgain(hako)
+                    // Every app is listed while nothing is typed, the test apps
+                    // among them, so the colour is looked for with no app listed.
+                    try await Keyboard.type("zzzzzz")
+                    try await waitView(hako, "no app is listed for letters no app has") {
+                        $0.input == "zzzzzz" && $0.drawn == 0
+                    }
                     let before = try magentaInLauncher(hako)
                     try check(
                         before.count == 0,
@@ -20,10 +26,13 @@ extension Checks {
                         "ok: the launcher does not have the colour of the test icon"
                             + " before an app is listed"
                     )
+                    let placement = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
-                    try await Launcher.waitHeight(
-                        .eightRows, placement, hako,
-                        "the test apps are listed, and the launcher stops growing at eight rows")
+                    try await waitView(hako, "the test apps are listed") {
+                        $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 8
+                    }
+                    try await Launcher.waitEightRows(
+                        placement, hako, "the launcher stops growing at eight rows")
                     // A row shows the icon at 28 points, which is some 450 pixels of
                     // its colour on a display with one pixel a point.
                     try await wait(

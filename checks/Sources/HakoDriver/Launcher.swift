@@ -8,31 +8,16 @@ public struct LauncherWindow {
     public let frame: CGRect
 }
 
-/// Where the launcher is shown, measured when it holds the input alone.
+/// Where the launcher is shown: its top edge, which stays where it is while the
+/// launcher shows.
 public struct Placement {
     public let top: CGFloat
-    public let inputHeight: CGFloat
-}
-
-/// How tall the launcher is.
-public enum Height: CustomStringConvertible {
-    /// As tall as the input alone.
-    case input
-    /// Taller than the input: a list is shown.
-    case list
-    /// As tall as the input and a list of eight apps or more.
-    case eightRows
-
-    public var description: String {
-        switch self {
-        case .input: "the input alone"
-        case .list: "a list"
-        case .eightRows: "eight rows"
-        }
-    }
 }
 
 public enum Launcher {
+    /// The height of the input, in points.
+    public static let inputHeight: CGFloat = 60
+
     /// What a list of eight apps or more adds to the height of the launcher, in
     /// points: the line above the list (1), the space around it (6 and 8) and
     /// the eight rows of 40 it shows at once.
@@ -74,36 +59,35 @@ public enum Launcher {
         }
     }
 
-    /// Where the launcher showing the input alone is.
+    /// Where the launcher is.
     public static func placement(of hako: Hako) throws -> Placement {
         guard let frame = window(of: hako)?.frame else {
             throw CheckFailure("the launcher is not showing to be measured")
         }
-        return Placement(top: frame.minY, inputHeight: frame.height)
+        return Placement(top: frame.minY)
+    }
+
+    /// Whether the launcher is as tall as the input and a list of eight apps or
+    /// more, with its top where it was.
+    public static func isEightRows(_ placement: Placement, _ hako: Hako) -> Bool {
+        guard let frame = window(of: hako)?.frame else { return false }
+        return frame.minY == placement.top && frame.height == inputHeight + eightRows
     }
 
     private static func frameText(_ hako: Hako) -> String {
         window(of: hako).map { "\($0.frame.minY) \($0.frame.height)" } ?? "none"
     }
 
-    /// Waits until the launcher is as tall as expected, with its top where it was
-    /// when it was shown: it grows downwards.
-    public static func waitHeight(
-        _ height: Height, _ placement: Placement, _ hako: Hako, _ what: String
+    /// Waits until the launcher is as tall as the input and a list of eight apps
+    /// or more, with its top where it was when it was shown: it grows downwards.
+    public static func waitEightRows(
+        _ placement: Placement, _ hako: Hako, _ what: String
     ) async throws {
         try await wait(
             for: what, in: hako,
-            seen: "top and height: \(frameText(hako)), shown at \(placement.top) with"
-                + " \(placement.inputHeight)"
+            seen: "top and height: \(frameText(hako)), shown at \(placement.top)"
         ) {
-            guard let frame = window(of: hako)?.frame, frame.minY == placement.top else {
-                return false
-            }
-            switch height {
-            case .input: return frame.height == placement.inputHeight
-            case .list: return frame.height > placement.inputHeight
-            case .eightRows: return frame.height == placement.inputHeight + eightRows
-            }
+            isEightRows(placement, hako)
         }
     }
 }

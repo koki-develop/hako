@@ -1,0 +1,301 @@
+//! Which items were opened from the launcher, and how much each counts now.
+//!
+//! Each opening is kept in the database, by the id of its item, whatever kind
+//! the item is. In memory each item has a weight: every opening adds 1, and a
+//! weight halves every 30 days, so an item opened often long ago counts less
+//! than one opened a few times lately. Searches read the weights in memory
+//! alone, so typing never waits for the disk. No Tauri types.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::params;
+
+use crate::store::Store;
+
+/// The time it takes a weight to halve, in milliseconds: 30 days, as in
+/// Firefox's address bar.
+const HALF_LIFE: f64 = 30.0 * DAY as f64;
+
+/// Openings older than this are deleted: by then one counts for less than
+/// 1/4000.
+const KEPT: i64 = 365 * DAY;
+
+const DAY: i64 = 24 * 60 * 60 * 1000;
+
+/// The time now, in milliseconds since 1970.
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// An item's weight as it was at a time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Weight {
+    value: f64,
+    at: i64,
+}
+
+impl Weight {
+    /// The weight at `now`. A time before the weight's, as after the clock
+    /// was put back, counts as no time at all.
+    fn at(self, now: i64) -> f64 {
+        let elapsed = (now - self.at).max(0) as f64;
+        self.value * (-elapsed / HALF_LIFE).exp2()
+    }
+
+    /// The weight after one more opening at `now`.
+    fn opened(self, now: i64) -> Weight {
+        Weight {
+            value: self.at(now) + 1.0,
+            at: self.at.max(now),
+        }
+    }
+}
+
+/// The weight of each item at one time.
+pub struct Weights(HashMap<String, f64>);
+
+impl Weights {
+    /// The weight of the item with `id`: 0 when it was never opened.
+    pub fn of(&self, id: &str) -> f64 {
+        self.0.get(id).copied().unwrap_or(0.0)
+    }
+}
+
+/// The openings of the launcher's items.
+#[derive(Default)]
+pub struct Usage {
+    /// The database, once it is open. Until then, or when it cannot be
+    /// opened, openings are remembered in memory alone, for this run.
+    store: OnceLock<Store>,
+    weights: Mutex<HashMap<String, Weight>>,
+}
+
+impl Usage {
+    /// Starts keeping openings in `store`, and reads the ones it has, after
+    /// deleting those too old to count.
+    pub fn attach(&self, store: Store, now: i64) -> Result<(), String> {
+        let read = read(&store, now);
+        if self.store.set(store).is_err() {
+            return Err("the openings already have a database".to_owned());
+        }
+        let opened = read?;
+        let mut weights = self.lock();
+        for (item, at) in opened {
+            let weight = weights.entry(item).or_insert(Weight { value: 0.0, at });
+            *weight = weight.opened(at);
+        }
+        Ok(())
+    }
+
+    /// Records that the item with `id` was opened at `now`: in the database
+    /// first, so that what the launcher shows has been kept, then in memory.
+    /// A failure to keep it is returned, and it is remembered for this run
+    /// all the same.
+    pub fn record(&self, id: &str, now: i64) -> Result<(), String> {
+        let kept = self
+            .store
+            .get()
+            .map_or(Ok(()), |store| write(store, id, now));
+        let mut weights = self.lock();
+        let weight = weights.entry(id.to_owned()).or_insert(Weight {
+            value: 0.0,
+            at: now,
+        });
+        *weight = weight.opened(now);
+        kept
+    }
+
+    /// The weight of every item at `now`.
+    pub fn weights(&self, now: i64) -> Weights {
+        Weights(
+            self.lock()
+                .iter()
+                .map(|(id, weight)| (id.clone(), weight.at(now)))
+                .collect(),
+        )
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Weight>> {
+        self.weights
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Deletes the openings too old to count, and reads the rest, oldest first.
+fn read(store: &Store, now: i64) -> Result<Vec<(String, i64)>, String> {
+    let connection = store.connection();
+    forget_old(&connection, now)?;
+    let mut statement = connection
+        .prepare("SELECT item, used_at FROM item_uses ORDER BY used_at")
+        .map_err(|error| format!("could not read the openings: {error}"))?;
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .and_then(Iterator::collect)
+        .map_err(|error| format!("could not read the openings: {error}"))
+}
+
+/// Keeps one opening, and deletes the openings too old to count.
+fn write(store: &Store, id: &str, now: i64) -> Result<(), String> {
+    let connection = store.connection();
+    connection
+        .execute(
+            "INSERT INTO item_uses (item, used_at) VALUES (?1, ?2)",
+            params![id, now],
+        )
+        .map_err(|error| format!("could not keep an opening: {error}"))?;
+    forget_old(&connection, now)
+}
+
+fn forget_old(connection: &rusqlite::Connection, now: i64) -> Result<(), String> {
+    connection
+        .execute(
+            "DELETE FROM item_uses WHERE used_at < ?1",
+            params![now - KEPT],
+        )
+        .map(drop)
+        .map_err(|error| format!("could not delete old openings: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::testing::Folder;
+    use crate::store::{FILE_NAME, Store};
+
+    /// Some time in December 2026.
+    const NOW: i64 = 1_797_000_000_000;
+
+    fn close(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() < 1e-9
+    }
+
+    fn opened_at(times: &[i64]) -> Usage {
+        let usage = Usage::default();
+        for &at in times {
+            usage.record("app:/a", at).unwrap();
+        }
+        usage
+    }
+
+    #[test]
+    fn an_opening_now_weighs_one_and_halves_every_30_days() {
+        let usage = opened_at(&[NOW]);
+        assert!(close(usage.weights(NOW).of("app:/a"), 1.0));
+        assert!(close(usage.weights(NOW + 30 * DAY).of("app:/a"), 0.5));
+        assert!(close(usage.weights(NOW + 60 * DAY).of("app:/a"), 0.25));
+    }
+
+    #[test]
+    fn weighs_nothing_for_an_item_never_opened() {
+        assert!(close(Usage::default().weights(NOW).of("app:/a"), 0.0));
+    }
+
+    #[test]
+    fn adds_up_the_openings() {
+        let usage = opened_at(&[NOW - 30 * DAY, NOW, NOW]);
+        assert!(close(usage.weights(NOW).of("app:/a"), 2.5));
+    }
+
+    #[test]
+    fn counts_two_openings_yesterday_above_ten_three_months_ago() {
+        let usage = Usage::default();
+        for _ in 0..10 {
+            usage.record("app:/old", NOW - 90 * DAY).unwrap();
+        }
+        for _ in 0..2 {
+            usage.record("app:/new", NOW - DAY).unwrap();
+        }
+        let weights = usage.weights(NOW);
+        assert!(close(weights.of("app:/old"), 1.25));
+        assert!(weights.of("app:/new") > weights.of("app:/old"));
+    }
+
+    #[test]
+    fn keeps_halving_while_hako_keeps_running() {
+        let usage = opened_at(&[NOW]);
+        // Read once, as a search would, then 30 days later.
+        let _ = usage.weights(NOW + DAY);
+        assert!(close(usage.weights(NOW + 30 * DAY).of("app:/a"), 0.5));
+    }
+
+    #[test]
+    fn counts_an_opening_after_the_clock_went_back_as_one() {
+        let usage = opened_at(&[NOW + 10 * DAY]);
+        assert!(close(usage.weights(NOW).of("app:/a"), 1.0));
+        usage.record("app:/a", NOW).unwrap();
+        assert!(close(usage.weights(NOW).of("app:/a"), 2.0));
+    }
+
+    #[test]
+    fn keeps_the_openings_in_the_database_for_the_next_run() {
+        let folder = Folder::new();
+        let path = folder.path().join(FILE_NAME);
+        let first = Usage::default();
+        first.attach(Store::open(&path).unwrap(), NOW).unwrap();
+        first.record("app:/a", NOW - 30 * DAY).unwrap();
+        first.record("app:/a", NOW).unwrap();
+        drop(first);
+
+        let next = Usage::default();
+        next.attach(Store::open(&path).unwrap(), NOW).unwrap();
+
+        assert!(close(next.weights(NOW).of("app:/a"), 1.5));
+    }
+
+    #[test]
+    fn deletes_openings_older_than_a_year() {
+        let store = Store::in_memory();
+        for at in [NOW - 366 * DAY, NOW - 364 * DAY] {
+            store
+                .connection()
+                .execute(
+                    "INSERT INTO item_uses (item, used_at) VALUES ('app:/a', ?1)",
+                    params![at],
+                )
+                .unwrap();
+        }
+        let usage = Usage::default();
+        usage.attach(store, NOW).unwrap();
+
+        let kept: Vec<i64> = {
+            let store = usage.store.get().unwrap();
+            let connection = store.connection();
+            let mut statement = connection.prepare("SELECT used_at FROM item_uses").unwrap();
+            statement
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(kept, [NOW - 364 * DAY]);
+    }
+
+    #[test]
+    fn remembers_openings_for_the_run_without_a_database() {
+        let usage = Usage::default();
+        usage.record("app:/a", NOW).unwrap();
+        assert!(close(usage.weights(NOW).of("app:/a"), 1.0));
+    }
+
+    #[test]
+    fn remembers_an_opening_it_could_not_keep_and_says_so() {
+        let store = Store::in_memory();
+        store
+            .connection()
+            .execute("DROP TABLE item_uses", [])
+            .unwrap();
+        let usage = Usage::default();
+        // The table is gone, so reading fails too.
+        assert!(usage.attach(store, NOW).is_err());
+
+        assert!(usage.record("app:/a", NOW).is_err());
+        assert!(close(usage.weights(NOW).of("app:/a"), 1.0));
+    }
+}

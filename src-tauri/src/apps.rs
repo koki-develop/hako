@@ -158,7 +158,7 @@ impl Catalog {
     #[cfg(test)]
     fn search(&self, query: &str) -> Vec<Item> {
         let listing = self.listing();
-        crate::search::search(listing.items.iter(), query)
+        crate::search::search(listing.items.iter(), query, |_| 0.0)
             .into_iter()
             .cloned()
             .collect()
@@ -200,6 +200,12 @@ impl Source for Apps {
 
     fn items(&self) -> Arc<[Item]> {
         Arc::clone(&self.0.listing().items)
+    }
+
+    /// Every app is listed when nothing is typed, so the launcher also shows
+    /// what is installed.
+    fn listed_when_empty(&self) -> bool {
+        true
     }
 
     /// Rebuilds the list of apps in the background, unless a rebuild is
