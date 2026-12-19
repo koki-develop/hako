@@ -495,7 +495,7 @@ swiftc -O "$workdir/frames.swift" -o "$workdir/frames"
 shown_brightness=128
 text_edges=20
 
-# Hides the launcher one way ("enter", "escape", "hotkey" or "a click outside")
+# Hides the launcher one way ("enter", "escape", "hotkey" or "another app")
 # while it shows typed text, then shows it again, recording the screen all the
 # while. Passes when no frame of the launcher shown again has text in the
 # input. The recording has to see the text before the launcher is hidden, and
@@ -516,8 +516,9 @@ reopen_without_text() {
     enter) osascript -e 'tell application "System Events" to key code 36' ;;
     escape) osascript -e 'tell application "System Events" to key code 53' ;;
     hotkey) osascript -e 'tell application "System Events" to key code 49 using option down' ;;
-    # On the desktop, left of the launcher.
-    "a click outside") "$workdir/pointer" click 60 "$((top + 200))" ;;
+    # The Finder takes the keyboard without opening a window. A click on the
+    # desktop would do the same, but macOS then moves windows aside to show it.
+    "another app") osascript -e 'tell application "Finder" to activate' ;;
   esac
   wait_for_launcher 0 "$way hides the launcher while it shows typed text"
   sleep 2
@@ -695,7 +696,7 @@ wait_for_launcher 0 "opening the last app hides the launcher"
 # before it is shown again. The Finder's windows are closed, so the launcher
 # is hidden to the dark desktop.
 osascript -e 'tell application "Finder" to close every window'
-for way in enter escape hotkey "a click outside"; do
+for way in enter escape hotkey "another app"; do
   reopen_without_text "$way"
   press "key code 53"
   wait_for_launcher 0 "Escape hides the launcher after the recording of $way"
