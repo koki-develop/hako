@@ -1,0 +1,129 @@
+import CoreGraphics
+import HakoDriver
+import Testing
+
+extension Checks {
+    /// A list longer than the window: the window stops growing at eight rows, the
+    /// list scrolls, and the selected row stays in the window.
+    @Suite struct LongList {
+        @Test("the list follows the selection, after a click and the wheel too")
+        func follows() async throws {
+            try await withTestApps(TestApps.thirty) { _ in
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await Keyboard.type("hakocheck")
+                    try await waitView(
+                        hako, "a long list starts at its first app, with eight apps in the window"
+                    ) {
+                        $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
+                            && $0.selectedWhole
+                    }
+                    let drawn = Accessibility.view(of: hako)?.drawn ?? 0
+                    try check(
+                        drawn >= 8 && drawn < 30,
+                        "only the apps near the window are drawn (drawn: \(drawn))")
+                    say("ok: only the apps near the window are drawn")
+
+                    try await Keyboard.pressWithControl(.n, times: 29)
+                    try await waitView(hako, "ctrl+n reaches the last app, and the list follows it")
+                    {
+                        $0.whole == 8 && $0.selected == "HakoCheck30" && $0.selectedWhole
+                    }
+                    try await Keyboard.pressWithControl(.p, times: 29)
+                    try await waitView(
+                        hako, "ctrl+p reaches the first app, and the list follows it"
+                    ) {
+                        $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
+                            && $0.selectedWhole
+                    }
+
+                    // A click takes the keyboard from the input unless the page stops
+                    // it. Neither the click on the list's padding nor the pointer
+                    // over a row selects a row, so ten presses of ctrl+n from the
+                    // first app reach the eleventh.
+                    try await Pointer.click(
+                        at: try point(Accessibility.padding(in: hako), "the list's padding"))
+                    try await Pointer.move(
+                        to: try point(
+                            Accessibility.middle(ofRow: "HakoCheck03", in: hako),
+                            "the row of HakoCheck03"))
+                    try await Keyboard.pressWithControl(.n, times: 10)
+                    try await waitView(
+                        hako, "ctrl+n still moves the selection after a click on the list"
+                    ) {
+                        $0.whole == 8 && $0.selected == "HakoCheck11" && $0.selectedWhole
+                    }
+
+                    // The wheel may turn either way: the selected app is eight rows or
+                    // more from both ends of the list.
+                    try await Pointer.wheel(
+                        at: try point(
+                            Accessibility.middle(ofRow: "HakoCheck11", in: hako),
+                            "the row of HakoCheck11"),
+                        pixels: -2000)
+                    try await waitView(
+                        hako, "the wheel scrolls the list away from the selected app"
+                    ) {
+                        $0.whole == 8 && !$0.selectedWhole
+                    }
+                    try await Keyboard.press(.n, .maskControl)
+                    try await waitView(hako, "ctrl+n brings the list back to the selected app") {
+                        $0.whole == 8 && $0.selected == "HakoCheck12" && $0.selectedWhole
+                    }
+
+                    try await Keyboard.type("0")
+                    try await waitView(
+                        hako,
+                        "more typing reaches the input after the click,"
+                            + " and the list starts at the top again"
+                    ) {
+                        $0.input == "hakocheck0" && $0.whole == 8 && $0.first == "HakoCheck01"
+                            && $0.selected == "HakoCheck01" && $0.selectedWhole
+                    }
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(
+                        hako, "Escape hides the launcher after a click on the list")
+                }
+            }
+        }
+
+        @Test("Enter opens the last app of a long list")
+        func openLast() async throws {
+            try await withTestApps(TestApps.thirty) { apps in
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await Keyboard.type("hakocheck")
+                    try await waitView(hako, "the long list is there") {
+                        $0.whole == 8 && $0.selected == "HakoCheck01"
+                    }
+                    try await Keyboard.pressWithControl(.n, times: 29)
+                    try await waitView(hako, "ctrl+n reaches the last app") {
+                        $0.selected == "HakoCheck30" && $0.selectedWhole
+                    }
+                    try await Keyboard.press(.enter)
+                    try await apps.waitOpened(
+                        "HakoCheck30", "Enter opens the last app of a long list")
+                    try await Launcher.waitHidden(hako, "opening the last app hides the launcher")
+                }
+            }
+        }
+    }
+}
+
+/// Waits until what assistive technology reads of the launcher holds.
+func waitView(
+    _ hako: Hako, _ what: String, _ holds: (LauncherView) -> Bool
+) async throws {
+    try await wait(
+        for: what, in: hako,
+        seen: "read: \(Accessibility.view(of: hako).map(String.init(describing:)) ?? "nothing")"
+    ) {
+        Accessibility.view(of: hako).map(holds) ?? false
+    }
+}
+
+/// The point, or a failure naming what is not in the launcher.
+func point(_ point: CGPoint?, _ what: String) throws -> CGPoint {
+    guard let point else { throw CheckFailure("not in the launcher: \(what)") }
+    return point
+}

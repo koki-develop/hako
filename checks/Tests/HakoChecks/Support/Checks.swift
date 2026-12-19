@@ -1,0 +1,94 @@
+import Foundation
+import HakoDriver
+import Testing
+
+/// Every check of the built app. They run one at a time, whether or not
+/// `swift test` is told to: they share one screen, one keyboard and one pointer.
+@Suite(.serialized, .timeLimit(.minutes(2)))
+struct Checks {}
+
+/// Starts Hako from nothing on a tidy desktop, runs the check, then checks the record and stops
+/// Hako, whether the check failed or not. A check that failed leaves what the
+/// screen and Hako looked like as attachments.
+///
+/// `before` runs once the record is cleared and before Hako starts.
+func withHako(
+    _ arguments: [String] = [],
+    before: () throws -> Void = {},
+    record: RecordSource = .file,
+    _ body: (Hako) async throws -> Void
+) async throws {
+    try HakoApp.requireCI()
+    tidyDesktop()
+    try Record.clear()
+    try before()
+    try await Pointer.park()
+    say("--- starting Hako \(arguments.joined(separator: " "))")
+    let hako = try Hako.start(arguments)
+    var failure: (any Error)?
+    do {
+        try await body(hako)
+        try hako.checkRecord(from: record)
+    } catch {
+        failure = error
+        say("FAILED: \(error)")
+        await attach(Evidence.collect(hako))
+    }
+    hako.printRecord(from: record)
+    say("--- stopping Hako")
+    hako.stop()
+    say("--- tidying the desktop")
+    tidyDesktop()
+    say("--- done")
+    if let failure {
+        throw failure
+    }
+}
+
+/// Runs the check with the apps made beforehand, and removes them afterwards.
+func withTestApps(_ make: () throws -> TestApps, _ body: (TestApps) async throws -> Void)
+    async throws
+{
+    let apps = try make()
+    defer { apps.removeAll() }
+    try await body(apps)
+}
+
+/// Attaches files to the check that is running.
+func attach(_ files: [URL]) async {
+    for file in files {
+        do {
+            Attachment.record(try await Attachment(contentsOf: file))
+        } catch {
+            say("could not attach \(file.path): \(error)")
+        }
+    }
+}
+
+/// Closes what a check may have opened, so that the next check starts with the
+/// dark desktop.
+func tidyDesktop() {
+    do {
+        try Desktop.closeAlerts()
+        try Desktop.closeFinderWindows()
+        try Desktop.quit("TextEdit")
+    } catch {
+        say("could not tidy the desktop: \(error)")
+    }
+}
+
+/// Hides the launcher Hako showed at its start and shows it again, as a person
+/// does before typing, and returns where it is. The launcher Hako shows when
+/// the checks start it does not always have the keyboard: macOS may leave it
+/// with the app that was in front. Option+Space gives it the keyboard.
+func showAgain(_ hako: Hako) async throws -> Placement {
+    try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+    try await Keyboard.optionSpace()
+    try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
+    try await Keyboard.optionSpace()
+    try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
+    return try Launcher.placement(of: hako)
+}
+
+/// Starts Hako in Japanese, as the apps are listed by their Japanese names.
+let japanese = ["-AppleLanguages", "(ja)"]
