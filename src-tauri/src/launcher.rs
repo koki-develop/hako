@@ -1,8 +1,8 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, WebviewWindow, Window,
-    WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, Theme, WebviewWindow,
+    Window, WindowEvent,
 };
 
 use crate::items;
@@ -93,14 +93,32 @@ pub fn resize_launcher(app: AppHandle, height: f64) {
     }
 }
 
+/// Whether the launcher is drawn in light or in dark: the appearance of the
+/// Mac, which the launcher follows.
+pub fn theme(app: &AppHandle) -> tauri::Result<Theme> {
+    window(app).theme()
+}
+
 /// Hides the launcher when it loses the keyboard: a click outside it, or a
 /// switch to another app. The app that took the keyboard keeps it, so this
 /// hides the window alone. It can also come after one of the other ways has
 /// hidden the launcher: the webview then empties itself twice, which changes
 /// nothing.
+///
+/// When the Mac changes between light and dark, the items are brought up to
+/// date, as some icons are drawn otherwise in each.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(false) = event {
-        hide_window(window.app_handle());
+    match event {
+        WindowEvent::Focused(false) => hide_window(window.app_handle()),
+        WindowEvent::ThemeChanged(theme) if window.label() == WINDOW_LABEL => {
+            let appearance = match theme {
+                Theme::Dark => "dark",
+                _ => "light",
+            };
+            log::info!("the appearance changed to {appearance}");
+            items::refresh(window.app_handle());
+        }
+        _ => {}
     }
 }
 

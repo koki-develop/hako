@@ -1,0 +1,144 @@
+import AppKit
+import ApplicationServices
+import Foundation
+
+/// The look of the Mac in System Settings: light or dark, and the style of the
+/// icons. The checks run on a runner in English, whose words these are.
+public enum SystemSettings {
+    private static let identifier = "com.apple.systempreferences"
+
+    /// The heading the buttons of the icon styles are under, in the Appearance
+    /// pane.
+    private static let iconStyleHeading = "Icon & widget style"
+
+    /// Whether the Mac is in dark.
+    public static func isDark() throws -> Bool {
+        try osascript(
+            "tell application \"System Events\" to tell appearance preferences to get dark mode")
+            == "true"
+    }
+
+    /// Puts the Mac in dark or in light, as System Settings does.
+    public static func setDark(_ dark: Bool) throws {
+        try osascript(
+            "tell application \"System Events\" to tell appearance preferences"
+                + " to set dark mode to \(dark)")
+    }
+
+    /// Opens the Appearance pane and waits until its icon styles can be pressed,
+    /// then hides System Settings, so that nothing of it is behind the launcher.
+    /// macOS 27 says the icon style changed when the pane opens, so a check
+    /// opens it before Hako starts.
+    public static func openAppearance() throws {
+        try run(
+            "/usr/bin/open", ["x-apple.systempreferences:com.apple.Appearance-Settings.extension"])
+        let end = Date().addingTimeInterval(30)
+        while iconStyle("Default") == nil {
+            try check(
+                Date() < end,
+                "System Settings shows no icon style named Default under \"\(iconStyleHeading)\":"
+                    + " the Appearance pane is not there, or its layout changed")
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        try setVisible(false)
+    }
+
+    /// Presses the icon style with the name, such as "Tinted" or "Default", in
+    /// the Appearance pane that `openAppearance` left hidden, and hides it again.
+    public static func chooseIconStyle(_ name: String) throws {
+        try setVisible(true)
+        defer { try? setVisible(false) }
+        guard let button = iconStyle(name) else {
+            throw CheckFailure(
+                "System Settings shows no icon style named \(name) under \"\(iconStyleHeading)\":"
+                    + " the Appearance pane is not open, or its layout changed")
+        }
+        let pressed = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        try check(pressed == .success, "System Settings did not take a press on \(name)")
+        say("ok: chose the icon style \(name)")
+    }
+
+    /// Puts the Mac back in the Default icon style, which a runner starts in,
+    /// and in light or dark as `dark` says, and quits System Settings. It does
+    /// not throw and does not wait for anything to be scheduled, so that it runs
+    /// whole when a check fails or runs out of time: what it leaves would be the
+    /// next check's Mac.
+    public static func restore(dark: Bool) {
+        do {
+            if iconStyle("Default") == nil {
+                try openAppearance()
+            }
+            try chooseIconStyle("Default")
+        } catch {
+            say("could not put the icon style back: \(error)")
+        }
+        do {
+            try setDark(dark)
+        } catch {
+            say("could not put the appearance back: \(error)")
+        }
+        do {
+            try quit()
+        } catch {
+            say("could not quit System Settings: \(error)")
+        }
+    }
+
+    /// Quits System Settings and waits until it has quit: asked to open while
+    /// it quits, it does not open.
+    public static func quit() throws {
+        try Desktop.quit("System Settings")
+        let end = Date().addingTimeInterval(10)
+        while process() != nil {
+            try check(Date() < end, "System Settings did not quit")
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+    }
+
+    /// Shows or hides System Settings, without giving it the keyboard.
+    private static func setVisible(_ visible: Bool) throws {
+        try osascript(
+            "tell application \"System Events\" to set visible of process \"System Settings\""
+                + " to \(visible)")
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+
+    /// The button of the icon style with the name: one of the buttons beside the
+    /// heading of the icon styles.
+    private static func iconStyle(_ name: String) -> AXUIElement? {
+        guard let app = process(),
+            let heading = find(in: AXUIElementCreateApplication(app), where: isIconStyleHeading),
+            let group = Accessibility.attribute(heading, "AXParent")
+        else { return nil }
+        return Accessibility.children(group as! AXUIElement).first { element in
+            Accessibility.attribute(element, "AXRole") as? String == "AXButton"
+                && Accessibility.attribute(element, "AXDescription") as? String == name
+        }
+    }
+
+    /// The process of System Settings, while it runs.
+    private static func process() -> pid_t? {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        return running.first?.processIdentifier
+    }
+
+    private static func isIconStyleHeading(_ element: AXUIElement) -> Bool {
+        Accessibility.attribute(element, "AXRole") as? String == "AXStaticText"
+            && Accessibility.attribute(element, "AXValue") as? String == iconStyleHeading
+    }
+
+    /// The first element under `element` that `holds`, looking breadth first.
+    private static func find(in element: AXUIElement, where holds: (AXUIElement) -> Bool)
+        -> AXUIElement?
+    {
+        var queue = [element]
+        var looked = 0
+        while !queue.isEmpty, looked < 5000 {
+            let next = queue.removeFirst()
+            looked += 1
+            if holds(next) { return next }
+            queue.append(contentsOf: Accessibility.children(next))
+        }
+        return nil
+    }
+}

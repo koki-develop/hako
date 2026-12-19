@@ -38,8 +38,10 @@ pub trait Source: Send + Sync {
     }
 
     /// Brings its items up to date, which the launcher asks for each time it
-    /// is shown, and calls [`changed`] when they have changed. A source whose
-    /// items do not change on their own leaves this out.
+    /// is shown and each time the look of the Mac changes (light or dark, the
+    /// icon style), and calls [`changed`] when they have changed. Called on
+    /// the main thread. A source whose items do not change on their own
+    /// leaves this out.
     fn refresh(&self, _app: &AppHandle) {}
 
     /// Runs its item with `key`. The source records its own failures; the
