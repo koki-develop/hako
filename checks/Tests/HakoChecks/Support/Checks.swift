@@ -4,7 +4,7 @@ import Testing
 
 /// Every check of the built app. They run one at a time, whether or not
 /// `swift test` is told to: they share one screen, one keyboard and one pointer.
-@Suite(.serialized, .timeLimit(.minutes(5)))
+@Suite(.serialized, .timeLimit(.minutes(2)))
 struct Checks {}
 
 /// Starts Hako from nothing, runs the check, then checks the record and stops
@@ -22,6 +22,7 @@ func withHako(
     try Record.clear()
     try before()
     try await Pointer.park()
+    say("--- starting Hako \(arguments.joined(separator: " "))")
     let hako = try Hako.start(arguments)
     var failure: (any Error)?
     do {
@@ -32,8 +33,11 @@ func withHako(
         await attach(Evidence.collect(hako))
     }
     hako.printRecord(from: record)
+    say("--- stopping Hako")
     hako.stop()
+    say("--- tidying the desktop")
     tidyDesktop()
+    say("--- done")
     if let failure {
         throw failure
     }
@@ -54,7 +58,7 @@ func attach(_ files: [URL]) async {
         do {
             Attachment.record(try await Attachment(contentsOf: file))
         } catch {
-            print("could not attach \(file.path): \(error)")
+            say("could not attach \(file.path): \(error)")
         }
     }
 }
@@ -66,7 +70,7 @@ func tidyDesktop() {
         try Desktop.closeFinderWindows()
         try Desktop.quit("TextEdit")
     } catch {
-        print("could not tidy the desktop: \(error)")
+        say("could not tidy the desktop: \(error)")
     }
 }
 

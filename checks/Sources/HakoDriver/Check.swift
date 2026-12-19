@@ -37,7 +37,7 @@ public func wait(
             throw CheckFailure("\(what): Hako is no longer running")
         }
         if try done() {
-            print("ok: \(what)")
+            say("ok: \(what)")
             return
         }
         if clock.now >= end {
@@ -64,7 +64,7 @@ public func holds(
         try check(try condition(), what)
         try await pause(interval, while: what)
     }
-    print("ok: \(what)")
+    say("ok: \(what)")
 }
 
 /// Sleeps, and says what it was waiting for when the test is stopped meanwhile.
@@ -74,4 +74,10 @@ public func pause(_ duration: Duration, while what: String = "a pause") async th
     } catch {
         throw CheckFailure("stopped while waiting for: \(what)")
     }
+}
+
+/// Writes a line to standard error, which shows in the log at once: standard
+/// output is kept until the tests end, and lost when they are stopped.
+public func say(_ line: String) {
+    FileHandle.standardError.write(Data((line + "\n").utf8))
 }

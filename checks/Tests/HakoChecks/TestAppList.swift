@@ -16,7 +16,7 @@ extension Checks {
                         before.count == 0,
                         "the launcher has the colour of the test icon before an app is listed"
                             + " (\(before.count) pixels, at \(before.box))")
-                    print(
+                    say(
                         "ok: the launcher does not have the colour of the test icon"
                             + " before an app is listed"
                     )

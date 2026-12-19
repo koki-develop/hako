@@ -22,7 +22,7 @@ extension Checks {
                     try check(
                         drawn >= 8 && drawn < 30,
                         "only the apps near the window are drawn (drawn: \(drawn))")
-                    print("ok: only the apps near the window are drawn")
+                    say("ok: only the apps near the window are drawn")
 
                     try await Keyboard.pressWithControl(.n, times: 29)
                     try await waitView(hako, "ctrl+n reaches the last app, and the list follows it")

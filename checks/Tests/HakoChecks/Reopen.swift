@@ -90,7 +90,7 @@ extension Checks {
                         "the launcher shown again after \(name) had the text it was hidden with,"
                             + " in \(verdict.withText) frames, with \(verdict.shownAgain) frames"
                             + " of the launcher recorded after it was shown again")
-                    print(
+                    say(
                         "ok: the launcher shown again after \(name) has an empty input from its"
                             + " first frame (\(verdict.shownAgain) frames recorded)")
                 }

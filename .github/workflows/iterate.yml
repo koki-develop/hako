@@ -46,6 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download 50466226162 -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
       - name: Run the checks
+        timeout-minutes: 15
         env:
           HAKO_COMMIT: cce04f4
         run: |

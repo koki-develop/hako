@@ -91,14 +91,14 @@ public final class Hako {
                 !text.contains(words), "the record has the text pasted into the launcher (\(words))"
             )
         }
-        print("ok: the content security policy blocked nothing, and the record has nothing pasted")
+        say("ok: the content security policy blocked nothing, and the record has nothing pasted")
     }
 
     /// Prints the record, so that the log of the check shows it.
     public func printRecord(from source: RecordSource) {
         let text = (try? record(from: source)) ?? nil
-        print("--- the record Hako kept (\(source)):")
-        print(text ?? "(none)")
-        print("---")
+        say("--- the record Hako kept (\(source)):")
+        say(text ?? "(none)")
+        say("---")
     }
 }
