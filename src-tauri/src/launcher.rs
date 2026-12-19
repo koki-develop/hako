@@ -42,7 +42,34 @@ pub fn finish(app: &AppHandle) {
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
 /// The items are brought up to date meanwhile, so an app installed since the
 /// last time is found.
+static STATE: std::sync::Mutex<(bool, bool)> = std::sync::Mutex::new((false, false));
+
+#[tauri::command]
+pub fn launcher_ready(app: AppHandle) {
+    let wanted = {
+        let mut s = STATE.lock().unwrap();
+        if s.0 { return; }
+        s.0 = true;
+        s.1
+    };
+    log::info!("PROBE page ready, wanted {wanted}");
+    if wanted {
+        if let Err(error) = try_show(&app) {
+            log::error!("failed to show the launcher: {error}");
+        }
+    }
+}
+
 pub fn show(app: &AppHandle) {
+    {
+        let mut s = STATE.lock().unwrap();
+        if !s.0 {
+            s.1 = true;
+            log::info!("PROBE show waits for the page");
+            items::refresh(app);
+            return;
+        }
+    }
     if let Err(error) = try_show(app) {
         log::error!("failed to show the launcher: {error}");
     }
@@ -58,6 +85,13 @@ pub fn hide(app: &AppHandle) {
 
 /// Shows the launcher, or hides it when it is showing.
 pub fn toggle(app: &AppHandle) {
+    {
+        let mut s = STATE.lock().unwrap();
+        if !s.0 {
+            s.1 = !s.1;
+            return;
+        }
+    }
     match window(app).is_visible() {
         Ok(true) => hide(app),
         Ok(false) => show(app),

@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 
+import { invoke } from "@tauri-apps/api/core";
 import {
   type Hit,
   hideLauncher,
@@ -169,7 +170,9 @@ function App() {
     if (height === windowHeight.current) return;
 
     windowHeight.current = height;
-    void resizeLauncher(height);
+    void resizeLauncher(height).then(() => {
+      if (count > 0) void invoke("launcher_ready");
+    });
   }, [count]);
 
   // Scrolls the list each time it places itself, and at no other time: a

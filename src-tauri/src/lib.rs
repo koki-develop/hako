@@ -63,6 +63,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
+            launcher::launcher_ready,
             items::search_items,
             items::run_item,
             logging::record_page_error,
