@@ -111,16 +111,15 @@ public final class Hako {
                 + " opened, the launcher has its material, and the record has nothing pasted")
     }
 
-    /// The launcher shows Liquid Glass on macOS 26 and later, and finishing the
-    /// window to it failed nowhere.
+    /// The launcher shows Liquid Glass on macOS 26 and later and the HUD before,
+    /// and finishing the window to it failed nowhere.
     private func materialProblems(_ text: String) -> [String] {
         var problems: [String] = []
-        let glass = "the launcher shows Liquid Glass"
-        if ProcessInfo.processInfo.isOperatingSystemAtLeast(
-            OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0)),
-            !text.contains(glass)
-        {
-            problems.append("the record does not say \"\(glass)\"")
+        let hasGlass = ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
+        let material = hasGlass ? "the launcher shows Liquid Glass" : "the launcher shows the HUD"
+        if !text.contains(material) {
+            problems.append("the record does not say \"\(material)\"")
         }
         let failures = [
             "the launcher has no material", "failed to finish the launcher",
