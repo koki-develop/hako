@@ -85,6 +85,7 @@ pub fn run() {
             tray::build(app)?;
             remember(app, &remembered);
             items::refresh(app);
+            launcher::finish(app);
             if !at_login {
                 launcher::show(app);
             }

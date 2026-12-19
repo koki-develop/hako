@@ -226,16 +226,28 @@ private func settledPicture(_ hako: Hako) async throws -> Picture {
     return picture!
 }
 
-/// The contrast of the text in `text` against the middle of `background`,
-/// taking the pixel of the text farthest from the background, as WCAG
-/// measures the letters and not their smoothed edges.
-private func textOn(_ picture: Picture, text: CGRect, background: CGRect) throws -> Double {
+/// How text reads on what is behind it: the luminance of each and their
+/// contrast.
+private struct Reading: CustomStringConvertible {
+    let ink: Double
+    let behind: Double
+    var ratio: Double { contrast(ink, behind) }
+
+    var description: String {
+        "contrast: \(format(ratio)), letters: \(format(ink)), behind: \(format(behind))"
+    }
+}
+
+/// How the text in `text` reads on the middle of `background`, taking the
+/// pixel of the text farthest from the background, as WCAG measures the
+/// letters and not their smoothed edges.
+private func textOn(_ picture: Picture, text: CGRect, background: CGRect) throws -> Reading {
     let behind = median(picture.luminances(in: background))
     let letters = picture.luminances(in: text)
     guard let ink = letters.max(by: { abs($0 - behind) < abs($1 - behind) }) else {
         throw CheckFailure("the picture of the screen has nothing at \(text)")
     }
-    return contrast(behind, ink)
+    return Reading(ink: ink, behind: behind)
 }
 
 /// The part of the input right of where text is typed, which has no letters.
@@ -251,13 +263,11 @@ private func checkPlaceholder(_ hako: Hako, _ look: MacLook) async throws {
         throw CheckFailure("the input is not there to be measured")
     }
     // Right of the caret, which blinks where the placeholder starts.
-    let ratio = try textOn(
+    let reading = try textOn(
         picture, text: CGRect(x: input.minX + 26, y: input.midY - 10, width: 38, height: 20),
         background: inputBackground(input))
-    try check(
-        ratio >= textContrast,
-        "the placeholder reads, \(look) (contrast: \(format(ratio)))")
-    say("ok: the placeholder reads, \(look) (contrast: \(format(ratio)))")
+    try check(reading.ratio >= textContrast, "the placeholder reads, \(look) (\(reading))")
+    say("ok: the placeholder reads, \(look) (\(reading))")
 }
 
 /// Types "hakoglass" and checks that the typed text, the selected row's name
@@ -291,9 +301,9 @@ private func checkNames(_ hako: Hako, _ look: MacLook) async throws -> Rows {
             try textOn(picture, text: name(plain), background: background(plain))
         ),
     ]
-    for (what, ratio) in readings {
-        try check(ratio >= textContrast, "\(what) reads, \(look) (contrast: \(format(ratio)))")
-        say("ok: \(what) reads, \(look) (contrast: \(format(ratio)))")
+    for (what, reading) in readings {
+        try check(reading.ratio >= textContrast, "\(what) reads, \(look) (\(reading))")
+        say("ok: \(what) reads, \(look) (\(reading))")
     }
     let selectedBackground = median(picture.luminances(in: background(selected)))
     let plainBackground = median(picture.luminances(in: background(plain)))
@@ -337,15 +347,12 @@ private func desktop(_ picture: Picture, _ frame: CGRect) throws -> Double {
 
 /// Outside the rounded corners, the screen shows the desktop and not a square
 /// edge of the window or of its shadow: a few points in from each corner of
-/// the window, along the diagonal, the screen is nearer the desktop than the
-/// launcher.
+/// the window, along the diagonal, the luminance is within 0.4 of the
+/// desktop's. A square edge is about 0.9 off, and the shadow of the round
+/// corner itself about 0.15.
 private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws {
     let frame = try launcherFrame(hako)
-    guard let input = Accessibility.inputFrame(in: hako) else {
-        throw CheckFailure("the input is not there to be measured")
-    }
     let behind = try desktop(picture, frame)
-    let launcher = try picture.meanLuminance(in: inputBackground(input))
     let corners: [(String, CGPoint, CGFloat, CGFloat)] = [
         ("top left", CGPoint(x: frame.minX, y: frame.minY), 1, 1),
         ("top right", CGPoint(x: frame.maxX - 1, y: frame.minY), -1, 1),
@@ -360,12 +367,10 @@ private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) thr
                     width: 1, height: 1))
         }
         let farthest = seen.map { abs($0 - behind) }.max() ?? 0
-        let share = farthest / max(abs(launcher - behind), 0.01)
         try check(
-            share <= 0.4,
+            farthest <= 0.4,
             "outside the \(name) corner, the screen shows the desktop, \(look)"
-                + " (corner: \(seen.map(format)), desktop: \(format(behind)),"
-                + " launcher: \(format(launcher)))")
+                + " (corner: \(seen.map(format)), desktop: \(format(behind)))")
     }
     say("ok: outside the four corners, the screen shows the desktop, \(look)")
 }
