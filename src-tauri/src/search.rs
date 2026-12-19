@@ -34,13 +34,17 @@ fn hiragana(c: char) -> char {
     }
 }
 
-/// The items `query` finds, all of them, best first.
+/// The items `query` finds, all of them, best first. The items may come from
+/// several lists joined into one.
 ///
 /// The query is split into words at whitespace, and an item has to match
 /// every word. Symbols such as `!`, `^` and `\` are letters like any other,
 /// and case does not matter. Items with the same score come shortest name
-/// first, then by name.
-pub fn search<'a, T: Searchable>(items: &'a [T], query: &str) -> Vec<&'a T> {
+/// first, then by name, then in the order they were given.
+pub fn search<'a, T: Searchable + 'a>(
+    items: impl IntoIterator<Item = &'a T>,
+    query: &str,
+) -> Vec<&'a T> {
     let pattern = words(&key(query));
     if pattern.atoms.is_empty() {
         return Vec::new();
@@ -49,7 +53,7 @@ pub fn search<'a, T: Searchable>(items: &'a [T], query: &str) -> Vec<&'a T> {
     let mut buf = Vec::new();
 
     let mut hits: Vec<(u32, &T)> = items
-        .iter()
+        .into_iter()
         .filter_map(|item| {
             let score = item
                 .keys()
@@ -242,6 +246,25 @@ mod tests {
     fn breaks_ties_by_length_then_by_name() {
         let items = vec![item("Xb", &[]), item("Abc", &[]), item("Ab", &[])];
         assert_eq!(names(&items, "b"), ["Ab", "Xb", "Abc"]);
+    }
+
+    #[test]
+    fn orders_lists_joined_together_as_one_list() {
+        let first = [item("Sol", &[]), item("Xb", &[])];
+        let second = [item("Slack", &[]), item("Ab", &[])];
+        let joined: Vec<String> = search(first.iter().chain(&second), "s")
+            .into_iter()
+            .map(|item| item.name.clone())
+            .collect();
+        let together = vec![
+            item("Sol", &[]),
+            item("Xb", &[]),
+            item("Slack", &[]),
+            item("Ab", &[]),
+        ];
+
+        assert_eq!(joined, names(&together, "s"));
+        assert_eq!(joined, ["Sol", "Slack"]);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use tauri::{
     WindowEvent,
 };
 
-use crate::apps;
+use crate::items;
 use crate::placement::{self, Display, Point};
 
 /// The label `tauri.conf.json` gives the one window by default.
@@ -25,13 +25,13 @@ const HIDDEN_EVENT: &str = "launcher-hidden";
 const INPUT_HEIGHT: f64 = 60.0;
 
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
-/// The list of apps is rebuilt meanwhile, so an app installed since the last
-/// time is found.
+/// The items are brought up to date meanwhile, so an app installed since the
+/// last time is found.
 pub fn show(app: &AppHandle) {
     if let Err(error) = try_show(app) {
         log::error!("failed to show the launcher: {error}");
     }
-    apps::rebuild(app);
+    items::refresh(app);
 }
 
 /// Hides the launcher and hands the keyboard back to the app that had it.
