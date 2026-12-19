@@ -29,7 +29,7 @@ const INPUT_HEIGHT: f64 = 60.0;
 /// time is found.
 pub fn show(app: &AppHandle) {
     if let Err(error) = try_show(app) {
-        eprintln!("failed to show the launcher: {error}");
+        log::error!("failed to show the launcher: {error}");
     }
     apps::rebuild(app);
 }
@@ -37,7 +37,7 @@ pub fn show(app: &AppHandle) {
 /// Hides the launcher and hands the keyboard back to the app that had it.
 pub fn hide(app: &AppHandle) {
     if let Err(error) = try_hide(app) {
-        eprintln!("failed to hide the launcher: {error}");
+        log::error!("failed to hide the launcher: {error}");
     }
 }
 
@@ -46,7 +46,7 @@ pub fn toggle(app: &AppHandle) {
     match window(app).is_visible() {
         Ok(true) => hide(app),
         Ok(false) => show(app),
-        Err(error) => eprintln!("failed to read whether the launcher is showing: {error}"),
+        Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
     }
 }
 
@@ -54,7 +54,7 @@ pub fn toggle(app: &AppHandle) {
 /// keyboard.
 pub fn hide_window(app: &AppHandle) {
     if let Err(error) = try_hide_window(app) {
-        eprintln!("failed to hide the launcher: {error}");
+        log::error!("failed to hide the launcher: {error}");
     }
 }
 
@@ -69,7 +69,7 @@ pub fn hide_launcher(app: AppHandle) {
 #[tauri::command]
 pub fn resize_launcher(app: AppHandle, height: f64) {
     if let Err(error) = try_resize(&app, height) {
-        eprintln!("failed to resize the launcher: {error}");
+        log::error!("failed to resize the launcher: {error}");
     }
 }
 
@@ -112,7 +112,7 @@ fn try_hide(app: &AppHandle) -> tauri::Result<()> {
 fn try_hide_window(app: &AppHandle) -> tauri::Result<()> {
     window(app).hide()?;
     if let Err(error) = app.emit(HIDDEN_EVENT, ()) {
-        eprintln!("failed to tell the webview the launcher was hidden: {error}");
+        log::error!("failed to tell the webview the launcher was hidden: {error}");
     }
     Ok(())
 }
