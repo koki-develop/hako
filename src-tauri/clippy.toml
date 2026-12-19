@@ -1,0 +1,9 @@
+# Opening an app as a location makes macOS take it for Hako changing the app,
+# which App Management stops and tells the user about. Apps are launched with
+# NSWorkspace::openApplicationAtURL_configuration_completionHandler instead
+# (apps/platform.rs). Opening something that is not an app this way is fine:
+# allow it where it is called, saying why.
+disallowed-methods = [
+  { path = "objc2_app_kit::NSWorkspace::openURL", reason = "opens an app as a location, which App Management stops: launch apps with openApplicationAtURL_configuration_completionHandler" },
+  { path = "objc2_app_kit::NSWorkspace::openURL_configuration_completionHandler", reason = "opens an app as a location, which App Management stops: launch apps with openApplicationAtURL_configuration_completionHandler" },
+]

@@ -10,6 +10,7 @@
 //! the clipboard, say).
 
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -33,9 +34,49 @@ pub trait Source: Send + Sync {
     /// items do not change on their own leaves this out.
     fn refresh(&self, _app: &AppHandle) {}
 
-    /// Runs its item with `key`. The source records its own failures; what it
-    /// returns goes to the page as it is.
-    fn run(&self, app: &AppHandle, key: &str) -> Result<(), String>;
+    /// Runs its item with `key`. The source records its own failures; the
+    /// outcome goes to the page as it is.
+    fn run(&self, app: &AppHandle, key: &str) -> Outcome;
+}
+
+/// How running an item ended: known at once, or reported by its source once
+/// the run is over, which for an app is when macOS says.
+pub struct Outcome(Receiver<Result<(), String>>);
+
+/// Where a source reports how a run it started ended.
+pub struct Report(Sender<Result<(), String>>);
+
+impl Outcome {
+    /// An outcome known at once.
+    pub fn now(result: Result<(), String>) -> Outcome {
+        let (outcome, report) = Outcome::later();
+        report.send(result);
+        outcome
+    }
+
+    /// An outcome its source reports later, through the report.
+    pub fn later() -> (Outcome, Report) {
+        let (report, outcome) = mpsc::channel();
+        (Outcome(outcome), Report(report))
+    }
+
+    /// Waits for the outcome on a thread kept for waiting, so neither the
+    /// main thread nor the async runtime's threads are held up. A run whose
+    /// report is dropped unsent has failed.
+    async fn wait(self) -> Result<(), String> {
+        let Outcome(outcome) = self;
+        tauri::async_runtime::spawn_blocking(move || outcome.recv())
+            .await
+            .map_err(|error| format!("waiting for a run failed: {error}"))?
+            .map_err(|_| "the run ended without saying how".to_owned())?
+    }
+}
+
+impl Report {
+    pub fn send(self, result: Result<(), String>) {
+        // Nobody may be waiting any more, and nothing else needs it.
+        let _ = self.0.send(result);
+    }
 }
 
 /// Something the launcher lists.
@@ -170,13 +211,15 @@ pub fn search_items(items: State<Items>, query: String) -> Vec<Hit> {
     items.search(&query)
 }
 
-/// Runs the item with `id`, which has to be one a search returned.
+/// Runs the item with `id`, which has to be one a search returned, and
+/// answers once the run is over. It is async so that waiting holds up neither
+/// the launcher nor the main thread.
 #[tauri::command]
-pub fn run_item(app: AppHandle, items: State<Items>, id: String) -> Result<(), String> {
+pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Result<(), String> {
     let (source, key) = items.route(&id).inspect_err(|error| {
         log::error!("failed to run an item: {error}");
     })?;
-    source.run(&app, key)
+    source.run(&app, key).wait().await
 }
 
 #[cfg(test)]
@@ -196,8 +239,8 @@ mod tests {
         fn items(&self) -> Arc<[Item]> {
             Arc::clone(&self.items)
         }
-        fn run(&self, _app: &AppHandle, _key: &str) -> Result<(), String> {
-            Ok(())
+        fn run(&self, _app: &AppHandle, _key: &str) -> Outcome {
+            Outcome::now(Ok(()))
         }
     }
 
@@ -294,6 +337,36 @@ mod tests {
             routed(&items, "app:/Applications/A:B.app"),
             Ok(("app", "/Applications/A:B.app"))
         );
+    }
+
+    fn waited(outcome: Outcome) -> Result<(), String> {
+        tauri::async_runtime::block_on(outcome.wait())
+    }
+
+    #[test]
+    fn hands_on_a_result_known_at_once() {
+        assert_eq!(waited(Outcome::now(Ok(()))), Ok(()));
+        assert_eq!(
+            waited(Outcome::now(Err("no".to_owned()))),
+            Err("no".to_owned())
+        );
+    }
+
+    #[test]
+    fn waits_for_a_result_reported_later_from_another_thread() {
+        let (outcome, report) = Outcome::later();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            report.send(Err("macOS could not open /a".to_owned()));
+        });
+        assert_eq!(waited(outcome), Err("macOS could not open /a".to_owned()));
+    }
+
+    #[test]
+    fn fails_a_run_whose_source_never_reports() {
+        let (outcome, report) = Outcome::later();
+        drop(report);
+        assert!(waited(outcome).is_err());
     }
 
     #[test]
