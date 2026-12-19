@@ -41,6 +41,25 @@ if args.count == 4 && args[1] == "seticon" {
     exit(0)
 }
 // "watch <app> <icns-a> <icns-b>": the same process renders across changes.
+if args.count == 2 && args[1] == "serve" {
+    while let line = readLine() {
+        let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
+        switch parts[0] {
+        case "render": print(render(parts[1]))
+        case "render-in":
+            let name = parts[1] == "dark" ? NSAppearance.Name.darkAqua : NSAppearance.Name.aqua
+            var out = ""
+            NSAppearance(named: name)!.performAsCurrentDrawingAppearance { out = render(parts[2]) }
+            print(out)
+        case "defaults":
+            let d = UserDefaults.standard
+            print("theme=\(d.string(forKey: "AppleIconAppearanceTheme") ?? "-") style=\(d.string(forKey: "AppleInterfaceStyle") ?? "-")")
+        default: print("?")
+        }
+        fflush(stdout)
+    }
+    exit(0)
+}
 if args.count == 5 && args[1] == "same" {
     // Reads commands from stdin: "render" prints a hash; "note" notes a change.
     while let line = readLine() {
