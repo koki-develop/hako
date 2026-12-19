@@ -35,8 +35,9 @@ fail() {
 # Signed by an identity Apple issued, from its Developer ID authority, as a
 # Developer ID Application, to this team (TN3127 explains each term).
 developer_id="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\""
-# The DR codesign gives an app signed with that identity, word for word.
-expected_dr="identifier \"me.koki.hako\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = $team"
+# The DR every build is to have: the one codesign gives an app signed with
+# that identity.
+expected_dr="identifier \"me.koki.hako\" and $developer_id"
 
 hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg" >/dev/null
 app="$mountpoint/Hako.app"
@@ -49,15 +50,21 @@ fi
 
 # A requirement the build satisfies is not enough: macOS keeps the DR of the
 # build it gave the permission to, so the DR itself has to stay the same.
+# Both are compiled before they are compared, as the text codesign prints
+# quotes some values and not others.
 requirements="$(codesign --display --requirements - "$app" 2>/dev/null)"
-if [[ "$(sed -n 's/^designated => //p' <<<"$requirements")" == "$expected_dr" ]]; then
+actual_dr="$(sed -n 's/^designated => //p' <<<"$requirements")"
+if [[ -n "$actual_dr" ]] &&
+  csreq -r "=$actual_dr" -b "$workdir/actual.csreq" &&
+  csreq -r "=$expected_dr" -b "$workdir/expected.csreq" &&
+  cmp -s "$workdir/actual.csreq" "$workdir/expected.csreq"; then
   echo "ok: the designated requirement is the one every build has"
 else
   fail "the designated requirement is not the one every build has
   expected: designated => $expected_dr
   actual:   $requirements"
 fi
-if codesign --verify -R "=identifier \"me.koki.hako\" and $developer_id" "$app"; then
+if codesign --verify -R "=$expected_dr" "$app"; then
   echo "ok: the app is signed with the Developer ID of the team"
 else
   fail "the app is not signed with the Developer ID of the team"

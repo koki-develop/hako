@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Signs the app in the disk image, then the disk image, with the Developer ID
-# Application certificate. It runs Apple's tools alone, so the signing key is
-# seen by nothing else: the build, and the code of its dependencies, ran in a
-# job of its own without the key.
+# Application certificate. Only Apple's tools touch the key here: the build,
+# and the code of its dependencies, ran in a job of its own without it.
 #
 # usage: sign.sh <path to the .dmg>
 # environment:
@@ -57,8 +56,9 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
 security list-keychains -d user -s "$keychain" "${searched[@]}"
 
 # By its hash, not its name: when the certificate is renewed, the old and the
-# new one have the same name.
-identity="$(security find-identity -v -p codesigning "$keychain" |
+# new one have the same name. Without -v, an expired certificate is listed too,
+# so that the run says it has expired.
+identity="$(security find-identity -p codesigning "$keychain" |
   awk '/"Developer ID Application: / { print $2; exit }')"
 if [[ -z "$identity" ]]; then
   echo "FAILED: APPLE_CERTIFICATE holds no Developer ID Application certificate with its key" >&2
@@ -67,9 +67,14 @@ fi
 
 certificate="$(security find-certificate -c "Developer ID Application: " -p "$keychain")"
 expires="$(openssl x509 -noout -enddate <<<"$certificate")"
-echo "The Developer ID certificate expires on ${expires#notAfter=}"
+expires="${expires#notAfter=}"
+if ! openssl x509 -noout -checkend 0 <<<"$certificate" >/dev/null; then
+  echo "FAILED: the Developer ID certificate expired on $expires. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD." >&2
+  exit 1
+fi
+echo "The Developer ID certificate expires on $expires"
 if ! openssl x509 -noout -checkend $((30 * 24 * 60 * 60)) <<<"$certificate" >/dev/null; then
-  echo "::warning::The Developer ID certificate expires on ${expires#notAfter=}. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD."
+  echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD."
 fi
 
 # A compressed disk image cannot be written to, so the app is signed in a copy
