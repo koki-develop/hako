@@ -4,6 +4,10 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  build: {
+    // Writes the licenses of the packages in the page to dist/.vite/license.md.
+    license: true,
+  },
   server: {
     port: 1420,
     strictPort: true,

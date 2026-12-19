@@ -161,6 +161,9 @@ plutil -extract CFBundleLocalizations json -o - "$plist" | grep -q '"ja"' ||
   fail "the app does not say it is in Japanese, so apps would show their English names"
 echo "ok: the app says it is in Japanese"
 
+# The licenses of the libraries Hako is built with come with the app.
+"$(dirname "$0")/check-licenses.sh" "$app/Contents/Resources/licenses"
+
 # Opened by the user: the launcher shows.
 "$executable" &
 pid=$!

@@ -1,0 +1,18 @@
+# What cargo-about puts in the licenses of the Rust crates, which
+# `bun run licenses` writes. See AGENTS.md.
+
+# The licenses a crate in Hako may have. A crate under any other license stops
+# the build, until the license has been read and added here.
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "MPL-2.0", "Zlib"]
+
+# Hako is for macOS: crates for other platforms are not in it.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+
+# Crates that only build scripts and tests use are not in it either. The crates
+# that procedural macros are made of are not in it, but stay in the list:
+# cargo-about cannot leave them out.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Hako itself (`publish = false` in Cargo.toml) is not one of its libraries.
+private = { ignore = true }
