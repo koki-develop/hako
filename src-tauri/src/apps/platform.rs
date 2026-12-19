@@ -34,8 +34,10 @@ mod imp {
     /// The icon the Finder shows, as a square PNG of [`ICON_PIXELS`]. An app
     /// without an icon of its own gets the one macOS gives any such app.
     pub fn icon_png(path: &Path) -> Option<Vec<u8>> {
+        let probe_start = std::time::Instant::now();
         let icon = NSWorkspace::sharedWorkspace()
             .iconForFile(&NSString::from_str(&path.to_string_lossy()));
+        let probe_icon = probe_start.elapsed();
         // SAFETY: with no planes given, the bitmap allocates its own pixels,
         // and the other arguments describe pixels AppKit can draw into: red,
         // green, blue and alpha, 8 bits each. The name of the colour space is
@@ -70,6 +72,7 @@ mod imp {
         );
         context.flushGraphics();
         NSGraphicsContext::restoreGraphicsState_class();
+        let probe_draw = probe_start.elapsed();
         // SAFETY: no properties are given, so none has a value of the wrong
         // type.
         let png = unsafe {
@@ -78,6 +81,13 @@ mod imp {
                 &NSDictionary::new(),
             )
         }?;
+        eprintln!(
+            "[probe] icon {:.1} ms, draw {:.1} ms, png {:.1} ms: {}",
+            probe_icon.as_secs_f64() * 1000.0,
+            (probe_draw - probe_icon).as_secs_f64() * 1000.0,
+            (probe_start.elapsed() - probe_draw).as_secs_f64() * 1000.0,
+            path.display()
+        );
         Some(png.to_vec())
     }
 
