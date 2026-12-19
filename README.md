@@ -1,7 +1,7 @@
 <h1 align="center">Hako</h1>
 
 <p align="center">
-<i>A personal launcher for macOS.</i>
+<i>Everyday tools in one box for macOS</i>
 </p>
 
 <p align="center">
@@ -9,6 +9,12 @@
 <a href="https://github.com/koki-develop/hako/actions/workflows/ci.yml"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/koki-develop/hako/ci.yml?branch=main&logo=github&style=flat" /></a>
 <img alt="macOS" src="https://img.shields.io/badge/platform-macOS-blue?style=flat" />
 </p>
+
+## Install
+
+```sh
+brew install --cask koki-develop/tap/hako
+```
 
 ## License
 
