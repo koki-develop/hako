@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { listen } from "@tauri-apps/api/event";
 import {
   type Hit,
   hideLauncher,
@@ -55,14 +56,17 @@ function App() {
     const stopShown = onLauncherShown(() => {
       // Rust has already brought the window back to the input alone.
       windowHeight.current = INPUT_HEIGHT;
+      inputRef.current?.focus();
+    });
+    const stopHidden = listen("launcher-hidden", () => {
       setQuery("");
       search("");
-      inputRef.current?.focus();
     });
     const stopChanged = onAppsChanged(() => search(queryRef.current, true));
 
     return () => {
       void stopShown.then((stop) => stop());
+      void stopHidden.then((stop) => stop());
       void stopChanged.then((stop) => stop());
     };
   }, []);
