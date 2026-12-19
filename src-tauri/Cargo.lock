@@ -1267,6 +1267,7 @@ dependencies = [
 name = "hako"
 version = "0.0.0"
 dependencies = [
+ "block2",
  "log",
  "nucleo-matcher",
  "objc2",
