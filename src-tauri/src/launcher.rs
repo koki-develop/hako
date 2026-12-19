@@ -1,5 +1,7 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
+mod platform;
+
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, Theme, WebviewWindow,
     Window, WindowEvent,
@@ -7,9 +9,6 @@ use tauri::{
 
 use crate::items;
 use crate::placement::{self, Display, Point};
-
-mod platform;
-
 use platform::Material;
 
 /// The label `tauri.conf.json` gives the one window by default.

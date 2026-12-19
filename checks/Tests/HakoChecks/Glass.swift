@@ -25,7 +25,8 @@ extension Checks {
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
                 if look.mode == .light, look.desktop == .black {
-                    // An opaque launcher would be about 0.91.
+                    // Tinted toward white, the glass is about 0.43 over the
+                    // black desktop; an opaque launcher would be about 0.91.
                     try check(
                         rows.plainBackground < 0.75,
                         "the glass lets the black desktop through"
@@ -42,7 +43,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
-                // The glass that lets the black desktop through is about 0.53.
+                // The glass that lets the black desktop through is about 0.43.
                 try check(
                     rows.plainBackground >= 0.85,
                     "with less transparency, the launcher is opaque"
@@ -82,7 +83,7 @@ extension Checks {
             }
         }
 
-        @Test("switched to light while shown, the launcher loses the dark tint")
+        @Test("switched to light while shown, the glass turns light")
         func lightWhileShown() async throws {
             try await withGlassApps(MacLook(.dark, .black)) { hako in
                 _ = try await showAgain(hako)
@@ -90,12 +91,13 @@ extension Checks {
                 let look = MacLook(.light, .black)
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
-                // Black at 70% left on the glass would make it darker than this.
+                // Over the black desktop, the glass tinted for light mode is
+                // about 0.43, and the one tinted for dark mode about 0.
                 try check(
-                    rows.plainBackground >= 0.4,
-                    "in light mode, the glass has no dark tint"
+                    rows.plainBackground >= 0.2,
+                    "in light mode, the glass is tinted for light"
                         + " (the plain row's background: \(rows.plainBackground))")
-                say("ok: in light mode, the glass has no dark tint")
+                say("ok: in light mode, the glass is tinted for light")
             }
         }
 

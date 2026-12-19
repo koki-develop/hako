@@ -11,9 +11,10 @@ public struct Picture {
     public let scale: Double
     private let pixels: [UInt8]
 
-    /// Reads the picture in the file, which shows the screen from its top left
-    /// with `scale` pixels to a point.
-    public init(contentsOf url: URL, scale: Double = 1) throws {
+    /// Reads the picture in the file. With `pointsWide`, it shows a part of the
+    /// screen that many points wide from its top left, and its pixels are told
+    /// apart from points; without it, a pixel is a point.
+    public init(contentsOf url: URL, pointsWide: Double? = nil) throws {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { throw CheckFailure("cannot read \(url.path)") }
@@ -32,7 +33,7 @@ public struct Picture {
         try check(drawn, "cannot read the pixels of \(url.path)")
         self.width = width
         self.height = height
-        self.scale = scale
+        self.scale = pointsWide.map { Double(width) / $0 } ?? 1
         self.pixels = pixels
     }
 
@@ -42,9 +43,8 @@ public struct Picture {
             .appending(path: "hako-screen-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }
         try Screen.shootAll(to: file)
-        let points = CGDisplayBounds(CGMainDisplayID()).width
-        let picture = try Picture(contentsOf: file)
-        return try Picture(contentsOf: file, scale: Double(picture.width) / points)
+        return try Picture(
+            contentsOf: file, pointsWide: Double(CGDisplayBounds(CGMainDisplayID()).width))
     }
 
     /// The colour of a pixel, from 0 to 1, with the alpha taken out.
