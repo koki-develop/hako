@@ -76,5 +76,18 @@ func tidyDesktop() {
     }
 }
 
+/// Hides the launcher Hako showed at its start and shows it again, as a person
+/// does before typing, and returns where it is. The launcher Hako shows when
+/// the checks start it does not always have the keyboard: macOS may leave it
+/// with the app that was in front. Option+Space gives it the keyboard.
+func showAgain(_ hako: Hako) async throws -> Placement {
+    try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+    try await Keyboard.optionSpace()
+    try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
+    try await Keyboard.optionSpace()
+    try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
+    return try Launcher.placement(of: hako)
+}
+
 /// Starts Hako in Japanese, as the apps are listed by their Japanese names.
 let japanese = ["-AppleLanguages", "(ja)"]

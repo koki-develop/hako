@@ -37,7 +37,7 @@ extension Checks {
         @Test("Escape hides the launcher")
         func escape() async throws {
             try await withHako { hako in
-                try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+                _ = try await showAgain(hako)
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides the launcher")
             }
@@ -46,11 +46,7 @@ extension Checks {
         @Test("switching to another app hides the launcher")
         func anotherApp() async throws {
             try await withHako { hako in
-                try await Launcher.waitShown(hako, "starting Hako shows the launcher")
-                try await Keyboard.press(.escape)
-                try await Launcher.waitHidden(hako, "Escape hides the launcher")
-                try await Keyboard.optionSpace()
-                try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
+                _ = try await showAgain(hako)
                 try Desktop.openFinder()
                 try await Launcher.waitHidden(hako, "switching to another app hides the launcher")
             }

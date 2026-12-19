@@ -8,8 +8,7 @@ extension Checks {
         @Test("the Japanese name of TextEdit lists it, and Enter opens it")
         func japaneseName() async throws {
             try await withHako(japanese) { hako in
-                try await Launcher.waitShown(hako, "starting Hako in Japanese shows the launcher")
-                let placement = try Launcher.placement(of: hako)
+                let placement = try await showAgain(hako)
                 try await Keyboard.paste("テキスト", into: hako)
                 try await Launcher.waitHeight(
                     .list, placement, hako,
@@ -31,8 +30,7 @@ extension Checks {
         @Test("typing finder lists the Finder, and Enter opens it")
         func finder() async throws {
             try await withHako(japanese) { hako in
-                try await Launcher.waitShown(hako, "starting Hako in Japanese shows the launcher")
-                let placement = try Launcher.placement(of: hako)
+                let placement = try await showAgain(hako)
                 try await Keyboard.type("finder")
                 try await Launcher.waitHeight(.list, placement, hako, "the Finder is listed")
                 try await Keyboard.press(.enter)

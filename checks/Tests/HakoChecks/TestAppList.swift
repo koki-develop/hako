@@ -46,17 +46,6 @@ extension Checks {
     }
 }
 
-/// Hides the launcher Hako showed at its start and shows it again, as a person
-/// does before typing, and returns where it is.
-func showAgain(_ hako: Hako) async throws -> Placement {
-    try await Launcher.waitShown(hako, "starting Hako shows the launcher")
-    try await Keyboard.optionSpace()
-    try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
-    try await Keyboard.optionSpace()
-    try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
-    return try Launcher.placement(of: hako)
-}
-
 /// How many pixels of the launcher have the colour of the test icon, and where.
 func magentaInLauncher(_ hako: Hako) throws -> (count: Int, box: String) {
     guard let window = Launcher.window(of: hako) else {
