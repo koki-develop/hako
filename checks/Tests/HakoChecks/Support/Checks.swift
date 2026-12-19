@@ -72,9 +72,15 @@ func tidyDesktop() {
         try Desktop.closeAlerts()
         try Desktop.closeFinderWindows()
         try Desktop.quit("TextEdit")
-        try SystemSettings.quit()
     } catch {
         say("could not tidy the desktop: \(error)")
+    }
+    // Apart, so that it quits whatever else failed: the checks of the icon
+    // style open it, which it does not do while it quits.
+    do {
+        try SystemSettings.quit()
+    } catch {
+        say("could not quit System Settings: \(error)")
     }
 }
 

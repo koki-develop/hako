@@ -88,11 +88,12 @@ It needs the target (`rustup target add aarch64-apple-darwin`, once for each ver
 
 The Swift checks in `checks/` build and run on a Mac alone, from the root of the repository:
 
-| Command                                                                                   | What it does                                                      |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `swift build --package-path checks --build-tests`                                         | Build the checks                                                  |
-| `swift format lint --strict --recursive checks/Sources checks/Tests checks/Package.swift` | Check their formatting (`swift format format --in-place` formats) |
-| `CI=true HAKO_APP=<path to Hako.app> swift test --package-path checks --no-parallel`      | Run them on a built app. They take the keyboard and the screen    |
+| Command                                                                                                 | What it does                                                      |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `swift build --package-path checks --build-tests`                                                       | Build the checks                                                  |
+| `swift format lint --strict --recursive checks/Sources checks/Tests checks/Package.swift`               | Check their formatting (`swift format format --in-place` formats) |
+| `CI=true HAKO_APP=<path to Hako.app> swift test --package-path checks --no-parallel --skip IconStyle`   | Run them on a built app. They take the keyboard and the screen    |
+| `CI=true HAKO_APP=<path to Hako.app> swift test --package-path checks --no-parallel --filter IconStyle` | Then the checks of the icon style, which change System Settings   |
 
 ## Dependencies
 
