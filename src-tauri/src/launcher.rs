@@ -108,9 +108,13 @@ fn try_hide(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Every way the launcher is hidden comes here, so the webview hears of each.
+/// A webview that did not hear of it is no reason to stop hiding the app.
 fn try_hide_window(app: &AppHandle) -> tauri::Result<()> {
     window(app).hide()?;
-    app.emit(HIDDEN_EVENT, ())
+    if let Err(error) = app.emit(HIDDEN_EVENT, ()) {
+        eprintln!("failed to tell the webview the launcher was hidden: {error}");
+    }
+    Ok(())
 }
 
 fn try_resize(app: &AppHandle, height: f64) -> tauri::Result<()> {

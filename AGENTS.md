@@ -91,7 +91,7 @@ pre-push runs `betterleaks git`.
 
 Vitest + Testing Library in jsdom. Spec files are `*.spec.ts` / `*.spec.tsx`, colocated next to the source they cover.
 
-Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the list scrolling, clicks) is checked in CI by `.github/scripts/check-app.sh`.
+Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the list scrolling, clicks, what the first frames of the launcher shown again have in them) is checked in CI by `.github/scripts/check-app.sh`.
 
 ## CI
 

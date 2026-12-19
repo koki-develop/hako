@@ -526,19 +526,21 @@ reopen_without_text() {
   wait_for_launcher 1 "Option+Space shows the launcher again after $way"
   wait "$recorder" || fail "the screen could not be recorded"
 
-  # Before: the launcher with the text. Hidden: the dark desktop. After: the
-  # launcher again, every frame of it without text.
+  # Before: the launcher with the text. Hidden: the dark desktop, without a
+  # letter. After: the launcher again. From the time it is hidden, no frame may
+  # have text, the dimmer frames of the launcher fading in included.
   local verdict
   verdict="$(awk -v shown="$shown_brightness" -v text="$text_edges" '
     phase == 0 && $2 >= shown && $3 >= text { phase = 1; next }
-    phase == 1 && $2 < shown { phase = 2; next }
-    phase == 2 && $2 >= shown { phase = 3 }
-    phase == 3 && $2 >= shown { frames++; if ($3 >= text) seen++ }
+    phase == 1 && $2 < shown && $3 < text { phase = 2; next }
+    phase < 2 { next }
+    $3 >= text { seen++ }
+    $2 >= shown { phase = 3; frames++ }
     END { print phase, frames + 0, seen + 0 }' "$recording")"
   local phase frames seen
   read -r phase frames seen <<<"$verdict"
   ((phase == 3)) || fail "the recording did not see the text, then the desktop, then the launcher, for $way (reached $phase of 3; brightness and edges, frame by frame: $(awk '{ k = $2 " " $3; if (k != last && n) { printf "%s x%d, ", last, n; n = 0 } last = k; n++ } END { printf "%s x%d", last, n }' "$recording"))"
-  ((seen == 0)) || fail "the launcher shown again after $way had the text it was hidden with, in $seen of the $frames frames recorded after it was shown again"
+  ((seen == 0)) || fail "the launcher shown again after $way had the text it was hidden with, in $seen frames, with $frames frames of the launcher recorded after it was shown again"
   echo "ok: the launcher shown again after $way has an empty input from its first frame ($frames frames recorded)"
 }
 
