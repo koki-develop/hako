@@ -85,19 +85,19 @@ public final class Hako {
         guard let text = try record(from: source) else {
             throw CheckFailure("there is no record at \(try Record.file().path)")
         }
+        var problems: [String] = []
         let blocked = text.split(separator: "\n").filter {
             $0.contains("content security policy blocked")
         }
-        try check(
-            blocked.isEmpty,
-            "the content security policy blocked what the page needs: "
-                + blocked.joined(separator: " | ")
-        )
-        for words in pasted {
-            try check(
-                !text.contains(words), "the record has the text pasted into the launcher (\(words))"
-            )
+        if let first = blocked.first {
+            problems.append(
+                "the content security policy blocked what the page needs"
+                    + " (\(blocked.count) lines, the first: \(first))")
         }
+        for words in pasted where text.contains(words) {
+            problems.append("the record has the text pasted into the launcher (\(words))")
+        }
+        try check(problems.isEmpty, problems.joined(separator: "; "))
         say("ok: the content security policy blocked nothing, and the record has nothing pasted")
     }
 
