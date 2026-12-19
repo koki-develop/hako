@@ -28,9 +28,18 @@ public enum Pointer {
                 wheel2: 0, wheel3: 0))
     }
 
-    /// Moves the pointer to the point, as over a row of the list.
+    /// Moves the pointer to the point, as over a row of the list. The move says
+    /// how far the pointer went, as a mouse's does: the page lights the row under
+    /// the pointer only on a move that went somewhere.
     public static func move(to point: CGPoint) async throws {
-        try await post(mouse(.mouseMoved, point))
+        let event = mouse(.mouseMoved, point)
+        if let event, let from = CGEvent(source: nil)?.location {
+            event.setIntegerValueField(
+                .mouseEventDeltaX, value: Int64((point.x - from.x).rounded()))
+            event.setIntegerValueField(
+                .mouseEventDeltaY, value: Int64((point.y - from.y).rounded()))
+        }
+        try await post(event)
     }
 
     private static func mouse(_ type: CGEventType, _ point: CGPoint) -> CGEvent? {

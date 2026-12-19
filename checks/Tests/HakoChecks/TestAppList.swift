@@ -3,8 +3,8 @@ import HakoDriver
 import Testing
 
 extension Checks {
-    /// The test apps: their icons, the height of the launcher, and opening the
-    /// second.
+    /// The test apps: their icons, the height of the launcher, and opening one by
+    /// Enter and by a click on its row.
     @Suite struct TestAppList {
         @Test("the test apps are listed with their icons, and ctrl+n then Enter opens the second")
         func iconsAndSecond() async throws {
@@ -37,6 +37,27 @@ extension Checks {
                     try await apps.waitOpened(
                         "HakoCheck02", "ctrl+n then Enter opens the app in the second row")
                     try await Launcher.waitHidden(hako, "opening a test app hides the launcher")
+                }
+            }
+        }
+
+        @Test("a click on the row of the fifth app opens it")
+        func clickOpens() async throws {
+            try await withTestApps(TestApps.thirty) { apps in
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await Keyboard.type("hakocheck")
+                    try await waitView(hako, "the test apps are listed, with the first selected") {
+                        $0.whole == 8 && $0.selected == "HakoCheck01"
+                    }
+                    try await Pointer.click(
+                        at: try point(
+                            Accessibility.middle(ofRow: "HakoCheck05", in: hako),
+                            "the row of HakoCheck05"))
+                    try await apps.waitOpened(
+                        "HakoCheck05", "a click on the row of the fifth app opens it")
+                    try await Launcher.waitHidden(
+                        hako, "opening an app with a click hides the launcher")
                 }
             }
         }

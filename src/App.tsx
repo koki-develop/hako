@@ -57,6 +57,9 @@ function App() {
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
+  // Whether the row under the pointer is lit: from the time the pointer moves
+  // until a key is pressed or the launcher is hidden.
+  const [pointerMoved, setPointerMoved] = useState(false);
 
   // Lists the items that match the text. With keepSelected, the item selected
   // when the answer arrives stays selected, and the list stays where it is, if
@@ -93,7 +96,10 @@ function App() {
     // macOS shows the window again with what it drew last, so the page empties
     // itself while the launcher is hidden, and is empty from the first frame
     // shown again.
-    const stopHidden = onLauncherHidden(empty);
+    const stopHidden = onLauncherHidden(() => {
+      empty();
+      setPointerMoved(false);
+    });
     const stopShown = onLauncherShown(() => {
       // Rust has already brought the window back to the input alone.
       windowHeight.current = INPUT_HEIGHT;
@@ -113,7 +119,8 @@ function App() {
 
   // A press anywhere but in the input would take the keyboard from the input,
   // and with it the keys that move the selection, run an item and hide the
-  // launcher. So nothing else in the window answers a press.
+  // launcher. So a press anywhere else leaves the keyboard where it is, and
+  // still ends in a click, which opens the item in a row.
   useEffect(() => {
     function keepFocus(event: MouseEvent) {
       if (event.target !== inputRef.current) event.preventDefault();
@@ -121,6 +128,26 @@ function App() {
 
     document.addEventListener("mousedown", keepFocus);
     return () => document.removeEventListener("mousedown", keepFocus);
+  }, []);
+
+  // The pointer has moved when it says it went somewhere: WebKit also reports
+  // a move, by nothing, each time the list scrolls or grows under a pointer at
+  // rest, and when the launcher is shown again. A turn of the wheel counts as
+  // the pointer moving too.
+  useEffect(() => {
+    function pointerWent(event: MouseEvent) {
+      if (event.movementX !== 0 || event.movementY !== 0) setPointerMoved(true);
+    }
+    function turned() {
+      setPointerMoved(true);
+    }
+
+    document.addEventListener("mousemove", pointerWent);
+    document.addEventListener("wheel", turned, { passive: true });
+    return () => {
+      document.removeEventListener("mousemove", pointerWent);
+      document.removeEventListener("wheel", turned);
+    };
   }, []);
 
   // The window is only as tall as what it shows, so it grows with the list,
@@ -156,7 +183,16 @@ function App() {
     });
   }
 
+  // Opens an item: the selected one on Enter, the one in a row clicked.
+  function run(hit: Hit) {
+    void runItem(hit.id);
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // The keys are in charge now, and only the selected row is lit, even while
+    // an input method composes.
+    setPointerMoved(false);
+
     // Keys during a composition belong to the input method. WebKit reports
     // the key that ends a composition with keyCode 229 and isComposing false.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -171,7 +207,7 @@ function App() {
       const hit = results.hits[results.view.selected];
       if (!hit) return;
       event.preventDefault();
-      void runItem(hit.id);
+      run(hit);
       return;
     }
 
@@ -187,7 +223,7 @@ function App() {
   const rows = drawn(results.view);
 
   return (
-    <div ref={rootRef} className="launcher">
+    <div ref={rootRef} className="launcher" data-pointer={pointerMoved ? "" : undefined}>
       <input
         ref={inputRef}
         className="search"
@@ -233,6 +269,7 @@ function App() {
                   aria-selected={index === results.view.selected}
                   aria-setsize={count}
                   aria-posinset={index + 1}
+                  onClick={() => run(hit)}
                 >
                   {/* The name beside it says all the icon does, and a row is not for dragging. */}
                   <img className="hit-icon" src={hit.icon} alt="" draggable={false} />

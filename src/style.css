@@ -80,6 +80,12 @@ body,
   white-space: nowrap;
 }
 
+/* Once the pointer has moved, the row under it is lit, more faintly than the
+   selected row, which keeps its own look. */
+.launcher[data-pointer] .hit:not([aria-selected="true"]):hover {
+  background: color-mix(in srgb, CanvasText 6%, transparent);
+}
+
 .hit[aria-selected="true"] {
   background: color-mix(in srgb, CanvasText 12%, transparent);
 }
