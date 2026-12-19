@@ -76,8 +76,17 @@ public func pause(_ duration: Duration, while what: String = "a pause") async th
     }
 }
 
-/// Writes a line to standard error, which shows in the log at once: standard
-/// output is kept until the tests end, and lost when they are stopped.
+/// Writes a line to standard error, and to the file `HAKO_CHECKS_PROGRESS` names
+/// when it names one: `swift test` shows what the tests write only once they
+/// end, and nothing when they are stopped.
 public func say(_ line: String) {
-    FileHandle.standardError.write(Data((line + "\n").utf8))
+    let data = Data((line + "\n").utf8)
+    FileHandle.standardError.write(data)
+    if let path = ProcessInfo.processInfo.environment["HAKO_CHECKS_PROGRESS"],
+        let file = FileHandle(forWritingAtPath: path)
+    {
+        file.seekToEndOfFile()
+        file.write(data)
+        try? file.close()
+    }
 }
