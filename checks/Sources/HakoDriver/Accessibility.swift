@@ -41,20 +41,22 @@ public enum Accessibility {
     /// The middle of the row with the name, in points from the top left of the
     /// screens.
     public static func middle(ofRow named: String, in hako: Hako) -> CGPoint? {
-        guard let launcher = read(hako),
-            let row = launcher.rows.first(where: { name($0) == named })
-        else { return nil }
-        let frame = frame(row)
+        guard let frame = frame(ofRow: named, in: hako) else { return nil }
         return CGPoint(x: frame.midX, y: frame.midY)
     }
 
-    /// The frame of the row with the name, in points from the top left of the
+    /// Where the row with the name is, in points from the top left of the
     /// screens.
     public static func frame(ofRow named: String, in hako: Hako) -> CGRect? {
         guard let launcher = read(hako),
             let row = launcher.rows.first(where: { name($0) == named })
         else { return nil }
         return frame(row)
+    }
+
+    /// Where the input is, in points from the top left of the screens.
+    public static func inputFrame(in hako: Hako) -> CGRect? {
+        read(hako).map { frame($0.input) }
     }
 
     /// A point in the list's padding, left of the first row in the window: the

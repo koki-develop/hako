@@ -11,21 +11,29 @@ struct Checks {}
 /// Hako, whether the check failed or not. A check that failed leaves what the
 /// screen and Hako looked like as attachments.
 ///
-/// `before` runs once the record is cleared and before Hako starts. With
+/// With `look`, the Mac looks like that while Hako runs, and as it did before
+/// once the check is done (see `Appearance`). `before` runs once the record is
+/// cleared and before Hako starts. With
 /// `remembering`, Hako starts with what it remembered when it last stopped,
 /// such as the apps opened from it; otherwise it starts remembering nothing.
 func withHako(
     _ arguments: [String] = [],
     remembering: Bool = false,
+    look: MacLook? = nil,
     before: () throws -> Void = {},
     record: RecordSource = .file,
     _ body: (Hako) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
+    try await Appearance.restore()
     tidyDesktop()
     try Record.clear()
     if !remembering {
         try Remembered.clear()
+    }
+    if let look {
+        say("--- the Mac is \(look)")
+        try await Appearance.set(look)
     }
     try before()
     try await Pointer.park()
@@ -45,6 +53,12 @@ func withHako(
     hako.stop()
     say("--- tidying the desktop")
     tidyDesktop()
+    do {
+        try await Appearance.restore()
+    } catch {
+        say("could not put back what the Mac looked like: \(error)")
+        failure = failure ?? error
+    }
     say("--- done")
     if let failure {
         throw failure

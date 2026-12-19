@@ -87,6 +87,7 @@ pub fn run() {
             icon_style.watch_icon_style(app);
             remember(app, &remembered);
             items::refresh(app);
+            launcher::finish(app);
             if !at_login {
                 launcher::show(app);
             }
