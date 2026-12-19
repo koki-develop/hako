@@ -1,0 +1,103 @@
+import Foundation
+
+/// Apps in ~/Applications whose only job is to leave a file behind when opened,
+/// so that the checks know which one Hako opened.
+public final class TestApps {
+    /// Where the apps leave their files.
+    private let markers: URL
+    private var bundles: [URL] = []
+
+    public init() throws {
+        markers = FileManager.default.temporaryDirectory
+            .appending(path: "hako-opened-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
+    }
+
+    /// The thirty apps of a list longer than the launcher shows at once. They
+    /// have the same score for "hakocheck", so the shorter-then-alphabetical
+    /// order lists them from 01 to 30. The first has an icon of the test colour
+    /// and the others have none.
+    public static func thirty() throws -> TestApps {
+        let apps = try TestApps()
+        for number in 1...30 {
+            try apps.make(String(format: "HakoCheck%02d", number), icon: number == 1)
+        }
+        return apps
+    }
+
+    /// Makes an app. With `icon`, its icon is a square of the test colour, and
+    /// without it the app has no icon of its own.
+    public func make(_ name: String, icon: Bool = false) throws {
+        let bundle = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Applications/\(name).app")
+        bundles.append(bundle)
+        let contents = bundle.appending(path: "Contents")
+        try FileManager.default.createDirectory(
+            at: contents.appending(path: "MacOS"), withIntermediateDirectories: true)
+        var iconKey = ""
+        if icon {
+            let iconset = markers.appending(path: "\(name).iconset")
+            let resources = contents.appending(path: "Resources")
+            try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            for points in [16, 32, 128, 256, 512] {
+                try Screen.paintMagenta(
+                    side: points, to: iconset.appending(path: "icon_\(points)x\(points).png"))
+                try Screen.paintMagenta(
+                    side: points * 2, to: iconset.appending(path: "icon_\(points)x\(points)@2x.png"))
+            }
+            try run(
+                "/usr/bin/iconutil",
+                ["-c", "icns", iconset.path, "-o", resources.appending(path: "icon.icns").path])
+            iconKey = "\t<key>CFBundleIconFile</key>\n\t<string>icon</string>\n"
+        }
+        let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+            \t<key>CFBundleExecutable</key>
+            \t<string>run</string>
+            \t<key>CFBundleIdentifier</key>
+            \t<string>com.example.\(name)</string>
+            \t<key>CFBundleName</key>
+            \t<string>\(name)</string>
+            \t<key>CFBundlePackageType</key>
+            \t<string>APPL</string>
+            \(iconKey)</dict>
+            </plist>
+
+            """
+        try plist.write(to: contents.appending(path: "Info.plist"), atomically: true, encoding: .utf8)
+        let executable = contents.appending(path: "MacOS/run")
+        let marker = markers.appending(path: "opened-\(name)")
+        try "#!/bin/sh\ntouch \"\(marker.path)\"\n".write(
+            to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+    }
+
+    /// Removes one app, as if it were deleted while Hako listed it.
+    public func remove(_ name: String) throws {
+        try FileManager.default.removeItem(
+            at: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications/\(name).app"))
+    }
+
+    /// The names of the apps that were opened, in order, as "HakoCheck02 HakoCheck30".
+    public func opened() -> String {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: markers.path)) ?? []
+        return names.filter { $0.hasPrefix("opened-") }.map { String($0.dropFirst(7)) }.sorted()
+            .joined(separator: " ")
+    }
+
+    /// Waits until the apps that were opened are these.
+    public func waitOpened(_ expected: String, _ what: String) async throws {
+        try await wait(for: what, seen: { "opened: \(self.opened())" }) { opened() == expected }
+    }
+
+    public func removeAll() {
+        for bundle in bundles {
+            try? FileManager.default.removeItem(at: bundle)
+        }
+        try? FileManager.default.removeItem(at: markers)
+    }
+}

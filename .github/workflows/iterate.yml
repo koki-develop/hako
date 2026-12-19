@@ -1,0 +1,61 @@
+# Not for merge: runs the new checks against main's build while they are written.
+name: Iterate
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-x5uv5z]
+
+jobs:
+  checks:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: |
+          sw_vers
+          ls -d /Applications/Xcode*
+          xcodebuild -version
+          swift --version
+      - name: Format
+        run: |
+          swift format format --in-place --recursive checks/Sources checks/Tests checks/Package.swift
+          git diff > "$RUNNER_TEMP/format.patch"
+          echo "FORMAT-PATCH-BEGIN"
+          base64 -i "$RUNNER_TEMP/format.patch"
+          echo "FORMAT-PATCH-END"
+          git checkout -- checks
+      - name: Lint
+        continue-on-error: true
+        run: swift format lint --strict --recursive checks/Sources checks/Tests checks/Package.swift
+      - name: Build
+        run: swift build --package-path checks -c release --build-tests
+      - name: Download the app main built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 50466226162 -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
+      - name: Run the checks
+        env:
+          HAKO_COMMIT: cce04f4
+        run: |
+          mkdir -p "$RUNNER_TEMP/mount" "$RUNNER_TEMP/check-evidence"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" dmg/*.dmg
+          HAKO_APP="$RUNNER_TEMP/mount/Hako.app" swift test --package-path checks -c release --no-parallel --attachments-path "$RUNNER_TEMP/check-evidence"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-evidence
+          path: ${{ runner.temp }}/check-evidence
+          if-no-files-found: ignore
+          retention-days: 3

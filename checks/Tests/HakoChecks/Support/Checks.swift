@@ -1,0 +1,74 @@
+import Foundation
+import HakoDriver
+import Testing
+
+/// Every check of the built app. They run one at a time, whether or not
+/// `swift test` is told to: they share one screen, one keyboard and one pointer.
+@Suite(.serialized, .timeLimit(.minutes(5)))
+struct Checks {}
+
+/// Starts Hako from nothing, runs the check, then checks the record and stops
+/// Hako, whether the check failed or not. A check that failed leaves what the
+/// screen and Hako looked like as attachments.
+///
+/// `before` runs once the record is cleared and before Hako starts.
+func withHako(
+    _ arguments: [String] = [],
+    before: () throws -> Void = {},
+    record: RecordSource = .file,
+    _ body: (Hako) async throws -> Void
+) async throws {
+    try HakoApp.requireCI()
+    try Record.clear()
+    try before()
+    try await Pointer.park()
+    let hako = try Hako.start(arguments)
+    var failure: (any Error)?
+    do {
+        try await body(hako)
+        try hako.checkRecord(from: record)
+    } catch {
+        failure = error
+        await attach(Evidence.collect(hako))
+    }
+    hako.printRecord(from: record)
+    hako.stop()
+    tidyDesktop()
+    if let failure {
+        throw failure
+    }
+}
+
+/// Runs the check with the apps made beforehand, and removes them afterwards.
+func withTestApps(_ make: () throws -> TestApps, _ body: (TestApps) async throws -> Void)
+    async throws
+{
+    let apps = try make()
+    defer { apps.removeAll() }
+    try await body(apps)
+}
+
+/// Attaches files to the check that is running.
+func attach(_ files: [URL]) async {
+    for file in files {
+        do {
+            Attachment.record(try await Attachment(contentsOf: file))
+        } catch {
+            print("could not attach \(file.path): \(error)")
+        }
+    }
+}
+
+/// Closes what a check may have opened, so that the next check starts with the
+/// dark desktop.
+func tidyDesktop() {
+    do {
+        try Desktop.closeFinderWindows()
+        try Desktop.quit("TextEdit")
+    } catch {
+        print("could not tidy the desktop: \(error)")
+    }
+}
+
+/// Starts Hako in Japanese, as the apps are listed by their Japanese names.
+let japanese = ["-AppleLanguages", "(ja)"]

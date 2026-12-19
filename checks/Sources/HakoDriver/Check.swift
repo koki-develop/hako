@@ -1,0 +1,76 @@
+import Foundation
+
+/// A check that did not hold: what was expected, and what was seen.
+public struct CheckFailure: Error, CustomStringConvertible {
+    public let description: String
+
+    public init(_ description: String) {
+        self.description = description
+    }
+}
+
+/// Fails with the message unless the condition holds.
+public func check(_ condition: Bool, _ message: @autoclosure () -> String) throws {
+    if !condition {
+        throw CheckFailure(message())
+    }
+}
+
+/// How long a check waits for what it expects. The script these checks replace
+/// waited 30 times for half a second, and each look took a moment more.
+public let patience: Duration = .seconds(30)
+
+/// Waits until `done` holds, looking every half second. Fails when it does not
+/// hold in time, or at once when Hako is no longer running. `seen` says what
+/// was there instead.
+public func wait(
+    for what: String,
+    in hako: Hako? = nil,
+    timeout: Duration = patience,
+    seen: () -> String = { "" },
+    until done: () throws -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let end = clock.now + timeout
+    while true {
+        if let hako, !hako.isRunning {
+            throw CheckFailure("\(what): Hako is no longer running")
+        }
+        if try done() {
+            print("ok: \(what)")
+            return
+        }
+        if clock.now >= end {
+            let instead = seen()
+            throw CheckFailure("\(what) (not within \(timeout)\(instead.isEmpty ? "" : "; \(instead)"))")
+        }
+        try await pause(.milliseconds(500), while: what)
+    }
+}
+
+/// Checks that `condition` holds every `interval` for as long as `duration`.
+public func holds(
+    _ what: String,
+    in hako: Hako,
+    for duration: Duration,
+    every interval: Duration = .milliseconds(500),
+    _ condition: () throws -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let end = clock.now + duration
+    while clock.now < end {
+        try check(hako.isRunning, "\(what): Hako is no longer running")
+        try check(try condition(), what)
+        try await pause(interval, while: what)
+    }
+    print("ok: \(what)")
+}
+
+/// Sleeps, and says what it was waiting for when the test is stopped meanwhile.
+public func pause(_ duration: Duration, while what: String = "a pause") async throws {
+    do {
+        try await Task.sleep(for: duration)
+    } catch {
+        throw CheckFailure("stopped while waiting for: \(what)")
+    }
+}

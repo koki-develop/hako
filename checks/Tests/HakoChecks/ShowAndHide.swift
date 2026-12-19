@@ -1,0 +1,75 @@
+import HakoDriver
+import Testing
+
+extension Checks {
+    /// Showing and hiding the launcher, and starting Hako.
+    @Suite struct ShowAndHide {
+        @Test("starting Hako shows the launcher, and the record says from which commit")
+        func start() async throws {
+            try await withHako { hako in
+                try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+                try await Record.wait(
+                    for: "the record says Hako started, and from which commit", in: hako,
+                    lines: "started \\(commit \(HakoApp.commit), at login: false\\)")
+                try await Record.wait(
+                    for: "the record says the hotkeys were registered", in: hako,
+                    lines: "registered the global hotkeys")
+                try await Record.wait(
+                    for: "the record says the list of apps was rebuilt", in: hako,
+                    lines: "rebuilt the list of apps: [0-9]+ apps")
+            }
+        }
+
+        @Test("Option+Space hides and shows the launcher")
+        func optionSpace() async throws {
+            try await withHako { hako in
+                try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
+                try await Record.wait(
+                    for: "the record says Option+Space was pressed", in: hako,
+                    lines: "Option\\+Space pressed")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+            }
+        }
+
+        @Test("Escape hides the launcher")
+        func escape() async throws {
+            try await withHako { hako in
+                try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher")
+            }
+        }
+
+        @Test("switching to another app hides the launcher")
+        func anotherApp() async throws {
+            try await withHako { hako in
+                try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
+                try Desktop.openFinder()
+                try await Launcher.waitHidden(hako, "switching to another app hides the launcher")
+            }
+        }
+
+        @Test("a start at login does not show the launcher until Option+Space")
+        func login() async throws {
+            try await withHako(["--login"]) { hako in
+                try await holds(
+                    "a start at login does not show the launcher", in: hako, for: .seconds(5)
+                ) {
+                    Launcher.windows(of: hako).isEmpty
+                }
+                try await Record.wait(
+                    for: "the record says Hako started at login", in: hako,
+                    lines: "started \\(commit \(HakoApp.commit), at login: true\\)")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher after a start at login")
+            }
+        }
+    }
+}
