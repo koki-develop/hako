@@ -38,8 +38,6 @@ if [ "$(uname)" = Linux ]; then
   cat three.txt
   result 3 "rc=$rc"
 else
-  mise install
-  eval "$(mise activate bash --shims)"
   # 6: as the repository is
   .github/scripts/check-swift-version.sh
   result 6 "rc=$?"
