@@ -341,8 +341,10 @@ case "click":
 case "wheel":
     let pixels = Int32(CommandLine.arguments[4])!
     post(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: pixels, wheel2: 0, wheel3: 0))
-default:
+case "move":
     break
+default:
+    fatalError("unknown action: \(CommandLine.arguments[1])")
 }
 SWIFT
 swiftc -O "$workdir/pointer.swift" -o "$workdir/pointer"

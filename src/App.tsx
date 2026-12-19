@@ -131,20 +131,21 @@ function App() {
   }, []);
 
   // The pointer has moved when it says it went somewhere: WebKit also reports
-  // a move, by nothing, each time the list scrolls, fills or grows under a
-  // pointer at rest. A turn of the wheel counts as the pointer moving too.
+  // a move, by nothing, each time the list scrolls or grows under a pointer at
+  // rest, and when the launcher is shown again. A turn of the wheel counts as
+  // the pointer moving too.
   useEffect(() => {
-    function moved(event: MouseEvent) {
+    function pointerWent(event: MouseEvent) {
       if (event.movementX !== 0 || event.movementY !== 0) setPointerMoved(true);
     }
     function turned() {
       setPointerMoved(true);
     }
 
-    document.addEventListener("mousemove", moved);
+    document.addEventListener("mousemove", pointerWent);
     document.addEventListener("wheel", turned, { passive: true });
     return () => {
-      document.removeEventListener("mousemove", moved);
+      document.removeEventListener("mousemove", pointerWent);
       document.removeEventListener("wheel", turned);
     };
   }, []);

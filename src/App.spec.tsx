@@ -792,7 +792,8 @@ test.each([
   ["a letter", { key: "a" }],
   ["ctrl+n", { key: "n", ctrlKey: true }],
   ["a key an input method takes", { key: "a", keyCode: 229 }],
-  ["Enter ending a composition", { key: "Enter", isComposing: true }],
+  ["Enter while composing", { key: "Enter", isComposing: true }],
+  ["the Enter that ends a composition", { key: "Enter", keyCode: 229 }],
 ])("stops lighting the row under the pointer when %s is pressed", async (_, init) => {
   render(<App />);
   await type("n");

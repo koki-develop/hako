@@ -1,6 +1,6 @@
 # Hako — A personal launcher for macOS
 
-Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher, a search input on the display under the cursor; pressing it again, Escape, or giving the keyboard to anything else hides it. Typing lists every app that matches, by their Japanese or English name, each with its icon, eight rows at a time: a longer list scrolls. ctrl+n / ctrl+p move the selection, the list follows it, and Enter opens the selected app. A click on a row opens its app. Once the mouse moves, the row under it is lit, more faintly than the selected row, until a key is pressed; the selection stays where the keys put it.
+Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher, a search input on the display under the cursor; pressing it again, Escape, or giving the keyboard to anything else hides it. Typing lists every app that matches, by their Japanese or English name, each with its icon, eight rows at a time: a longer list scrolls. ctrl+n / ctrl+p move the selection, the list follows it, and Enter opens the selected app. A click on a row opens its app. Once the mouse moves, the row under it is lit, more faintly than the selected row, until a key is pressed or the launcher is hidden; the selection stays where the keys put it.
 
 ## Layout
 
@@ -112,7 +112,7 @@ pre-push runs `betterleaks git`.
 
 Vitest + Testing Library in jsdom. Spec files are `*.spec.ts` / `*.spec.tsx`, colocated next to the source they cover.
 
-Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the list scrolling, clicks opening apps, the record, what the first frames of the launcher shown again have in them, what the content security policy blocks) is checked in CI by `.github/scripts/check-app.sh`. How the row under the pointer looks when it is lit is not: it is checked by hand.
+Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the list scrolling, clicks, which open apps and leave the keyboard in the input, the record, what the first frames of the launcher shown again have in them, what the content security policy blocks) is checked in CI by `.github/scripts/check-app.sh`. Whether and how the row under the pointer is lit is not: it is checked by hand.
 
 ## CI
 
