@@ -99,8 +99,11 @@ fn is_bundle(path: &Path) -> bool {
 
 /// When the app last changed: when its Info.plist did, which an update
 /// rewrites, or the app itself when it has none.
-fn modified(_app: &Path) -> SystemTime {
-    SystemTime::UNIX_EPOCH
+fn modified(app: &Path) -> SystemTime {
+    [app.join("Contents/Info.plist").as_path(), app]
+        .into_iter()
+        .find_map(|path| fs::metadata(path).ok()?.modified().ok())
+        .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
 /// The names the app gives itself in its Info.plist. They are the English

@@ -251,6 +251,7 @@ fn open_listed(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicU8;
     use std::sync::mpsc::{self, Receiver};
     use std::time::Duration;
 
@@ -403,9 +404,12 @@ mod tests {
     #[test]
     fn answers_an_address_from_before_the_app_changed_with_the_icon_it_has_now() {
         let path = "/Applications/Slack.app";
-        let (catalog, log) = recording_catalog();
+        // A different picture each time one is made.
+        let made = AtomicU8::new(0);
+        let catalog = Catalog::new(move |_| Some(vec![made.fetch_add(1, Ordering::Relaxed)]));
         catalog.finish_rebuild(vec![app(path, 1)]);
         let old = catalog.search("slack").remove(0).icon;
+        let before = answer_icon(&catalog, &old);
         catalog.finish_rebuild(vec![app(path, 2)]);
         let new = catalog.search("slack").remove(0).icon;
         assert_ne!(old, new);
@@ -414,9 +418,8 @@ mod tests {
         let from_new = answer_icon(&catalog, &new);
 
         assert_eq!(from_old.status(), StatusCode::OK);
+        assert_ne!(from_old.body(), before.body());
         assert_eq!(from_old.body(), from_new.body());
-        // Once for each time the app changed, and no more for the old address.
-        assert_eq!(log.try_iter().count(), 2);
     }
 
     #[test]

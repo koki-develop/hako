@@ -5,8 +5,18 @@
 mod imp {
     use std::path::Path;
 
-    use objc2_app_kit::NSWorkspace;
-    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    use objc2::AllocAnyThread;
+    use objc2_app_kit::{
+        NSBitmapImageFileType, NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace,
+        NSGraphicsContext, NSImageInterpolation, NSWorkspace,
+    };
+    use objc2_foundation::{
+        NSDictionary, NSFileManager, NSInteger, NSPoint, NSRect, NSSize, NSString, NSURL,
+    };
+
+    /// The side of the icons made, in pixels: the 28 points a row shows one
+    /// at, on a display with two pixels to a point.
+    const ICON_PIXELS: NSInteger = 56;
 
     /// Runs `f` with an autorelease pool, which a thread of Hako's own has
     /// to provide for the objects macOS hands back.
@@ -21,9 +31,54 @@ mod imp {
             .to_string()
     }
 
-    /// The icon the Finder shows, as a PNG.
-    pub fn icon_png(_path: &Path) -> Option<Vec<u8>> {
-        None
+    /// The icon the Finder shows, as a square PNG of [`ICON_PIXELS`]. An app
+    /// without an icon of its own gets the one macOS gives any such app.
+    pub fn icon_png(path: &Path) -> Option<Vec<u8>> {
+        let icon = NSWorkspace::sharedWorkspace()
+            .iconForFile(&NSString::from_str(&path.to_string_lossy()));
+        // SAFETY: with no planes given, the bitmap allocates its own pixels,
+        // and the other arguments describe pixels AppKit can draw into: red,
+        // green, blue and alpha, 8 bits each. The name of the colour space is
+        // a constant of AppKit.
+        let bitmap = unsafe {
+            NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+                NSBitmapImageRep::alloc(),
+                std::ptr::null_mut(),
+                ICON_PIXELS,
+                ICON_PIXELS,
+                8,
+                4,
+                true,
+                false,
+                NSDeviceRGBColorSpace,
+                0,
+                0,
+            )
+        }?;
+        let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&bitmap)?;
+        // Drawing goes to the context that is current on this thread.
+        NSGraphicsContext::saveGraphicsState_class();
+        NSGraphicsContext::setCurrentContext(Some(&context));
+        context.setImageInterpolation(NSImageInterpolation::High);
+        let side = ICON_PIXELS as f64;
+        icon.drawInRect_fromRect_operation_fraction(
+            NSRect::new(NSPoint::ZERO, NSSize::new(side, side)),
+            // The whole icon.
+            NSRect::ZERO,
+            NSCompositingOperation::Copy,
+            1.0,
+        );
+        context.flushGraphics();
+        NSGraphicsContext::restoreGraphicsState_class();
+        // SAFETY: no properties are given, so none has a value of the wrong
+        // type.
+        let png = unsafe {
+            bitmap.representationUsingType_properties(
+                NSBitmapImageFileType::PNG,
+                &NSDictionary::new(),
+            )
+        }?;
+        Some(png.to_vec())
     }
 
     pub fn open(path: &Path) -> Result<(), String> {
