@@ -89,8 +89,7 @@ public enum SystemSettings {
     public static func quit() throws {
         try Desktop.quit("System Settings")
         let end = Date().addingTimeInterval(10)
-        while !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty
-        {
+        while process() != nil {
             try check(Date() < end, "System Settings did not quit")
             Thread.sleep(forTimeInterval: 0.2)
         }
@@ -107,19 +106,25 @@ public enum SystemSettings {
     /// The button of the icon style with the name: one of the buttons beside the
     /// heading of the icon styles.
     private static func iconStyle(_ name: String) -> AXUIElement? {
-        guard
-            let app = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-                .first?.processIdentifier,
-            let heading = find(in: AXUIElementCreateApplication(app), where: { element in
-                Accessibility.attribute(element, "AXRole") as? String == "AXStaticText"
-                    && Accessibility.attribute(element, "AXValue") as? String == iconStyleHeading
-            }),
+        guard let app = process(),
+            let heading = find(in: AXUIElementCreateApplication(app), where: isIconStyleHeading),
             let group = Accessibility.attribute(heading, "AXParent")
         else { return nil }
         return Accessibility.children(group as! AXUIElement).first { element in
             Accessibility.attribute(element, "AXRole") as? String == "AXButton"
                 && Accessibility.attribute(element, "AXDescription") as? String == name
         }
+    }
+
+    /// The process of System Settings, while it runs.
+    private static func process() -> pid_t? {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        return running.first?.processIdentifier
+    }
+
+    private static func isIconStyleHeading(_ element: AXUIElement) -> Bool {
+        Accessibility.attribute(element, "AXRole") as? String == "AXStaticText"
+            && Accessibility.attribute(element, "AXValue") as? String == iconStyleHeading
     }
 
     /// The first element under `element` that `holds`, looking breadth first.
