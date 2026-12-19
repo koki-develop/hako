@@ -39,8 +39,7 @@ swift build --package-path "$checks" -c release --build-tests
 list="$(swift test list --package-path "$checks" -c release --skip-build)"
 all=()
 while IFS= read -r id; do
-  # TEMPORARY: the checks of the glass are for macOS 26, removed before merge.
-  if [[ -n "$id" && "$id" != *"/Glass/"* ]]; then all+=("$id"); fi
+  if [[ -n "$id" ]]; then all+=("$id"); fi
 done < <(LC_ALL=C sort <<<"$list")
 (("${#all[@]}" > 0)) || fail "swift test list lists no tests"
 mine=()

@@ -180,8 +180,7 @@ jobs:
     name: check (${{ matrix.shard }}/${{ strategy.job-total }})
     permissions:
       contents: read
-    # TEMPORARY: one run on macOS 15, removed before merge.
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     strategy:
       # The others go on when one fails, so that what they check is known.
@@ -189,7 +188,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

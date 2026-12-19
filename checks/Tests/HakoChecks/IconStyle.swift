@@ -228,12 +228,8 @@ struct IconShot: CustomStringConvertible {
     /// on the whole, but their pixels are not where the other's are.
     func difference(from other: IconShot) -> Double {
         guard middle.count == other.middle.count, !middle.isEmpty else { return 1 }
-        // TEMPORARY: split for the compiler of Xcode 26.3, removed before merge.
-        let total = zip(middle, other.middle).map { (mine, theirs) -> Double in
-            let red: Double = abs(mine.0 - theirs.0)
-            let green: Double = abs(mine.1 - theirs.1)
-            let blue: Double = abs(mine.2 - theirs.2)
-            return (red + green + blue) / 3
+        let total = zip(middle, other.middle).map { mine, theirs in
+            (abs(mine.0 - theirs.0) + abs(mine.1 - theirs.1) + abs(mine.2 - theirs.2)) / 3
         }.reduce(0, +)
         return total / Double(middle.count)
     }
