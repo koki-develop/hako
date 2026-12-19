@@ -18,18 +18,32 @@ pub const SCHEME: &str = "icon";
 /// The picture of an icon, as a PNG.
 pub type Png = Arc<[u8]>;
 
-/// The address of the icon of the app at `path`, which last changed at
-/// `modified`. The path is one part of it, with every character an address
-/// gives a meaning to written as a code. The time is there for the page: it
+/// When an app last changed in the two ways that tell its icon may have: its
+/// folder, which macOS goes by to read the icon again, and its Info.plist,
+/// which names the icon. A time that cannot be read is the start of 1970.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Changed {
+    pub folder: SystemTime,
+    pub info_plist: SystemTime,
+}
+
+/// The address of the icon of the app at `path`, which last changed as
+/// `changed` says. The path is one part of it, with every character an address
+/// gives a meaning to written as a code. The times are there for the page: it
 /// may keep the picture it got at an address, and an app that changed has
 /// another address.
-pub fn address(path: &Path, modified: SystemTime) -> String {
+pub fn address(path: &Path, changed: Changed) -> String {
     let path = path.to_string_lossy();
     let path = utf8_percent_encode(&path, NON_ALPHANUMERIC);
-    let modified = modified
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos());
-    format!("{SCHEME}://localhost/{path}?v={modified}")
+    let nanos = |time: SystemTime| {
+        time.duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos())
+    };
+    format!(
+        "{SCHEME}://localhost/{path}?v={}.{}",
+        nanos(changed.folder),
+        nanos(changed.info_plist)
+    )
 }
 
 /// The path of the app an address asks about, given the part of the address
@@ -39,10 +53,10 @@ pub fn path_in(address_path: &str) -> Option<String> {
     Some(path.decode_utf8().ok()?.into_owned())
 }
 
-/// What was made of the icon of an app that last changed at `modified`:
+/// What was made of the icon of an app that last changed as `changed` says:
 /// nothing, when macOS gave no picture.
 struct Made {
-    modified: SystemTime,
+    changed: Changed,
     png: Option<Png>,
 }
 
@@ -52,10 +66,10 @@ struct Kept(Mutex<HashMap<PathBuf, Made>>);
 
 impl Kept {
     /// What was made for the app at `path`, if that was after it last
-    /// changed, at `modified`.
-    fn find(&self, path: &Path, modified: SystemTime) -> Option<Option<Png>> {
+    /// changed, as `changed` says.
+    fn find(&self, path: &Path, changed: Changed) -> Option<Option<Png>> {
         let kept = self.0.lock().expect("the icons kept are never poisoned");
-        let made = kept.get(path).filter(|made| made.modified == modified)?;
+        let made = kept.get(path).filter(|made| made.changed == changed)?;
         Some(made.png.clone())
     }
 
@@ -72,12 +86,12 @@ enum Job {
     /// The page asks for the icon of an app, and `reply` takes it.
     Asked {
         path: PathBuf,
-        modified: SystemTime,
+        changed: Changed,
         reply: Box<dyn FnOnce(Option<Png>) + Send>,
     },
     /// These are the apps there are now. Their icons are made while the page
     /// asks for nothing.
-    Listed(Vec<(PathBuf, SystemTime)>),
+    Listed(Vec<(PathBuf, Changed)>),
 }
 
 /// The icons made so far, and the thread that makes them.
@@ -100,28 +114,28 @@ impl Icons {
         Icons { kept, jobs }
     }
 
-    /// Hands `reply` the icon of the app at `path`, which last changed at
-    /// `modified`: at once when it is made already, and from the thread that
+    /// Hands `reply` the icon of the app at `path`, which last changed as
+    /// `changed` says: at once when it is made already, and from the thread that
     /// makes it otherwise.
     pub fn get(
         &self,
         path: &Path,
-        modified: SystemTime,
+        changed: Changed,
         reply: impl FnOnce(Option<Png>) + Send + 'static,
     ) {
-        if let Some(png) = self.kept.find(path, modified) {
+        if let Some(png) = self.kept.find(path, changed) {
             return reply(png);
         }
         self.tell(Job::Asked {
             path: path.to_owned(),
-            modified,
+            changed,
             reply: Box::new(reply),
         });
     }
 
-    /// Makes the icons of `apps` that are not made yet, each given with when
+    /// Makes the icons of `apps` that are not made yet, each given with how
     /// it last changed, while nothing is asked for.
-    pub fn make_ahead(&self, apps: Vec<(PathBuf, SystemTime)>) {
+    pub fn make_ahead(&self, apps: Vec<(PathBuf, Changed)>) {
         self.tell(Job::Listed(apps));
     }
 
@@ -154,13 +168,13 @@ impl<R: Fn(&Path) -> Option<Vec<u8>>> Maker<R> {
             match job {
                 Ok(Job::Asked {
                     path,
-                    modified,
+                    changed,
                     reply,
-                }) => reply(self.make(path, modified)),
+                }) => reply(self.make(path, changed)),
                 Ok(Job::Listed(apps)) => ahead = apps.into(),
                 Err(TryRecvError::Empty) => {
-                    if let Some((path, modified)) = ahead.pop_front() {
-                        self.make(path, modified);
+                    if let Some((path, changed)) = ahead.pop_front() {
+                        self.make(path, changed);
                     }
                 }
                 Err(TryRecvError::Disconnected) => return,
@@ -169,15 +183,15 @@ impl<R: Fn(&Path) -> Option<Vec<u8>>> Maker<R> {
     }
 
     /// The icon of the app, made unless it was made since the app changed.
-    fn make(&self, path: PathBuf, modified: SystemTime) -> Option<Png> {
-        if let Some(png) = self.kept.find(&path, modified) {
+    fn make(&self, path: PathBuf, changed: Changed) -> Option<Png> {
+        if let Some(png) = self.kept.find(&path, changed) {
             return png;
         }
         let png = (self.render)(&path).map(Png::from);
         self.kept.keep(
             path,
             Made {
-                modified,
+                changed,
                 png: png.clone(),
             },
         );
@@ -208,16 +222,22 @@ mod tests {
     }
 
     /// The icon `icons` hands back, waiting for it to be made.
-    fn get(icons: &Icons, path: &str, modified: SystemTime) -> Option<Png> {
+    fn get(icons: &Icons, path: &str, changed: Changed) -> Option<Png> {
         let (reply, answer) = mpsc::channel();
-        icons.get(Path::new(path), modified, move |png| {
+        icons.get(Path::new(path), changed, move |png| {
             let _ = reply.send(png);
         });
         answer.recv_timeout(WAIT).expect("an answer")
     }
 
-    fn at(seconds: u64) -> SystemTime {
-        SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+    /// An app whose folder and Info.plist both last changed `seconds` after
+    /// 1970.
+    fn at(seconds: u64) -> Changed {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        Changed {
+            folder: time,
+            info_plist: time,
+        }
     }
 
     #[test]
@@ -252,20 +272,31 @@ mod tests {
     }
 
     #[test]
-    fn makes_the_icon_again_after_the_app_changed() {
+    fn makes_the_icon_again_when_the_folder_or_the_info_plist_changed() {
         // A different picture each time one is made.
         let made = Arc::new(AtomicU8::new(0));
         let count = Arc::clone(&made);
         let icons = Icons::new(move |_| Some(vec![count.fetch_add(1, Ordering::Relaxed)]));
+        let first = at(1);
+        let folder_changed = Changed {
+            folder: at(2).folder,
+            ..first
+        };
+        let info_plist_changed = Changed {
+            info_plist: at(3).info_plist,
+            ..folder_changed
+        };
 
-        let before = get(&icons, "/Applications/Slack.app", at(1));
-        let after = get(&icons, "/Applications/Slack.app", at(2));
-        let again = get(&icons, "/Applications/Slack.app", at(2));
+        let before = get(&icons, "/Applications/Slack.app", first);
+        let after_folder = get(&icons, "/Applications/Slack.app", folder_changed);
+        let after_info_plist = get(&icons, "/Applications/Slack.app", info_plist_changed);
+        let again = get(&icons, "/Applications/Slack.app", info_plist_changed);
 
         assert!(before.is_some());
-        assert_ne!(after, before);
-        assert_eq!(again, after);
-        assert_eq!(made.load(Ordering::Relaxed), 2);
+        assert_ne!(after_folder, before);
+        assert_ne!(after_info_plist, after_folder);
+        assert_eq!(again, after_info_plist);
+        assert_eq!(made.load(Ordering::Relaxed), 3);
     }
 
     #[test]
