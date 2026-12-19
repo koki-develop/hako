@@ -420,6 +420,76 @@ test("clears the input and the apps, and focuses the input, each time the launch
   expect(document.activeElement).toBe(input);
 });
 
+test("empties the input and the apps when the launcher is hidden, before it is shown again", async () => {
+  render(<App />);
+  await type("n");
+
+  await act(async () => {
+    await emit("launcher-hidden");
+  });
+
+  expect(searchInput().value).toBe("");
+  expect(listed()).toEqual([]);
+});
+
+test("fits the window to the input alone when the launcher is hidden", async () => {
+  render(<App />);
+  await type("n");
+
+  await act(async () => {
+    await emit("launcher-hidden");
+  });
+
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([180, 60]);
+});
+
+test("ignores an answer that comes after the launcher is hidden", async () => {
+  let answerFirst: (hits: Hit[]) => void = () => {};
+  answer = () => new Promise((resolve) => (answerFirst = resolve));
+  render(<App />);
+  await type("n");
+  await act(async () => {
+    await emit("launcher-hidden");
+  });
+
+  await act(async () => answerFirst([notes, numbers]));
+
+  expect(listed()).toEqual([]);
+});
+
+test("asks for nothing when the apps change after the launcher is hidden", async () => {
+  render(<App />);
+  await type("n");
+  await act(async () => {
+    await emit("launcher-hidden");
+  });
+
+  await act(async () => {
+    await emit("apps-changed");
+  });
+
+  expect(callsOf("search_apps").map((call) => call.args.query)).toEqual(["n"]);
+});
+
+test("starts the list at the top, with the first app selected, when the launcher comes back", async () => {
+  answer = () => many;
+  render(<App />);
+  await type("app");
+  down(12);
+  expect(list().scrollTop).toBe(200);
+  await act(async () => {
+    await emit("launcher-hidden");
+  });
+  await act(async () => {
+    await emit("launcher-shown");
+  });
+
+  await type("app");
+
+  expect(selected()).toBe("App 01");
+  expect(list().scrollTop).toBe(0);
+});
+
 test("fits the window to the apps listed", async () => {
   render(<App />);
 

@@ -48,7 +48,8 @@ fail() {
 
 # Prints how many launcher windows the process has on screen, with "frame" the
 # top and the height of the first one, in points from the top of the screens,
-# or with "id" the number macOS knows it by. The menu bar icon is a window of
+# with "left" its left edge and its width, or with "id" the number macOS knows
+# it by. The menu bar icon is a window of
 # the process too, so the width tells them apart.
 cat >"$workdir/windows.swift" <<'SWIFT'
 import CoreGraphics
@@ -71,6 +72,10 @@ case "frame":
 case "id":
     if let number = launchers.first?[kCGWindowNumber as String] as? NSNumber {
         print(number.intValue)
+    }
+case "left":
+    if let bounds = launchers.first?[kCGWindowBounds as String] as? [String: Any] {
+        print((bounds["X"] as! NSNumber).intValue, (bounds["Width"] as! NSNumber).intValue)
     }
 default:
     print(launchers.count)
@@ -425,6 +430,133 @@ wait_for_opened() {
   fail "$step (opened: $(opened))"
 }
 
+# Records the screen for a number of seconds, one line for each frame that
+# changed: the time, how bright the input of the launcher is on average, and
+# how many pixels of its text area are an edge of a letter. The text area
+# starts past the placeholder and the caret of an empty input, so an empty
+# input has no letters there. Points are pixels on the runner's display.
+# usage: frames <seconds> <left> <top> <width>
+cat >"$workdir/frames.swift" <<'SWIFT'
+import CoreMedia
+import Foundation
+import ScreenCaptureKit
+
+let args = CommandLine.arguments.dropFirst().map { Int($0)! }
+let (seconds, left, top, width) = (args[0], args[1], args[2], args[3])
+
+final class Recorder: NSObject, SCStreamOutput {
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen,
+              let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let status = info.first?[.status] as? Int, SCFrameStatus(rawValue: status) == .complete,
+              let buffer = CMSampleBufferGetImageBuffer(sample)
+        else { return }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let row = CVPixelBufferGetBytesPerRow(buffer)
+        let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
+        func luminance(_ x: Int, _ y: Int) -> Int {
+            let pixel = base + y * row + x * 4
+            return (Int(pixel[2]) * 299 + Int(pixel[1]) * 587 + Int(pixel[0]) * 114) / 1000
+        }
+        var sum = 0, count = 0, edges = 0
+        for y in (top + 4)..<(top + 56) {
+            for x in (left + 4)..<(left + width - 4) {
+                sum += luminance(x, y)
+                count += 1
+            }
+        }
+        for y in (top + 12)..<(top + 48) {
+            for x in (left + 90)..<(left + width - 24) where abs(luminance(x, y) - luminance(x + 2, y)) > 80 {
+                edges += 1
+            }
+        }
+        print(String(format: "%.3f", Date().timeIntervalSince1970), sum / count, edges)
+        fflush(stdout)
+    }
+}
+
+let recorder = Recorder()
+var stream: SCStream?
+Task {
+    do {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let display = content.displays.first!
+        let configuration = SCStreamConfiguration()
+        configuration.width = display.width
+        configuration.height = display.height
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 120)
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        configuration.showsCursor = false
+        let recording = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: configuration, delegate: nil)
+        try recording.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
+        try await recording.startCapture()
+        stream = recording
+    } catch {
+        FileHandle.standardError.write("cannot record the screen: \(error)\n".data(using: .utf8)!)
+        exit(1)
+    }
+}
+DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { exit(0) }
+RunLoop.main.run()
+SWIFT
+swiftc -O "$workdir/frames.swift" -o "$workdir/frames"
+
+# A frame shows the launcher when its input is brighter than this on average:
+# the desktop behind it on the runner is dark. A frame shows text in the input
+# when it has at least this many edges of letters.
+shown_brightness=128
+text_edges=20
+
+# Hides the launcher one way ("enter", "escape", "hotkey" or "another app")
+# while it shows typed text, then shows it again, recording the screen all the
+# while. Passes when no frame of the launcher shown again has text in the
+# input. The recording has to see the text before the launcher is hidden, and
+# the dark desktop while it is hidden, or the check could pass blind.
+reopen_without_text() {
+  local way="$1" left width top recording
+  press "key code 49 using option down"
+  wait_for_launcher 1 "Option+Space shows the launcher to type before it is hidden by $way"
+  press 'keystroke "hakocheck"'
+  wait_for_height "eight rows" "the test apps are listed before the launcher is hidden by $way"
+  read -r left width <<<"$("$workdir/windows" "$pid" left)"
+  top="$shown_top"
+  recording="$workdir/frames-${way// /-}.txt"
+  "$workdir/frames" 15 "$left" "$top" "$width" >"$recording" &
+  local recorder=$!
+  sleep 2
+  case "$way" in
+    enter) osascript -e 'tell application "System Events" to key code 36' ;;
+    escape) osascript -e 'tell application "System Events" to key code 53' ;;
+    hotkey) osascript -e 'tell application "System Events" to key code 49 using option down' ;;
+    # The Finder takes the keyboard without opening a window. A click on the
+    # desktop would do the same, but macOS then moves windows aside to show it.
+    "another app") osascript -e 'tell application "Finder" to activate' ;;
+  esac
+  wait_for_launcher 0 "$way hides the launcher while it shows typed text"
+  sleep 2
+  osascript -e 'tell application "System Events" to key code 49 using option down'
+  wait_for_launcher 1 "Option+Space shows the launcher again after $way"
+  wait "$recorder" || fail "the screen could not be recorded"
+
+  # Before: the launcher with the text. Hidden: the dark desktop, without a
+  # letter. After: the launcher again. From the time it is hidden, no frame may
+  # have text, the dimmer frames of the launcher fading in included.
+  local verdict
+  verdict="$(awk -v shown="$shown_brightness" -v text="$text_edges" '
+    phase == 0 && $2 >= shown && $3 >= text { phase = 1; next }
+    phase == 1 && $2 < shown && $3 < text { phase = 2; next }
+    phase < 2 { next }
+    $3 >= text { seen++ }
+    $2 >= shown { phase = 3; frames++ }
+    END { print phase, frames + 0, seen + 0 }' "$recording")"
+  local phase frames seen
+  read -r phase frames seen <<<"$verdict"
+  ((phase == 3)) || fail "the recording did not see the text, then the desktop, then the launcher, for $way (reached $phase of 3; brightness and edges, frame by frame: $(awk '{ k = $2 " " $3; if (k != last && n) { printf "%s x%d, ", last, n; n = 0 } last = k; n++ } END { printf "%s x%d", last, n }' "$recording"))"
+  ((seen == 0)) || fail "the launcher shown again after $way had the text it was hidden with, in $seen frames, with $frames frames of the launcher recorded after it was shown again"
+  echo "ok: the launcher shown again after $way has an empty input from its first frame ($frames frames recorded)"
+}
+
 # Prints how many lines of the record match the pattern, 0 when there is none.
 log_lines() {
   if [[ -f "$log_file" ]]; then
@@ -616,6 +748,17 @@ wait_for_list "ctrl+n reaches the last app again" selected=HakoCheck30 selected_
 press "key code 36"
 wait_for_opened "02 30" "Enter opens the last app of a long list"
 wait_for_launcher 0 "opening the last app hides the launcher"
+
+# Shown again, the launcher has nothing in it from the time it was hidden,
+# not even for a frame: whichever way it was hidden, the page empties itself
+# before it is shown again. The Finder's windows are closed, so the launcher
+# is hidden to the dark desktop.
+osascript -e 'tell application "Finder" to close every window'
+for way in enter escape hotkey "another app"; do
+  reopen_without_text "$way"
+  press "key code 53"
+  wait_for_launcher 0 "Escape hides the launcher after the recording of $way"
+done
 
 press "key code 49 using option down"
 wait_for_launcher 1 "Option+Space shows the launcher once more"
