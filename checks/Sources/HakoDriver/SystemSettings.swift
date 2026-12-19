@@ -44,8 +44,12 @@ public enum SystemSettings {
     }
 
     /// Presses the icon style with the name, such as "Tinted" or "Default", in
-    /// the Appearance pane that `openAppearance` left hidden, and hides it again.
-    public static func chooseIconStyle(_ name: String) throws {
+    /// the Appearance pane that `openAppearance` left hidden, then the choice
+    /// under it with the name `variant`, when one is given: how the style takes
+    /// light or dark ("Light", "Dark" or "Auto" for Tinted and Clear, "Always"
+    /// or "Auto" for Dark). A choice stays when another style is chosen, so a
+    /// check that chooses a style names its choice. It hides the pane again.
+    public static func chooseIconStyle(_ name: String, _ variant: String? = nil) throws {
         try setVisible(true)
         defer { try? setVisible(false) }
         guard let button = iconStyle(name) else {
@@ -53,9 +57,25 @@ public enum SystemSettings {
                 "System Settings shows no icon style named \(name) under \"\(iconStyleHeading)\":"
                     + " the Appearance pane is not open, or its layout changed")
         }
-        let pressed = AXUIElementPerformAction(button, kAXPressAction as CFString)
-        try check(pressed == .success, "System Settings did not take a press on \(name)")
-        say("ok: chose the icon style \(name)")
+        try press(button, name)
+        guard let variant else {
+            say("ok: chose the icon style \(name)")
+            return
+        }
+        // The choices of a style show once it is chosen.
+        let end = Date().addingTimeInterval(5)
+        var choice = iconStyleChoice(variant)
+        while choice == nil, Date() < end {
+            Thread.sleep(forTimeInterval: 0.2)
+            choice = iconStyleChoice(variant)
+        }
+        guard let choice else {
+            throw CheckFailure(
+                "System Settings shows no choice named \(variant) under the icon style \(name):"
+                    + " its layout changed")
+        }
+        try press(choice, "\(variant) of \(name)")
+        say("ok: chose the icon style \(name), \(variant)")
     }
 
     /// Puts the Mac back in the Default icon style, which a runner starts in,
@@ -106,14 +126,39 @@ public enum SystemSettings {
     /// The button of the icon style with the name: one of the buttons beside the
     /// heading of the icon styles.
     private static func iconStyle(_ name: String) -> AXUIElement? {
+        guard let group = iconStyleGroup() else { return nil }
+        return Accessibility.children(group).first { element in
+            Accessibility.attribute(element, "AXRole") as? String == "AXButton"
+                && Accessibility.attribute(element, "AXDescription") as? String == name
+        }
+    }
+
+    /// The group that holds the heading of the icon styles, their buttons and
+    /// the choices of the one chosen.
+    private static func iconStyleGroup() -> AXUIElement? {
         guard let app = process(),
             let heading = find(in: AXUIElementCreateApplication(app), where: isIconStyleHeading),
             let group = Accessibility.attribute(heading, "AXParent")
         else { return nil }
-        return Accessibility.children(group as! AXUIElement).first { element in
-            Accessibility.attribute(element, "AXRole") as? String == "AXButton"
-                && Accessibility.attribute(element, "AXDescription") as? String == name
+        return group as! AXUIElement
+    }
+
+    /// The choice with the name among the ones the chosen icon style shows
+    /// under the buttons of the styles.
+    private static func iconStyleChoice(_ name: String) -> AXUIElement? {
+        guard let group = iconStyleGroup() else { return nil }
+        let choices = Accessibility.children(group).filter { element in
+            Accessibility.attribute(element, "AXRole") as? String == "AXRadioGroup"
         }
+        return choices.flatMap(Accessibility.children).first { radio in
+            Accessibility.attribute(radio, "AXRole") as? String == "AXRadioButton"
+                && Accessibility.attribute(radio, "AXDescription") as? String == name
+        }
+    }
+
+    private static func press(_ element: AXUIElement, _ name: String) throws {
+        let pressed = AXUIElementPerformAction(element, kAXPressAction as CFString)
+        try check(pressed == .success, "System Settings did not take a press on \(name)")
     }
 
     /// The process of System Settings, while it runs.

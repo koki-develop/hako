@@ -7,6 +7,8 @@ import Testing
 extension Checks {
     /// Icons in the look of the Mac, changed while Hako runs: the icon style
     /// (System Settings, Appearance, "Icon & widget style") and light or dark.
+    /// Light or dark changes the icons of a style set to Auto, as the Dark style
+    /// is in the checks of light or dark: Tinted, set to Light, stays light.
     /// These change System Settings, so check-app.sh runs them apart, after the
     /// other suites, and each puts the Mac back in the Default icon style and in
     /// light or dark as it was.
@@ -28,7 +30,7 @@ extension Checks {
                             "the Tinted style is chosen", in: hako,
                             line: "macOS says the icon style changed", query: "hakocheck"
                         ) {
-                            try SystemSettings.chooseIconStyle("Tinted")
+                            try SystemSettings.chooseIconStyle("Tinted", "Light")
                         }
                         let tinted = try await iconShots(
                             of: "HakoCheck01", in: hako, "the test icon is drawn in Tinted")
@@ -54,14 +56,14 @@ extension Checks {
             }
         }
 
-        @Test("TextEdit's tinted icon is drawn for dark once the Mac is dark, and for light back")
+        @Test("TextEdit's icon in Dark set to Auto is drawn dark once the Mac is dark, light back")
         func darkWhileRunning() async throws {
             try await withLookRestored {
                 try await withHako(
                     japanese,
                     before: {
                         try SystemSettings.openAppearance()
-                        try SystemSettings.chooseIconStyle("Tinted")
+                        try SystemSettings.chooseIconStyle("Dark", "Auto")
                         try SystemSettings.setDark(false)
                     }
                 ) { hako in
@@ -106,14 +108,14 @@ extension Checks {
             }
         }
 
-        @Test("Hako started in dark draws TextEdit's tinted icon as it does once put in dark")
+        @Test("Hako started in dark draws TextEdit's icon in Dark set to Auto as once put in dark")
         func startInDark() async throws {
             try await withLookRestored {
                 try await withHako(
                     japanese,
                     before: {
                         try SystemSettings.openAppearance()
-                        try SystemSettings.chooseIconStyle("Tinted")
+                        try SystemSettings.chooseIconStyle("Dark", "Auto")
                         try SystemSettings.setDark(true)
                     }
                 ) { hako in
