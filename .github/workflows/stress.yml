@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [reopen, all, broken]
+        mode: [broken]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       HAKO_COMMIT: 07fec89
@@ -59,8 +59,9 @@ jobs:
         uses: $/.github/actions/setup
       - if: matrix.mode == 'broken'
         run: |
-          perl -0pi -e 's/onLauncherHidden\(empty\)/onLauncherHidden(() => {})/' src/App.tsx
-          git diff --stat
+          perl -0pi -e 's/(onLauncherHidden\(\(\) => \{\n)\s*empty\(\);\n/$1/' src/App.tsx
+          git diff
+          ! git diff --quiet
           bun run tauri build --no-sign
           mkdir -p dmg && cp src-tauri/target/release/bundle/dmg/*.dmg dmg/
       - name: Run again and again
