@@ -1,5 +1,5 @@
-# Temporary: compares swift-format of the Swift 6.3.3 toolchain on Linux (mise)
-# with the one of Xcode 26.6. Removed before the pull request is merged.
+# Temporary: checks the pre-commit hook of Swift on Linux, and the check of the
+# version of Swift on macOS. Removed before the pull request is merged.
 name: Probe swift-format
 on: push
 permissions: {}
@@ -19,11 +19,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Swift on Linux with mise
-        if: runner.os == 'Linux'
-        run: |
-          curl -fsSL https://mise.run | sh
-          "$HOME/.local/bin/mise" install swift@6.3.3
-          echo "$HOME/.local/share/mise/installs/swift/6.3.3/bin" >> "$GITHUB_PATH"
-      - name: Compare
-        run: .github/scripts/probe-swift-format.sh
+      - run: .github/scripts/probe-swift-format.sh
