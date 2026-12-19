@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [enter, escape, hotkey, another-app]
+        way: [enter, escape, hotkey, a-click-outside]
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -36,6 +36,6 @@ jobs:
           WAY: ${{ matrix.way }}
         run: |
           way="${WAY//-/ }"
-          sed "s/^for way in enter escape hotkey \"another app\"; do/for way in \"$way\"; do/" .github/scripts/check-app.sh >check.sh
+          sed "s/^for way in enter escape hotkey \"a click outside\"; do/for way in \"$way\"; do/" .github/scripts/check-app.sh >check.sh
           grep -n '^for way in' check.sh
           bash check.sh dmg/*.dmg

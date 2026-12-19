@@ -495,7 +495,7 @@ swiftc -O "$workdir/frames.swift" -o "$workdir/frames"
 shown_brightness=128
 text_edges=20
 
-# Hides the launcher one way ("enter", "escape", "hotkey" or "another app")
+# Hides the launcher one way ("enter", "escape", "hotkey" or "a click outside")
 # while it shows typed text, then shows it again, recording the screen all the
 # while. Passes when no frame of the launcher shown again has text in the
 # input. The recording has to see the text before the launcher is hidden, and
@@ -516,7 +516,8 @@ reopen_without_text() {
     enter) osascript -e 'tell application "System Events" to key code 36' ;;
     escape) osascript -e 'tell application "System Events" to key code 53' ;;
     hotkey) osascript -e 'tell application "System Events" to key code 49 using option down' ;;
-    "another app") open "$HOME/Applications/HakoCheck29.app" ;;
+    # On the desktop, left of the launcher.
+    "a click outside") "$workdir/pointer" click 60 "$((top + 200))" ;;
   esac
   wait_for_launcher 0 "$way hides the launcher while it shows typed text"
   sleep 2
@@ -535,7 +536,7 @@ reopen_without_text() {
     END { print phase, frames + 0, seen + 0 }' "$recording")"
   local phase frames seen
   read -r phase frames seen <<<"$verdict"
-  ((phase == 3)) || fail "the recording did not see the text, then the desktop, then the launcher, for $way (reached $phase of 3): $(tr '\n' ' ' <"$recording" | cut -c1-2000)"
+  ((phase == 3)) || fail "the recording did not see the text, then the desktop, then the launcher, for $way (reached $phase of 3; brightness and edges, frame by frame: $(awk '{ k = $2 " " $3; if (k != last && n) { printf "%s x%d, ", last, n; n = 0 } last = k; n++ } END { printf "%s x%d", last, n }' "$recording"))"
   ((seen == 0)) || fail "the launcher shown again after $way had the text it was hidden with, in $seen of its first $frames frames"
   echo "ok: the launcher shown again after $way has an empty input from its first frame ($frames frames recorded)"
 }
@@ -691,8 +692,10 @@ wait_for_launcher 0 "opening the last app hides the launcher"
 
 # Shown again, the launcher has nothing in it from the time it was hidden,
 # not even for a frame: whichever way it was hidden, the page empties itself
-# before it is shown again.
-for way in enter escape hotkey "another app"; do
+# before it is shown again. The Finder's windows are closed, so the launcher
+# is hidden to the dark desktop.
+osascript -e 'tell application "Finder" to close every window'
+for way in enter escape hotkey "a click outside"; do
   reopen_without_text "$way"
   press "key code 53"
   wait_for_launcher 0 "Escape hides the launcher after the recording of $way"
