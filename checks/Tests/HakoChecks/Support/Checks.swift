@@ -30,6 +30,7 @@ func withHako(
         try hako.checkRecord(from: record)
     } catch {
         failure = error
+        say("FAILED: \(error)")
         await attach(Evidence.collect(hako))
     }
     hako.printRecord(from: record)

@@ -53,14 +53,21 @@ public final class Hako {
     public func stop() {
         guard process.isRunning else { return }
         process.terminate()
-        let end = Date().addingTimeInterval(5)
+        if gone(within: 5) { return }
+        say("Hako did not stop in 5 seconds, so it is killed")
+        kill(pid, SIGKILL)
+        if !gone(within: 5) {
+            say("Hako is still running 5 seconds after it was killed")
+        }
+    }
+
+    /// Whether Hako is gone within as many seconds.
+    private func gone(within seconds: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
         while process.isRunning && Date() < end {
             Thread.sleep(forTimeInterval: 0.1)
         }
-        if process.isRunning {
-            kill(pid, SIGKILL)
-        }
-        process.waitUntilExit()
+        return !process.isRunning
     }
 
     /// The record from where it goes.
