@@ -158,13 +158,17 @@ impl Catalog {
             .cloned()
     }
 
-    /// Hands `respond` what the page gets for the icon it asks for at
-    /// `address`, the path of an address a search returned: the picture, or
-    /// "not found" when the address names no app in the list or macOS gave no
+    /// Hands `respond` what the page gets for the icon it asks for, given the
+    /// part of the address after the host: the picture, or "not found" when
+    /// the address is not that of an app in the list or macOS gave no
     /// picture. The picture is the one the app has now, whichever time the
     /// address carries.
-    fn answer_icon(&self, address: &str, respond: impl FnOnce(Response<Vec<u8>>) + Send + 'static) {
-        let Some(app) = icons::path_in(address).and_then(|path| self.find(&path)) else {
+    fn answer_icon(
+        &self,
+        address_path: &str,
+        respond: impl FnOnce(Response<Vec<u8>>) + Send + 'static,
+    ) {
+        let Some(app) = icons::path_in(address_path).and_then(|path| self.find(&path)) else {
             return respond(icon_response(None));
         };
         self.icons.get(&app.path, app.modified, move |png| {
@@ -173,6 +177,7 @@ impl Catalog {
     }
 }
 
+/// What the page gets for an icon: the PNG, or "not found" without one.
 fn icon_response(png: Option<Png>) -> Response<Vec<u8>> {
     let response = match png {
         Some(png) => Response::builder()

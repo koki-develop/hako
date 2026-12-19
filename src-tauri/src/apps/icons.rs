@@ -32,10 +32,10 @@ pub fn address(path: &Path, modified: SystemTime) -> String {
     format!("{SCHEME}://localhost/{path}?v={modified}")
 }
 
-/// The path of the app an address asks about, given the path of the address:
-/// what follows the host, up to the `?`.
-pub fn path_in(address: &str) -> Option<String> {
-    let path = percent_decode_str(address.strip_prefix('/')?);
+/// The path of the app an address asks about, given the part of the address
+/// that follows the host, up to the `?`.
+pub fn path_in(address_path: &str) -> Option<String> {
+    let path = percent_decode_str(address_path.strip_prefix('/')?);
     Some(path.decode_utf8().ok()?.into_owned())
 }
 
@@ -46,14 +46,25 @@ struct Made {
     png: Option<Png>,
 }
 
-type Kept = Arc<Mutex<HashMap<PathBuf, Made>>>;
+/// What was made so far, by the path of the app.
+#[derive(Default)]
+struct Kept(Mutex<HashMap<PathBuf, Made>>);
 
-/// What `kept` has for the app at `path` as it was at `modified`, if its icon
-/// was made since it last changed.
-fn kept(kept: &Kept, path: &Path, modified: SystemTime) -> Option<Option<Png>> {
-    let kept = kept.lock().expect("the icons kept are never poisoned");
-    let made = kept.get(path).filter(|made| made.modified == modified)?;
-    Some(made.png.clone())
+impl Kept {
+    /// What was made for the app at `path`, if that was after it last
+    /// changed, at `modified`.
+    fn find(&self, path: &Path, modified: SystemTime) -> Option<Option<Png>> {
+        let kept = self.0.lock().expect("the icons kept are never poisoned");
+        let made = kept.get(path).filter(|made| made.modified == modified)?;
+        Some(made.png.clone())
+    }
+
+    fn keep(&self, path: PathBuf, made: Made) {
+        self.0
+            .lock()
+            .expect("the icons kept are never poisoned")
+            .insert(path, made);
+    }
 }
 
 /// What the thread that makes the icons is told.
@@ -71,7 +82,7 @@ enum Job {
 
 /// The icons made so far, and the thread that makes them.
 pub struct Icons {
-    kept: Kept,
+    kept: Arc<Kept>,
     jobs: Sender<Job>,
 }
 
@@ -79,7 +90,7 @@ impl Icons {
     /// Icons that `render` makes from the path of an app, on a thread that
     /// runs until these are dropped.
     pub fn new(render: impl Fn(&Path) -> Option<Vec<u8>> + Send + 'static) -> Icons {
-        let kept = Kept::default();
+        let kept = Arc::<Kept>::default();
         let (jobs, queue) = mpsc::channel();
         let maker = Maker {
             kept: Arc::clone(&kept),
@@ -98,7 +109,7 @@ impl Icons {
         modified: SystemTime,
         reply: impl FnOnce(Option<Png>) + Send + 'static,
     ) {
-        if let Some(png) = kept(&self.kept, path, modified) {
+        if let Some(png) = self.kept.find(path, modified) {
             return reply(png);
         }
         self.tell(Job::Asked {
@@ -123,7 +134,7 @@ impl Icons {
 
 /// The thread's side of [`Icons`].
 struct Maker<R> {
-    kept: Kept,
+    kept: Arc<Kept>,
     render: R,
 }
 
@@ -161,7 +172,7 @@ impl<R: Fn(&Path) -> Option<Vec<u8>>> Maker<R> {
                     if let Some((started, listed)) = probe.take() {
                         eprintln!(
                             "[probe] icons made ahead: {listed} apps listed, {} kept, {:?}",
-                            self.kept.lock().unwrap().len(),
+                            self.kept.0.lock().unwrap().len(),
                             started.elapsed()
                         );
                     }
@@ -173,20 +184,17 @@ impl<R: Fn(&Path) -> Option<Vec<u8>>> Maker<R> {
 
     /// The icon of the app, made unless it was made since the app changed.
     fn make(&self, path: PathBuf, modified: SystemTime) -> Option<Png> {
-        if let Some(png) = kept(&self.kept, &path, modified) {
+        if let Some(png) = self.kept.find(&path, modified) {
             return png;
         }
         let png = (self.render)(&path).map(Png::from);
-        self.kept
-            .lock()
-            .expect("the icons kept are never poisoned")
-            .insert(
-                path,
-                Made {
-                    modified,
-                    png: png.clone(),
-                },
-            );
+        self.kept.keep(
+            path,
+            Made {
+                modified,
+                png: png.clone(),
+            },
+        );
         png
     }
 }
