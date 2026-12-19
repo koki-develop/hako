@@ -36,6 +36,14 @@ function rejection(reason: unknown): PromiseRejectionEvent {
   return new PromiseRejectionEvent("unhandledrejection", { promise, reason });
 }
 
+// What WebKit fires when the page's policy blocks something. jsdom has no
+// SecurityPolicyViolationEvent, so the event carries the two fields read.
+function blocked(effectiveDirective: string, blockedURI: string): Event {
+  const event = new Event("securitypolicyviolation", { bubbles: true });
+  Object.assign(event, { effectiveDirective, blockedURI });
+  return event;
+}
+
 test("records an error nothing on the page caught", async () => {
   window.dispatchEvent(new ErrorEvent("error", { error: new TypeError("x is undefined") }));
   await settle();
@@ -73,10 +81,35 @@ test("lets nothing out when Rust fails to take a message", async () => {
   expect(recorded).toEqual(["unhandled rejection: macOS could not open /Applications/Foo.app"]);
 });
 
+test("records what the page's policy blocked, by its kind and where it came from", async () => {
+  document.dispatchEvent(blocked("img-src", "icon://localhost/%2FApplications%2FFoo%2Eapp?v=1"));
+  document.dispatchEvent(blocked("connect-src", "https://example.com/paste?text=secret#here"));
+  document.dispatchEvent(blocked("img-src", "data:text/plain,secret"));
+  await settle();
+
+  expect(recorded).toEqual([
+    "content security policy blocked img-src: icon://localhost",
+    "content security policy blocked connect-src: https://example.com",
+    "content security policy blocked img-src: data:",
+  ]);
+});
+
+test("records a blocked inline script or eval by the word the browser gives", async () => {
+  document.dispatchEvent(blocked("script-src-elem", "inline"));
+  document.dispatchEvent(blocked("script-src", "eval"));
+  await settle();
+
+  expect(recorded).toEqual([
+    "content security policy blocked script-src-elem: inline",
+    "content security policy blocked script-src: eval",
+  ]);
+});
+
 test("records nothing once stopped", async () => {
   stop();
   // An error event no one listens for would fail the test run as uncaught.
   window.dispatchEvent(rejection("after the stop"));
+  document.dispatchEvent(blocked("img-src", "https://example.com/after-the-stop"));
   await settle();
 
   expect(recorded).toEqual([]);
