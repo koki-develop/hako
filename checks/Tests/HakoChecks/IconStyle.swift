@@ -67,7 +67,7 @@ extension Checks {
                 ) { hako in
                     _ = try await showAgain(hako)
                     try await Keyboard.type("textedit")
-                    let light = try lastBrightness(
+                    let light = try lastDrawn(
                         try await iconShots(of: textEdit, in: hako, "TextEdit is drawn in light"))
 
                     try await changeLook(
@@ -78,11 +78,13 @@ extension Checks {
                     }
                     let darkShots = try await iconShots(
                         of: textEdit, in: hako, "TextEdit is drawn in dark")
+                    let fromLight = darkShots.filter(\.drawn).map { $0.difference(from: light) }
                     try check(
-                        darkShots.allSatisfy { !$0.drawn || abs($0.brightness - light) > 0.1 },
-                        "TextEdit is never drawn as in light (\(light)) once in dark: \(darkShots)")
-                    say("ok: TextEdit is never drawn as in light once in dark")
-                    let dark = try lastBrightness(darkShots)
+                        fromLight.allSatisfy { $0 > unlikeIcons },
+                        "TextEdit is never drawn as in light once in dark:"
+                            + " differences \(fromLight)")
+                    say("ok: TextEdit is never drawn as in light once in dark: \(fromLight)")
+                    let dark = try lastDrawn(darkShots)
 
                     try await changeLook(
                         "the Mac is put back in light", in: hako,
@@ -92,13 +94,14 @@ extension Checks {
                     }
                     let back = try await iconShots(
                         of: textEdit, in: hako, "TextEdit is drawn in light again")
+                    let differences = back.filter(\.drawn).map {
+                        ($0.difference(from: light), $0.difference(from: dark))
+                    }
                     try check(
-                        back.allSatisfy {
-                            !$0.drawn || abs($0.brightness - light) < abs($0.brightness - dark)
-                        },
-                        "TextEdit is drawn as in light (\(light)), not as in dark (\(dark)),"
-                            + " back in light: \(back)")
-                    say("ok: TextEdit is drawn as in light back in light")
+                        differences.allSatisfy { $0.0 < $0.1 },
+                        "TextEdit is drawn as in light, not as in dark, back in light:"
+                            + " differences from each \(differences)")
+                    say("ok: TextEdit is drawn as in light back in light: \(differences)")
                 }
             }
         }
@@ -116,7 +119,7 @@ extension Checks {
                 ) { hako in
                     _ = try await showAgain(hako)
                     try await Keyboard.type("textedit")
-                    let atStart = try lastBrightness(
+                    let atStart = try lastDrawn(
                         try await iconShots(
                             of: textEdit, in: hako, "TextEdit is drawn at the start"))
 
@@ -126,7 +129,7 @@ extension Checks {
                     ) {
                         try SystemSettings.setDark(false)
                     }
-                    let light = try lastBrightness(
+                    let light = try lastDrawn(
                         try await iconShots(of: textEdit, in: hako, "TextEdit is drawn in light"))
 
                     try await changeLook(
@@ -135,12 +138,15 @@ extension Checks {
                     ) {
                         try SystemSettings.setDark(true)
                     }
-                    let dark = try lastBrightness(
+                    let dark = try lastDrawn(
                         try await iconShots(of: textEdit, in: hako, "TextEdit is drawn in dark"))
+                    let fromDark = atStart.difference(from: dark)
+                    let fromLight = atStart.difference(from: light)
                     try check(
-                        abs(atStart - dark) < abs(atStart - light) && abs(atStart - light) > 0.1,
-                        "TextEdit drawn at the start in dark (\(atStart)) is as once put in dark"
-                            + " (\(dark)), not as in light (\(light))")
+                        fromDark < fromLight && fromLight > unlikeIcons,
+                        "TextEdit drawn at the start in dark is as once put in dark,"
+                            + " not as in light: differences \(fromDark) from dark,"
+                            + " \(fromLight) from light")
                     say("ok: TextEdit drawn at the start in dark is as once put in dark")
                 }
             }
@@ -196,17 +202,27 @@ struct IconShot: CustomStringConvertible {
     let drawn: Bool
     /// How many pixels of the launcher have the test colour.
     let magenta: Int
-    /// The mean brightness of the middle of the icon, from 0 to 1: the half of
-    /// its side in the middle, which the icon covers whole, so that the glass
-    /// around it does not count.
-    let brightness: Double
+    /// The pixels of the middle of the icon: the half of its side in the
+    /// middle, which the icon covers whole, so that the glass around it does
+    /// not count.
+    let middle: [(Double, Double, Double)]
     /// How much of the place of the icon differs from the glass.
     let unlike: Double
 
     var description: String {
         String(
-            format: "drawn=%d magenta=%d brightness=%.3f unlike=%.2f", drawn ? 1 : 0, magenta,
-            brightness, unlike)
+            format: "drawn=%d magenta=%d unlike=%.2f", drawn ? 1 : 0, magenta, unlike)
+    }
+
+    /// How far the middle of the icon is from the one in `other`, pixel by
+    /// pixel, from 0 (the same) to 1: a light and a dark icon can be as bright
+    /// on the whole, but their pixels are not where the other's are.
+    func difference(from other: IconShot) -> Double {
+        guard middle.count == other.middle.count, !middle.isEmpty else { return 1 }
+        let total = zip(middle, other.middle).map { mine, theirs in
+            (abs(mine.0 - theirs.0) + abs(mine.1 - theirs.1) + abs(mine.2 - theirs.2)) / 3
+        }.reduce(0, +)
+        return total / Double(middle.count)
     }
 }
 
@@ -264,11 +280,10 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
                 abs($0.0 - background.0) + abs($0.1 - background.1) + abs($0.2 - background.2)
                     > 0.15
             }.count) / Double(icon.count)
-    let (red, green, blue) = mean(middle)
     return IconShot(
         drawn: unlike > 0.2,
         magenta: try Screen.magenta(in: picture).count,
-        brightness: 0.2126 * red + 0.7152 * green + 0.0722 * blue,
+        middle: middle,
         unlike: unlike)
 }
 
@@ -279,10 +294,14 @@ private func pictureWidth(_ url: URL) throws -> Int {
     return image.width
 }
 
-/// The brightness of the icon in the last picture, where it is drawn.
-private func lastBrightness(_ shots: [IconShot]) throws -> Double {
+/// The last picture that shows the icon drawn.
+private func lastDrawn(_ shots: [IconShot]) throws -> IconShot {
     guard let last = shots.last(where: \.drawn) else {
         throw CheckFailure("no picture shows the icon drawn: \(shots)")
     }
-    return last.brightness
+    return last
 }
+
+/// How far apart two pictures of an icon are, at the least, to be two icons
+/// and not one: the same icon drawn twice is nearly 0 apart.
+private let unlikeIcons = 0.05
