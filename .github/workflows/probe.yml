@@ -1,0 +1,31 @@
+# A probe, not for merge: measures in a real WKWebView what the plan for the
+# launcher's list rests on.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-x5c2jq]
+
+jobs:
+  ax:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the app main built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 50419518772 -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
+      - name: Read the launcher through accessibility
+        run: probe/ax.sh dmg/*.dmg
