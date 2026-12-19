@@ -1,13 +1,24 @@
+import CoreGraphics
 import CoreMedia
 import Foundation
+import ImageIO
 import ScreenCaptureKit
 
 /// One frame of the screen that changed: how bright the input of the launcher is
 /// on average, and how many pixels of its text area are an edge of a letter.
 public struct Frame: Sendable, CustomStringConvertible {
+    /// When the screen showed it, in the seconds of `Recording.now()`.
     public let time: Double
     public let brightness: Int
     public let edges: Int
+
+    public init(time: Double, brightness: Int, edges: Int) {
+        self.time = time
+        self.brightness = brightness
+        self.edges = edges
+    }
+
+    public var look: Look { Look(brightness: brightness, edges: edges) }
 
     public var description: String {
         String(format: "%.3f %d %d", time, brightness, edges)
@@ -15,15 +26,16 @@ public struct Frame: Sendable, CustomStringConvertible {
 }
 
 /// Records the screen frame by frame and measures the input of the launcher in
-/// each frame. The text area starts past the placeholder and the caret of an
-/// empty input, so an empty input has no letters there. Points are pixels on the
-/// runner's display.
+/// each frame (see `Look`). A frame is a pixel to a point of the display.
 public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
     private let left: Int
     private let top: Int
     private let width: Int
     private let lock = NSLock()
     private var frames: [Frame] = []
+    /// The frames that came without the time the screen showed them, and were
+    /// left out.
+    private var untimed = 0
     private var stream: SCStream?
 
     private init(left: Int, top: Int, width: Int) {
@@ -57,10 +69,27 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
         return recording
     }
 
-    /// Stops recording, and returns the frames that changed.
+    /// The time of the clock frames are timed by, in seconds.
+    public static func now() -> Double {
+        seconds(mach_absolute_time())
+    }
+
+    private static func seconds(_ ticks: UInt64) -> Double {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        return Double(ticks) * Double(base.numer) / Double(base.denom) / 1_000_000_000
+    }
+
+    /// Stops recording, and returns the frames that changed. A frame without the
+    /// time the screen showed it would be counted on the wrong side of a time
+    /// the check took, so the recording fails instead.
     public func stop() async throws -> [Frame] {
         try await stream?.stopCapture()
-        return lock.withLock { frames }
+        let (frames, untimed) = lock.withLock { (self.frames, self.untimed) }
+        try check(
+            untimed == 0,
+            "\(untimed) frames of the recording came without the time they were shown")
+        return frames
     }
 
     public func stream(
@@ -76,10 +105,48 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let address = CVPixelBufferGetBaseAddress(buffer) else { return }
-        let row = CVPixelBufferGetBytesPerRow(buffer)
-        let base = address.assumingMemoryBound(to: UInt8.self)
+        let look = Look.measure(
+            address.assumingMemoryBound(to: UInt8.self),
+            rowBytes: CVPixelBufferGetBytesPerRow(buffer), left: left, top: top, width: width)
+        // Frames can wait in the queue while the ones before them are measured,
+        // so a frame is timed by when the screen showed it, not when it arrived.
+        guard let ticks = info.first?[.displayTime] as? UInt64 else {
+            lock.withLock { untimed += 1 }
+            return
+        }
+        let frame = Frame(time: Self.seconds(ticks), brightness: look.brightness, edges: look.edges)
+        lock.withLock { frames.append(frame) }
+    }
+}
+
+/// How the input of the launcher looks at one moment: how bright it is on
+/// average, and how many pixels of its text area are an edge of a letter. The
+/// text area starts past the placeholder and the caret of an empty input, so an
+/// empty input has no letters there.
+public struct Look: Sendable, CustomStringConvertible {
+    public let brightness: Int
+    public let edges: Int
+
+    public init(brightness: Int, edges: Int) {
+        self.brightness = brightness
+        self.edges = edges
+    }
+
+    /// The launcher is there: its input is brighter than this on average, and the
+    /// desktop behind it on the runner is dark.
+    public var bright: Bool { brightness >= 128 }
+    /// The input has text: at least this many edges of letters.
+    public var text: Bool { edges >= 20 }
+
+    public var description: String { "brightness \(brightness), edges \(edges)" }
+
+    /// Measures the input of a launcher at that left edge, top and width, in BGRA
+    /// pixels whose size is a point of the screen.
+    static func measure(
+        _ base: UnsafePointer<UInt8>, rowBytes: Int, left: Int, top: Int, width: Int
+    ) -> Look {
         func luminance(_ x: Int, _ y: Int) -> Int {
-            let pixel = base + y * row + x * 4
+            let pixel = base + y * rowBytes + x * 4
             return (Int(pixel[2]) * 299 + Int(pixel[1]) * 587 + Int(pixel[0]) * 114) / 1000
         }
         var sum = 0
@@ -97,64 +164,90 @@ public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
                 edges += 1
             }
         }
-        let frame = Frame(
-            time: Date().timeIntervalSince1970, brightness: sum / max(count, 1), edges: edges)
-        lock.lock()
-        frames.append(frame)
-        lock.unlock()
+        return Look(brightness: sum / max(count, 1), edges: edges)
+    }
+
+    /// Measures the input of a launcher at that left edge, top and width in a
+    /// picture of the whole main display, drawn a point to a pixel as the
+    /// recording sees it.
+    public static func measure(picture url: URL, left: Int, top: Int, width: Int) throws -> Look {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { throw CheckFailure("cannot read \(url.path)") }
+        let display = CGDisplayBounds(CGMainDisplayID())
+        let size = (width: Int(display.width), height: Int(display.height))
+        var pixels = [UInt8](repeating: 0, count: size.width * size.height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: size.width, height: size.height,
+                    bitsPerComponent: 8, bytesPerRow: size.width * 4,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                        | CGBitmapInfo.byteOrder32Little.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+            return true
+        }
+        try check(drawn, "cannot read the pixels of \(url.path)")
+        return pixels.withUnsafeBufferPointer { buffer in
+            measure(
+                buffer.baseAddress!, rowBytes: size.width * 4, left: left, top: top,
+                width: width)
+        }
     }
 }
 
 /// Whether a recording shows the launcher shown again with none of the text it
-/// was hidden with.
+/// was hidden with. The frames are cut by the times the check took itself: when
+/// it saw the launcher hidden, and when it pressed Option+Space to show it again.
+/// The recording sends a frame only when the screen changes, so the dark desktop
+/// behind the hidden launcher may come as one frame or none: a picture taken
+/// while it is hidden shows it instead.
 public struct ReopenVerdict {
-    /// A frame shows the launcher when its input is brighter than this on
-    /// average: the desktop behind it on the runner is dark.
-    public static let shownBrightness = 128
-    /// A frame shows text in the input when it has at least this many edges of
-    /// letters.
-    public static let textEdges = 20
-
-    /// How far the recording got: 1 when it saw the launcher with the text, 2 when
-    /// it then saw the dark desktop without a letter, 3 when it then saw the
-    /// launcher again.
-    public let phase: Int
-    /// The frames of the launcher shown again.
-    public let shownAgain: Int
-    /// The frames from the time it was hidden that had text.
+    /// The frames before it was hidden with the launcher and its text: none means
+    /// the recording does not measure the launcher.
+    public let withTextBefore: Int
+    /// The frames from the time it was hidden that had text, the dimmer frames
+    /// of the launcher fading in included.
     public let withText: Int
+    /// The frames of the launcher from the time Option+Space was pressed.
+    public let shownAgain: Int
+    /// Where the launcher was, while it was hidden.
+    public let whileHidden: Look
 
-    /// Before: the launcher with the text. Hidden: the dark desktop, without a
-    /// letter. After: the launcher again. From the time it is hidden, no frame may
-    /// have text, the dimmer frames of the launcher fading in included.
-    public init(_ frames: [Frame]) {
-        var phase = 0
-        var shownAgain = 0
-        var withText = 0
-        for frame in frames {
-            let bright = frame.brightness >= Self.shownBrightness
-            let text = frame.edges >= Self.textEdges
-            switch phase {
-            case 0 where bright && text:
-                phase = 1
-                continue
-            case 1 where !bright && !text:
-                phase = 2
-                continue
-            case 0, 1:
-                continue
-            default:
-                break
-            }
-            if text { withText += 1 }
-            if bright {
-                phase = 3
-                shownAgain += 1
-            }
+    public init(_ frames: [Frame], hiddenAt: Double, pressedAt: Double, whileHidden: Look) {
+        let before = frames.filter { $0.time < hiddenAt }.map(\.look)
+        let after = frames.filter { $0.time >= hiddenAt }
+        withTextBefore = before.filter { $0.bright && $0.text }.count
+        withText = after.filter { $0.look.text }.count
+        shownAgain = after.filter { $0.time >= pressedAt && $0.look.bright }.count
+        self.whileHidden = whileHidden
+    }
+
+    /// What is wrong, for the launcher hidden that way, or nothing.
+    public func problems(hiddenBy way: String) -> [String] {
+        var problems: [String] = []
+        if withTextBefore == 0 {
+            problems.append(
+                "the recording did not see the text before the launcher was hidden by \(way),"
+                    + " so it does not measure the launcher")
         }
-        self.phase = phase
-        self.shownAgain = shownAgain
-        self.withText = withText
+        if whileHidden.bright || whileHidden.text {
+            problems.append(
+                "the launcher is still on the screen while it is hidden by \(way)"
+                    + " (where it was: \(whileHidden))")
+        }
+        if withText > 0 {
+            problems.append(
+                "the launcher shown again after \(way) had the text it was hidden with,"
+                    + " in \(withText) frames, with \(shownAgain) frames of the launcher"
+                    + " recorded after it was shown again")
+        }
+        if shownAgain == 0 {
+            problems.append("the recording did not see the launcher shown again after \(way)")
+        }
+        return problems
     }
 
     /// The brightness and edges of the frames, with how many frames in a row had
