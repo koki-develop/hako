@@ -348,7 +348,8 @@ test("keeps the selected item by its id when two items share a name", async () =
   answer = () => [first, second];
   render(<App />);
   await type("d");
-  press({ key: "n", ctrlKey: true });
+  // The first is selected. Kept by name or by place, the second would be
+  // selected once the order changes.
   answer = () => [second, first];
 
   await act(async () => {
@@ -356,7 +357,7 @@ test("keeps the selected item by its id when two items share a name", async () =
   });
   press({ key: "Enter" });
 
-  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: second.id } }]);
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: first.id } }]);
 });
 
 test("names the list of items for assistive technology", async () => {

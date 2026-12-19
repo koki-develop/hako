@@ -4,10 +4,10 @@
 //!
 //! An item is known by its id, "<kind>:<key>": the kind names its source and
 //! the key tells it apart there (an app's key is its path). The page passes
-//! ids back as they came and reads nothing in them. Ids are recorded when an
-//! item cannot be run, and will be kept to order items by use, so a key never
-//! holds what the user typed or the content they work with (the text on the
-//! clipboard, say).
+//! ids back as they came and reads nothing in them. Sources record the keys of
+//! the items they run, and ids will be kept to order items by use, so a key
+//! never holds what the user typed or the content they work with (the text on
+//! the clipboard, say).
 
 use std::sync::Arc;
 

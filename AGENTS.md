@@ -37,7 +37,7 @@ Hako keeps a record of what it did and what failed in `~/Library/Logs/me.koki.ha
 - A file is set aside at 1 MB and four are kept, so the record stays under about 5 MB and the oldest lines go first. Nothing is removed by age. When the file cannot be kept, the record goes to standard error alone and Hako starts all the same.
 - Panics are recorded. A failure before `setup` runs, while Tauri makes the window and the plugins, is not: the record starts in `setup`.
 - The start says the commit Hako was built from, which CI passes in `HAKO_COMMIT` (the head of a pull request). A build made elsewhere says `local`.
-- The record keeps what Hako tried to do and what happened: paths of apps, counts, times, the text of errors. It never keeps what the user typed or the content they work with (the clipboard, tasks, what is said to an agent), and Hako's own errors do not put that content in their text. A message from the page is put on one line and cut. The ids of items are recorded, so the key of an item never holds that content (see `items.rs`). The lines of dependencies are theirs: when a dependency is added, look at what it records at Info and above.
+- The record keeps what Hako tried to do and what happened: paths of apps, counts, times, the text of errors. It never keeps what the user typed or the content they work with (the clipboard, tasks, what is said to an agent), and Hako's own errors do not put that content in their text. A message from the page is put on one line and cut. The keys of items are recorded, so a key never holds that content (see `items.rs`). The lines of dependencies are theirs: when a dependency is added, look at what it records at Info and above.
 
 ## Stack
 
