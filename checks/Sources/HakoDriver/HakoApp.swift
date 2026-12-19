@@ -1,0 +1,44 @@
+import Foundation
+
+/// The built app the checks start: `HAKO_APP` names it.
+public enum HakoApp {
+    /// The checks delete Hako's record, close the Finder's windows and make apps
+    /// in ~/Applications, so they run on CI alone.
+    public static func requireCI() throws {
+        try check(
+            ProcessInfo.processInfo.environment["CI"] == "true",
+            "the checks run on CI alone: they delete ~/Library/Logs/<Hako>, close the Finder's"
+                + " windows and make apps in ~/Applications")
+    }
+
+    public static func bundle() throws -> Bundle {
+        guard let path = ProcessInfo.processInfo.environment["HAKO_APP"] else {
+            throw CheckFailure("HAKO_APP does not name the app to check")
+        }
+        guard let bundle = Bundle(path: path) else {
+            throw CheckFailure("there is no app at \(path)")
+        }
+        return bundle
+    }
+
+    public static func executable() throws -> URL {
+        guard let url = try bundle().executableURL else {
+            throw CheckFailure("the app has no executable")
+        }
+        return url
+    }
+
+    /// The identifier the app says it has, which names the folder of its record.
+    public static func identifier() throws -> String {
+        guard let identifier = try bundle().bundleIdentifier else {
+            throw CheckFailure("the app has no identifier")
+        }
+        return identifier
+    }
+
+    /// The commit the build says it was made from: CI passes it, and a build
+    /// without it says "local".
+    public static var commit: String {
+        String((ProcessInfo.processInfo.environment["HAKO_COMMIT"] ?? "local").prefix(7))
+    }
+}
