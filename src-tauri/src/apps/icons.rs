@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 
@@ -119,6 +119,9 @@ enum Job {
     Listed(Vec<(PathBuf, Changed)>, Look),
 }
 
+/// How long making an icon takes before the record says so.
+const SLOW: Duration = Duration::from_secs(1);
+
 /// The icons made so far, and the thread that makes them.
 pub struct Icons {
     kept: Arc<Kept>,
@@ -220,7 +223,18 @@ impl<R: Fn(&Path, Appearance) -> Option<Vec<u8>>> Maker<R> {
         if let Some(png) = self.kept.find(&path, changed, look) {
             return png;
         }
+        let started = Instant::now();
         let png = (self.render)(&path, look.appearance).map(Png::from);
+        // macOS can take seconds to make the icons of a new style, and the
+        // page waits for them.
+        let took = started.elapsed();
+        if took >= SLOW {
+            log::info!(
+                "made the icon of {} in {} ms",
+                path.display(),
+                took.as_millis()
+            );
+        }
         self.kept.keep(
             path,
             Made {

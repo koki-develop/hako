@@ -32,12 +32,15 @@ extension Checks {
                         ) {
                             try SystemSettings.chooseIconStyle("Tinted", "Light")
                         }
-                        let tinted = try await iconShots(
-                            of: "HakoCheck01", in: hako, "the test icon is drawn in Tinted")
+                        // The first Tinted icons a Mac makes take it seconds.
+                        let tinted = try await iconShotsOnceChanged(
+                            of: "HakoCheck01", in: hako, "the test icon is drawn in Tinted",
+                            timeout: .seconds(60)
+                        ) { $0.magenta == 0 }
                         try check(
-                            tinted.allSatisfy { $0.magenta == 0 },
-                            "the test icon never shows its colour in Tinted: \(tinted)")
-                        say("ok: the test icon never shows its colour in Tinted")
+                            tinted.allSatisfy { !$0.drawn || $0.magenta == 0 },
+                            "the test icon never shows its colour again once in Tinted: \(tinted)")
+                        say("ok: the test icon never shows its colour again once in Tinted")
 
                         try await changeLook(
                             "the Default style is chosen again", in: hako,
@@ -45,8 +48,9 @@ extension Checks {
                         ) {
                             try SystemSettings.chooseIconStyle("Default")
                         }
-                        let back = try await iconShots(
-                            of: "HakoCheck01", in: hako, "the test icon is drawn in Default again")
+                        let back = try await iconShotsOnceChanged(
+                            of: "HakoCheck01", in: hako, "the test icon is drawn in Default again"
+                        ) { $0.magenta >= 150 }
                         try check(
                             back.allSatisfy { !$0.drawn || $0.magenta >= 150 },
                             "the test icon has its colour back in Default: \(back)")
@@ -244,6 +248,29 @@ private func iconShots(of name: String, in hako: Hako, _ what: String) async thr
     }
     say("pictures of \(name): \(shots)")
     return shots
+}
+
+/// Pictures of the launcher until the icon in the row with the name is drawn
+/// as `changed` says, and the ones from there until two more are drawn. A row
+/// shows the icon it had until the new one has loaded, and the first time a
+/// Mac makes the icons of a style can take it tens of seconds, so a check of
+/// that waits longer (`timeout`).
+private func iconShotsOnceChanged(
+    of name: String, in hako: Hako, _ what: String, timeout: Duration = patience,
+    changed: (IconShot) -> Bool
+) async throws -> [IconShot] {
+    var shots: [IconShot] = []
+    try await wait(
+        for: what, in: hako, timeout: timeout,
+        seen: "pictures: \(shots.map(String.init(describing:)))"
+    ) {
+        if let shot = try iconShot(of: name, in: hako) {
+            shots.append(shot)
+        }
+        return shots.drop { !($0.drawn && changed($0)) }.filter(\.drawn).count >= 3
+    }
+    say("pictures of \(name): \(shots)")
+    return Array(shots.drop { !($0.drawn && changed($0)) })
 }
 
 /// A picture of the launcher, and what it shows of the icon in the row with the
