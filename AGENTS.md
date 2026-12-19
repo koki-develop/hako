@@ -1,6 +1,6 @@
 # Hako — A personal launcher for macOS
 
-Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher, a search input on the display under the cursor; pressing it again, Escape, or giving the keyboard to anything else hides it. Typing lists up to 8 apps that match, by their Japanese or English name, each with its icon; ctrl+n / ctrl+p move the selection and Enter opens the selected app.
+Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher, a search input on the display under the cursor; pressing it again, Escape, or giving the keyboard to anything else hides it. Typing lists every app that matches, by their Japanese or English name, each with its icon, eight rows at a time: a longer list scrolls. ctrl+n / ctrl+p move the selection, the list follows it, and Enter opens the selected app.
 
 ## Layout
 
@@ -19,7 +19,8 @@ The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and 
 - `tray.rs` — the menu bar icon and its menu.
 - `menu.rs` — the application menu, which is what makes ⌘C / ⌘V work in the input.
 - `autostart.rs` — starting at login. A start at login passes `--login`, and does not show the launcher.
-- `src/App.tsx` — the input and the list, a row of which is the icon of an app and its name. It asks Rust for the apps that match, opens the selected one, hides the launcher on Escape, sizes the window to what it shows, empties itself when Rust says the launcher was shown, and searches again when Rust says the apps changed.
+- `src/App.tsx` — the input and the list, a row of which is the icon of an app and its name. It asks Rust for the apps that match, opens the selected one, hides the launcher on Escape, sizes the window to what it shows, empties itself when Rust says the launcher was shown, and searches again when Rust says the apps changed. It draws only the rows `list.ts` says to, scrolls the list only when `list.ts` places it, and keeps the keyboard in the input when anything else is pressed.
+- `src/list.ts` — a list longer than the window that shows it: which row is selected, how far it is scrolled, and which rows are drawn. The sizes of the list are written here, and the page hands them to the CSS. Pure, no React and nothing about apps.
 - `src/uncaught.ts` — hands Rust the errors and rejections nothing on the page handled, for the record. `main.tsx` starts it before the first render.
 - `src/backend.ts` — what the page asks of Rust (`search_apps`, `open_app`, `hide_launcher`, `resize_launcher`, `record_page_error`) and hears from it (`launcher-shown`, `apps-changed`). The names of the commands and the events are written here and nowhere else in the page.
 
@@ -101,14 +102,14 @@ pre-push runs `betterleaks git`.
 
 Vitest + Testing Library in jsdom. Spec files are `*.spec.ts` / `*.spec.tsx`, colocated next to the source they cover.
 
-Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the record) is checked in CI by `.github/scripts/check-app.sh`.
+Rust unit tests sit at the bottom of the module they cover, and what the tests of the apps share is in `apps/testing.rs`. A test that asks macOS something is compiled for macOS alone (`#[cfg(all(test, target_os = "macos"))]`), so it runs in CI and not on Linux. What only a real Mac can show (the hotkey, focus, the window appearing, the Japanese names of apps, their icons on the screen, opening them, the list scrolling, clicks, the record) is checked in CI by `.github/scripts/check-app.sh`.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`.
 
 - `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
-- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app and presses its keys (Option+Space, Escape, typing, ctrl+n, Enter) to check that the launcher shows and hides, that apps are found, shown with their icons and opened, and what the record keeps, then uploads the dmg as the `hako-macos-arm64` artifact.
+- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app, presses its keys (Option+Space, Escape, typing, ctrl+n, ctrl+p, Enter), clicks and turns the wheel, to check that the launcher shows and hides, that apps are found, shown with their icons and opened, that a long list scrolls and keeps the selected app in the window, and what the record keeps, then uploads the dmg as the `hako-macos-arm64` artifact.
 
 clippy sees only the code of the platform it checks for. CI runs it on macOS, where the app is built. The pre-commit hook runs it for the platform the commit is made on. Commits are made on Linux, which covers the Linux side, and there the hook runs it for macOS too, so that a mistake in the macOS side shows before CI does.
 

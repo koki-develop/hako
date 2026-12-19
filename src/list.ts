@@ -1,0 +1,78 @@
+// A list longer than the window that shows it: which row is selected, how far
+// the list is scrolled, and which rows are worth drawing. The rows are all one
+// height and the window shows eight of them. Nothing here knows what a row is.
+
+export const ROW_HEIGHT = 40;
+const MAX_ROWS = 8;
+// The space above the first row and below the last.
+const PADDING_TOP = 6;
+const PADDING_BOTTOM = 8;
+// The tallest the list is on screen.
+export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT + PADDING_BOTTOM;
+// How many rows are drawn beyond each edge of the window, so that a scroll
+// finds them already there.
+const OVERSCAN = MAX_ROWS;
+
+export type View = {
+  count: number;
+  selected: number;
+  // How far the list is scrolled, in pixels.
+  top: number;
+  // Where the list last put itself. It is a new object each time the list
+  // does, and that is when the page scrolls there. A scroll by hand is only
+  // followed, so it never makes one.
+  placed: { top: number };
+};
+
+// The rows to draw, and the space that stands in for the rest.
+export type Drawn = { first: number; last: number; before: number; after: number };
+
+// A new list: its first row is selected, and it starts at the top.
+export function listed(count: number): View {
+  return { count, selected: 0, top: 0, placed: { top: 0 } };
+}
+
+// The same list with its rows replaced, and the row selected before found
+// again at `selected`. It stays where it is, as far as its new length allows.
+export function relisted(view: View, count: number, selected: number): View {
+  return { ...view, count, selected, top: Math.min(view.top, maxTop(count)) };
+}
+
+// Follows a scroll by hand. A list that bounces at its ends reports places
+// beyond them.
+export function scrolled(view: View, top: number): View {
+  const next = Math.min(Math.max(top, 0), maxTop(view.count));
+  return next === view.top ? view : { ...view, top: next };
+}
+
+// Moves the selection by `step` rows, and scrolls as little as shows the whole
+// of the selected row, wherever a scroll by hand left the list.
+export function moved(view: View, step: number): View {
+  const selected = Math.min(Math.max(view.selected + step, 0), Math.max(view.count - 1, 0));
+  // The first and the last row of the window keep the list's padding beside them.
+  const lowest = (selected - (MAX_ROWS - 1)) * ROW_HEIGHT;
+  const highest = selected * ROW_HEIGHT;
+  const top = Math.min(Math.max(view.top, lowest), highest);
+  if (selected === view.selected && top === view.top) return view;
+
+  return { ...view, selected, top, placed: top === view.top ? view.placed : { top } };
+}
+
+export function drawn(view: View): Drawn {
+  const above = Math.floor((view.top - PADDING_TOP) / ROW_HEIGHT);
+  const below = Math.ceil((view.top + MAX_HEIGHT - PADDING_TOP) / ROW_HEIGHT);
+  const first = Math.max(above - OVERSCAN, 0);
+  const last = Math.min(below + OVERSCAN, view.count);
+
+  return {
+    first,
+    last,
+    before: PADDING_TOP + first * ROW_HEIGHT,
+    after: PADDING_BOTTOM + (view.count - last) * ROW_HEIGHT,
+  };
+}
+
+// How far a list of `count` rows scrolls.
+function maxTop(count: number): number {
+  return Math.max(count - MAX_ROWS, 0) * ROW_HEIGHT;
+}
