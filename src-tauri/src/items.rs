@@ -1,0 +1,306 @@
+//! What the launcher lists, whatever kind each item is: finding them by what
+//! was typed, in one order, and running the one picked. The apps are one
+//! source of items; each source says what its items are and how one is run.
+//!
+//! An item is known by its id, "<kind>:<key>": the kind names its source and
+//! the key tells it apart there (an app's key is its path). The page passes
+//! ids back as they came and reads nothing in them. Sources record the keys of
+//! the items they run, and ids will be kept to order items by use, so a key
+//! never holds what the user typed or the content they work with (the text on
+//! the clipboard, say).
+
+use std::sync::Arc;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::search::{self, Searchable};
+
+/// Tells the webview the items of a source have changed, so it searches again
+/// with what is typed.
+const CHANGED_EVENT: &str = "items-changed";
+
+/// Where items of one kind come from, and what running one does.
+pub trait Source: Send + Sync {
+    /// The kind of its items, the part of their ids before the first ':'.
+    fn kind(&self) -> &'static str;
+
+    /// Its items as they are now.
+    fn items(&self) -> Arc<[Item]>;
+
+    /// Brings its items up to date, which the launcher asks for each time it
+    /// is shown, and calls [`changed`] when they have changed. A source whose
+    /// items do not change on their own leaves this out.
+    fn refresh(&self, _app: &AppHandle) {}
+
+    /// Runs its item with `key`. The source records its own failures; what it
+    /// returns goes to the page as it is.
+    fn run(&self, app: &AppHandle, key: &str) -> Result<(), String>;
+}
+
+/// Something the launcher lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    id: String,
+    /// The name shown for it.
+    name: String,
+    /// The names it is found by, made with [`search::key`].
+    keys: Vec<String>,
+    /// The address the page asks for its icon at.
+    icon: String,
+}
+
+impl Item {
+    /// The item of `kind` that its source knows by `key`, shown as `name` and
+    /// also found by `other_names`.
+    pub fn new(kind: &str, key: &str, name: String, other_names: &[String], icon: String) -> Item {
+        let mut keys = Vec::new();
+        for found_by in std::iter::once(&name)
+            .chain(other_names)
+            .map(|name| search::key(name))
+        {
+            if !keys.contains(&found_by) {
+                keys.push(found_by);
+            }
+        }
+        Item {
+            id: format!("{kind}:{key}"),
+            name,
+            keys,
+            icon,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    #[cfg(test)]
+    pub fn icon(&self) -> &str {
+        &self.icon
+    }
+}
+
+impl Searchable for Item {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn keys(&self) -> &[String] {
+        &self.keys
+    }
+}
+
+/// An item as the webview gets it.
+#[derive(Debug, Serialize)]
+pub struct Hit {
+    id: String,
+    name: String,
+    icon: String,
+}
+
+impl From<&Item> for Hit {
+    fn from(item: &Item) -> Hit {
+        Hit {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            icon: item.icon.clone(),
+        }
+    }
+}
+
+/// The kind and the key in an item's id. The key may hold ':' itself.
+pub fn parse(id: &str) -> Result<(&str, &str), String> {
+    let Some((kind, key)) = id.split_once(':') else {
+        return Err("an item id with no kind".to_owned());
+    };
+    if key.is_empty() {
+        return Err(format!("an item id of kind {kind} with no key"));
+    }
+    Ok((kind, key))
+}
+
+/// Every source of items, in the order lib.rs registers them.
+pub struct Items {
+    sources: Vec<Box<dyn Source>>,
+}
+
+impl Items {
+    pub fn new(sources: Vec<Box<dyn Source>>) -> Items {
+        Items { sources }
+    }
+
+    /// The items of every source that `query` finds, in one order, best
+    /// first.
+    fn search(&self, query: &str) -> Vec<Hit> {
+        let lists: Vec<Arc<[Item]>> = self.sources.iter().map(|source| source.items()).collect();
+        search::search(lists.iter().flat_map(|items| items.iter()), query)
+            .into_iter()
+            .map(Hit::from)
+            .collect()
+    }
+
+    /// The source that runs the item with `id`, and its key there.
+    fn route<'a>(&self, id: &'a str) -> Result<(&dyn Source, &'a str), String> {
+        let (kind, key) = parse(id)?;
+        let Some(source) = self.sources.iter().find(|source| source.kind() == kind) else {
+            return Err(format!("no source runs items of kind {kind}"));
+        };
+        Ok((source.as_ref(), key))
+    }
+}
+
+/// Has every source bring its items up to date.
+pub fn refresh(app: &AppHandle) {
+    for source in &app.state::<Items>().sources {
+        source.refresh(app);
+    }
+}
+
+/// Tells the webview the items of a source have changed.
+pub fn changed(app: &AppHandle) {
+    if let Err(error) = app.emit(CHANGED_EVENT, ()) {
+        log::error!("failed to tell the webview the items changed: {error}");
+    }
+}
+
+/// The items `query` finds, best first.
+#[tauri::command]
+pub fn search_items(items: State<Items>, query: String) -> Vec<Hit> {
+    items.search(&query)
+}
+
+/// Runs the item with `id`, which has to be one a search returned.
+#[tauri::command]
+pub fn run_item(app: AppHandle, items: State<Items>, id: String) -> Result<(), String> {
+    let (source, key) = items.route(&id).inspect_err(|error| {
+        log::error!("failed to run an item: {error}");
+    })?;
+    source.run(&app, key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A source of fixed items, which runs nothing.
+    struct Fixed {
+        kind: &'static str,
+        items: Arc<[Item]>,
+    }
+
+    impl Source for Fixed {
+        fn kind(&self) -> &'static str {
+            self.kind
+        }
+        fn items(&self) -> Arc<[Item]> {
+            Arc::clone(&self.items)
+        }
+        fn run(&self, _app: &AppHandle, _key: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// A source of `kind` whose items are named `names`, each keyed by its name.
+    fn fixed(kind: &'static str, names: &[&str]) -> Box<dyn Source> {
+        let items = names
+            .iter()
+            .map(|name| {
+                Item::new(
+                    kind,
+                    name,
+                    (*name).to_owned(),
+                    &[],
+                    format!("icon://{name}"),
+                )
+            })
+            .collect();
+        Box::new(Fixed { kind, items })
+    }
+
+    fn ids(items: &Items, query: &str) -> Vec<String> {
+        items.search(query).into_iter().map(|hit| hit.id).collect()
+    }
+
+    fn routed<'a>(items: &Items, id: &'a str) -> Result<(&'static str, &'a str), String> {
+        items.route(id).map(|(source, key)| (source.kind(), key))
+    }
+
+    #[test]
+    fn orders_the_items_of_every_source_as_one_list() {
+        let items = Items::new(vec![
+            fixed("app", &["Sol", "Xylophone"]),
+            fixed("command", &["Slack", "Sleep"]),
+        ]);
+        // Slack and Sleep match better than Sol, though their source comes
+        // second.
+        assert_eq!(
+            ids(&items, "sl"),
+            ["command:Slack", "command:Sleep", "app:Sol"]
+        );
+    }
+
+    #[test]
+    fn keeps_the_order_sources_were_registered_in_for_equal_items() {
+        let items = Items::new(vec![fixed("b", &["Notes"]), fixed("a", &["Notes"])]);
+        assert_eq!(ids(&items, "notes"), ["b:Notes", "a:Notes"]);
+    }
+
+    #[test]
+    fn finds_the_items_of_other_sources_beside_an_empty_one() {
+        let items = Items::new(vec![fixed("empty", &[]), fixed("app", &["Notes"])]);
+        assert_eq!(ids(&items, "notes"), ["app:Notes"]);
+    }
+
+    #[test]
+    fn gives_the_page_the_id_name_and_icon_of_an_item() {
+        let item = Item::new(
+            "app",
+            "/Applications/メモ.app",
+            "メモ".to_owned(),
+            &["Notes".to_owned()],
+            "icon://localhost/1".to_owned(),
+        );
+        let json = serde_json::to_value(Hit::from(&item)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "id": "app:/Applications/メモ.app",
+                "name": "メモ",
+                "icon": "icon://localhost/1",
+            })
+        );
+    }
+
+    #[test]
+    fn finds_an_item_by_any_of_its_names() {
+        let item = Item::new(
+            "app",
+            "/a",
+            "メモ".to_owned(),
+            &["Notes".to_owned()],
+            String::new(),
+        );
+        assert_eq!(search::search([&item], "notes").len(), 1);
+        assert_eq!(search::search([&item], "めも").len(), 1);
+    }
+
+    #[test]
+    fn hands_the_key_to_the_source_of_the_kind() {
+        let items = Items::new(vec![fixed("app", &[]), fixed("command", &[])]);
+        assert_eq!(routed(&items, "command:sleep"), Ok(("command", "sleep")));
+        // Only the first ':' ends the kind: a path can hold more.
+        assert_eq!(
+            routed(&items, "app:/Applications/A:B.app"),
+            Ok(("app", "/Applications/A:B.app"))
+        );
+    }
+
+    #[test]
+    fn refuses_an_id_no_source_runs() {
+        let items = Items::new(vec![fixed("app", &[])]);
+        for id in ["window:left", "/Applications/Slack.app", "app:", ""] {
+            assert!(routed(&items, id).is_err(), "{id}");
+        }
+    }
+}

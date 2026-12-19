@@ -10,12 +10,12 @@ import {
 import {
   type Hit,
   hideLauncher,
-  onAppsChanged,
+  onItemsChanged,
   onLauncherHidden,
   onLauncherShown,
-  openApp,
   resizeLauncher,
-  searchApps,
+  runItem,
+  searchItems,
 } from "./backend";
 import {
   drawn,
@@ -28,8 +28,8 @@ import {
   type View,
 } from "./list";
 
-// The apps listed, which query they answer, and the list as it is seen: which
-// app is selected and how far the list is scrolled.
+// The items listed, which query they answer, and the list as it is seen: which
+// item is selected and how far the list is scrolled.
 type Results = { query: string; hits: Hit[]; view: View };
 
 const NO_RESULTS: Results = { query: "", hits: [], view: listed(0) };
@@ -52,16 +52,16 @@ function App() {
   // placement of the view in the state, the page still scrolls an earlier
   // list, and how far it is scrolled says nothing about this one.
   const shownPlacement = useRef(NO_RESULTS.view.placed);
-  // The query the latest search asked about, read when the apps change.
+  // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
 
-  // Lists the apps that match the text. With keepSelected, the app selected
+  // Lists the items that match the text. With keepSelected, the item selected
   // when the answer arrives stays selected, and the list stays where it is, if
-  // the app is still listed and the list answers the same text; after new
-  // text, the first app is selected and the list starts at the top.
+  // the item is still listed and the list answers the same text; after new
+  // text, the first item is selected and the list starts at the top.
   function search(text: string, keepSelected = false) {
     queryRef.current = text;
     const asked = ++searchCount.current;
@@ -70,12 +70,12 @@ function App() {
       return;
     }
 
-    void searchApps(text).then((hits) => {
+    void searchItems(text).then((hits) => {
       if (asked !== searchCount.current) return;
       setResults((current) => {
         const keep = keepSelected && current.query === text;
-        const path = keep ? current.hits[current.view.selected]?.path : undefined;
-        const selected = hits.findIndex((hit) => hit.path === path);
+        const id = keep ? current.hits[current.view.selected]?.id : undefined;
+        const selected = hits.findIndex((hit) => hit.id === id);
         const view =
           selected < 0 ? listed(hits.length) : relisted(current.view, hits.length, selected);
         return { query: text, hits, view };
@@ -83,7 +83,7 @@ function App() {
     });
   }
 
-  // Empties the input and the list of apps.
+  // Empties the input and the list of items.
   function empty() {
     setQuery("");
     search("");
@@ -102,7 +102,7 @@ function App() {
       empty();
       inputRef.current?.focus();
     });
-    const stopChanged = onAppsChanged(() => search(queryRef.current, true));
+    const stopChanged = onItemsChanged(() => search(queryRef.current, true));
 
     return () => {
       void stopHidden.then((stop) => stop());
@@ -112,7 +112,7 @@ function App() {
   }, []);
 
   // A press anywhere but in the input would take the keyboard from the input,
-  // and with it the keys that move the selection, open an app and hide the
+  // and with it the keys that move the selection, run an item and hide the
   // launcher. So nothing else in the window answers a press.
   useEffect(() => {
     function keepFocus(event: MouseEvent) {
@@ -171,7 +171,7 @@ function App() {
       const hit = results.hits[results.view.selected];
       if (!hit) return;
       event.preventDefault();
-      void openApp(hit.path);
+      void runItem(hit.id);
       return;
     }
 
@@ -216,18 +216,18 @@ function App() {
           style={LIST_SIZES}
           onScroll={(event) => see(event.currentTarget.scrollTop)}
         >
-          {/* Only the apps near the window are drawn. The padding stands in for the rest. */}
+          {/* Only the items near the window are drawn. The padding stands in for the rest. */}
           <ul
             className="rows"
             role="listbox"
-            aria-label="アプリ"
+            aria-label="候補"
             style={{ paddingTop: rows.before, paddingBottom: rows.after }}
           >
             {results.hits.slice(rows.first, rows.last).map((hit, offset) => {
               const index = rows.first + offset;
               return (
                 <li
-                  key={hit.path}
+                  key={hit.id}
                   className="hit"
                   role="option"
                   aria-selected={index === results.view.selected}
@@ -247,7 +247,7 @@ function App() {
   );
 }
 
-// ctrl+n moves the selection down one app and ctrl+p up one, as in Emacs and
+// ctrl+n moves the selection down one item and ctrl+p up one, as in Emacs and
 // the macOS text fields. Any other modifier makes it a different shortcut.
 // Caps Lock reports the letter in upper case, and changes nothing here.
 function selectionStep(event: KeyboardEvent): number {

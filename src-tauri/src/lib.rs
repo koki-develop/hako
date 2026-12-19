@@ -1,6 +1,7 @@
 mod apps;
 mod autostart;
 mod hotkey;
+mod items;
 mod launcher;
 mod logging;
 mod menu;
@@ -18,17 +19,23 @@ fn commit() -> &'static str {
 }
 
 pub fn run() {
+    // Every source of the launcher's items is registered here.
+    let apps = apps::Apps::default();
+    let icons = apps.clone();
     let builder = tauri::Builder::default()
         .plugin(autostart::plugin())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .menu(menu::build)
-        .manage(apps::Catalog::default())
-        .register_asynchronous_uri_scheme_protocol(apps::ICON_SCHEME, apps::serve_icon)
+        .manage(items::Items::new(vec![Box::new(apps)]))
+        .register_asynchronous_uri_scheme_protocol(
+            apps::ICON_SCHEME,
+            move |_context, request, responder| icons.serve_icon(request, responder),
+        )
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
-            apps::search_apps,
-            apps::open_app,
+            items::search_items,
+            items::run_item,
             logging::record_page_error,
         ])
         .on_window_event(launcher::on_window_event)
@@ -48,7 +55,7 @@ pub fn run() {
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
             tray::build(app)?;
-            apps::rebuild(app);
+            items::refresh(app);
             if !at_login {
                 launcher::show(app);
             }
