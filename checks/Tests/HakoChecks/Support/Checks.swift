@@ -7,7 +7,7 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct Checks {}
 
-/// Starts Hako from nothing, runs the check, then checks the record and stops
+/// Starts Hako from nothing on a tidy desktop, runs the check, then checks the record and stops
 /// Hako, whether the check failed or not. A check that failed leaves what the
 /// screen and Hako looked like as attachments.
 ///
@@ -19,6 +19,7 @@ func withHako(
     _ body: (Hako) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
+    tidyDesktop()
     try Record.clear()
     try before()
     try await Pointer.park()

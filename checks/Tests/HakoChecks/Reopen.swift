@@ -39,8 +39,6 @@ extension Checks {
         func reopen(_ way: HideWay) async throws {
             let name = way.testDescription
             try await withTestApps(TestApps.thirty) { _ in
-                // The launcher is hidden to the dark desktop.
-                tidyDesktop()
                 try await withHako(japanese) { hako in
                     let placement = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
@@ -53,23 +51,31 @@ extension Checks {
                     }
                     let recording = try await Recording.start(
                         left: Int(frame.minX), top: Int(placement.top), width: Int(frame.width))
-                    let started = ContinuousClock.now
-                    try await pause(.seconds(2))
-                    try await way.hide()
-                    try await Launcher.waitHidden(
-                        hako, "\(name) hides the launcher while it shows typed text")
-                    try await pause(.seconds(1))
                     // What is behind the launcher while it is hidden, for when the
                     // recording does not see the dark desktop.
                     let hidden = FileManager.default.temporaryDirectory.appending(
                         path: "hidden-\(way).png")
-                    try Screen.shootAll(to: hidden)
-                    try await pause(.seconds(1))
-                    try await Keyboard.optionSpace()
-                    try await Launcher.waitShown(
-                        hako, "Option+Space shows the launcher again after \(name)")
-                    try await pause(.seconds(15) - (ContinuousClock.now - started))
-                    let frames = try await recording.stop()
+                    let frames: [Frame]
+                    do {
+                        let started = ContinuousClock.now
+                        try await pause(.seconds(2))
+                        try await way.hide()
+                        try await Launcher.waitHidden(
+                            hako, "\(name) hides the launcher while it shows typed text")
+                        try await pause(.seconds(1))
+                        try Screen.shootAll(to: hidden)
+                        try await pause(.seconds(1))
+                        try await Keyboard.optionSpace()
+                        try await Launcher.waitShown(
+                            hako, "Option+Space shows the launcher again after \(name)")
+                        try await pause(.seconds(15) - (ContinuousClock.now - started))
+                        frames = try await recording.stop()
+                    } catch {
+                        // A recording left running would measure every frame for
+                        // the checks after this one.
+                        _ = try? await recording.stop()
+                        throw error
+                    }
 
                     let verdict = ReopenVerdict(frames)
                     if verdict.phase != 3 || verdict.withText != 0 {

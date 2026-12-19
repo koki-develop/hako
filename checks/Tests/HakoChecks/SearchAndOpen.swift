@@ -43,9 +43,6 @@ extension Checks {
                 try await Record.wait(
                     for: "the record says the Finder opened", in: hako,
                     lines: "opened .*Finder\\.app")
-                try check(
-                    try Record.count("failed to open an app") == 0,
-                    "an app that opened was recorded as failed")
             }
         }
     }

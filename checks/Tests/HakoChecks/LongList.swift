@@ -104,9 +104,6 @@ extension Checks {
                     try await apps.waitOpened(
                         "HakoCheck30", "Enter opens the last app of a long list")
                     try await Launcher.waitHidden(hako, "opening the last app hides the launcher")
-                    try check(
-                        try Record.count("failed to open an app") == 0,
-                        "an app that opened was recorded as failed")
                 }
             }
         }

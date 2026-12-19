@@ -14,15 +14,17 @@ extension Checks {
             try await withTestApps(TestApps.init) { apps in
                 try apps.make("HakoLogGone")
                 try await withHako(japanese) { hako in
+                    hako.opensAnAppThatFails = true
                     try await Launcher.waitShown(
                         hako, "starting Hako to open an app that will be gone shows the launcher")
                     try await Record.wait(
                         for: "the list of apps is rebuilt after the start", in: hako,
                         lines: "rebuilt the list of apps")
+                    let rebuilt = try Record.count("rebuilt the list of apps")
                     let placement = try await showAgain(hako)
                     try await Record.wait(
                         for: "the list of apps is rebuilt when the launcher is shown again",
-                        in: hako, lines: "rebuilt the list of apps", count: 2)
+                        in: hako, lines: "rebuilt the list of apps", count: rebuilt + 1)
                     try await Keyboard.type("hakologgone")
                     try await Launcher.waitHeight(
                         .list, placement, hako, "the app about to be removed is listed")
@@ -47,7 +49,8 @@ extension Checks {
                         for: "an app that could not be opened gives the keyboard back", in: hako,
                         seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
                     ) {
-                        try Desktop.frontmostApp().lowercased() != "hako"
+                        let front = try Desktop.frontmostApp()
+                        return !front.isEmpty && front.lowercased() != "hako"
                     }
                 }
             }

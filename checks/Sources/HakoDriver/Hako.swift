@@ -15,6 +15,9 @@ public final class Hako {
     public let standardError: URL
     /// What the checks pasted into the launcher, which the record must not keep.
     public private(set) var pasted: [String] = []
+    /// Whether the check opens an app that cannot be opened. Otherwise every app
+    /// Hako opened must be recorded as opened.
+    public var opensAnAppThatFails = false
 
     private init(process: Process, standardError: URL) {
         self.process = process
@@ -94,11 +97,17 @@ public final class Hako {
                 "the content security policy blocked what the page needs"
                     + " (\(blocked.count) lines, the first: \(first))")
         }
+        let failed = text.split(separator: "\n").filter { $0.contains("failed to open an app") }
+        if let first = failed.first, !opensAnAppThatFails {
+            problems.append("an app that opened was recorded as failed (\(first))")
+        }
         for words in pasted where text.contains(words) {
             problems.append("the record has the text pasted into the launcher (\(words))")
         }
         try check(problems.isEmpty, problems.joined(separator: "; "))
-        say("ok: the content security policy blocked nothing, and the record has nothing pasted")
+        say(
+            "ok: the content security policy blocked nothing, every app opened was recorded as"
+                + " opened, and the record has nothing pasted")
     }
 
     /// Prints the record, so that the log of the check shows it.
