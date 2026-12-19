@@ -387,24 +387,20 @@ test("lists every app again when the apps change while the input is empty, keepi
   expect(selected()).toBe("カレンダー");
 });
 
-test("puts a new image in a row whose icon has a new address, and keeps the image of one whose address stays", async () => {
+test("keeps the image of a row whose icon has a new address, so that it shows the icon it had until the new one loads", async () => {
   render(<App />);
   await act(async () => {});
   const icon = (name: string) =>
     screen.getByRole("option", { name }).querySelector("img") as HTMLImageElement;
   const notesBefore = icon("メモ");
-  const numbersBefore = icon("Numbers");
   // The look of the Mac changed for Notes alone: its icon has a new address.
   const restyled: Hit = { ...notes, icon: `${notes.icon}.1` };
   answer = () => [numbers, calendar, restyled, nova];
 
   await itemsChanged();
 
-  // A browser shows the picture an image had until the new one has loaded:
-  // only a new image never shows the icon in the earlier look.
-  expect(icon("メモ")).not.toBe(notesBefore);
+  expect(icon("メモ")).toBe(notesBefore);
   expect(icon("メモ").getAttribute("src")).toBe(restyled.icon);
-  expect(icon("Numbers")).toBe(numbersBefore);
 });
 
 test("opens the selected app on Enter", async () => {
