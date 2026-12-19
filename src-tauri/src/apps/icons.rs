@@ -236,6 +236,22 @@ mod tests {
     }
 
     #[test]
+    fn asks_once_for_an_icon_that_could_not_be_made() {
+        let asked = Arc::new(AtomicU8::new(0));
+        let count = Arc::clone(&asked);
+        let icons = Icons::new(move |_| {
+            count.fetch_add(1, Ordering::Relaxed);
+            None
+        });
+
+        let first = get(&icons, "/Applications/Slack.app", at(1));
+        let second = get(&icons, "/Applications/Slack.app", at(1));
+
+        assert_eq!((first, second), (None, None));
+        assert_eq!(asked.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn makes_the_icon_again_after_the_app_changed() {
         // A different picture each time one is made.
         let made = Arc::new(AtomicU8::new(0));

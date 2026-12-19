@@ -220,7 +220,8 @@ pub fn serve_icon<R: Runtime>(
         .app_handle()
         .state::<Catalog>()
         .answer_icon(request.uri().path(), move |response| {
-            responder.respond(response);
+            // The answer may go out from the thread that makes the icons.
+            platform::with_pool(|| responder.respond(response));
         });
 }
 
@@ -311,7 +312,7 @@ mod tests {
 
     #[test]
     fn does_not_start_a_rebuild_while_one_is_running() {
-        let catalog = Catalog::default();
+        let catalog = Catalog::new(|_| None);
         assert!(catalog.start_rebuild());
         assert!(!catalog.start_rebuild());
 
@@ -322,7 +323,7 @@ mod tests {
 
     #[test]
     fn opens_only_apps_in_the_list() {
-        let catalog = Catalog::default();
+        let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(vec![app("/Applications/Slack.app", 0)]);
         let mut opened = Vec::new();
         let mut open = |path: &Path| {
@@ -342,7 +343,7 @@ mod tests {
     fn opens_an_app_by_the_path_a_search_returned() {
         // A name whose voiced mark is kept apart, as macOS writes file names.
         let path = "/Applications/ク\u{3099}ラフ.app";
-        let catalog = Catalog::default();
+        let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(vec![app(path, 0)]);
         let hits = catalog.search("グラフ");
         let mut opened = Vec::new();
@@ -358,7 +359,7 @@ mod tests {
 
     #[test]
     fn gives_each_hit_the_address_of_its_icon() {
-        let catalog = Catalog::default();
+        let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(vec![
             app("/Applications/Slack.app", 5),
             app("/Applications/Slack Helper.app", 7),

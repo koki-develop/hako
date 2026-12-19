@@ -224,7 +224,7 @@ mod tests {
         .unwrap();
 
         let apps = collect(&[Location::Folder(folder.0.clone())], |_| "メモ".to_owned());
-        let catalog = Catalog::default();
+        let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(apps);
         for query in ["メモ", "notes", "display", "めも"] {
             let names: Vec<String> = catalog
@@ -251,7 +251,7 @@ mod tests {
         .unwrap();
 
         let apps = collect(&[Location::Folder(folder.0.clone())], |_| "Code".to_owned());
-        let catalog = Catalog::default();
+        let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(apps);
         let names: Vec<String> = catalog
             .search("visual")
@@ -263,7 +263,7 @@ mod tests {
 
     /// The address of the icon of the one app in `folder`.
     fn icon_address(folder: &TempFolder) -> String {
-        let catalog = Catalog::default();
+        let catalog = Catalog::new(|_| None);
         catalog.finish_rebuild(collect(&[Location::Folder(folder.0.clone())], |_| {
             "App".to_owned()
         }));
