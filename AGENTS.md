@@ -103,7 +103,7 @@ lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file match
 - `bun run doctor --staged`, when a JavaScript, TypeScript or HTML file is staged.
 - `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when a `.toml` or `.lock` file in `src-tauri/` is, which takes in `licenses/about.toml`).
 - The clippy for macOS (see the Rust commands), on the same files as clippy, when the commit is made on Linux. On a Mac, clippy is that check already.
-- `ghasec` on the staged workflows and `action.yml` files. Its online rules need a GitHub token, so the hook runs the others and CI runs them all.
+- `ghasec` on the staged workflows and `action.yml` files. Its online rules ask the GitHub API, so the hook runs the others and CI runs them all.
 - `betterleaks git --pre-commit --staged`, always.
 
 pre-push runs `betterleaks git`.
