@@ -22,4 +22,4 @@ jobs:
         run: |
           mkdir -p out
           swiftc -O probe/icon.swift -o out/icon
-          probe/icon2.sh
+          probe/icon3.sh

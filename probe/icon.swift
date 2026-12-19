@@ -41,6 +41,36 @@ if args.count == 4 && args[1] == "seticon" {
     exit(0)
 }
 // "watch <app> <icns-a> <icns-b>": the same process renders across changes.
+if args.count == 2 && args[1] == "app" {
+    // Like Hako: an app with a run loop on the main thread, icons made on a
+    // thread of its own.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let worker = Thread {
+        while let line = readLine() {
+            let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
+            var out = "?"
+            autoreleasepool {
+                switch parts[0] {
+                case "render": out = render(parts[1])
+                case "render-app":
+                    var appearance: NSAppearance!
+                    DispatchQueue.main.sync { appearance = NSApp.effectiveAppearance }
+                    appearance.performAsCurrentDrawingAppearance { out = render(parts[1]) }
+                    out += " (" + appearance.name.rawValue + ")"
+                case "defaults":
+                    let d = UserDefaults.standard
+                    out = "theme=\(d.string(forKey: "AppleIconAppearanceTheme") ?? "-") style=\(d.string(forKey: "AppleInterfaceStyle") ?? "-")"
+                default: break
+                }
+            }
+            print(out); fflush(stdout)
+        }
+        exit(0)
+    }
+    worker.start()
+    app.run()
+}
 if args.count == 2 && args[1] == "serve" {
     while let line = readLine() {
         let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
