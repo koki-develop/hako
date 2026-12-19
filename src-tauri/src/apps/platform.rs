@@ -1,21 +1,34 @@
 //! What only macOS can do for the apps: the name the Finder shows for one,
-//! its icon, and launching one.
+//! its icon in an appearance, hearing that the icon style changed, and
+//! launching one.
 
 #[cfg(target_os = "macos")]
 mod imp {
     use std::path::Path;
+    use std::ptr::NonNull;
     use std::sync::Mutex;
 
-    use block2::RcBlock;
+    use block2::{RcBlock, StackBlock};
     use objc2::AllocAnyThread;
     use objc2_app_kit::{
-        NSBitmapImageFileType, NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace,
-        NSGraphicsContext, NSImageInterpolation, NSRunningApplication, NSWorkspace,
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageFileType,
+        NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace, NSGraphicsContext,
+        NSImage, NSImageInterpolation, NSRunningApplication, NSWorkspace,
         NSWorkspaceOpenConfiguration,
     };
     use objc2_foundation::{
-        NSDictionary, NSError, NSFileManager, NSInteger, NSPoint, NSRect, NSSize, NSString, NSURL,
+        NSDictionary, NSError, NSFileManager, NSInteger, NSNotification, NSOperationQueue, NSPoint,
+        NSRect, NSSize, NSString, NSURL,
     };
+
+    use crate::apps::icons::Appearance;
+
+    /// What AppKit posts on the notification centre of `NSWorkspace` when the
+    /// icon style changes in System Settings. The SDK does not declare it, so
+    /// it is named by its value, which is its name: a symbol that is gone
+    /// would stop Hako from starting, while a name that is gone only goes
+    /// unheard.
+    const ICON_STYLE_CHANGED: &str = "NSWorkspaceIconAppearanceConfigurationDidChangeNotification";
 
     /// The side of the icons made, in pixels: the 28 points a row shows one
     /// at, on a display with two pixels to a point.
@@ -34,11 +47,26 @@ mod imp {
             .to_string()
     }
 
-    /// The icon the Finder shows, as a square PNG of [`ICON_PIXELS`]. An app
-    /// without an icon of its own gets the one macOS gives any such app.
-    pub fn icon_png(path: &Path) -> Option<Vec<u8>> {
+    /// The icon the Finder shows, in the icon style set now and drawn in
+    /// `appearance`, as a square PNG of [`ICON_PIXELS`]. An app without an
+    /// icon of its own gets the one macOS gives any such app.
+    pub fn icon_png(path: &Path, appearance: Appearance) -> Option<Vec<u8>> {
         let icon = NSWorkspace::sharedWorkspace()
             .iconForFile(&NSString::from_str(&path.to_string_lossy()));
+        png_of(&icon, appearance)
+    }
+
+    /// `image` drawn in `appearance`, as a square PNG of [`ICON_PIXELS`].
+    pub(super) fn png_of(image: &NSImage, appearance: Appearance) -> Option<Vec<u8>> {
+        // SAFETY: the names of the appearances are constants of AppKit, set
+        // before any code of Hako runs and never changed.
+        let name = unsafe {
+            match appearance {
+                Appearance::Light => NSAppearanceNameAqua,
+                Appearance::Dark => NSAppearanceNameDarkAqua,
+            }
+        };
+        let appearance = NSAppearance::appearanceNamed(name)?;
         // SAFETY: with no planes given, the bitmap allocates its own pixels,
         // and the other arguments describe pixels AppKit can draw into: red,
         // green, blue and alpha, 8 bits each. The name of the colour space is
@@ -64,13 +92,18 @@ mod imp {
         NSGraphicsContext::setCurrentContext(Some(&context));
         context.setImageInterpolation(NSImageInterpolation::High);
         let side = ICON_PIXELS as f64;
-        icon.drawInRect_fromRect_operation_fraction(
-            NSRect::new(NSPoint::ZERO, NSSize::new(side, side)),
-            // The whole icon.
-            NSRect::ZERO,
-            NSCompositingOperation::Copy,
-            1.0,
-        );
+        // An image picks what to draw by the appearance it is drawn in, and
+        // a thread of Hako's own has none unless one is set.
+        let draw = StackBlock::new(|| {
+            image.drawInRect_fromRect_operation_fraction(
+                NSRect::new(NSPoint::ZERO, NSSize::new(side, side)),
+                // The whole image.
+                NSRect::ZERO,
+                NSCompositingOperation::Copy,
+                1.0,
+            );
+        });
+        appearance.performAsCurrentDrawingAppearance(&draw);
         context.flushGraphics();
         NSGraphicsContext::restoreGraphicsState_class();
         // SAFETY: no properties are given, so none has a value of the wrong
@@ -82,6 +115,29 @@ mod imp {
             )
         }?;
         Some(png.to_vec())
+    }
+
+    /// Calls `changed` on the main thread each time macOS says the icon
+    /// style changed. Called on the main thread.
+    pub fn on_icon_style_change(changed: impl Fn() + Send + Sync + 'static) {
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| changed());
+        // SAFETY: no object is given, so none has the wrong type; the main
+        // queue runs the block on the main thread, which `changed` may run
+        // on as it may on any; and the block is Send and Sync, as it captures
+        // only `changed`.
+        unsafe {
+            // The centre keeps the block for as long as Hako runs, which is
+            // as long as it has to be heard, so the token that would stop it
+            // is not kept.
+            let _ = NSWorkspace::sharedWorkspace()
+                .notificationCenter()
+                .addObserverForName_object_queue_usingBlock(
+                    Some(&NSString::from_str(ICON_STYLE_CHANGED)),
+                    None,
+                    Some(&NSOperationQueue::mainQueue()),
+                    &block,
+                );
+        }
     }
 
     /// Launches the app at `path` as an app, and hands `done` what macOS
@@ -133,6 +189,8 @@ mod imp {
 mod imp {
     use std::path::Path;
 
+    use crate::apps::icons::Appearance;
+
     pub fn with_pool<R>(f: impl FnOnce() -> R) -> R {
         f()
     }
@@ -143,9 +201,12 @@ mod imp {
             .unwrap_or_default()
     }
 
-    pub fn icon_png(_path: &Path) -> Option<Vec<u8>> {
+    pub fn icon_png(_path: &Path, _appearance: Appearance) -> Option<Vec<u8>> {
         None
     }
+
+    /// Linux has no icon style, so it never changes.
+    pub fn on_icon_style_change(_changed: impl Fn() + Send + Sync + 'static) {}
 
     pub fn open(path: &Path, done: impl FnOnce(Result<(), String>) + Send + 'static) {
         done(Err(format!(
@@ -155,7 +216,7 @@ mod imp {
     }
 }
 
-pub use imp::{display_name, icon_png, open, with_pool};
+pub use imp::{display_name, icon_png, on_icon_style_change, open, with_pool};
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
@@ -165,7 +226,15 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant, SystemTime};
 
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::Bool;
+    use objc2_app_kit::{NSColor, NSImage, NSRectFill};
+    use objc2_foundation::{NSRect, NSSize};
+
+    use super::imp::png_of;
     use super::*;
+    use crate::apps::icons::Appearance;
     use crate::apps::testing::TempFolder;
 
     /// The width and the height a PNG says it has.
@@ -219,15 +288,48 @@ mod tests {
     }
 
     fn icon(app: &Path) -> Vec<u8> {
-        with_pool(|| icon_png(app)).expect("an icon")
+        with_pool(|| icon_png(app, Appearance::Light)).expect("an icon")
+    }
+
+    /// An image painted in the colour of labels, which is dark in the light
+    /// appearance and light in the dark one, made anew each time: an image
+    /// keeps what it was drawn as.
+    fn label_coloured() -> Retained<NSImage> {
+        let paint = RcBlock::new(|rect: NSRect| {
+            NSColor::labelColor().set();
+            NSRectFill(rect);
+            Bool::YES
+        });
+        NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(28.0, 28.0), false, &paint)
     }
 
     #[test]
-    fn makes_a_png_of_the_icon_of_an_app() {
-        let png = icon(Path::new("/System/Applications/TextEdit.app"));
+    fn makes_a_png_of_the_icon_of_an_app_in_either_appearance() {
+        let app = Path::new("/System/Applications/TextEdit.app");
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let png = with_pool(|| icon_png(app, appearance)).expect("an icon");
 
-        // The 28 points a row shows an icon at, with two pixels to a point.
-        assert_eq!(png_size(&png), (56, 56));
+            // The 28 points a row shows an icon at, with two pixels to a
+            // point.
+            assert_eq!(png_size(&png), (56, 56), "{appearance:?}");
+        }
+    }
+
+    #[test]
+    fn draws_on_a_thread_of_its_own_in_the_appearance_it_is_given() {
+        // As the icons are, on a thread of Hako's own.
+        let (light, dark) = std::thread::spawn(|| {
+            with_pool(|| {
+                (
+                    png_of(&label_coloured(), Appearance::Light).expect("a picture"),
+                    png_of(&label_coloured(), Appearance::Dark).expect("a picture"),
+                )
+            })
+        })
+        .join()
+        .unwrap();
+
+        assert_ne!(light, dark);
     }
 
     #[test]

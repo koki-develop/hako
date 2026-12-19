@@ -40,8 +40,13 @@ pub fn locations(home: Option<&Path>) -> Vec<Location> {
 }
 
 /// The apps in `locations`, each once, named by `display_name`, with the
-/// items they are listed as. A location that does not exist is skipped.
-pub fn collect(locations: &[Location], display_name: impl Fn(&Path) -> String) -> Vec<(App, Item)> {
+/// items they are listed as in the look the list numbers `look`. A location
+/// that does not exist is skipped.
+pub fn collect(
+    locations: &[Location],
+    display_name: impl Fn(&Path) -> String,
+    look: u64,
+) -> Vec<(App, Item)> {
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
     for location in locations {
@@ -68,6 +73,7 @@ pub fn collect(locations: &[Location], display_name: impl Fn(&Path) -> String) -
                 &display_name(&path),
                 &other_names,
                 changed(&path),
+                look,
             ));
         }
     }
@@ -150,7 +156,7 @@ mod tests {
 
     /// The file names of what `locations` collects, sorted.
     fn collected(locations: &[Location]) -> Vec<String> {
-        let mut names: Vec<String> = collect(locations, file_name)
+        let mut names: Vec<String> = collect(locations, file_name, 0)
             .iter()
             .map(|(app, _)| file_name(&app.path))
             .collect();
@@ -235,9 +241,13 @@ mod tests {
         )
         .unwrap();
 
-        let apps = collect(&[Location::Folder(folder.0.clone())], |_| "メモ".to_owned());
-        let catalog = Catalog::new(|_| None);
-        catalog.finish_rebuild(apps);
+        let apps = collect(
+            &[Location::Folder(folder.0.clone())],
+            |_| "メモ".to_owned(),
+            0,
+        );
+        let catalog = Catalog::new(|_, _| None);
+        catalog.list(apps);
         for query in ["メモ", "notes", "display", "めも"] {
             let names: Vec<String> = catalog
                 .search(query)
@@ -262,9 +272,13 @@ mod tests {
         )
         .unwrap();
 
-        let apps = collect(&[Location::Folder(folder.0.clone())], |_| "Code".to_owned());
-        let catalog = Catalog::new(|_| None);
-        catalog.finish_rebuild(apps);
+        let apps = collect(
+            &[Location::Folder(folder.0.clone())],
+            |_| "Code".to_owned(),
+            0,
+        );
+        let catalog = Catalog::new(|_, _| None);
+        catalog.list(apps);
         let names: Vec<String> = catalog
             .search("visual")
             .into_iter()
@@ -275,10 +289,12 @@ mod tests {
 
     /// The address of the icon of the one app in `folder`.
     fn icon_address(folder: &TempFolder) -> String {
-        let catalog = Catalog::new(|_| None);
-        catalog.finish_rebuild(collect(&[Location::Folder(folder.0.clone())], |_| {
-            "App".to_owned()
-        }));
+        let catalog = Catalog::new(|_, _| None);
+        catalog.list(collect(
+            &[Location::Folder(folder.0.clone())],
+            |_| "App".to_owned(),
+            0,
+        ));
         catalog.search("app")[0].icon().to_owned()
     }
 
@@ -304,7 +320,7 @@ mod tests {
         make_app_changed_at(&app, 1_000);
         let before = icon_address(&folder);
         assert!(
-            before.ends_with("?v=1000000000000.1000000000000"),
+            before.ends_with("?v=1000000000000.1000000000000.0"),
             "{before}"
         );
 
@@ -313,7 +329,10 @@ mod tests {
         set_modified(&app, 2_000);
 
         let after = icon_address(&folder);
-        assert!(after.ends_with("?v=2000000000000.1000000000000"), "{after}");
+        assert!(
+            after.ends_with("?v=2000000000000.1000000000000.0"),
+            "{after}"
+        );
     }
 
     #[test]
@@ -325,6 +344,9 @@ mod tests {
         set_modified(&app.join("Contents/Info.plist"), 2_000);
 
         let after = icon_address(&folder);
-        assert!(after.ends_with("?v=1000000000000.2000000000000"), "{after}");
+        assert!(
+            after.ends_with("?v=1000000000000.2000000000000.0"),
+            "{after}"
+        );
     }
 }

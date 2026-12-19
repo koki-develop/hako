@@ -81,6 +81,13 @@ func tidyDesktop() {
     } catch {
         say("could not tidy the desktop: \(error)")
     }
+    // Apart, so that it quits whatever else failed: the checks of the icon
+    // style open it, which it does not do while it quits.
+    do {
+        try SystemSettings.quit()
+    } catch {
+        say("could not quit System Settings: \(error)")
+    }
 }
 
 /// Hides the launcher Hako showed at its start and shows it again, as a person

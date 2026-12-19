@@ -36,23 +36,7 @@ public enum Screen {
     /// How many pixels of a picture have the test icon's colour, and the box
     /// they are in.
     public static func magenta(in url: URL) throws -> (count: Int, box: String) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { throw CheckFailure("cannot read \(url.path)") }
-        let width = image.width
-        let height = image.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer in
-            guard
-                let context = CGContext(
-                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        try check(drawn, "cannot read the pixels of \(url.path)")
+        let (width, height, pixels) = try read(url)
         var count = 0
         var (left, top, right, bottom) = (Int.max, Int.max, -1, -1)
         for y in 0..<height {
@@ -72,5 +56,49 @@ public enum Screen {
             }
         }
         return (count, count > 0 ? "\(left),\(top) to \(right),\(bottom)" : "nowhere")
+    }
+
+    /// The pixels of a picture inside `box`, given in pixels from its top left,
+    /// as red, green and blue from 0 to 1. A box partly outside the picture
+    /// gives the pixels inside it.
+    public static func colours(in url: URL, box: CGRect) throws -> [(Double, Double, Double)] {
+        let (width, height, pixels) = try read(url)
+        let box = box.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard !box.isNull, !box.isEmpty else { return [] }
+        var colours: [(Double, Double, Double)] = []
+        for y in Int(box.minY)..<Int(box.maxY) {
+            for x in Int(box.minX)..<Int(box.maxX) {
+                let at = (y * width + x) * 4
+                colours.append(
+                    (
+                        Double(pixels[at]) / 255, Double(pixels[at + 1]) / 255,
+                        Double(pixels[at + 2]) / 255
+                    ))
+            }
+        }
+        return colours
+    }
+
+    /// The width, the height and the pixels of a picture, red, green, blue and
+    /// alpha a byte each, from the top left.
+    private static func read(_ url: URL) throws -> (Int, Int, [UInt8]) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { throw CheckFailure("cannot read \(url.path)") }
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        try check(drawn, "cannot read the pixels of \(url.path)")
+        return (width, height, pixels)
     }
 }
