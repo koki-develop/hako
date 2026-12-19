@@ -19,12 +19,13 @@ The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and 
 - `tray.rs` — the menu bar icon and its menu.
 - `menu.rs` — the application menu, which is what makes ⌘C / ⌘V work in the input.
 - `autostart.rs` — starting at login. A start at login passes `--login`, and does not show the launcher.
+- `licenses/` (in `src-tauri/`, not `src-tauri/src/`) — the licenses of the libraries Hako is built with, which go in the app. `generate.sh` writes them, `about.toml` says which licenses a crate may have and where the text of a license is for the crates cargo-about finds none for, and `rust-crates.hbs` is the page cargo-about fills in. oxfmt leaves `.hbs` files alone (`ignorePatterns` in `.oxfmtrc.json`): it reads them as Glimmer templates, and cannot read this one.
 - `src/App.tsx` — the input and the list, a row of which is the icon of an app and its name. It asks Rust for the apps that match, opens the selected one, hides the launcher on Escape, sizes the window to what it shows, empties itself when Rust says the launcher was shown, and searches again when Rust says the apps changed. It draws only the rows `list.ts` says to, scrolls the list only when `list.ts` places it, and keeps the keyboard in the input when anything else is pressed.
 - `src/list.ts` — a list longer than the window that shows it: which row is selected, how far it is scrolled, and which rows are drawn. The sizes of the list are written here, and the page hands them to the CSS. Pure, no React and nothing about apps.
 - `src/uncaught.ts` — hands Rust the errors and rejections nothing on the page handled, for the record. `main.tsx` starts it before the first render.
 - `src/backend.ts` — what the page asks of Rust (`search_apps`, `open_app`, `hide_launcher`, `resize_launcher`, `record_page_error`) and hears from it (`launcher-shown`, `apps-changed`). The names of the commands and the events are written here and nowhere else in the page.
 
-The window (size, glass, no decorations) is declared in `src-tauri/tauri.conf.json`. `src-tauri/Info.plist` is merged into the bundle: it hides the Dock icon, and declares Japanese and English, without which macOS gives Hako the English names of apps.
+The window (size, glass, no decorations) is declared in `src-tauri/tauri.conf.json`. So is what goes in the app besides the code: the licenses, in `Contents/Resources/licenses`. `src-tauri/Info.plist` is merged into the bundle: it hides the Dock icon, and declares Japanese and English, without which macOS gives Hako the English names of apps.
 
 Development happens on Linux, so the Rust code has to compile there: APIs that exist on macOS alone go behind `#[cfg(target_os = "macos")]`, and crates that build only for Apple targets (objc2 and its frameworks) go under `[target.'cfg(target_os = "macos")'.dependencies]`. Linux builds are for `cargo check` and `cargo test`, not for use.
 
@@ -43,6 +44,7 @@ Hako keeps a record of what it did and what failed in `~/Library/Logs/me.koki.ha
 - **Frontend**: React 19 + TypeScript 7 + Vite 8
 - **Package manager**: Bun (not npm / pnpm / yarn). Tool versions managed by `mise`.
 - **Lint / format**: oxlint + react-doctor + oxfmt for the frontend, clippy + rustfmt for Rust
+- **Licenses of the libraries**: cargo-about for the crates, Vite for the packages in the page
 
 ## Commands
 
@@ -53,6 +55,7 @@ Hako keeps a record of what it did and what failed in `~/Library/Logs/me.koki.ha
 | `bun run build`     | `tsc && vite build` (typecheck + bundle)                                |
 | `bun run typecheck` | `tsc` (typecheck only)                                                  |
 | `bun run tauri`     | Tauri CLI passthrough (e.g. `bun run tauri dev`, `bun run tauri build`) |
+| `bun run licenses`  | Write the licenses of the libraries to `src-tauri/target/licenses`      |
 | `bun run lint`      | `oxlint --deny-warnings` (warnings fail)                                |
 | `bun run doctor`    | `react-doctor --no-telemetry` (React checks, warnings fail)             |
 | `bun run fmt`       | `oxfmt` (format)                                                        |
@@ -60,6 +63,8 @@ Hako keeps a record of what it did and what failed in `~/Library/Logs/me.koki.ha
 | `bun run test`      | `vitest run` once                                                       |
 
 `bun run doctor` also looks up each direct dependency, by name and version, at `firewall-api.socket.dev`, and passes when it cannot reach it. In CI and in an agent's session, react-doctor prints an "Agent guidance" block. It is the tool's own text, and where it differs from this file (it suggests `npx react-doctor@latest`), this file wins.
+
+`bun run tauri build` runs `bun run build`, builds the Rust code, then runs `bun run licenses`, and puts what that wrote in the app. Nothing else needs the licenses: `bun run tauri dev`, `cargo test` and clippy work without them. `bun run licenses` takes the licenses of the packages in the page from `dist/`, so on its own it comes after `bun run build`.
 
 The Rust commands run in `src-tauri/`:
 
@@ -84,6 +89,8 @@ Only versions published at least 7 days ago are installed.
 - **npm**: `bunfig.toml` enforces it (`minimumReleaseAge`), and versions are pinned exactly.
 - **Cargo**: nothing enforces it. Direct dependencies are pinned with `=` in `src-tauri/Cargo.toml`. After a change to `Cargo.lock`, check the publish date of every changed crate and pin back the ones that are too new with `cargo update -p <crate> --precise <version>`.
 
+The licenses in the app are written from `Cargo.lock` and from what Vite bundles, each time the app is built, so a dependency that is added, updated or removed needs nothing done by hand. Two things stop the build. One is a crate under a license that `accepted` in `src-tauri/licenses/about.toml` does not list: read the license, and add it to the list if Hako can be given to people under it. The other is a crate that comes with the text of its license where cargo-about does not find it, which it would replace with the text the license is published with, leaving out the crate's copyright notice: say where the text is, under `clarify` in `about.toml`. A crate that comes with no text gets the published one, and the page says so. The list of crates is wider than what is in the app: cargo-about also lists the crates that procedural macros are made of, which only run while Hako is built.
+
 The version of the app lives in `package.json` only. `src-tauri/tauri.conf.json` reads it from there.
 
 ## Git hooks
@@ -92,7 +99,7 @@ lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file match
 
 - `bun run lint` and `bun run fmt:check`, on the staged files they cover.
 - `bun run doctor --staged`, when a JavaScript, TypeScript or HTML file is staged.
-- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when `Cargo.toml` or `Cargo.lock` is).
+- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, on the whole of `src-tauri/`, when a Rust file is staged (clippy also when a `.toml` or `.lock` file in `src-tauri/` is, which takes in `licenses/about.toml`).
 - The clippy for macOS (see the Rust commands), on the same files as clippy, when the commit is made on Linux. On a Mac, clippy is that check already.
 - `betterleaks git --pre-commit --staged`, always.
 
@@ -109,7 +116,9 @@ Rust unit tests sit at the bottom of the module they cover, and what the tests o
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`.
 
 - `lint` (Ubuntu): `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
-- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, starts the app, presses its keys (Option+Space, Escape, typing, ctrl+n, ctrl+p, Enter), clicks and turns the wheel, to check that the launcher shows and hides, that apps are found, shown with their icons and opened, that a long list scrolls and keeps the selected app in the window, and what the record keeps, then uploads the dmg as the `hako-macos-arm64` artifact.
+- `build` (macOS, Apple silicon): `bun run tauri build`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `.github/scripts/check-app.sh`, which mounts the dmg, checks that the app has the licenses of its libraries, starts the app, presses its keys (Option+Space, Escape, typing, ctrl+n, ctrl+p, Enter), clicks and turns the wheel, to check that the launcher shows and hides, that apps are found, shown with their icons and opened, that a long list scrolls and keeps the selected app in the window, and what the record keeps, then uploads the dmg as the `hako-macos-arm64` artifact.
+
+The licenses are checked by `.github/scripts/check-licenses.sh`, against what cargo links into the app and what `package.json` depends on. It takes a folder, so it runs on Linux too, on what `bun run licenses` wrote: `.github/scripts/check-licenses.sh src-tauri/target/licenses aarch64-apple-darwin`.
 
 clippy sees only the code of the platform it checks for. CI runs it on macOS, where the app is built. The pre-commit hook runs it for the platform the commit is made on. Commits are made on Linux, which covers the Linux side, and there the hook runs it for macOS too, so that a mistake in the macOS side shows before CI does.
 

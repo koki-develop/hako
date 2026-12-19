@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "typecheck": "tsc",
     "tauri": "tauri",
+    "licenses": "src-tauri/licenses/generate.sh",
     "lint": "oxlint --deny-warnings",
     "doctor": "react-doctor --no-telemetry",
     "fmt": "oxfmt",
