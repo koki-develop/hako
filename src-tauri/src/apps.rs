@@ -32,7 +32,8 @@ const KIND: &str = "app";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
     path: PathBuf,
-    /// When it last changed, which is when its icon may have.
+    /// When its folder last changed, which is when macOS reads its icon
+    /// again.
     modified: SystemTime,
 }
 

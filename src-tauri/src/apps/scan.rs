@@ -98,12 +98,14 @@ fn is_bundle(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == "app") && path.is_dir()
 }
 
-/// When the app last changed: when its Info.plist did, which an update
-/// rewrites, or the app itself when it has none.
+/// When the folder of the app last changed, which is when macOS reads its
+/// icon again. Setting or removing a custom icon changes it, and so do an
+/// update that replaces the app and the end of a copy, which gives the folder
+/// the time of the original. A file rewritten inside the app does not, and
+/// macOS keeps the icon it had.
 fn modified(app: &Path) -> SystemTime {
-    [app.join("Contents/Info.plist").as_path(), app]
-        .into_iter()
-        .find_map(|path| fs::metadata(path).ok()?.modified().ok())
+    fs::metadata(app)
+        .and_then(|metadata| metadata.modified())
         .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
@@ -279,34 +281,42 @@ mod tests {
             .unwrap();
     }
 
+    /// An app whose Info.plist and folder last changed `seconds` after 1970.
+    fn make_app_changed_at(path: &Path, seconds: u64) {
+        make_app(path);
+        fs::write(path.join("Contents/Info.plist"), "").unwrap();
+        set_modified(&path.join("Contents/Info.plist"), seconds);
+        set_modified(path, seconds);
+    }
+
     #[test]
-    fn gives_an_app_another_icon_address_when_its_info_plist_is_rewritten() {
+    fn gives_an_app_another_icon_address_when_its_folder_changes() {
         let folder = TempFolder::new();
         let app = folder.join("Notes.app");
-        make_app(&app);
-        fs::write(app.join("Contents/Info.plist"), "").unwrap();
-        set_modified(&app.join("Contents/Info.plist"), 1_000);
+        make_app_changed_at(&app, 1_000);
         let before = icon_address(&folder);
         assert!(before.ends_with("?v=1000000000000"), "{before}");
 
-        set_modified(&app.join("Contents/Info.plist"), 2_000);
+        // As when a custom icon is set or removed, or a copy of the app is
+        // finished and its folder gets the time of the original back.
+        set_modified(&app, 2_000);
 
         let after = icon_address(&folder);
         assert!(after.ends_with("?v=2000000000000"), "{after}");
     }
 
     #[test]
-    fn tells_an_app_without_info_plist_changed_by_its_folder() {
+    fn keeps_the_icon_address_when_only_files_inside_the_app_change() {
         let folder = TempFolder::new();
         let app = folder.join("Notes.app");
-        make_app(&app);
-        set_modified(&app, 1_000);
+        make_app_changed_at(&app, 1_000);
         let before = icon_address(&folder);
-        assert!(before.ends_with("?v=1000000000000"), "{before}");
 
-        set_modified(&app, 2_000);
+        // macOS keeps handing out the icon it had until the folder changes.
+        set_modified(&app.join("Contents/Info.plist"), 2_000);
+        fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        fs::write(app.join("Contents/Resources/icon.icns"), "").unwrap();
 
-        let after = icon_address(&folder);
-        assert!(after.ends_with("?v=2000000000000"), "{after}");
+        assert_eq!(icon_address(&folder), before);
     }
 }
