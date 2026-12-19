@@ -5,16 +5,28 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import App from "./App";
 
-type Hit = { name: string; path: string };
+type Hit = { name: string; path: string; icon: string };
 type Call = { command: string; args: Record<string, unknown> };
 
-const notes: Hit = { name: "メモ", path: "/System/Applications/Notes.app" };
-const numbers: Hit = { name: "Numbers", path: "/Applications/Numbers.app" };
-const nova: Hit = { name: "Nova", path: "/Applications/Nova.app" };
+const notes: Hit = {
+  name: "メモ",
+  path: "/System/Applications/Notes.app",
+  icon: "icon://localhost/%2FSystem%2FApplications%2FNotes%2Eapp?v=1",
+};
+const numbers: Hit = {
+  name: "Numbers",
+  path: "/Applications/Numbers.app",
+  icon: "icon://localhost/%2FApplications%2FNumbers%2Eapp?v=2",
+};
+const nova: Hit = {
+  name: "Nova",
+  path: "/Applications/Nova.app",
+  icon: "icon://localhost/%2FApplications%2FNova%2Eapp?v=3",
+};
 // App 01 to App 30: more apps than the eight the list shows at once.
 const many: Hit[] = Array.from({ length: 30 }, (_, index) => {
   const name = `App ${String(index + 1).padStart(2, "0")}`;
-  return { name, path: `/Applications/${name}.app` };
+  return { name, path: `/Applications/${name}.app`, icon: `icon://localhost/${index + 1}` };
 });
 
 let calls: Call[];
@@ -136,6 +148,31 @@ test("lists the apps that match what is typed, with the first one selected", asy
   expect(callsOf("search_apps")).toEqual([{ command: "search_apps", args: { query: "n" } }]);
   expect(listed()).toEqual(["メモ", "Numbers", "Nova"]);
   expect(selected()).toBe("メモ");
+});
+
+test("shows the icon of each app before its name, from the address Rust gave", async () => {
+  render(<App />);
+
+  await type("n");
+
+  const icons = screen.getAllByRole("option").map((option) => {
+    const icon = option.querySelector("img");
+    // The icon comes first in the row, so the names start at the same place.
+    expect(option.firstElementChild).toBe(icon);
+    return icon?.getAttribute("src");
+  });
+  expect(icons).toEqual([notes.icon, numbers.icon, nova.icon]);
+  expect(listed()).toEqual(["メモ", "Numbers", "Nova"]);
+});
+
+test("names each row by its app alone for assistive technology", async () => {
+  render(<App />);
+
+  await type("n");
+
+  // The icon says nothing the name does not, so it is decoration.
+  expect(screen.queryAllByRole("img")).toEqual([]);
+  expect(screen.getByRole("option", { name: "メモ" })).toBe(screen.getAllByRole("option")[0]);
 });
 
 test("lists nothing and asks for nothing when the input is emptied", async () => {

@@ -54,14 +54,28 @@ body,
 }
 
 .hit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   box-sizing: border-box;
   height: var(--row-height);
   padding: 0 12px;
   border-radius: 8px;
-  overflow: hidden;
   color: CanvasText;
   font-size: 15px;
-  line-height: var(--row-height);
+}
+
+/* The icon keeps its place while its picture is on the way, so the names
+   start at the same place in every row. */
+.hit-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.hit-name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -4,8 +4,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-// An app as Rust lists it.
-export type Hit = { name: string; path: string };
+// An app as Rust lists it. Its icon is the address the picture is asked for
+// at, which Rust answers.
+export type Hit = { name: string; path: string; icon: string };
 
 // The apps the text finds, best first.
 export function searchApps(query: string): Promise<Hit[]> {

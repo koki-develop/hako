@@ -221,7 +221,9 @@ function App() {
                   aria-setsize={count}
                   aria-posinset={index + 1}
                 >
-                  {hit.name}
+                  {/* The name beside it says all the icon does, and a row is not for dragging. */}
+                  <img className="hit-icon" src={hit.icon} alt="" draggable={false} />
+                  <span className="hit-name">{hit.name}</span>
                 </li>
               );
             })}

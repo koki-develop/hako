@@ -33,32 +33,77 @@ fail() {
   exit 1
 }
 
-# Prints how many launcher windows the process has on screen, or with "frame"
-# the top and the height of the first one, in points from the top of the
-# screens. The menu bar icon is a window of the process too, so the width
-# tells them apart.
+# Prints how many launcher windows the process has on screen, with "frame" the
+# top and the height of the first one, in points from the top of the screens,
+# or with "id" the number macOS knows it by. The menu bar icon is a window of
+# the process too, so the width tells them apart.
 cat >"$workdir/windows.swift" <<'SWIFT'
 import CoreGraphics
 import Foundation
 
 let pid = Int(CommandLine.arguments[1])!
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-let launchers = windows.compactMap { window -> [String: Any]? in
+let launchers = windows.filter { window in
     guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber, owner.intValue == pid,
           let bounds = window[kCGWindowBounds as String] as? [String: Any],
           let width = bounds["Width"] as? NSNumber, width.doubleValue >= 700
-    else { return nil }
-    return bounds
+    else { return false }
+    return true
 }
-if CommandLine.arguments.count > 2 {
-    if let bounds = launchers.first {
+switch CommandLine.arguments.dropFirst(2).first {
+case "frame":
+    if let bounds = launchers.first?[kCGWindowBounds as String] as? [String: Any] {
         print((bounds["Y"] as! NSNumber).intValue, (bounds["Height"] as! NSNumber).intValue)
     }
-} else {
+case "id":
+    if let number = launchers.first?[kCGWindowNumber as String] as? NSNumber {
+        print(number.intValue)
+    }
+default:
     print(launchers.count)
 }
 SWIFT
 swiftc -O "$workdir/windows.swift" -o "$workdir/windows"
+
+# The colour of the icon one test app gets: nothing else on the screen has
+# it, so finding it in the launcher shows the icon was drawn. With "paint" it
+# writes a square PNG of that colour, and with "count" it prints how many
+# pixels of a picture have it, then the corners of the box they are in.
+cat >"$workdir/magenta.swift" <<'SWIFT'
+import AppKit
+
+let path = CommandLine.arguments[2]
+switch CommandLine.arguments[1] {
+case "paint":
+    let side = Int(CommandLine.arguments[3])!
+    let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    NSColor(deviceRed: 1, green: 0, blue: 1, alpha: 1).setFill()
+    NSRect(x: 0, y: 0, width: side, height: side).fill()
+    NSGraphicsContext.restoreGraphicsState()
+    try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+default:
+    let bitmap = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: path)))!
+    var count = 0
+    var (left, top, right, bottom) = (Int.max, Int.max, -1, -1)
+    for y in 0..<bitmap.pixelsHigh {
+        for x in 0..<bitmap.pixelsWide {
+            // The screen and the glass shift a colour a little, so near enough counts.
+            guard let colour = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                  colour.redComponent > 0.75, colour.greenComponent < 0.35, colour.blueComponent > 0.75
+            else { continue }
+            count += 1
+            (left, top, right, bottom) = (min(left, x), min(top, y), max(right, x), max(bottom, y))
+        }
+    }
+    print(count, count > 0 ? "\(left),\(top) to \(right),\(bottom)" : "nowhere")
+}
+SWIFT
+swiftc -O "$workdir/magenta.swift" -o "$workdir/magenta"
 
 launcher_windows() {
   "$workdir/windows" "$pid"
@@ -83,8 +128,14 @@ launcher_frame() {
   "$workdir/windows" "$pid" frame
 }
 
-# Waits until the launcher is as tall as the input alone ("input") or taller
-# ("list"), with its top where it was when the launcher was shown.
+# What a list of eight apps or more adds to the height of the launcher, in
+# points: the line above the list (1), the space around it (6 and 8) and the
+# eight rows of 40 it shows at once.
+eight_rows=335
+
+# Waits until the launcher is as tall as the input alone ("input"), taller
+# ("list") or as tall as the input and a list of eight apps or more ("eight
+# rows"), with its top where it was when the launcher was shown.
 wait_for_height() {
   local expected="$1" step="$2" top height
   for _ in $(seq 1 30); do
@@ -92,7 +143,8 @@ wait_for_height() {
     read -r top height <<<"$(launcher_frame)"
     if [[ -n "$height" && "$top" == "$shown_top" ]]; then
       if [[ "$expected" == "input" && "$height" == "$input_height" ]] ||
-        [[ "$expected" == "list" && "$height" -gt "$input_height" ]]; then
+        [[ "$expected" == "list" && "$height" -gt "$input_height" ]] ||
+        [[ "$expected" == "eight rows" && "$height" == "$((input_height + eight_rows))" ]]; then
         echo "ok: $step"
         return
       fi
@@ -100,6 +152,29 @@ wait_for_height() {
     sleep 0.5
   done
   fail "$step (top and height: $(launcher_frame), shown at $shown_top with $input_height)"
+}
+
+# Prints how many pixels of the launcher window have the colour of the test
+# icon, and where they are in the window.
+magenta_in_launcher() {
+  screencapture -x -o -l "$("$workdir/windows" "$pid" id)" "$workdir/launcher.png"
+  "$workdir/magenta" count "$workdir/launcher.png"
+}
+
+# Waits until the launcher shows the test icon. A row shows it at 28 points,
+# which is some 450 pixels of its colour on a display with one pixel a point.
+wait_for_icon() {
+  local step="$1" count where
+  for _ in $(seq 1 30); do
+    kill -0 "$pid" 2>/dev/null || fail "$step: Hako is no longer running"
+    read -r count where <<<"$(magenta_in_launcher)"
+    if [[ "$count" -ge 150 ]]; then
+      echo "ok: $step ($count pixels of its colour, at $where)"
+      return
+    fi
+    sleep 0.5
+  done
+  fail "$step ($count pixels of its colour, at $where)"
 }
 
 # Prints what assistive technology reads of the launcher. With no more
@@ -144,8 +219,13 @@ func find(_ role: String, in element: AXUIElement, depth: Int = 0) -> AXUIElemen
     return nil
 }
 
+// A row holds the icon and the name, and the name may be read on the row or
+// only on the text inside it.
 func name(_ row: AXUIElement) -> String {
-    attribute(row, "AXTitle") as? String ?? attribute(row, "AXValue") as? String ?? ""
+    for key in ["AXTitle", "AXValue", "AXDescription"] {
+        if let words = attribute(row, key) as? String, !words.isEmpty { return words }
+    }
+    return children(row).lazy.map(name).first { !$0.isEmpty } ?? ""
 }
 
 // The page is not there to read the first time anything asks for it. The
@@ -272,11 +352,23 @@ wait_for_front() {
 }
 
 # Makes an app in ~/Applications whose only job is to leave a file behind.
+# With "magenta" its icon is a square of that colour, and without it the app
+# has no icon of its own.
 make_test_app() {
-  local name="$1" marker="$2"
-  local bundle="$HOME/Applications/$name.app"
+  local name="$1" marker="$2" icon="${3:-}"
+  local bundle="$HOME/Applications/$name.app" icon_file=""
   test_apps+=("$bundle")
   mkdir -p "$bundle/Contents/MacOS"
+  if [[ "$icon" == "magenta" ]]; then
+    local iconset="$workdir/$name.iconset" points
+    mkdir "$iconset" "$bundle/Contents/Resources"
+    for points in 16 32 128 256 512; do
+      "$workdir/magenta" paint "$iconset/icon_${points}x${points}.png" "$points"
+      "$workdir/magenta" paint "$iconset/icon_${points}x${points}@2x.png" "$((points * 2))"
+    done
+    iconutil -c icns "$iconset" -o "$bundle/Contents/Resources/icon.icns"
+    icon_file=$'\t<key>CFBundleIconFile</key>\n\t<string>icon</string>'
+  fi
   cat >"$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -290,6 +382,7 @@ make_test_app() {
 	<string>$name</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+$icon_file
 </dict>
 </plist>
 PLIST
@@ -384,8 +477,10 @@ stop_app
 
 # Finding and opening apps, with Japanese as the language. The thirty test
 # apps, more than the list shows at once, have the same score for "hakocheck",
-# so the shorter-then-alphabetical order lists them from 01 to 30.
-for number in $(seq -w 1 30); do
+# so the shorter-then-alphabetical order lists them from 01 to 30. The first
+# has an icon and the others have none.
+make_test_app HakoCheck01 "$workdir/opened-01" magenta
+for number in $(seq -w 2 30); do
   make_test_app "HakoCheck$number" "$workdir/opened-$number"
 done
 "$executable" -AppleLanguages '(ja)' &
@@ -406,8 +501,12 @@ press "key code 49 using option down"
 wait_for_launcher 1 "Option+Space shows the launcher after an app was opened"
 wait_for_height input "the launcher shows the input alone again"
 
+read -r count where <<<"$(magenta_in_launcher)"
+[[ "$count" == 0 ]] || fail "the launcher has the colour of the test icon before an app is listed ($count pixels, at $where)"
+echo "ok: the launcher does not have the colour of the test icon before an app is listed"
 press 'keystroke "hakocheck"'
-wait_for_height list "the test apps are listed"
+wait_for_height "eight rows" "the test apps are listed, and the launcher stops growing at eight rows as tall as rows without icons were"
+wait_for_icon "the icon of the first test app is drawn in its row"
 press "key code 45 using control down"
 press "key code 36"
 wait_for_opened "02" "ctrl+n then Enter opens the app in the second row"
@@ -420,11 +519,6 @@ wait_for_launcher 1 "Option+Space shows the launcher for a long list"
 press 'keystroke "hakocheck"'
 wait_for_list "a long list starts at its first app, with eight apps in the window" \
   whole=8 first=HakoCheck01 selected=HakoCheck01 selected_whole=1
-# The list's border, its padding (6 and 8) and eight rows of 40.
-read -r top height <<<"$(launcher_frame)"
-[[ "$height" == "$((input_height + 335))" ]] ||
-  fail "the launcher stops growing at eight rows (height: $height, input alone: $input_height)"
-echo "ok: the launcher stops growing at eight rows"
 drawn="$("$workdir/list" "$pid" | sed -n 's/^drawn=//p')"
 [[ "$drawn" -ge 8 && "$drawn" -lt 30 ]] || fail "only the apps near the window are drawn (drawn: $drawn)"
 echo "ok: only the apps near the window are drawn"
