@@ -49,13 +49,13 @@ fi
 
 # A requirement the build satisfies is not enough: macOS keeps the DR of the
 # build it gave the permission to, so the DR itself has to stay the same.
-dr="$(codesign --display --requirements - "$app" 2>/dev/null | sed -n 's/^designated => //p')"
-if [[ "$dr" == "$expected_dr" ]]; then
+requirements="$(codesign --display --requirements - "$app" 2>/dev/null)"
+if [[ "$(sed -n 's/^designated => //p' <<<"$requirements")" == "$expected_dr" ]]; then
   echo "ok: the designated requirement is the one every build has"
 else
   fail "the designated requirement is not the one every build has
-  expected: $expected_dr
-  actual:   $dr"
+  expected: designated => $expected_dr
+  actual:   $requirements"
 fi
 if codesign --verify -R "=identifier \"me.koki.hako\" and $developer_id" "$app"; then
   echo "ok: the app is signed with the Developer ID of the team"
