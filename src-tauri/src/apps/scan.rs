@@ -100,9 +100,9 @@ fn is_bundle(path: &Path) -> bool {
 
 /// When the folder of the app last changed, which is when macOS reads its
 /// icon again. Setting or removing a custom icon changes it, and so do an
-/// update that replaces the app and the end of a copy, which gives the folder
-/// the time of the original. A file rewritten inside the app does not, and
-/// macOS keeps the icon it had.
+/// update that replaces the app and the end of a copy that keeps the times of
+/// the original, as the Finder's does. A file rewritten inside the app does
+/// not, and macOS keeps the icon it had.
 fn modified(app: &Path) -> SystemTime {
     fs::metadata(app)
         .and_then(|metadata| metadata.modified())
