@@ -767,6 +767,9 @@ wait_for_height list "the Finder is listed"
 press "key code 36"
 wait_for_front Finder "Enter opens the Finder"
 wait_for_launcher 0 "opening the Finder hides the launcher"
+# macOS says it opened after the launcher is hidden, and the record keeps
+# that, as it does for every app before.
+wait_for_log 'opened .*Finder\.app' 1 "the record says the Finder opened"
 
 # The record keeps nothing typed into the launcher.
 [[ -f "$log_file" ]] || fail "there is no record at $log_file"
@@ -812,7 +815,10 @@ wait_for_log '\[ERROR\]\[page\] unhandled rejection: macOS could not open .*Hako
 wait_for_launcher 0 "an app that could not be opened hides the launcher"
 # Hako is "hako" or "Hako", as it was started from its executable.
 hako_in_front() {
-  [[ "$(frontmost_app | tr '[:upper:]' '[:lower:]')" == hako ]]
+  local front
+  front="$(frontmost_app)" || fail "the app in front could not be read"
+  [[ -n "$front" ]] || fail "the app in front could not be read"
+  [[ "$(tr '[:upper:]' '[:lower:]' <<<"$front")" == hako ]]
 }
 for _ in $(seq 1 30); do
   hako_in_front || break
