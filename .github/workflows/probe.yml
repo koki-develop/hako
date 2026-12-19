@@ -1,0 +1,39 @@
+# A probe for DEV-391, not for merge.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-u1zfe6]
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$(cat probe-run-id)" -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
+      - name: Mount it
+        run: |
+          mkdir -p "$RUNNER_TEMP/mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" dmg/*.dmg
+          echo "HAKO_APP=$RUNNER_TEMP/mount/Hako.app" >> "$GITHUB_ENV"
+          sw_vers
+      - name: Probe
+        run: swift test --package-path checks --no-parallel --filter FirstShowProbe 2>&1 | grep -E "PROBE|passed|failed|FAILED|error|hako.log|INFO|ERROR" || true
