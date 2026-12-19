@@ -1,0 +1,327 @@
+//! What Hako remembers from one run to the next: one SQLite file, `hako.db`,
+//! in Hako's data folder. Each part of Hako that remembers something keeps its
+//! own tables there, and the migrations that make and change them are listed
+//! here, in order, one list for the whole of Hako. No Tauri types.
+//!
+//! The file holds what Hako learns on this Mac, such as which items were
+//! opened. Settings are kept apart from it.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use rusqlite::{Connection, ErrorCode};
+use rusqlite_migration::{M, MigrationDefinitionError, Migrations};
+
+/// The name of the file in Hako's data folder.
+pub const FILE_NAME: &str = "hako.db";
+
+/// Every change to the tables, oldest first. A migration that has shipped is
+/// never edited: a change is a new one at the end. Which of them a file has
+/// had is kept in SQLite's `user_version`, which nothing else may touch.
+const MIGRATIONS: &[M<'static>] = &[
+    // The items opened from the launcher: the id of the item and when it was
+    // opened, in milliseconds since 1970. See usage.rs.
+    M::up(
+        "CREATE TABLE item_uses (
+            item TEXT NOT NULL,
+            used_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX item_uses_used_at ON item_uses (used_at);",
+    ),
+];
+
+/// How long a write waits for another connection to the file to finish, as
+/// when Hako is started twice.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The open database. One connection, shared.
+pub struct Store {
+    connection: Mutex<Connection>,
+}
+
+impl Store {
+    /// Opens the database at `path`, making it and its folder if they are not
+    /// there, and brings its tables up to date.
+    ///
+    /// A file that is not a database, or is damaged, is set aside next to it
+    /// and a new one is made: what it held is lost, which is better than
+    /// remembering nothing from then on. A file made by a newer Hako is left
+    /// as it is, and so is one that cannot be opened for any other reason.
+    pub fn open(path: &Path) -> Result<Store, String> {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)
+                .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
+        }
+        match Store::try_open(path) {
+            Err(Failure::Broken(error)) => {
+                log::error!(
+                    "{} is not a database Hako can read ({error}); setting it aside and starting a new one",
+                    path.display()
+                );
+                set_aside(path)?;
+                Store::try_open(path).map_err(Failure::into_message)
+            }
+            opened => opened.map_err(Failure::into_message),
+        }
+    }
+
+    /// A database in memory, gone when it is dropped.
+    #[cfg(test)]
+    pub fn in_memory() -> Store {
+        let mut connection = Connection::open_in_memory().expect("an in-memory database opens");
+        migrations()
+            .to_latest(&mut connection)
+            .expect("the migrations apply to an empty database");
+        Store {
+            connection: Mutex::new(connection),
+        }
+    }
+
+    fn try_open(path: &Path) -> Result<Store, Failure> {
+        let mut connection = Connection::open(path).map_err(Failure::from)?;
+        configure(&connection).map_err(Failure::from)?;
+        migrations()
+            .to_latest(&mut connection)
+            .map_err(Failure::from)?;
+        Ok(Store {
+            connection: Mutex::new(connection),
+        })
+    }
+
+    /// The connection, for one piece of work. Hold it no longer than that:
+    /// every other user of the database waits for it.
+    pub fn connection(&self) -> MutexGuard<'_, Connection> {
+        // A panic while holding it leaves nothing half done: SQLite rolls back
+        // a transaction that was not committed.
+        self.connection
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// The migrations, as rusqlite_migration runs them.
+fn migrations() -> Migrations<'static> {
+    Migrations::from_slice(MIGRATIONS)
+}
+
+/// WAL lets a write go on while another connection reads, and NORMAL is the
+/// level of syncing SQLite recommends with it: a crash loses no data, a power
+/// cut at most the last writes.
+fn configure(connection: &Connection) -> rusqlite::Result<()> {
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.pragma_update(None, "journal_mode", "WAL")?;
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
+    Ok(())
+}
+
+/// Why opening the file failed.
+enum Failure {
+    /// The file is not a database, or is damaged.
+    Broken(String),
+    /// Anything else: the file is in use, cannot be written, was made by a
+    /// newer Hako, and so on.
+    Other(String),
+}
+
+impl Failure {
+    fn into_message(self) -> String {
+        match self {
+            Failure::Broken(message) | Failure::Other(message) => message,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for Failure {
+    fn from(error: rusqlite::Error) -> Failure {
+        let broken = matches!(
+            error.sqlite_error_code(),
+            Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+        );
+        if broken {
+            Failure::Broken(error.to_string())
+        } else {
+            Failure::Other(error.to_string())
+        }
+    }
+}
+
+impl From<rusqlite_migration::Error> for Failure {
+    fn from(error: rusqlite_migration::Error) -> Failure {
+        match error {
+            rusqlite_migration::Error::RusqliteError { err, .. } => Failure::from(err),
+            rusqlite_migration::Error::MigrationDefinition(
+                MigrationDefinitionError::DatabaseTooFarAhead,
+            ) => Failure::Other("the database was made by a newer Hako".to_owned()),
+            other => Failure::Other(other.to_string()),
+        }
+    }
+}
+
+/// Moves the file at `path` and the two files SQLite keeps beside it to the
+/// same names with `.broken` added, over the ones set aside before.
+fn set_aside(path: &Path) -> Result<(), String> {
+    for suffix in ["", "-wal", "-shm"] {
+        let from = with_suffix(path, suffix);
+        let to = with_suffix(&from, ".broken");
+        match std::fs::rename(&from, &to) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!("could not set {} aside: {error}", from.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+#[cfg(test)]
+pub mod testing {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// A folder of its own for one test, removed when it is dropped.
+    pub struct Folder(PathBuf);
+
+    impl Folder {
+        pub fn new() -> Folder {
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "hako-test-{}-{}",
+                std::process::id(),
+                COUNT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("a test folder is made");
+            Folder(path)
+        }
+
+        pub fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::Folder;
+    use super::*;
+
+    fn count_uses(store: &Store) -> i64 {
+        store
+            .connection()
+            .query_row("SELECT count(*) FROM item_uses", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn add_use(store: &Store) {
+        store
+            .connection()
+            .execute(
+                "INSERT INTO item_uses (item, used_at) VALUES ('app:/a', 1)",
+                [],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn the_migrations_are_valid() {
+        migrations().validate().unwrap();
+    }
+
+    #[test]
+    fn makes_the_file_and_its_folder_with_the_tables() {
+        let folder = Folder::new();
+        let path = folder.path().join("data").join(FILE_NAME);
+        let store = Store::open(&path).unwrap();
+        assert!(path.exists());
+        assert_eq!(count_uses(&store), 0);
+    }
+
+    #[test]
+    fn keeps_what_was_written_when_opened_again() {
+        let folder = Folder::new();
+        let path = folder.path().join(FILE_NAME);
+        add_use(&Store::open(&path).unwrap());
+        assert_eq!(count_uses(&Store::open(&path).unwrap()), 1);
+    }
+
+    #[test]
+    fn writes_ahead_of_the_file() {
+        let folder = Folder::new();
+        let store = Store::open(&folder.path().join(FILE_NAME)).unwrap();
+        let mode: String = store
+            .connection()
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn sets_aside_a_file_that_is_not_a_database_and_starts_again() {
+        let folder = Folder::new();
+        let path = folder.path().join(FILE_NAME);
+        let junk = vec![b'x'; 4096];
+        std::fs::write(&path, &junk).unwrap();
+        // What SQLite kept beside it does not belong to the new file.
+        std::fs::write(with_suffix(&path, "-wal"), b"wal").unwrap();
+
+        let store = Store::open(&path).unwrap();
+
+        assert_eq!(count_uses(&store), 0);
+        assert_eq!(std::fs::read(with_suffix(&path, ".broken")).unwrap(), junk);
+        add_use(&store);
+        assert_eq!(count_uses(&store), 1);
+    }
+
+    #[test]
+    fn leaves_a_file_made_by_a_newer_hako_as_it_is() {
+        let folder = Folder::new();
+        let path = folder.path().join(FILE_NAME);
+        {
+            let store = Store::open(&path).unwrap();
+            add_use(&store);
+            store
+                .connection()
+                .pragma_update(None, "user_version", 99)
+                .unwrap();
+        }
+
+        let error = Store::open(&path)
+            .err()
+            .expect("a newer file is not opened");
+
+        assert!(error.contains("newer Hako"), "{error}");
+        assert!(!with_suffix(&path, ".broken").exists());
+        let connection = Connection::open(&path).unwrap();
+        let uses: i64 = connection
+            .query_row("SELECT count(*) FROM item_uses", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(uses, 1);
+    }
+
+    #[test]
+    fn leaves_a_file_it_cannot_open_for_another_reason_as_it_is() {
+        let folder = Folder::new();
+        // A folder where the file should be: SQLite cannot open it, and it is
+        // not a damaged database.
+        let path = folder.path().join(FILE_NAME);
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(Store::open(&path).is_err());
+        assert!(path.is_dir());
+        assert!(!with_suffix(&path, ".broken").exists());
+    }
+}

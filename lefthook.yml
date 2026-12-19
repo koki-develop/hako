@@ -24,6 +24,9 @@ pre-commit:
         - run: test "$(uname)" = Darwin
       env:
         CC_aarch64_apple_darwin: clang
+        # SQLite's C needs the headers of macOS, which Linux does not have. A
+        # check links nothing, so it goes without them: see AGENTS.md.
+        LIBSQLITE3_SYS_USE_PKG_CONFIG: "1"
       run: cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings
     ghasec:
       glob:

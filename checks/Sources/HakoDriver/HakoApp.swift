@@ -2,13 +2,14 @@ import Foundation
 
 /// The built app the checks start: `HAKO_APP` names it.
 public enum HakoApp {
-    /// The checks delete Hako's record, close the Finder's windows and make apps
-    /// in ~/Applications, so they run on CI alone.
+    /// The checks delete Hako's record and what it remembers, close the Finder's
+    /// windows and make apps in ~/Applications, so they run on CI alone.
     public static func requireCI() throws {
         try check(
             ProcessInfo.processInfo.environment["CI"] == "true",
-            "the checks run on CI alone: they delete ~/Library/Logs/<Hako>, close the Finder's"
-                + " windows and make apps in ~/Applications")
+            "the checks run on CI alone: they delete ~/Library/Logs/<Hako> and"
+                + " ~/Library/Application Support/<Hako>, close the Finder's windows and make"
+                + " apps in ~/Applications")
     }
 
     public static func bundle() throws -> Bundle {
