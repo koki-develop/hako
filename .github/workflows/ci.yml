@@ -7,6 +7,13 @@ on:
     branches: [main]
   pull_request:
 
+# A new push to a pull request stops the run of its last one, which nobody is
+# waiting for, so that it does not hold Macs the new run needs. Each push to
+# main has its own group, and is never stopped.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     permissions:

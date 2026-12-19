@@ -1,0 +1,13 @@
+name: Rust cache
+description: Restore the crates Hako depends on, built, and save them on main
+
+runs:
+  using: composite
+  steps:
+    # After the setup action, which installs the Rust the key is made from.
+    # Only main saves: a pull request reads what main saved, so that the caches
+    # of pull requests do not push main's out of the repository's room.
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: src-tauri -> target
+        save-if: ${{ github.ref == 'refs/heads/main' }}
