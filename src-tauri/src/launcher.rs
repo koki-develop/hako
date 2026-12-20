@@ -23,16 +23,26 @@ const SHOWN_EVENT: &str = "launcher-shown";
 /// before the webview can draw anything new.
 const HIDDEN_EVENT: &str = "launcher-hidden";
 
-/// How far the glass is tinted toward black in dark mode, as dark as
-/// Spotlight, and toward white in light mode, so that the names on it read
-/// over a page of the other brightness too.
-const GLASS_TINT: f64 = 0.85;
+/// How far the glass is tinted toward black in dark mode and toward white in
+/// light mode on the major version of macOS, so that the names on it read over
+/// a page of the other brightness too. On macOS 26 it is as dark as Spotlight;
+/// macOS 27 draws the glass much darker on its own, and the same tint there
+/// leaves it black.
+fn glass_tint(macos: u64) -> f64 {
+    if macos >= 27 { 0.3 } else { 0.85 }
+}
 
 /// Finishes the window to the material `tauri.conf.json` put behind the page,
 /// and records which material that is. Once, before the launcher is first shown.
 pub fn finish(app: &AppHandle) {
-    match platform::finish(&window(app), corner_radius(app), GLASS_TINT) {
-        Ok(Material::LiquidGlass) => log::info!("the launcher shows Liquid Glass"),
+    let tint = glass_tint(platform::macos_version());
+    match platform::finish(&window(app), corner_radius(app), tint) {
+        Ok(Material::LiquidGlass) => {
+            log::info!(
+                "the launcher shows Liquid Glass, tinted {:.0}%",
+                tint * 100.0
+            );
+        }
         Ok(Material::Hud) => log::info!("the launcher shows the HUD"),
         Ok(Material::None) => log::error!("the launcher has no material"),
         Err(error) => log::error!("failed to finish the launcher's material: {error}"),
@@ -252,5 +262,21 @@ fn display(monitor: &Monitor) -> Display {
         width: monitor.size().width,
         height: monitor.size().height,
         scale_factor: monitor.scale_factor(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_glass_is_tinted_as_dark_as_spotlight_on_macos_26() {
+        assert_eq!(glass_tint(26), 0.85);
+    }
+
+    #[test]
+    fn the_glass_is_tinted_less_from_macos_27_which_draws_it_darker() {
+        assert_eq!(glass_tint(27), 0.3);
+        assert_eq!(glass_tint(28), 0.3);
     }
 }

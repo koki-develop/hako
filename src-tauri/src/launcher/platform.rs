@@ -1,5 +1,6 @@
 //! What only macOS can do for the launcher window: tell which material the
-//! window effect put behind the page, and finish the window to it.
+//! window effect put behind the page, and finish the window to it, and tell
+//! which version of macOS it runs on.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
 /// puts there before `setup` runs. Linux has none.
@@ -24,7 +25,7 @@ mod imp {
         NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor, NSGlassEffectView,
         NSView, NSWindow,
     };
-    use objc2_foundation::{NSArray, NSObjectNSDelayedPerforming};
+    use objc2_foundation::{NSArray, NSObjectNSDelayedPerforming, NSProcessInfo};
     use tauri::WebviewWindow;
 
     use super::Material;
@@ -71,6 +72,14 @@ mod imp {
         // it calls it.
         unsafe { object.performSelector_withObject_afterDelay(sel!(invalidateShadow), None, 0.0) };
         Ok(())
+    }
+
+    /// The major version of macOS Hako runs on.
+    pub fn macos_version() -> u64 {
+        let major = NSProcessInfo::processInfo()
+            .operatingSystemVersion()
+            .majorVersion;
+        u64::try_from(major).unwrap_or(0)
     }
 
     /// The launcher's NSWindow, which is only to be touched on the main thread.
@@ -135,6 +144,11 @@ mod imp {
     pub fn redraw_shadow(_window: &WebviewWindow) -> Result<(), String> {
         Ok(())
     }
+
+    /// Linux is no version of macOS.
+    pub fn macos_version() -> u64 {
+        0
+    }
 }
 
-pub use imp::{finish, redraw_shadow};
+pub use imp::{finish, macos_version, redraw_shadow};

@@ -17,7 +17,7 @@ extension Checks {
             "the names, the typed text and the placeholder read on the glass",
             arguments: [
                 MacLook(.light, .white), MacLook(.light, .black), MacLook(.dark, .white),
-                MacLook(.dark, .black),
+                MacLook(.dark, .black), MacLook(.dark, .white, reduceTransparency: true),
             ])
         func readable(_ look: MacLook) async throws {
             try await withGlassApps(look) { hako in
@@ -173,6 +173,17 @@ private func glassApps() throws -> TestApps {
 private let textContrast = 4.5
 private let edgeContrast = 3.0
 
+/// How far the selected row stands out from a plain row: at a glance, and in
+/// light mode no more than a row being pressed would. Gray on a light row
+/// shows more than on a dark one, so light mode asks less of it.
+private func selectedContrast(_ mode: MacLook.Mode) -> ClosedRange<Double> {
+    mode == .light ? 1.4...1.55 : 1.5...Double.infinity
+}
+
+/// How far the row under the pointer stands out from a plain row, more
+/// faintly than the selected row.
+private let pointerContrast = 1.2
+
 /// What the rows of the two test apps measure.
 private struct Rows {
     let picture: Picture
@@ -289,7 +300,8 @@ private func checkPlaceholder(_ hako: Hako, _ look: MacLook) async throws {
 }
 
 /// Types "hakoglass" and checks that the typed text, the selected row's name
-/// and the plain row's name read, and that the selected row stands out.
+/// and the plain row's name read, and that the selected row and the row under
+/// the pointer stand out.
 private func checkNames(_ hako: Hako, _ look: MacLook) async throws -> Rows {
     try await Keyboard.type("hakoglass")
     try await waitTwoRows(hako)
@@ -326,11 +338,26 @@ private func checkNames(_ hako: Hako, _ look: MacLook) async throws -> Rows {
     let selectedBackground = median(picture.luminances(in: background(selected)))
     let plainBackground = median(picture.luminances(in: background(plain)))
     let standsOut = contrast(selectedBackground, plainBackground)
+    let wanted = selectedContrast(look.mode)
     try check(
-        standsOut >= 1.15,
-        "the selected row stands out from the plain one, \(look)"
+        wanted.contains(standsOut),
+        "the selected row stands out from the plain one, \(look), at \(format(wanted.lowerBound))"
+            + (wanted.upperBound.isFinite ? " to \(format(wanted.upperBound))" : " or more")
             + " (contrast: \(format(standsOut)))")
     say("ok: the selected row stands out, \(look) (contrast: \(format(standsOut)))")
+
+    // The row under the pointer is lit once the pointer has moved, more
+    // faintly than the selected row.
+    try await Pointer.move(to: CGPoint(x: plain.midX, y: plain.midY))
+    let lit = try await settledPicture(hako)
+    let underPointer = contrast(median(lit.luminances(in: background(plain))), plainBackground)
+    try check(
+        underPointer >= pointerContrast && underPointer < standsOut,
+        "the row under the pointer stands out, less than the selected row, \(look)"
+            + " (contrast: \(format(underPointer)), the selected row's: \(format(standsOut)))")
+    say(
+        "ok: the row under the pointer stands out, less than the selected row, \(look)"
+            + " (contrast: \(format(underPointer)))")
     return Rows(picture: picture, plainBackground: plainBackground)
 }
 
