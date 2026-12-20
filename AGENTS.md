@@ -123,7 +123,7 @@ The version of the app lives in `package.json` only. `src-tauri/tauri.conf.json`
 
 ## Git hooks
 
-lefthook (`lefthook.yml`). `mise bootstrap` installs the hooks, in each clone. An agent's session starts from a clone of its own, so it runs `mise trust && mise bootstrap` (with mise from `npm i -g @jdxcode/mise` where it has none) before its first commit, and never commits or pushes with the hooks skipped.
+lefthook (`lefthook.yml`). `mise bootstrap` installs the hooks, in each clone. An agent's session starts from a clone of its own, so it runs `mise trust && mise bootstrap` (with mise from `npm i -g @jdxcode/mise` where it has none) before its first commit, and never commits or pushes with the hooks skipped. A mise that is not activated in the shell does not put the tools on `PATH`, where the hooks look for them, so it commits and pushes through mise: `mise exec -- git commit …` and `mise exec -- git push …`.
 
 pre-commit runs a check only when a staged file matches its `glob`:
 
