@@ -62,54 +62,6 @@ public final class Filming: NSObject, SCStreamOutput, @unchecked Sendable {
         return stills.map { ShowLook.measure($0, width: width, in: launcher) }
     }
 
-    /// PROBE: per stripe of 20 points, the edges and the mean grey of the
-    /// first frames that show the launcher.
-    public func stripes(_ looks: [ShowLook], in launcher: CGRect, count: Int) -> String {
-        let stills = lock.withLock { self.stills }
-        var lines: [String] = []
-        let left = Int(launcher.minX) / Self.scale + 4
-        let right = Int(launcher.maxX) / Self.scale - 4
-        let top = Int(launcher.minY) / Self.scale
-        let bottom = Int(launcher.maxY) / Self.scale
-        for (index, still) in stills.enumerated() where index < looks.count && looks[index].shown {
-            var parts: [String] = []
-            var y0 = top
-            while y0 < bottom {
-                var edges = 0
-                var sum = 0
-                var n = 0
-                for y in y0..<min(y0 + 10, bottom) {
-                    for x in left..<(right - 1) {
-                        let a = Int(still.pixels[y * width + x])
-                        let b = Int(still.pixels[y * width + x + 1])
-                        if abs(a - b) > 40 { edges += 1 }
-                        sum += a
-                        n += 1
-                    }
-                }
-                parts.append("\(edges)/\(sum / max(n, 1))")
-                y0 += 10
-            }
-            lines.append(String(format: "%.3f ", still.time) + parts.joined(separator: " "))
-            if lines.count >= count { break }
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    /// PROBE: writes the frames that show the launcher as PGM files.
-    public func dump(_ looks: [ShowLook], to folder: URL, count: Int) throws {
-        let stills = lock.withLock { self.stills }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var written = 0
-        for (index, still) in stills.enumerated() where index < looks.count && looks[index].shown {
-            var data = Data("P5\n\(width) \(height)\n255\n".utf8)
-            data.append(contentsOf: still.pixels)
-            try data.write(to: folder.appending(path: String(format: "%03d-%.3f.pgm", written, still.time)))
-            written += 1
-            if written >= count { break }
-        }
-    }
-
     public func stream(
         _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
         of type: SCStreamOutputType
@@ -148,25 +100,30 @@ public final class Filming: NSObject, SCStreamOutput, @unchecked Sendable {
 
 /// How the place of the launcher looks in one frame of the film: whether the
 /// top of it (the input) and the bottom of it (the last rows) stand out from
-/// the white desktop behind it, and how many edges of letters and icons it has.
+/// the white desktop behind it, how many edges of letters and icons it has,
+/// and its average grey.
 public struct ShowLook: Sendable, CustomStringConvertible {
     public let time: Double
     public let top: Bool
     public let bottom: Bool
     public let edges: Int
+    public let grey: Int
 
-    public init(time: Double, top: Bool, bottom: Bool, edges: Int) {
+    public init(time: Double, top: Bool, bottom: Bool, edges: Int, grey: Int) {
         self.time = time
         self.top = top
         self.bottom = bottom
         self.edges = edges
+        self.grey = grey
     }
 
     /// Some of the launcher is on the screen.
     public var shown: Bool { top || bottom }
 
     public var description: String {
-        String(format: "%.3f top %@ bottom %@ edges %d", time, "\(top)", "\(bottom)", edges)
+        String(
+            format: "%.3f top %@ bottom %@ edges %d grey %d", time, "\(top)", "\(bottom)", edges,
+            grey)
     }
 
     /// The launcher stands out from the white desktop where its average grey is
@@ -196,24 +153,34 @@ public struct ShowLook: Sendable, CustomStringConvertible {
             return count > 0 && sum / count < darker
         }
         var edges = 0
+        var sum = 0
+        var count = 0
         for y in (top + 2)..<(bottom - 2) {
-            for x in left..<(right - 1) where abs(grey(x, y) - grey(x + 1, y)) > 40 {
-                edges += 1
+            for x in left..<(right - 1) {
+                let here = grey(x, y)
+                if abs(here - grey(x + 1, y)) > 40 { edges += 1 }
+                sum += here
+                count += 1
             }
         }
         return ShowLook(
             time: still.time, top: band(top + 4, top + 26), bottom: band(bottom - 26, bottom - 4),
-            edges: edges)
+            edges: edges, grey: sum / max(count, 1))
     }
 }
 
 /// The verdict on a film of the launcher shown for the first time: from its
 /// first frame on the screen, it is as tall as it is once it has settled, and
-/// has as much on it.
+/// has as much on it. A frame of the whole launcher fading in, as macOS shows
+/// it the first time Hako comes forward, has all of it at less contrast over
+/// the desktop: it is lighter all over, and counts as whole.
 public struct FirstShowVerdict {
     /// The share of the edges of the settled launcher a frame of it needs to
     /// count as having its content: icons of other apps can come and go.
     static let content = 0.8
+    /// How much lighter than the settled launcher a frame is, on average, when
+    /// it is fading in over the white desktop.
+    static let fading = 40
 
     public let looks: [ShowLook]
 
@@ -233,7 +200,9 @@ public struct FirstShowVerdict {
             ]
         }
         let partial = shown.filter {
-            !$0.top || !$0.bottom || Double($0.edges) < Double(settled.edges) * Self.content
+            !$0.top || !$0.bottom
+                || (Double($0.edges) < Double(settled.edges) * Self.content
+                    && $0.grey < settled.grey + Self.fading)
         }
         guard !partial.isEmpty else { return [] }
         let first = partial[0]

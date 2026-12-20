@@ -4,13 +4,19 @@ import Testing
 /// The verdict on a film of the launcher shown for the first time, on frames
 /// made up here. It asks nothing of the screen, so it runs anywhere.
 @Suite struct FirstShowVerdictTests {
-    static let desktop = (top: false, bottom: false, edges: 0)
-    static let input = (top: true, bottom: false, edges: 30)
-    static let empty = (top: true, bottom: true, edges: 40)
-    static let whole = (top: true, bottom: true, edges: 1000)
+    typealias Kind = (top: Bool, bottom: Bool, edges: Int, grey: Int)
+    static let desktop: Kind = (false, false, 0, 255)
+    static let input: Kind = (true, false, 30, 200)
+    static let empty: Kind = (true, true, 40, 25)
+    static let whole: Kind = (true, true, 1000, 30)
+    /// The whole launcher fading in over the white desktop: lighter all over,
+    /// with its edges at less contrast.
+    static let fadingIn: Kind = (true, true, 480, 125)
+    /// The rows without their icons.
+    static let noIcons: Kind = (true, true, 600, 28)
 
-    static func look(_ time: Double, _ look: (top: Bool, bottom: Bool, edges: Int)) -> ShowLook {
-        ShowLook(time: time, top: look.top, bottom: look.bottom, edges: look.edges)
+    static func look(_ time: Double, _ kind: Kind) -> ShowLook {
+        ShowLook(time: time, top: kind.top, bottom: kind.bottom, edges: kind.edges, grey: kind.grey)
     }
 
     static func problems(_ looks: [ShowLook]) -> [String] {
@@ -27,7 +33,7 @@ import Testing
 
     @Test("passes when an icon of another app comes later")
     func iconComesLater() {
-        let fewer = (top: true, bottom: true, edges: 900)
+        let fewer: Kind = (true, true, 900, 30)
         #expect(Self.problems([Self.look(2, fewer), Self.look(3, Self.whole)]).isEmpty)
     }
 
@@ -44,6 +50,17 @@ import Testing
     func emptyFirst() {
         let problems = Self.problems([Self.look(2, Self.empty), Self.look(3, Self.whole)])
         #expect(problems.count == 1)
+        #expect(problems.first?.contains("in 1 of 2 frames") == true)
+    }
+
+    @Test("passes when the whole launcher fades in")
+    func fadesIn() {
+        #expect(Self.problems([Self.look(2, Self.fadingIn), Self.look(3, Self.whole)]).isEmpty)
+    }
+
+    @Test("fails when the rows first show without their icons")
+    func iconsLater() {
+        let problems = Self.problems([Self.look(2, Self.noIcons), Self.look(3, Self.whole)])
         #expect(problems.first?.contains("in 1 of 2 frames") == true)
     }
 
