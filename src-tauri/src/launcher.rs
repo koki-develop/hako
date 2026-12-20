@@ -252,8 +252,29 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
     if probe == "refinish" {
         finish(app);
     }
+    let mut full = None;
+    if wanted && probe == "smallshow" {
+        let w = window(app);
+        if let (Ok(size), Ok(scale)) = (w.outer_size(), w.scale_factor()) {
+            let logical = size.to_logical::<f64>(scale);
+            full = Some(logical);
+            let _ = w.set_size(tauri::LogicalSize::new(logical.width, 60.0));
+        }
+    }
     if wanted && let Err(error) = try_show(app) {
         log::error!("failed to show the launcher: {error}");
+    }
+    if let Some(logical) = full {
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            let inner = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                let _ =
+                    window(&inner).set_size(tauri::LogicalSize::new(logical.width, logical.height));
+                log::info!("PROBE grown");
+            });
+        });
     }
     if wanted && probe == "bump" {
         let w = window(app);
@@ -262,7 +283,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             let _ = w.set_size(tauri::LogicalSize::new(logical.width, 60.0));
             let handle = app.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(400));
+                std::thread::sleep(std::time::Duration::from_millis(1500));
                 let inner = handle.clone();
                 let _ = handle.run_on_main_thread(move || {
                     let _ = window(&inner)

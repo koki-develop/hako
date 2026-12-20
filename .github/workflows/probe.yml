@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [main, mainlike, bump]
+        variant: [smallshow, bump]
     permissions:
       contents: read
       actions: read
