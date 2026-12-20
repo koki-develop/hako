@@ -1072,10 +1072,10 @@ test("says it is ready once", async () => {
   expect(callsOf("launcher_ready")).toHaveLength(1);
 });
 
-test("says it is ready without the icons that have not loaded after a second", async () => {
+test("says it is ready without the icons that have not loaded after three seconds", async () => {
   await start();
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await new Promise((resolve) => setTimeout(resolve, 2900));
   });
   expect(callsOf("launcher_ready")).toEqual([]);
 
