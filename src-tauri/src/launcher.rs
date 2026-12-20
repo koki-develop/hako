@@ -79,22 +79,6 @@ pub fn finish(app: &AppHandle) {
     }
 }
 
-/// PROBE (not for merge): puts the window on the screen at the start.
-pub fn probe_early(app: &AppHandle) {
-    let probe = std::env::var("HAKO_PROBE").unwrap_or_default();
-    if probe != "earlyclear" && probe != "earlyvisible" {
-        return;
-    }
-    let window = window(app);
-    if let Err(error) = place(app, &window) {
-        log::error!("PROBE failed to place: {error}");
-    }
-    if let Err(error) = platform::show_unseen(&window, probe == "earlyclear") {
-        log::error!("PROBE failed to show early: {error}");
-    }
-    log::info!("PROBE early {probe}");
-}
-
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
 /// The items are brought up to date meanwhile, so an app installed since the
 /// last time is found. Until the page has drawn once, the launcher would show
@@ -102,12 +86,7 @@ pub fn probe_early(app: &AppHandle) {
 pub fn show(app: &AppHandle) {
     // The lock is let go before the window is touched: macOS can tell of the
     // window's focus while it is shown, and the launcher reads the state then.
-    let mainlike = std::env::var("HAKO_PROBE").is_ok_and(|p| p == "mainlike");
-    let asked = if mainlike {
-        Show::Now
-    } else {
-        readiness(app).show()
-    };
+    let asked = readiness(app).show();
     match asked {
         Show::Now => {
             if let Err(error) = try_show(app) {
@@ -130,9 +109,8 @@ pub fn hide(app: &AppHandle) {
 /// Shows the launcher, or hides it when it is showing. Until it is ready,
 /// nothing is on the screen to hide, so it is shown.
 pub fn toggle(app: &AppHandle) {
-    let mainlike = std::env::var("HAKO_PROBE").is_ok_and(|p| p == "mainlike");
     let ready = readiness(app).is_ready();
-    if !ready && !mainlike {
+    if !ready {
         show(app);
         return;
     }
@@ -192,18 +170,7 @@ pub fn launcher_ready(app: AppHandle) {
     if let Err(error) = place(&app, &window) {
         log::error!("failed to place the launcher: {error}");
     }
-    let probe = std::env::var("HAKO_PROBE").unwrap_or_default();
-    log::info!("PROBE variant {probe:?}");
-    if probe == "mainlike" {
-        return;
-    }
-    if probe == "noprewarm" {
-        drawn(&app, true);
-        return;
-    }
-    if !probe.starts_with("early")
-        && let Err(error) = platform::show_unseen(&window, probe != "noalpha")
-    {
+    if let Err(error) = platform::show_unseen(&window) {
         log::error!("failed to show the launcher out of sight: {error}");
     }
     if let Err(error) = app.emit(DRAW_EVENT, ()) {
@@ -243,55 +210,11 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
-    let probe = std::env::var("HAKO_PROBE").unwrap_or_default();
-    if probe != "noprewarm"
-        && let Err(error) = platform::hide_unseen(&window(app), probe != "noalpha")
-    {
+    if let Err(error) = platform::hide_unseen(&window(app)) {
         log::error!("failed to put the launcher out of sight: {error}");
-    }
-    if probe == "refinish" {
-        finish(app);
-    }
-    let mut full = None;
-    if wanted && probe == "smallshow" {
-        let w = window(app);
-        if let (Ok(size), Ok(scale)) = (w.outer_size(), w.scale_factor()) {
-            let logical = size.to_logical::<f64>(scale);
-            full = Some(logical);
-            let _ = w.set_size(tauri::LogicalSize::new(logical.width, 60.0));
-        }
     }
     if wanted && let Err(error) = try_show(app) {
         log::error!("failed to show the launcher: {error}");
-    }
-    if let Some(logical) = full {
-        let handle = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(1000));
-            let inner = handle.clone();
-            let _ = handle.run_on_main_thread(move || {
-                let _ =
-                    window(&inner).set_size(tauri::LogicalSize::new(logical.width, logical.height));
-                log::info!("PROBE grown");
-            });
-        });
-    }
-    if wanted && probe == "bump" {
-        let w = window(app);
-        if let (Ok(size), Ok(scale)) = (w.outer_size(), w.scale_factor()) {
-            let logical = size.to_logical::<f64>(scale);
-            let _ = w.set_size(tauri::LogicalSize::new(logical.width, 60.0));
-            let handle = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(1500));
-                let inner = handle.clone();
-                let _ = handle.run_on_main_thread(move || {
-                    let _ = window(&inner)
-                        .set_size(tauri::LogicalSize::new(logical.width, logical.height));
-                    log::info!("PROBE bumped");
-                });
-            });
-        }
     }
 }
 

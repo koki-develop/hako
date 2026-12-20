@@ -25,10 +25,13 @@ extension Checks {
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
                 if look.mode == .light, look.desktop == .black {
-                    // Tinted toward white, the glass is about 0.64 over the
-                    // black desktop; an opaque launcher would be about 0.91.
+                    // Tinted toward white, the glass is about 0.88 over the
+                    // black desktop, and about 0.64 once it has followed the
+                    // desktop, which macOS has it do only while it shows at
+                    // the height of the input alone. The opaque launcher, with
+                    // less transparency, is about 0.97.
                     try check(
-                        rows.plainBackground < 0.75,
+                        rows.plainBackground < 0.93,
                         "the glass lets the black desktop through"
                             + " (the plain row's background: \(rows.plainBackground))")
                     say("ok: the glass lets the black desktop through")
@@ -43,9 +46,10 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
-                // The glass that lets the black desktop through is about 0.64.
+                // The glass that lets the black desktop through is about 0.88
+                // at most.
                 try check(
-                    rows.plainBackground >= 0.85,
+                    rows.plainBackground >= 0.94,
                     "with less transparency, the launcher is opaque"
                         + " (the plain row's background: \(rows.plainBackground))")
                 say("ok: with less transparency, the launcher is opaque")
@@ -94,7 +98,7 @@ extension Checks {
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
                 // Over the black desktop, the glass tinted for light mode is
-                // about 0.64, and the one tinted for dark mode about 0.
+                // about 0.64 to 0.88, and the one tinted for dark mode about 0.
                 try check(
                     rows.plainBackground >= 0.2,
                     "in light mode, the glass is tinted for light"
