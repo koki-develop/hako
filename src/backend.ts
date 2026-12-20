@@ -10,9 +10,12 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 // which Rust answers.
 export type Hit = { id: string; name: string; icon: string };
 
-// The items the text finds, best first.
-export function searchItems(query: string): Promise<Hit[]> {
-  return invoke<Hit[]>("search_items", { query });
+// The items the text finds, best first, and whether every kind of item had
+// been listed: while Hako starts, some may not be yet.
+export type Answer = { hits: Hit[]; complete: boolean };
+
+export function searchItems(query: string): Promise<Answer> {
+  return invoke<Answer>("search_items", { query });
 }
 
 // Runs the item with an id the launcher listed: opening an app also hides the
@@ -34,6 +37,22 @@ export function hideLauncher(): Promise<void> {
 // Makes the window as tall as the page, in points.
 export function resizeLauncher(height: number): Promise<void> {
   return invoke("resize_launcher", { height });
+}
+
+// Says the page has its first full list, sized the window to it and has the
+// icons of its rows, so that Rust can have it draw once out of sight.
+export function launcherReady(): Promise<void> {
+  return invoke("launcher_ready");
+}
+
+// Says the page has drawn out of sight.
+export function launcherDrawn(): Promise<void> {
+  return invoke("launcher_drawn");
+}
+
+// Rust asks the page to draw once while the launcher is out of sight.
+export function onLauncherDraw(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-draw", handler);
 }
 
 // Rust says so each time it shows the launcher.

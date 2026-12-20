@@ -56,6 +56,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .menu(menu::build)
         .manage(items::Items::new(vec![Box::new(apps)], usage))
+        .manage(launcher::State::new())
         .register_asynchronous_uri_scheme_protocol(
             apps::ICON_SCHEME,
             move |_context, request, responder| icons.serve_icon(request, responder),
@@ -63,6 +64,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
+            launcher::launcher_ready,
+            launcher::launcher_drawn,
             items::search_items,
             items::run_item,
             logging::record_page_error,

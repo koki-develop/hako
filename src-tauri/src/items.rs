@@ -27,8 +27,8 @@ pub trait Source: Send + Sync {
     /// The kind of its items, the part of their ids before the first ':'.
     fn kind(&self) -> &'static str;
 
-    /// Its items as they are now.
-    fn items(&self) -> Arc<[Item]>;
+    /// Its items as they are now, and whether it has listed them yet.
+    fn listed(&self) -> Listed;
 
     /// Whether all its items are listed when nothing is typed, after the ones
     /// used lately. A source whose items are not leaves this out: then only
@@ -47,6 +47,33 @@ pub trait Source: Send + Sync {
     /// Runs its item with `key`. The source records its own failures; the
     /// outcome goes to the page as it is.
     fn run(&self, app: &AppHandle, key: &str) -> Outcome;
+}
+
+/// The items of a source as they are now, and whether the source has listed
+/// them at least once: a source that finds its items in the background has
+/// none until then, which is not the same as having none to list. Both come
+/// from one reading, so they cannot disagree.
+pub struct Listed {
+    pub items: Arc<[Item]>,
+    pub complete: bool,
+}
+
+impl Listed {
+    /// Items the source has listed.
+    pub fn complete(items: Arc<[Item]>) -> Listed {
+        Listed {
+            items,
+            complete: true,
+        }
+    }
+
+    /// What the source has before it has listed its items: none.
+    pub fn not_yet() -> Listed {
+        Listed {
+            items: Arc::new([]),
+            complete: false,
+        }
+    }
 }
 
 /// How running an item ended: known at once, or reported by its source once
@@ -142,6 +169,15 @@ impl Searchable for Item {
     }
 }
 
+/// What the webview gets for a search: the items found, and whether every
+/// source had listed its items, so that the list is the one Hako has and not
+/// the one it has while it starts.
+#[derive(Debug, Serialize)]
+pub struct Answer {
+    hits: Vec<Hit>,
+    complete: bool,
+}
+
 /// An item as the webview gets it.
 #[derive(Debug, Serialize)]
 pub struct Hit {
@@ -184,25 +220,28 @@ impl Items {
     }
 
     /// The items of every source that `query` finds at `now`, in one order,
-    /// best first.
-    fn search(&self, query: &str, now: i64) -> Vec<Hit> {
+    /// best first, and whether every source had listed its items.
+    fn search(&self, query: &str, now: i64) -> Answer {
         let weights = self.usage.weights(now);
         let weight = |item: &Item| weights.of(&item.id);
         let empty = search::is_blank(query);
-        let lists: Vec<(bool, Arc<[Item]>)> = self
+        let lists: Vec<(bool, Listed)> = self
             .sources
             .iter()
-            .map(|source| (!empty || source.listed_when_empty(), source.items()))
+            .map(|source| (!empty || source.listed_when_empty(), source.listed()))
             .collect();
-        let candidates = lists.iter().flat_map(|(all, items)| {
-            items
+        let complete = lists.iter().all(|(_, listed)| listed.complete);
+        let candidates = lists.iter().flat_map(|(all, listed)| {
+            listed
+                .items
                 .iter()
                 .filter(move |item| *all || weight(item) >= search::FREQUENT)
         });
-        search::search(candidates, query, weight)
+        let hits = search::search(candidates, query, weight)
             .into_iter()
             .map(Hit::from)
-            .collect()
+            .collect();
+        Answer { hits, complete }
     }
 
     /// The source that runs the item with `id`, and its key there.
@@ -229,9 +268,10 @@ pub fn changed(app: &AppHandle) {
     }
 }
 
-/// The items `query` finds, best first.
+/// The items `query` finds, best first, and whether every source had listed
+/// its items.
 #[tauri::command]
-pub fn search_items(items: State<Items>, query: String) -> Vec<Hit> {
+pub fn search_items(items: State<Items>, query: String) -> Answer {
     items.search(&query, usage::now())
 }
 
@@ -278,14 +318,19 @@ mod tests {
         kind: &'static str,
         items: Arc<[Item]>,
         listed_when_empty: bool,
+        complete: bool,
     }
 
     impl Source for Fixed {
         fn kind(&self) -> &'static str {
             self.kind
         }
-        fn items(&self) -> Arc<[Item]> {
-            Arc::clone(&self.items)
+        fn listed(&self) -> Listed {
+            if self.complete {
+                Listed::complete(Arc::clone(&self.items))
+            } else {
+                Listed::not_yet()
+            }
         }
         fn listed_when_empty(&self) -> bool {
             self.listed_when_empty
@@ -318,6 +363,17 @@ mod tests {
             kind,
             items,
             listed_when_empty,
+            complete: true,
+        })
+    }
+
+    /// A source of `kind` that has not listed its items yet.
+    fn not_listed_yet(kind: &'static str) -> Box<dyn Source> {
+        Box::new(Fixed {
+            kind,
+            items: Arc::new([]),
+            listed_when_empty: true,
+            complete: false,
         })
     }
 
@@ -332,6 +388,7 @@ mod tests {
     fn ids(items: &Items, query: &str) -> Vec<String> {
         items
             .search(query, NOW)
+            .hits
             .into_iter()
             .map(|hit| hit.id)
             .collect()
@@ -483,6 +540,19 @@ mod tests {
         let items = sources(vec![fixed("app", &["Notes"]), fixed("command", &["Notes"])]);
         items.usage.record("command:Notes", NOW).unwrap();
         assert_eq!(ids(&items, "notes"), ["command:Notes", "app:Notes"]);
+    }
+
+    #[test]
+    fn answers_complete_once_every_source_has_listed_its_items() {
+        let listed = sources(vec![fixed("app", &["Safari"]), fixed("clip", &[])]);
+        assert!(listed.search("", NOW).complete);
+        assert!(listed.search("saf", NOW).complete);
+
+        let starting = sources(vec![fixed("app", &["Safari"]), not_listed_yet("clip")]);
+        let answer = starting.search("", NOW);
+        assert!(!answer.complete);
+        // What the others have listed is still found.
+        assert_eq!(answer.hits.len(), 1);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! What only macOS can do for the launcher window: tell which material the
-//! window effect put behind the page, and finish the window to it, and tell
-//! which version of macOS it runs on.
+//! window effect put behind the page, finish the window to it, put it on the
+//! screen out of sight for its page to draw, and tell which version of macOS
+//! it runs on.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
 /// puts there before `setup` runs. Linux has none.
@@ -71,6 +72,27 @@ mod imp {
         // argument, and nothing is passed. The run loop keeps the window until
         // it calls it.
         unsafe { object.performSelector_withObject_afterDelay(sel!(invalidateShadow), None, 0.0) };
+        Ok(())
+    }
+
+    /// Puts the window in front of the others but out of sight: clear, letting
+    /// clicks through, and without the keyboard or bringing Hako forward, so
+    /// that its webview draws without anyone seeing it.
+    pub fn show_unseen(window: &WebviewWindow) -> Result<(), String> {
+        let ns_window = ns_window(window)?;
+        ns_window.setAlphaValue(0.0);
+        ns_window.setIgnoresMouseEvents(true);
+        ns_window.orderFrontRegardless();
+        Ok(())
+    }
+
+    /// Takes the window off the screen and gives it back what `show_unseen`
+    /// took, so that it shows as any other time.
+    pub fn hide_unseen(window: &WebviewWindow) -> Result<(), String> {
+        let ns_window = ns_window(window)?;
+        ns_window.orderOut(None);
+        ns_window.setIgnoresMouseEvents(false);
+        ns_window.setAlphaValue(1.0);
         Ok(())
     }
 
@@ -145,10 +167,18 @@ mod imp {
         Ok(())
     }
 
+    pub fn show_unseen(_window: &WebviewWindow) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn hide_unseen(_window: &WebviewWindow) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Linux is no version of macOS.
     pub fn macos_version() -> u64 {
         0
     }
 }
 
-pub use imp::{finish, macos_version, redraw_shadow};
+pub use imp::{finish, hide_unseen, macos_version, redraw_shadow, show_unseen};

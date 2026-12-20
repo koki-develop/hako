@@ -1,6 +1,10 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
 mod platform;
+mod readiness;
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, Theme, WebviewWindow,
@@ -10,6 +14,7 @@ use tauri::{
 use crate::items;
 use crate::placement::{self, Display, Point};
 use platform::Material;
+use readiness::{Readiness, Show};
 
 /// The label `tauri.conf.json` gives the one window by default.
 const WINDOW_LABEL: &str = "main";
@@ -22,6 +27,31 @@ const SHOWN_EVENT: &str = "launcher-shown";
 /// while nobody sees it: macOS shows the window again with what it drew last,
 /// before the webview can draw anything new.
 const HIDDEN_EVENT: &str = "launcher-hidden";
+
+/// Tells the webview to draw once while the launcher is out of sight, and to
+/// say when it has, with `launcher_drawn`.
+const DRAW_EVENT: &str = "launcher-draw";
+
+/// How long the launcher waits for the page to draw out of sight before it
+/// goes on without: it is then shown as it comes, which a Mac where the page
+/// cannot draw out of sight still does.
+const DRAW_WAIT: Duration = Duration::from_secs(2);
+
+/// Whether the launcher can be shown yet, and when Hako started, which the
+/// record measures from.
+pub struct State {
+    readiness: Mutex<Readiness>,
+    started: Instant,
+}
+
+impl State {
+    pub fn new() -> State {
+        State {
+            readiness: Mutex::default(),
+            started: Instant::now(),
+        }
+    }
+}
 
 /// How far the glass is tinted toward black in dark mode and toward white in
 /// light mode on the major version of macOS, so that the names on it read over
@@ -51,23 +81,39 @@ pub fn finish(app: &AppHandle) {
 
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
 /// The items are brought up to date meanwhile, so an app installed since the
-/// last time is found.
+/// last time is found. Until the page has drawn once, the launcher would show
+/// an empty window, so it is shown once the page has.
 pub fn show(app: &AppHandle) {
-    if let Err(error) = try_show(app) {
-        log::error!("failed to show the launcher: {error}");
+    // The lock is let go before the window is touched: macOS can tell of the
+    // window's focus while it is shown, and the launcher reads the state then.
+    let asked = readiness(app).show();
+    match asked {
+        Show::Now => {
+            if let Err(error) = try_show(app) {
+                log::error!("failed to show the launcher: {error}");
+            }
+        }
+        Show::Later => log::info!("the launcher shows once its page has drawn"),
     }
     items::refresh(app);
 }
 
 /// Hides the launcher and hands the keyboard back to the app that had it.
 pub fn hide(app: &AppHandle) {
+    readiness(app).hide();
     if let Err(error) = try_hide(app) {
         log::error!("failed to hide the launcher: {error}");
     }
 }
 
-/// Shows the launcher, or hides it when it is showing.
+/// Shows the launcher, or hides it when it is showing. Until it is ready,
+/// nothing is on the screen to hide, so it is shown.
 pub fn toggle(app: &AppHandle) {
+    let ready = readiness(app).is_ready();
+    if !ready {
+        show(app);
+        return;
+    }
     match window(app).is_visible() {
         Ok(true) => hide(app),
         Ok(false) => show(app),
@@ -103,6 +149,72 @@ pub fn return_keyboard(app: &AppHandle) {
     });
     if let Err(error) = asked {
         log::error!("failed to give the keyboard back: {error}");
+    }
+}
+
+/// The page has its first full list, sized the window to it and has the
+/// icons of its rows: the launcher puts the window, unseen, where it shows,
+/// so that the page draws once. A page that says so again changes nothing.
+#[tauri::command]
+pub fn launcher_ready(app: AppHandle) {
+    let started = readiness(&app).page_ready();
+    if !started {
+        return;
+    }
+    let state = app.state::<State>();
+    log::info!(
+        "the launcher's page is ready, {} ms after the start",
+        state.started.elapsed().as_millis()
+    );
+    let window = window(&app);
+    if let Err(error) = place(&app, &window) {
+        log::error!("failed to place the launcher: {error}");
+    }
+    if let Err(error) = platform::show_unseen(&window) {
+        log::error!("failed to show the launcher out of sight: {error}");
+    }
+    if let Err(error) = app.emit(DRAW_EVENT, ()) {
+        log::error!("failed to ask the webview to draw: {error}");
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(DRAW_WAIT);
+        let waited = handle.clone();
+        let asked = handle.run_on_main_thread(move || drawn(&waited, false));
+        if let Err(error) = asked {
+            log::error!("failed to stop waiting for the page to draw: {error}");
+        }
+    });
+}
+
+/// The page has drawn out of sight, which it says after two frames.
+#[tauri::command]
+pub fn launcher_drawn(app: AppHandle) {
+    drawn(&app, true);
+}
+
+/// Hides the window the page drew in out of sight, and shows the launcher
+/// when it was asked to show meanwhile. Once: after the page drew, or after
+/// the wait for it ran out, whichever comes first.
+fn drawn(app: &AppHandle, by_the_page: bool) {
+    let Some(wanted) = readiness(app).drawn() else {
+        return;
+    };
+    let state = app.state::<State>();
+    let elapsed = state.started.elapsed().as_millis();
+    if by_the_page {
+        log::info!("the launcher's page has drawn, {elapsed} ms after the start");
+    } else {
+        log::error!(
+            "the launcher's page did not draw within {} ms, so it is shown as it comes",
+            DRAW_WAIT.as_millis()
+        );
+    }
+    if let Err(error) = platform::hide_unseen(&window(app)) {
+        log::error!("failed to put the launcher out of sight: {error}");
+    }
+    if wanted && let Err(error) = try_show(app) {
+        log::error!("failed to show the launcher: {error}");
     }
 }
 
@@ -156,15 +268,29 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
     // It comes back as tall as the page last made it: the page gets the list
     // for an empty input ready, and sizes the window to it, while the launcher
     // is hidden.
-    if let Some(position) = position(app, &window)? {
-        window.set_position(position)?;
-    }
+    place(app, &window)?;
     #[cfg(target_os = "macos")]
     app.show()?;
     window.show()?;
     redraw_shadow(&window);
     window.set_focus()?;
     app.emit(SHOWN_EVENT, ())
+}
+
+/// Puts the launcher where it shows: on the display under the cursor.
+fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    if let Some(position) = position(app, window)? {
+        window.set_position(position)?;
+    }
+    Ok(())
+}
+
+fn readiness(app: &AppHandle) -> MutexGuard<'_, Readiness> {
+    app.state::<State>()
+        .inner()
+        .readiness
+        .lock()
+        .expect("whether the launcher is ready is never poisoned")
 }
 
 fn try_hide(app: &AppHandle) -> tauri::Result<()> {

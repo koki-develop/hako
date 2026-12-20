@@ -38,8 +38,8 @@ public enum Launcher {
     /// the eight rows of 40 it shows at once.
     public static let eightRows: CGFloat = 335
 
-    /// The launcher windows the process has on screen. The menu bar icon is a
-    /// window of the process too, so the width tells them apart.
+    /// The launcher windows the process has on screen, and not clear. The menu
+    /// bar icon is a window of the process too, so the width tells them apart.
     public static func windows(of hako: Hako) -> [LauncherWindow] {
         windows(of: hako, [.optionOnScreenOnly])
     }
@@ -57,6 +57,9 @@ public enum Launcher {
         return windows.compactMap { window in
             guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber,
                 owner.int32Value == hako.pid,
+                // Before it first shows, the launcher is put on the screen clear,
+                // for its page to draw out of sight: that is not showing.
+                (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 >= 0.99,
                 let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                 let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
                 frame.width >= 700,
