@@ -49,10 +49,10 @@ jobs:
       - name: FirstShow, many times
         run: |
           runs=1
-          if [[ "${{ matrix.app }}" == branch ]]; then runs=4; fi
+          if [[ "${{ matrix.app }}" == branch ]]; then runs=2; fi
           for i in $(seq 1 "$runs"); do
             echo "=== run $i"
-            swift test --package-path checks -c release --skip-build --no-parallel --filter "FirstShowProbe" 2>&1 | grep -E "PROBE|FAILED|✘" || true
+            swift test --package-path checks -c release --skip-build --no-parallel --filter "FirstShowProbe" 2>&1 | grep -E -A3 "PROBE" || true
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

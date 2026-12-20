@@ -27,6 +27,7 @@ extension Checks {
                     let frame = Launcher.window(of: hako)!.frame
                     let looks = try await filming.stop(measuring: frame)
                     let shown = FirstShowVerdict(looks).shown
+                    say("PROBE stripes \(how) \(round)\n" + filming.stripes(looks, in: frame, count: 3))
                     try filming.dump(looks, to: URL(fileURLWithPath: "/tmp/frames/\(how)-\(round)-\(Int(Date().timeIntervalSince1970))"), count: 4)
                     say("PROBE \(how) round \(round): " + shown.prefix(14).map { "\($0.edges)\($0.bottom ? "" : "b")" }.joined(separator: " "))
                     try await Keyboard.optionSpace()

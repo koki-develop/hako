@@ -62,6 +62,40 @@ public final class Filming: NSObject, SCStreamOutput, @unchecked Sendable {
         return stills.map { ShowLook.measure($0, width: width, in: launcher) }
     }
 
+    /// PROBE: per stripe of 20 points, the edges and the mean grey of the
+    /// first frames that show the launcher.
+    public func stripes(_ looks: [ShowLook], in launcher: CGRect, count: Int) -> String {
+        let stills = lock.withLock { self.stills }
+        var lines: [String] = []
+        let left = Int(launcher.minX) / Self.scale + 4
+        let right = Int(launcher.maxX) / Self.scale - 4
+        let top = Int(launcher.minY) / Self.scale
+        let bottom = Int(launcher.maxY) / Self.scale
+        for (index, still) in stills.enumerated() where index < looks.count && looks[index].shown {
+            var parts: [String] = []
+            var y0 = top
+            while y0 < bottom {
+                var edges = 0
+                var sum = 0
+                var n = 0
+                for y in y0..<min(y0 + 10, bottom) {
+                    for x in left..<(right - 1) {
+                        let a = Int(still.pixels[y * width + x])
+                        let b = Int(still.pixels[y * width + x + 1])
+                        if abs(a - b) > 40 { edges += 1 }
+                        sum += a
+                        n += 1
+                    }
+                }
+                parts.append("\(edges)/\(sum / max(n, 1))")
+                y0 += 10
+            }
+            lines.append(String(format: "%.3f ", still.time) + parts.joined(separator: " "))
+            if lines.count >= count { break }
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// PROBE: writes the frames that show the launcher as PGM files.
     public func dump(_ looks: [ShowLook], to folder: URL, count: Int) throws {
         let stills = lock.withLock { self.stills }
