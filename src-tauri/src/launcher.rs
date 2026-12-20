@@ -79,6 +79,22 @@ pub fn finish(app: &AppHandle) {
     }
 }
 
+/// PROBE (not for merge): puts the window on the screen at the start.
+pub fn probe_early(app: &AppHandle) {
+    let probe = std::env::var("HAKO_PROBE").unwrap_or_default();
+    if probe != "earlyclear" && probe != "earlyvisible" {
+        return;
+    }
+    let window = window(app);
+    if let Err(error) = place(app, &window) {
+        log::error!("PROBE failed to place: {error}");
+    }
+    if let Err(error) = platform::show_unseen(&window, probe == "earlyclear") {
+        log::error!("PROBE failed to show early: {error}");
+    }
+    log::info!("PROBE early {probe}");
+}
+
 /// Shows the launcher on the display under the cursor and gives it the keyboard.
 /// The items are brought up to date meanwhile, so an app installed since the
 /// last time is found. Until the page has drawn once, the launcher would show
@@ -176,7 +192,9 @@ pub fn launcher_ready(app: AppHandle) {
         drawn(&app, true);
         return;
     }
-    if let Err(error) = platform::show_unseen(&window, probe != "noalpha") {
+    if !probe.starts_with("early")
+        && let Err(error) = platform::show_unseen(&window, probe != "noalpha")
+    {
         log::error!("failed to show the launcher out of sight: {error}");
     }
     if let Err(error) = app.emit(DRAW_EVENT, ()) {

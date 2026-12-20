@@ -91,6 +91,7 @@ pub fn run() {
             remember(app, &remembered);
             items::refresh(app);
             launcher::finish(app);
+            launcher::probe_early(app);
             if !at_login {
                 launcher::show(app);
             }
