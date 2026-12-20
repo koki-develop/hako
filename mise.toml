@@ -1,9 +1,10 @@
 [tools]
-betterleaks = "1.10.1"
 bun = "1.4.5"
 "github:EmbarkStudios/cargo-about" = "0.9.3"
+"github:betterleaks/betterleaks" = "1.10.1"
+# The release names its binary with the version and the platform.
+"github:evilmartians/lefthook" = { version = "2.3.2", bin = "lefthook" }
 "github:koki-develop/ghasec" = "0.19.0"
-lefthook = "2.3.2"
 node = "26.15.0"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 shellcheck = "0.12.0"
