@@ -78,9 +78,11 @@ mod imp {
     /// Puts the window in front of the others but out of sight: clear, letting
     /// clicks through, and without the keyboard or bringing Hako forward, so
     /// that its webview draws without anyone seeing it.
-    pub fn show_unseen(window: &WebviewWindow) -> Result<(), String> {
+    pub fn show_unseen(window: &WebviewWindow, clear: bool) -> Result<(), String> {
         let ns_window = ns_window(window)?;
-        ns_window.setAlphaValue(0.0);
+        if clear {
+            ns_window.setAlphaValue(0.0);
+        }
         ns_window.setIgnoresMouseEvents(true);
         ns_window.orderFrontRegardless();
         Ok(())
@@ -88,11 +90,13 @@ mod imp {
 
     /// Takes the window off the screen and gives it back what `show_unseen`
     /// took, so that it shows as any other time.
-    pub fn hide_unseen(window: &WebviewWindow) -> Result<(), String> {
+    pub fn hide_unseen(window: &WebviewWindow, clear: bool) -> Result<(), String> {
         let ns_window = ns_window(window)?;
         ns_window.orderOut(None);
         ns_window.setIgnoresMouseEvents(false);
-        ns_window.setAlphaValue(1.0);
+        if clear {
+            ns_window.setAlphaValue(1.0);
+        }
         Ok(())
     }
 
@@ -167,11 +171,11 @@ mod imp {
         Ok(())
     }
 
-    pub fn show_unseen(_window: &WebviewWindow) -> Result<(), String> {
+    pub fn show_unseen(_window: &WebviewWindow, _clear: bool) -> Result<(), String> {
         Ok(())
     }
 
-    pub fn hide_unseen(_window: &WebviewWindow) -> Result<(), String> {
+    pub fn hide_unseen(_window: &WebviewWindow, _clear: bool) -> Result<(), String> {
         Ok(())
     }
 

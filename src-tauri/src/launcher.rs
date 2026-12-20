@@ -170,7 +170,13 @@ pub fn launcher_ready(app: AppHandle) {
     if let Err(error) = place(&app, &window) {
         log::error!("failed to place the launcher: {error}");
     }
-    if let Err(error) = platform::show_unseen(&window) {
+    let probe = std::env::var("HAKO_PROBE").unwrap_or_default();
+    log::info!("PROBE variant {probe:?}");
+    if probe == "noprewarm" {
+        drawn(&app, true);
+        return;
+    }
+    if let Err(error) = platform::show_unseen(&window, probe != "noalpha") {
         log::error!("failed to show the launcher out of sight: {error}");
     }
     if let Err(error) = app.emit(DRAW_EVENT, ()) {
@@ -210,8 +216,14 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
-    if let Err(error) = platform::hide_unseen(&window(app)) {
+    let probe = std::env::var("HAKO_PROBE").unwrap_or_default();
+    if probe != "noprewarm"
+        && let Err(error) = platform::hide_unseen(&window(app), probe != "noalpha")
+    {
         log::error!("failed to put the launcher out of sight: {error}");
+    }
+    if probe == "refinish" {
+        finish(app);
     }
     if wanted && let Err(error) = try_show(app) {
         log::error!("failed to show the launcher: {error}");
