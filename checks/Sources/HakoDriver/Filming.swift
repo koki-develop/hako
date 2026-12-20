@@ -62,6 +62,20 @@ public final class Filming: NSObject, SCStreamOutput, @unchecked Sendable {
         return stills.map { ShowLook.measure($0, width: width, in: launcher) }
     }
 
+    /// PROBE: writes the frames that show the launcher as PGM files.
+    public func dump(_ looks: [ShowLook], to folder: URL, count: Int) throws {
+        let stills = lock.withLock { self.stills }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var written = 0
+        for (index, still) in stills.enumerated() where index < looks.count && looks[index].shown {
+            var data = Data("P5\n\(width) \(height)\n255\n".utf8)
+            data.append(contentsOf: still.pixels)
+            try data.write(to: folder.appending(path: String(format: "%03d-%.3f.pgm", written, still.time)))
+            written += 1
+            if written >= count { break }
+        }
+    }
+
     public func stream(
         _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
         of type: SCStreamOutputType
