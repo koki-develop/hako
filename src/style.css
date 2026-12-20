@@ -81,14 +81,30 @@ body,
   white-space: nowrap;
 }
 
-/* Once the pointer has moved, the row under it is lit, more faintly than the
-   selected row, which keeps its own look. */
+/* The selected row stands out at a glance on the glass and on the opaque
+   launcher of less transparency: at 1.4:1 to 1.55:1 from a plain row in
+   light mode, where more reads as a row being pressed, and at 1.5:1 or more
+   in dark mode, where the same gray shows less. Once the pointer has moved,
+   the row under it is lit, more faintly (at 1.2:1 or more), and the selected
+   row keeps its own look. */
+.launcher {
+  --selected-row: 16%;
+  --row-under-pointer: 10%;
+}
+
+@media (prefers-color-scheme: dark) {
+  .launcher {
+    --selected-row: 22%;
+    --row-under-pointer: 11%;
+  }
+}
+
 .launcher[data-pointer] .hit:not([aria-selected="true"]):hover {
-  background: color-mix(in srgb, CanvasText 6%, transparent);
+  background: color-mix(in srgb, CanvasText var(--row-under-pointer), transparent);
 }
 
 .hit[aria-selected="true"] {
-  background: color-mix(in srgb, CanvasText 12%, transparent);
+  background: color-mix(in srgb, CanvasText var(--selected-row), transparent);
 }
 
 /* With Increase Contrast, the line under the input and an outline of the
