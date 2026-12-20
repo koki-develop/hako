@@ -4,8 +4,8 @@ description: Setup the environment for the runner
 runs:
   using: composite
   steps:
-    # The Swift of mise.toml formats the Swift checks on Linux before a commit,
-    # and is a download of 1.1 GB: CI formats them with the swift of Xcode instead.
+    # The Swift of mise.toml formats the Swift checks, and is a download of
+    # 1.1 GB: only the swift-format job of _verify.yml installs it.
     - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       env:
         MISE_DISABLE_TOOLS: swift
