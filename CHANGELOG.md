@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.0](https://github.com/koki-develop/hako/compare/v0.1.0...v0.2.0) (2026-12-20)
+
+
+### Features
+
+* list every app with nothing typed, and put the apps opened from Hako first ([#32](https://github.com/koki-develop/hako/issues/32)) ([9c78f04](https://github.com/koki-develop/hako/commit/9c78f047985b056fa3f388fdadc8aa4bb7b0800d))
+* open an app with a click on its row, and light the row under the mouse ([#27](https://github.com/koki-develop/hako/issues/27)) ([07fec89](https://github.com/koki-develop/hako/commit/07fec89d3eb06e406e06122bf6b9a59e30af36a8))
+* show the launcher on Liquid Glass, readable on any desktop ([#36](https://github.com/koki-develop/hako/issues/36)) ([171c321](https://github.com/koki-develop/hako/commit/171c321e9762f093f522d15d04bfef0c4819840e))
+
+
+### Bug Fixes
+
+* a lighter glass on macOS 27, and the selected row and the row under the pointer that stand out ([#39](https://github.com/koki-develop/hako/issues/39)) ([f49feeb](https://github.com/koki-develop/hako/commit/f49feeb9e2c5172e71339c25d360d55492c480df))
+* draw app icons in the icon style and the appearance the Mac has now ([#33](https://github.com/koki-develop/hako/issues/33)) ([36378dd](https://github.com/koki-develop/hako/commit/36378dd5902dc00d3b2e199d313b22d44fb45fef))
+* keep a row's icon until macOS has made the one in a new icon style ([#37](https://github.com/koki-develop/hako/issues/37)) ([0a864c4](https://github.com/koki-develop/hako/commit/0a864c43baa2b5d106c63f089429c461df0b5cf4))
+* show the launcher whole the first time after Hako starts ([#42](https://github.com/koki-develop/hako/issues/42)) ([2bb9889](https://github.com/koki-develop/hako/commit/2bb9889f6a12c169bcdeead2ea877178dd97c16b))
+* wait up to three seconds for the icons before the launcher first shows ([#44](https://github.com/koki-develop/hako/issues/44)) ([a87d414](https://github.com/koki-develop/hako/commit/a87d41474300ace3c087aae3244b8933e25fe7a5))
+
 ## 0.1.0 (2026-12-19)
 
 
