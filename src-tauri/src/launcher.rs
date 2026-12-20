@@ -102,7 +102,12 @@ pub fn probe_early(app: &AppHandle) {
 pub fn show(app: &AppHandle) {
     // The lock is let go before the window is touched: macOS can tell of the
     // window's focus while it is shown, and the launcher reads the state then.
-    let asked = readiness(app).show();
+    let mainlike = std::env::var("HAKO_PROBE").is_ok_and(|p| p == "mainlike");
+    let asked = if mainlike {
+        Show::Now
+    } else {
+        readiness(app).show()
+    };
     match asked {
         Show::Now => {
             if let Err(error) = try_show(app) {
@@ -125,8 +130,9 @@ pub fn hide(app: &AppHandle) {
 /// Shows the launcher, or hides it when it is showing. Until it is ready,
 /// nothing is on the screen to hide, so it is shown.
 pub fn toggle(app: &AppHandle) {
+    let mainlike = std::env::var("HAKO_PROBE").is_ok_and(|p| p == "mainlike");
     let ready = readiness(app).is_ready();
-    if !ready {
+    if !ready && !mainlike {
         show(app);
         return;
     }
@@ -188,6 +194,9 @@ pub fn launcher_ready(app: AppHandle) {
     }
     let probe = std::env::var("HAKO_PROBE").unwrap_or_default();
     log::info!("PROBE variant {probe:?}");
+    if probe == "mainlike" {
+        return;
+    }
     if probe == "noprewarm" {
         drawn(&app, true);
         return;
@@ -245,6 +254,23 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
     }
     if wanted && let Err(error) = try_show(app) {
         log::error!("failed to show the launcher: {error}");
+    }
+    if wanted && probe == "bump" {
+        let w = window(app);
+        if let (Ok(size), Ok(scale)) = (w.outer_size(), w.scale_factor()) {
+            let logical = size.to_logical::<f64>(scale);
+            let _ = w.set_size(tauri::LogicalSize::new(logical.width, 60.0));
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let inner = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    let _ = window(&inner)
+                        .set_size(tauri::LogicalSize::new(logical.width, logical.height));
+                    log::info!("PROBE bumped");
+                });
+            });
+        }
     }
 }
 
