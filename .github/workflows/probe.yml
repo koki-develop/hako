@@ -1,4 +1,5 @@
-# A probe for DEV-391, not for merge.
+# A probe for DEV-391, not for merge: the FirstShow checks on main's app, which
+# should fail, and on this branch's app, many times.
 name: Probe
 
 permissions: {}
@@ -35,16 +36,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [branch]
+        app: [main, branch]
     permissions:
       contents: read
       actions: read
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       CI: "true"
-      HAKO_PROBE: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,9 +52,9 @@ jobs:
         if: matrix.app == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$(cat probe-run-id)" -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
+        run: gh run download 50546631976 -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D dmg
       - name: Download the branch's app
-        if: matrix.app != 'main'
+        if: matrix.app == 'branch'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: probe-dmg
@@ -65,5 +64,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mount"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" dmg/*.dmg
           echo "HAKO_APP=$RUNNER_TEMP/mount/Hako.app" >> "$GITHUB_ENV"
-      - name: Probe
-        run: swift test --package-path checks --no-parallel --filter FirstShowProbe 2>&1 | grep -E "PROBE|passed|failed|FAILED|error|INFO|ERROR" || true
+      - name: Build the checks
+        run: swift build --package-path checks -c release --build-tests
+      - name: FirstShow, many times
+        run: |
+          runs=1
+          if [[ "${{ matrix.app }}" == branch ]]; then runs=6; fi
+          for i in $(seq 1 "$runs"); do
+            echo "=== run $i"
+            swift test --package-path checks -c release --skip-build --no-parallel --filter "FirstShow" 2>&1 | grep -E "ok:|FAILED|failed|passed|error|Test run|launcher|record|PROBE" | grep -v "^\s*$" | head -80 || true
+          done

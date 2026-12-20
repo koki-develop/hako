@@ -21,7 +21,7 @@ use tauri::{AppHandle, Manager, Theme, UriSchemeResponder};
 pub use icons::SCHEME as ICON_SCHEME;
 use icons::{Appearance, Changed, Icons, Look, Png};
 
-use crate::items::{self, Item, Outcome, Source};
+use crate::items::{self, Item, Listed, Outcome, Source};
 use crate::launcher;
 
 /// The kind of the items the apps are listed as. An app's key is its path.
@@ -63,13 +63,17 @@ impl App {
     }
 }
 
-/// The apps found by the last rebuild, the items they are listed as, and the
-/// look their icons are drawn in, replaced together.
+/// The apps found by the last rebuild, the items they are listed as, the
+/// look their icons are drawn in, and whether a rebuild has finished at all,
+/// replaced together.
 #[derive(Default)]
 struct Listing {
     apps: Vec<App>,
     items: Arc<[Item]>,
     look: Look,
+    /// False until the first rebuild has finished: until then the list is
+    /// empty because nothing was looked for yet.
+    rebuilt: bool,
 }
 
 impl Listing {
@@ -179,6 +183,7 @@ impl Catalog {
             apps,
             items: items.into(),
             look,
+            rebuilt: true,
         });
         self.icons.make_ahead(listed, look);
         let mut rebuilds = self.rebuilds();
@@ -294,8 +299,14 @@ impl Source for Apps {
         KIND
     }
 
-    fn items(&self) -> Arc<[Item]> {
-        Arc::clone(&self.0.listing().items)
+    /// The apps of the last rebuild: none before the first has finished.
+    fn listed(&self) -> Listed {
+        let listing = self.0.listing();
+        if listing.rebuilt {
+            Listed::complete(Arc::clone(&listing.items))
+        } else {
+            Listed::not_yet()
+        }
     }
 
     /// Every app is listed when nothing is typed, so the launcher also shows
@@ -486,6 +497,26 @@ mod tests {
     fn lists_an_app_as_an_item_of_kind_app_keyed_by_its_path() {
         let (_, item) = app("/Applications/Slack.app", 5);
         assert_eq!(item.id(), "app:/Applications/Slack.app");
+    }
+
+    #[test]
+    fn has_listed_the_apps_once_the_first_rebuild_has_finished() {
+        let apps = Apps(Arc::new(Catalog::new(|_, _| None)));
+        let before = apps.listed();
+        assert!(!before.complete);
+        assert!(before.items.is_empty());
+
+        apps.0.list(vec![app("/Applications/Slack.app", 0)]);
+        let after = apps.listed();
+        assert!(after.complete);
+        assert_eq!(after.items.len(), 1);
+    }
+
+    #[test]
+    fn has_listed_the_apps_when_a_rebuild_finds_none() {
+        let apps = Apps(Arc::new(Catalog::new(|_, _| None)));
+        apps.0.list(vec![]);
+        assert!(apps.listed().complete);
     }
 
     #[test]

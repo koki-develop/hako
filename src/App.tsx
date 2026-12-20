@@ -7,12 +7,13 @@ import {
   useState,
 } from "react";
 
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import {
   type Hit,
   hideLauncher,
+  launcherDrawn,
+  launcherReady,
   onItemsChanged,
+  onLauncherDraw,
   onLauncherHidden,
   onLauncherShown,
   resizeLauncher,
@@ -30,11 +31,12 @@ import {
   type View,
 } from "./list";
 
-// The items listed, which query they answer, and the list as it is seen: which
-// item is selected and how far the list is scrolled.
-type Results = { query: string; hits: Hit[]; view: View };
+// The items listed, which query they answer, whether every kind of item had
+// been listed, and the list as it is seen: which item is selected and how far
+// the list is scrolled.
+type Results = { query: string; hits: Hit[]; complete: boolean; view: View };
 
-const NO_RESULTS: Results = { query: "", hits: [], view: listed(0) };
+const NO_RESULTS: Results = { query: "", hits: [], complete: false, view: listed(0) };
 // The sizes the list is drawn with come from where its scrolling is worked out.
 const LIST_SIZES = {
   "--list-height": `${MAX_HEIGHT}px`,
@@ -43,6 +45,12 @@ const LIST_SIZES = {
 // The height the window has before the page first sizes it: the input alone. It
 // matches the window's height in tauri.conf.json.
 const INPUT_HEIGHT = 60;
+// How long the page waits for the icons of its rows before it says it is
+// ready: macOS can take seconds to make an icon, and the launcher waits on the
+// page to show at all.
+const ICON_WAIT_MS = 1000;
+// The window as tauri.conf.json sizes it needs no sizing.
+const SIZED = Promise.resolve();
 
 function App() {
   const [query, setQuery] = useState("");
@@ -58,10 +66,16 @@ function App() {
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the
   // launcher is hidden, so that no row of the text it was hidden with is left.
-  const emptyHits = useRef<Hit[]>([]);
+  const emptyAnswer = useRef({ hits: [] as Hit[], complete: false });
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
+  // The window being sized to what the page shows, which the page waits for
+  // before it says it is ready.
+  const sized = useRef<Promise<void>>(SIZED);
+  // Whether the page has said it is ready, which it says once.
+  const saidReady = useRef(false);
+  const unmounted = useRef(false);
   // Whether the row under the pointer is lit: from the time the pointer moves
   // until a key is pressed or the launcher is hidden.
   const [pointerMoved, setPointerMoved] = useState(false);
@@ -77,16 +91,16 @@ function App() {
     queryRef.current = text;
     const asked = ++searchCount.current;
 
-    void searchItems(text).then((hits) => {
+    void searchItems(text).then(({ hits, complete }) => {
       if (asked !== searchCount.current) return;
-      if (text === "") emptyHits.current = hits;
+      if (text === "") emptyAnswer.current = { hits, complete };
       setResults((current) => {
         const keep = current.query === text && current.view.selected > 0;
         const id = keep ? current.hits[current.view.selected]?.id : undefined;
         const selected = hits.findIndex((hit) => hit.id === id);
         const view =
           selected < 0 ? listed(hits.length) : relisted(current.view, hits.length, selected);
-        return { query: text, hits, view };
+        return { query: text, hits, complete, view };
       });
     });
   }
@@ -95,15 +109,12 @@ function App() {
   // input it had last, until the new one comes.
   function empty() {
     setQuery("");
-    const hits = emptyHits.current;
-    setResults({ query: "", hits, view: listed(hits.length) });
+    const { hits, complete } = emptyAnswer.current;
+    setResults({ query: "", hits, complete, view: listed(hits.length) });
     search("");
   }
 
   useEffect(() => {
-    // The list for an empty input is there from the start.
-    search("");
-
     // macOS shows the window again with what it drew last, so the page empties
     // itself while the launcher is hidden, and sizes the window to the list
     // for an empty input: it is shown with that list from its first frame.
@@ -119,17 +130,26 @@ function App() {
       if (queryRef.current !== "") empty();
       inputRef.current?.focus();
     });
-    void listen("probe-reveal", () => {
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => void invoke("launcher_painted")),
-      );
-    });
     const stopChanged = onItemsChanged(() => search(queryRef.current));
+    // Two frames: the first has the page laid out, the second drawn.
+    const stopDraw = onLauncherDraw(() => {
+      requestAnimationFrame(() => requestAnimationFrame(() => void launcherDrawn()));
+    });
 
+    // The list for an empty input is there from the start, asked for once the
+    // page hears the items change, so that a change while Hako starts is not
+    // missed: the launcher shows once the page has its full list.
+    let stopped = false;
+    const listening = Promise.all([stopHidden, stopShown, stopChanged, stopDraw]);
+    void listening.then(() => {
+      if (!stopped) search("");
+    });
+
+    unmounted.current = false;
     return () => {
-      void stopHidden.then((stop) => stop());
-      void stopShown.then((stop) => stop());
-      void stopChanged.then((stop) => stop());
+      stopped = true;
+      unmounted.current = true;
+      void listening.then((stops) => stops.forEach((stop) => stop()));
     };
   }, []);
 
@@ -176,10 +196,21 @@ function App() {
     if (height === windowHeight.current) return;
 
     windowHeight.current = height;
-    void resizeLauncher(height).then(() => {
-      if (count > 0) void invoke("launcher_ready");
-    });
+    sized.current = resizeLauncher(height);
   }, [count]);
+
+  // Once the page has the list for an empty input with every kind of item
+  // listed, has sized the window to it and has the icons of its rows, it says
+  // it is ready: the launcher shows nothing until then, so that it never shows
+  // the input alone, an empty list or rows without their icons.
+  useEffect(() => {
+    if (saidReady.current || !results.complete || results.query !== "") return;
+    saidReady.current = true;
+    const icons = Array.from(listRef.current?.querySelectorAll("img") ?? []);
+    void Promise.all([sized.current, iconsLoaded(icons)]).then(() => {
+      if (!unmounted.current) void launcherReady();
+    });
+  }, [results]);
 
   // Scrolls the list each time it places itself, and at no other time: a
   // scroll by hand is only followed.
@@ -303,6 +334,20 @@ function App() {
       )}
     </div>
   );
+}
+
+// Waits for the icons to load or fail, for ICON_WAIT_MS at most.
+function iconsLoaded(icons: HTMLImageElement[]): Promise<void> {
+  const each = icons.map(
+    (icon) =>
+      new Promise<void>((resolve) => {
+        if (icon.complete) return resolve();
+        icon.addEventListener("load", () => resolve(), { once: true });
+        icon.addEventListener("error", () => resolve(), { once: true });
+      }),
+  );
+  const waited = new Promise<void>((resolve) => setTimeout(resolve, ICON_WAIT_MS));
+  return Promise.race([Promise.all(each).then(() => {}), waited]);
 }
 
 // ctrl+n moves the selection down one item and ctrl+p up one, as in Emacs and

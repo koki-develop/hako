@@ -42,6 +42,9 @@ let commands: string[];
 // What search_items answers. A test can hand back a promise to decide when the
 // answer arrives.
 let answer: (query: string) => Hit[] | Promise<Hit[]>;
+// Whether every kind of item had been listed, which search_items says with
+// each answer.
+let complete: boolean;
 
 // Each test gets a fresh mock. The previous one is left in place rather than
 // cleared, because the component stops listening through it after unmount.
@@ -49,11 +52,18 @@ beforeEach(() => {
   calls = [];
   commands = [];
   answer = (query) => (query.trim() === "" ? everyApp : [notes, numbers, nova]);
+  complete = true;
   mockIPC(
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
       commands.push(command);
-      if (command === "search_items") return answer((args as { query: string }).query);
+      if (command === "search_items") {
+        const said = complete;
+        return Promise.resolve(answer((args as { query: string }).query)).then((hits) => ({
+          hits,
+          complete: said,
+        }));
+      }
     },
     { shouldMockEvents: true },
   );
@@ -65,6 +75,15 @@ beforeEach(() => {
     return DOMRect.fromRect({ width: 720, height: 60 + 40 * Math.min(rows, 8) });
   });
 });
+
+// Shows the launcher's page and waits for its list for an empty input, which
+// it asks for once it listens to Rust.
+async function start() {
+  render(<App />);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
 
 function searchInput(): HTMLInputElement {
   return screen.getByRole<HTMLInputElement>("textbox");
@@ -178,7 +197,7 @@ test("focuses the search input from the start", () => {
 });
 
 test("lists the apps that match what is typed, with the first one selected", async () => {
-  render(<App />);
+  await start();
 
   await type("n");
 
@@ -188,7 +207,7 @@ test("lists the apps that match what is typed, with the first one selected", asy
 });
 
 test("shows the icon of each app before its name, from the address Rust gave", async () => {
-  render(<App />);
+  await start();
 
   await type("n");
 
@@ -203,7 +222,7 @@ test("shows the icon of each app before its name, from the address Rust gave", a
 });
 
 test("names each row by its app alone for assistive technology", async () => {
-  render(<App />);
+  await start();
 
   await type("n");
 
@@ -213,8 +232,7 @@ test("names each row by its app alone for assistive technology", async () => {
 });
 
 test("lists every app, with the first one selected, before anything is typed", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
 
   expect(queries()).toEqual([""]);
   expect(listed()).toEqual(everyName);
@@ -222,7 +240,7 @@ test("lists every app, with the first one selected, before anything is typed", a
 });
 
 test("lists every app again when the input is emptied", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   await type("");
@@ -232,7 +250,7 @@ test("lists every app again when the input is emptied", async () => {
 });
 
 test("lists every app when only spaces are left", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   await type(" \u3000");
@@ -242,8 +260,7 @@ test("lists every app when only spaces are left", async () => {
 });
 
 test("opens the first app listed on Enter before anything is typed", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
 
   press({ key: "Enter" });
 
@@ -251,7 +268,7 @@ test("opens the first app listed on Enter before anything is typed", async () =>
 });
 
 test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   const moved = press({ key: "p", ctrlKey: true });
@@ -269,7 +286,7 @@ test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends"
 });
 
 test("moves the selection with ctrl+n and ctrl+p while Caps Lock is on", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   press({ key: "N", ctrlKey: true });
@@ -285,7 +302,7 @@ test.each([
   { name: "cmd+ctrl+n", init: { key: "n", ctrlKey: true, metaKey: true } },
   { name: "a plain n", init: { key: "n" } },
 ])("keeps the selection on $name", async ({ init }) => {
-  render(<App />);
+  await start();
   await type("n");
 
   expect(press(init)).toBe(true);
@@ -294,7 +311,7 @@ test.each([
 });
 
 test("selects the first app again after more is typed", async () => {
-  render(<App />);
+  await start();
   await type("n");
   press({ key: "n", ctrlKey: true });
 
@@ -306,7 +323,7 @@ test("selects the first app again after more is typed", async () => {
 test("ignores an answer that comes after the answer to a later query", async () => {
   let answerFirst: (hits: Hit[]) => void = () => {};
   answer = (query) => (query === "n" ? new Promise((resolve) => (answerFirst = resolve)) : [nova]);
-  render(<App />);
+  await start();
   await type("n");
   await type("nov");
 
@@ -319,7 +336,7 @@ test("ignores an answer that comes after the input is emptied", async () => {
   let answerFirst: (hits: Hit[]) => void = () => {};
   answer = (query) =>
     query === "n" ? new Promise((resolve) => (answerFirst = resolve)) : everyApp;
-  render(<App />);
+  await start();
   await type("n");
   await type("");
 
@@ -329,7 +346,7 @@ test("ignores an answer that comes after the input is emptied", async () => {
 });
 
 test("searches again when the apps change, keeping the selected app", async () => {
-  render(<App />);
+  await start();
   await type("n");
   press({ key: "n", ctrlKey: true });
   answer = () => [nova, notes, numbers];
@@ -344,7 +361,7 @@ test("searches again when the apps change, keeping the selected app", async () =
 });
 
 test("selects the first app when the apps change before more typed text is answered", async () => {
-  render(<App />);
+  await start();
   await type("n");
   press({ key: "n", ctrlKey: true });
   let asked = 0;
@@ -362,7 +379,7 @@ test("selects the first app when the apps change before more typed text is answe
 });
 
 test("selects the first app when the selected app is gone after the apps change", async () => {
-  render(<App />);
+  await start();
   await type("n");
   press({ key: "n", ctrlKey: true });
   answer = () => [nova, notes];
@@ -375,8 +392,7 @@ test("selects the first app when the selected app is gone after the apps change"
 });
 
 test("lists every app again when the apps change while the input is empty, keeping the selected app", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
   press({ key: "n", ctrlKey: true });
   answer = () => [nova, calendar, numbers];
 
@@ -388,8 +404,7 @@ test("lists every app again when the apps change while the input is empty, keepi
 });
 
 test("keeps the image of a row whose icon has a new address, so that it shows the icon it had until the new one loads", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
   const icon = (name: string) =>
     screen.getByRole("option", { name }).querySelector("img") as HTMLImageElement;
   const notesBefore = icon("メモ");
@@ -404,7 +419,7 @@ test("keeps the image of a row whose icon has a new address, so that it shows th
 });
 
 test("opens the selected app on Enter", async () => {
-  render(<App />);
+  await start();
   await type("n");
   press({ key: "n", ctrlKey: true });
 
@@ -421,7 +436,7 @@ test("keeps the selected item by its id when two items share a name", async () =
     icon: "icon://localhost/b",
   };
   answer = () => [first, second];
-  render(<App />);
+  await start();
   await type("d");
   press({ key: "n", ctrlKey: true });
   // The second is selected. Kept by name or by place, the first would be
@@ -437,7 +452,7 @@ test("keeps the selected item by its id when two items share a name", async () =
 });
 
 test("names the list of items for assistive technology", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   expect(screen.getByRole("listbox", { name: "候補" })).toBeDefined();
@@ -445,7 +460,7 @@ test("names the list of items for assistive technology", async () => {
 
 test("opens nothing on Enter when no app matches", async () => {
   answer = () => [];
-  render(<App />);
+  await start();
   await type("zzz");
 
   press({ key: "Enter" });
@@ -461,7 +476,7 @@ test.each([
   // isComposing has already gone back to false.
   { name: "the Enter that ends a composition", init: { key: "Enter", keyCode: 229 } },
 ])("leaves $name to the input method", async ({ init }) => {
-  render(<App />);
+  await start();
   await type("n");
   press({ key: "n", ctrlKey: true });
 
@@ -480,7 +495,7 @@ test("hides the launcher on Escape", () => {
 });
 
 test("hides the launcher on Escape while apps are listed", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   press({ key: "Escape" });
@@ -511,7 +526,7 @@ test("keeps the launcher on other keys", () => {
 });
 
 test("focuses the input each time the launcher is shown", async () => {
-  render(<App />);
+  await start();
   await hide();
   const input = searchInput();
   input.blur();
@@ -522,7 +537,7 @@ test("focuses the input each time the launcher is shown", async () => {
 });
 
 test("empties text that reached the input after the launcher was hidden, when it is shown", async () => {
-  render(<App />);
+  await start();
   await hide();
   await type("n");
 
@@ -533,7 +548,7 @@ test("empties text that reached the input after the launcher was hidden, when it
 });
 
 test("keeps the list made while the launcher was hidden, and a selection moved since it was shown", async () => {
-  render(<App />);
+  await start();
   await hide();
   await show();
 
@@ -545,8 +560,7 @@ test("keeps the list made while the launcher was hidden, and a selection moved s
 });
 
 test("lists every app at once when the launcher is hidden, before the new list comes", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
   await type("n");
   // The list asked for when the launcher is hidden never comes.
   answer = () => new Promise(() => {});
@@ -559,8 +573,7 @@ test("lists every app at once when the launcher is hidden, before the new list c
 });
 
 test("lists every app again when the launcher is hidden, with the first selected", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
   press({ key: "n", ctrlKey: true });
   answer = () => [nova, numbers];
 
@@ -572,8 +585,7 @@ test("lists every app again when the launcher is hidden, with the first selected
 });
 
 test("fits the window to every app when the launcher is hidden", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
   await type("n");
 
   await hide();
@@ -585,7 +597,7 @@ test("ignores an answer that comes after the launcher is hidden", async () => {
   let answerFirst: (hits: Hit[]) => void = () => {};
   answer = (query) =>
     query === "n" ? new Promise((resolve) => (answerFirst = resolve)) : everyApp;
-  render(<App />);
+  await start();
   await type("n");
   await hide();
 
@@ -595,8 +607,7 @@ test("ignores an answer that comes after the launcher is hidden", async () => {
 });
 
 test("selects the first app when the apps change their order under a selection nobody moved", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
   // An app opened from the launcher is recorded as used after it is shown again.
   answer = () => [nova, numbers, calendar, notes];
 
@@ -607,8 +618,7 @@ test("selects the first app when the apps change their order under a selection n
 });
 
 test("keeps a selection moved right after the launcher is shown, when the list asked for on hiding comes late", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
   let answerHidden: (hits: Hit[]) => void = () => {};
   answer = () => new Promise((resolve) => (answerHidden = resolve));
   await hide();
@@ -622,7 +632,7 @@ test("keeps a selection moved right after the launcher is shown, when the list a
 });
 
 test("selects the first app when the apps change while the launcher is hidden", async () => {
-  render(<App />);
+  await start();
   await hide();
   // An app opened from the launcher is now used the most.
   answer = () => [nova, numbers, calendar, notes];
@@ -635,7 +645,7 @@ test("selects the first app when the apps change while the launcher is hidden", 
 
 test("starts the list at the top, with the first app selected, when the launcher comes back", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   down(12);
   expect(list().scrollTop).toBe(200);
@@ -653,8 +663,7 @@ test("starts the list at the top, with the first app selected, when the launcher
 });
 
 test("fits the window to the apps listed", async () => {
-  render(<App />);
-  await act(async () => {});
+  await start();
 
   await type("n");
   await type("");
@@ -663,7 +672,7 @@ test("fits the window to the apps listed", async () => {
 });
 
 test("fits the window as it was left when the launcher is shown again", async () => {
-  render(<App />);
+  await start();
   await hide();
 
   await show();
@@ -674,7 +683,7 @@ test("fits the window as it was left when the launcher is shown again", async ()
 
 test("lists every app that matches, and draws only the ones near the window", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
 
   await type("app");
 
@@ -690,7 +699,7 @@ test("lists every app that matches, and draws only the ones near the window", as
 
 test("scrolls the list when the selection moves past the window", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
 
   down(7);
@@ -707,7 +716,7 @@ test("scrolls the list when the selection moves past the window", async () => {
 
 test("reaches the last app of a long list, and opens it", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
 
   down(40);
@@ -721,7 +730,7 @@ test("reaches the last app of a long list, and opens it", async () => {
 
 test("leaves the list where a scroll by hand put it", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   list().scrollTop = 400;
   const placed = placements();
@@ -735,7 +744,7 @@ test("leaves the list where a scroll by hand put it", async () => {
 
 test("opens the selected app on Enter after a scroll by hand took it out of the window", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   press({ key: "n", ctrlKey: true });
   scrollByHand(880);
@@ -747,7 +756,7 @@ test("opens the selected app on Enter after a scroll by hand took it out of the 
 
 test("comes back to the selection on the next move after a scroll by hand", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   scrollByHand(880);
 
@@ -759,7 +768,7 @@ test("comes back to the selection on the next move after a scroll by hand", asyn
 
 test("comes back to the selection after a scroll by hand the page has not heard of yet", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   list().scrollTop = 880;
 
@@ -771,7 +780,7 @@ test("comes back to the selection after a scroll by hand the page has not heard 
 
 test("starts the list at the top again after more is typed", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   down(12);
   expect(list().scrollTop).toBe(200);
@@ -784,7 +793,7 @@ test("starts the list at the top again after more is typed", async () => {
 
 test("starts the list at the top again after more is typed, wherever a scroll by hand left it", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   list().scrollTop = 400;
 
@@ -795,7 +804,7 @@ test("starts the list at the top again after more is typed, wherever a scroll by
 
 test("leaves the list where it is when the apps change and the selected app is still listed", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   down(12);
   scrollByHand(600);
@@ -813,7 +822,7 @@ test("leaves the list where it is when the apps change and the selected app is s
 
 test("starts the list at the top when the selected app is gone after the apps change", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   down(12);
   answer = () => many.filter((hit) => hit !== many[12]);
@@ -827,7 +836,7 @@ test("starts the list at the top when the selected app is gone after the apps ch
 });
 
 test("keeps the keyboard in the input when anything but the input is pressed", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   // The browser would otherwise take the focus from the input.
@@ -839,7 +848,7 @@ test("keeps the keyboard in the input when anything but the input is pressed", a
 });
 
 test("opens the app in a row that is clicked, whichever app is selected", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   fireEvent.click(screen.getAllByRole("option")[1]);
@@ -850,7 +859,7 @@ test("opens the app in a row that is clicked, whichever app is selected", async 
 
 test("opens the app whose name is clicked in a row far down a list scrolled by hand", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   scrollByHand(800);
 
@@ -860,7 +869,7 @@ test("opens the app whose name is clicked in a row far down a list scrolled by h
 });
 
 test("opens nothing when the list is clicked outside its rows", async () => {
-  render(<App />);
+  await start();
   await type("n");
 
   fireEvent.click(screen.getByRole("listbox"));
@@ -878,7 +887,7 @@ function pointerLit(): boolean {
 }
 
 test("leaves the selection where it is when the pointer moves over a row", async () => {
-  render(<App />);
+  await start();
   await type("n");
   const nova = screen.getAllByRole("option")[2];
 
@@ -895,7 +904,7 @@ test("leaves the selection where it is when the pointer moves over a row", async
 
 test("lights the row under the pointer once the pointer moves, and not when the list moves under it", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   const row = screen.getAllByRole("option")[2];
   expect(pointerLit()).toBe(false);
@@ -912,7 +921,7 @@ test("lights the row under the pointer once the pointer moves, and not when the 
 
 test("lights the row under the pointer once the list is scrolled with the wheel", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
 
   fireEvent.wheel(list(), { deltaY: 40 });
@@ -927,7 +936,7 @@ test.each([
   ["Enter while composing", { key: "Enter", isComposing: true }],
   ["the Enter that ends a composition", { key: "Enter", keyCode: 229 }],
 ])("stops lighting the row under the pointer when %s is pressed", async (_, init) => {
-  render(<App />);
+  await start();
   await type("n");
   fireEvent.mouseMove(screen.getAllByRole("option")[1], { movementX: 4 });
   expect(pointerLit()).toBe(true);
@@ -938,7 +947,7 @@ test.each([
 });
 
 test("stops lighting the row under the pointer when the launcher is hidden", async () => {
-  render(<App />);
+  await start();
   await type("n");
   fireEvent.mouseMove(screen.getAllByRole("option")[1], { movementX: 4 });
   expect(pointerLit()).toBe(true);
@@ -953,7 +962,7 @@ test("stops lighting the row under the pointer when the launcher is hidden", asy
 test("starts a new list at the top even when a key comes before the list is drawn", async () => {
   let answerMore: (hits: Hit[]) => void = () => {};
   answer = (query) => (query === "app" ? many : new Promise((resolve) => (answerMore = resolve)));
-  render(<App />);
+  await start();
   await type("app");
   down(20);
   expect(list().scrollTop).toBe(520);
@@ -972,7 +981,7 @@ test("starts a new list at the top even when a key comes before the list is draw
 
 test("leaves room for the apps it does not draw, above and below", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   const rows = screen.getByRole("listbox");
 
@@ -987,7 +996,7 @@ test("leaves room for the apps it does not draw, above and below", async () => {
 
 test("starts the list at the top when the apps change before more typed text is answered", async () => {
   answer = () => many;
-  render(<App />);
+  await start();
   await type("app");
   down(12);
   let asked = 0;
@@ -1002,4 +1011,112 @@ test("starts the list at the top when the apps change before more typed text is 
 
   expect(selected()).toBe("App 01");
   expect(list().scrollTop).toBe(0);
+});
+
+// Says each icon on the page has loaded, as WebKit does once Rust answers.
+async function loadIcons() {
+  await act(async () => {
+    for (const icon of document.querySelectorAll("img")) fireEvent.load(icon);
+  });
+}
+
+async function draw() {
+  await act(async () => {
+    await emit("launcher-draw");
+  });
+}
+
+test("says it is ready once the window is sized to the full list and its icons have loaded", async () => {
+  await start();
+  expect(callsOf("launcher_ready")).toEqual([]);
+
+  await loadIcons();
+
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+  // After the window was sized to the list.
+  expect(commands.indexOf("launcher_ready")).toBeGreaterThan(commands.indexOf("resize_launcher"));
+});
+
+test("does not say it is ready while a kind of item is not listed yet", async () => {
+  complete = false;
+  await start();
+  await loadIcons();
+  expect(callsOf("launcher_ready")).toEqual([]);
+
+  // The same apps, now that every kind is listed: the window keeps its height.
+  complete = true;
+  await itemsChanged();
+  await loadIcons();
+
+  expect(callsOf("resize_launcher")).toHaveLength(1);
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+test("says it is ready with nothing to list", async () => {
+  answer = () => [];
+  await start();
+
+  expect(callsOf("resize_launcher")).toEqual([]);
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+test("says it is ready once", async () => {
+  await start();
+  await loadIcons();
+  await itemsChanged();
+  await loadIcons();
+  await hide();
+  await show();
+  await loadIcons();
+
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+test("says it is ready without the icons that have not loaded after a second", async () => {
+  await start();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  });
+  expect(callsOf("launcher_ready")).toEqual([]);
+
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+test("says it has drawn two frames after Rust asks it to draw", async () => {
+  await start();
+  const frames: FrameRequestCallback[] = [];
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+
+  await draw();
+  expect(callsOf("launcher_drawn")).toEqual([]);
+  await act(async () => frames.shift()?.(0));
+  expect(callsOf("launcher_drawn")).toEqual([]);
+  await act(async () => frames.shift()?.(16));
+
+  expect(callsOf("launcher_drawn")).toHaveLength(1);
+});
+
+test("asks for its first list once it listens for the items to change", async () => {
+  // A change that comes while the page starts is heard, and searched again.
+  complete = false;
+  await start();
+  complete = true;
+  await itemsChanged();
+
+  expect(queries()).toEqual(["", ""]);
+});
+
+test("says it is ready even when the list changes while its icons load", async () => {
+  await start();
+  await itemsChanged();
+  await loadIcons();
+
+  expect(callsOf("launcher_ready")).toHaveLength(1);
 });

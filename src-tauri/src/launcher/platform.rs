@@ -1,5 +1,6 @@
 //! What only macOS can do for the launcher window: tell which material the
-//! window effect put behind the page, and finish the window to it.
+//! window effect put behind the page, finish the window to it, and put it on
+//! the screen out of sight for its page to draw.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
 /// puts there before `setup` runs. Linux has none.
@@ -73,37 +74,24 @@ mod imp {
         Ok(())
     }
 
-    pub fn set_alpha(window: &WebviewWindow, alpha: f64) -> Result<(), String> {
-        ns_window(window)?.setAlphaValue(alpha);
+    /// Puts the window in front of the others but out of sight: clear, letting
+    /// clicks through, and without the keyboard or bringing Hako forward, so
+    /// that its webview draws without anyone seeing it.
+    pub fn show_unseen(window: &WebviewWindow) -> Result<(), String> {
+        let ns_window = ns_window(window)?;
+        ns_window.setAlphaValue(0.0);
+        ns_window.setIgnoresMouseEvents(true);
+        ns_window.orderFrontRegardless();
         Ok(())
     }
 
-    pub fn debug(window: &WebviewWindow) -> String {
-        match ns_window(window) {
-            Ok(w) => format!(
-                "visible {} alpha {} key {} ignores {} occlusion {} onActiveSpace {}",
-                w.isVisible(),
-                w.alphaValue(),
-                w.isKeyWindow(),
-                w.ignoresMouseEvents(),
-                w.occlusionState().0,
-                w.isOnActiveSpace()
-            ),
-            Err(e) => e,
-        }
-    }
-
-    pub fn prewarm(window: &WebviewWindow, on: bool) -> Result<(), String> {
-        let w = ns_window(window)?;
-        if on {
-            w.setAlphaValue(0.0);
-            w.setIgnoresMouseEvents(true);
-            w.orderFrontRegardless();
-        } else {
-            w.orderOut(None);
-            w.setIgnoresMouseEvents(false);
-            w.setAlphaValue(1.0);
-        }
+    /// Takes the window off the screen and gives it back what `show_unseen`
+    /// took, so that it shows as any other time.
+    pub fn hide_unseen(window: &WebviewWindow) -> Result<(), String> {
+        let ns_window = ns_window(window)?;
+        ns_window.orderOut(None);
+        ns_window.setIgnoresMouseEvents(false);
+        ns_window.setAlphaValue(1.0);
         Ok(())
     }
 
@@ -170,17 +158,13 @@ mod imp {
         Ok(())
     }
 
-    pub fn set_alpha(_window: &WebviewWindow, _alpha: f64) -> Result<(), String> {
+    pub fn show_unseen(_window: &WebviewWindow) -> Result<(), String> {
         Ok(())
     }
 
-    pub fn prewarm(_window: &WebviewWindow, _on: bool) -> Result<(), String> {
+    pub fn hide_unseen(_window: &WebviewWindow) -> Result<(), String> {
         Ok(())
-    }
-
-    pub fn debug(_window: &WebviewWindow) -> String {
-        String::new()
     }
 }
 
-pub use imp::{debug, finish, prewarm, redraw_shadow, set_alpha};
+pub use imp::{finish, hide_unseen, redraw_shadow, show_unseen};
