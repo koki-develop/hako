@@ -46,9 +46,9 @@ const LIST_SIZES = {
 // matches the window's height in tauri.conf.json.
 const INPUT_HEIGHT = 60;
 // How long the page waits for the icons of its rows before it says it is
-// ready: macOS can take seconds to make an icon, and the launcher waits on the
-// page to show at all.
-const ICON_WAIT_MS = 1000;
+// ready: macOS can take seconds to make an icon (on CI's Mac, more than one for
+// Xcode's), and the launcher waits on the page to show at all.
+const ICON_WAIT_MS = 3000;
 // The window as tauri.conf.json sizes it needs no sizing.
 const SIZED = Promise.resolve();
 
