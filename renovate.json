@@ -1,12 +1,4 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>koki-develop/renovate-config"],
-  "packageRules": [
-    {
-      "description": "The Swift of mise.toml follows the Xcode pinned in .github/workflows/_verify.yml, which Renovate does not update: the two are changed together by hand.",
-      "matchManagers": ["mise"],
-      "matchDepNames": ["swift"],
-      "enabled": false
-    }
-  ]
+  "extends": ["github>koki-develop/renovate-config"]
 }
