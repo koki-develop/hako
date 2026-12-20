@@ -1103,14 +1103,27 @@ test("says it has drawn two frames after Rust asks it to draw", async () => {
   expect(callsOf("launcher_drawn")).toHaveLength(1);
 });
 
-test("asks for its first list once it listens for the items to change", async () => {
-  // A change that comes while the page starts is heard, and searched again.
-  complete = false;
+test("says it is ready only once the window has been sized", async () => {
+  let sized = () => {};
+  const resizing = new Promise<void>((resolve) => {
+    sized = resolve;
+  });
+  mockIPC(
+    (command, args) => {
+      calls.push({ command, args: args as Record<string, unknown> });
+      commands.push(command);
+      if (command === "search_items") return { hits: everyApp, complete: true };
+      if (command === "resize_launcher") return resizing;
+    },
+    { shouldMockEvents: true },
+  );
   await start();
-  complete = true;
-  await itemsChanged();
+  await loadIcons();
+  expect(callsOf("launcher_ready")).toEqual([]);
 
-  expect(queries()).toEqual(["", ""]);
+  await act(async () => sized());
+
+  expect(callsOf("launcher_ready")).toHaveLength(1);
 });
 
 test("says it is ready even when the list changes while its icons load", async () => {

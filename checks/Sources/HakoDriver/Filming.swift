@@ -62,6 +62,11 @@ public final class Filming: NSObject, SCStreamOutput, @unchecked Sendable {
         return stills.map { ShowLook.measure($0, width: width, in: launcher) }
     }
 
+    /// Stops filming without measuring anything, for a check that failed.
+    public func cancel() async {
+        try? await stream?.stopCapture()
+    }
+
     public func stream(
         _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
         of type: SCStreamOutputType
@@ -152,6 +157,9 @@ public struct ShowLook: Sendable, CustomStringConvertible {
             }
             return count > 0 && sum / count < darker
         }
+        guard right > left + 1, bottom > top + 30 else {
+            return ShowLook(time: still.time, top: false, bottom: false, edges: 0, grey: 255)
+        }
         var edges = 0
         var sum = 0
         var count = 0
@@ -181,6 +189,10 @@ public struct FirstShowVerdict {
     /// How much lighter than the settled launcher a frame is, on average, when
     /// it is fading in over the white desktop.
     static let fading = 40
+    /// The share of the edges of the settled launcher a frame fading in still
+    /// has: all of it, at less contrast. An empty window fading in has almost
+    /// none.
+    static let fadingContent = 0.3
 
     public let looks: [ShowLook]
 
@@ -199,10 +211,11 @@ public struct FirstShowVerdict {
                     + " so the film does not measure it"
             ]
         }
-        let partial = shown.filter {
-            !$0.top || !$0.bottom
-                || (Double($0.edges) < Double(settled.edges) * Self.content
-                    && $0.grey < settled.grey + Self.fading)
+        let partial = shown.filter { look in
+            let share = Double(look.edges) / Double(settled.edges)
+            let fadingIn = look.grey >= settled.grey + Self.fading
+            return !look.top || !look.bottom
+                || share < (fadingIn ? Self.fadingContent : Self.content)
         }
         guard !partial.isEmpty else { return [] }
         let first = partial[0]

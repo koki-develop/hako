@@ -20,9 +20,10 @@ extension Checks {
                     try await settle()
                     looks = try await stop(filming, hako)
                 } catch {
-                    _ = try? await filming.stop(measuring: .zero)
+                    await filming.cancel()
                     throw error
                 }
+                try checkDrawn()
                 try await judge(looks, "started (\(time))")
             }
         }
@@ -42,9 +43,10 @@ extension Checks {
                     try await settle()
                     looks = try await stop(filming, hako)
                 } catch {
-                    _ = try? await filming.stop(measuring: .zero)
+                    await filming.cancel()
                     throw error
                 }
+                try checkDrawn()
                 try await judge(looks, "at login")
             }
         }
@@ -58,10 +60,21 @@ private func settle() async throws {
 
 private func stop(_ filming: Filming, _ hako: Hako) async throws -> [ShowLook] {
     guard let frame = Launcher.window(of: hako)?.frame else {
-        _ = try? await filming.stop(measuring: .zero)
+        await filming.cancel()
         throw CheckFailure("the launcher is not showing to be measured")
     }
     return try await filming.stop(measuring: frame)
+}
+
+/// The launcher showed once its page had drawn out of sight, and not because
+/// the wait for it ran out.
+private func checkDrawn() throws {
+    try check(
+        try Record.count("the launcher's page has drawn") == 1,
+        "the record does not say the launcher's page drew out of sight once")
+    try check(
+        try Record.count("did not draw within") == 0,
+        "the launcher stopped waiting for its page to draw")
 }
 
 private func judge(_ looks: [ShowLook], _ name: String) async throws {

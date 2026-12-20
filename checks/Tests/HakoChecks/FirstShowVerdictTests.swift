@@ -58,6 +58,13 @@ import Testing
         #expect(Self.problems([Self.look(2, Self.fadingIn), Self.look(3, Self.whole)]).isEmpty)
     }
 
+    @Test("fails when an empty window fades in")
+    func emptyFadesIn() {
+        let emptyFading: Kind = (true, true, 20, 140)
+        let problems = Self.problems([Self.look(2, emptyFading), Self.look(3, Self.whole)])
+        #expect(problems.first?.contains("in 1 of 2 frames") == true)
+    }
+
     @Test("fails when the rows first show without their icons")
     func iconsLater() {
         let problems = Self.problems([Self.look(2, Self.noIcons), Self.look(3, Self.whole)])
