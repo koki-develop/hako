@@ -87,8 +87,10 @@ public final class Filming: NSObject, SCStreamOutput, @unchecked Sendable {
         for y in 0..<rows {
             for x in 0..<columns {
                 let pixel = base + y * rowBytes + x * 4
-                pixels[y * width + x] = UInt8(
-                    (Int(pixel[2]) * 299 + Int(pixel[1]) * 587 + Int(pixel[0]) * 114) / 1000)
+                let red = Int(pixel[2]) * 299
+                let green = Int(pixel[1]) * 587
+                let blue = Int(pixel[0]) * 114
+                pixels[y * width + x] = UInt8((red + green + blue) / 1000)
             }
         }
         let still = Still(time: Recording.seconds(ticks), pixels: pixels)
