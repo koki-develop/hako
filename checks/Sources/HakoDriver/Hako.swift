@@ -112,12 +112,17 @@ public final class Hako {
     }
 
     /// The launcher shows Liquid Glass on macOS 26 and later and the HUD before,
-    /// and finishing the window to it failed nowhere.
+    /// and finishing the window to it failed nowhere. The glass is tinted 85% on
+    /// macOS 26 and 30% later, where macOS draws it darker.
     private func materialProblems(_ text: String) -> [String] {
         var problems: [String] = []
-        let hasGlass = ProcessInfo.processInfo.isOperatingSystemAtLeast(
-            OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
-        let material = hasGlass ? "the launcher shows Liquid Glass" : "the launcher shows the HUD"
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        let material =
+            switch major {
+            case ..<26: "the launcher shows the HUD"
+            case 26: "the launcher shows Liquid Glass, tinted 85%"
+            default: "the launcher shows Liquid Glass, tinted 30%"
+            }
         if !text.contains(material) {
             problems.append("the record does not say \"\(material)\"")
         }
