@@ -113,7 +113,7 @@ The Swift checks in `checks/` build and run on a Mac alone, from the root of the
 Only versions published at least 7 days ago are installed.
 
 - **npm**: `bunfig.toml` enforces it (`minimumReleaseAge`), and versions are pinned exactly.
-- **Tools** (`mise.toml`): nothing enforces it, and versions are pinned exactly. Each tool is installed from the builds its project publishes, never built from source: a crate comes from its GitHub releases through mise's `github:` backend, not `cargo:`, which builds it. CI installs every tool in each job that sets them up, but Swift, and the cache of the tools is made again each time `mise.toml` changes, so a tool built from source slows every job after each change.
+- **Tools** (`mise.toml`): nothing enforces it, and versions are pinned exactly. Each tool is installed from the builds its project publishes, never built from source: a crate comes from its GitHub releases through mise's `github:` backend, not `cargo:`, which builds it. lefthook and betterleaks come from their GitHub releases too: the `aqua:` backend that their bare names use checks the releases with sigstore, which an agent's session cannot reach, and fails, while `github:` checks the digest GitHub gives and the GitHub attestations it can. CI installs every tool in each job that sets them up, but Swift, and the cache of the tools is made again each time `mise.toml` changes, so a tool built from source slows every job after each change.
 - **Cargo**: nothing enforces it. Direct dependencies are pinned with `=` in `src-tauri/Cargo.toml`. After a change to `Cargo.lock`, check the publish date of every changed crate and pin back the ones that are too new with `cargo update -p <crate> --precise <version>`.
 - **Xcode**: the Swift checks in `checks/` are built with the Xcode that `DEVELOPER_DIR` names in `.github/workflows/_verify.yml`, pinned there because macos-latest moves to new versions of Xcode on its own. The package has no dependencies.
 - **Swift on Linux**: `mise.toml` gives Linux the Swift that formats the checks, before a commit and in the `swift-format` job of CI, and gives it to no Mac, which has the swift of Xcode. It need not be the version of the Xcode that builds the checks, and Renovate updates it like the other tools. It is a download of 1.1 GB (3.3 GB installed), so `.github/actions/setup` leaves it out (`MISE_DISABLE_TOOLS`) and only `swift-format` installs it, without a cache. mise reads the versions of Swift from `mise-versions.jdx.dev` (or the GitHub API) and downloads it from `download.swift.org`, with the index of its Linux builds from `www.swift.org`.
@@ -124,7 +124,9 @@ The version of the app lives in `package.json` only. `src-tauri/tauri.conf.json`
 
 ## Git hooks
 
-lefthook (`lefthook.yml`). pre-commit runs a check only when a staged file matches its `glob`:
+lefthook (`lefthook.yml`). `mise bootstrap` installs the hooks, in each clone. An agent's session starts from a clone of its own, so it runs `mise trust && mise bootstrap` (with mise from `npm i -g @jdxcode/mise` where it has none) before its first commit, and never commits or pushes with the hooks skipped. A mise that is not activated in the shell does not put the tools on `PATH`, where the hooks look for them, so it commits and pushes through mise: `mise exec -- git commit …` and `mise exec -- git push …`.
+
+pre-commit runs a check only when a staged file matches its `glob`:
 
 - `bun run lint` and `bun run fmt:check`, on the staged files they cover.
 - `bun run doctor --staged`, when a JavaScript, TypeScript or HTML file is staged.
