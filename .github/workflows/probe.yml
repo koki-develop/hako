@@ -1,0 +1,31 @@
+# A probe, not for merge (DEV-404): the app built with its icon, on macOS 26.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/dev-404-app-icon-d6rwhx]
+
+jobs:
+  look:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: bun run tauri build --no-sign
+      - run: .github/scripts/check-bundle.sh src-tauri/target/release/bundle/dmg/*.dmg
+      - if: always()
+        run: probe/run.sh
