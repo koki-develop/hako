@@ -19,7 +19,7 @@ count="$3"
 source "$(dirname "$0")/swift-checks.sh"
 mountpoint="$workdir/mount"
 mkdir "$mountpoint"
-trap 'hdiutil detach "$mountpoint" >/dev/null 2>&1 || true' EXIT
+trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
 
 [[ "$shard" =~ ^[1-9][0-9]*$ && "$count" =~ ^[1-9][0-9]*$ && "$shard" -le "$count" ]] ||
   fail "the shard is to be from 1 to the count, not $shard of $count"
@@ -47,7 +47,7 @@ for id in "${mine[@]}"; do
   if [[ "$id" == *"/IconStyle/"* ]]; then style+=("$id"); else others+=("$id"); fi
 done
 
-hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg"
 export HAKO_APP="$mountpoint/Hako.app"
 
 restart_finder

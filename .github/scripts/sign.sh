@@ -49,7 +49,7 @@ while IFS= read -r line; do
 done < <(security list-keychains -d user)
 
 cleanup() {
-  hdiutil detach "$mountpoint" -force >/dev/null 2>&1 || true
+  diskutil eject force "$mountpoint" >/dev/null 2>&1 || true
   security list-keychains -d user -s "${searched[@]}" >/dev/null 2>&1 || true
   security delete-keychain "$keychain" >/dev/null 2>&1 || true
   rm -rf "$workdir"
@@ -142,8 +142,8 @@ fi
 
 # A compressed disk image cannot be written to, so the app is signed in a copy
 # that can, which then becomes the disk image again.
-hdiutil convert "$dmg" -format UDRW -o "$readwrite" >/dev/null
-hdiutil attach "$readwrite" -readwrite -nobrowse -noverify -noautoopen -mountpoint "$mountpoint" >/dev/null
+diskutil image create from --format RAW "$dmg" "$readwrite" >/dev/null
+diskutil image attach --nobrowse --mountPoint "$mountpoint" "$readwrite" >/dev/null
 codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app"
 # The app gets a ticket of its own, so that it opens without a network once it
 # is out of the disk image. Apple takes an app in a ZIP archive.
@@ -156,9 +156,9 @@ fi
 # it. The files macOS would add for what an archive cannot hold are left out:
 # they would be put in the app.
 COPYFILE_DISABLE=1 tar -czf "${dmg%.dmg}.app.tar.gz" -C "$mountpoint" Hako.app
-hdiutil detach "$mountpoint" >/dev/null || hdiutil detach "$mountpoint" -force >/dev/null
+diskutil eject "$mountpoint" >/dev/null || diskutil eject force "$mountpoint" >/dev/null
 rm "$dmg"
-hdiutil convert "$readwrite" -format UDZO -imagekey zlib-level=9 -o "$dmg" >/dev/null
+diskutil image create from --format UDZO "$readwrite" "$dmg" >/dev/null
 codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$dmg"
 echo "Signed $dmg"
 if [[ "$notarizing" == true ]]; then
