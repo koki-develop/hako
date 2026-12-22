@@ -6,9 +6,13 @@ extension Checks {
     /// What the record keeps when something fails. What every check expects of
     /// the record is checked after each one (see `withHako`).
     @Suite struct RecordChecks {
+        /// Whether the keyboard went back is told by where typed text lands: in
+        /// TextEdit before the launcher is shown, in the launcher while it shows,
+        /// and in TextEdit again after.
+        ///
         /// The app is removed only once the rebuild that listed it is done. The
-        /// start asks for one rebuild, and showing the launcher again for the
-        /// keyboard asks for one more; it is not shown again before Enter.
+        /// start asks for one rebuild, and showing the launcher over TextEdit
+        /// asks for one more; it is not shown again before Enter.
         @Test("an app gone when Enter is pressed is recorded, and the keyboard goes back")
         func goneApp() async throws {
             try await withTestApps(TestApps.init) { apps in
@@ -20,8 +24,17 @@ extension Checks {
                     try await Record.wait(
                         for: "the list of apps is rebuilt after the start", in: hako,
                         lines: "rebuilt the list of apps")
+                    try await Keyboard.optionSpace()
+                    try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
+                    try TextEdit.openEmptyDocument()
+                    try await TextEdit.wait(toHold: "", in: hako, "TextEdit has an empty document")
+                    try await Keyboard.type("1")
+                    try await TextEdit.wait(
+                        toHold: "1", in: hako, "TextEdit has the keyboard before the launcher")
                     let rebuilt = try Record.count("rebuilt the list of apps")
-                    _ = try await showAgain(hako)
+                    try await Keyboard.optionSpace()
+                    try await Launcher.waitShown(
+                        hako, "Option+Space shows the launcher over TextEdit")
                     try await Record.wait(
                         for: "the list of apps is rebuilt when the launcher is shown again",
                         in: hako, lines: "rebuilt the list of apps", count: rebuilt + 1)
@@ -45,14 +58,17 @@ extension Checks {
                     )
                     try await Launcher.waitHidden(
                         hako, "an app that could not be opened hides the launcher")
-                    // Hako is "hako" or "Hako", as it was started from its executable.
+                    // macOS says so as well, with an alert that has the keyboard
+                    // until it is closed.
                     try await wait(
-                        for: "an app that could not be opened gives the keyboard back", in: hako,
-                        seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+                        for: "macOS says the app cannot be found, and OK closes its alert", in: hako
                     ) {
-                        let front = try Desktop.frontmostApp()
-                        return !front.isEmpty && front.lowercased() != "hako"
+                        try Desktop.closeAlerts() > 0
                     }
+                    try await Keyboard.type("2")
+                    try await TextEdit.wait(
+                        toHold: "12", in: hako,
+                        "an app that could not be opened gives the keyboard back to TextEdit")
                 }
             }
         }
