@@ -3,7 +3,7 @@ import Foundation
 
 /// Hako's icon in the menu bar and its menu.
 public enum MenuBar {
-    public struct Item: CustomStringConvertible {
+    public struct Item: Equatable, CustomStringConvertible {
         public let title: String
         public let isEnabled: Bool
         /// In points from the top left of the screens.
@@ -17,17 +17,42 @@ public enum MenuBar {
         icon(of: hako).map(Accessibility.frame)
     }
 
-    /// Clicks the icon, and returns the items of the menu that opens.
+    /// Clicks the icon, and returns the items of the menu once it is open.
     public static func open(_ hako: Hako) async throws -> [Item] {
-        guard let frame = iconFrame(of: hako) else {
-            throw CheckFailure("Hako has no icon in the menu bar")
-        }
+        // While Hako starts it is busy, and macOS moves its icon into place: a
+        // click would come late, or miss. The launcher has drawn at the end of
+        // that.
+        try await Record.wait(
+            for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
+        let frame = try await still("the icon of Hako", in: hako) { iconFrame(of: hako) }
         try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
-        // The menu fades in, and its items are where they will be from the start.
-        try await pause(.seconds(1))
-        let items = items(of: hako)
-        try check(!items.isEmpty, "the menu of Hako has no items")
-        return items
+        try await wait(
+            for: "the menu of Hako opens", in: hako, seen: Evidence.onScreenWindows()
+        ) { isOpen(hako) }
+        return try await still("the menu of Hako", in: hako) {
+            let items = items(of: hako)
+            return items.isEmpty ? nil : items
+        }
+    }
+
+    /// Waits until what is read is there and the same twice in a row.
+    private static func still<Read: Equatable>(
+        _ what: String, in hako: Hako, _ read: () -> Read?
+    ) async throws -> Read {
+        var last: Read?
+        try await wait(for: "\(what) is there and stays in place", in: hako) {
+            let now = read()
+            defer { last = now }
+            return now != nil && now == last
+        }
+        guard let last else { throw CheckFailure("\(what) is gone") }
+        return last
+    }
+
+    /// Whether a window of Hako is on a layer over the menu bar, where menus are.
+    private static func isOpen(_ hako: Hako) -> Bool {
+        let menuBar = CGWindowLevelForKey(.statusWindow)
+        return ScreenWindow.onScreen().contains { $0.pid == hako.pid && $0.layer > menuBar }
     }
 
     /// The items of the menu, opened to read them and closed again.

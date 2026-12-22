@@ -15,10 +15,9 @@ archive="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
 scripts="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=.github/scripts/swift-checks.sh
 source "$scripts/swift-checks.sh"
-mkdir "$workdir/mount"
-# With no symbolic link in it, as the disk image has where a person opens it:
-# the updater refuses to run from behind one.
-mountpoint="$(cd "$workdir/mount" && pwd -P)"
+# Where macOS puts it when a person opens it. A folder of $TMPDIR would not do:
+# /var is a symbolic link, and the updater refuses to run from behind one.
+mountpoint="$(hdiutil attach -nobrowse -readonly "$old_dmg" | sed -nE 's|.*(/Volumes/.*)$|\1|p')"
 trap 'hdiutil detach "$mountpoint" >/dev/null 2>&1 || true' EXIT
 
 # Signed as a release is, but with the key of the old Hako.
@@ -29,7 +28,7 @@ version="$(plutil -extract CFBundleShortVersionString raw "$workdir/new/Hako.app
 UPDATE_PUBLIC_KEY="$(<"$key.pub")" TAURI_SIGNING_PRIVATE_KEY="$(<"$key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
   "$scripts/sign-update.sh" "$archive" "$version" "${endpoint%/*}/update.tar.gz" "$workdir/latest.json"
 
-hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$old_dmg"
+[[ -d "$mountpoint/Hako.app" ]] || fail "there is no Hako in the disk image of the old one (at ${mountpoint:-nowhere})"
 # The checks put the old Hako there and start it, and the update replaces it.
 export HAKO_APP="/Applications/Hako.app"
 export HAKO_OLD_APP="$mountpoint/Hako.app"
