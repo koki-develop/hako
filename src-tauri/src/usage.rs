@@ -192,6 +192,12 @@ mod tests {
     }
 
     #[test]
+    fn tells_the_time_in_milliseconds() {
+        // From 2026 to 2286: in seconds it would be less, in microseconds more.
+        assert!((NOW..10_000_000_000_000).contains(&now()), "{}", now());
+    }
+
+    #[test]
     fn an_opening_now_weighs_one_and_halves_every_30_days() {
         let usage = opened_at(&[NOW]);
         assert!(close(usage.weights(NOW).of("app:/a"), 1.0));

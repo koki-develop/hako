@@ -540,10 +540,13 @@ test("names the list of items for assistive technology", async () => {
   expect(screen.getByRole("listbox", { name: "候補", hidden: false })).toBeDefined();
 });
 
-test("opens nothing on Enter when no app matches", async () => {
-  answer = () => [];
+test("shows no list, and opens nothing on Enter, when no app matches", async () => {
+  answer = (query) => (query === "zzz" ? [] : everyApp);
   await start();
   await type("zzz");
+
+  // An empty list would still draw the line above it.
+  expect(screen.queryByRole("listbox")).toBeNull();
 
   press({ key: "Enter" });
 
@@ -1252,6 +1255,7 @@ test("tells assistive technology of no selected app while the launcher is hidden
   await start();
   // Hako starts with the launcher hidden.
   expect([pointedAt(), readable()]).toEqual([undefined, false]);
+  expect(searchInput().getAttribute("aria-expanded")).toBe("false");
   await show();
   expect([pointedAt(), readable()]).toEqual(["Numbers", true]);
   await type("n");
