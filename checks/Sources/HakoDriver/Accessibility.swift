@@ -5,8 +5,8 @@ import Foundation
 public struct LauncherView: CustomStringConvertible {
     /// What the input holds.
     public let input: String
-    /// How many rows the page has drawn.
-    public let drawn: Int
+    /// The names in the rows the page has drawn.
+    public let names: [String]
     /// How many of them are in the window from top to bottom.
     public let whole: Int
     /// The name in the first of those.
@@ -16,8 +16,11 @@ public struct LauncherView: CustomStringConvertible {
     /// Whether the selected row is in the window from top to bottom.
     public let selectedWhole: Bool
 
+    /// How many rows the page has drawn.
+    public var drawn: Int { names.count }
+
     public var description: String {
-        "input=\(input) drawn=\(drawn) whole=\(whole) first=\(first) selected=\(selected)"
+        "input=\(input) drawn=\(drawn) names=\(names) whole=\(whole) first=\(first) selected=\(selected)"
             + " selected_whole=\(selectedWhole ? 1 : 0)"
     }
 }
@@ -31,7 +34,7 @@ public enum Accessibility {
         let selected = launcher.rows.first(where: isSelected)
         return LauncherView(
             input: attribute(launcher.input, "AXValue") as? String ?? "",
-            drawn: launcher.rows.count,
+            names: launcher.rows.map(name),
             whole: whole.count,
             first: whole.first.map(name) ?? "",
             selected: selected.map(name) ?? "",
