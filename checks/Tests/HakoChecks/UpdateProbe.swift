@@ -144,7 +144,7 @@ private func dump(_ what: String) {
         try await pause(.seconds(10))
         say("at login: pids \(login) -> \(pids()), version \(version())")
         dump("an update of a Hako launchd started")
-        try? run("/bin/launchctl", ["bootout", "gui/\(getuid())/Hako"])
+        _ = try? run("/bin/launchctl", ["bootout", "gui/\(getuid())/Hako"])
         try await quitAll()
         // Failures: what the download gives is changed on the server.
         for bad in ["altered", "cut", "gone"] {
