@@ -10,7 +10,7 @@ app.setActivationPolicy(.regular)
 @MainActor func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
 @MainActor func load(_ view: WKWebView, _ name: String) async {
     view.loadFileURL(folder.appending(path: "\(name).html"), allowingReadAccessTo: folder)
-    await pause(0.8)
+    await pause(1.5)
 }
 @MainActor func board(_ name: String, _ w: Double, _ h: Double) async throws {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -73,6 +73,7 @@ app.setActivationPolicy(.regular)
     window.orderOut(nil)
 }
 Task { @MainActor in
+    await pause(2)
     do {
         for line in try String(contentsOf: folder.appending(path: "manifest.txt"), encoding: .utf8).split(separator: "\n") {
             let f = line.split(separator: " ").map(String.init)
