@@ -98,6 +98,7 @@ extension Checks {
                 try await choose(pressed, hako)
                 try check(SettingsWindow.isInFront(hako), "the settings are still in front")
                 try await checkOnly(pressed, opens: hako, and: .optionSpace)
+                try await checkSpotlight(hako)
             }
         }
 
@@ -122,6 +123,7 @@ extension Checks {
                 }
                 try await checkOpens(.optionSpace, hako)
                 try await checkSpotlight(hako)
+                try await checkScreenshot(hako)
             }
         }
 
@@ -178,6 +180,7 @@ extension Checks {
                 ) {
                     !SystemShortcuts.missionControlShows()
                 }
+                say("after Mission Control: \(SettingsWindow.hotkey(in: hako) ?? "none")")
                 // Mission Control may have taken the keyboard, which ends it too.
                 // Escape ends it otherwise.
                 try check(
@@ -203,7 +206,11 @@ extension Checks {
             } catch {
                 failure = error
             }
-            try await SystemShortcuts.setSpotlight(true)
+            do {
+                try await SystemShortcuts.setSpotlight(true)
+            } catch {
+                failure = failure ?? error
+            }
             if let failure { throw failure }
         }
     }
@@ -268,5 +275,20 @@ private func checkSpotlight(_ hako: Hako) async throws {
     try await Keyboard.press(.escape)
     try await wait(for: "Escape closes Spotlight", in: hako) {
         !SystemShortcuts.spotlightShows()
+    }
+}
+
+/// Command+Shift+4 starts a picture of a part of the screen, as it does when
+/// Hako has let go of it.
+private func checkScreenshot(_ hako: Hako) async throws {
+    try await Pressed.screenshot.press()
+    try await wait(
+        for: "Command+Shift+4 starts a picture", in: hako, seen: Evidence.onScreenWindows()
+    ) {
+        SystemShortcuts.screenshotShows()
+    }
+    try await Keyboard.press(.escape)
+    try await wait(for: "Escape ends the picture", in: hako) {
+        !SystemShortcuts.screenshotShows()
     }
 }
