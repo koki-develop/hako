@@ -55,12 +55,6 @@ public enum Launcher {
         windows(of: hako).first
     }
 
-    /// Whether a menu of Hako is open, such as one a right click opens.
-    public static func showsMenu(_ hako: Hako) -> Bool {
-        let layer = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        return ScreenWindow.onScreen().contains { $0.pid == hako.pid && $0.layer == layer }
-    }
-
     /// Waits until the launcher is showing.
     public static func waitShown(_ hako: Hako, _ what: String) async throws {
         try await wait(for: what, in: hako, seen: "\(windows(of: hako).count) windows") {
