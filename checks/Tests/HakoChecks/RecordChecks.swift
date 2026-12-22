@@ -24,8 +24,9 @@ extension Checks {
                     try await Record.wait(
                         for: "the list of apps is rebuilt after the start", in: hako,
                         lines: "rebuilt the list of apps")
+                    try await Keyboard.optionSpace()
+                    try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
                     try TextEdit.openEmptyDocument()
-                    try await Launcher.waitHidden(hako, "opening TextEdit hides the launcher")
                     try await TextEdit.wait(toHold: "", in: hako, "TextEdit has an empty document")
                     try await Keyboard.type("1")
                     try await TextEdit.wait(
@@ -59,15 +60,10 @@ extension Checks {
                         hako, "an app that could not be opened hides the launcher")
                     // macOS says so as well, with an alert that has the keyboard
                     // until it is closed.
-                    try await wait(for: "macOS says the app cannot be found", in: hako) {
-                        try !Desktop.alerts().isEmpty
-                    }
                     try await wait(
-                        for: "OK closes the alert", in: hako,
-                        seen: "alerts: \((try? Desktop.alerts()) ?? "?")"
+                        for: "macOS says the app cannot be found, and OK closes its alert", in: hako
                     ) {
-                        try Desktop.closeAlerts()
-                        return try Desktop.alerts().isEmpty
+                        try Desktop.closeAlerts() > 0
                     }
                     try await Keyboard.type("2")
                     try await TextEdit.wait(

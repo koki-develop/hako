@@ -13,6 +13,9 @@ extension Checks {
                 try await waitView(hako, "the Japanese name of TextEdit lists it") {
                     $0.input == "テキスト" && $0.drawn > 0
                 }
+                try check(
+                    Desktop.frontmostApp() != "TextEdit",
+                    "TextEdit is not in front before Enter")
                 try await Keyboard.press(.enter)
                 try await wait(for: "Enter opens the app in the first row", in: hako) {
                     try Desktop.frontmostApp() == "TextEdit"

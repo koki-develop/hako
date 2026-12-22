@@ -73,19 +73,26 @@ public enum Desktop {
     }
 
     /// Presses OK on the alerts macOS shows for itself, such as the one that says
-    /// an app opened as it was removed cannot be found. An alert has the keyboard
-    /// while it shows, and one left on the screen would be in front of the
-    /// launcher of the next check.
-    public static func closeAlerts() throws {
-        try osascript(
+    /// an app opened as it was removed cannot be found, and returns how many it
+    /// closed. An alert has the keyboard while it shows, and one left on the
+    /// screen would be in front of the launcher of the next check.
+    @discardableResult
+    public static func closeAlerts() throws -> Int {
+        let pressed = try osascript(
             """
+            set okPressed to 0
             tell application "System Events"
                 if exists process "CoreServicesUIAgent" then
                     repeat with shown in windows of process "CoreServicesUIAgent"
-                        if exists button "OK" of shown then click button "OK" of shown
+                        if exists button "OK" of shown then
+                            click button "OK" of shown
+                            set okPressed to okPressed + 1
+                        end if
                     end repeat
                 end if
             end tell
+            okPressed as text
             """)
+        return Int(pressed) ?? 0
     }
 }
