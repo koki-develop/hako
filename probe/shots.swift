@@ -32,12 +32,20 @@ func shot(_ name: String) {
     p.arguments = ["-x", "-o", "-l\(id)", "\(out)/\(name).png"]; try! p.run(); p.waitUntilExit()
 }
 try! process.run()
-sleep(5)
+let record = NSHomeDirectory() + "/Library/Logs/me.koki.hako/hako.log"
+func text() -> String { (try? String(contentsOfFile: record, encoding: .utf8)) ?? "" }
+let end = Date() + 40
+while !text().contains("the launcher's page has drawn"), Date() < end { usleep(200_000) }
+sleep(1)
+func all() -> String {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.map { "\($0["kCGWindowOwnerName"] ?? "?")/\($0["kCGWindowOwnerPID"] ?? "?")@\($0["kCGWindowLayer"] ?? "?")" }.joined(separator: " ")
+}
 for mode in ["light", "dark"] {
     let o = Process(); o.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
     o.arguments = ["-e", "tell application \"System Events\" to tell appearance preferences to set dark mode to \(mode == "dark")"]
     try! o.run(); o.waitUntilExit(); sleep(2)
-    press(49, .maskAlternate); press(43, .maskCommand); sleep(3)
+    press(49, .maskAlternate); print("launcher: \(all())"); press(43, .maskCommand); sleep(3); print("settings: \(all())")
     guard let (_, f) = window() else { print("no window"); continue }
     let field = CGPoint(x: f.maxX - 60, y: f.minY + 72), aside = CGPoint(x: f.minX + 300, y: f.minY + 190)
     mouse(aside, click: false); shot("\(mode)-1-normal")
@@ -47,3 +55,4 @@ for mode in ["light", "dark"] {
     press(13, .maskCommand); sleep(1)
 }
 process.terminate()
+print("hako \(process.processIdentifier)\n" + text())
