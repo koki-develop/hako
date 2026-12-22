@@ -1,0 +1,32 @@
+# A probe, not for merge (DEV-408): the icon in the menu bar while Hako updates.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-u3jcvy]
+
+jobs:
+  film:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: bun run tauri build --no-sign --bundles app
+      - run: probe/run.sh
+        timeout-minutes: 6

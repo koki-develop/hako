@@ -62,6 +62,14 @@ pub fn started_by_update(mut args: impl Iterator<Item = String>) -> bool {
 /// then.
 pub fn start(app: &AppHandle) {
     app.manage(State(Mutex::new(Status::new(SystemTime::now()))));
+    tray::probe(app, || {
+        if let Err(error) = bundle().and_then(|bundle| open(&bundle)) {
+            log::error!("probe: {error}");
+        }
+    });
+    if std::env::args().any(|arg| arg.starts_with("--probe") || arg == UPDATED_ARG) {
+        return;
+    }
     let app = app.clone();
     thread::spawn(move || {
         loop {
