@@ -1,0 +1,24 @@
+# CI and releases
+
+## Rules
+
+- A workflow that an event starts and one that other workflows call are different files. The second has `workflow_call` alone and a name that starts with `_`. Shared steps go in a composite action.
+- Keep third-party code away from the keys. `sign` runs Apple's tools alone, and `tap` GitHub's own actions and `gh` alone. `sign-update` needs Tauri's CLI: it is installed without running scripts, before the key is there, and one step gets the key.
+- The certificate and the key to notarize with are secrets of the repository, and only `release.yml` passes the second. The key that signs updates and the key of the tap's GitHub App are in the `release` environment, which `main` alone can use.
+- `ghasec` checks the workflows. actionlint is not used.
+- The account runs five macOS jobs at once, and one run of CI takes up to five, so another macOS job makes every pull request wait.
+- The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. It is valid for a year, and `sign` warns 30 days before it ends.
+
+## Releases
+
+release-please keeps a pull request open with the next version. Merging it makes the release: the Release workflow builds, checks and notarizes that commit, publishes it, updates the Homebrew tap, and marks it as the latest, which offers it to the installed Hako. No workflow runs on that pull request, as the token of a workflow opens it: do not wait for checks there.
+
+When a run fails:
+
+- **Something outside the code (Apple, a key)**: fix it and re-run the failed jobs alone. Re-running all of them runs release-please again, which then releases nothing. The unsigned build is kept one day: later than that, re-run `verify / build`, which runs the jobs after it too.
+- **`brew-check`, because of Hako**: the release is published but offered to nobody. Release the fix as the next version.
+- **`tap` or `offer-update` alone**: re-run it.
+- **The code needs a change, before `publish`**: delete the draft release and its tag, and release the change as the next version. `Release-As: X.Y.Z` in the footer of its commit sets the version.
+- **"release-please released … but this run built …"**: delete the draft release and its tag, put the label `autorelease: pending` back on the merged pull request of the release, and re-run all the jobs of the Release run of its merge commit.
+
+The installed Hako take only updates signed with the private half of `plugins.updater.pubkey` (`tauri.conf.json`). Without that key and its password no release reaches them, and each has to be installed again by hand. To change it, first release a version that has the new public key and is signed with the old key.

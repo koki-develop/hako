@@ -1,5 +1,11 @@
+# A tool comes from the builds its project publishes and is never built from
+# source: most jobs of CI install the tools, and make their cache again after each
+# change here. So a crate comes from its GitHub releases (github:), not
+# from cargo:, and lefthook and betterleaks do too: aqua:, which their bare names
+# use, checks the releases with sigstore, which an agent's session cannot reach.
 [tools]
-# Its GitHub releases nest the binary by platform, which the aqua registry knows.
+# Its GitHub releases nest the binary by platform, which the aqua registry
+# knows, and have nothing for sigstore to check.
 "aqua:jedisct1/minisign" = "2.0.1"
 bun = "1.4.5"
 "github:EmbarkStudios/cargo-about" = "0.9.3"
@@ -11,7 +17,9 @@ node = "26.15.0"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 shellcheck = "0.12.0"
 # The Swift that formats the Swift checks on Linux, before a commit and in CI
-# (the swift-format job of _verify.yml): a Mac uses the swift of its Xcode.
+# (the swift-format job of _verify.yml): a Mac uses the swift of its Xcode, and
+# the two need not be the same version. mise asks mise-versions.jdx.dev for the
+# versions, and downloads it from download.swift.org and www.swift.org.
 swift = { version = "6.3.3", os = ["linux"] }
 
 [tasks.bootstrap]
