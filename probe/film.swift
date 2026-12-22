@@ -38,7 +38,6 @@ c.width = Int(rect.width) * scale
 c.height = Int(rect.height) * scale
 c.minimumFrameInterval = CMTime(value: 1, timescale: 120)
 c.showsCursor = false
-c.pixelFormat = kCVPixelFormatType_32BGRA
 let s = SCStream(
   filter: SCContentFilter(display: content.displays[0], excludingWindows: []), configuration: c,
   delegate: nil)
