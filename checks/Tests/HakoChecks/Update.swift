@@ -16,9 +16,7 @@ extension Checks {
             try await withOldHako { hako, server in
                 try await TextEdit.typeInEmptyDocument("1")
                 try await update(hako, to: server.version)
-                try check(
-                    try HakoApp.version() == server.version,
-                    "the app is Hako \(try HakoApp.version()), not \(server.version)")
+                try checkVersion(server.version)
                 try run(
                     "/usr/bin/codesign",
                     ["--verify", "--deep", "--strict", try HakoApp.bundle().bundlePath])
@@ -94,9 +92,7 @@ extension Checks {
                 try await ask(hako, isTold: "Hako v\(server.version) があります", "アップデート", "あとで")
                 try await press("アップデート", hako)
                 try await hako.waitReplaced("アップデート in the dialog updates Hako")
-                try check(
-                    try HakoApp.version() == server.version,
-                    "the app is Hako \(try HakoApp.version()), not \(server.version)")
+                try checkVersion(server.version)
             }
         }
 
@@ -195,9 +191,15 @@ private func failToUpdate(_ hako: Hako, to version: String) async throws {
     try await Launcher.waitShown(hako, "Option+Space still shows the launcher")
 }
 
+/// Checks which Hako is where the one under check was started from.
+private func checkVersion(_ version: String) throws {
+    let there = try HakoApp.version()
+    try check(there == version, "the app is Hako \(there), not \(version)")
+}
+
 private func checkStillOld(_ hako: Hako) throws {
     try check(hako.isRunning, "the old Hako is no longer running")
-    try check(try HakoApp.version() == old, "the app is Hako \(try HakoApp.version()), not \(old)")
+    try checkVersion(old)
     try run(
         "/usr/bin/codesign", ["--verify", "--deep", "--strict", try HakoApp.bundle().bundlePath])
     say("ok: the old Hako runs, and is as it was")
