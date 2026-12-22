@@ -5,7 +5,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::utils::config::WindowConfig;
-use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{
+    AppHandle, Manager, Webview, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+};
 
 use super::opening::{Ask, Opening};
 use crate::{displays, launcher, placement, windows};
@@ -118,6 +120,9 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
     app.show()?;
     window.show()?;
     window.set_focus()?;
+    // Tauri gives the keyboard to the page by itself only in a window that is
+    // made on the screen.
+    AsRef::<Webview>::as_ref(&window).set_focus()?;
     log::info!("showed the settings");
     Ok(())
 }
