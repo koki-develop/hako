@@ -8,7 +8,7 @@ public enum ProbeHelp {
             return "\(cursor.image.size) \(cursor.hotSpot) \(bytes)"
         }
         return
-            "now \(text(NSCursor.currentSystemCursor)) iBeam \(text(.iBeam)) arrow \(text(.arrow))"
+            "now \(text(NSCursor.currentSystem)) iBeam \(text(.iBeam)) arrow \(text(.arrow))"
     }
 
     public static func picture(around point: CGPoint) -> String {
