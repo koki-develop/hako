@@ -2,11 +2,6 @@
 //! `updates.rs` knows of a newer Hako: a mark on the icon and an item that
 //! updates.
 
-mod motion;
-
-use std::thread;
-use std::time::Instant;
-
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
@@ -78,80 +73,6 @@ pub fn show(app: &AppHandle, shown: &updates::Shown) {
     if let Err(error) = app.state::<State>().show(shown) {
         log::error!("failed to show the update in the menu bar: {error}");
     }
-}
-
-/// Has the icon move for as long as the work takes, in whole laps: the icon is
-/// as it always is when this returns, and moved long enough to be seen however
-/// short the work was.
-pub fn busy<T: Send>(app: &AppHandle, work: impl FnOnce() -> T + Send) -> T {
-    let frames: Vec<_> = motion::lap(ICON.rgba(), ICON.width() as usize, calm())
-        .into_iter()
-        .map(|(at, rgba)| (at, Image::new_owned(rgba, ICON.width(), ICON.height())))
-        .collect();
-    thread::scope(|scope| {
-        let work = scope.spawn(work);
-        loop {
-            let began = Instant::now();
-            for (at, frame) in &frames {
-                thread::sleep(at.saturating_sub(began.elapsed()));
-                let (handle, frame) = (app.clone(), frame.clone());
-                let _ = app.run_on_main_thread(move || {
-                    let _ = handle.state::<State>().icon.set_icon_templated(Some(frame));
-                });
-            }
-            thread::sleep(motion::LAP.saturating_sub(began.elapsed()));
-            if work.is_finished() {
-                return work.join().expect("the update panicked");
-            }
-        }
-    })
-}
-
-/// Whether this Mac is set to reduce motion.
-#[cfg(target_os = "macos")]
-fn calm() -> bool {
-    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn calm() -> bool {
-    false
-}
-
-/// A probe, not for merge: `--probe=<ms>` updates to itself, taking that long;
-/// `--probe-fail=<ms>` fails at the end.
-pub fn probe(app: &AppHandle, open: fn()) {
-    let arg = std::env::args().find(|arg| arg.starts_with("--probe"));
-    let Some((name, ms)) = arg.as_deref().and_then(|arg| arg.split_once('=')) else {
-        return;
-    };
-    let (app, fail, ms) = (
-        app.clone(),
-        name == "--probe-fail",
-        ms.parse().unwrap_or(200),
-    );
-    thread::spawn(move || {
-        let set = |icon: Image<'static>| {
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                let _ = handle.state::<State>().icon.set_icon_templated(Some(icon));
-            });
-        };
-        thread::sleep(std::time::Duration::from_secs(8));
-        set(ICON_MARKED);
-        thread::sleep(std::time::Duration::from_secs(2));
-        log::info!("probe: busy, calm {}", calm());
-        busy(&app, || thread::sleep(std::time::Duration::from_millis(ms)));
-        log::info!("probe: done");
-        if fail {
-            set(ICON_MARKED);
-        } else {
-            let began = Instant::now();
-            open();
-            log::info!("probe: opened in {:?}", began.elapsed());
-            app.exit(0);
-        }
-    });
 }
 
 impl State {
