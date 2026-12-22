@@ -1154,6 +1154,9 @@ test("leaves room for the apps it does not draw, above, below and beside the sel
       .filter((option) => parseFloat(option.style.marginTop) > 0)
       .map((option) => [option.textContent, option.style.marginTop]);
 
+  // The padding above the first app, which style.css takes from the page.
+  expect(list().style.getPropertyValue("--list-padding-top")).toBe("6px");
+  expect(style).toMatch(/\.rows \{[^}]*\spadding: var\(--list-padding-top\) 8px 0;/);
   // 17 apps drawn: 13 rows and the padding below.
   expect(gaps()).toEqual([]);
   expect(rows.style.paddingBottom).toBe("528px");

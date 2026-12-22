@@ -78,19 +78,25 @@ extension Checks {
                     let row = try point(
                         Accessibility.middle(ofRow: "HakoCheck11", in: hako),
                         "the row of HakoCheck11")
-                    var ends: Set = ["HakoCheck01", "HakoCheck23"]
-                    for pixels in [-2000, 2000] {
-                        try await Pointer.wheel(at: row, pixels: pixels)
-                        try await waitView(
-                            hako,
-                            "the wheel scrolls the list to an end, away from the selected app,"
-                                + " which the input still points at"
-                        ) {
-                            $0.whole == 8 && ends.contains($0.first)
-                                && $0.selected == "HakoCheck11" && !$0.selectedWhole
-                                && $0.pointsAtSelected
-                        }
-                        ends.remove(Accessibility.view(of: hako)?.first ?? "")
+                    let ends = ["HakoCheck01", "HakoCheck23"]
+                    func pointsOutside(_ view: LauncherView) -> Bool {
+                        view.whole == 8 && view.selected == "HakoCheck11" && !view.selectedWhole
+                            && view.pointsAtSelected
+                    }
+                    try await Pointer.wheel(at: row, pixels: -2000)
+                    try await waitView(
+                        hako, "the input points at the selected app from one end of the list"
+                    ) {
+                        ends.contains($0.first) && pointsOutside($0)
+                    }
+                    guard let end = Accessibility.view(of: hako)?.first else {
+                        throw CheckFailure("nothing to read of the launcher")
+                    }
+                    try await Pointer.wheel(at: row, pixels: 2000)
+                    try await waitView(
+                        hako, "the input points at the selected app from the other end, not \(end)"
+                    ) {
+                        ends.contains($0.first) && $0.first != end && pointsOutside($0)
                     }
                     try await Keyboard.press(.n, .maskControl)
                     try await waitView(hako, "ctrl+n brings the list back to the selected app") {

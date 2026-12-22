@@ -249,8 +249,7 @@ function Launcher() {
           search(event.target.value);
         }}
         onKeyDown={handleKeyDown}
-        // The launcher exists to type into this input, and the first time it is
-        // shown, Rust can say so before the page listens for it.
+        // The launcher exists to type into this input.
         // react-doctor-disable-next-line react-doctor/no-autofocus
         autoFocus
         spellCheck={false}
