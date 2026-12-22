@@ -26,7 +26,7 @@ use in_use::Signs;
 use platform::{Choice, Dialog};
 use status::{Answer, Look, Release};
 
-pub use status::Shown;
+pub use status::{Icon, Shown};
 
 /// What Hako is started with when it takes the place of an older one.
 const UPDATED_ARG: &str = "--updated";
@@ -106,7 +106,18 @@ pub fn ask(app: &AppHandle) {
 
 /// The user wants the newer Hako.
 pub fn update(app: &AppHandle) {
-    let step = app.state::<State>().lock().update();
+    let step = {
+        let state = app.state::<State>();
+        let mut status = state.lock();
+        let before = status.shown().icon;
+        let step = status.update();
+        // Before the lock goes, as `carry_out` stops the icon once the update
+        // is over, which a step on its way can bring about at any time.
+        if before != Icon::Updating && status.shown().icon == Icon::Updating {
+            tray::start_moving(app);
+        }
+        step
+    };
     refresh(app);
     if let Some(step) = step {
         let app = app.clone();
@@ -134,15 +145,15 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
         desktop_on_screen: platform::is_desktop_on_screen(),
     });
     let can_replace = can_replace();
-    let (step, marked) = {
+    let (step, icon) = {
         let mut status = state.lock();
         let before = status.shown();
         let step = status.by_itself(SystemTime::now(), in_use, can_replace);
         let shown = status.shown();
-        (step, (shown != before).then_some(shown.marked))
+        (step, (shown != before).then_some(shown.icon))
     };
-    if let Some(marked) = marked {
-        log::info!("marked the menu bar icon: {marked}, can replace itself: {can_replace}");
+    if let Some(icon) = icon {
+        log::info!("the menu bar icon: {icon:?}, can replace itself: {can_replace}");
         refresh(app);
     }
     step
@@ -237,21 +248,28 @@ fn tell(app: &AppHandle, answer: Answer) {
 fn carry_out(app: &AppHandle, step: Step) {
     let mut next = Some(step);
     while let Some(step) = next {
+        let mut failure = None;
         next = match take(app, step) {
             Ok(next) => next,
-            Err(failure) => {
+            Err(dialog) => {
                 if app.state::<State>().lock().failed(SystemTime::now()) {
-                    let app = app.clone();
-                    // Hako goes on looking while the dialog is on the screen.
-                    thread::spawn(move || {
-                        platform::show(&failure);
-                        app.state::<State>().lock().failure_read();
-                    });
+                    failure = Some(dialog);
                 }
                 None
             }
         };
+        if next.is_none() {
+            tray::stop_moving(app);
+        }
         refresh(app);
+        if let Some(failure) = failure {
+            let app = app.clone();
+            // Hako goes on looking while the dialog is on the screen.
+            thread::spawn(move || {
+                platform::show(&failure);
+                app.state::<State>().lock().failure_read();
+            });
+        }
     }
 }
 
@@ -286,10 +304,13 @@ fn take(app: &AppHandle, step: Step) -> Result<Option<Step>, Dialog> {
             Ok(state.lock().replaced(release.version))
         }
         Step::Open => {
+            // The newer Hako takes over from an icon at rest.
+            tray::stop_moving(app);
             bundle()
                 .and_then(|bundle| open(&bundle))
                 .map_err(|error| failed_to_open(&error))?;
             log::info!("quitting for the newer Hako");
+            tray::close_menu(app);
             app.exit(0);
             Ok(None)
         }

@@ -23,6 +23,8 @@ public final class UpdateServer: Sendable {
         case cut
         /// Nothing more comes after half of it, and the connection stays open.
         case stalled
+        /// The second half comes once the check says so (`release`).
+        case held
         /// It is not there.
         case gone
     }
@@ -30,6 +32,8 @@ public final class UpdateServer: Sendable {
     private struct State {
         var offer: Offer
         var download: Download
+        /// The downloads that wait for their second half.
+        var held: [NWConnection] = []
         var ready = false
         var failure: String?
     }
@@ -111,6 +115,21 @@ public final class UpdateServer: Sendable {
         state.withLock { $0.offer = offer }
     }
 
+    /// Sends the second half of the downloads that are held, and holds none from
+    /// here on.
+    public func release() {
+        let held = state.withLock { state in
+            state.download = .whole
+            defer { state.held = [] }
+            return state.held
+        }
+        for connection in held {
+            connection.send(
+                content: archive.dropFirst(archive.count / 2),
+                completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
+
     /// Reads a request until its empty line, and answers it.
     private func answer(_ connection: NWConnection, _ read: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) {
@@ -143,6 +162,9 @@ public final class UpdateServer: Sendable {
                 send(connection, altered)
             case .cut: send(connection, archive, half: true)
             case .stalled: send(connection, archive, half: true, open: true)
+            case .held:
+                send(connection, archive, half: true, open: true)
+                state.withLock { $0.held.append(connection) }
             case .gone: send(connection, nil)
             }
         }
