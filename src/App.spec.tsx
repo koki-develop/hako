@@ -389,6 +389,9 @@ test("searches once for each change of the apps after it was taken off the page 
   await itemsChanged();
 
   expect(queries()).toEqual(["", ""]);
+  // It still says it is ready.
+  await loadIcons();
+  expect(callsOf("launcher_ready")).toHaveLength(1);
 });
 
 test("selects the first app when the apps change before more typed text is answered", async () => {
@@ -734,7 +737,7 @@ test("starts from the height the window and the input are given", async () => {
   await start();
 
   expect(callsOf("resize_launcher")).toEqual([]);
-  expect(style).toMatch(new RegExp(`\\.search \\{[^}]*\\bheight: ${height}px;`));
+  expect(style).toMatch(new RegExp(`\\.search \\{[^}]*\\sheight: ${height}px;`));
 });
 
 test("lists every app that matches, and draws only the ones near the window", async () => {
@@ -889,6 +892,57 @@ test("leaves the list where it is when the apps change and the selected app is s
   expect(list().scrollTop).toBe(600);
   press({ key: "Enter" });
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: many[12].id } }]);
+});
+
+test("leaves the list where a scroll by hand put it when the same apps are listed again", async () => {
+  answer = () => many;
+  await start();
+  scrollByHand(400);
+  const placed = placements();
+
+  await itemsChanged();
+
+  expect(placed).toEqual([]);
+  expect(list().scrollTop).toBe(400);
+});
+
+test("leaves the list where a scroll by hand the page has not heard of yet put it when the apps change", async () => {
+  answer = () => many;
+  await start();
+  list().scrollTop = 400;
+  const placed = placements();
+
+  await itemsChanged();
+
+  expect(placed).toEqual([]);
+  expect(list().scrollTop).toBe(400);
+});
+
+test("leaves the list where a scroll by hand put it, with the first app selected, when the apps change", async () => {
+  answer = () => many;
+  await start();
+  scrollByHand(400);
+  const placed = placements();
+  // An app that comes first was installed.
+  answer = () => [nova, ...many];
+
+  await itemsChanged();
+
+  expect(placed).toEqual([]);
+  press({ key: "Enter" });
+  expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: nova.id } }]);
+});
+
+test("starts the list at the top when the launcher is shown again after a scroll by hand", async () => {
+  answer = () => many;
+  await start();
+  scrollByHand(400);
+
+  await hide();
+  await show();
+
+  expect(list().scrollTop).toBe(0);
+  expect(selected()).toBe("App 01");
 });
 
 test("starts the list at the top when the selected app is gone after the apps change", async () => {

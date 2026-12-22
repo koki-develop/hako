@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::params;
 
-use crate::store::Store;
+use crate::store::{Failure, Store};
 
 /// The time it takes a weight to halve, in milliseconds: 30 days, as in
 /// Firefox's address bar.
@@ -79,11 +79,13 @@ pub struct Usage {
 impl Usage {
     /// Starts keeping openings in `store`, and reads the ones it has, after
     /// deleting those too old to count. A database whose openings cannot be
-    /// read is not kept in.
-    pub fn attach(&self, store: Store, now: i64) -> Result<(), String> {
+    /// read is not kept in: [`Store::open`] makes a new one when it is damaged.
+    pub fn attach(&self, store: Store, now: i64) -> Result<(), Failure> {
         let opened = read(&store, now)?;
         if self.store.set(store).is_err() {
-            return Err("the openings already have a database".to_owned());
+            return Err(Failure::Other(
+                "the openings already have a database".to_owned(),
+            ));
         }
         let mut weights = self.lock();
         for (item, at) in opened {
@@ -129,16 +131,18 @@ impl Usage {
 }
 
 /// Deletes the openings too old to count, and reads the rest, oldest first.
-fn read(store: &Store, now: i64) -> Result<Vec<(String, i64)>, String> {
+fn read(store: &Store, now: i64) -> Result<Vec<(String, i64)>, Failure> {
     let connection = store.connection();
     forget_old(&connection, now)?;
-    let mut statement = connection
-        .prepare("SELECT item, used_at FROM item_uses ORDER BY used_at")
-        .map_err(|error| format!("could not read the openings: {error}"))?;
-    statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .and_then(Iterator::collect)
-        .map_err(|error| format!("could not read the openings: {error}"))
+    read_all(&connection)
+        .map_err(|error| Failure::from(error).during("could not read the openings"))
+}
+
+fn read_all(connection: &rusqlite::Connection) -> rusqlite::Result<Vec<(String, i64)>> {
+    connection
+        .prepare("SELECT item, used_at FROM item_uses ORDER BY used_at")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
 }
 
 /// Keeps one opening, and deletes the openings too old to count.
@@ -150,21 +154,24 @@ fn write(store: &Store, id: &str, now: i64) -> Result<(), String> {
             params![id, now],
         )
         .map_err(|error| format!("could not keep an opening: {error}"))?;
-    forget_old(&connection, now)
+    forget_old(&connection, now).map_err(Failure::into_message)
 }
 
-fn forget_old(connection: &rusqlite::Connection, now: i64) -> Result<(), String> {
+fn forget_old(connection: &rusqlite::Connection, now: i64) -> Result<(), Failure> {
     connection
         .execute(
             "DELETE FROM item_uses WHERE used_at < ?1",
             params![now - KEPT],
         )
         .map(drop)
-        .map_err(|error| format!("could not delete old openings: {error}"))
+        .map_err(|error| Failure::from(error).during("could not delete old openings"))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Seek, SeekFrom, Write};
+    use std::path::{Path, PathBuf};
+
     use super::*;
     use crate::store::testing::Folder;
     use crate::store::{FILE_NAME, Store};
@@ -244,13 +251,13 @@ mod tests {
         let folder = Folder::new();
         let path = folder.path().join(FILE_NAME);
         let first = Usage::default();
-        first.attach(Store::open(&path).unwrap(), NOW).unwrap();
+        Store::open(&path, |store| first.attach(store, NOW)).unwrap();
         first.record("app:/a", NOW - 30 * DAY).unwrap();
         first.record("app:/a", NOW).unwrap();
         drop(first);
 
         let next = Usage::default();
-        next.attach(Store::open(&path).unwrap(), NOW).unwrap();
+        Store::open(&path, |store| next.attach(store, NOW)).unwrap();
 
         assert!(close(next.weights(NOW).of("app:/a"), 1.5));
     }
@@ -316,6 +323,156 @@ mod tests {
         assert!(usage.store.get().is_none());
         usage.record("app:/a", NOW).unwrap();
         assert!(close(usage.weights(NOW).of("app:/a"), 1.0));
+    }
+
+    /// The path of a database in `folder` with 2,000 openings in it, more
+    /// than one page of the file holds, once `change` has been at it.
+    fn database(folder: &Folder, change: impl FnOnce(&rusqlite::Connection)) -> PathBuf {
+        let path = folder.path().join(FILE_NAME);
+        let store = Store::open(&path, Ok).unwrap();
+        let connection = store.connection();
+        connection
+            .execute(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+                INSERT INTO item_uses (item, used_at) SELECT 'app:/Applications/a', ?1 - i FROM n",
+                params![NOW],
+            )
+            .unwrap();
+        change(&connection);
+        drop(connection);
+        path
+    }
+
+    /// Writes nothing but zeros over the last page of the openings.
+    fn damage(path: &Path) {
+        let connection = rusqlite::Connection::open(path).unwrap();
+        let (page, size): (u32, u32) = connection
+            .query_row(
+                "SELECT max(pageno), max(pgsize) FROM dbstat WHERE name = 'item_uses'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        drop(connection);
+        let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.seek(SeekFrom::Start(u64::from(page - 1) * u64::from(size)))
+            .unwrap();
+        file.write_all(&vec![0; size as usize]).unwrap();
+    }
+
+    fn open(path: &Path) -> Result<Usage, String> {
+        let usage = Usage::default();
+        Store::open(path, |store| usage.attach(store, NOW))?;
+        Ok(usage)
+    }
+
+    fn set_aside(path: &Path) -> bool {
+        path.with_extension("db.broken").exists()
+    }
+
+    /// Checks that Hako sets the database aside, and remembers from then on.
+    fn starts_again(path: &Path) {
+        let usage = open(path).unwrap();
+        assert!(set_aside(path));
+        assert!(close(usage.weights(NOW).of("app:/a"), 0.0));
+        usage.record("app:/a", NOW).unwrap();
+        drop(usage);
+
+        assert!(close(open(path).unwrap().weights(NOW).of("app:/a"), 1.0));
+    }
+
+    #[test]
+    fn starts_again_when_a_page_of_the_openings_is_damaged() {
+        let folder = Folder::new();
+        let path = database(&folder, |_| {});
+        damage(&path);
+
+        starts_again(&path);
+    }
+
+    #[test]
+    fn starts_again_when_the_index_has_an_opening_the_table_does_not() {
+        let folder = Folder::new();
+        // The index is hidden from SQLite while an opening is deleted.
+        let path = database(&folder, |connection| {
+            connection
+                .execute_batch(
+                    "PRAGMA writable_schema = ON;
+                    CREATE TEMP TABLE hidden AS
+                        SELECT * FROM sqlite_schema WHERE name = 'item_uses_used_at';
+                    DELETE FROM sqlite_schema WHERE name = 'item_uses_used_at';
+                    PRAGMA writable_schema = RESET;
+                    DELETE FROM item_uses WHERE rowid = 1000;
+                    PRAGMA writable_schema = ON;
+                    INSERT INTO sqlite_schema SELECT * FROM hidden;
+                    PRAGMA writable_schema = RESET;",
+                )
+                .unwrap();
+        });
+
+        starts_again(&path);
+    }
+
+    #[test]
+    fn starts_again_when_the_text_of_an_opening_is_damaged() {
+        let folder = Folder::new();
+        let path = database(&folder, |connection| {
+            connection
+                .execute(
+                    "UPDATE item_uses SET item = CAST(x'ff' AS TEXT) WHERE rowid = 1000",
+                    [],
+                )
+                .unwrap();
+        });
+
+        starts_again(&path);
+    }
+
+    #[test]
+    fn starts_again_when_an_opening_is_of_another_kind_than_its_column() {
+        let folder = Folder::new();
+        // SQLite takes the value while it does not know the table is STRICT.
+        let path = database(&folder, |connection| {
+            connection
+                .execute_batch(
+                    "PRAGMA writable_schema = ON;
+                    UPDATE sqlite_schema SET sql = replace(sql, 'STRICT', '')
+                        WHERE name = 'item_uses';
+                    PRAGMA writable_schema = RESET;
+                    UPDATE item_uses SET item = x'00' WHERE rowid = 1000;
+                    PRAGMA writable_schema = ON;
+                    UPDATE sqlite_schema SET sql = sql || 'STRICT' WHERE name = 'item_uses';
+                    PRAGMA writable_schema = RESET;",
+                )
+                .unwrap();
+        });
+
+        starts_again(&path);
+    }
+
+    #[test]
+    fn leaves_a_database_it_cannot_read_for_another_reason_as_it_is() {
+        let folder = Folder::new();
+        let path = database(&folder, |connection| {
+            connection.execute("DROP TABLE item_uses", []).unwrap();
+        });
+
+        assert!(open(&path).is_err());
+        assert!(!set_aside(&path));
+    }
+
+    #[test]
+    fn leaves_a_database_made_by_a_newer_hako_as_it_is_even_when_damaged() {
+        let folder = Folder::new();
+        let path = database(&folder, |connection| {
+            connection.pragma_update(None, "user_version", 99).unwrap();
+        });
+        damage(&path);
+
+        let error = open(&path).err().expect("a newer database is not opened");
+
+        assert!(error.contains("newer Hako"), "{error}");
+        assert!(!set_aside(&path));
     }
 
     #[test]

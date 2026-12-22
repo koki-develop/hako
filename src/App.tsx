@@ -81,12 +81,12 @@ function App() {
   const [pointerMoved, setPointerMoved] = useState(false);
 
   // Lists the items that match the text: with no text, every item, the ones
-  // used lately first. When the answer is for the text already listed and the
-  // selection was moved off the first item, that item stays selected and the
-  // list stays where it is, if the item is still listed. Otherwise the first
-  // item is selected and the list starts at the top: the list may have changed
-  // its order under a selection nobody moved, as when an item opened from the
-  // launcher is recorded as used.
+  // used lately first. The list starts over, with its first item selected and at
+  // the top, when the text is new to it or the item a key had selected is gone.
+  // Otherwise it stays where it is, wherever a scroll by hand left it. A
+  // selection moved off the first item stays on that item. One nobody moved
+  // stays on the first row, whichever item is there now, as when an item opened
+  // from the launcher is recorded as used and the order changes.
   function search(text: string) {
     queryRef.current = text;
     const asked = ++searchCount.current;
@@ -94,13 +94,20 @@ function App() {
     void searchItems(text).then(({ hits, complete }) => {
       if (asked !== searchCount.current) return;
       if (text === "") emptyAnswer.current = { hits, complete };
+      // A scroll by hand is heard of a moment after it happens, and the answer
+      // can come first.
+      see(listRef.current?.scrollTop ?? 0);
       setResults((current) => {
-        const keep = current.query === text && current.view.selected > 0;
-        const id = keep ? current.hits[current.view.selected]?.id : undefined;
-        const selected = hits.findIndex((hit) => hit.id === id);
-        const view =
-          selected < 0 ? listed(hits.length) : relisted(current.view, hits.length, selected);
-        return { query: text, hits, complete, view };
+        const { view } = current;
+        const id = view.selected > 0 ? current.hits[view.selected]?.id : undefined;
+        const selected = id === undefined ? 0 : hits.findIndex((hit) => hit.id === id);
+        const stays = current.query === text && selected >= 0;
+        return {
+          query: text,
+          hits,
+          complete,
+          view: stays ? relisted(view, hits.length, selected) : listed(hits.length),
+        };
       });
     });
   }
