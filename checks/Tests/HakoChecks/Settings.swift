@@ -371,20 +371,6 @@ private func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async t
 /// Every text of the settings reads on what is behind it.
 private func checkTexts(_ hako: Hako, _ look: String) async throws {
     let picture = try await settledPicture(hako, of: SettingsWindow.frame)
-    // PRINT: pictures in the log, not for merge.
-    if !look.contains("contrast"), !look.contains("less") {
-        let frame = try SettingsWindow.frame(of: hako)
-        let file = FileManager.default.temporaryDirectory.appending(path: "shot.png").path
-        try run(
-            "/usr/sbin/screencapture",
-            [
-                "-x",
-                "-R\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))",
-                file,
-            ])
-        let data = FileManager.default.contents(atPath: file) ?? Data()
-        say("SHOT \(look.replacingOccurrences(of: " ", with: "_")) \(data.base64EncodedString())")
-    }
     let selected = try SettingsWindow.buttonFrame("一般", in: hako)
     var texts: [(String, CGRect)] = [
         // The name of the category, right of its icon and inside the round
