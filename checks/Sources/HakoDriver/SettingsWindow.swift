@@ -5,8 +5,6 @@ import Foundation
 public enum SettingsWindow {
     /// What it says in its title bar, which only assistive technology reads.
     private static let title = "Hako の設定"
-    /// How wide the list of the categories is, in points.
-    private static let sidebar: CGFloat = 200
 
     /// The windows of the settings on the screen: the ordinary ones of Hako.
     public static func windows(of hako: Hako) -> [ScreenWindow] {
@@ -43,14 +41,6 @@ public enum SettingsWindow {
             throw CheckFailure("the settings are not showing to be measured")
         }
         return window.frame
-    }
-
-    /// Where the settings of the category are, right of the list.
-    public static func pageFrame(of hako: Hako) throws -> CGRect {
-        let frame = try frame(of: hako)
-        return CGRect(
-            x: frame.minX + sidebar, y: frame.minY, width: frame.width - sidebar,
-            height: frame.height)
     }
 
     /// Whether the switch for starting Hako at login is on, or nil while there is

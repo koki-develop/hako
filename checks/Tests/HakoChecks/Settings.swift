@@ -19,7 +19,8 @@ enum WayIn: String, CaseIterable, CustomTestStringConvertible {
         }
     }
 
-    func open(_ hako: Hako) async throws {
+    /// With `readable` false, the launcher is typed in without reading it.
+    func open(_ hako: Hako, readable: Bool = true) async throws {
         switch self {
         case .menuBar:
             try await MenuBar.choose("設定…", in: hako)
@@ -29,8 +30,10 @@ enum WayIn: String, CaseIterable, CustomTestStringConvertible {
         case .launcherItem:
             try await showLauncher(hako)
             try await Keyboard.type("hako")
-            try await waitView(hako, "the launcher finds the settings") {
-                $0.input == "hako" && $0.selected == "Hako の設定"
+            if readable {
+                try await waitView(hako, "the launcher finds the settings") {
+                    $0.input == "hako" && $0.selected == "Hako の設定"
+                }
             }
             try await Keyboard.press(.enter)
         case .launcherShortcut:
@@ -55,6 +58,12 @@ enum WayOut: String, CaseIterable, CustomTestStringConvertible {
         case .hidden: "hidden with Command+H"
         case .fullScreen: "in another space than an app in full screen"
         }
+    }
+
+    /// The ways in from there: an app in full screen covers the menu bar.
+    var ways: [WayIn] {
+        self == .fullScreen
+            ? [.launcherShortcut] : [.menuBar, .launcherItem, .launcherShortcut]
     }
 
     /// Leaves the settings for TextEdit, which has the keyboard then.
@@ -108,9 +117,12 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 let window = SettingsWindow.windows(of: hako).first?.id
-                try await from.leave(hako)
-                try await WayIn.launcherShortcut.open(hako)
-
+                for way in from.ways {
+                    try await from.leave(hako)
+                    // Assistive technology reads no window of a hidden app, the
+                    // launcher's among them.
+                    try await way.open(hako, readable: from != .hidden)
+                }
                 try await from.leave(hako)
                 try hako.openAgain()
                 try await SettingsWindow.waitInFront(
@@ -125,6 +137,19 @@ extension Checks {
                     try TextEdit.activate()
                     try await TextEdit.setFullScreen(false, in: hako)
                 }
+            }
+        }
+
+        @Test("over an app in full screen, the settings open, and give the keyboard back")
+        func overFullScreen() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await TextEdit.setFullScreen(true, in: hako)
+                try await WayIn.launcherShortcut.open(hako)
+                try await Keyboard.press(.w, .maskCommand)
+                try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard back")
+                try await TextEdit.setFullScreen(false, in: hako)
             }
         }
 
@@ -143,6 +168,21 @@ extension Checks {
                     try await WayIn.menuBar.open(hako)
                     try await waitLaunchAtLogin(on, hako, "the settings are opened again")
                 }
+            }
+        }
+
+        /// Option+Tab goes through all there is to press whether or not "Keyboard
+        /// navigation" is on in System Settings, as Tab does only when it is.
+        @Test("the switch is reached and pressed with the keyboard alone")
+        func keyboardAlone() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.launcherShortcut.open(hako)
+                // The category, GitHub and the switch.
+                try await Keyboard.press(.tab, .maskAlternate, times: 3)
+                try await Keyboard.press(.space)
+                try await waitLaunchAtLogin(true, hako, "Space is pressed on the switch")
+                try await Keyboard.press(.space)
+                try await waitLaunchAtLogin(false, hako, "Space is pressed on it again")
             }
         }
 
@@ -227,7 +267,7 @@ extension Checks {
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
                     looks = try await filming.stop(
-                        measuring: try SettingsWindow.pageFrame(of: hako))
+                        measuring: try SettingsWindow.frame(of: hako))
                 } catch {
                     await filming.cancel()
                     throw error
@@ -274,7 +314,8 @@ private func isInDock() -> Bool {
 /// Waits until the switch says whether macOS starts Hako at login, and macOS is
 /// to do so, in the way that does not show the launcher.
 private func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
-    let command = on ? [try HakoApp.executable().path, "--login"] : nil
+    let command =
+        on ? StartCommand(try HakoApp.executable(), arguments: ["--login"]) : nil
     try await wait(
         for: "Hako is\(on ? "" : " not") started at login once \(when)", in: hako,
         seen: "the switch is on: \(SettingsWindow.launchAtLogin(in: hako) as Any),"

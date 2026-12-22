@@ -129,9 +129,10 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
-/// Hides the launcher alone, for when another app is about to take the
-/// keyboard, or has it.
+/// Hides the launcher alone, for when another app or window is about to take
+/// the keyboard, or has it.
 pub fn hide_window(app: &AppHandle) {
+    readiness(app).hide();
     if let Err(error) = try_hide_window(app) {
         log::error!("failed to hide the launcher: {error}");
     }

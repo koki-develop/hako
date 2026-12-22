@@ -11,15 +11,18 @@ import { useSettings } from "./useSettings";
 function Settings() {
   const { read, values, change } = useSettings();
   const [category, setCategory] = useState(categories[0]);
-  const [version, setVersion] = useState<string | null>(null);
+  const [version, setVersion] = useState<string>();
+  const [versionRead, setVersionRead] = useState(false);
   const inFront = useInFront();
 
   useEffect(() => {
-    void getVersion().then(setVersion, () => setVersion(""));
+    void getVersion()
+      .then(setVersion, () => {})
+      .then(() => setVersionRead(true));
   }, []);
 
   // The window is out of sight until then, so it never shows half filled.
-  const ready = read && version !== null;
+  const ready = read && versionRead;
   useEffect(() => {
     if (ready) void settingsReady();
   }, [ready]);
@@ -46,7 +49,7 @@ function Settings() {
           ))}
         </nav>
         <footer className="about">
-          <span>{`Hako ${version}`}</span>
+          <span>{version ? `Hako ${version}` : "Hako"}</span>
           {/* Not a link: the window would go to the address itself, as by the menu of a link. */}
           <button type="button" className="repository" onClick={() => void openRepository()}>
             GitHub

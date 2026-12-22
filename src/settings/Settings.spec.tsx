@@ -11,12 +11,14 @@ let calls: Call[];
 // What Rust has, and how it answers. A test can hand back a promise to decide
 // when the answer arrives.
 let kept: Values;
+let version: () => string | Promise<string>;
 let read: () => Values | Promise<Values>;
 let change: (change: Partial<Values>) => Values | Promise<Values>;
 
 beforeEach(() => {
   calls = [];
   kept = { launchAtLogin: false };
+  version = () => "0.3.0";
   read = () => kept;
   change = (wanted) => {
     kept = { ...kept, ...wanted };
@@ -24,7 +26,7 @@ beforeEach(() => {
   };
   mockIPC(async (command, args) => {
     calls.push({ command, args: args as Record<string, unknown> });
-    if (command === "plugin:app|version") return "0.3.0";
+    if (command === "plugin:app|version") return version();
     if (command === "read_settings") return read();
     if (command === "change_settings") return change((args as { change: Partial<Values> }).change);
   });
@@ -74,6 +76,13 @@ test.each([true, false])("shows whether Hako starts at login: %s", async (launch
 test("shows the version of Hako", async () => {
   await start();
   expect(screen.getByText("Hako 0.3.0")).toBeTruthy();
+});
+
+test("asks to be shown with the name of Hako alone when the version cannot be read", async () => {
+  version = () => Promise.reject(new Error("no"));
+  await start();
+  expect(screen.getByText("Hako")).toBeTruthy();
+  expect(callsOf("settings_ready")).toHaveLength(1);
 });
 
 test("says which category is shown, in the list and over its settings", async () => {

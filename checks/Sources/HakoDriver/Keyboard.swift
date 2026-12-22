@@ -12,6 +12,7 @@ public enum Key: CGKeyCode {
     case comma = 43
     case n = 45
     case m = 46
+    case tab = 48
     case space = 49
     case escape = 53
     case down = 125

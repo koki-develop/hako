@@ -95,8 +95,6 @@ func tidyDesktop() {
         try Desktop.closeAlerts()
         try Desktop.closeFinderWindows()
         try Desktop.quit("TextEdit")
-        Browser.quit()
-        try StartAtLogin.remove()
     } catch {
         say("could not tidy the desktop: \(error)")
     }
@@ -106,6 +104,12 @@ func tidyDesktop() {
         try SystemSettings.quit()
     } catch {
         say("could not quit System Settings: \(error)")
+    }
+    Browser.quit()
+    do {
+        try StartAtLogin.remove()
+    } catch {
+        say("could not keep Hako from starting at login: \(error)")
     }
 }
 
