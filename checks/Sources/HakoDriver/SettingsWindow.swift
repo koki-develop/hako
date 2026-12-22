@@ -72,6 +72,18 @@ public enum SettingsWindow {
         try await click(try buttonFrame("GitHub", in: hako))
     }
 
+    /// The name of what the keyboard works on in the window, or what kind of
+    /// thing it is when it has none.
+    public static func focused(in hako: Hako) -> String {
+        let app = AXUIElementCreateApplication(hako.pid)
+        guard let element = Accessibility.attribute(app, "AXFocusedUIElement") else {
+            return "nothing"
+        }
+        let name = words(of: element as! AXUIElement)
+        let role = Accessibility.attribute(element as! AXUIElement, "AXRole") as? String
+        return name.isEmpty ? role ?? "?" : name
+    }
+
     /// Where the text is, in points from the top left of the screens.
     public static func textFrame(_ text: String, in hako: Hako) throws -> CGRect {
         try frame("AXStaticText", saying: text, in: hako)

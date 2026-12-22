@@ -183,8 +183,15 @@ extension Checks {
         func keyboardAlone() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
-                // The category, GitHub and the switch.
-                try await Keyboard.press(.tab, .maskAlternate, times: 3)
+                var focused: [String] = []
+                for _ in 1...3 {
+                    try await Keyboard.press(.tab, .maskAlternate)
+                    try await pause(.milliseconds(300))
+                    focused.append(SettingsWindow.focused(in: hako))
+                }
+                try check(
+                    focused == ["一般", "GitHub", "ログイン時に起動"],
+                    "Option+Tab goes through all there is to press, and went to \(focused)")
                 try await Keyboard.press(.space)
                 try await waitLaunchAtLogin(true, hako, "Space is pressed on the switch")
                 try await Keyboard.press(.space)
