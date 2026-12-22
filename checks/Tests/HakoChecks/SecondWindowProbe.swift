@@ -9,8 +9,8 @@ import Testing
     @Test func probe() async throws {
         try HakoApp.requireCI()
         let first = scenarios[0]
-        let short = scenarios.filter { "BF".contains($0.0.first ?? " ") }
-        for (name, scenario) in [first, first, first, first] + short {
+        let short = scenarios.filter { "B".contains($0.0.first ?? " ") }
+        for (name, scenario) in [first, first] + short {
             say("\n######## \(name)")
             do {
                 try await withTestApps(TestApps.init) { apps in

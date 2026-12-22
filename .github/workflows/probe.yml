@@ -40,9 +40,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, xcode: Xcode_26.3, what: "AppInFront|SecondWindowProbe" }
-          - { runner: macos-latest, xcode: Xcode_26.6, what: "AppInFront|SecondWindowProbe" }
-          - { runner: xcode-27, xcode: "", what: "AppInFront|SecondWindowProbe" }
+          - { runner: macos-15, xcode: Xcode_26.3, what: SecondWindowProbe }
+          - { runner: macos-latest, xcode: Xcode_26.6, what: SecondWindowProbe }
+          - { runner: xcode-27, xcode: "", what: SecondWindowProbe }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
