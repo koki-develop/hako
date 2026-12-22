@@ -3,7 +3,7 @@ import Foundation
 
 /// What the Mac looks like, for the checks of how the launcher reads on it:
 /// light or dark, the desktop picture, and the accessibility settings that
-/// change the glass.
+/// change the glass or what moves.
 public struct MacLook: CustomStringConvertible, Sendable {
     public enum Mode: String, Sendable {
         case light
@@ -20,21 +20,25 @@ public struct MacLook: CustomStringConvertible, Sendable {
     public var desktop: Desktop
     public var reduceTransparency: Bool
     public var increaseContrast: Bool
+    public var reduceMotion: Bool
 
+    /// Motion is reduced unless the check says, as a runner of CI starts.
     public init(
         _ mode: Mode, _ desktop: Desktop, reduceTransparency: Bool = false,
-        increaseContrast: Bool = false
+        increaseContrast: Bool = false, reduceMotion: Bool = true
     ) {
         self.mode = mode
         self.desktop = desktop
         self.reduceTransparency = reduceTransparency
         self.increaseContrast = increaseContrast
+        self.reduceMotion = reduceMotion
     }
 
     public var description: String {
         var words = [mode.rawValue, "on a \(desktop.rawValue) desktop"]
         if increaseContrast { words.append("with more contrast") }
         if reduceTransparency { words.append("with less transparency") }
+        if !reduceMotion { words.append("with motion") }
         return words.joined(separator: " ")
     }
 }
@@ -68,15 +72,18 @@ public enum Appearance {
         try save()
         try setAccessibility("reduceTransparency", look.reduceTransparency)
         try setAccessibility("increaseContrast", look.increaseContrast)
+        try setAccessibility("reduceMotion", look.reduceMotion)
         try SystemSettings.setDark(look.mode == .dark)
         try setPicture(try picture(of: look.desktop).path)
         try await waitMode(look.mode)
         try await wait(
             for: "the Mac has less transparency \(look.reduceTransparency ? "on" : "off")"
-                + " and more contrast \(look.increaseContrast ? "on" : "off")"
+                + ", more contrast \(look.increaseContrast ? "on" : "off")"
+                + " and less motion \(look.reduceMotion ? "on" : "off")"
         ) {
             readAccessibility("reduceTransparency") == look.reduceTransparency
                 && readAccessibility("increaseContrast") == look.increaseContrast
+                && readAccessibility("reduceMotion") == look.reduceMotion
         }
         try await waitDesktop(look.desktop)
     }
@@ -86,12 +93,6 @@ public enum Appearance {
         try save()
         try SystemSettings.setDark(mode == .dark)
         try await waitMode(mode)
-    }
-
-    /// Has the Mac reduce motion or not, for the apps started from here on.
-    public static func setReduceMotion(_ reduce: Bool) throws {
-        try save()
-        try setAccessibility("reduceMotion", reduce)
     }
 
     /// Puts back what the Mac looked like before the checks changed it, if they

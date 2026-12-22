@@ -34,7 +34,9 @@ extension Checks {
             "the icon moves while Hako updates for the user, also with the menu open",
             arguments: [false, true])
         func iconMoves(reduceMotion: Bool) async throws {
-            try await withOldHako(.newer, .held, reduceMotion: reduceMotion) { hako, server in
+            let look = MacLook(
+                .light, .black, reduceTransparency: true, reduceMotion: reduceMotion)
+            try await withOldHako(.newer, .held, look: look) { hako, server in
                 try await waitFound(hako, server.version)
                 let film = try await IconFilm.start(of: hako)
                 try await MenuBar.choose(updateItem(server.version), in: hako)
@@ -217,11 +219,10 @@ private func updateItem(_ version: String) -> String {
 }
 
 /// Puts the old Hako in /Applications and starts it, as at login, with an
-/// update offered to it. The Mac is set to reduce motion or not as before,
-/// unless `reduceMotion` says.
+/// update offered to it.
 private func withOldHako(
     _ offer: UpdateServer.Offer = .newer, _ download: UpdateServer.Download = .whole,
-    start: Start = .executable, installed: Bool = true, reduceMotion: Bool? = nil,
+    start: Start = .executable, installed: Bool = true, look: MacLook? = nil,
     _ body: (Hako, UpdateServer) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
@@ -236,8 +237,7 @@ private func withOldHako(
     let server = try UpdateServer(offer, download)
     try await server.start()
     defer { server.stop() }
-    let setMotion = { if let reduceMotion { try Appearance.setReduceMotion(reduceMotion) } }
-    try await withHako(["--login"], start: start, before: setMotion) { hako in
+    try await withHako(["--login"], look: look, start: start) { hako in
         try await body(hako, server)
     }
 }
