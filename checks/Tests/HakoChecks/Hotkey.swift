@@ -44,6 +44,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
     case tab
     case clickBeside
     case otherApp
+    case switchApps
     case close
     case sameHotkey
 
@@ -53,6 +54,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
         case .tab: "Tab"
         case .clickBeside: "a click beside it"
         case .otherApp: "another app coming forward"
+        case .switchApps: "Command+Tab"
         case .close: "closing the window"
         case .sameHotkey: "the hotkey itself, held"
         }
@@ -67,6 +69,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
             let title = try SettingsWindow.textFrame("一般", in: hako)
             try await Pointer.click(at: CGPoint(x: title.midX, y: title.midY))
         case .otherApp: try TextEdit.activate()
+        case .switchApps: try await Keyboard.chord(.tab, .maskCommand)
         case .close: try SettingsWindow.close(hako)
         case .sameHotkey: try await Pressed.optionSpace.hold()
         }
@@ -140,11 +143,20 @@ extension Checks {
                         + " \(Launcher.windows(of: hako).isEmpty ? "does not show" : "shows"),"
                         + " and Spotlight"
                         + " \(SystemShortcuts.spotlightShows() ? "shows" : "does not")")
+                try check(
+                    Record.count(hotkeyPressed) == before + 1,
+                    "Command+Space is told of once")
                 // Escape goes to whichever of the two has the keyboard.
-                while SystemShortcuts.spotlightShows() || !Launcher.windows(of: hako).isEmpty {
+                for _ in 1...3 where SystemShortcuts.spotlightShows() {
                     try await Keyboard.press(.escape)
                     try await pause(.milliseconds(500), while: "Escape closes one")
+                    say(
+                        "after Escape, the launcher"
+                            + " \(Launcher.windows(of: hako).isEmpty ? "does not show" : "shows"),"
+                            + " and Spotlight"
+                            + " \(SystemShortcuts.spotlightShows() ? "shows" : "does not")")
                 }
+                try check(!SystemShortcuts.spotlightShows(), "Escape closes Spotlight")
                 try check(
                     Record.count("failed to (un)?register") == 0,
                     "macOS gives and takes back each hotkey")

@@ -120,8 +120,8 @@ impl<M: Mac, T> Listener<M, T> {
     /// stopped first ([`Listener::stop`]).
     pub fn choose(&mut self, action: Action, asked: T) -> Result<(), String> {
         self.end(None);
-        // One that macOS does not take is the hotkey already, or macOS tells no
-        // app of it.
+        // macOS takes each once, and the hotkey may be one of them. It never tells
+        // of some, such as Control+Up.
         let heard = self
             .mac
             .shortcuts()?
@@ -325,9 +325,7 @@ mod tests {
     #[derive(Default)]
     struct FakeMac {
         shortcuts: Vec<Keys>,
-        /// The shortcuts macOS tells no app of.
-        kept: Vec<Keys>,
-        /// What it registers for no reason to be seen.
+        /// What it does not register, for no reason to be seen.
         fails: Option<Hotkey>,
         registered: RefCell<BTreeMap<u32, Keys>>,
         watching: Cell<bool>,
@@ -336,7 +334,7 @@ mod tests {
     impl Mac for Rc<FakeMac> {
         fn register(&self, id: u32, keys: Keys) -> Result<(), String> {
             let taken = self.registered.borrow().values().any(|one| *one == keys);
-            if taken || self.fails == Some(keys.hotkey) || self.kept.contains(&keys) {
+            if taken || self.fails == Some(keys.hotkey) {
                 return Err("no".to_owned());
             }
             let before = self.registered.borrow_mut().insert(id, keys);
@@ -389,15 +387,10 @@ mod tests {
         keys(SPACE, "⌘")
     }
 
-    fn mission_control() -> Keys {
-        keys(UP, "⌃fn")
-    }
-
-    /// A Mac with two shortcuts of its own, one of which it tells no app of.
+    /// A Mac with a shortcut of its own.
     fn mac() -> FakeMac {
         FakeMac {
-            shortcuts: vec![command_space(), mission_control()],
-            kept: vec![mission_control()],
+            shortcuts: vec![command_space()],
             ..FakeMac::default()
         }
     }
