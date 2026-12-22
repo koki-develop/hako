@@ -6,11 +6,9 @@ import Testing
 /// A probe, not for merge.
 @Suite(.serialized) struct SecondWindowProbe {
     @Test func probe() async throws {
-        let modes = [
-            ("current", "plain", "before"), ("activate", "plain", "before"),
-            ("panel", "plain", "before"), ("panel-tag", "hide", "before"),
-            ("panel-tag", "plain", "after"),
-        ]
+        let words = (ProcessInfo.processInfo.environment["PROBE_MODE"] ?? "current,plain,before")
+            .split(separator: ",").map(String.init)
+        let modes = [(words[0], words[1], words[2])]
         for (mode, close, policy) in modes {
             probeEnvironment = [
                 "HAKO_PROBE_MODE": mode, "HAKO_PROBE_CLOSE": close, "HAKO_PROBE_POLICY": policy,
@@ -43,7 +41,11 @@ private func windows(_ hako: Hako) -> String {
 }
 
 private func document() -> String {
-    (try? osascript("tell application \"TextEdit\" to get text of front document")) ?? "?"
+    textEdit().map { Accessibility.areaText(of: $0.processIdentifier) } ?? "not running"
+}
+
+private func textEdit() -> NSRunningApplication? {
+    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first
 }
 
 private func look(_ hako: Hako, _ what: String) async throws {
@@ -72,16 +74,20 @@ private func clickTextEdit() async throws {
 
 private func scenario() async throws {
     try HakoApp.requireCI()
-    tidyDesktop()
-    try? Desktop.quit("Calculator")
+    try? Desktop.closeFinderWindows()
+    _ = try? run("/usr/bin/killall", ["TextEdit", "Calculator"])
     try Record.clear()
     let file = "/tmp/probe-\(UUID().uuidString).txt"
     FileManager.default.createFile(atPath: file, contents: Data())
     try run("/usr/bin/open", ["-a", "TextEdit", file])
     try await pause(.seconds(2))
-    try osascript(
-        "tell application \"TextEdit\" to set bounds of front window to {100, 230, 920, 740}")
-    try osascript("tell application \"TextEdit\" to activate")
+    say(
+        "placed TextEdit: "
+            + (textEdit().map {
+                Accessibility.place(
+                    windowOf: $0.processIdentifier, CGRect(x: 100, y: 230, width: 820, height: 510))
+            } ?? "not running"))
+    try run("/usr/bin/open", ["-a", "TextEdit"])
     try await Pointer.park()
     let hako = try Hako.start(["--login"])
     defer {
@@ -154,7 +160,7 @@ private func scenario() async throws {
     try await Keyboard.press(.enter)
     try await pause(.seconds(3))
     try await look(hako, "5 enter, not running")
-    try osascript("tell application \"TextEdit\" to activate")
+    try run("/usr/bin/open", ["-a", "TextEdit"])
     try await Keyboard.optionSpace()
     try await pause(.seconds(1))
     try await Keyboard.type("calculator")
@@ -162,8 +168,8 @@ private func scenario() async throws {
     try await Keyboard.press(.enter)
     try await pause(.seconds(1))
     try await look(hako, "5 enter, running")
-    try Desktop.quit("Calculator")
-    try osascript("tell application \"TextEdit\" to activate")
+    _ = try? run("/usr/bin/killall", ["Calculator"])
+    try run("/usr/bin/open", ["-a", "TextEdit"])
     try await look(hako, "5 TextEdit again")
 
     say("-- 6 close the other window")

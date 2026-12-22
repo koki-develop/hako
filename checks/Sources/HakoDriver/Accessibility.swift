@@ -38,8 +38,24 @@ public enum Accessibility {
             selectedWhole: selected.map(launcher.isWhole) ?? false)
     }
 
-    public static func otherText(in hako: Hako) -> String {
-        let app = AXUIElementCreateApplication(hako.pid)
+    public static func place(windowOf pid: pid_t, _ frame: CGRect) -> String {
+        let app = AXUIElementCreateApplication(pid)
+        guard
+            let window = children(app).first(where: {
+                attribute($0, "AXRole") as? String == "AXWindow"
+            })
+        else { return "no window" }
+        var origin = frame.origin
+        var size = frame.size
+        let moved = AXUIElementSetAttributeValue(
+            window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!)
+        let sized = AXUIElementSetAttributeValue(
+            window, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!)
+        return "\(moved.rawValue) \(sized.rawValue)"
+    }
+
+    public static func areaText(of pid: pid_t) -> String {
+        let app = AXUIElementCreateApplication(pid)
         for window in children(app) {
             if let area = find("AXTextArea", in: window) {
                 return attribute(area, "AXValue") as? String ?? "?"
@@ -47,6 +63,8 @@ public enum Accessibility {
         }
         return "-"
     }
+
+    public static func otherText(in hako: Hako) -> String { areaText(of: hako.pid) }
 
     /// The middle of the row with the name, in points from the top left of the
     /// screens.
