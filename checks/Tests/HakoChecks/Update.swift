@@ -19,8 +19,41 @@ extension Checks {
         func fromTheMenuBar() async throws {
             try await withOldHako { hako, server in
                 try await TextEdit.typeInEmptyDocument("1")
+                // Then the rest takes less than a second.
+                try await Record.wait(
+                    for: "Hako has downloaded the update by itself", in: hako,
+                    lines: "downloaded Hako")
+                let film = try await IconFilm.start(of: hako)
                 try await update(hako, to: server.version)
+                try checkMoved(try await film.stop(), for: 1)
                 try await checkGoesOn(hako, server.version)
+            }
+        }
+
+        @Test(
+            "the icon moves while Hako updates for the user, also with the menu open",
+            arguments: [false, true])
+        func iconMoves(reduceMotion: Bool) async throws {
+            try await withOldHako(.newer, .held, reduceMotion: reduceMotion) { hako, server in
+                try await waitFound(hako, server.version)
+                let film = try await IconFilm.start(of: hako)
+                try await MenuBar.choose(updateItem(server.version), in: hako)
+                try await wait(for: "the icon moves", in: hako, seen: "\(film.laps) laps") {
+                    film.laps >= 2
+                }
+                let items = try await MenuBar.open(hako)
+                try check(
+                    items.first.map { $0.title == "アップデート中…" && !$0.isEnabled } == true,
+                    "the menu does not start with the update on its way: \(items)")
+                let laps = film.laps
+                try await wait(
+                    for: "the icon goes on with the menu open", in: hako, seen: "\(film.laps) laps"
+                ) { film.laps >= laps + 2 }
+                server.release()
+                try await hako.waitReplaced("the update ends with the menu open")
+                let looks = try await film.stop()
+                try checkMoved(looks, reduceMotion: reduceMotion)
+                try checkVersion(server.version)
             }
         }
 
@@ -171,7 +204,7 @@ extension Checks {
             }
             try await HakoApp.$other.withValue(mounted) {
                 try await withOldHako(installed: false) { hako, server in
-                    try await failToUpdate(hako, to: server.version)
+                    try await failToUpdate(hako, to: server.version, marked: true)
                 }
             }
         }
@@ -183,10 +216,11 @@ private func updateItem(_ version: String) -> String {
 }
 
 /// Puts the old Hako in /Applications and starts it, as at login, with an
-/// update offered to it.
+/// update offered to it. The Mac is set to reduce motion or not as before,
+/// unless `reduceMotion` says.
 private func withOldHako(
     _ offer: UpdateServer.Offer = .newer, _ download: UpdateServer.Download = .whole,
-    start: Start = .executable, installed: Bool = true,
+    start: Start = .executable, installed: Bool = true, reduceMotion: Bool? = nil,
     _ body: (Hako, UpdateServer) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
@@ -201,7 +235,8 @@ private func withOldHako(
     let server = try UpdateServer(offer, download)
     try await server.start()
     defer { server.stop() }
-    try await withHako(["--login"], start: start) { hako in
+    let setMotion = { if let reduceMotion { try Appearance.setReduceMotion(reduceMotion) } }
+    try await withHako(["--login"], start: start, before: setMotion) { hako in
         try await body(hako, server)
     }
 }
@@ -261,12 +296,23 @@ private func checkGoesOn(_ hako: Hako, _ version: String) async throws {
 }
 
 /// Chooses the update, which fails, and checks that nothing changed but what
-/// the user is told.
-private func failToUpdate(_ hako: Hako, to version: String) async throws {
+/// the user is told. The icon has the mark before and after, or neither.
+private func failToUpdate(_ hako: Hako, to version: String, marked: Bool = false) async throws {
+    try await waitFound(hako, version)
+    if marked {
+        try await Record.wait(
+            for: "Hako marks its icon", in: hako, lines: "the menu bar icon: Marked")
+    }
+    let film = try await IconFilm.start(of: hako)
     try await chooseUpdate(hako, version)
     // A download that stalls is given up after 30 seconds.
     try await waitAlert(
         hako, "アップデートできませんでした", "Hako は今のバージョンのまま使えます。", "[OK]", timeout: .seconds(60))
+    let looks = try await film.stop()
+    try checkMoved(looks, marked: marked)
+    try check(
+        looks.last.map { ($0.dot > 0.5) == marked && $0.box > 0.9 * looks[0].box } == true,
+        "the icon is not back to what it was: \(summary(looks))")
     try await press("OK", hako)
     try await waitFailure(hako)
     try checkStillOld(hako)
@@ -376,4 +422,53 @@ private func checkNoMark(_ before: Icon, _ now: Icon) throws {
         now.frame == before.frame && changed == 0,
         "the icon changed: \(changed) pixels, from \(before.frame) to \(now.frame)")
     say("ok: the icon has no mark")
+}
+
+/// Checks in a film of the icon that it moved while Hako updated for the user:
+/// the box in it goes and comes back, and nothing else but the mark, which goes,
+/// changes. It is at rest when the update ends, whether the newer Hako takes
+/// over or the mark comes back. `laps` is how many times it moved, and
+/// `reduceMotion` whether the Mac is set to reduce motion, if the check knows.
+private func checkMoved(
+    _ looks: [IconLook], for laps: Int? = nil, marked: Bool = false, reduceMotion: Bool? = nil
+) throws {
+    let before = looks[0]
+    try check(
+        before.h > 0.2 && before.box > 0.2 && (before.dot > 0.5) == marked,
+        "the film does not start with the icon as it is before an update: \(before)")
+    guard let from = looks.firstIndex(where: { $0.box < 0.97 * before.box }) else {
+        throw CheckFailure("the icon did not move: \(summary(looks))")
+    }
+    let after = looks[from...]
+    let to = after.firstIndex { $0.h < 0.9 * before.h || $0.dot > 0.5 } ?? looks.endIndex
+    let moving = looks[from..<to]
+    let took = (to < looks.endIndex ? looks[to] : looks[to - 1]).time - looks[from].time
+
+    try check(
+        moving.allSatisfy { abs($0.h - before.h) < 0.05 && $0.dot < 0.1 },
+        "more than the box of the icon changed: \(summary(looks))")
+    try check(moving.contains(where: \.isEmpty), "the box never went: \(summary(looks))")
+    try check(
+        moving.last.map { $0.box > 0.97 * before.box && $0.above < 0.05 } == true,
+        "the icon was not at rest at the end of the update: \(summary(looks))")
+    if let laps {
+        let gone = zip(moving, moving.dropFirst()).filter { !$0.isEmpty && $1.isEmpty }.count
+        // A lap takes 1.2 seconds.
+        try check(
+            gone == laps && took > 1.2 * Double(laps) - 0.2,
+            "the icon moved \(gone) times in \(took) s, not \(laps): \(summary(looks))")
+    }
+    if let reduceMotion {
+        let fell = moving.contains { $0.above > 0.3 }
+        try check(
+            fell != reduceMotion,
+            "the box \(fell ? "fell" : "did not fall") with less motion"
+                + " \(reduceMotion ? "on" : "off"): \(summary(looks))")
+    }
+    say(String(format: "ok: the icon moved for %.1f s, and came to rest", took))
+}
+
+/// Each frame, one a line.
+private func summary(_ looks: [IconLook]) -> String {
+    "\n" + looks.map(\.description).joined(separator: "\n")
 }
