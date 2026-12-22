@@ -9,6 +9,7 @@
 - **The launcher's window is the panel** (`launcher/panel.rs`). Tauri's window for it never shows, so its position, size, visibility and focus say nothing.
 - **A window besides the launcher** is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and made through `windows::make`, which has Hako in the Dock first. What its page may ask of Tauri is in `capabilities/`, a file for each window. Hako's own commands are not limited by it: any page can call them.
 - **An app is launched, never opened as a location** (`openURL`): macOS takes that for Hako changing the app and stops it. clippy forbids it.
+- **What is on the clipboard** is read in a process of its own (`clipboard/read.rs`), never in Hako: whoever reads it waits for the app it was copied in, and one that hangs would take Hako with it for minutes. A new kind of copy is read there too.
 - **Hako quits and reopens itself** to update while nobody uses it. Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`.
 - **Settings** are read from where they are kept each time. macOS keeps the only one there is today, and `hako.db` is not for settings: where one that macOS does not keep goes is not decided yet, so ask.
 - **The content security policy** (`tauri.conf.json`) allows only what the pages load today. Something new needs its own allowance there. `bun run tauri dev` runs without the policy, so only the built app shows a mistake, in the record.

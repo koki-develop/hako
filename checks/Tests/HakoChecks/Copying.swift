@@ -1,0 +1,130 @@
+import Foundation
+import HakoDriver
+import Testing
+
+extension Checks {
+    /// Hako reads what is copied in other apps, whichever way they copy. Nothing
+    /// in Hako follows the clipboard yet, so the process that reads it is started
+    /// here, as Hako would.
+    @Suite struct Copying {
+        @Test("text with styles copied in TextEdit is read whole, and the same each time")
+        func textEdit() async throws {
+            try await withTidyDesktop {
+                try await TextEdit.openDocument(
+                    rtf: #"{\rtf1\ansi Hako is {\b bold}}"#, holding: "Hako is bold")
+                let first = try await ReadCopy.after("a copy in TextEdit", copyAll)
+                try check(first.text == "Hako is bold", "the text is \(first.text ?? "not there")")
+                let rtf = String(decoding: first.forms["public.rtf"] ?? Data(), as: UTF8.self)
+                try check(rtf.contains(#"\b"#), "the RTF has nothing bold: \(rtf)")
+                try check(first.end == "whole", "it is read whole, not \(first)")
+                let second = try await ReadCopy.after("the same copy again", copyAll)
+                try check(second.forms == first.forms, "the second copy differs: \(second)")
+            }
+        }
+
+        /// A web app copies what it needs to paste into itself under a name of its
+        /// own, which each browser keeps in one form.
+        @Test("what a page copies in the browser is read with what it copies for itself")
+        func browser() async throws {
+            try await withTidyDesktop {
+                try await Browser.open(html: pageThatCopies)
+                let copy = try await ReadCopy.after("a copy in the browser", copyAll)
+                try check(copy.text == "from the page", "the text is \(copy.text ?? "not there")")
+                let html = String(decoding: copy.forms["public.html"] ?? Data(), as: UTF8.self)
+                try check(html.contains("<b>page</b>"), "the HTML is not the page's: \(html)")
+                let own = copy.forms["com.apple.WebKit.custom-pasteboard-data"] ?? Data()
+                try check(
+                    own.range(of: Data("blocks of the page".utf8)) != nil,
+                    "what the page copies for itself is not there: \(copy)")
+                try check(copy.end == "whole", "it is read whole, not \(copy)")
+            }
+        }
+
+        /// The Finder copies the names of the files as text too.
+        @Test("files copied in the Finder are not text")
+        func finder() async throws {
+            try await withTidyDesktop {
+                let folder = FileManager.default.temporaryDirectory
+                    .appending(path: "hako-files-\(UUID().uuidString)")
+                try FileManager.default.createDirectory(
+                    at: folder, withIntermediateDirectories: true)
+                for name in ["one.txt", "two.txt"] {
+                    try Data(name.utf8).write(to: folder.appending(path: name))
+                }
+                try run("/usr/bin/open", [folder.path])
+                try await wait(for: "the Finder shows the folder with the files") {
+                    Desktop.finderWindows() > 0
+                }
+                try Desktop.activateFinder()
+                let copy = try await ReadCopy.after("a copy in the Finder", copyAll)
+                try check(copy.end == "not_text", "the files are left, not \(copy)")
+                try check(copy.forms.isEmpty, "nothing of them is read, not \(copy)")
+            }
+        }
+
+        @Test("text that comes after a while, or takes a while to make, is read whole")
+        func lateAndSlow() async throws {
+            try await withCopyingApp(.late(seconds: 1.5), "late") { copy in
+                try check(copy.text == "late" && copy.end == "whole", "it is late, not \(copy)")
+            }
+            try await withCopyingApp(.slow(seconds: 1), "slow") { copy in
+                try check(copy.text == "slow" && copy.end == "whole", "it is slow, not \(copy)")
+                try check(copy.forms["public.html"] == Data("slow".utf8), "it has HTML: \(copy)")
+            }
+        }
+
+        @Test("an app that hangs while it copies holds up nobody for more than 5 seconds")
+        func hanging() async throws {
+            try await withCopyingApp(.hanging, "hangs") { copy in
+                try check(copy.text == "hangs", "the text is read before the app hangs: \(copy)")
+                try check(copy.end == nil, "macOS ends the process, not \(copy)")
+                try check(
+                    copy.time > .seconds(4) && copy.time < .seconds(7),
+                    "the process ends after 5 seconds, not \(copy.time)")
+            }
+        }
+
+        /// Whether Hako may read what other apps copied without asking is for
+        /// macOS to say, and a newer one may say something else.
+        @Test("macOS always lets Hako read what other apps copied")
+        func allowed() async throws {
+            try await withHako(["--login"]) { hako in
+                try await Record.wait(
+                    for: "the record says that reading is always allowed", in: hako,
+                    lines: "reading what other apps copied: AlwaysAllowed")
+            }
+        }
+    }
+}
+
+private let pageThatCopies = """
+    <meta charset="utf-8"><p>Hako</p>
+    <script>
+    document.addEventListener("copy", (event) => {
+        event.preventDefault();
+        event.clipboardData.setData("text/plain", "from the page");
+        event.clipboardData.setData("text/html", "from the <b>page</b>");
+        event.clipboardData.setData("application/x-hako-check", "blocks of the page");
+    });
+    </script>
+    """
+
+/// Selects and copies all there is in the app in front.
+private func copyAll() async throws {
+    try await Keyboard.press(.a, .maskCommand)
+    try await Keyboard.press(.c, .maskCommand)
+}
+
+/// Reads what an app copies that way.
+private func withCopyingApp(
+    _ way: CopyingApp.Way, _ text: String, _ body: (ReadCopy) throws -> Void
+) async throws {
+    try await withTidyDesktop {
+        var app: CopyingApp?
+        defer { app?.quit() }
+        let copy = try await ReadCopy.after("a copy in an app that is \(way)") {
+            app = try CopyingApp(way, text)
+        }
+        try body(copy)
+    }
+}

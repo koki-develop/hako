@@ -1282,6 +1282,7 @@ name = "hako"
 version = "0.0.0"
 dependencies = [
  "block2",
+ "libc",
  "log",
  "nucleo-matcher",
  "objc2",

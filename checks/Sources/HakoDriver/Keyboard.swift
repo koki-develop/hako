@@ -3,7 +3,9 @@ import Foundation
 
 /// The keys the checks press, by their key codes.
 public enum Key: CGKeyCode {
+    case a = 0
     case h = 4
+    case c = 8
     case v = 9
     case q = 12
     case w = 13
