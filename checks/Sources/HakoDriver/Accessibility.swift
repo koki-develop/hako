@@ -84,7 +84,10 @@ public enum Accessibility {
 
     private static func read(_ hako: Hako) -> Read? {
         let app = AXUIElementCreateApplication(hako.pid)
-        guard let window = children(app).first(where: { find("AXTextField", in: $0) != nil }),
+        guard
+            let window = children(app).first(where: {
+                attribute($0, "AXIdentifier") as? String == "launcher"
+            }),
             let input = find("AXTextField", in: window)
         else { return nil }
         return Read(

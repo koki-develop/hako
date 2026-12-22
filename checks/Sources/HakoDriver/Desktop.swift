@@ -1,5 +1,5 @@
-import CoreGraphics
-import Foundation
+import AppKit
+import ApplicationServices
 
 /// The other apps on the desktop, through the tools and AppleScript macOS has.
 public enum Desktop {
@@ -14,16 +14,49 @@ public enum Desktop {
         )
     }
 
-    /// Opens the Finder the way a person switching apps does. Without a window
-    /// of its own, it opens one.
-    public static func openFinder() throws {
-        try run("/usr/bin/open", ["-a", "Finder"])
-    }
-
     /// Gives the Finder the keyboard without opening a window. A click on the
     /// desktop would do the same, but macOS then moves windows aside to show it.
     public static func activateFinder() throws {
         try osascript("tell application \"Finder\" to activate")
+    }
+
+    /// What the menu bar and the Dock leave of the main display, in points from its
+    /// top left.
+    public static func usableArea() async throws -> CGRect {
+        let area = await MainActor.run {
+            NSScreen.screens.first.map { screen in
+                CGRect(
+                    x: screen.visibleFrame.minX,
+                    y: screen.frame.height - screen.visibleFrame.maxY,
+                    width: screen.visibleFrame.width, height: screen.visibleFrame.height)
+            }
+        }
+        guard let area else { throw CheckFailure("there is no display") }
+        return area
+    }
+
+    /// A point of the menu bar between the menus of the app in front and the
+    /// icons, where there is nothing to press.
+    public static func emptyMenuBar() -> CGPoint {
+        let display = CGDisplayBounds(CGMainDisplayID())
+        return CGPoint(x: display.minX + display.width * 0.65, y: display.minY + 10)
+    }
+
+    /// The middle of the Dock icon with the name, in points from the top left of
+    /// the screens.
+    public static func dockIcon(_ name: String) throws -> CGPoint {
+        guard
+            let dock = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.dock"
+            ).first,
+            let list = Accessibility.find(
+                "AXList", in: AXUIElementCreateApplication(dock.processIdentifier)),
+            let icon = Accessibility.children(list).first(where: {
+                Accessibility.attribute($0, "AXTitle") as? String == name
+            })
+        else { throw CheckFailure("the Dock has no icon of \(name)") }
+        let frame = Accessibility.frame(icon)
+        return CGPoint(x: frame.midX, y: frame.midY)
     }
 
     /// How many windows of folders the Finder shows. The desktop is a window of

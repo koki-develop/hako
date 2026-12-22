@@ -148,8 +148,8 @@ impl Source for Apps {
         let (outcome, report) = Outcome::later();
         let handle = app.clone();
         // On the main thread, which shows and hides the launcher, and while
-        // Hako is in front: since macOS 14 an app opened at the request of
-        // one that is not in front may stay behind.
+        // the launcher has the keyboard. macOS brings the app to the front
+        // then, though Hako is not there itself.
         let asked = app.run_on_main_thread(move || {
             let app = handle.clone();
             let opened = path.clone();

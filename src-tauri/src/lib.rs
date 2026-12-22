@@ -12,6 +12,7 @@ mod store;
 mod testing;
 mod tray;
 mod usage;
+mod windows;
 
 use std::sync::Arc;
 
@@ -62,6 +63,7 @@ pub fn run() {
         .menu(menu::build)
         .manage(items::Items::new(vec![Box::new(apps)], usage))
         .manage(launcher::State::new())
+        .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
             apps::ICON_SCHEME,
             move |_context, request, responder| icons.serve_icon(request, responder),
@@ -75,7 +77,10 @@ pub fn run() {
             items::run_item,
             logging::record_page_error,
         ])
-        .on_window_event(launcher::on_window_event)
+        .on_window_event(|window, event| {
+            launcher::on_window_event(window, event);
+            windows::on_window_event(window, event);
+        })
         .setup(move |app| {
             let app = app.handle();
             // First, so that what follows is recorded.
@@ -109,15 +114,19 @@ pub fn run() {
     let mut app = builder
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
-    // No Dock icon. Info.plist says the same for the bundled app; this covers
-    // running the bare executable, as `tauri dev` does.
+    // No Dock icon until a window opens (`windows.rs`). Info.plist says the
+    // same for the bundled app; this covers running the bare executable, as
+    // `tauri dev` does.
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-    // Opening Hako while it is already running shows the launcher.
+    // Opening Hako while it is already running brings its windows forward, or
+    // shows the launcher when none is open.
     #[cfg(target_os = "macos")]
     app.run(|app, event| {
-        if let tauri::RunEvent::Reopen { .. } = event {
+        if let tauri::RunEvent::Reopen { .. } = event
+            && !windows::come_forward(app)
+        {
             launcher::show(app);
         }
     });

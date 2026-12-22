@@ -18,12 +18,25 @@ enum HideWay: String, CaseIterable, CustomTestStringConvertible {
         }
     }
 
+    /// Gets the desktop ready before Hako starts. The other app has a window
+    /// already, as opening one would put it where the launcher was, and is not
+    /// the app in front: calling up the app in front changes nothing. All but the
+    /// top of the window hangs below the display.
+    func prepare() async throws {
+        guard self == .anotherApp else { return }
+        try TextEdit.openEmptyDocument()
+        try await TextEdit.wait(toHold: "", "TextEdit has an empty document")
+        let area = try await Desktop.usableArea()
+        try TextEdit.place(CGRect(x: area.minX, y: area.maxY - 40, width: 300, height: 200))
+        try Desktop.activateFinder()
+    }
+
     func hide() async throws {
         switch self {
         case .enter: try await Keyboard.press(.enter)
         case .escape: try await Keyboard.press(.escape)
         case .hotkey: try await Keyboard.optionSpace()
-        case .anotherApp: try Desktop.activateFinder()
+        case .anotherApp: try TextEdit.activate()
         }
     }
 }
@@ -59,7 +72,7 @@ extension Checks {
 private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
     let name = way.testDescription
     try await withTestApps(TestApps.thirty) { _ in
-        try await withHako(japanese, look: look) { hako in
+        try await withHako(japanese, look: look, before: way.prepare) { hako in
             let placement = try await showAgain(hako)
             try await Keyboard.type("hakocheck")
             try await waitView(

@@ -47,7 +47,7 @@ extension Checks {
         func anotherApp() async throws {
             try await withHako { hako in
                 _ = try await showAgain(hako)
-                try Desktop.openFinder()
+                try TextEdit.openEmptyDocument()
                 try await Launcher.waitHidden(hako, "switching to another app hides the launcher")
             }
         }

@@ -31,7 +31,17 @@ public enum Pointer {
     /// Moves the pointer to the point, as over a row of the list. The move says
     /// how far the pointer went, as a mouse's does: the page lights the row under
     /// the pointer only on a move that went somewhere.
+    ///
+    /// The pointer arrives in two moves, the first a point short. While Hako is
+    /// not the app in front, WebKit says of the first move over the page that it
+    /// went nowhere, however far it came, and a mouse never crosses the screen in
+    /// one move.
     public static func move(to point: CGPoint) async throws {
+        try await step(to: CGPoint(x: point.x - 1, y: point.y))
+        try await step(to: point)
+    }
+
+    private static func step(to point: CGPoint) async throws {
         let event = mouse(.mouseMoved, point)
         if let event, let from = CGEvent(source: nil)?.location {
             event.setIntegerValueField(

@@ -13,14 +13,15 @@ struct Checks {}
 ///
 /// With `look`, the Mac looks like that while Hako runs, and as it did before
 /// once the check is done (see `Appearance`). `before` runs once the record is
-/// cleared and before Hako starts. With
+/// cleared and before Hako starts, the way `start` says. With
 /// `remembering`, Hako starts with what it remembered when it last stopped,
 /// such as the apps opened from it; otherwise it starts remembering nothing.
 func withHako(
     _ arguments: [String] = [],
     remembering: Bool = false,
     look: MacLook? = nil,
-    before: () throws -> Void = {},
+    start: Start = .executable,
+    before: () async throws -> Void = {},
     record: RecordSource = .file,
     _ body: (Hako) async throws -> Void
 ) async throws {
@@ -35,10 +36,10 @@ func withHako(
         say("--- the Mac is \(look)")
         try await Appearance.set(look)
     }
-    try before()
+    try await before()
     try await Pointer.park()
     say("--- starting Hako \(arguments.joined(separator: " "))")
-    let hako = try Hako.start(arguments)
+    let hako = try await Hako.start(arguments, start)
     var failure: (any Error)?
     do {
         try await body(hako)
