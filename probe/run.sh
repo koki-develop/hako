@@ -13,12 +13,44 @@ echo "=== lsappinfo metainfo"
 lsappinfo metainfo
 "$RUNNER_TEMP/observe" "$HAKO_PROBE_LOG" &
 observer=$!
+/usr/bin/log stream --level debug --style compact \
+  --predicate '(process IN {"launchservicesd","loginwindow","WindowManager","WindowServer","hako","Finder","TextEdit","Calculator","runningboardd"}) AND (eventMessage CONTAINS[c] "front" OR eventMessage CONTAINS[c] "activ" OR eventMessage CONTAINS[c] "hid")' >"$RUNNER_TEMP/system.log" 2>&1 &
+stream=$!
+echo "=== apps at the start"
+lsappinfo list | grep -E '^ *[0-9]+\)|type=' | paste - - | cut -c1-200
 HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/progress.txt" \
   swift test --package-path checks -c release --skip-build --no-parallel --filter FrontProbe >"$RUNNER_TEMP/test.txt" 2>&1
+kill "$stream"
 kill "$observer"
 echo "=== test"
-tail -n 5 "$RUNNER_TEMP/test.txt"
+grep -E '^(✔|✘) Test "' "$RUNNER_TEMP/test.txt" | cut -c1-200
 echo "=== verdicts"
 grep VERDICT "$HAKO_PROBE_LOG"
 echo "=== log"
 cat "$HAKO_PROBE_LOG"
+echo "=== system log after Command+H, first and second time of each way"
+wc -l "$RUNNER_TEMP/system.log"
+python3 - "$HAKO_PROBE_LOG" "$RUNNER_TEMP/system.log" <<'P'
+import datetime, re, sys
+marks, seen, way = [], {}, ""
+for line in open(sys.argv[1]):
+    m = re.match(r"([0-9.]+) === round \d+ (\w+)", line)
+    if m: way = m[2]
+    m = re.match(r"([0-9.]+) Command\+H", line)
+    if m:
+        seen[way] = seen.get(way, 0) + 1
+        if seen[way] <= 2: marks.append((float(m[1]), way))
+lines = []
+for line in open(sys.argv[2], errors="replace"):
+    m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line)
+    if m:
+        t = datetime.datetime.fromisoformat(m[1]).timestamp()
+        lines.append((t, line.rstrip()))
+for t, way in marks:
+    print("-----", way, t)
+    n = 0
+    for u, line in lines:
+        if t + 0.2 <= u <= t + 1.5:
+            n += 1
+            if n <= 90: print(line[11:420])
+P
