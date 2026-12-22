@@ -1,8 +1,6 @@
 import CoreGraphics
-import CoreMedia
 import Foundation
 import ImageIO
-import ScreenCaptureKit
 
 /// One frame of the screen that changed: how bright the input of the launcher is
 /// on average, and how many pixels of its text area are an edge of a letter.
@@ -27,95 +25,35 @@ public struct Frame: Sendable, CustomStringConvertible {
 
 /// Records the screen frame by frame and measures the input of the launcher in
 /// each frame (see `Look`). A frame is a pixel to a point of the display.
-public final class Recording: NSObject, SCStreamOutput, @unchecked Sendable {
-    private let left: Int
-    private let top: Int
-    private let width: Int
+public final class Recording: @unchecked Sendable {
     private let lock = NSLock()
     private var frames: [Frame] = []
-    /// The frames that came without the time the screen showed them, and were
-    /// left out.
-    private var untimed = 0
-    private var stream: SCStream?
+    private var stream: ScreenStream?
 
-    private init(left: Int, top: Int, width: Int) {
-        self.left = left
-        self.top = top
-        self.width = width
-    }
+    private init() {}
 
     /// Starts recording the screen, measuring the input of a launcher at that
     /// left edge, top and width.
     public static func start(left: Int, top: Int, width: Int) async throws -> Recording {
-        let recording = Recording(left: left, top: top, width: width)
-        let content = try await SCShareableContent.excludingDesktopWindows(
-            false, onScreenWindowsOnly: false)
-        guard let display = content.displays.first else {
-            throw CheckFailure("there is no display to record")
+        let recording = Recording()
+        recording.stream = try await ScreenStream.start("the recording", scale: 1) {
+            [weak recording] shown in
+            guard let recording else { return }
+            let look = Look.measure(
+                shown.pixels, rowBytes: shown.rowBytes, left: left, top: top, width: width)
+            let frame = Frame(time: shown.time, brightness: look.brightness, edges: look.edges)
+            recording.lock.withLock { recording.frames.append(frame) }
         }
-        let configuration = SCStreamConfiguration()
-        configuration.width = display.width
-        configuration.height = display.height
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 120)
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        configuration.showsCursor = false
-        let stream = SCStream(
-            filter: SCContentFilter(display: display, excludingWindows: []),
-            configuration: configuration, delegate: nil)
-        try stream.addStreamOutput(
-            recording, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
-        try await stream.startCapture()
-        recording.stream = stream
         return recording
     }
 
     /// The time of the clock frames are timed by, in seconds.
-    public static func now() -> Double {
-        seconds(mach_absolute_time())
-    }
+    public static func now() -> Double { ScreenStream.now() }
 
-    static func seconds(_ ticks: UInt64) -> Double {
-        var base = mach_timebase_info_data_t()
-        mach_timebase_info(&base)
-        return Double(ticks) * Double(base.numer) / Double(base.denom) / 1_000_000_000
-    }
-
-    /// Stops recording, and returns the frames that changed. A frame without the
-    /// time the screen showed it would be counted on the wrong side of a time
-    /// the check took, so the recording fails instead.
+    /// Stops recording, and returns the frames that changed.
     public func stop() async throws -> [Frame] {
-        try await stream?.stopCapture()
-        let (frames, untimed) = lock.withLock { (self.frames, self.untimed) }
-        try check(
-            untimed == 0,
-            "\(untimed) frames of the recording came without the time they were shown")
-        return frames
-    }
-
-    public func stream(
-        _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
-        of type: SCStreamOutputType
-    ) {
-        guard type == .screen,
-            let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
-                as? [[SCStreamFrameInfo: Any]],
-            let status = info.first?[.status] as? Int, SCFrameStatus(rawValue: status) == .complete,
-            let buffer = CMSampleBufferGetImageBuffer(sample)
-        else { return }
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let address = CVPixelBufferGetBaseAddress(buffer) else { return }
-        let look = Look.measure(
-            address.assumingMemoryBound(to: UInt8.self),
-            rowBytes: CVPixelBufferGetBytesPerRow(buffer), left: left, top: top, width: width)
-        // Frames can wait in the queue while the ones before them are measured,
-        // so a frame is timed by when the screen showed it, not when it arrived.
-        guard let ticks = info.first?[.displayTime] as? UInt64 else {
-            lock.withLock { untimed += 1 }
-            return
-        }
-        let frame = Frame(time: Self.seconds(ticks), brightness: look.brightness, edges: look.edges)
-        lock.withLock { frames.append(frame) }
+        try await stream?.stop()
+        return lock.withLock { frames }
     }
 }
 
