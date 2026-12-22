@@ -1,0 +1,32 @@
+# A probe, not for merge (DEV-380): which hot keys macOS says are taken.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/change-hotkey-fe4gwm]
+
+concurrency:
+  group: probe-hotkey
+  cancel-in-progress: true
+
+jobs:
+  hotkey:
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, xcode-27]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: probe/run.sh
