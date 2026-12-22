@@ -1,5 +1,10 @@
 mod apps;
 mod autostart;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing records what is copied yet (DEV-420)")
+)]
+mod clipboard;
 mod commands;
 mod displays;
 mod hotkey;

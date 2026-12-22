@@ -22,9 +22,13 @@
 - Printing is denied by clippy, as nothing keeps it. A build script that has to print allows it there alone.
 - Before adding a dependency, look at what it logs at Info and above: it goes in the record too.
 
-## The database
+## The databases
 
-`~/Library/Application Support/me.koki.hako/hako.db`, opened in `src/store.rs` alone. A migration that has shipped is never edited: a change is a new one at the end of the list. What a part of Hako needs when it starts is read inside `Store::open`, so that damage found there makes a new file.
+`hako.db` and the clipboard history, `clipboard/history.db`, in `~/Library/Application Support/me.koki.hako/`. Both are opened by `src/store.rs`. A migration that has shipped is never edited: a change is a new one at the end of the list. What a part of Hako needs when it starts is read as the file is opened, so that damage found there makes a new file.
+
+`fixtures/` has a file of each that an earlier Hako made. When a new version of SQLCipher cannot read one, do not make it again: that version would delete the history of everyone who updates.
+
+The key of the history is in the data protection keychain, with no way around it when that refuses: there is no history then.
 
 ## Tests
 
@@ -49,4 +53,4 @@ To check them on Linux before CI does: `bun run build`, `bun run licenses`, then
 
 ## Builds made by hand
 
-A build made on a Mac by hand is ad-hoc signed (`signingIdentity` is `-`). macOS takes it for another app than the builds of CI, so permissions given to one do not carry over to the other.
+A build made on a Mac by hand is ad-hoc signed (`signingIdentity` is `-`). macOS takes it for another app than the builds of CI, so permissions given to one do not carry over to the other. It has neither the entitlements nor the profile that CI adds (`signing/`), so it starts, but has no key and no clipboard history.
