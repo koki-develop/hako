@@ -42,25 +42,29 @@ pub struct Store {
 
 impl Store {
     /// Opens the database at `path`, making it and its folder if they are not
-    /// there, and brings its tables up to date.
+    /// there, brings its tables up to date, and hands it to `start`, which
+    /// reads what Hako remembers from it.
     ///
     /// A file that is not a database, or is damaged, is set aside next to it
     /// and a new one is made: what it held is lost, which is better than
-    /// remembering nothing from then on. A file made by a newer Hako is left
-    /// as it is, and so is one that cannot be opened for any other reason.
-    pub fn open(path: &Path) -> Result<Store, String> {
+    /// remembering nothing from then on. SQLite opens a file without reading
+    /// all of it, so the damage may show only when `start` reads: it is handed
+    /// the new one then. A file made by a newer Hako is left as it is, and so
+    /// is one that cannot be opened or read for any other reason.
+    pub fn open<T>(path: &Path, start: impl Fn(Store) -> Result<T, Failure>) -> Result<T, String> {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)
                 .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
         }
-        match Store::try_open(path) {
+        let open = || Store::try_open(path).and_then(&start);
+        match open() {
             Err(Failure::Broken(error)) => {
                 log::error!(
                     "{} is not a database Hako can read ({error}); setting it aside and starting a new one",
                     path.display()
                 );
                 set_aside(path)?;
-                Store::try_open(path).map_err(Failure::into_message)
+                open().map_err(Failure::into_message)
             }
             opened => opened.map_err(Failure::into_message),
         }
@@ -115,8 +119,9 @@ fn configure(connection: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Why opening the file failed.
-enum Failure {
+/// Why opening or reading the file failed.
+#[derive(Debug)]
+pub enum Failure {
     /// The file is not a database, or is damaged.
     Broken(String),
     /// Anything else: the file is in use, cannot be written, was made by a
@@ -125,7 +130,15 @@ enum Failure {
 }
 
 impl Failure {
-    fn into_message(self) -> String {
+    /// The same failure, which says what was being done.
+    pub fn during(self, doing: &str) -> Failure {
+        match self {
+            Failure::Broken(message) => Failure::Broken(format!("{doing}: {message}")),
+            Failure::Other(message) => Failure::Other(format!("{doing}: {message}")),
+        }
+    }
+
+    pub fn into_message(self) -> String {
         match self {
             Failure::Broken(message) | Failure::Other(message) => message,
         }
@@ -134,9 +147,15 @@ impl Failure {
 
 impl From<rusqlite::Error> for Failure {
     fn from(error: rusqlite::Error) -> Failure {
+        // SQLite does not look at the text it hands out, nor at what kind of
+        // value a damaged row says it has. The tables are STRICT, so a value
+        // of another kind than its column's was not written by Hako.
         let broken = matches!(
             error.sqlite_error_code(),
             Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+        ) || matches!(
+            error,
+            rusqlite::Error::Utf8Error(..) | rusqlite::Error::InvalidColumnType(..)
         );
         if broken {
             Failure::Broken(error.to_string())
@@ -219,6 +238,11 @@ mod tests {
     use super::testing::Folder;
     use super::*;
 
+    /// Opens the database, and reads nothing from it.
+    fn open(path: &Path) -> Result<Store, String> {
+        Store::open(path, Ok)
+    }
+
     fn count_uses(store: &Store) -> i64 {
         store
             .connection()
@@ -245,7 +269,7 @@ mod tests {
     fn makes_the_file_and_its_folder_with_the_tables() {
         let folder = Folder::new();
         let path = folder.path().join("data").join(FILE_NAME);
-        let store = Store::open(&path).unwrap();
+        let store = open(&path).unwrap();
         assert!(path.exists());
         assert_eq!(count_uses(&store), 0);
     }
@@ -254,14 +278,14 @@ mod tests {
     fn keeps_what_was_written_when_opened_again() {
         let folder = Folder::new();
         let path = folder.path().join(FILE_NAME);
-        add_use(&Store::open(&path).unwrap());
-        assert_eq!(count_uses(&Store::open(&path).unwrap()), 1);
+        add_use(&open(&path).unwrap());
+        assert_eq!(count_uses(&open(&path).unwrap()), 1);
     }
 
     #[test]
     fn writes_ahead_of_the_file() {
         let folder = Folder::new();
-        let store = Store::open(&folder.path().join(FILE_NAME)).unwrap();
+        let store = open(&folder.path().join(FILE_NAME)).unwrap();
         let mode: String = store
             .connection()
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
@@ -278,7 +302,7 @@ mod tests {
         // What SQLite kept beside it does not belong to the new file.
         std::fs::write(with_suffix(&path, "-wal"), b"wal").unwrap();
 
-        let store = Store::open(&path).unwrap();
+        let store = open(&path).unwrap();
 
         assert_eq!(count_uses(&store), 0);
         assert_eq!(std::fs::read(with_suffix(&path, ".broken")).unwrap(), junk);
@@ -291,7 +315,7 @@ mod tests {
         let folder = Folder::new();
         let path = folder.path().join(FILE_NAME);
         {
-            let store = Store::open(&path).unwrap();
+            let store = open(&path).unwrap();
             add_use(&store);
             store
                 .connection()
@@ -299,9 +323,7 @@ mod tests {
                 .unwrap();
         }
 
-        let error = Store::open(&path)
-            .err()
-            .expect("a newer file is not opened");
+        let error = open(&path).err().expect("a newer file is not opened");
 
         assert!(error.contains("newer Hako"), "{error}");
         assert!(!with_suffix(&path, ".broken").exists());
@@ -320,7 +342,7 @@ mod tests {
         let path = folder.path().join(FILE_NAME);
         std::fs::create_dir(&path).unwrap();
 
-        assert!(Store::open(&path).is_err());
+        assert!(open(&path).is_err());
         assert!(path.is_dir());
         assert!(!with_suffix(&path, ".broken").exists());
     }

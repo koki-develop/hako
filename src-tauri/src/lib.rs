@@ -31,8 +31,11 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
         .path()
         .app_data_dir()
         .map_err(|error| format!("could not find Hako's data folder: {error}"))
-        .and_then(|folder| store::Store::open(&folder.join(store::FILE_NAME)))
-        .and_then(|store| usage.attach(store, usage::now()));
+        .and_then(|folder| {
+            store::Store::open(&folder.join(store::FILE_NAME), |store| {
+                usage.attach(store, usage::now())
+            })
+        });
     match opened {
         Ok(()) => {
             log::info!("opened the database");
