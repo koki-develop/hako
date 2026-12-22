@@ -1,6 +1,8 @@
 // What the launcher's page asks of Rust and hears from it, besides what every
 // page does. The names of these commands and events are written here and nowhere
-// else in the page.
+// else in the page. Rust sends launcher-draw, launcher-shown and launcher-hidden
+// to this window, but Tauri also gives them to a listen without a target in any
+// other page: do not listen for these names there.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
