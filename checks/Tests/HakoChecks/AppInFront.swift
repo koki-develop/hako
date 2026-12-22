@@ -26,6 +26,29 @@ enum ClickAway: String, CaseIterable, CustomTestStringConvertible {
     }
 }
 
+/// What macOS shows over the work at hand, and the layer it does so on.
+enum ShownOver: String, CaseIterable, CustomTestStringConvertible {
+    case candidates
+    case emojiPicker
+    case screenshotTools
+
+    var testDescription: String {
+        switch self {
+        case .candidates: "the candidates of an input method"
+        case .emojiPicker: "the emoji picker, on the layer of the Dock"
+        case .screenshotTools: "the tools of a screenshot, on the layer of the menu bar"
+        }
+    }
+
+    var level: CGWindowLevelKey {
+        switch self {
+        case .candidates: .popUpMenuWindow
+        case .emojiPicker: .dockWindow
+        case .screenshotTools: .mainMenuWindow
+        }
+    }
+}
+
 extension Checks {
     /// The launcher takes the keyboard and leaves the app a person works in where
     /// it is, in front. Whether that app has the keyboard back is told by where
@@ -62,6 +85,20 @@ extension Checks {
             }
         }
 
+        /// Hako is in front then, and nothing in the menu bar takes the keyboard.
+        @Test("a click on the menu bar gives the keyboard back when Hako was opened")
+        func menuBarWhenOpened() async throws {
+            let before = { try await TextEdit.typeInEmptyDocument("1") }
+            try await withHako(start: .opened, before: before) { hako in
+                try await Launcher.waitShown(hako, "opening Hako shows the launcher")
+                try await Pointer.click(at: Desktop.emptyMenuBar())
+                try await Launcher.waitHidden(hako, "a click on the menu bar hides the launcher")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(
+                    toHold: "12", in: hako, "TextEdit has the keyboard back")
+            }
+        }
+
         @Test("a click away from the launcher hides it", arguments: ClickAway.allCases)
         func clickAway(_ away: ClickAway) async throws {
             try await withHakoOverTextEdit { hako in
@@ -77,15 +114,48 @@ extension Checks {
             }
         }
 
-        /// An input method shows its candidates in a window of its own, and
-        /// choosing one with the pointer is not leaving the launcher.
-        @Test("a click on what macOS shows over the launcher leaves it showing")
-        func overlay() async throws {
+        /// The window of an app in front does not take the keyboard from the launcher
+        /// when it is clicked, whether or not the app has a Dock icon.
+        @Test("a click on the window of an app in front without a Dock icon hides the launcher")
+        func agentInFront() async throws {
+            try await withHakoOverTextEdit { hako in
+                try await showAndType(hako)
+                let area = try await Desktop.usableArea()
+                guard let launcher = Launcher.window(of: hako)?.frame else {
+                    throw CheckFailure("the launcher is not showing to click beside it")
+                }
+                let frame = CGRect(
+                    x: area.midX - 100, y: launcher.maxY + 20, width: 200,
+                    height: area.maxY - launcher.maxY - 40)
+                let point = CGPoint(x: frame.midX, y: frame.midY)
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher")
+                let agent = try AgentWindow(.ordinary, at: frame)
+                defer { agent.close() }
+                try await wait(for: "the window shows", in: hako) { agent.isShowing() }
+                try await Pointer.click(at: point)
+                try await wait(for: "a click brings its app to the front", in: hako) {
+                    try agent.isInFront()
+                }
+                try await showAndType(hako)
+                try check(try agent.isInFront(), "its app stays in front under the launcher")
+                try await Pointer.click(at: point)
+                try await Launcher.waitHidden(hako, "a click on the window hides the launcher")
+            }
+        }
+
+        /// Choosing what macOS shows over the launcher with the pointer, such as a
+        /// candidate of an input method, is not leaving the launcher.
+        @Test(
+            "a click on what macOS shows over the launcher leaves it showing",
+            arguments: ShownOver.allCases)
+        func overlay(_ shown: ShownOver) async throws {
             try await withHakoOverTextEdit { hako in
                 try TextEdit.place(try await Desktop.usableArea())
                 try await showAndType(hako)
                 let point = try besideTheLauncher(hako)
-                let overlay = try Overlay(
+                let overlay = try AgentWindow(
+                    .overlay(shown.level),
                     at: CGRect(x: point.x - 60, y: point.y - 15, width: 120, height: 30))
                 defer { overlay.close() }
                 try await wait(for: "a window shows over the apps", in: hako) {
@@ -93,7 +163,7 @@ extension Checks {
                 }
                 try await Pointer.click(at: point)
                 try await holds(
-                    "a click on a window over the apps leaves the launcher showing", in: hako,
+                    "a click on \(shown.testDescription) leaves the launcher showing", in: hako,
                     for: .seconds(2)
                 ) {
                     Launcher.windows(of: hako).count == 1

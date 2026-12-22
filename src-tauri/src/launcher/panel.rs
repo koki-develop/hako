@@ -11,18 +11,40 @@
 //! light or dark. Everything else about the launcher's window is asked of the
 //! panel, here alone.
 
-/// The windows on the layers of the Dock, the menu bar and the icons in it
-/// (`kCGDockWindowLevel` to `kCGStatusWindowLevel`).
+/// How the user left the launcher.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const BAR_LAYERS: std::ops::RangeInclusive<i64> = 20..=25;
+pub enum Left {
+    /// For something else that has the keyboard, or is about to take it.
+    ForAnApp,
+    /// For what takes no keyboard: the desktop, the Dock or the menu bar.
+    ForNoApp,
+}
 
-/// Whether a click on a window of another process is a click away from the
-/// launcher. One on an app, the desktop, the Dock or the menu bar is. One on
-/// what macOS shows over the work at hand is not: the candidates of an input
-/// method, the emoji picker, the tools of a screenshot, a notification.
+/// Whose window a click went to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn is_away(of_an_app: bool, layer: i64) -> bool {
-    of_an_app || layer < 0 || BAR_LAYERS.contains(&layer)
+enum Owner {
+    /// An app with a Dock icon, or the one in front.
+    App,
+    Dock,
+    Other,
+}
+
+/// How a click on a window of another process leaves the launcher, or `None`
+/// when it does not: on what macOS shows over the work at hand, such as the
+/// candidates of an input method, the emoji picker, the tools of a screenshot
+/// or a notification. Those share their layers with the Dock and the menu bar,
+/// so it takes more than the layer to tell them apart.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn left_by_click(owner: Owner, layer: i64, in_the_menu_bar: bool) -> Option<Left> {
+    match owner {
+        Owner::App => Some(Left::ForAnApp),
+        Owner::Dock => Some(Left::ForNoApp),
+        // The desktop is on layers below those of apps.
+        Owner::Other if layer < 0 || in_the_menu_bar => Some(Left::ForNoApp),
+        Owner::Other => None,
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -42,20 +64,27 @@ mod imp {
         NSWindowCollectionBehavior, NSWindowDidResignKeyNotification, NSWindowLevel,
         NSWindowStyleMask,
     };
-    use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType};
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect};
     use objc2_core_graphics::{
-        CGEvent, CGEventField, CGWindowID, CGWindowListCopyWindowInfo, CGWindowListOption,
-        kCGWindowLayer, kCGWindowOwnerPID,
+        CGEvent, CGEventField, CGRectContainsPoint, CGRectMakeWithDictionaryRepresentation,
+        CGWindowID, CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID,
+        kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
     };
     use objc2_foundation::{
         NSNotification, NSNotificationCenter, NSObjectNSDelayedPerforming, NSPoint, ns_string,
     };
     use tauri::WebviewWindow;
 
+    use super::{Left, Owner, left_by_click};
+
     /// Over the windows other apps keep in front of the rest, which are on
     /// `NSFloatingWindowLevel`, and under the Dock. No other window of Hako is
     /// on it.
     const LEVEL: NSWindowLevel = NSFloatingWindowLevel + 2;
+
+    /// `kCGMainMenuWindowLevel` and `kCGStatusWindowLevel`.
+    const MENU_BAR_LAYER: i64 = 24;
+    const MENU_BAR_ICON_LAYER: i64 = 25;
 
     define_class!(
         // SAFETY: NSPanel asks nothing of a subclass, and this one has no
@@ -83,7 +112,7 @@ mod imp {
 
     struct Launcher {
         panel: Retained<LauncherPanel>,
-        left: Rc<dyn Fn()>,
+        left: Rc<dyn Fn(Left)>,
         /// What hears the clicks on other apps, while the launcher shows.
         clicks: RefCell<Option<Retained<AnyObject>>>,
     }
@@ -94,11 +123,11 @@ mod imp {
     }
 
     /// Makes the panel and moves what the window shows into it. `left` is
-    /// called on the main thread each time the user leaves the launcher: when
-    /// it loses the keyboard, and when they click away from it. A click on the
-    /// app in front does not take the keyboard, as that app is in front
-    /// already, so it is heard of on its own.
-    pub fn make(window: &WebviewWindow, left: impl Fn() + 'static) -> Result<(), String> {
+    /// called on the main thread each time the user leaves the launcher, and
+    /// with how: when it loses the keyboard, and when they click away from it.
+    /// A click on the app in front does not take the keyboard, as that app is
+    /// in front already, so it is heard of on its own.
+    pub fn make(window: &WebviewWindow, left: impl Fn(Left) + 'static) -> Result<(), String> {
         let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
         let pointer = window.ns_window().map_err(|error| error.to_string())?;
         // SAFETY: Tauri hands out the NSWindow of the launcher, which stays
@@ -146,9 +175,9 @@ mod imp {
         panel.setContentView(Some(&content));
         panel.makeFirstResponder(responder.as_deref());
 
-        let left: Rc<dyn Fn()> = Rc::new(left);
+        let left: Rc<dyn Fn(Left)> = Rc::new(left);
         let lost = Rc::clone(&left);
-        let lost = RcBlock::new(move |_: NonNull<NSNotification>| lost());
+        let lost = RcBlock::new(move |_: NonNull<NSNotification>| lost(Left::ForAnApp));
         // SAFETY: AppKit posts this notification on the main thread, which
         // the block runs on, as no queue is given; the object is the window
         // it is about; and the name is a constant of AppKit.
@@ -285,14 +314,16 @@ mod imp {
 
     /// Calls `left` on each click away from the launcher. macOS tells of the
     /// clicks on other apps, and needs no permission for it.
-    fn hear_clicks_away(left: Rc<dyn Fn()>) -> Option<Retained<AnyObject>> {
+    fn hear_clicks_away(left: Rc<dyn Fn(Left)>) -> Option<Retained<AnyObject>> {
         let clicked = RcBlock::new(move |event: NonNull<NSEvent>| {
             // SAFETY: AppKit passes the event, valid for the call.
             let event = unsafe { event.as_ref() };
-            let away = clicked_window(event)
-                .is_none_or(|(of_an_app, layer)| super::is_away(of_an_app, layer));
-            if away {
-                left();
+            let how = match clicked(event) {
+                Some(click) => left_by_click(click.owner, click.layer, click.in_the_menu_bar),
+                None => Some(Left::ForNoApp),
+            };
+            if let Some(how) = how {
+                left(how);
             }
         });
         let heard = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
@@ -305,28 +336,102 @@ mod imp {
         heard
     }
 
-    /// Whether the window a click went to belongs to an app, one with a Dock
-    /// icon, and the layer it is on, or `None` when macOS does not say.
-    fn clicked_window(event: &NSEvent) -> Option<(bool, i64)> {
+    struct Click {
+        owner: Owner,
+        layer: i64,
+        in_the_menu_bar: bool,
+    }
+
+    /// The window a click went to, or `None` when macOS does not say.
+    fn clicked(event: &NSEvent) -> Option<Click> {
         let event = event.CGEvent()?;
         let id = CGEvent::integer_value_field(
             Some(&event),
             CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
         );
         let id = CGWindowID::try_from(id).ok().filter(|id| *id != 0)?;
-        let windows = CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, id)?;
+        let window = listed(CGWindowListOption::OptionIncludingWindow, id).pop()?;
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(window.pid);
+        let owner = match app {
+            Some(app)
+                if app.activationPolicy() == NSApplicationActivationPolicy::Regular
+                    || app.isActive() =>
+            {
+                Owner::App
+            }
+            Some(app)
+                if app
+                    .bundleIdentifier()
+                    .is_some_and(|id| id.isEqualToString(ns_string!("com.apple.dock"))) =>
+            {
+                Owner::Dock
+            }
+            _ => Owner::Other,
+        };
+        Some(Click {
+            owner,
+            layer: window.layer,
+            in_the_menu_bar: matches!(window.layer, MENU_BAR_LAYER | MENU_BAR_ICON_LAYER)
+                && is_in_the_menu_bar(CGEvent::location(Some(&event))),
+        })
+    }
+
+    /// Whether the point is in the menu bar of a display. The window server
+    /// draws it, which is no app; other processes have windows on its layer
+    /// that are not in it, as the tools of a screenshot do.
+    fn is_in_the_menu_bar(point: CGPoint) -> bool {
+        listed(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID)
+            .iter()
+            .any(|window| {
+                window.layer == MENU_BAR_LAYER
+                    && CGRectContainsPoint(window.frame, point)
+                    && NSRunningApplication::runningApplicationWithProcessIdentifier(window.pid)
+                        .is_none()
+            })
+    }
+
+    /// A window as the window server lists it, of whichever process.
+    struct Listed {
+        pid: i32,
+        layer: i64,
+        frame: CGRect,
+    }
+
+    fn listed(option: CGWindowListOption, relative_to: CGWindowID) -> Vec<Listed> {
+        let Some(windows) = CGWindowListCopyWindowInfo(option, relative_to) else {
+            return Vec::new();
+        };
         // SAFETY: this function returns an array of dictionaries, whose keys
         // are strings.
         let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFType>>() };
-        let window = windows.get(0)?;
-        let number = |key: &CFString| window.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
-        // SAFETY: the keys are constants of Core Graphics.
-        let (owner, layer) = unsafe { (number(kCGWindowOwnerPID)?, number(kCGWindowLayer)?) };
-        let of_an_app = i32::try_from(owner)
-            .ok()
-            .and_then(NSRunningApplication::runningApplicationWithProcessIdentifier)
-            .is_some_and(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular);
-        Some((of_an_app, layer))
+        windows
+            .iter()
+            .filter_map(|window| {
+                let number = |key: &CFString| window.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
+                // SAFETY: the keys are constants of Core Graphics.
+                let (pid, layer, bounds) = unsafe {
+                    (
+                        number(kCGWindowOwnerPID)?,
+                        number(kCGWindowLayer)?,
+                        window.get(kCGWindowBounds)?,
+                    )
+                };
+                let mut frame = CGRect::default();
+                // SAFETY: the dictionary is read as a rectangle, and the
+                // rectangle it is written to lives until after the call.
+                let read = unsafe {
+                    CGRectMakeWithDictionaryRepresentation(
+                        bounds.downcast_ref::<CFDictionary>(),
+                        &mut frame,
+                    )
+                };
+                read.then_some(Listed {
+                    pid: i32::try_from(pid).ok()?,
+                    layer,
+                    frame,
+                })
+            })
+            .collect()
     }
 }
 
@@ -335,7 +440,9 @@ mod imp {
 mod imp {
     use tauri::WebviewWindow;
 
-    pub fn make(_window: &WebviewWindow, _left: impl Fn() + 'static) -> Result<(), String> {
+    use super::Left;
+
+    pub fn make(_window: &WebviewWindow, _left: impl Fn(Left) + 'static) -> Result<(), String> {
         Ok(())
     }
 
@@ -387,26 +494,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_click_on_an_app_is_away_on_whatever_layer_its_window_is() {
-        assert!(is_away(true, 0));
-        // A window kept in front of the others, and a menu.
-        assert!(is_away(true, 3));
-        assert!(is_away(true, 101));
+    fn a_click_on_an_app_leaves_for_it_on_whatever_layer_its_window_is() {
+        for layer in [0, 3, 25, 101] {
+            assert_eq!(
+                left_by_click(Owner::App, layer, false),
+                Some(Left::ForAnApp)
+            );
+        }
     }
 
     #[test]
-    fn a_click_on_the_desktop_the_dock_or_the_menu_bar_is_away() {
-        assert!(is_away(false, -2_147_483_603));
-        assert!(is_away(false, 20));
-        assert!(is_away(false, 24));
-        assert!(is_away(false, 25));
+    fn a_click_on_the_desktop_the_dock_or_the_menu_bar_leaves_for_no_app() {
+        for (owner, layer, in_the_menu_bar) in [
+            (Owner::Other, -2_147_483_626, false),
+            (Owner::Dock, 20, false),
+            (Owner::Other, 24, true),
+            (Owner::Other, 25, true),
+        ] {
+            assert_eq!(
+                left_by_click(owner, layer, in_the_menu_bar),
+                Some(Left::ForNoApp)
+            );
+        }
     }
 
+    /// The emoji picker is on the layer of the Dock, and the tools of a
+    /// screenshot have a window on that of the menu bar.
     #[test]
-    fn a_click_on_what_macos_shows_over_the_work_is_not_away() {
-        assert!(!is_away(false, 0));
-        assert!(!is_away(false, 3));
-        assert!(!is_away(false, 101));
-        assert!(!is_away(false, 2_147_483_628));
+    fn a_click_on_what_macos_shows_over_the_work_leaves_the_launcher_showing() {
+        for layer in [0, 3, 20, 24, 25, 101, 1499] {
+            assert_eq!(left_by_click(Owner::Other, layer, false), None);
+        }
     }
 }

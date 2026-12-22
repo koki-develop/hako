@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, Monitor, Theme, WebviewWindow, Window, 
 
 use crate::placement::{self, Display, Point};
 use crate::{items, windows};
+use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
 
@@ -65,7 +66,11 @@ fn glass_tint(macos: u64) -> f64 {
 /// Once, before the launcher is first shown.
 pub fn finish(app: &AppHandle) {
     let handle = app.clone();
-    if let Err(error) = panel::make(&window(app), move || hide_window(&handle)) {
+    let made = panel::make(&window(app), move |left| match left {
+        Left::ForAnApp => hide_window(&handle),
+        Left::ForNoApp => hide(&handle),
+    });
+    if let Err(error) = made {
         log::error!("failed to make the launcher's panel: {error}");
     }
     let tint = glass_tint(platform::macos_version());
@@ -299,8 +304,9 @@ fn try_hide(app: &AppHandle) -> Result<(), String> {
 /// hiding it gives the keyboard back. But macOS brings Hako to the front when
 /// the user opens it, from the Finder for one, and Hako would stay there with
 /// nothing to show and the keyboard: hiding it makes macOS give both back to
-/// the app that had them. With another window open, the keyboard is that
-/// window's. Hako stays hidden until the launcher shows again.
+/// the app that had them. With another window open, Hako stays in front, as
+/// any app the user opened does. Hako stays hidden until the launcher shows
+/// again.
 fn leave_the_front(app: &AppHandle) -> Result<(), String> {
     if !platform::is_in_front() || windows::is_any_open(app) {
         return Ok(());
