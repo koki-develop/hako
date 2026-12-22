@@ -3,7 +3,7 @@ import Foundation
 
 /// What the Mac looks like, for the checks of how the launcher reads on it:
 /// light or dark, the desktop picture, and the accessibility settings that
-/// change the glass.
+/// change the glass or what moves.
 public struct MacLook: CustomStringConvertible, Sendable {
     public enum Mode: String, Sendable {
         case light
@@ -20,21 +20,25 @@ public struct MacLook: CustomStringConvertible, Sendable {
     public var desktop: Desktop
     public var reduceTransparency: Bool
     public var increaseContrast: Bool
+    public var reduceMotion: Bool
 
+    /// Motion is reduced unless the check says, as a runner of CI starts.
     public init(
         _ mode: Mode, _ desktop: Desktop, reduceTransparency: Bool = false,
-        increaseContrast: Bool = false
+        increaseContrast: Bool = false, reduceMotion: Bool = true
     ) {
         self.mode = mode
         self.desktop = desktop
         self.reduceTransparency = reduceTransparency
         self.increaseContrast = increaseContrast
+        self.reduceMotion = reduceMotion
     }
 
     public var description: String {
         var words = [mode.rawValue, "on a \(desktop.rawValue) desktop"]
         if increaseContrast { words.append("with more contrast") }
         if reduceTransparency { words.append("with less transparency") }
+        if !reduceMotion { words.append("with motion") }
         return words.joined(separator: " ")
     }
 }
@@ -45,7 +49,8 @@ public struct MacLook: CustomStringConvertible, Sendable {
 /// put back at the start and the end of every check (see `withHako`), so a check
 /// that was stopped leaves the next one, or the Mac the checks ran on, as it
 /// was. When it cannot be put back, the Mac is left as a runner of CI starts:
-/// light, on a black desktop, with less transparency and no more contrast.
+/// light, on a black desktop, with less transparency, no more contrast and less
+/// motion.
 public enum Appearance {
     /// What the Mac looked like before the checks changed it.
     private struct Saved: Codable {
@@ -53,6 +58,7 @@ public enum Appearance {
         var picture: String
         var reduceTransparency: Bool?
         var increaseContrast: Bool?
+        var reduceMotion: Bool?
     }
 
     private static let accessibility = "com.apple.universalaccess"
@@ -66,15 +72,18 @@ public enum Appearance {
         try save()
         try setAccessibility("reduceTransparency", look.reduceTransparency)
         try setAccessibility("increaseContrast", look.increaseContrast)
+        try setAccessibility("reduceMotion", look.reduceMotion)
         try SystemSettings.setDark(look.mode == .dark)
         try setPicture(try picture(of: look.desktop).path)
         try await waitMode(look.mode)
         try await wait(
             for: "the Mac has less transparency \(look.reduceTransparency ? "on" : "off")"
-                + " and more contrast \(look.increaseContrast ? "on" : "off")"
+                + ", more contrast \(look.increaseContrast ? "on" : "off")"
+                + " and less motion \(look.reduceMotion ? "on" : "off")"
         ) {
             readAccessibility("reduceTransparency") == look.reduceTransparency
                 && readAccessibility("increaseContrast") == look.increaseContrast
+                && readAccessibility("reduceMotion") == look.reduceMotion
         }
         try await waitDesktop(look.desktop)
     }
@@ -97,7 +106,7 @@ public enum Appearance {
             say("could not read what the Mac looked like (\(error)), so it is left as CI starts")
             saved = Saved(
                 dark: false, picture: "/System/Library/Desktop Pictures/Solid Colors/Black.png",
-                reduceTransparency: true, increaseContrast: false)
+                reduceTransparency: true, increaseContrast: false, reduceMotion: true)
         }
         try putBack(saved)
         try? FileManager.default.removeItem(at: savedFile)
@@ -111,6 +120,7 @@ public enum Appearance {
         try await wait(for: "the accessibility settings are put back") {
             readAccessibility("reduceTransparency") == saved.reduceTransparency
                 && readAccessibility("increaseContrast") == saved.increaseContrast
+                && readAccessibility("reduceMotion") == saved.reduceMotion
         }
         say("ok: the Mac looks as it did before the check")
     }
@@ -122,13 +132,15 @@ public enum Appearance {
         let saved = Saved(
             dark: try SystemSettings.isDark(), picture: try picturePath(),
             reduceTransparency: readAccessibility("reduceTransparency"),
-            increaseContrast: readAccessibility("increaseContrast"))
+            increaseContrast: readAccessibility("increaseContrast"),
+            reduceMotion: readAccessibility("reduceMotion"))
         try JSONEncoder().encode(saved).write(to: savedFile)
     }
 
     private static func putBack(_ saved: Saved) throws {
         try setAccessibility("reduceTransparency", saved.reduceTransparency)
         try setAccessibility("increaseContrast", saved.increaseContrast)
+        try setAccessibility("reduceMotion", saved.reduceMotion)
         try SystemSettings.setDark(saved.dark)
         try setPicture(saved.picture)
     }
