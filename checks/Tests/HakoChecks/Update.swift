@@ -71,7 +71,7 @@ extension Checks {
             try FileManager.default.createDirectory(
                 at: folder, withIntermediateDirectories: false)
             defer {
-                try? run("/bin/chmod", ["755", folder.path])
+                _ = try? run("/bin/chmod", ["755", folder.path])
                 try? FileManager.default.removeItem(at: folder)
             }
             let app = folder.appending(path: "Hako.app").path
