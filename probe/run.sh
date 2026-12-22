@@ -40,7 +40,7 @@ for line in open(sys.argv[1]):
     m = re.match(r"([0-9.]+) Command\+H", line)
     if m:
         seen[way] = seen.get(way, 0) + 1
-        if seen[way] <= 1: marks.append((float(m[1]), way))
+        if seen[way] <= 2: marks.append((float(m[1]), way))
 lines = []
 for line in open(sys.argv[2], errors="replace"):
     m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line)
