@@ -90,7 +90,7 @@ async function start() {
 }
 
 function searchInput(): HTMLInputElement {
-  return screen.getByRole<HTMLInputElement>("textbox");
+  return screen.getByRole<HTMLInputElement>("combobox");
 }
 
 async function type(text: string) {
@@ -108,10 +108,26 @@ function listed(): string[] {
   return screen.queryAllByRole("option").map((option) => option.textContent ?? "");
 }
 
+// The app in the row lit as the selected one.
 function selected(): string | undefined {
-  return screen
+  return screen.queryAllByRole("option").find((option) => option.hasAttribute("data-selected"))
+    ?.textContent;
+}
+
+// What the input tells assistive technology is selected: the text of the row
+// it points at, which has to be in the page and be the one row said to be
+// selected.
+function pointedAt(): string | undefined {
+  const id = searchInput().getAttribute("aria-activedescendant");
+  const said = screen
     .queryAllByRole("option")
-    .find((option) => option.getAttribute("aria-selected") === "true")?.textContent;
+    .filter((option) => option.getAttribute("aria-selected") === "true");
+  if (id === null) {
+    expect(said).toEqual([]);
+    return undefined;
+  }
+  expect(said).toEqual([document.getElementById(id)]);
+  return said[0].textContent;
 }
 
 function callsOf(command: string): Call[] {
@@ -197,7 +213,7 @@ test("shows the search input", () => {
 test("names the search input for assistive technology", () => {
   render(<Launcher />);
 
-  expect(screen.getByRole("textbox", { name: "検索" })).toBe(searchInput());
+  expect(screen.getByRole("combobox", { name: "検索" })).toBe(searchInput());
 });
 
 test("focuses the search input from the start", () => {
@@ -769,7 +785,7 @@ test("starts from the height the window and the input are given", async () => {
   expect(style).toMatch(new RegExp(`\\.search \\{[^}]*\\sheight: ${height}px;`));
 });
 
-test("lists every app that matches, and draws only the ones near the window", async () => {
+test("lists every app that matches, and draws only the ones near the window and the selected one", async () => {
   answer = () => many;
   await start();
 
@@ -823,7 +839,7 @@ test("tells assistive technology the place of each app in the whole list, howeve
   scrollByHand(600);
 
   const drawn = screen.getAllByRole("option");
-  expect(drawn[0].textContent).not.toBe("App 01");
+  expect(drawn[1].textContent).not.toBe("App 02");
   for (const option of drawn) {
     const place = many.findIndex((hit) => hit.name === option.textContent) + 1;
     expect(option.getAttribute("aria-posinset")).toBe(String(place));
@@ -835,14 +851,14 @@ test("leaves the list where a scroll by hand put it", async () => {
   answer = () => many;
   await start();
   await type("app");
-  list().scrollTop = 400;
+  list().scrollTop = 600;
   const placed = placements();
 
   fireEvent.scroll(list());
 
   expect(placed).toEqual([]);
   expect(listed()).toContain("App 20");
-  expect(listed()).not.toContain("App 01");
+  expect(listed()).not.toContain("App 02");
 });
 
 test("opens the selected app on Enter after a scroll by hand took it out of the window", async () => {
@@ -1127,19 +1143,163 @@ test("starts a new list at the top even when a key comes before the list is draw
   expect(list().scrollTop).toBe(0);
 });
 
-test("leaves room for the apps it does not draw, above and below", async () => {
+test("leaves room for the apps it does not draw, above, below and beside the selected one", async () => {
   answer = () => many;
   await start();
   await type("app");
   const rows = screen.getByRole("listbox");
+  const gaps = () =>
+    screen
+      .getAllByRole("option")
+      .filter((option) => parseFloat(option.style.marginTop) > 0)
+      .map((option) => [option.textContent, option.style.marginTop]);
 
-  // 17 apps drawn: the padding above the list, and 13 rows and the padding below.
-  expect([rows.style.paddingTop, rows.style.paddingBottom]).toEqual(["6px", "528px"]);
+  // 17 apps drawn: 13 rows and the padding below.
+  expect(gaps()).toEqual([]);
+  expect(rows.style.paddingBottom).toBe("528px");
 
   scrollByHand(880);
 
-  // 17 apps drawn from the 14th: 13 rows and the padding above, the padding below.
-  expect([rows.style.paddingTop, rows.style.paddingBottom]).toEqual(["526px", "8px"]);
+  // The selected app and 17 from the 14th: 12 rows between them, the padding below.
+  expect(listed()).toEqual([many[0], ...many.slice(13)].map((hit) => hit.name));
+  expect(gaps()).toEqual([["App 14", "480px"]]);
+  expect(rows.style.paddingBottom).toBe("8px");
+});
+
+test("is a combobox that completes nothing in the input itself, for assistive technology", async () => {
+  await start();
+
+  expect(searchInput().getAttribute("aria-autocomplete")).toBe("list");
+});
+
+test("tells assistive technology which list the input has, and that there is none when no app matches", async () => {
+  answer = (query) => (query === "zzz" ? [] : everyApp);
+  await start();
+  await show();
+  const input = searchInput();
+  expect(input.getAttribute("aria-expanded")).toBe("true");
+  expect(document.getElementById(input.getAttribute("aria-controls") ?? "")).toBe(
+    screen.getByRole("listbox"),
+  );
+
+  await type("zzz");
+
+  expect(input.getAttribute("aria-expanded")).toBe("false");
+  expect(input.hasAttribute("aria-controls")).toBe(false);
+  expect(pointedAt()).toBeUndefined();
+
+  // The first app is the one selected before the list went away.
+  await type("");
+
+  expect(input.getAttribute("aria-expanded")).toBe("true");
+  expect(pointedAt()).toBe("Numbers");
+});
+
+test("points the input at the selected app as the selection and the list change", async () => {
+  await start();
+  await show();
+  expect(pointedAt()).toBe("Numbers");
+
+  press({ key: "n", ctrlKey: true });
+  expect(pointedAt()).toBe("カレンダー");
+
+  await type("n");
+  expect(pointedAt()).toBe("メモ");
+
+  press({ key: "ArrowDown" });
+  expect(pointedAt()).toBe("Numbers");
+
+  answer = () => [nova, notes, numbers];
+  await itemsChanged();
+  expect(pointedAt()).toBe("Numbers");
+});
+
+// WebKit looks for the row as the attribute is written, and tells VoiceOver
+// nothing when it is not in the page yet or when the value stays the same.
+test("points the input at a new first app only once its row is in the page, by another name", async () => {
+  await start();
+  await show();
+  const before = searchInput().getAttribute("aria-activedescendant");
+  // No row of the list before is one of these.
+  answer = () => many;
+  const written: { id: string; inPage: boolean }[] = [];
+  const setAttribute = Element.prototype.setAttribute;
+  vi.spyOn(Element.prototype, "setAttribute").mockImplementation(function (
+    this: Element,
+    name: string,
+    value: string,
+  ) {
+    if (name === "aria-activedescendant") {
+      written.push({ id: value, inPage: document.getElementById(value) !== null });
+    }
+    setAttribute.call(this, name, value);
+  });
+
+  await type("app");
+
+  expect(written).toEqual([{ id: screen.getAllByRole("option")[0].id, inPage: true }]);
+  expect(written[0].id).not.toBe(before);
+});
+
+test("tells assistive technology of no selected app while the launcher is hidden", async () => {
+  await start();
+  // Hako starts with the launcher hidden.
+  expect(pointedAt()).toBeUndefined();
+  await show();
+  await type("n");
+  press({ key: "n", ctrlKey: true });
+
+  await hide();
+  expect(pointedAt()).toBeUndefined();
+
+  answer = () => [nova, numbers];
+  await itemsChanged();
+  expect(pointedAt()).toBeUndefined();
+  // The launcher is shown with what it drew last, so the row is lit already.
+  expect(selected()).toBe("Nova");
+
+  await show();
+  expect(pointedAt()).toBe("Nova");
+});
+
+test("points the input at an app whose name has spaces", async () => {
+  answer = () => many;
+  await start();
+  await show();
+
+  // An id with a space in it points at nothing.
+  expect(searchInput().getAttribute("aria-activedescendant")).not.toMatch(/\s/);
+  expect(pointedAt()).toBe("App 01");
+});
+
+test.each([
+  { name: "above", steps: 1, top: 880, app: "App 02" },
+  { name: "below", steps: 29, top: 0, app: "App 30" },
+])("still points the input at the selected app far $name after a scroll by hand", async (away) => {
+  answer = () => many;
+  await start();
+  await show();
+  down(away.steps);
+
+  scrollByHand(away.top);
+
+  expect(list().scrollTop).toBe(away.top);
+  expect(pointedAt()).toBe(away.app);
+});
+
+test("still points the input at the selected app far from a scroll by hand when the apps change", async () => {
+  answer = () => many;
+  await start();
+  await show();
+  down(1);
+  scrollByHand(880);
+  // An app that comes first was installed.
+  answer = () => [nova, ...many];
+
+  await itemsChanged();
+
+  expect(list().scrollTop).toBe(880);
+  expect(pointedAt()).toBe("App 02");
 });
 
 test("starts the list at the top when the apps change before more typed text is answered", async () => {

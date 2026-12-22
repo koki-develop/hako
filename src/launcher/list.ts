@@ -5,12 +5,12 @@
 export const ROW_HEIGHT = 40;
 const MAX_ROWS = 8;
 // The space above the first row and below the last.
-const PADDING_TOP = 6;
+export const PADDING_TOP = 6;
 const PADDING_BOTTOM = 8;
 // The tallest the list is on screen.
 export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT + PADDING_BOTTOM;
 // How many rows are drawn beyond each edge of the window, so that a scroll
-// finds them already there.
+// finds them already there. The selected row is drawn wherever it is.
 const OVERSCAN = MAX_ROWS;
 
 export type View = {
@@ -24,8 +24,10 @@ export type View = {
   placed: { top: number };
 };
 
-// The rows to draw, and the space that stands in for the rest.
-export type Drawn = { first: number; last: number; before: number; after: number };
+// The rows to draw, and the space that stands in for the rest: `gap` before each
+// row for the ones skipped since the row drawn before it, and `after` below the
+// last, with the padding there.
+export type Drawn = { rows: { index: number; gap: number }[]; after: number };
 
 // A new list: its first row is selected, and it starts at the top.
 export function listed(count: number): View {
@@ -58,18 +60,29 @@ export function moved(view: View, step: number): View {
   return { ...view, selected, top, placed: top === view.top ? view.placed : { top } };
 }
 
+// The rows near the window, and the selected one however far a scroll by hand
+// left it: Enter still opens it, and the input still points assistive
+// technology at it, which takes a row that is in the page.
 export function drawn(view: View): Drawn {
   const above = Math.floor((view.top - PADDING_TOP) / ROW_HEIGHT);
   const below = Math.ceil((view.top + MAX_HEIGHT - PADDING_TOP) / ROW_HEIGHT);
   const first = Math.max(above - OVERSCAN, 0);
   const last = Math.min(below + OVERSCAN, view.count);
 
-  return {
-    first,
-    last,
-    before: PADDING_TOP + first * ROW_HEIGHT,
-    after: PADDING_BOTTOM + (view.count - last) * ROW_HEIGHT,
-  };
+  const indexes: number[] = [];
+  if (view.selected < first) indexes.push(view.selected);
+  for (let index = first; index < last; index++) indexes.push(index);
+  if (view.selected >= last && view.selected < view.count) indexes.push(view.selected);
+
+  // The row after the last one drawn so far.
+  let next = 0;
+  const rows = indexes.map((index) => {
+    const gap = (index - next) * ROW_HEIGHT;
+    next = index + 1;
+    return { index, gap };
+  });
+
+  return { rows, after: PADDING_BOTTOM + (view.count - next) * ROW_HEIGHT };
 }
 
 // How far a list of `count` rows scrolls.
