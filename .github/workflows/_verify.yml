@@ -24,6 +24,11 @@ on:
         description: Notarize the app and the disk image, as for a release
         type: boolean
         default: false
+      # The jobs that need build are skipped along with it.
+      macos:
+        description: Run the jobs on macOS, and not only those on Linux
+        type: boolean
+        default: true
     # None is required, so that a pull request without the secrets (from a
     # fork or from Dependabot) still runs lint, test and build, and only sign
     # fails, saying why.
@@ -83,6 +88,7 @@ jobs:
   # icon of the app, with the version the checks are built with: with one
   # before 26, Tauri leaves the icon out and says so in the log alone.
   build:
+    if: inputs.macos
     permissions:
       contents: read
     runs-on: macos-latest
@@ -110,6 +116,7 @@ jobs:
   # with a key made here, for this run alone. Whoever has that key can do
   # nothing with it but update this Hako, so it goes along with it.
   build-old:
+    if: inputs.macos
     permissions:
       contents: read
     runs-on: macos-latest
@@ -145,6 +152,7 @@ jobs:
   # app to check with them. The version of Xcode they are built with is
   # pinned, as macos-latest moves to new ones.
   test:
+    if: inputs.macos
     permissions:
       contents: read
     runs-on: macos-latest
