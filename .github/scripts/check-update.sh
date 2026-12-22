@@ -17,8 +17,8 @@ scripts="$(cd "$(dirname "$0")" && pwd)"
 source "$scripts/swift-checks.sh"
 # Where macOS puts it when a person opens it. A folder of $TMPDIR would not do:
 # /var is a symbolic link, and the updater refuses to run from behind one.
-mountpoint="$(hdiutil attach -nobrowse -readonly "$old_dmg" | sed -nE 's|.*(/Volumes/.*)$|\1|p')"
-trap 'hdiutil detach "$mountpoint" >/dev/null 2>&1 || true' EXIT
+mountpoint="$(diskutil image attach --readOnly --nobrowse "$old_dmg" | sed -nE 's|.*(/Volumes/.*)$|\1|p')"
+trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
 
 # Signed as a release is, but with the key of the old Hako.
 endpoint="$(jq -r '.plugins.updater.endpoints[0]' "$checks/old-hako.json")"

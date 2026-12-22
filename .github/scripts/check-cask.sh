@@ -30,7 +30,7 @@ mountpoint="$workdir/mount"
 mkdir "$mountpoint"
 
 cleanup() {
-  hdiutil detach "$mountpoint" >/dev/null 2>&1 || true
+  diskutil eject "$mountpoint" >/dev/null 2>&1 || true
   brew uninstall --cask --force "$cask" >/dev/null 2>&1 || true
   brew untap --force "$tap" >/dev/null 2>&1 || true
 }
@@ -61,9 +61,9 @@ stopped() { [[ -z "$(running)" ]]; }
 wrote_record() { [[ -d "$HOME/Library/Logs/me.koki.hako" ]]; }
 wrote_data() { [[ -d "$HOME/Library/Application Support/me.koki.hako" ]]; }
 
-hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg" >/dev/null
+diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg" >/dev/null
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mountpoint/Hako.app/Contents/Info.plist")"
-hdiutil detach "$mountpoint" >/dev/null
+diskutil eject "$mountpoint" >/dev/null
 sha256="$(shasum -a 256 "$dmg" | awk '{ print $1 }')"
 
 brew tap-new --no-git "$tap" >/dev/null
