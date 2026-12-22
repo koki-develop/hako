@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks what the app in the disk image holds: that it hides its Dock icon,
-# says it is in Japanese, and comes with the licenses of its libraries.
+# says it is in Japanese, has its icon, and comes with the licenses of its
+# libraries.
 #
 # usage: check-bundle.sh <path to the .dmg>
 set -euo pipefail
@@ -25,6 +26,20 @@ echo "ok: the app is marked as having no Dock icon"
 grep -q '"ja"' <<<"$(plutil -extract CFBundleLocalizations json -o - "$plist")" ||
   fail "the app does not say it is in Japanese, so apps would show their English names"
 echo "ok: the app says it is in Japanese"
+
+# Tauri only logs it when it cannot make Assets.car, which macOS 26 and later
+# draw the icon from, light, dark and tinted.
+assets="$app/Contents/Resources/Assets.car"
+[[ -f "$assets" ]] || fail "the app has no Assets.car, so macOS cannot draw its icon in dark or tinted"
+icon_name="$(plutil -extract CFBundleIconName raw "$plist")" || fail "the app does not name the icon in its Assets.car"
+assetutil --info "$assets" | jq -e --arg name "$icon_name" 'any(.[]; .AssetType == "Icon Image" and .Name == $name)' >/dev/null ||
+  fail "Assets.car has no icon named $icon_name"
+echo "ok: the app has its icon for macOS 26 and later"
+# macOS 15 and earlier and the dialogs of an update show this one.
+icns="$(plutil -extract CFBundleIconFile raw "$plist")"
+[[ "$icns" == "icon.icns" ]] || fail "the icon for macOS 15 and earlier is $icns, not icon.icns"
+cmp "$repo/src-tauri/icons/icon.icns" "$app/Contents/Resources/icon.icns" || fail "icon.icns in the app is not the one in the repository"
+echo "ok: the app has its icon for macOS 15 and earlier"
 
 # The licenses of the libraries Hako is built with come with the app.
 "$repo/.github/scripts/check-licenses.sh" "$app/Contents/Resources/licenses"

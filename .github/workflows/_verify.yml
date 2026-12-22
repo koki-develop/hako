@@ -78,12 +78,16 @@ jobs:
       - run: swift format lint --strict --recursive checks/Sources checks/Tests checks/Package.swift
 
   # The app alone, so that sign and the checks of the app start as soon as it
-  # is built. clippy and the Rust tests are in test, beside it.
+  # is built. clippy and the Rust tests are in test, beside it. Xcode makes the
+  # icon of the app, with the version the checks are built with: with one
+  # before 26, Tauri leaves the icon out and says so in the log alone.
   build:
     permissions:
       contents: read
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +113,8 @@ jobs:
       contents: read
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
