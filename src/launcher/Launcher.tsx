@@ -212,7 +212,7 @@ function Launcher() {
   const lost = (index: number) =>
     query.endsWith(" ") &&
     index === results.view.selected &&
-    Math.abs(index * ROW_HEIGHT - results.view.top) > 800;
+    Math.abs(index * ROW_HEIGHT - results.view.top) > 400;
   const rows = { ...all, rows: all.rows.filter((row) => !lost(row.index)) };
   const active = rows.rows.some((row) => row.index === results.view.selected)
     ? selectedHit(results)

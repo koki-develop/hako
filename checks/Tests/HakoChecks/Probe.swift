@@ -10,18 +10,18 @@ private func mark(_ what: String) async throws {
 extension Checks {
     /// PROBE, not for merge.
     @Suite struct Probe {
-        @Test("what VoiceOver says")
-        func says() async throws {
+        @Test("what VoiceOver says", arguments: 1...3)
+        func says(round: Int) async throws {
             try await withTestApps(TestApps.thirty) { _ in
                 try await withHako(japanese) { hako in
                     try await mark("show")
                     _ = try await showAgain(hako)
                     try await pause(.seconds(2))
-                    say(Accessibility.dump(hako))
+
                     try await mark("type hakocheck")
                     try await Keyboard.type("hakocheck")
                     try await pause(.seconds(2))
-                    say(Accessibility.dump(hako))
+
                     for _ in 1...3 {
                         try await mark("ctrl+n")
                         try await Keyboard.press(.n, .maskControl)
@@ -33,13 +33,13 @@ extension Checks {
                     try await mark("ctrl+p")
                     try await Keyboard.press(.p, .maskControl)
                     try await pause(.seconds(1))
-                    say(Accessibility.dump(hako))
+
                     try await mark("type 2: the first app changes")
                     try await Keyboard.type("2")
                     try await mark("type zz: nothing is listed")
                     try await Keyboard.type("zz")
                     try await pause(.seconds(1))
-                    say(Accessibility.dump(hako))
+
                     try await mark("escape")
                     try await Keyboard.press(.escape)
                     try await mark("option+space")
@@ -67,7 +67,7 @@ extension Checks {
                     try await Pointer.wheel(at: row, pixels: -2000)
                     try await pause(.seconds(1))
                     say(Accessibility.view(of: hako).map { "\($0)" } ?? "none")
-                    say(Accessibility.dump(hako))
+
                     try await mark("ctrl+n")
                     try await Keyboard.press(.n, .maskControl)
                     try await pause(.seconds(1))

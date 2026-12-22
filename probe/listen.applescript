@@ -1,17 +1,23 @@
 -- PROBE, not for merge: writes each phrase VoiceOver says, with the time.
-set before to ""
+on stamp()
+	return do shell script "perl -MTime::HiRes=time -e 'printf qq(%.2f), time'"
+end stamp
+
+set lastWords to ""
 repeat
+	set theWords to ""
 	try
-		tell application "VoiceOver" to set said to content of last phrase
-		if said is not before then
-			set before to said
-			log (do shell script "perl -MTime::HiRes=time -e 'printf \"%.2f\", time'") & " VO: " & said
-		end if
-	on error message number n
-		if message is not before then
-			set before to message
-			log (do shell script "perl -MTime::HiRes=time -e 'printf \"%.2f\", time'") & " error " & n & ": " & message
-		end if
+		with timeout of 5 seconds
+			tell application "VoiceOver"
+				set theWords to content of last phrase
+			end tell
+		end timeout
+	on error errText number errNumber
+		set theWords to "ERROR " & errNumber & " " & errText
 	end try
-	delay 0.05
+	if theWords is not lastWords then
+		set lastWords to theWords
+		log stamp() & " VO: " & theWords
+	end if
+	delay 0.03
 end repeat
