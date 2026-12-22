@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
@@ -8,6 +8,10 @@ import config from "../../src-tauri/tauri.conf.json";
 import Launcher from "./Launcher";
 
 import style from "./style.css?raw";
+
+// The page keeps its list from assistive technology while the launcher is
+// hidden, as it is from the start. A test looks at the list all the same.
+configure({ defaultHidden: true });
 
 type Hit = { id: string; name: string; icon: string };
 type Call = { command: string; args: Record<string, unknown> };
@@ -108,26 +112,20 @@ function listed(): string[] {
   return screen.queryAllByRole("option").map((option) => option.textContent ?? "");
 }
 
-// The app in the row lit as the selected one.
 function selected(): string | undefined {
-  return screen.queryAllByRole("option").find((option) => option.hasAttribute("data-selected"))
-    ?.textContent;
+  return screen
+    .queryAllByRole("option")
+    .find((option) => option.getAttribute("aria-selected") === "true")?.textContent;
 }
 
 // What the input tells assistive technology is selected: the text of the row
-// it points at, which has to be in the page and be the one row said to be
-// selected.
+// it points at, which has to be one that assistive technology can read.
 function pointedAt(): string | undefined {
   const id = searchInput().getAttribute("aria-activedescendant");
-  const said = screen
-    .queryAllByRole("option")
-    .filter((option) => option.getAttribute("aria-selected") === "true");
-  if (id === null) {
-    expect(said).toEqual([]);
-    return undefined;
-  }
-  expect(said).toEqual([document.getElementById(id)]);
-  return said[0].textContent;
+  if (id === null) return undefined;
+  const row = document.getElementById(id);
+  expect(screen.queryAllByRole("option", { hidden: false })).toContain(row);
+  return row?.textContent;
 }
 
 function callsOf(command: string): Call[] {
@@ -1245,28 +1243,48 @@ test("points the input at a new first app only once its row is in the page, by a
 });
 
 test("tells assistive technology of no selected app while the launcher is hidden", async () => {
+  const readable = () => screen.queryAllByRole("option", { hidden: false }).length > 0;
   await start();
   // Hako starts with the launcher hidden.
-  expect(pointedAt()).toBeUndefined();
+  expect([pointedAt(), readable()]).toEqual([undefined, false]);
   await show();
+  expect([pointedAt(), readable()]).toEqual(["Numbers", true]);
   await type("n");
   press({ key: "n", ctrlKey: true });
 
   await hide();
-  expect(pointedAt()).toBeUndefined();
+  expect([pointedAt(), readable()]).toEqual([undefined, false]);
 
   answer = () => [nova, numbers];
   await itemsChanged();
-  expect(pointedAt()).toBeUndefined();
-  // The launcher is shown with what it drew last, so the row is lit already,
-  // and not by what assistive technology is told.
+  expect([pointedAt(), readable()]).toEqual([undefined, false]);
+  // The launcher is shown with what it drew last, so the row is lit already.
   expect(selected()).toBe("Nova");
-  expect(style).toMatch(/\.hit\[data-selected\] \{/);
-  expect(style).not.toContain("aria-selected");
 
   await show();
   expect(pointedAt()).toBe("Nova");
 });
+
+test.each([
+  { name: "apps are listed", text: "n", expanded: "true" },
+  { name: "no app is listed", text: "zzz", expanded: "false" },
+])(
+  "tells assistive technology that the list opens only as the launcher shows, when it was hidden while $name",
+  async ({ text, expanded }) => {
+    answer = (query) => (query === "zzz" ? [] : everyApp);
+    await start();
+    await show();
+    await type(text);
+
+    await hide();
+    // Every app is listed again, out of sight.
+    expect(listed()).toEqual(everyName);
+    expect(searchInput().getAttribute("aria-expanded")).toBe(expanded);
+
+    await show();
+    expect(searchInput().getAttribute("aria-expanded")).toBe("true");
+  },
+);
 
 test("points the input at an app whose name has spaces", async () => {
   answer = () => many;

@@ -50,6 +50,7 @@ function Launcher() {
   const [results, setResults] = useState<Results>(NO_RESULTS);
   // Whether the launcher is on the screen. Hako starts with it hidden.
   const [visible, setVisible] = useState(false);
+  // Whether the input says that its list is open.
   const [expanded, setExpanded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -218,20 +219,20 @@ function Launcher() {
 
   const { rows, after } = drawn(results.view);
 
-  // While the launcher is hidden its list changes, and VoiceOver would name the
-  // app that comes first over what the app in front has to say. So assistive
-  // technology is told of a selected row only while the launcher is visible.
+  // While the launcher is hidden its list changes, and VoiceOver would talk of it
+  // over the app in front. So until the launcher shows again, assistive technology
+  // is told of no row, has no list to read, and is not told that the list opened.
   if (visible && expanded !== count > 0) setExpanded(count > 0);
-  const announced = visible ? selectedHit(results) : undefined;
+  const pointedAt = visible ? selectedHit(results) : undefined;
 
   // Points the input at the selected row, once the row is in the page. WebKit
   // looks for the row as the attribute is written, and says nothing of one it
   // does not find. In the JSX, React would write it before it adds the row.
-  const announcedId = announced && rowId(announced);
+  const pointedAtId = pointedAt && rowId(pointedAt);
   useLayoutEffect(() => {
-    if (announcedId) inputRef.current?.setAttribute("aria-activedescendant", announcedId);
+    if (pointedAtId) inputRef.current?.setAttribute("aria-activedescendant", pointedAtId);
     else inputRef.current?.removeAttribute("aria-activedescendant");
-  }, [announcedId]);
+  }, [pointedAtId]);
 
   return (
     <div ref={rootRef} className="launcher" data-pointer={pointerMoved ? "" : undefined}>
@@ -286,7 +287,6 @@ function Launcher() {
                   style={{ marginTop: gap }}
                   role="option"
                   aria-selected={index === results.view.selected}
-                  data-selected={index === results.view.selected ? "" : undefined}
                   aria-setsize={count}
                   aria-posinset={index + 1}
                   onClick={() => run(hit)}
