@@ -7,6 +7,8 @@ export default defineConfig({
   build: {
     // Writes the licenses of the packages in the page to dist/.vite/license.md.
     license: true,
+    // Each window has a page of its own.
+    rolldownOptions: { input: ["launcher.html"] },
   },
   server: {
     port: 1420,

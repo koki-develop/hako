@@ -38,7 +38,7 @@ const INPUT_HEIGHT = 60;
 // The window as tauri.conf.json sizes it needs no sizing.
 const SIZED = Promise.resolve();
 
-function App() {
+function Launcher() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -283,4 +283,4 @@ function selectionStep(event: KeyboardEvent): number {
   return 0;
 }
 
-export default App;
+export default Launcher;
