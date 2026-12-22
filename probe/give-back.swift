@@ -60,45 +60,68 @@ func hold() {
 }
 func letGo() { refs.forEach { UnregisterEventHotKey($0) }; refs = [] }
 
-/// Seconds until `shows`, or nil when it does not within 2.5.
-func wait(_ shows: () -> Bool) -> Double? {
-    let start = now()
-    while now() - start < 2.5 { if shows() { return now() - start }; usleep(20_000) }
-    return nil
-}
-func say(_ t: Double?) -> String { t.map { String(format: "SHOWN after %.2f s", $0) } ?? "nothing" }
 
-func trial(_ name: String, _ code: CGKeyCode, _ mods: [(CGEventFlags, CGKeyCode)], after delay: Int?, _ shows: () -> Bool) {
+func spotlightWindows() -> [String] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.filter { ["Spotlight", "Screenshot", "screencaptureui"].contains($0["kCGWindowOwnerName"] as? String ?? "") }
+        .map { "\($0["kCGWindowOwnerName"] ?? "")/\($0["kCGWindowLayer"] ?? "")/\(($0["kCGWindowBounds"] as? [String: Any])?["Width"] ?? "")x\(($0["kCGWindowBounds"] as? [String: Any])?["Height"] ?? "")" }
+}
+func shot() -> Bool { windows().contains { $0.owner == "Screenshot" } }
+func open() -> Bool { spotlight() || shot() }
+func front() -> String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "?" }
+
+/// Closes what is open, and says how that went.
+func clear() {
+    var tries = 0
+    while open(), tries < 8 { key(53, [], true); key(53, [], false); usleep(500_000); tries += 1 }
+    if open() { log("  STILL OPEN \(spotlightWindows()), killed"); sh("killall Spotlight; killall screencaptureui"); sleep(3) }
+    DispatchQueue.main.sync { NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil) }
+    usleep(500_000)
+}
+
+/// `delay` counts from when everything is let go; nil never holds, -1 never gives back.
+func trial(_ name: String, _ code: CGKeyCode, _ mods: [(CGEventFlags, CGKeyCode)], real: Bool, after delay: Int?) {
+    clear()
     if delay != nil { DispatchQueue.main.sync { hold() }; usleep(700_000) }
-    let before = heard
-    chord(code, mods)
-    if let delay, delay < 2500 {
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { letGo(); log("  given back") }
+    let ready = !open(), was = front(), before = heard
+    var shown: Double?
+    let start = now()
+    let done = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+        while now() - start < 3.5 { if open() { shown = now() - start; break }; usleep(10_000) }
+        done.signal()
     }
-    let t = wait(shows)
-    log("\(name) delay=\(delay.map(String.init) ?? "not held"): \(say(t)), heard \(heard - before)")
-    if t != nil { usleep(400_000); key(53, [], true); key(53, [], false); usleep(700_000) }
+    if real { chord(code, mods) } else {
+        let f = mods.reduce(into: CGEventFlags()) { $0.insert($1.0) }
+        key(code, f, true); usleep(60_000); key(code, f, false)
+    }
+    let ended = now() - start
+    var back: Double?
+    if let delay, delay >= 0 {
+        if delay > 0 { usleep(UInt32(delay) * 1000) }
+        DispatchQueue.main.sync { letGo() }; back = now() - start
+    }
+    done.wait()
+    let f = { (d: Double?) in d.map { String(format: "%.2f", $0) } ?? "-" }
+    log("\(name) \(real ? "real" : "flags") delay=\(delay.map(String.init) ?? "not held") clear=\(ready) front=\(was): shown=\(f(shown)) let go=\(f(ended)) given back=\(f(back)) heard=\(heard - before) \(spotlightWindows())")
+    clear()
     DispatchQueue.main.sync { letGo() }
-    usleep(300_000)
 }
 
 let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular)
+let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
 Thread.detachNewThread {
     sleep(1)
-    let base = windows()
-    log("=== Command+Shift+4, not held")
-    chord(21, [shift, command]); sleep(2)
-    log("new windows: \(windows().subtracting(base)), process: \(shotRunning())")
-    key(53, [], true); key(53, [], false); sleep(1)
-    log("after Escape, process: \(shotRunning())")
-    log("=== Command+Space"); 
-    for cold in [true, false] {
-        for delay in [nil, 0, 50, 100, 200, 400, 800, 1600, 2500] as [Int?] {
-            for _ in 0..<2 {
-                if cold { sh("killall Spotlight"); sleep(2) }
-                trial("Spotlight \(cold ? "cold" : "warm")", 49, [command], after: delay, spotlight)
+    log("at first: \(spotlightWindows())")
+    for round in 0..<2 {
+        for real in [true, false] {
+            for delay in [-1, nil, 0, 300, 1000, 2000] as [Int?] {
+                trial("\(round) space", 49, [command], real: real, after: delay)
             }
+        }
+        for delay in [-1, nil, 0, 300, 1000, 2000] as [Int?] {
+            trial("\(round) shot", 21, [shift, command], real: true, after: delay)
         }
     }
     exit(0)
