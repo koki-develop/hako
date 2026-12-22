@@ -1,0 +1,46 @@
+# A probe, not for merge (DEV-351).
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/launcher-combobox-imzfdc]
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Let AppleScript ask VoiceOver
+        run: probe/voiceover.sh
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - name: Build the Hako of this branch
+        run: |
+          bun run tauri build --no-sign --bundles app
+          mkdir after
+          cp -R src-tauri/target/release/bundle/macos/Hako.app after/
+          codesign --force --deep --sign - after/Hako.app
+      - name: Probe
+        run: |
+          cp probe/Probe.swift checks/Tests/HakoChecks/
+          perl -pi -e 's/(\s*)case escape = 53/$1case delete = 51$&/' checks/Sources/HakoDriver/Keyboard.swift
+          swift build --package-path checks -c release --build-tests
+          osascript probe/listen.applescript >"$RUNNER_TEMP/said" 2>&1 &
+          listener=$!
+          HAKO_APP="$PWD/after/Hako.app" HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/did" \
+            swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/says' >"$RUNNER_TEMP/out" 2>&1 || tail -n 40 "$RUNNER_TEMP/out"
+          kill "$listener" || true
+          python3 -I probe/merge.py "$RUNNER_TEMP/did" "$RUNNER_TEMP/said"
