@@ -20,8 +20,11 @@ make HakoAsksToo me.koki.hako.askstoo
 make SomeApp me.koki.hako.someapp
 make OtherApp me.koki.hako.otherapp
 log="$PWD/log"; : >"$log"
+tail -f "$log" &
+trap "kill %1" EXIT
 bg() { open -n -g "$1.app" --args "$log" "${@:2}"; }
 part() { echo "--- $*" >>"$log"; }
+at_most() { perl -e "alarm shift; exec @ARGV" "$@"; }
 python3 - <<'P'
 import subprocess, time
 for i in range(5):
@@ -44,15 +47,15 @@ cat >"$HOME/c.html" <<'H'
 <meta charset=utf-8><p>Hako <b>bold</b></p><script>document.addEventListener("copy",e=>{e.preventDefault();e.clipboardData.setData("text/plain","Hako bold");e.clipboardData.setData("text/html","<p>Hako <b>bold</b></p>");e.clipboardData.setData("text/_notion-blocks","blocks")})</script>
 H
 open -a "Google Chrome" --args --no-first-run --no-default-browser-check "$HOME/c.html"; sleep 6
-osascript -e 'tell application "System Events" to keystroke "a" using command down' -e 'delay 0.3' -e 'tell application "System Events" to keystroke "c" using command down'; sleep 1
+at_most 15 osascript -e 'tell application "System Events" to keystroke "a" using command down' -e 'delay 0.3' -e 'tell application "System Events" to keystroke "c" using command down'; sleep 1
 bg HakoReads dump; sleep 1.5
 pkill -x HakoReads
 part "macOS set to ask"
 for a in asks askstoo; do defaults write "me.koki.hako.$a" EnablePasteboardPrivacyDeveloperPreview -bool yes; done
 bg HakoAsks reader general main; sleep 3
-{ echo "windows: $(./prog /dev/null windows)"; echo "stack:"; sample HakoAsks 1 2>/dev/null | grep -m 12 -i "pasteboard\|alert\|tcc"; } >>"$log"
-screencapture -x -t jpg shot.jpg && sips -Z 900 -s formatOptions 35 shot.jpg >/dev/null
+{ echo "windows: $(./prog /dev/null windows)"; } >>"$log"
+at_most 10 screencapture -x -t jpg shot.jpg && sips -Z 900 -s formatOptions 35 shot.jpg >/dev/null
 pkill -x HakoAsks; sleep 0.5
 bg HakoAsksToo reader general child 3; sleep 4.5
-cat "$log"
+sleep 1
 echo "=== picture"; base64 -i shot.jpg
