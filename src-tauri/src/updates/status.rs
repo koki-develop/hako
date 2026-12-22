@@ -561,7 +561,10 @@ mod tests {
         let (mut status, now) = found("0.3.0");
         status.update();
         assert!(status.failed(now));
+        status.failure_read();
         assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
+        let later = now + TRY_AGAIN;
+        assert_eq!(status.by_itself(later - MINUTE, false, true), None);
         assert_eq!(status.update(), download("0.3.0"));
     }
 

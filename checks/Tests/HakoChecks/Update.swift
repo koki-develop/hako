@@ -27,9 +27,15 @@ extension Checks {
         @Test("left alone, Hako updates itself and goes on without taking the keyboard")
         func byItself() async throws {
             try await withOldHako { hako, server in
+                try await waitFound(hako, server.version)
                 try await TextEdit.typeInEmptyDocument("1")
-                try await hako.waitReplaced(
-                    "Hako updates itself with nothing pressed", timeout: leftAlone)
+                try await holds(
+                    "the old Hako is left as it is until a minute after the last key", in: hako,
+                    for: .seconds(50)
+                ) {
+                    try HakoApp.version() == old
+                }
+                try await hako.waitReplaced("Hako updates itself with nothing pressed")
                 try await checkGoesOn(hako, server.version)
             }
         }

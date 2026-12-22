@@ -240,9 +240,7 @@ fn carry_out(app: &AppHandle, step: Step) {
         next = match take(app, step) {
             Ok(next) => next,
             Err(failure) => {
-                let tell = app.state::<State>().lock().failed(SystemTime::now());
-                refresh(app);
-                if tell {
+                if app.state::<State>().lock().failed(SystemTime::now()) {
                     let app = app.clone();
                     // Hako goes on looking while the dialog is on the screen.
                     thread::spawn(move || {
@@ -253,6 +251,7 @@ fn carry_out(app: &AppHandle, step: Step) {
                 None
             }
         };
+        refresh(app);
     }
 }
 

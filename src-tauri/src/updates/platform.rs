@@ -130,8 +130,11 @@ pub fn is_desktop_on_screen() -> bool {
 pub fn can_write(path: &Path) -> bool {
     use objc2_foundation::{NSFileManager, NSString};
 
-    path.to_str().is_some_and(|path| {
-        NSFileManager::defaultManager().isWritableFileAtPath(&NSString::from_str(path))
+    // A thread of Hako's own has no pool for the objects macOS hands back.
+    objc2::rc::autoreleasepool(|_| {
+        path.to_str().is_some_and(|path| {
+            NSFileManager::defaultManager().isWritableFileAtPath(&NSString::from_str(path))
+        })
     })
 }
 

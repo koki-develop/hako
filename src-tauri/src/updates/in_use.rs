@@ -7,8 +7,9 @@ use std::time::Duration;
 /// still be about to use Hako.
 const REST: Duration = Duration::from_secs(60);
 
-/// All that counts as Hako being in use. Something new that Hako does for the
-/// user, which quitting would stop, gets a field here.
+/// What says that Hako is in use, besides the dialogs of an update, which
+/// `status.rs` knows of. Something new that Hako does for the user, which
+/// quitting would stop, gets a field here.
 #[derive(Clone, Debug)]
 pub struct Signs {
     pub launcher_shown: bool,
