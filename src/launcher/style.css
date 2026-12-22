@@ -38,17 +38,18 @@ body,
   color: color-mix(in srgb, CanvasText 75%, transparent);
 }
 
-/* The list scrolls in here once it is taller than this. The page sets both sizes. */
+/* The list scrolls in here once it is taller than this. The page sets the sizes. */
 .hits {
   max-height: var(--list-height);
   overflow-y: auto;
   border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
 }
 
-/* The page sets the padding above and below, which is where the rows it does not draw would be. */
+/* The page sets the padding below and the margin above each row, which is where the rows it
+   does not draw would be. */
 .rows {
   margin: 0;
-  padding: 0 8px;
+  padding: var(--list-padding-top) 8px 0;
   list-style: none;
   -webkit-user-select: none;
   user-select: none;

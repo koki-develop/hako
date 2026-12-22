@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 
-import { drawn, listed, moved, relisted, scrolled, type View } from "./list";
+import {
+  drawn,
+  listed,
+  moved,
+  PADDING_TOP,
+  relisted,
+  ROW_HEIGHT,
+  scrolled,
+  type View,
+} from "./list";
 
 // Moves the selection one row at a time, as held keys do.
 function movedBy(view: View, steps: number): View {
@@ -143,27 +152,64 @@ test("pulls the list up when it is listed again shorter than where it was", () =
   expect(again.placed).toBe(view.placed);
 });
 
-test("draws the rows in the window and a windowful beyond each edge, and leaves room for the rest", () => {
-  expect(drawn(listed(30))).toEqual({ first: 0, last: 17, before: 6, after: 528 });
-  expect(drawn(scrolled(listed(30), 400))).toEqual({
-    first: 1,
-    last: 27,
-    before: 46,
-    after: 128,
-  });
-  expect(drawn(scrolled(listed(30), 880))).toEqual({
-    first: 13,
-    last: 30,
-    before: 526,
-    after: 8,
-  });
+// The rows from `first` to before `last`, one after the other.
+function run(first: number, last: number): number[] {
+  return Array.from({ length: last - first }, (_, index) => first + index);
+}
+
+function indexes(view: View): number[] {
+  return drawn(view).rows.map((row) => row.index);
+}
+
+// Where the page puts the top of each row drawn, and how tall the list comes
+// out: the space above the first row, then each gap and each row in turn.
+function laidOut(view: View): { tops: Map<number, number>; height: number } {
+  const { rows, after } = drawn(view);
+  const tops = new Map<number, number>();
+  let y = PADDING_TOP;
+  for (const { index, gap } of rows) {
+    y += gap;
+    tops.set(index, y);
+    y += ROW_HEIGHT;
+  }
+  return { tops, height: y + after };
+}
+
+test("draws the rows in the window and a windowful beyond each edge", () => {
+  expect(indexes(listed(30))).toEqual(run(0, 17));
+  expect(indexes(scrolled(movedBy(listed(30), 10), 400))).toEqual(run(1, 27));
+  expect(indexes(scrolled(movedBy(listed(30), 20), 880))).toEqual(run(13, 30));
 });
 
 test("draws the rows a scroll between rows shows", () => {
-  expect(drawn(scrolled(listed(30), 57))).toMatchObject({ first: 0, last: 18 });
+  expect(indexes(scrolled(listed(30), 57))).toEqual(run(0, 18));
+});
+
+test("draws the selected row too, however far a scroll by hand leaves it", () => {
+  expect(indexes(scrolled(movedBy(listed(30), 1), 880))).toEqual([1, ...run(13, 30)]);
+  expect(indexes(scrolled(movedBy(listed(30), 29), 0))).toEqual([...run(0, 17), 29]);
 });
 
 test("draws every row of a short list, and none of an empty one", () => {
-  expect(drawn(listed(9))).toEqual({ first: 0, last: 9, before: 6, after: 8 });
-  expect(drawn(listed(0))).toMatchObject({ first: 0, last: 0 });
+  expect(indexes(listed(9))).toEqual(run(0, 9));
+  expect(indexes(listed(0))).toEqual([]);
+});
+
+test.each([
+  { name: "at the top", view: listed(30) },
+  {
+    name: "with the selected row among the rows drawn",
+    view: scrolled(movedBy(listed(30), 10), 400),
+  },
+  { name: "with the selected row far above", view: scrolled(movedBy(listed(30), 1), 880) },
+  { name: "with the selected row just above", view: scrolled(movedBy(listed(30), 12), 880) },
+  { name: "with the selected row just below", view: scrolled(movedBy(listed(30), 17), 0) },
+  { name: "with the selected row far below", view: scrolled(movedBy(listed(30), 29), 0) },
+  { name: "with fewer rows than the window", view: listed(3) },
+  { name: "with no rows", view: listed(0) },
+])("leaves room for the rows it does not draw, $name", ({ view }) => {
+  const { tops, height } = laidOut(view);
+
+  for (const [index, top] of tops) expect(top).toBe(6 + index * 40);
+  expect(height).toBe(6 + view.count * 40 + 8);
 });

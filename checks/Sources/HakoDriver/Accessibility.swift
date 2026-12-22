@@ -11,10 +11,15 @@ public struct LauncherView: CustomStringConvertible {
     public let whole: Int
     /// The name in the first of those.
     public let first: String
-    /// The name in the selected row, or nothing when it is not drawn.
+    /// The name in the selected row, or nothing when there is none.
     public let selected: String
     /// Whether the selected row is in the window from top to bottom.
     public let selectedWhole: Bool
+    /// Whether the input points at the selected row, and at nothing else. The
+    /// keyboard stays in the input, so this is how VoiceOver finds the row.
+    public let pointsAtSelected: Bool
+    /// Whether the input says that its list is open.
+    public let expanded: Bool
 
     /// How many rows the page has drawn.
     public var drawn: Int { names.count }
@@ -22,6 +27,7 @@ public struct LauncherView: CustomStringConvertible {
     public var description: String {
         "input=\(input) drawn=\(drawn) names=\(names) whole=\(whole) first=\(first) selected=\(selected)"
             + " selected_whole=\(selectedWhole ? 1 : 0)"
+            + " points_at_selected=\(pointsAtSelected ? 1 : 0) expanded=\(expanded ? 1 : 0)"
     }
 }
 
@@ -32,13 +38,16 @@ public enum Accessibility {
         guard let launcher = read(hako) else { return nil }
         let whole = launcher.rows.filter(launcher.isWhole)
         let selected = launcher.rows.first(where: isSelected)
+        let pointedAt = attribute(launcher.input, "AXSelectedChildren") as? [AXUIElement] ?? []
         return LauncherView(
             input: attribute(launcher.input, "AXValue") as? String ?? "",
             names: launcher.rows.map(name),
             whole: whole.count,
             first: whole.first.map(name) ?? "",
             selected: selected.map(name) ?? "",
-            selectedWhole: selected.map(launcher.isWhole) ?? false)
+            selectedWhole: selected.map(launcher.isWhole) ?? false,
+            pointsAtSelected: selected.map { pointedAt == [$0] } ?? false,
+            expanded: attribute(launcher.input, "AXExpanded") as? Bool ?? false)
     }
 
     /// The middle of the row with the name, in points from the top left of the
@@ -88,7 +97,7 @@ public enum Accessibility {
             let window = children(app).first(where: {
                 attribute($0, "AXIdentifier") as? String == "launcher"
             }),
-            let input = find("AXTextField", in: window)
+            let input = find("AXComboBox", in: window)
         else { return nil }
         return Read(
             input: input,

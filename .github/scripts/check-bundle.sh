@@ -10,14 +10,14 @@ dmg="$1"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 mountpoint="$(mktemp -d)/mount"
 mkdir -p "$mountpoint"
-trap 'hdiutil detach "$mountpoint" >/dev/null 2>&1 || true' EXIT
+trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
 
 fail() {
   echo "FAILED: $1" >&2
   exit 1
 }
 
-hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg"
 app="$mountpoint/Hako.app"
 plist="$app/Contents/Info.plist"
 

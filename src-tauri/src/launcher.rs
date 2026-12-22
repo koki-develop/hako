@@ -18,13 +18,15 @@ use readiness::{Readiness, Show};
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "launcher";
 
-/// Tells the webview the launcher has just been shown, so it focuses the input
-/// and empties it of anything that reached it after the launcher was hidden.
+/// Tells the webview the launcher has just been shown, so it focuses the input,
+/// empties it of anything that reached it after the launcher was hidden, and lets
+/// assistive technology read the list.
 const SHOWN_EVENT: &str = "launcher-shown";
 
 /// Tells the webview the launcher has just been hidden, so it empties itself
 /// while nobody sees it: macOS shows the window again with what it drew last,
-/// before the webview can draw anything new.
+/// before the webview can draw anything new. It keeps the list from assistive
+/// technology until the launcher shows again.
 const HIDDEN_EVENT: &str = "launcher-hidden";
 
 /// Tells the webview to draw once while the launcher is out of sight, and to
