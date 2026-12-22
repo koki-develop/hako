@@ -127,7 +127,7 @@ private func updateItem(_ version: String) -> String {
 
 /// Puts the old Hako in /Applications and starts it, as at login, with an
 /// update offered to it.
-private func withOldHako(
+func withOldHako(
     _ offer: UpdateServer.Offer = .newer, _ download: UpdateServer.Download = .whole,
     start: Start = .executable, installed: Bool = true,
     _ body: (Hako, UpdateServer) async throws -> Void
@@ -160,7 +160,7 @@ private func install() throws {
     try FileManager.default.copyItem(atPath: from, toPath: to)
 }
 
-private func waitFound(_ hako: Hako, _ version: String) async throws {
+func waitFound(_ hako: Hako, _ version: String) async throws {
     try await Record.wait(
         for: "Hako finds the newer version at the start", in: hako,
         lines: "found Hako \(NSRegularExpression.escapedPattern(for: version))")
