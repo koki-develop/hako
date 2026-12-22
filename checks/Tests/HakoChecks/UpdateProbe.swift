@@ -86,12 +86,59 @@ private func menuPicture(_ name: String) async throws {
 private func dump(_ what: String) {
     say("==== \(what)")
     for line in text().split(separator: "\n")
-    where line.contains("PROBE") || line.contains("started (") || line.contains("updater") {
+    where line.contains("PROBE") || line.contains("started (") || line.contains("updater")
+        || line.contains("open")
+    {
         say("  " + line)
     }
 }
 
 @Suite(.serialized) struct UpdateProbe {
+    /// What typing reaches with an alert of Hako on the screen.
+    @Test func keyboardOverAnAlert() async throws {
+        try await quitAll()
+        try run(env["PROBE_SPOIL"]!, ["older"])
+        try install("OLD_APP")
+        for clicksAway in [false, true] {
+            try start(["--login"])
+            try await until("PROBE nothing newer")
+            try await pause(.seconds(4))
+            try await press("アップデートを確認")
+            try await pause(.seconds(3))
+            say("==== an alert is open, clicked away from it: \(clicksAway)")
+            say("alerts \((try? Desktop.alerts()) ?? "?")")
+            if clicksAway { try await Pointer.click(at: CGPoint(x: 1500, y: 700)) }
+            try await Keyboard.optionSpace()
+            try await pause(.seconds(2))
+            say("shown: \(windows())")
+            try await Keyboard.type("calcu")
+            try await pause(.seconds(2))
+            try shoot("typed-\(clicksAway)", "0,0,1920,1000")
+            say("focused: \(focused())")
+            try await Keyboard.press(.enter)
+            try await pause(.seconds(2))
+            say("after Enter: \(windows()) alerts \((try? Desktop.alerts()) ?? "?")")
+            try shoot("entered-\(clicksAway)", "0,0,1920,1000")
+            try Desktop.quit("Calculator")
+            dump("the record")
+            closeAlerts()
+            try await quitAll()
+        }
+        try run(env["PROBE_SPOIL"]!, ["restore"])
+    }
+
+    /// What has the keyboard, as assistive technology is told.
+    private func focused() -> String {
+        guard let element = attribute(AXUIElementCreateSystemWide(), "AXFocusedUIElement") else {
+            return "nothing"
+        }
+        var pid: pid_t = 0
+        AXUIElementGetPid(element as! AXUIElement, &pid)
+        return "\((try? run("/bin/ps", ["-o", "comm=", "-p", "\(pid)"])) ?? "?") "
+            + "\(attribute(element as! AXUIElement, "AXRole") ?? "" as AnyObject): "
+            + "\(attribute(element as! AXUIElement, "AXValue") ?? "" as AnyObject)"
+    }
+
     @Test func everything() async throws {
         try await quitAll()
         for (mode, desktop) in [(MacLook.Mode.light, MacLook.Desktop.white), (.dark, .black)] {

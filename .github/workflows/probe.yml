@@ -53,7 +53,7 @@ jobs:
       - run: swift build --package-path checks -c release --build-tests 2>&1 | tail -30
       - run: |
           (cd "$RUNNER_TEMP/p/www" && python3 -m http.server 47831 --bind 127.0.0.1 >"$RUNNER_TEMP/p/out/server.txt" 2>&1 &)
-          swift test --package-path checks -c release --skip-build --no-parallel --filter UpdateProbe || true
+          swift test --package-path checks -c release --skip-build --no-parallel --filter keyboardOverAnAlert || true
           echo "==== PROGRESS"
           cat "$RUNNER_TEMP/progress.txt"
           tail -20 "$RUNNER_TEMP/p/out/server.txt"
