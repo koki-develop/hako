@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use tauri::async_runtime::{Sender, channel};
-use tauri::{AppHandle, Manager, Window, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::{launcher, preferences};
 use key::Hotkey;
@@ -96,15 +96,23 @@ pub fn name(app: &AppHandle, action: Action) -> String {
         .name(platform::printed)
 }
 
-/// Has the next key the user presses become the hotkey of the action, and
-/// answers once that ended, with a new hotkey or without.
+/// Has the next key the user presses in the window become the hotkey of the
+/// action, and answers once that ended, with a new hotkey or without.
 #[tauri::command]
-pub async fn choose_hotkey(app: AppHandle, action: Action) -> Result<Chosen, String> {
+pub async fn choose_hotkey(window: WebviewWindow, action: Action) -> Result<Chosen, String> {
+    let app = window.app_handle().clone();
     let (answer, mut answered) = channel(1);
     let handle = app.clone();
     app.run_on_main_thread(move || {
         stop(&handle);
-        let started = listener(&handle).choose(action, Asked { action, answer });
+        let asked = Asked { action, answer };
+        // It may have lost the keyboard since it asked, and nothing would stop
+        // it then.
+        if !window.is_focused().unwrap_or(false) {
+            self::answer(&handle, asked, End::Unchanged);
+            return;
+        }
+        let started = listener(&handle).choose(action, asked);
         if let Err(error) = started {
             log::error!("failed to start choosing a hotkey: {error}");
         }

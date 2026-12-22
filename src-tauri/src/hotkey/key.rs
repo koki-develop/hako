@@ -66,7 +66,7 @@ pub struct Hotkey {
 }
 
 /// Keys as they are pressed, or as macOS lists its own shortcuts: with whether
-/// fn is held too, which a hotkey of Hako does not have.
+/// fn is held too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keys {
     pub hotkey: Hotkey,
@@ -142,12 +142,16 @@ impl Keys {
         self.hotkey.key == TAB && !self.hotkey.is_apart_from_typing()
     }
 
-    /// Whether pressing `self` is pressing `shortcut`. fn tells two shortcuts
-    /// apart, such as fn+Control+F and Control+F, but not on the keys that have
-    /// it always.
-    pub fn is(&self, shortcut: &Keys) -> bool {
-        self.hotkey == shortcut.hotkey
-            && (self.function == shortcut.function || has_function_always(self.hotkey.key))
+    /// Whether a hotkey can be made of them. One is pressed without fn, but for
+    /// the keys that have it always.
+    pub fn can_be_hotkey(&self) -> bool {
+        self.hotkey.is_apart_from_typing()
+            && (!self.function || has_function_always(self.hotkey.key))
+    }
+
+    /// Whether pressing the hotkey presses these.
+    pub fn is(&self, hotkey: Hotkey) -> bool {
+        self.hotkey == hotkey && (!self.function || has_function_always(hotkey.key))
     }
 }
 
@@ -225,17 +229,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn fn_tells_shortcuts_apart_but_on_the_keys_that_always_have_it() {
-        let keys = |key, held, function| Keys {
+    fn keys(key: u16, held: &str, function: bool) -> Keys {
+        Keys {
             hotkey: with(key, held),
             function,
-        };
-        assert!(keys(F, "⌃", true).is(&keys(F, "⌃", true)));
-        assert!(!keys(F, "⌃", false).is(&keys(F, "⌃", true)));
-        assert!(keys(UP, "⌃", true).is(&keys(UP, "⌃", false)));
-        assert!(keys(F5, "⌃", false).is(&keys(F5, "⌃", true)));
-        assert!(!keys(UP, "⌃", true).is(&keys(UP, "⌃⇧", true)));
+        }
+    }
+
+    #[test]
+    fn a_hotkey_has_no_fn_but_on_the_keys_that_always_have_it() {
+        assert!(keys(F, "⌃", false).can_be_hotkey());
+        assert!(!keys(F, "⌃", true).can_be_hotkey());
+        assert!(keys(UP, "⌃", true).can_be_hotkey());
+        assert!(keys(F5, "", true).can_be_hotkey());
+        assert!(!keys(UP, "", true).can_be_hotkey());
+    }
+
+    #[test]
+    fn a_shortcut_of_macos_with_fn_is_another_one_but_on_the_keys_that_always_have_it() {
+        assert!(keys(F, "⌃", false).is(with(F, "⌃")));
+        assert!(!keys(F, "⌃", true).is(with(F, "⌃")));
+        assert!(keys(UP, "⌃", true).is(with(UP, "⌃")));
+        assert!(keys(F5, "⌃", false).is(with(F5, "⌃")));
+        assert!(!keys(UP, "⌃⇧", true).is(with(UP, "⌃")));
     }
 
     #[test]

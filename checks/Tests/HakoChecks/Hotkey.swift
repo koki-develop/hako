@@ -76,7 +76,7 @@ extension Checks {
         @Test("the keys pressed open the launcher, also after Hako starts again")
         func changes() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
-                try await choose(.controlOptionK, hako)
+                try await choose(.controlOptionK, hold: true, hako)
                 try await checkOnly(.controlOptionK, opens: hako, and: .optionSpace)
             }
             try await withHako(["--login"] + japanese, remembering: true) { hako in
@@ -117,6 +117,7 @@ extension Checks {
                         Pressed.optionSpace.name, refusal: "\(pressed.name) は使えないキーです", hako)
                     try await holds("macOS does nothing", in: hako, for: .seconds(2)) {
                         SettingsWindow.isInFront(hako) && !SystemShortcuts.spotlightShows()
+                            && !SystemShortcuts.screenshotShows()
                     }
                 }
                 try await checkOpens(.optionSpace, hako)
@@ -159,7 +160,9 @@ extension Checks {
                 try await Keyboard.press(.n)
                 try await Keyboard.press(.n, .maskShift)
                 try await Keyboard.press(.k, [.maskControl, .maskAlternate, .maskCommand])
-                try await waitHotkey(waiting, refusal: nil, hako)
+                try await holds("the hotkey still waits for keys", in: hako, for: .seconds(2)) {
+                    SettingsWindow.hotkey(in: hako) == waiting
+                }
 
                 try await Keyboard.press(.up, .maskControl)
                 try await wait(
@@ -175,17 +178,24 @@ extension Checks {
                 ) {
                     !SystemShortcuts.missionControlShows()
                 }
+                // Mission Control may have taken the keyboard, which ends it too.
+                // Escape ends it otherwise.
                 try check(
-                    SettingsWindow.refusal(in: hako) == nil,
-                    "nothing is said of a key that macOS keeps")
+                    [waiting, Pressed.optionSpace.name].contains(SettingsWindow.hotkey(in: hako))
+                        && SettingsWindow.refusal(in: hako) == nil,
+                    "the hotkey changed with a key that macOS keeps:"
+                        + " \(SettingsWindow.hotkey(in: hako) as Any)")
+                try await Keyboard.press(.escape)
+                try await waitHotkey(Pressed.optionSpace.name, refusal: nil, hako)
+                try await checkOpens(.optionSpace, hako)
             }
         }
 
         @Test("a shortcut that is off in System Settings can be the hotkey")
         func turnedOff() async throws {
-            try await SystemShortcuts.setSpotlight(false)
             var failure: (any Error)?
             do {
+                try await SystemShortcuts.setSpotlight(false)
                 try await withHakoOverTextEdit(japanese) { hako in
                     try await choose(.commandSpace, hako)
                     try await checkOnly(.commandSpace, opens: hako, and: .optionSpace)
@@ -217,11 +227,11 @@ private func waitHotkey(_ name: String, refusal: String?, _ hako: Hako) async th
     }
 }
 
-/// Opens the settings and has the keys become the hotkey, held for a while.
-private func choose(_ pressed: Pressed, _ hako: Hako) async throws {
+/// Opens the settings and has the keys become the hotkey.
+private func choose(_ pressed: Pressed, hold: Bool = false, _ hako: Hako) async throws {
     try await WayIn.launcherShortcut.open(hako)
     try await startChoosing(hako)
-    try await pressed.hold()
+    try await (hold ? pressed.hold() : pressed.press())
     try await waitHotkey(pressed.name, refusal: nil, hako)
     try await holds(
         "the launcher does not open as the hotkey is chosen", in: hako, for: .seconds(1)

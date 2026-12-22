@@ -204,9 +204,9 @@ impl<M: Mac, T> Listener<M, T> {
         }
         let end = if keys.is_escape() || self.hotkey(action) == Some(keys.hotkey) {
             End::Unchanged
-        } else if !keys.hotkey.is_apart_from_typing() {
+        } else if !keys.can_be_hotkey() {
             return Heard::kept(true);
-        } else if choosing.shortcuts.iter().any(|shortcut| keys.is(shortcut)) {
+        } else if choosing.shortcuts.iter().any(|one| one.is(keys.hotkey)) {
             End::Refused(keys.hotkey)
         } else {
             match self.change(action, keys.hotkey) {
@@ -485,9 +485,17 @@ mod tests {
     }
 
     #[test]
-    fn letters_alone_or_with_shift_are_kept_from_the_page_and_change_nothing() {
+    fn keys_that_cannot_be_a_hotkey_are_kept_from_the_page_and_change_nothing() {
         let (mac, mut listener) = choosing(mac());
-        for pressed in [keys(A, ""), keys(A, "⇧"), keys(UP, "fn"), keys(SPACE, "")] {
+        for pressed in [
+            keys(A, ""),
+            keys(A, "⇧"),
+            keys(UP, "fn"),
+            keys(SPACE, ""),
+            // With fn, which a hotkey does not have.
+            keys(K, "⌃fn"),
+            keys(SPACE, "⌘fn"),
+        ] {
             assert_eq!(listener.key_pressed(pressed, false), Heard::kept(true));
             assert!(!listener.key_released(pressed.hotkey.key));
         }
