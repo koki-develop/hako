@@ -4,7 +4,7 @@ mod panel;
 mod platform;
 mod readiness;
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
@@ -134,6 +134,18 @@ pub fn toggle(app: &AppHandle) {
         Ok(false) => show(app),
         Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
     }
+}
+
+/// Whether the launcher is showing, or cannot be told. It waits for the main
+/// thread, so it is called on another one, which holds nothing the main thread
+/// waits for.
+pub fn is_shown(app: &AppHandle) -> bool {
+    let (tell, told) = mpsc::channel();
+    let asked = app.run_on_main_thread(move || {
+        // The one who asked waits for it.
+        let _ = tell.send(panel::is_visible().unwrap_or(true));
+    });
+    asked.is_err() || told.recv().unwrap_or(true)
 }
 
 /// Hides the launcher alone, for when another app is about to take the

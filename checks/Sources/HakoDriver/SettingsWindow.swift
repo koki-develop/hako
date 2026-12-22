@@ -35,6 +35,17 @@ public enum SettingsWindow {
             "\(what): the window showed without waiting for its page")
     }
 
+    /// Presses the button that closes the window as assistive technology does,
+    /// which macOS does not take for the user touching the mouse.
+    public static func close(_ hako: Hako) throws {
+        guard let window = window(of: hako),
+            let button = Accessibility.attribute(window, "AXCloseButton")
+        else { throw CheckFailure("the settings have no button that closes them") }
+        let pressed = AXUIElementPerformAction(
+            button as! AXUIElement, kAXPressAction as CFString)
+        try check(pressed == .success, "the settings were not closed: \(pressed.rawValue)")
+    }
+
     /// Waits until the window is closed.
     public static func waitClosed(_ hako: Hako, _ what: String) async throws {
         try await wait(for: what, in: hako, seen: Evidence.onScreenWindows()) {

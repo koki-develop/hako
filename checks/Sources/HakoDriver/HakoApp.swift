@@ -16,10 +16,16 @@ public enum HakoApp {
                 + " apps in ~/Applications")
     }
 
-    public static func bundle() throws -> Bundle {
+    /// Where the app is, or is to be put.
+    public static func path() throws -> String {
         guard let path = other ?? ProcessInfo.processInfo.environment["HAKO_APP"] else {
             throw CheckFailure("HAKO_APP does not name the app to check")
         }
+        return path
+    }
+
+    public static func bundle() throws -> Bundle {
+        let path = try path()
         guard let bundle = Bundle(path: path) else {
             throw CheckFailure("there is no app at \(path)")
         }
