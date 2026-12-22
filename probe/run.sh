@@ -16,14 +16,9 @@ observer=$!
 /usr/bin/log stream --level debug --style compact \
   --predicate '(process IN {"launchservicesd","loginwindow","WindowManager","WindowServer","hako","TextEdit","Calculator"}) AND (NOT (subsystem == "com.apple.xpc")) AND (NOT (eventMessage CONTAINS "MESSAGE: reply")) AND (eventMessage CONTAINS "Process" OR eventMessage CONTAINS[c] "front" OR eventMessage CONTAINS[c] "activ" OR eventMessage CONTAINS[c] "hid")' >"$RUNNER_TEMP/system.log" 2>&1 &
 stream=$!
-echo "=== the look of this Mac"
-for domain in com.apple.spaces com.apple.WindowManager com.apple.dock; do
-  echo "--- $domain"
-  defaults read "$domain" | head -n 60
-done
 echo "=== apps at the start"
 lsappinfo list | grep -E '^ *[0-9]+\)|type=' | paste - - | cut -c1-160
-lsappinfo info -long -app Finder
+lsappinfo info -app Accessibility | head -n 30
 HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/progress.txt" \
   swift test --package-path checks -c release --skip-build --no-parallel --filter FrontProbe >"$RUNNER_TEMP/test.txt" 2>&1
 kill "$stream"
@@ -40,7 +35,7 @@ python3 - "$HAKO_PROBE_LOG" "$RUNNER_TEMP/system.log" <<'P'
 import datetime, re, sys
 marks, seen, way = [], {}, ""
 for line in open(sys.argv[1]):
-    m = re.match(r"([0-9.]+) === round \d+ (\w+)", line)
+    m = re.match(r"([0-9.]+) === round \w+ (\w+)", line)
     if m: way = m[2]
     m = re.match(r"([0-9.]+) Command\+H", line)
     if m:

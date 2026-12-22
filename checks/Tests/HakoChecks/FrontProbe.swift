@@ -6,7 +6,7 @@ import Testing
 /// in front, by how it came there.
 @Suite(.serialized) final class FrontProbe {
     private var inFront = ""
-    static let rounds = 20
+    private var when = ""
 
     enum Way: String, CaseIterable {
         /// As the check that fails.
@@ -22,18 +22,35 @@ import Testing
     }
 
     @Test func front() async throws {
-        for round in 0..<Self.rounds {
-            let way = Way.allCases[round % Way.allCases.count]
-            note("=== round \(round) \(way.rawValue)")
-            do {
-                try await go(way)
-            } catch {
-                note("VERDICT \(way.rawValue) error \(error)")
-            }
-            try? Desktop.quit("Calculator")
-            // Only a Mac that fails is of interest.
-            if round == 0, inFront != "Finder" { return }
+        await round(.check, "first")
+        if inFront != "Finder" {
+            // What was in front since the start of the Macs that fail.
+            let set = try? osascript(
+                """
+                tell application "System Events"
+                    set frontmost of process "Accessibility" to true
+                    delay 2
+                    name of first application process whose frontmost is true
+                end tell
+                """)
+            note("brought to the front: \(set ?? "failed")")
+            await round(.check, "forced")
+            if inFront != "Finder" { return }
         }
+        for way in Way.allCases + Way.allCases {
+            await round(way, "failing")
+        }
+    }
+
+    private func round(_ way: Way, _ when: String) async {
+        note("=== round \(when) \(way.rawValue)")
+        self.when = when
+        do {
+            try await go(way)
+        } catch {
+            note("VERDICT \(when) \(way.rawValue) error \(error)")
+        }
+        try? Desktop.quit("Calculator")
     }
 
     private func go(_ way: Way) async throws {
@@ -75,7 +92,9 @@ import Testing
     private func settings(_ hako: Hako, _ way: Way) async throws {
         note("Command+comma")
         try await Keyboard.press(.comma, .maskCommand)
-        try await SettingsWindow.waitInFront(hako, "the settings show")
+        try await wait(for: "the settings show", in: hako) {
+            try SettingsWindow.isInFront(hako) && Desktop.frontmostApp() == "hako"
+        }
         try await hide(way)
     }
 
@@ -87,7 +106,7 @@ import Testing
         note("windows after: \(windows())")
         let app = try Desktop.frontmostApp()
         inFront = app
-        note("VERDICT \(way.rawValue) in front: \(app)")
+        note("VERDICT \(when) \(way.rawValue) in front: \(app)")
     }
 
     private func windows() -> String {
