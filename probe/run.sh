@@ -38,13 +38,10 @@ scene() { # <name> <dark> <icon theme>
 }
 scene light false none; scene dark true none; scene darkicons true RegularDark; scene tinted true TintedDark; scene clear false ClearLight
 scene light false none
-osascript <<'A'
-tell application "System Events" to tell process "hako"
-  click menu bar item 1 of menu bar 2
-  delay 1
-  click (first menu item of menu 1 of menu bar item 1 of menu bar 2 whose name starts with "アップデートを確認")
-end tell
-A
+at="$(osascript -e 'tell application "System Events" to tell process "hako" to get {position, size} of menu bar item 1 of menu bar 2')"
+echo "the icon is at $at"
+IFS=', ' read -r x y w h <<<"$at"
+swift probe/click.swift "$((x + w / 2))" "$((y + h / 2))"
 sleep 8
 screencapture -x "$out/dialog.png"
 tail -5 ~/Library/Logs/me.koki.hako/hako.log
