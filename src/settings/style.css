@@ -60,13 +60,13 @@ nav {
 }
 
 .category[aria-current] {
-  background: #0068da;
+  background: -apple-system-selected-content-background;
   color: #fff;
   font-weight: 600;
 }
 
 [data-inactive] .category[aria-current] {
-  background: color-mix(in srgb, CanvasText 12%, transparent);
+  background: -apple-system-unemphasized-selected-content-background;
   color: inherit;
 }
 
@@ -149,7 +149,7 @@ h1 {
 }
 
 .switch[aria-checked="true"] {
-  background: #007aff;
+  background: AccentColor;
 }
 
 .switch[aria-checked="true"] span {

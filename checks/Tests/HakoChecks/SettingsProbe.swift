@@ -42,7 +42,9 @@ private func window(_ hako: Hako, _ name: String) async throws {
     try? Screen.shoot(window: window.id, to: URL(fileURLWithPath: "/tmp/window.png"))
     shot("\(name)-window", "/tmp/window.png")
     try await pause(.seconds(5))
-    if FileManager.default.fileExists(atPath: page) { shot("\(name)-page", page) }
+    if let data = FileManager.default.contents(atPath: page) {
+        say("PNG \(name)-page \(data.base64EncodedString())")
+    }
 }
 
 private func look(_ hako: Hako, _ what: String) async throws {

@@ -40,7 +40,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-latest, xcode: Xcode_26.6, what: SettingsProbe }
           - { runner: xcode-27, xcode: "", what: SettingsProbe }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
