@@ -13,6 +13,9 @@ extension Checks {
                 try await waitView(hako, "the Japanese name of TextEdit lists it") {
                     $0.input == "テキスト" && $0.drawn > 0
                 }
+                try check(
+                    Desktop.frontmostApp() != "TextEdit",
+                    "TextEdit is not in front before Enter")
                 try await Keyboard.press(.enter)
                 try await wait(for: "Enter opens the app in the first row", in: hako) {
                     try Desktop.frontmostApp() == "TextEdit"
@@ -36,9 +39,13 @@ extension Checks {
                 try await waitView(hako, "the Finder is listed") {
                     $0.input == "finder" && $0.drawn > 0
                 }
+                // The Finder always runs, and opening it with no window of its
+                // own shows one.
+                try check(
+                    Desktop.finderWindows() == 0, "the Finder shows no window before Enter")
                 try await Keyboard.press(.enter)
-                try await wait(for: "Enter opens the Finder", in: hako) {
-                    try Desktop.frontmostApp() == "Finder"
+                try await wait(for: "Enter opens the Finder, which shows a window", in: hako) {
+                    Desktop.finderWindows() > 0
                 }
                 try await Launcher.waitHidden(hako, "opening the Finder hides the launcher")
                 // macOS says it opened after the launcher is hidden, and the record

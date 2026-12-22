@@ -116,7 +116,7 @@ public enum Accessibility {
         return CGRect(origin: position, size: size)
     }
 
-    private static func find(_ role: String, in element: AXUIElement, depth: Int = 0)
+    static func find(_ role: String, in element: AXUIElement, depth: Int = 0)
         -> AXUIElement?
     {
         if attribute(element, "AXRole") as? String == role { return element }
