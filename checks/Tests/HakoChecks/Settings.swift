@@ -146,6 +146,19 @@ extension Checks {
             }
         }
 
+        /// macOS brings Hako to the front when it is opened, before it has a window.
+        @Test("Command+H gives the keyboard back when the settings were opened in front")
+        func hiddenWhenOpened() async throws {
+            let before = { try await TextEdit.typeInEmptyDocument("1") }
+            try await withHako(japanese, start: .opened, before: before) { hako in
+                try await Launcher.waitShown(hako, "opening Hako shows the launcher")
+                try await Keyboard.press(.comma, .maskCommand)
+                try await SettingsWindow.waitInFront(
+                    hako, "Command+comma shows the settings in front, with the keyboard")
+                try await WayOut.hidden.leave(hako)
+            }
+        }
+
         @Test("the switch has macOS start Hako at login, and no longer")
         func launchAtLogin() async throws {
             try await withHakoOverTextEdit(japanese) { hako in

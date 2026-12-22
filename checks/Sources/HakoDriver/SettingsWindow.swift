@@ -19,9 +19,16 @@ public enum SettingsWindow {
     }
 
     /// Waits until the settings show in front with the keyboard, and are whole.
+    /// macOS then has Hako as the app in front too, which hiding it needs to
+    /// give the keyboard to the app before it.
     public static func waitInFront(_ hako: Hako, _ what: String) async throws {
-        try await wait(for: what, in: hako, seen: Evidence.onScreenWindows()) {
-            isInFront(hako) && launchAtLogin(in: hako) != nil
+        try await wait(
+            for: what, in: hako,
+            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")\n"
+                + Evidence.onScreenWindows()
+        ) {
+            try isInFront(hako) && launchAtLogin(in: hako) != nil
+                && Desktop.frontmostApp() == "hako"
         }
         try check(
             try Record.count("the page of the settings was not ready") == 0,

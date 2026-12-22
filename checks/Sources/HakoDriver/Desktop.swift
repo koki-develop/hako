@@ -3,10 +3,11 @@ import ApplicationServices
 
 /// The other apps on the desktop, through the tools and AppleScript macOS has.
 public enum Desktop {
-    /// The name of the app in front, as System Events gives it. It never names
-    /// Hako, which has no Dock icon: while the launcher shows, it is still the
-    /// app the launcher was opened over. So it does not say who has the keyboard,
-    /// and it tells that an app was opened only when another was in front before.
+    /// The name of the app in front, as System Events gives it. It names Hako
+    /// ("hako") only while it has a Dock icon, as with the settings open: while
+    /// the launcher shows, it is still the app the launcher was opened over. So
+    /// it does not say who has the keyboard, and it tells that an app was opened
+    /// only when another was in front before.
     public static func frontmostApp() throws -> String {
         try osascript(
             "tell application \"System Events\" to name of first application process"

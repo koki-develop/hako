@@ -16,11 +16,19 @@ pub struct State {
     in_the_dock: AtomicBool,
 }
 
-/// Brings Hako in and out of the Dock as its windows open and close. A window
-/// that opens gets the keyboard, and one that closes is gone from Tauri's
-/// windows by the time it is said to be destroyed.
+/// Puts Hako in the Dock for a window that was made, while it is out of sight
+/// and Hako is not in front. macOS decides as an app comes forward whether it
+/// is one with a Dock icon: for a Hako that gets its icon later, the app before
+/// it stays the one in front, which leaves the keyboard nowhere when Hako is
+/// hidden, and the window out of sight in the space of an app in full screen.
+pub fn made(app: &AppHandle) {
+    follow(app);
+}
+
+/// Takes Hako out of the Dock when its last window closes. A window that
+/// closes is gone from Tauri's windows by the time it is said to be destroyed.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(true) | WindowEvent::Destroyed = event {
+    if matches!(event, WindowEvent::Destroyed) {
         follow(window.app_handle());
     }
 }

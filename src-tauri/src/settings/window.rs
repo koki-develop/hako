@@ -8,7 +8,7 @@ use tauri::utils::config::WindowConfig;
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 
 use super::opening::{Ask, Opening};
-use crate::{displays, launcher, placement};
+use crate::{displays, launcher, placement, windows};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "settings";
@@ -24,11 +24,13 @@ pub struct State {
 }
 
 /// Opens the settings, or brings them forward when they are open. The launcher
-/// is hidden for them. This is the one way in, whatever the user pressed.
+/// is hidden for them, and gives up the front when Hako has it without a
+/// window, for Hako to come forward with this one (`windows::made`). This is
+/// the one way in, whatever the user pressed.
 pub fn open(app: &AppHandle) {
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
-        launcher::hide_window(&handle);
+        launcher::hide(&handle);
         // The lock is let go before a window is touched, which can come back
         // here.
         let ask = opening(&handle).ask();
@@ -67,6 +69,7 @@ fn make(app: &AppHandle, window: u64) {
         opening(app).closed();
         return;
     }
+    windows::made(app);
     let handle = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(PAGE_WAIT);
