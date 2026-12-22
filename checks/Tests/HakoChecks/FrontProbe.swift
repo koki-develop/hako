@@ -23,23 +23,14 @@ import Testing
 
     @Test func front() async throws {
         await round(.check, "first")
-        if inFront != "Finder" {
-            // What was in front since the start of the Macs that fail.
-            let set = try? osascript(
-                """
-                tell application "System Events"
-                    set frontmost of process "Accessibility" to true
-                    delay 2
-                    name of first application process whose frontmost is true
-                end tell
-                """)
-            note("brought to the front: \(set ?? "failed")")
-            await round(.check, "forced")
-            if inFront != "Finder" { return }
-        }
+        await round(.check, "first")
         for way in Way.allCases + Way.allCases {
-            await round(way, "failing")
+            await round(way, "then")
         }
+        try Desktop.activateFinder()
+        note("the Finder is activated")
+        try await pause(.seconds(2))
+        await round(.check, "after the Finder")
     }
 
     private func round(_ way: Way, _ when: String) async {
@@ -100,6 +91,7 @@ import Testing
 
     private func hide(_ way: Way) async throws {
         note("windows before: \(windows())")
+        note("spaces before: \(spaces())")
         note("Command+H")
         try await Keyboard.press(.h, .maskCommand)
         try await pause(.seconds(2))
@@ -107,6 +99,11 @@ import Testing
         let app = try Desktop.frontmostApp()
         inFront = app
         note("VERDICT \(when) \(way.rawValue) in front: \(app)")
+    }
+
+    private func spaces() -> String {
+        guard let tool = ProcessInfo.processInfo.environment["HAKO_PROBE_SPACES"] else { return "" }
+        return (try? run(tool, [])) ?? "?"
     }
 
     private func windows() -> String {

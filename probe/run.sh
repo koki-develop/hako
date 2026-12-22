@@ -2,9 +2,14 @@
 # A probe, not for merge (DEV-411).
 set -uo pipefail
 sw_vers
+front="$(lsappinfo info -only name "$(lsappinfo front)")"
+echo "VERDICT in front at the start: $front"
+[[ "$front" == *Finder* ]] && exit 0
 export HAKO_PROBE_LOG="$RUNNER_TEMP/front.log"
 : >"$HAKO_PROBE_LOG"
 swiftc -swift-version 5 -O probe/observe.swift -o "$RUNNER_TEMP/observe" || exit 1
+swiftc -swift-version 5 -O probe/spaces.swift -o "$RUNNER_TEMP/spaces" || exit 1
+export HAKO_PROBE_SPACES="$RUNNER_TEMP/spaces"
 swift build --package-path checks -c release --build-tests 2>&1 | tail -n 3
 mkdir "$RUNNER_TEMP/mount"
 hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" "$1" >/dev/null
@@ -35,12 +40,12 @@ python3 - "$HAKO_PROBE_LOG" "$RUNNER_TEMP/system.log" <<'P'
 import datetime, re, sys
 marks, seen, way = [], {}, ""
 for line in open(sys.argv[1]):
-    m = re.match(r"([0-9.]+) === round \w+ (\w+)", line)
+    m = re.match(r"([0-9.]+) === round .* (\w+)$", line)
     if m: way = m[2]
     m = re.match(r"([0-9.]+) Command\+H", line)
     if m:
         seen[way] = seen.get(way, 0) + 1
-        if seen[way] <= 2: marks.append((float(m[1]), way))
+        if seen[way] <= 1: marks.append((float(m[1]), way))
 lines = []
 for line in open(sys.argv[2], errors="replace"):
     m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line)
@@ -53,5 +58,5 @@ for t, way in marks:
     for u, line in lines:
         if t + 0.2 <= u <= t + 1.5:
             n += 1
-            if n <= 400: print(line[11:460])
+            if n <= 900: print(line[11:460])
 P
