@@ -168,9 +168,11 @@ button:focus-visible {
   border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
 }
 
+/* The space above and below keeps the row as it is when what was refused shows under it. */
 .hotkey {
   flex: none;
   height: 24px;
+  margin: 8px 0;
   padding: 0 10px;
   border-radius: 6px;
   background: color-mix(in srgb, CanvasText 9%, transparent);
@@ -186,7 +188,7 @@ button:focus-visible {
 /* Under the hotkey, in the same row. */
 .refused {
   flex-basis: 100%;
-  margin: -8px 0 9px;
+  margin: -3px 0 10px;
   color: var(--refused);
   font-size: 12px;
   text-align: right;
