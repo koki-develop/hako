@@ -65,11 +65,20 @@ pub enum Step<P, D> {
     Open,
 }
 
+/// The icon in the menu bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Icon {
+    Plain,
+    /// It has a dot: Hako does not update by itself.
+    Marked,
+    /// It moves: the user waits for the newer Hako.
+    Updating,
+}
+
 /// What the menu bar shows.
 #[derive(Debug, PartialEq)]
 pub struct Shown {
-    /// Whether the icon has the mark.
-    pub marked: bool,
+    pub icon: Icon,
     /// The item that updates Hako: its text, and whether it can be pressed.
     pub update: Option<(String, bool)>,
     /// Whether the item that asks for a look can be pressed.
@@ -291,7 +300,11 @@ impl<P: Clone, D: Clone> Status<P, D> {
 
     pub fn shown(&self) -> Shown {
         Shown {
-            marked: self.stuck,
+            icon: match self.updating {
+                Updating::ForTheUser => Icon::Updating,
+                _ if self.stuck => Icon::Marked,
+                _ => Icon::Plain,
+            },
             update: self.newer.as_ref().map(|newer| {
                 if self.updating == Updating::ForTheUser {
                     ("アップデート中…".to_owned(), false)
@@ -401,7 +414,7 @@ mod tests {
     fn with_nothing_newer_the_menu_bar_has_no_mark_and_only_the_item_that_asks() {
         let (mut status, now) = started();
         let nothing = Shown {
-            marked: false,
+            icon: Icon::Plain,
             update: None,
             can_ask: true,
         };
@@ -418,7 +431,7 @@ mod tests {
         assert_eq!(
             status.shown(),
             Shown {
-                marked: false,
+                icon: Icon::Plain,
                 update: item("アップデート（v0.3.0）", true),
                 can_ask: true,
             }
@@ -534,7 +547,7 @@ mod tests {
         assert_eq!(
             status.shown(),
             Shown {
-                marked: false,
+                icon: Icon::Updating,
                 update: item("アップデート中…", false),
                 can_ask: false,
             }
@@ -545,6 +558,7 @@ mod tests {
         assert_eq!(status.downloaded("0.3.0", "download"), replace("0.3.0"));
         assert_eq!(status.replaced("0.3.0".to_owned()), Some(Step::Open));
         assert_eq!(status.shown().update, item("アップデート中…", false));
+        assert_eq!(status.shown().icon, Icon::Updating);
     }
 
     #[test]
@@ -561,6 +575,7 @@ mod tests {
         let (mut status, now) = found("0.3.0");
         status.update();
         assert!(status.failed(now));
+        assert_eq!(status.shown().icon, Icon::Plain);
         status.failure_read();
         assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
         let later = now + TRY_AGAIN;
@@ -596,15 +611,17 @@ mod tests {
         assert!(status.is_waiting());
         // The download disturbs nobody.
         assert_eq!(status.by_itself(now, true, true), download("0.3.0"));
+        assert_eq!(status.shown().icon, Icon::Plain);
         assert_eq!(status.by_itself(now, false, true), None);
         assert_eq!(status.downloaded("0.3.0", "download"), None);
         assert_eq!(status.by_itself(now, true, true), None);
         assert_eq!(status.by_itself(now, false, true), replace("0.3.0"));
+        assert_eq!(status.shown().icon, Icon::Plain);
         assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
         assert_eq!(status.replaced("0.3.0".to_owned()), None);
         assert_eq!(status.by_itself(now, false, true), Some(Step::Open));
         assert_eq!(status.by_itself(now, false, true), None);
-        assert!(!status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Plain);
     }
 
     #[test]
@@ -654,7 +671,7 @@ mod tests {
         ] {
             assert!(!status.failed(now));
             assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
-            assert!(!status.shown().marked);
+            assert_eq!(status.shown().icon, Icon::Plain);
             let later = now + TRY_AGAIN;
             assert_eq!(status.by_itself(later - MINUTE, false, true), None);
             assert_eq!(status.by_itself(later, false, true), step);
@@ -670,6 +687,7 @@ mod tests {
         status.by_itself(now, true, true);
         assert_eq!(status.update(), None);
         assert_eq!(status.shown().update, item("アップデート中…", false));
+        assert_eq!(status.shown().icon, Icon::Updating);
         assert_eq!(status.downloaded("0.3.0", "download"), replace("0.3.0"));
 
         let (mut status, now) = found("0.3.0");
@@ -733,14 +751,15 @@ mod tests {
     fn the_icon_is_marked_at_once_where_hako_cannot_replace_itself() {
         let (mut status, now) = found("0.3.0");
         assert_eq!(status.by_itself(now, false, false), None);
-        assert!(status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Marked);
         // The user can still update, and give the password.
         assert_eq!(status.update(), download("0.3.0"));
+        assert_eq!(status.shown().icon, Icon::Updating);
         assert!(status.failed(now));
         assert_eq!(status.by_itself(now + TRY_AGAIN, false, false), None);
-        assert!(status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Marked);
         status.looked(Ok(None), now);
-        assert!(!status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Plain);
     }
 
     #[test]
@@ -749,18 +768,18 @@ mod tests {
         status.by_itself(now, false, true);
         status.replaced("0.3.0".to_owned());
         assert_eq!(status.by_itself(now, false, false), Some(Step::Open));
-        assert!(!status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Plain);
     }
 
     #[test]
     fn the_icon_is_marked_once_a_newer_hako_has_waited_for_a_day() {
         let (mut status, now) = downloaded("0.3.0");
         status.by_itself(now + PATIENCE - MINUTE, true, true);
-        assert!(!status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Plain);
         // An even newer version does not start the wait again.
         status.looked(Ok(Some(release("0.4.0"))), now + PATIENCE - MINUTE);
         status.by_itself(now + PATIENCE, true, true);
-        assert!(status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Marked);
     }
 
     #[test]
@@ -769,6 +788,6 @@ mod tests {
         status.looked(Ok(None), now);
         status.looked(Ok(Some(release("0.4.0"))), now + PATIENCE);
         status.by_itself(now + PATIENCE, true, true);
-        assert!(!status.shown().marked);
+        assert_eq!(status.shown().icon, Icon::Plain);
     }
 }
