@@ -1,4 +1,4 @@
-# A probe, not for merge (DEV-380): which hot keys macOS says are taken.
+# A probe, not for merge (DEV-380): what the hotkey looks like in the settings.
 name: Probe
 
 permissions: {}
@@ -13,20 +13,30 @@ on:
 
 concurrency:
   group: probe-hotkey
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  hotkey:
+  looks:
     permissions:
       contents: read
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, xcode-27]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: probe/run.sh
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: bun run tauri build --no-sign --bundles app
+      - run: |
+          mkdir shots
+          swiftc probe/shots.swift -o shoot
+          ./shoot src-tauri/target/release/bundle/macos/Hako.app/Contents/MacOS/hako "$PWD/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: error
+          retention-days: 1

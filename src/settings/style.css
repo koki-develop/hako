@@ -8,6 +8,7 @@
   --on: AccentColor;
   --quiet: color-mix(in srgb, CanvasText 68%, transparent);
   --link: light-dark(#0058c4, #8ac4ff);
+  --refused: light-dark(#c4001f, #ff8a80);
 }
 
 /* The window itself draws what is behind the sidebar, so the page stays see-through. */
@@ -155,6 +156,7 @@ button:focus-visible {
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -164,6 +166,30 @@ button:focus-visible {
 
 .row + .row {
   border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+}
+
+.hotkey {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+}
+
+.hotkey[data-recording="true"] {
+  outline: 2px solid var(--on);
+  outline-offset: -2px;
+  background: transparent;
+  color: var(--quiet);
+}
+
+/* Under the hotkey, in the same row. */
+.refused {
+  flex-basis: 100%;
+  margin: -8px 0 9px;
+  color: var(--refused);
+  font-size: 12px;
+  text-align: right;
 }
 
 .switch {
