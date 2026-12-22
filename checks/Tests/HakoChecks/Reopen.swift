@@ -23,7 +23,7 @@ enum HideWay: String, CaseIterable, CustomTestStringConvertible {
         case .enter: try await Keyboard.press(.enter)
         case .escape: try await Keyboard.press(.escape)
         case .hotkey: try await Keyboard.optionSpace()
-        case .anotherApp: try Desktop.openTextEdit()
+        case .anotherApp: try Desktop.activateFinder()
         }
     }
 }

@@ -32,21 +32,6 @@ public enum Pointer {
     /// how far the pointer went, as a mouse's does: the page lights the row under
     /// the pointer only on a move that went somewhere.
     public static func move(to point: CGPoint) async throws {
-        if ProcessInfo.processInfo.environment["PROBE_STEPS"] != nil,
-            let from = CGEvent(source: nil)?.location
-        {
-            for step in 1..<8 {
-                let part = CGFloat(step) / 8
-                try await step1(
-                    to: CGPoint(
-                        x: from.x + (point.x - from.x) * part, y: from.y + (point.y - from.y) * part
-                    ))
-            }
-        }
-        try await step1(to: point)
-    }
-
-    private static func step1(to point: CGPoint) async throws {
         let event = mouse(.mouseMoved, point)
         if let event, let from = CGEvent(source: nil)?.location {
             event.setIntegerValueField(
@@ -65,6 +50,6 @@ public enum Pointer {
     private static func post(_ event: CGEvent?) async throws {
         event?.flags = []
         event?.post(tap: .cghidEventTap)
-        try await pause(.milliseconds(40))
+        try await pause(.milliseconds(150))
     }
 }

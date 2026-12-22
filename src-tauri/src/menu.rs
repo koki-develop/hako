@@ -23,14 +23,5 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &PredefinedMenuItem::select_all(app, Some("すべてを選択"))?,
         ],
     )?;
-    let window = Submenu::with_items(
-        app,
-        "ウインドウ",
-        true,
-        &[
-            &PredefinedMenuItem::minimize(app, Some("しまう"))?,
-            &PredefinedMenuItem::close_window(app, Some("閉じる"))?,
-        ],
-    )?;
-    Menu::with_items(app, &[&application, &edit, &window])
+    Menu::with_items(app, &[&application, &edit])
 }

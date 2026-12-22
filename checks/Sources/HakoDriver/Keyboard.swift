@@ -4,8 +4,6 @@ import Foundation
 /// The keys the checks press, by their key codes.
 public enum Key: CGKeyCode {
     case v = 9
-    case w = 13
-    case o = 31
     case enter = 36
     case p = 35
     case n = 45
@@ -29,21 +27,6 @@ public enum Keyboard {
     /// Option+Space, which shows and hides the launcher.
     public static func optionSpace() async throws {
         try await press(.space, .maskAlternate)
-    }
-
-    public static func commandTab() async throws {
-        try await pause(beforePress)
-        let source = CGEventSource(stateID: .hidSystemState)
-        for (key, down, flags) in [
-            (55, true, CGEventFlags.maskCommand), (48, true, .maskCommand),
-            (48, false, .maskCommand), (55, false, []),
-        ] {
-            let event = CGEvent(
-                keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: down)
-            event?.flags = flags
-            event?.post(tap: .cghidEventTap)
-            usleep(150_000)
-        }
     }
 
     /// Presses ctrl and a key as many times, as fast as a held key repeats.

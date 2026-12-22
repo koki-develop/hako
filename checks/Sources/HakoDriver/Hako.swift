@@ -7,8 +7,6 @@ public enum RecordSource {
     case standardError
 }
 
-nonisolated(unsafe) public var probeEnvironment: [String: String] = [:]
-
 /// A running Hako, started from the app under check.
 public final class Hako {
     public let pid: pid_t
@@ -32,8 +30,6 @@ public final class Hako {
         let process = Process()
         process.executableURL = try HakoApp.executable()
         process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(
-            probeEnvironment, uniquingKeysWith: { $1 })
         let standardError = FileManager.default.temporaryDirectory
             .appending(path: "hako-stderr-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: standardError.path, contents: nil)

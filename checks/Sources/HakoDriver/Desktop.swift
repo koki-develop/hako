@@ -22,10 +22,6 @@ public enum Desktop {
         try osascript("tell application \"Finder\" to activate")
     }
 
-    public static func openTextEdit() throws {
-        try run("/usr/bin/open", ["-a", "TextEdit"])
-    }
-
     public static func closeFinderWindows() throws {
         try osascript("tell application \"Finder\" to close every window")
     }
