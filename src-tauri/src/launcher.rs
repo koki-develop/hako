@@ -129,6 +129,11 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
+/// Whether the launcher is on the screen.
+pub fn is_showing() -> bool {
+    panel::is_visible().unwrap_or(false)
+}
+
 /// Hides the launcher alone, for when another app is about to take the
 /// keyboard, or has it.
 pub fn hide_window(app: &AppHandle) {

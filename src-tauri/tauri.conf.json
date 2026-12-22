@@ -25,6 +25,25 @@
           "effects": ["liquidGlassRegular", "hudWindow"],
           "radius": 16
         }
+      },
+      {
+        "label": "settings",
+        "create": false,
+        "url": "settings.html",
+        "title": "Hako の設定",
+        "width": 580,
+        "height": 220,
+        "center": true,
+        "visible": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "transparent": true,
+        "windowEffects": {
+          "effects": ["sidebar"]
+        }
       }
     ],
     "security": {
@@ -32,7 +51,7 @@
         "default-src": "'none'",
         "script-src": "'self'",
         "style-src": "'self'",
-        "img-src": "icon:",
+        "img-src": "'self' icon:",
         "connect-src": "ipc:",
         "base-uri": "'none'",
         "form-action": "'none'"

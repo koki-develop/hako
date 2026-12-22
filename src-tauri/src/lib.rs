@@ -7,6 +7,7 @@ mod logging;
 mod menu;
 mod placement;
 mod search;
+mod settings;
 mod store;
 #[cfg(test)]
 mod testing;
@@ -61,7 +62,10 @@ pub fn run() {
         .plugin(autostart::plugin())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .menu(menu::build)
-        .manage(items::Items::new(vec![Box::new(apps)], usage))
+        .manage(items::Items::new(
+            vec![Box::new(apps), Box::new(settings::Commands::new())],
+            usage,
+        ))
         .manage(launcher::State::new())
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
@@ -76,7 +80,12 @@ pub fn run() {
             items::search_items,
             items::run_item,
             logging::record_page_error,
+            settings::settings_ready,
+            settings::read_settings,
+            settings::change_settings,
+            settings::open_repository,
         ])
+        .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
             launcher::on_window_event(window, event);
             windows::on_window_event(window, event);
