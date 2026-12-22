@@ -257,12 +257,15 @@ test("shows the icon of each app before its name, from the address Rust gave", a
 
 test("names each row by its app alone for assistive technology", async () => {
   await start();
+  await show();
 
   await type("n");
 
   // The icon says nothing the name does not, so it is decoration.
   expect(screen.queryAllByRole("img")).toEqual([]);
-  expect(screen.getByRole("option", { name: "メモ" })).toBe(screen.getAllByRole("option")[0]);
+  expect(screen.getByRole("option", { name: "メモ", hidden: false })).toBe(
+    screen.getAllByRole("option")[0],
+  );
 });
 
 test("lists every app, with the first one selected, before anything is typed", async () => {
@@ -531,9 +534,10 @@ test("keeps the selected item by its id when two items share a name", async () =
 
 test("names the list of items for assistive technology", async () => {
   await start();
+  await show();
   await type("n");
 
-  expect(screen.getByRole("listbox", { name: "候補" })).toBeDefined();
+  expect(screen.getByRole("listbox", { name: "候補", hidden: false })).toBeDefined();
 });
 
 test("opens nothing on Enter when no app matches", async () => {
@@ -833,10 +837,11 @@ test("reaches the last app of a long list, and opens it", async () => {
 test("tells assistive technology the place of each app in the whole list, however far it is scrolled", async () => {
   answer = () => many;
   await start();
+  await show();
 
   scrollByHand(600);
 
-  const drawn = screen.getAllByRole("option");
+  const drawn = screen.getAllByRole("option", { hidden: false });
   expect(drawn[1].textContent).not.toBe("App 02");
   for (const option of drawn) {
     const place = many.findIndex((hit) => hit.name === option.textContent) + 1;
