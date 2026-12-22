@@ -20,16 +20,16 @@ nucleo-matcher = "=0.3.1"
 percent-encoding = "=2.3.2"
 plist = "=1.10.5"
 serde = { version = "=1.0.230", features = ["derive"] }
+# tauri::generate_context! writes the settings of the plugins with it.
+serde_json = "=1.0.157"
 unicode-normalization = "=0.1.26"
 tauri-plugin-log = "=2.10.2"
+tauri-plugin-updater = "=2.14.1"
 log = "=0.4.35"
 # SQLite is built into the app, so Hako has the same SQLite, with full-text
 # search, whichever macOS it runs on.
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 rusqlite_migration = "=2.9.0"
-
-[dev-dependencies]
-serde_json = "=1.0.157"
 
 # objc2 does not build for targets other than Apple's.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -83,9 +83,12 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CFArray",
+  "CFDate",
   "CFDictionary",
   "CFNumber",
   "CFString",
+  "CFURL",
+  "CFUserNotification",
 ] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
   "std",

@@ -15,11 +15,14 @@ public enum Start {
     case executable
     /// Opened, as from the Finder, which brings Hako to the front.
     case opened
+    /// By launchd, as at login.
+    case launchd
 }
 
 /// A running Hako, started from the app under check.
 public final class Hako {
-    public let pid: pid_t
+    /// The process of Hako, which is another one once Hako has updated itself.
+    public private(set) var pid: pid_t
     /// The file Hako's standard error goes to.
     public let standardError: URL
     /// What the checks pasted into the launcher, which the record must not keep.
@@ -28,7 +31,7 @@ public final class Hako {
     /// Hako opened must be recorded as opened.
     public var opensAnAppThatFails = false
 
-    private let running: () -> Bool
+    private var running: () -> Bool
 
     private init(pid: pid_t, standardError: URL, running: @escaping () -> Bool) {
         self.pid = pid
@@ -71,6 +74,44 @@ public final class Hako {
                 throw CheckFailure("Hako was opened and has no process")
             }
             return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
+        case .launchd:
+            try LoginItem.start(try HakoApp.executable().path, arguments)
+            var started: pid_t?
+            try await wait(for: "launchd starts Hako") {
+                started = try processes().first
+                return started != nil
+            }
+            guard let pid = started else { throw CheckFailure("Hako has no process") }
+            return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
+        }
+    }
+
+    /// Waits until another process of Hako runs from the same place and the one
+    /// followed so far is gone, as when Hako updates itself, and follows that.
+    public func waitReplaced(_ what: String) async throws {
+        let before = pid
+        try await wait(for: what, seen: "the processes of Hako: \((try? Self.processes()) ?? [])") {
+            let now = try Self.processes()
+            guard now.count == 1, let pid = now.first, pid != before else { return false }
+            self.pid = pid
+            running = { kill(pid, 0) == 0 }
+            return true
+        }
+    }
+
+    /// The processes that run the app under check.
+    private static func processes() throws -> [pid_t] {
+        let path = NSRegularExpression.escapedPattern(for: try HakoApp.executable().path)
+        // pgrep fails when it finds none.
+        let found = (try? run("/usr/bin/pgrep", ["-f", "^\(path)"])) ?? ""
+        return found.split(separator: "\n").compactMap { pid_t($0) }
+    }
+
+    /// Kills whatever runs the app under check, so that the app can be put there
+    /// anew.
+    public static func killAll() throws {
+        for pid in try processes() {
+            kill(pid, SIGKILL)
         }
     }
 

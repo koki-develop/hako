@@ -1,4 +1,6 @@
 [tools]
+# Its GitHub releases nest the binary by platform, which the aqua registry knows.
+"aqua:jedisct1/minisign" = "2.0.1"
 bun = "1.4.5"
 "github:EmbarkStudios/cargo-about" = "0.9.3"
 "github:betterleaks/betterleaks" = "1.10.1"
