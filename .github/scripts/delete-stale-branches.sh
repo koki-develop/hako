@@ -2,7 +2,7 @@
 # Deletes the branches whose name starts with <prefix>, that no open pull
 # request uses, and that nobody has pushed to for <days> days. GitHub itself
 # deletes the branch of a pull request when it is merged, which leaves those
-# that never had one, such as a branch pushed to try something.
+# that are never merged, such as a branch pushed only to try something.
 #
 # The days count from the last push and not from the last commit, as a branch
 # just made from an old commit is not stale.
