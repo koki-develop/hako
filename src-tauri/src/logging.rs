@@ -26,7 +26,8 @@ const MAX_PAGE_MESSAGE: usize = 1000;
 
 /// Starts keeping the record: in its file and on standard error, or on
 /// standard error alone when the file cannot be kept. Panics from then on are
-/// recorded too.
+/// recorded too. What fails before `setup` runs, while Tauri makes the windows
+/// and the plugins, is not in the record.
 pub fn start(app: &AppHandle) {
     let (level, logger, failure) = match record(
         [

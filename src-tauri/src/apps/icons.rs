@@ -40,7 +40,8 @@ pub enum Appearance {
 /// macOS said the icon style changed (System Settings, Appearance, "Icon &
 /// widget style") since Hako started. The style itself is not read: macOS
 /// draws in the one set, and the count tells that it may not be the one the
-/// icons kept were drawn in.
+/// icons kept were drawn in. With the style set to Auto, macOS gives the icon
+/// for the light or the dark the Mac is in when it is made.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Look {
     pub appearance: Appearance,

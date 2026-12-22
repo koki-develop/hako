@@ -36,7 +36,11 @@ mod imp {
     /// the shadow, and tints the glass by `tint` toward black in dark mode and
     /// toward white in light mode: on its own the glass takes the brightness of
     /// what is behind it, and the text on it would not read over a page of the
-    /// other brightness.
+    /// other brightness. macOS has the glass follow what is behind it only
+    /// while the window is as tall as the input alone, and the glass keeps what
+    /// it followed when the window grows: the launcher shows at its full
+    /// height, so its glass follows the desktop only once a search lists
+    /// nothing.
     pub fn finish(radius: f64, tint: f64) -> Result<Material, String> {
         let content = panel::content()?;
         let subviews = content.subviews();

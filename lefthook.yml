@@ -3,6 +3,8 @@ pre-commit:
     lint:
       glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
       run: bun run lint {staged_files}
+    # It also asks firewall-api.socket.dev about each direct dependency, by name
+    # and version, and passes when it cannot reach it.
     doctor:
       glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,html}"
       run: bun run doctor --staged
@@ -32,6 +34,7 @@ pre-commit:
       root: checks/
       glob: "*.swift"
       run: swift format lint --strict --recursive Sources Tests Package.swift
+    # Without the rules that ask the GitHub API, which CI runs (--online).
     ghasec:
       glob:
         - ".github/workflows/*.{yml,yaml}"
@@ -44,6 +47,9 @@ pre-commit:
     shellcheck:
       glob: "*.sh"
       run: shellcheck {staged_files}
+    # On every commit, as a glob does not see a file that is deleted.
+    agents:
+      run: .github/scripts/check-agents.sh
     betterleaks:
       run: betterleaks git --pre-commit --staged
 
