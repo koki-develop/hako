@@ -43,12 +43,3 @@ jobs:
           checks() { swift test --package-path checks -c release --no-parallel --filter "$1" >"$RUNNER_TEMP/out" 2>&1; }
           checks FocusProbe || true
           grep PROBE "$RUNNER_TEMP/out" || tail -n 80 "$RUNNER_TEMP/out"
-          for i in {1..12}; do
-            if checks keyboardAlone; then echo "PROBE check $i passed"; else
-              echo "PROBE check $i failed: $(grep FAILED "$RUNNER_TEMP/out" || tail -n 20 "$RUNNER_TEMP/out")"
-            fi
-          done
-          # The check has to fail when Tab goes another way.
-          perl -pi -e 's/"一般", "GitHub", "ログイン時に起動"\]/"GitHub", "一般", "ログイン時に起動"]/' checks/Tests/HakoChecks/Settings.swift
-          git diff --stat
-          checks keyboardAlone && echo "PROBE wrong order passed" || echo "PROBE wrong order: $(grep FAILED "$RUNNER_TEMP/out")"
