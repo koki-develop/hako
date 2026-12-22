@@ -114,6 +114,7 @@ impl Source for Apps {
                 let found = platform::with_pool(|| {
                     scan::collect(
                         &scan::locations(home.as_deref()),
+                        &app.config().identifier,
                         platform::display_name,
                         number,
                     )
