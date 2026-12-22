@@ -50,6 +50,7 @@ done
 hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
 export HAKO_APP="$mountpoint/Hako.app"
 
+restart_finder
 if (("${#others[@]}" > 0)); then run_tests "${others[@]}"; fi
 if (("${#style[@]}" > 0)); then run_tests "${style[@]}"; fi
 echo "ok: shard $shard of $count ran its ${#mine[@]} tests"
