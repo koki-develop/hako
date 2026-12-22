@@ -122,7 +122,13 @@ before="$(running)"
 echo "ok: Hako runs from $app (pid $before)"
 
 # An upgrade quits Hako, puts the new app in its place and opens it again.
+# `brew outdated` lists what a `brew upgrade` that names nothing upgrades; one
+# that names Hako could go further.
 sed -i '' "s/^  version \"$version\"$/  version \"$version.1\"/" "$tap_dir/Casks/hako.rb"
+outdated="$(brew outdated --cask --quiet)"
+grep -q 'hako$' <<<"$outdated" ||
+  fail "brew upgrade would leave an older Hako as it is (it would upgrade: ${outdated:-nothing})"
+echo "ok: brew upgrade upgrades a Hako older than the cask"
 brew upgrade --cask "$cask"
 wait_until "Hako was not running again after the upgrade" restarted
 echo "ok: an upgrade quits Hako and opens the new one (pid $(running))"

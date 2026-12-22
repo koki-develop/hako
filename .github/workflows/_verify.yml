@@ -129,7 +129,9 @@ jobs:
           if-no-files-found: error
           # A job run again replaces what its earlier run uploaded.
           overwrite: true
-          retention-days: 7
+          # As long as the jobs of a run can be run again, so that sign can go
+          # again without this one.
+          retention-days: 30
 
   # What needs macOS but not the app: clippy and the Rust tests, and the Swift
   # checks of the app, which compile only on macOS, built before there is an
@@ -188,7 +190,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
       # By the same team, as macOS lets an app replace only what is of its own
-      # team. It never leaves CI, so it is not notarized.
+      # team. Only the checks use it, so it is not notarized.
       - name: Sign the old Hako
         run: .github/scripts/sign.sh old/*.dmg
         env:
@@ -217,7 +219,7 @@ jobs:
             old/update.key*
           if-no-files-found: error
           overwrite: true
-          retention-days: 7
+          retention-days: 30
 
   # What the app and the disk image are: how they are signed (and notarized,
   # when they were), what the app holds, and the cask that installs it.

@@ -198,7 +198,10 @@ impl<P: Clone> Status<P> {
                 if self.updating {
                     ("アップデート中…".to_owned(), false)
                 } else {
-                    (format!("アップデート（v{}）", newer.version()), true)
+                    // Hako quits for the newer one, and the answer would stay
+                    // on the screen with a button that does nothing.
+                    let can_update = self.asked != Asked::Answered;
+                    (format!("アップデート（v{}）", newer.version()), can_update)
                 }
             }),
             can_ask: self.can_ask(),
@@ -341,6 +344,17 @@ mod tests {
         status.answered();
         assert!(status.shown().can_ask);
         assert_eq!(status.ask(), Look::Go);
+    }
+
+    #[test]
+    fn the_item_that_updates_waits_for_the_answer_to_leave_the_screen() {
+        let (mut status, now) = found("0.3.0");
+        status.ask();
+        assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
+        status.looked(Ok(Some(release("0.3.0"))), now);
+        assert_eq!(status.shown().update, item("アップデート（v0.3.0）", false));
+        status.answered();
+        assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
     }
 
     #[test]

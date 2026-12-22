@@ -1,13 +1,13 @@
 //! What only macOS can do for updates: a dialog. It is one macOS shows on its
-//! own (`CFUserNotification`) and not a window of Hako, so it neither brings
-//! Hako to the front nor takes the keyboard from the app in use.
+//! own (`CFUserNotification`) and not a window of Hako, so it does not bring
+//! Hako to the front, and the launcher can be shown and typed in meanwhile.
 
 /// A dialog with one or two buttons.
 #[derive(Debug)]
 pub struct Dialog {
     pub title: String,
     pub message: String,
-    /// The button Enter presses.
+    /// The default button.
     pub accept: &'static str,
     pub decline: Option<&'static str>,
 }

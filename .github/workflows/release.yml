@@ -238,15 +238,19 @@ jobs:
         env:
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
           VERSION: ${{ needs.release-please.outputs.version }}
-      - name: Mark the release as the latest
-        run: gh release edit "$TAG_NAME" --latest --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-      # GitHub can take a moment to give the new one at the address of the
-      # latest.
-      - name: Check that the installed Hako find it
+      # Not when a later release already is: this job may be run again long
+      # after its release.
+      - name: Mark the release as the latest and check that the installed Hako find it
         run: |
+          latest="$(gh release view --json tagName --jq .tagName --repo "$GITHUB_REPOSITORY")"
+          newest="$(sort --version-sort <<<"$latest"$'\n'"$TAG_NAME" | tail -n 1)"
+          if [[ "$newest" != "$TAG_NAME" ]]; then
+            echo "$latest is the latest release already, and newer than $TAG_NAME"
+            exit 0
+          fi
+          gh release edit "$TAG_NAME" --latest --repo "$GITHUB_REPOSITORY"
+          # GitHub can take a moment to give the new one at the address of the
+          # latest.
           for _ in $(seq 1 30); do
             offered="$(curl --fail --silent --location "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json" | jq -r .version || true)"
             if [[ "$offered" == "$VERSION" ]]; then
@@ -258,4 +262,6 @@ jobs:
           echo "FAILED: the installed Hako are offered ${offered:-nothing}, not $VERSION" >&2
           exit 1
         env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
           VERSION: ${{ needs.release-please.outputs.version }}
