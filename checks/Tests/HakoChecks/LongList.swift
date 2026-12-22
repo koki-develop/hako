@@ -24,14 +24,30 @@ extension Checks {
                         "only the apps near the window are drawn (drawn: \(drawn))")
                     say("ok: only the apps near the window are drawn")
 
-                    try await Keyboard.pressWithControl(.n, times: 29)
+                    try await Keyboard.press(.n, .maskControl, times: 29)
                     try await waitView(hako, "ctrl+n reaches the last app, and the list follows it")
                     {
                         $0.whole == 8 && $0.selected == "HakoCheck30" && $0.selectedWhole
                     }
-                    try await Keyboard.pressWithControl(.p, times: 29)
+                    try await Keyboard.press(.p, .maskControl, times: 29)
                     try await waitView(
                         hako, "ctrl+p reaches the first app, and the list follows it"
+                    ) {
+                        $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
+                            && $0.selectedWhole
+                    }
+                    // Left to the input, the up arrow would move its cursor to the
+                    // start, and what is typed at the end of this check would go
+                    // before the text.
+                    try await Keyboard.press(.down, times: 29)
+                    try await waitView(
+                        hako, "the down arrow reaches the last app, and the list follows it"
+                    ) {
+                        $0.whole == 8 && $0.selected == "HakoCheck30" && $0.selectedWhole
+                    }
+                    try await Keyboard.press(.up, times: 29)
+                    try await waitView(
+                        hako, "the up arrow reaches the first app, and the list follows it"
                     ) {
                         $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
                             && $0.selectedWhole
@@ -47,7 +63,7 @@ extension Checks {
                         to: try point(
                             Accessibility.middle(ofRow: "HakoCheck03", in: hako),
                             "the row of HakoCheck03"))
-                    try await Keyboard.pressWithControl(.n, times: 10)
+                    try await Keyboard.press(.n, .maskControl, times: 10)
                     try await waitView(
                         hako, "ctrl+n still moves the selection after a click on the list"
                     ) {
@@ -141,7 +157,7 @@ extension Checks {
                     try await waitView(hako, "the long list is there") {
                         $0.whole == 8 && $0.selected == "HakoCheck01"
                     }
-                    try await Keyboard.pressWithControl(.n, times: 29)
+                    try await Keyboard.press(.n, .maskControl, times: 29)
                     try await waitView(hako, "ctrl+n reaches the last app") {
                         $0.selected == "HakoCheck30" && $0.selectedWhole
                     }

@@ -271,14 +271,15 @@ function App() {
   );
 }
 
-// ctrl+n moves the selection down one item and ctrl+p up one, as in Emacs and
-// the macOS text fields. Any other modifier makes it a different shortcut.
-// Caps Lock reports the letter in upper case, and changes nothing here.
+// The down arrow moves the selection down one item and the up arrow up one, and
+// so do ctrl+n and ctrl+p, as in Emacs and the macOS text fields. Any other
+// modifier makes it a different shortcut. Caps Lock reports a letter in upper
+// case, and changes nothing here.
 function selectionStep(event: KeyboardEvent): number {
-  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return 0;
-  const key = event.key.toLowerCase();
-  if (key === "n") return 1;
-  if (key === "p") return -1;
+  if (event.shiftKey || event.altKey || event.metaKey) return 0;
+  const key = event.ctrlKey ? `ctrl+${event.key.toLowerCase()}` : event.key;
+  if (key === "ArrowDown" || key === "ctrl+n") return 1;
+  if (key === "ArrowUp" || key === "ctrl+p") return -1;
   return 0;
 }
 

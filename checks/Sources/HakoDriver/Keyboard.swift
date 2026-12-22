@@ -9,6 +9,8 @@ public enum Key: CGKeyCode {
     case n = 45
     case space = 49
     case escape = 53
+    case down = 125
+    case up = 126
 }
 
 /// Presses keys the way a person does, through the events macOS gets from the
@@ -29,11 +31,11 @@ public enum Keyboard {
         try await press(.space, .maskAlternate)
     }
 
-    /// Presses ctrl and a key as many times, as fast as a held key repeats.
-    public static func pressWithControl(_ key: Key, times: Int) async throws {
+    /// Presses a key as many times, as fast as a held key repeats.
+    public static func press(_ key: Key, _ flags: CGEventFlags = [], times: Int) async throws {
         try await pause(beforePress)
         for _ in 0..<times {
-            post(key.rawValue, .maskControl)
+            post(key.rawValue, flags)
             try await pause(repeatInterval)
         }
     }
