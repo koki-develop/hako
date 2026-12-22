@@ -33,6 +33,7 @@ for i in range(5):
 P
 open -a TextEdit; sleep 2
 bg HakoReads watcher; sleep 1.5
+if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]; then
 part "eager"; bg SomeApp source general eager 0; sleep 1.8
 part "clears, text 0.2 s later, rtf 0.2 s after that"; bg SomeApp source general slow 0.2; sleep 2.2
 part "declares, is busy for 1.5 s, then writes"; bg SomeApp source general owner-slow 1.5; sleep 3.5
@@ -41,7 +42,14 @@ part "promises and does not answer for 9 s; another app copies 2.5 s in"; bg Som
 part "only clears"; bg OtherApp source general clear 0; sleep 6.5
 part "promises and does not answer for 7 s"; bg SomeApp source general stuck 7; sleep 8.5
 part "utf16 alone"; bg SomeApp source general utf16 0; sleep 1.5; bg HakoReads dump; sleep 1
-part "copies in front, another app comes 50 ms later, three times"; open -n SomeApp.app --args "$log" source general front 0.05; sleep 9.5
+fi
+part "copies in TextEdit, Finder comes to the front right after, five times"
+printf '{\\rtf1\\ansi\\b Hako\\b0  test}' >"$HOME/a.rtf"; open -a TextEdit "$HOME/a.rtf"; sleep 2
+for i in 1 2 3 4 5; do
+  echo "try $i" >>"$log"
+  at_most 15 osascript -e 'tell application "TextEdit" to activate' -e 'delay 0.7' -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e "delay 0.$i" -e 'keystroke "c" using command down' -e 'end tell' -e 'delay 0.05' -e 'tell application "Finder" to activate'
+  sleep 0.8
+done
 pkill -x HakoReads
 part "macOS set to ask"
 for a in asks askstoo; do defaults write "me.koki.hako.$a" EnablePasteboardPrivacyDeveloperPreview -bool yes; done
