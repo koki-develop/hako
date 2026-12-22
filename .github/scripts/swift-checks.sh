@@ -23,6 +23,27 @@ build_checks() {
   swift build --package-path "$checks" -c release --build-tests
 }
 
+# Starts the Finder anew, once before the tests. Some of the Macs of CI come up
+# with macOS set to bring the Finder forward next. It then does so each time an
+# app is hidden with Command+H, whichever app was in front before, and the
+# checks of who has the keyboard after that fail every time on that Mac. macOS
+# forgets it when that Finder is gone, not when the Finder comes forward.
+restart_finder() {
+  local before now
+  before="$(pgrep -x Finder)"
+  killall Finder
+  for _ in {1..60}; do
+    now="$(pgrep -x Finder || true)"
+    if [[ -n "$now" && "$now" != "$before" ]] &&
+      osascript -e 'tell application "Finder" to count windows' >/dev/null 2>&1; then
+      echo "ok: the Finder is started anew"
+      return
+    fi
+    sleep 0.5
+  done
+  fail "the Finder did not start anew (it was $before, and is ${now:-gone})"
+}
+
 # Prints the identifier of every test, in an order that is always the same.
 list_tests() {
   local list
