@@ -4,7 +4,7 @@ import HakoDriver
 import Testing
 
 /// A probe, not for merge.
-@Suite(.serialized) struct SecondWindowProbe {
+@Suite(.serialized, .timeLimit(.minutes(8))) struct SecondWindowProbe {
     @Test func probe() async throws {
         let words = (ProcessInfo.processInfo.environment["PROBE_MODE"] ?? "current,plain,before")
             .split(separator: ",").map(String.init)
@@ -36,7 +36,7 @@ private func windows(_ hako: Hako) -> String {
         else { return nil }
         let what =
             owner.lowercased() == "hako" ? (frame.width >= 700 ? "LAUNCHER" : "OTHER") : owner
-        return "\(what)@\(layer)"
+        return "\(what)@\(layer)\(frame.width >= 1000 ? "(full)" : "")"
     }.joined(separator: " > ")
 }
 
@@ -52,10 +52,12 @@ private func look(_ hako: Hako, _ what: String) async throws {
     try await pause(.milliseconds(900))
     let front = (try? Desktop.frontmostApp()) ?? "?"
     let kind =
-        (try? run("/usr/bin/lsappinfo", ["info", "-only", "ApplicationType", "\(hako.pid)"])) ?? "?"
+        (try? run("/usr/bin/lsappinfo", ["info", "\(hako.pid)"])) ?? "?"
+    let active = kind.contains("(in front)") ? "ACTIVE" : "-"
+    let type = kind.contains("type=\"Foreground\"") ? "Dock" : "no Dock"
     let input = Accessibility.view(of: hako)?.input ?? "-"
     say(
-        "[\(what)] front=\(front) | \(windows(hako)) | \(kind) | launcher='\(input)'"
+        "[\(what)] front=\(front) | \(windows(hako)) | hako \(active) \(type) | launcher='\(input)'"
             + " other='\(Accessibility.otherText(in: hako))' textedit='\(document())'")
 }
 
@@ -127,6 +129,31 @@ private func scenario() async throws {
     try await Keyboard.type("T2")
     try await look(hako, "2 typed T2")
 
+    try await Keyboard.press(.escape)
+
+    say("-- 2b right click and the menu bar")
+    try await Keyboard.optionSpace()
+    try await look(hako, "2b shown")
+    try await Pointer.click(at: CGPoint(x: 700, y: 10))
+    try await look(hako, "2b clicked the menu bar")
+    try await Keyboard.press(.escape)
+    say("cursor parked: \(cursor())")
+
+    say("-- 2c cmd+Tab")
+    try run("/usr/bin/open", ["-a", "Calculator"])
+    try await pause(.seconds(2))
+    try run("/usr/bin/open", ["-a", "TextEdit"])
+    try await pause(.seconds(1))
+    try await Keyboard.optionSpace()
+    try await look(hako, "2c shown")
+    try await Keyboard.commandTab()
+    try await look(hako, "2c cmd+Tab")
+    _ = try? run("/usr/bin/killall", ["Calculator"])
+    try run("/usr/bin/open", ["-a", "TextEdit"])
+
+    say("-- 2d over a full screen app")
+    try await fullScreen(hako, "2d")
+
     say("-- 3 open the other window")
     try await Keyboard.press(.o, [.maskAlternate, .maskShift])
     try await pause(.seconds(1))
@@ -151,6 +178,9 @@ private func scenario() async throws {
     try await look(hako, "4 escape")
     try await Keyboard.type("T4")
     try await look(hako, "4 typed T4")
+
+    say("-- 4b over a full screen app, with the other window open")
+    try await fullScreen(hako, "4b")
 
     say("-- 5 open an app")
     try await Keyboard.optionSpace()
@@ -184,4 +214,22 @@ private func scenario() async throws {
     try await look(hako, "6 launcher shown")
     try await Keyboard.press(.escape)
     try await look(hako, "6 escape")
+}
+
+private func fullScreen(_ hako: Hako, _ step: String) async throws {
+    guard let pid = textEdit()?.processIdentifier else { return }
+    say("full screen: \(Accessibility.fullScreen(windowOf: pid, true))")
+    try await pause(.seconds(3))
+    try await look(hako, "\(step) full screen")
+    try await Keyboard.optionSpace()
+    try await pause(.seconds(1))
+    try await look(hako, "\(step) shown")
+    try await Keyboard.type("abc")
+    try await look(hako, "\(step) typed abc")
+    try await Keyboard.press(.escape)
+    try await look(hako, "\(step) escape")
+    try await Keyboard.type("F")
+    try await look(hako, "\(step) typed F")
+    say("full screen off: \(Accessibility.fullScreen(windowOf: pid, false))")
+    try await pause(.seconds(3))
 }

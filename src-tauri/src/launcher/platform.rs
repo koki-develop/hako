@@ -21,7 +21,7 @@ mod imp {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, NSObject, NSObjectProtocol};
-    use objc2::{MainThreadMarker, sel};
+    use objc2::{ClassType, MainThreadMarker, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor, NSGlassEffectView,
         NSView, NSWindow,
@@ -115,7 +115,6 @@ mod imp {
     );
 
     pub fn become_panel(window: &WebviewWindow, tag: bool) -> Result<String, String> {
-        use objc2::ClassType;
         let ns_window = ns_window(window)?;
         let object: &objc2::runtime::AnyObject = &ns_window;
         let before = object.class();
@@ -138,6 +137,113 @@ mod imp {
             let _: () = unsafe { objc2::msg_send![&*ns_window, _setPreventsActivation: true] };
         }
         Ok(format!("{said}; mask {:?}", ns_window.styleMask()))
+    }
+
+    thread_local! {
+        static PANEL: std::cell::OnceCell<Retained<LauncherPanel>> =
+            const { std::cell::OnceCell::new() };
+    }
+
+    /// Moves what the window shows into a panel of our own.
+    pub fn host(window: &WebviewWindow) -> Result<(), String> {
+        use objc2::MainThreadOnly;
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        let old = ns_window(window)?;
+        let content = old.contentView().ok_or("no content view")?;
+        let this = LauncherPanel::alloc(mtm).set_ivars(());
+        // SAFETY: probe.
+        let panel: Retained<LauncherPanel> = unsafe {
+            objc2::msg_send![
+                super(this),
+                initWithContentRect: old.frame(),
+                styleMask: old.styleMask() | objc2_app_kit::NSWindowStyleMask::NonactivatingPanel,
+                backing: objc2_app_kit::NSBackingStoreType::Buffered,
+                defer: false
+            ]
+        };
+        unsafe { panel.setReleasedWhenClosed(false) };
+        panel.setHidesOnDeactivate(false);
+        panel.setLevel(old.level());
+        panel.setCollectionBehavior(old.collectionBehavior());
+        panel.setOpaque(old.isOpaque());
+        panel.setBackgroundColor(Some(&old.backgroundColor()));
+        panel.setHasShadow(old.hasShadow());
+        panel.setAcceptsMouseMovedEvents(true);
+        panel.setAnimationBehavior(objc2_app_kit::NSWindowAnimationBehavior::None);
+        let responder = old.firstResponder();
+        old.setContentView(None);
+        panel.setContentView(Some(&content));
+        let took = panel.makeFirstResponder(responder.as_deref());
+        log::info!(
+            "PROBE hosted: level {} behaviour {:?} responder {took} {:?}",
+            old.level(),
+            old.collectionBehavior(),
+            responder.map(|responder| responder.class().name().to_owned())
+        );
+        PANEL.with(|cell| {
+            let _ = cell.set(panel);
+        });
+        Ok(())
+    }
+
+    pub fn on_lost(window: &WebviewWindow, lost: impl Fn() + Send + Sync + Clone + 'static) {
+        let Ok(ns_window) = ns_window(window) else {
+            return;
+        };
+        let gone = lost.clone();
+        let block = RcBlock::new(move |_: NonNull<objc2_foundation::NSNotification>| gone());
+        unsafe {
+            let _ = objc2_foundation::NSNotificationCenter::defaultCenter()
+                .addObserverForName_object_queue_usingBlock(
+                    Some(objc2_app_kit::NSWindowDidResignKeyNotification),
+                    Some(&ns_window),
+                    None,
+                    &block,
+                );
+        }
+    }
+
+    pub fn on_click_elsewhere(clicked: impl Fn() + 'static) {
+        use objc2_app_kit::{NSEvent, NSEventMask};
+        let block = RcBlock::new(move |_: NonNull<NSEvent>| clicked());
+        let monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
+            NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown,
+            &block,
+        );
+        log::info!("PROBE monitor: {}", monitor.is_some());
+        std::mem::forget(monitor);
+    }
+
+    pub fn show(window: &WebviewWindow) -> Result<(), String> {
+        ns_window(window)?.makeKeyAndOrderFront(None);
+        Ok(())
+    }
+
+    pub fn hide(window: &WebviewWindow) -> Result<(), String> {
+        ns_window(window)?.orderOut(None);
+        Ok(())
+    }
+
+    pub fn is_visible(window: &WebviewWindow) -> Result<bool, String> {
+        Ok(ns_window(window)?.isVisible())
+    }
+
+    pub fn set_top_left(window: &WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        let screens = objc2_app_kit::NSScreen::screens(mtm);
+        let primary = screens.firstObject().ok_or("no screen")?.frame();
+        ns_window(window)?
+            .setFrameTopLeftPoint(objc2_foundation::NSPoint::new(x, primary.size.height - y));
+        Ok(())
+    }
+
+    pub fn set_height(window: &WebviewWindow, height: f64) -> Result<(), String> {
+        let ns_window = ns_window(window)?;
+        let mut frame = ns_window.frame();
+        frame.origin.y += frame.size.height - height;
+        frame.size.height = height;
+        ns_window.setFrame_display(frame, true);
+        Ok(())
     }
 
     static FRONT: std::sync::Mutex<i32> = std::sync::Mutex::new(0);
@@ -179,6 +285,9 @@ mod imp {
     /// The launcher's NSWindow, which is only to be touched on the main thread.
     fn ns_window(window: &WebviewWindow) -> Result<Retained<NSWindow>, String> {
         MainThreadMarker::new().ok_or("not on the main thread")?;
+        if let Some(panel) = PANEL.with(|panel| panel.get().cloned()) {
+            return Ok(panel.into_super().into_super());
+        }
         let pointer = window.ns_window().map_err(|error| error.to_string())?;
         // SAFETY: Tauri hands out the NSWindow of the launcher, which stays
         // until Hako quits; retaining it keeps it for as long as it is used here.
@@ -239,6 +348,26 @@ mod imp {
         Ok(String::new())
     }
     pub fn remember_front() {}
+    pub fn host(_window: &WebviewWindow) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn on_lost(_window: &WebviewWindow, _lost: impl Fn() + Send + Sync + Clone + 'static) {}
+    pub fn on_click_elsewhere(_clicked: impl Fn() + 'static) {}
+    pub fn show(_window: &WebviewWindow) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn hide(_window: &WebviewWindow) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn is_visible(_window: &WebviewWindow) -> Result<bool, String> {
+        Ok(false)
+    }
+    pub fn set_top_left(_window: &WebviewWindow, _x: f64, _y: f64) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn set_height(_window: &WebviewWindow, _height: f64) -> Result<(), String> {
+        Ok(())
+    }
     pub fn activate_remembered() {}
 
     pub fn redraw_shadow(_window: &WebviewWindow) -> Result<(), String> {
@@ -260,6 +389,7 @@ mod imp {
 }
 
 pub use imp::{
-    activate_remembered, become_panel, finish, hide_unseen, macos_version, redraw_shadow,
-    remember_front, show_unseen,
+    activate_remembered, become_panel, finish, hide, hide_unseen, host, is_visible, macos_version,
+    on_click_elsewhere, on_lost, redraw_shadow, remember_front, set_height, set_top_left, show,
+    show_unseen,
 };

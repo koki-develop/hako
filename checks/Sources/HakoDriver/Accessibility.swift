@@ -54,6 +54,18 @@ public enum Accessibility {
         return "\(moved.rawValue) \(sized.rawValue)"
     }
 
+    public static func fullScreen(windowOf pid: pid_t, _ on: Bool) -> String {
+        let app = AXUIElementCreateApplication(pid)
+        guard
+            let window = children(app).first(where: {
+                attribute($0, "AXRole") as? String == "AXWindow"
+            })
+        else { return "no window" }
+        let set = AXUIElementSetAttributeValue(
+            window, "AXFullScreen" as CFString, (on ? kCFBooleanTrue : kCFBooleanFalse)!)
+        return "\(set.rawValue)"
+    }
+
     public static func areaText(of pid: pid_t) -> String {
         let app = AXUIElementCreateApplication(pid)
         for window in children(app) {

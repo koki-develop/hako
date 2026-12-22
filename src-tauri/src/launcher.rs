@@ -7,8 +7,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, Theme, WebviewWindow,
-    Window, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, Manager, Monitor, Theme, WebviewWindow, Window,
+    WindowEvent,
 };
 
 use crate::items;
@@ -72,6 +72,21 @@ pub fn finish(app: &AppHandle) {
             Err(error) => log::error!("PROBE panel failed: {error}"),
         }
     }
+    if mode() == "host" {
+        if let Err(error) = platform::host(&window(app)) {
+            log::error!("PROBE host failed: {error}");
+        }
+        let handle = app.clone();
+        platform::on_lost(&window(app), move || hide_window(&handle));
+    }
+    if mode() == "host" || mode().starts_with("panel") {
+        let handle = app.clone();
+        platform::on_click_elsewhere(move || {
+            if platform::is_visible(&window(&handle)).unwrap_or(false) {
+                hide_window(&handle);
+            }
+        });
+    }
     match platform::finish(&window(app), corner_radius(app), tint) {
         Ok(Material::LiquidGlass) => {
             log::info!(
@@ -120,7 +135,7 @@ pub fn toggle(app: &AppHandle) {
         show(app);
         return;
     }
-    match window(app).is_visible() {
+    match platform::is_visible(&window(app)) {
         Ok(true) => hide(app),
         Ok(false) => show(app),
         Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
@@ -142,7 +157,7 @@ pub fn return_keyboard(app: &AppHandle) {
     let handle = app.clone();
     // On the main thread, which also shows the launcher, so that it cannot be
     // shown again between the look and the hiding.
-    let asked = app.run_on_main_thread(move || match window(&handle).is_visible() {
+    let asked = app.run_on_main_thread(move || match platform::is_visible(&window(&handle)) {
         Ok(true) => {}
         Ok(false) => {
             #[cfg(target_os = "macos")]
@@ -273,14 +288,24 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 pub fn mode() -> String {
-    std::env::var("HAKO_PROBE_MODE").unwrap_or_else(|_| "current".to_owned())
+    std::env::var("HAKO_PROBE_MODE").unwrap_or_else(|_| "host".to_owned())
+}
+
+fn no_activation() -> bool {
+    mode() == "host" || mode().starts_with("panel")
+}
+
+fn report(result: Result<(), String>) {
+    if let Err(error) = result {
+        log::error!("PROBE failed: {error}");
+    }
 }
 
 fn try_show(app: &AppHandle) -> tauri::Result<()> {
     let window = window(app);
-    if mode().starts_with("panel") {
+    if no_activation() {
         place(app, &window)?;
-        window.show()?;
+        report(platform::show(&window));
         redraw_shadow(&window);
         return app.emit(SHOWN_EVENT, ());
     }
@@ -302,7 +327,7 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
 /// Puts the launcher where it shows: on the display under the cursor.
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     if let Some(position) = position(app, window)? {
-        window.set_position(position)?;
+        report(platform::set_top_left(window, position.x, position.y));
     }
     Ok(())
 }
@@ -317,7 +342,7 @@ fn readiness(app: &AppHandle) -> MutexGuard<'_, Readiness> {
 
 fn try_hide(app: &AppHandle) -> tauri::Result<()> {
     try_hide_window(app)?;
-    if mode().starts_with("panel") {
+    if no_activation() {
         return Ok(());
     }
     if mode() == "activate" {
@@ -334,7 +359,7 @@ fn try_hide(app: &AppHandle) -> tauri::Result<()> {
 /// Every way the launcher is hidden comes here, so the webview hears of each.
 /// A webview that did not hear of it is no reason to stop hiding the app.
 fn try_hide_window(app: &AppHandle) -> tauri::Result<()> {
-    window(app).hide()?;
+    report(platform::hide(&window(app)));
     if let Err(error) = app.emit(HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
     }
@@ -345,9 +370,7 @@ fn try_resize(app: &AppHandle, height: f64) -> tauri::Result<()> {
     let window = window(app);
     // macOS keeps the bottom edge in place when a window changes size, so the
     // top edge is put back.
-    let position = window.outer_position()?;
-    set_height(&window, height)?;
-    window.set_position(position)?;
+    report(platform::set_height(&window, height));
     redraw_shadow(&window);
     Ok(())
 }
@@ -371,14 +394,6 @@ fn corner_radius(app: &AppHandle) -> f64 {
         .and_then(|window| window.window_effects.as_ref())
         .and_then(|effects| effects.radius)
         .unwrap_or(0.0)
-}
-
-fn set_height(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
-    let width = window
-        .inner_size()?
-        .to_logical::<f64>(window.scale_factor()?)
-        .width;
-    window.set_size(LogicalSize::new(width, height))
 }
 
 fn window(app: &AppHandle) -> WebviewWindow {
