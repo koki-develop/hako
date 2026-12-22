@@ -175,16 +175,11 @@ extension Checks {
         func keyboardAlone() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
-                var focused = [SettingsWindow.focused(in: hako)]
-                for _ in 1...3 {
+                try await waitFocused("Hako の設定", hako, "the settings show")
+                for name in ["一般", "GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
-                    try await pause(.milliseconds(300))
-                    focused.append(SettingsWindow.focused(in: hako))
+                    try await waitFocused(name, hako, "Tab is pressed")
                 }
-                try check(
-                    focused == ["Hako の設定", "一般", "GitHub", "ログイン時に起動"],
-                    "Tab goes from the page through all there is to press, and went"
-                        + " to \(focused)")
                 try await Keyboard.press(.space)
                 try await waitLaunchAtLogin(true, hako, "Space is pressed on the switch")
                 try await Keyboard.press(.space)
@@ -334,6 +329,18 @@ private func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
 
 private func isInDock() -> Bool {
     (try? Desktop.dockIcon("Hako")) != nil
+}
+
+/// Waits until the keyboard works on what has the name in the settings, the page
+/// itself by the title of the window. For a moment after the settings show,
+/// assistive technology may read that it works on nothing.
+private func waitFocused(_ name: String, _ hako: Hako, _ when: String) async throws {
+    try await wait(
+        for: "the keyboard works on \(name) once \(when)", in: hako,
+        seen: "it works on \(SettingsWindow.focused(in: hako))"
+    ) {
+        SettingsWindow.focused(in: hako) == name
+    }
 }
 
 /// Waits until the switch says whether macOS starts Hako at login, and macOS is
