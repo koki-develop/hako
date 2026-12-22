@@ -89,18 +89,20 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
             let hidden = FileManager.default.temporaryDirectory.appending(
                 path: "hidden-\(way).png")
             let frames: [Frame]
-            let hiddenAt: Double
+            let hidingAt: Double
+            let pictureAt: Double
             let pressedAt: Double
             let whileHidden: Look
             do {
                 let started = ContinuousClock.now
                 try await pause(.seconds(2))
+                hidingAt = Recording.now()
                 try await way.hide()
                 try await Launcher.waitHidden(
                     hako, "\(name) hides the launcher while it shows typed text")
-                hiddenAt = Recording.now()
                 try await pause(.seconds(1))
                 try Screen.shootAll(to: hidden)
+                pictureAt = Recording.now()
                 whileHidden = try Look.measure(
                     picture: hidden, left: Int(frame.minX), top: Int(placement.top),
                     width: Int(frame.width))
@@ -119,7 +121,8 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
             }
 
             let verdict = ReopenVerdict(
-                frames, hiddenAt: hiddenAt, pressedAt: pressedAt, whileHidden: whileHidden)
+                frames, hidingAt: hidingAt, pictureAt: pictureAt, pressedAt: pressedAt,
+                whileHidden: whileHidden)
             let problems = verdict.problems(hiddenBy: name)
             if !problems.isEmpty {
                 let text =
