@@ -1,23 +1,189 @@
-//! The global hotkeys. Every key Hako listens for system-wide is defined in
-//! this file, so making them configurable has one place to start from.
+//! The global hotkeys, each of which does an [`Action`], and choosing another
+//! by pressing it, which any page can ask for.
 
-use tauri::AppHandle;
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+mod key;
+mod listener;
+mod platform;
 
-use crate::launcher;
+use std::sync::{Mutex, MutexGuard};
 
-/// Option+Space shows the launcher, or hides it when it is showing.
-fn toggle_launcher() -> Shortcut {
-    Shortcut::new(Some(Modifiers::ALT), Code::Space)
+use serde::{Deserialize, Serialize};
+use tauri::async_runtime::{Sender, channel};
+use tauri::{AppHandle, Manager, Window, WindowEvent};
+
+use crate::{launcher, preferences};
+use key::Hotkey;
+use listener::{End, Heard, Listener};
+use platform::{ThisMac, Told};
+
+/// What a hotkey does. A new one is added here and in [`Action::ALL`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    /// Shows the launcher, or hides it when it is showing.
+    Launcher,
 }
 
-/// Starts listening for the hotkeys. Fails when another app holds one of them.
-pub fn register(app: &AppHandle) -> Result<(), tauri_plugin_global_shortcut::Error> {
-    app.global_shortcut()
-        .on_shortcut(toggle_launcher(), |app, _shortcut, event| {
-            if let ShortcutState::Pressed = event.state {
-                log::info!("Option+Space pressed");
+impl Action {
+    const ALL: [Action; 1] = [Action::Launcher];
+
+    /// The name its hotkey is kept under.
+    fn setting(self) -> &'static str {
+        match self {
+            Action::Launcher => "launcherHotkey",
+        }
+    }
+
+    fn default_hotkey(self) -> Hotkey {
+        match self {
+            Action::Launcher => Hotkey::OPTION_SPACE,
+        }
+    }
+
+    fn run(self, app: &AppHandle) {
+        match self {
+            Action::Launcher => {
+                log::info!("the hotkey of the launcher was pressed");
                 launcher::toggle(app);
             }
-        })
+        }
+    }
+}
+
+/// How choosing a hotkey ended, as the page shows it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chosen {
+    /// What the hotkey reads as now.
+    hotkey: String,
+    /// What was pressed and cannot be the hotkey.
+    refused: Option<String>,
+}
+
+struct Asked {
+    action: Action,
+    answer: Sender<Chosen>,
+}
+
+pub struct State {
+    listener: Mutex<Listener<ThisMac, Asked>>,
+}
+
+impl State {
+    pub fn new() -> State {
+        State {
+            listener: Mutex::new(Listener::new(ThisMac)),
+        }
+    }
+}
+
+/// Starts listening for the hotkeys.
+pub fn start(app: &AppHandle) -> Result<(), String> {
+    let handle = app.clone();
+    platform::start(move |told| hear(&handle, told))?;
+    for action in Action::ALL {
+        let hotkey = preferences::read(action.setting()).unwrap_or(action.default_hotkey());
+        listener(app).listen(action, hotkey)?;
+    }
+    Ok(())
+}
+
+/// What the hotkey of the action reads as. On the main thread.
+pub fn name(app: &AppHandle, action: Action) -> String {
+    let hotkey = listener(app).hotkey(action);
+    hotkey
+        .unwrap_or(action.default_hotkey())
+        .name(platform::printed)
+}
+
+/// Has the next key the user presses become the hotkey of the action, and
+/// answers once that ended, with a new hotkey or without.
+#[tauri::command]
+pub async fn choose_hotkey(app: AppHandle, action: Action) -> Result<Chosen, String> {
+    let (answer, mut answered) = channel(1);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        stop(&handle);
+        let started = listener(&handle).choose(action, Asked { action, answer });
+        if let Err(error) = started {
+            log::error!("failed to start choosing a hotkey: {error}");
+        }
+    })
+    .map_err(|error| error.to_string())?;
+    answered
+        .recv()
+        .await
+        .ok_or_else(|| "no hotkey could be chosen".to_owned())
+}
+
+/// Leaves the hotkey as it is when one is being chosen.
+#[tauri::command]
+pub fn stop_choosing_hotkey(app: AppHandle) {
+    stop(&app);
+}
+
+/// A window that loses the keyboard hears no more keys.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if matches!(event, WindowEvent::Focused(false) | WindowEvent::Destroyed) {
+        stop(window.app_handle());
+    }
+}
+
+fn stop(app: &AppHandle) {
+    let ended = listener(app).stop();
+    if let Some((asked, end)) = ended {
+        answer(app, asked, end);
+    }
+}
+
+/// Returns whether no one else is to have the key.
+fn hear(app: &AppHandle, told: Told) -> bool {
+    // The lock is let go before anything is done.
+    let heard = {
+        let mut listener = listener(app);
+        match told {
+            Told::HotkeyPressed(id) => listener.hotkey_pressed(id),
+            Told::KeyPressed { keys, repeated } => listener.key_pressed(keys, repeated),
+            Told::HotkeyReleased(id) => {
+                listener.hotkey_released(id);
+                return true;
+            }
+            Told::KeyReleased(key) => return listener.key_released(key),
+        }
+    };
+    let Heard { kept, act, ended } = heard;
+    if let Some((asked, end)) = ended {
+        answer(app, asked, end);
+    }
+    if let Some(action) = act {
+        action.run(app);
+    }
+    kept
+}
+
+fn answer(app: &AppHandle, asked: Asked, end: End) {
+    let Asked { action, answer } = asked;
+    if let End::Changed(hotkey) = end {
+        match preferences::write(action.setting(), &hotkey) {
+            Ok(()) => log::info!("changed the hotkey: {}", action.setting()),
+            Err(error) => log::error!("failed to keep the hotkey that was chosen: {error}"),
+        }
+    }
+    let chosen = Chosen {
+        hotkey: name(app, action),
+        refused: match end {
+            End::Refused(hotkey) => Some(hotkey.name(platform::printed)),
+            End::Changed(_) | End::Unchanged => None,
+        },
+    };
+    // A page that is gone waits for no answer.
+    let _ = answer.try_send(chosen);
+}
+
+fn listener(app: &AppHandle) -> MutexGuard<'_, Listener<ThisMac, Asked>> {
+    app.state::<State>()
+        .inner()
+        .listener
+        .lock()
+        .expect("the hotkeys never get poisoned")
 }

@@ -1,10 +1,11 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import Settings from "./Settings";
 
-type Values = { launchAtLogin: boolean };
+type Values = { launcherHotkey: string; launchAtLogin: boolean };
+type Chosen = { hotkey: string; refused: string | null };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -14,23 +15,30 @@ let kept: Values;
 let version: () => string | Promise<string>;
 let read: () => Values | Promise<Values>;
 let change: (change: Partial<Values>) => Values | Promise<Values>;
+let choose: () => Promise<Chosen>;
 
 beforeEach(() => {
   calls = [];
-  kept = { launchAtLogin: false };
+  kept = values(false);
   version = () => "0.3.0";
   read = () => kept;
   change = (wanted) => {
     kept = { ...kept, ...wanted };
     return kept;
   };
+  choose = () => new Promise(() => {});
   mockIPC(async (command, args) => {
     calls.push({ command, args: args as Record<string, unknown> });
     if (command === "plugin:app|version") return version();
     if (command === "read_settings") return read();
     if (command === "change_settings") return change((args as { change: Partial<Values> }).change);
+    if (command === "choose_hotkey") return choose();
   });
 });
+
+function values(launchAtLogin: boolean): Values {
+  return { launcherHotkey: "⌥ Space", launchAtLogin };
+}
 
 async function settle() {
   await act(async () => {
@@ -67,7 +75,7 @@ function later<T>() {
 }
 
 test.each([true, false])("shows whether Hako starts at login: %s", async (launchAtLoginNow) => {
-  kept = { launchAtLogin: launchAtLoginNow };
+  kept = values(launchAtLoginNow);
   await start();
   expect(isOn()).toBe(launchAtLoginNow);
   expect(launchAtLogin().disabled).toBe(false);
@@ -92,12 +100,12 @@ test("says which category is shown, in the list and over its settings", async ()
 });
 
 test("asks to be shown once, when it has the settings and the version", async () => {
-  const values = later<Values>();
-  read = () => values.promise;
+  const settings = later<Values>();
+  read = () => settings.promise;
   await start();
   expect(callsOf("settings_ready")).toHaveLength(0);
 
-  values.resolve({ launchAtLogin: true });
+  settings.resolve(values(true));
   await settle();
   expect(callsOf("settings_ready")).toHaveLength(1);
 
@@ -119,11 +127,11 @@ test("a press turns the setting on at once, and another turns it off", async () 
   change = () => answer.promise;
   fireEvent.click(launchAtLogin());
   expect(isOn()).toBe(true);
-  answer.resolve({ launchAtLogin: true });
+  answer.resolve(values(true));
   await settle();
   expect(isOn()).toBe(true);
 
-  change = () => ({ launchAtLogin: false });
+  change = () => values(false);
   fireEvent.click(launchAtLogin());
   await settle();
   expect(isOn()).toBe(false);
@@ -135,7 +143,7 @@ test("a press turns the setting on at once, and another turns it off", async () 
 
 test("shows what Rust says came of a change", async () => {
   await start();
-  change = () => ({ launchAtLogin: false });
+  change = () => values(false);
   fireEvent.click(launchAtLogin());
   await settle();
   expect(isOn()).toBe(false);
@@ -149,9 +157,9 @@ test("pressed many times, it keeps the last choice whatever order the answers co
   for (const _ of answers) fireEvent.click(launchAtLogin());
   expect(isOn()).toBe(true);
 
-  answers[2].resolve({ launchAtLogin: true });
+  answers[2].resolve(values(true));
   await settle();
-  answers[1].resolve({ launchAtLogin: false });
+  answers[1].resolve(values(false));
   await settle();
   answers[0].reject(new Error("no"));
   await settle();
@@ -174,6 +182,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
   expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
     "一般",
     "GitHub",
+    "⌥ Space",
     "switch",
   ]);
   for (const button of pressed) {
@@ -202,4 +211,93 @@ test("tells the window in front from one behind another", async () => {
   expect(page?.dataset.inFront).toBe("false");
   fireEvent.focus(window);
   expect(page?.dataset.inFront).toBe("true");
+});
+
+function hotkey(): HTMLButtonElement {
+  return screen.getByRole<HTMLButtonElement>("button", { name: /^ランチャーを開く/ });
+}
+
+function refusal(): string | null {
+  return screen.queryByRole("alert")?.textContent ?? null;
+}
+
+// Presses the hotkey, and gives back what Rust answers it with.
+function startChoosing() {
+  const answer = later<Chosen>();
+  choose = () => answer.promise;
+  fireEvent.click(hotkey());
+  return async (chosen: Chosen) => {
+    answer.resolve(chosen);
+    await settle();
+  };
+}
+
+test("shows the hotkey of the launcher, and says what it is for", async () => {
+  kept = { ...values(false), launcherHotkey: "⌃ ⌥ K" };
+  await start();
+  expect(hotkey().textContent).toBe("⌃ ⌥ K");
+  expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());
+});
+
+test("a hotkey that cannot be read cannot be pressed", async () => {
+  read = () => Promise.reject(new Error("no"));
+  await start();
+  expect(hotkey().disabled).toBe(true);
+});
+
+test("pressed, it waits for keys, and shows the hotkey they became", async () => {
+  await start();
+  const answer = startChoosing();
+  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(document.activeElement).toBe(hotkey());
+  expect(callsOf("choose_hotkey").map((call) => call.args)).toEqual([{ action: "launcher" }]);
+
+  await answer({ hotkey: "⌃ ⌥ K", refused: null });
+  expect(hotkey().textContent).toBe("⌃ ⌥ K");
+  expect(refusal()).toBeNull();
+});
+
+test("keys that cannot be the hotkey are named under it until it is pressed again", async () => {
+  await start();
+  await startChoosing()({ hotkey: "⌥ Space", refused: "⌘ Space" });
+  expect(hotkey().textContent).toBe("⌥ Space");
+  expect(refusal()).toBe("⌘ Space は使えないキーです");
+
+  const answer = startChoosing();
+  expect(refusal()).toBeNull();
+  await answer({ hotkey: "⌥ Space", refused: null });
+  expect(refusal()).toBeNull();
+});
+
+test("waiting for keys, a press anywhere else stops it, and one on it does not", async () => {
+  await start();
+  fireEvent.pointerDown(document.body);
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(0);
+
+  const answer = startChoosing();
+  fireEvent.pointerDown(hotkey());
+  fireEvent.click(hotkey());
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(0);
+  expect(callsOf("choose_hotkey")).toHaveLength(1);
+  fireEvent.pointerDown(screen.getByRole("heading", { level: 1 }));
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+
+  await answer({ hotkey: "⌥ Space", refused: null });
+  fireEvent.pointerDown(document.body);
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+});
+
+test("the hotkey is as it was when none can be chosen", async () => {
+  await start();
+  choose = () => Promise.reject(new Error("no"));
+  fireEvent.click(hotkey());
+  await settle();
+  expect(hotkey().textContent).toBe("⌥ Space");
+});
+
+test("a page that goes away while it waits for keys stops it", async () => {
+  await start();
+  startChoosing();
+  cleanup();
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
 });

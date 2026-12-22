@@ -2,21 +2,32 @@ import CoreGraphics
 import Foundation
 
 /// The keys the checks press, by their key codes.
-public enum Key: CGKeyCode {
+public enum Key: CGKeyCode, Sendable {
     case h = 4
     case v = 9
     case q = 12
     case w = 13
-    case enter = 36
+    case four = 21
     case p = 35
+    case enter = 36
+    case k = 40
     case comma = 43
     case n = 45
     case m = 46
     case tab = 48
     case space = 49
     case escape = 53
+    case f5 = 96
     case down = 125
     case up = 126
+
+    /// What macOS says is held with the key whether it is or not: fn.
+    var always: CGEventFlags {
+        switch self {
+        case .f5, .down, .up: .maskSecondaryFn
+        default: []
+        }
+    }
 }
 
 /// Presses keys the way a person does, through the events macOS gets from the
@@ -29,7 +40,7 @@ public enum Keyboard {
 
     public static func press(_ key: Key, _ flags: CGEventFlags = []) async throws {
         try await pause(beforePress)
-        post(key.rawValue, flags)
+        post(key, flags)
     }
 
     /// Option+Space, which shows and hides the launcher.
@@ -41,9 +52,21 @@ public enum Keyboard {
     public static func press(_ key: Key, _ flags: CGEventFlags = [], times: Int) async throws {
         try await pause(beforePress)
         for _ in 0..<times {
-            post(key.rawValue, flags)
+            post(key, flags)
             try await pause(repeatInterval)
         }
+    }
+
+    /// Holds a key until it has repeated as many times.
+    public static func hold(_ key: Key, _ flags: CGEventFlags = [], repeats: Int) async throws {
+        try await pause(beforePress)
+        post(key, flags, down: true)
+        try await pause(.milliseconds(300))
+        for _ in 0..<repeats {
+            post(key, flags, down: true, repeats: true)
+            try await pause(repeatInterval)
+        }
+        post(key, flags, down: false)
     }
 
     /// Types text a character at a time, each with its own key down and up, as
@@ -71,13 +94,20 @@ public enum Keyboard {
         try await press(.v, .maskCommand)
     }
 
-    private static func post(_ key: CGKeyCode, _ flags: CGEventFlags) {
-        let source = CGEventSource(stateID: .hidSystemState)
+    private static func post(_ key: Key, _ flags: CGEventFlags) {
         for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
-            event?.flags = flags
-            event?.post(tap: .cghidEventTap)
+            post(key, flags, down: down)
             usleep(30_000)
         }
+    }
+
+    private static func post(
+        _ key: Key, _ flags: CGEventFlags, down: Bool, repeats: Bool = false
+    ) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let event = CGEvent(keyboardEventSource: source, virtualKey: key.rawValue, keyDown: down)
+        event?.flags = flags.union(key.always)
+        event?.setIntegerValueField(.keyboardEventAutorepeat, value: repeats ? 1 : 0)
+        event?.post(tap: .cghidEventTap)
     }
 }

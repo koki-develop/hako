@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { changeSettings, readSettings, type Values } from "./backend";
+import { type Change, changeSettings, readSettings, type Values } from "./backend";
 
 export type Settings = {
   // Whether they were read, or could not be.
   read: boolean;
   // Nothing until they are read, and when they cannot be.
   values: Values | null;
-  change: (change: Partial<Values>) => void;
+  change: (change: Change) => void;
+  // Shows what Rust has changed already.
+  changed: (now: Partial<Values>) => void;
 };
 
 // The settings as Rust has them. A change shows at once, and what Rust answers
@@ -31,14 +33,18 @@ export function useSettings(): Settings {
     void ask(readSettings);
   }, [ask]);
 
+  const changed = useCallback((now: Partial<Values>) => {
+    setValues((shown) => shown && { ...shown, ...now });
+  }, []);
+
   const change = useCallback(
-    (wanted: Partial<Values>) => {
-      setValues((shown) => shown && { ...shown, ...wanted });
+    (wanted: Change) => {
+      changed(wanted);
       // When a change fails, the settings are what they were.
       void ask(() => changeSettings(wanted).catch(readSettings));
     },
-    [ask],
+    [ask, changed],
   );
 
-  return { read, values, change };
+  return { read, values, change, changed };
 }

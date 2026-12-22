@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::autostart;
+use crate::hotkey::{self, Action};
 
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
@@ -19,6 +20,9 @@ const REPOSITORY: &str = "https://github.com/koki-develop/hako";
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    /// What the hotkey of the launcher reads as. `hotkey.rs` changes and keeps
+    /// it.
+    launcher_hotkey: String,
     /// Whether macOS starts Hako at login. macOS keeps it.
     launch_at_login: bool,
 }
@@ -32,11 +36,16 @@ pub struct Change {
 
 /// Where the settings are kept.
 trait Kept {
+    fn launcher_hotkey(&self) -> String;
     fn launches_at_login(&self) -> Result<bool, String>;
     fn set_launch_at_login(&self, on: bool) -> Result<(), String>;
 }
 
 impl Kept for AppHandle {
+    fn launcher_hotkey(&self) -> String {
+        hotkey::name(self, Action::Launcher)
+    }
+
     fn launches_at_login(&self) -> Result<bool, String> {
         autostart::is_enabled(self).map_err(|error| error.to_string())
     }
@@ -48,6 +57,7 @@ impl Kept for AppHandle {
 
 fn read(kept: &impl Kept) -> Result<Settings, String> {
     Ok(Settings {
+        launcher_hotkey: kept.launcher_hotkey(),
         launch_at_login: kept
             .launches_at_login()
             .map_err(|error| format!("failed to read whether Hako starts at login: {error}"))?,
@@ -102,6 +112,10 @@ mod tests {
     }
 
     impl Kept for Memory {
+        fn launcher_hotkey(&self) -> String {
+            "⌥ Space".to_owned()
+        }
+
         fn launches_at_login(&self) -> Result<bool, String> {
             Ok(*self.launch_at_login.borrow())
         }
@@ -126,7 +140,7 @@ mod tests {
         let settings = read(&kept).expect("the settings");
         assert_eq!(
             serde_json::to_value(settings).expect("JSON"),
-            serde_json::json!({ "launchAtLogin": false })
+            serde_json::json!({ "launcherHotkey": "⌥ Space", "launchAtLogin": false })
         );
     }
 

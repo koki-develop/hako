@@ -9,11 +9,14 @@ public enum Remembered {
             .appending(path: "Library/Application Support/\(try HakoApp.identifier())")
     }
 
-    /// Removes it, so that Hako starts remembering nothing.
+    /// Removes it, and the settings macOS keeps for Hako, so that Hako starts
+    /// remembering nothing.
     public static func clear() throws {
         let folder = try folder()
         if FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)
         }
+        // It fails when there are none.
+        _ = try? run("/usr/bin/defaults", ["delete", try HakoApp.identifier()])
     }
 }

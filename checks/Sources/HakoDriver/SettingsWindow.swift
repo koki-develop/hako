@@ -5,6 +5,8 @@ import Foundation
 public enum SettingsWindow {
     /// What it says in its title bar, which only assistive technology reads.
     private static let title = "Hako の設定"
+    /// The name of the setting that is the hotkey of the launcher.
+    private static let hotkeyName = "ランチャーを開く"
 
     /// The windows of the settings on the screen: the ordinary ones of Hako.
     public static func windows(of hako: Hako) -> [ScreenWindow] {
@@ -77,6 +79,43 @@ public enum SettingsWindow {
             throw CheckFailure("the settings have no switch to press")
         }
         try await click(Accessibility.frame(control))
+    }
+
+    /// What the hotkey of the launcher reads as, or what it says while it waits
+    /// for keys. Nil while there is none to press.
+    public static func hotkey(in hako: Hako) -> String? {
+        window(of: hako).flatMap(hotkeyButton).map(hotkeyWords)
+    }
+
+    /// Clicks the hotkey of the launcher.
+    public static func pressHotkey(in hako: Hako) async throws {
+        try await click(try hotkeyFrame(in: hako))
+    }
+
+    /// Where the hotkey of the launcher is, in points from the top left of the
+    /// screens.
+    public static func hotkeyFrame(in hako: Hako) throws -> CGRect {
+        guard let button = window(of: hako).flatMap(hotkeyButton) else {
+            throw CheckFailure("the settings have no hotkey to press")
+        }
+        return Accessibility.frame(button)
+    }
+
+    /// What is said under the hotkey of keys that cannot be it, or nil when
+    /// nothing is.
+    public static func refusal(in hako: Hako) -> String? {
+        window(of: hako).flatMap { window in
+            all("AXStaticText", in: window).map(words).first { $0.hasSuffix("使えないキーです") }
+        }
+    }
+
+    private static func hotkeyButton(in window: AXUIElement) -> AXUIElement? {
+        all("AXButton", in: window).first { words(of: $0).hasPrefix(hotkeyName) }
+    }
+
+    private static func hotkeyWords(_ button: AXUIElement) -> String {
+        words(of: button).dropFirst(hotkeyName.count)
+            .trimmingCharacters(in: .whitespaces)
     }
 
     public static func pressRepository(in hako: Hako) async throws {
