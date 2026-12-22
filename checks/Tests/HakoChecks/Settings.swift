@@ -139,9 +139,12 @@ extension Checks {
 
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
-                try await typeInTextEdit("y", hako)
                 if from == .fullScreen {
+                    // macOS stays on the desktop, where the settings were.
+                    try await from.leave(hako)
                     try await TextEdit.setFullScreen(false, in: hako)
+                } else {
+                    try await typeInTextEdit("y", hako)
                 }
             }
         }
@@ -322,7 +325,13 @@ private func showLauncher(_ hako: Hako) async throws {
 
 /// Types, and waits until TextEdit holds that too.
 private func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
-    let before = TextEdit.text() ?? ""
+    // While macOS slides to its space, there may be no document to read.
+    var before = ""
+    try await wait(for: "the document of TextEdit is there to read", in: hako) {
+        guard let held = TextEdit.text() else { return false }
+        before = held
+        return true
+    }
     try await Keyboard.type(text)
     try await TextEdit.wait(toHold: before + text, in: hako, "TextEdit has the keyboard")
 }
