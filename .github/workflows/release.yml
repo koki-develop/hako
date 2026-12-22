@@ -231,10 +231,10 @@ jobs:
         run: |
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output latest.json \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/latest.json"
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output update.tar.gz \
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output archive \
             "$(jq -r '.platforms["darwin-aarch64"].url' latest.json)"
           UPDATE_PUBLIC_KEY="$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)" \
-            .github/scripts/verify-update.sh latest.json update.tar.gz "$VERSION"
+            .github/scripts/verify-update.sh latest.json archive "$VERSION"
         env:
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
           VERSION: ${{ needs.release-please.outputs.version }}
