@@ -29,13 +29,11 @@ enum ClickAway: String, CaseIterable, CustomTestStringConvertible {
 /// What macOS shows over the work at hand, and the layer it does so on.
 enum ShownOver: String, CaseIterable, CustomTestStringConvertible {
     case candidates
-    case emojiPicker
     case screenshotTools
 
     var testDescription: String {
         switch self {
         case .candidates: "the candidates of an input method"
-        case .emojiPicker: "the emoji picker, on the layer of the Dock"
         case .screenshotTools: "the tools of a screenshot, on the layer of the menu bar"
         }
     }
@@ -43,7 +41,6 @@ enum ShownOver: String, CaseIterable, CustomTestStringConvertible {
     var level: CGWindowLevelKey {
         switch self {
         case .candidates: .popUpMenuWindow
-        case .emojiPicker: .dockWindow
         case .screenshotTools: .mainMenuWindow
         }
     }

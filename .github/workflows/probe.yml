@@ -38,9 +38,17 @@ jobs:
               commit: 5d0f3d0,
             }
           - {
+              runner: macos-latest,
+              xcode: Xcode_26.6,
+              what: ViewerProbe/viewer,
+              run: "50975974743",
+              dmg: hako-probe,
+              commit: de72895,
+            }
+          - {
               runner: xcode-27,
               xcode: "",
-              what: ViewerProbe,
+              what: ViewerProbe/viewer|AppInFront,
               run: "50975974743",
               dmg: hako-probe,
               commit: de72895,

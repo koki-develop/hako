@@ -33,9 +33,9 @@ enum Owner {
 
 /// How a click on a window of another process leaves the launcher, or `None`
 /// when it does not: on what macOS shows over the work at hand, such as the
-/// candidates of an input method, the emoji picker, the tools of a screenshot
-/// or a notification. Those share their layers with the Dock and the menu bar,
-/// so it takes more than the layer to tell them apart.
+/// candidates of an input method, the tools of a screenshot or a notification.
+/// Some of those are on the layers of the Dock and the menu bar, so it takes
+/// more than the layer to tell them apart.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn left_by_click(owner: Owner, layer: i64, in_the_menu_bar: bool) -> Option<Left> {
     match owner {
@@ -518,8 +518,7 @@ mod tests {
         }
     }
 
-    /// The emoji picker is on the layer of the Dock, and the tools of a
-    /// screenshot have a window on that of the menu bar.
+    /// The tools of a screenshot have a window on the layer of the menu bar.
     #[test]
     fn a_click_on_what_macos_shows_over_the_work_leaves_the_launcher_showing() {
         for layer in [0, 3, 20, 24, 25, 101, 1499] {

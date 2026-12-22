@@ -23,6 +23,11 @@ public enum Keyboard {
     /// As fast as a held key repeats.
     static let repeatInterval: Duration = .milliseconds(30)
 
+    public static func pressProbe(_ key: CGKeyCode, _ flags: CGEventFlags) async throws {
+        try await pause(beforePress)
+        post(key, flags)
+    }
+
     public static func press(_ key: Key, _ flags: CGEventFlags = []) async throws {
         try await pause(beforePress)
         post(key.rawValue, flags)

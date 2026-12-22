@@ -8,7 +8,7 @@ extension Checks {
             say(
                 "PROBE \(name): launcher \(Launcher.windows(of: hako).count) input \(ProbeHelp.input(hako)) front \(ProbeHelp.front()) TextEdit \(TextEdit.text() ?? "nil")"
             )
-            for window in ScreenWindow.onScreen() where window.layer >= 0 && window.layer < 24 {
+            for window in ScreenWindow.onScreen() where window.layer >= 0 && window.layer != 25 {
                 say("PROBE   \(window.layer) \(window.owner) \(window.pid) \(window.frame)")
             }
         }
@@ -24,19 +24,26 @@ extension Checks {
                 try await Keyboard.type("abc")
                 try await Task.sleep(for: .seconds(1))
                 dump("before the picker", hako)
-                try await Keyboard.press(.space, [.maskControl, .maskCommand])
-                for n in 1...4 {
-                    try await Task.sleep(for: .milliseconds(700))
-                    dump("picker \(n)", hako)
+                try await Keyboard.pressProbe(23, [.maskShift, .maskCommand])
+                for n in 1...3 {
+                    try await Task.sleep(for: .seconds(1))
+                    dump("tools \(n)", hako)
                 }
-                guard
-                    let frame = ScreenWindow.onScreen().first(where: {
-                        $0.owner == "Emoji & Symbols" && $0.frame.width > 40
-                    })?.frame
-                else { return }
-                try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+                try await Pointer.click(at: CGPoint(x: 500, y: 450))
+                try await Task.sleep(for: .seconds(1))
+                dump("after a click on the screen", hako)
+                let tools = ScreenWindow.onScreen().first {
+                    $0.owner == "Screenshot" && $0.frame.height < 200
+                }
+                say("PROBE tools \(String(describing: tools?.frame))")
+                if let frame = tools?.frame {
+                    try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+                    try await Task.sleep(for: .seconds(1))
+                    dump("after a click on the tools", hako)
+                }
+                try await Keyboard.press(.escape)
                 try await Task.sleep(for: .seconds(2))
-                dump("after a click in the picker", hako)
+                dump("after Escape", hako)
             }
         }
 
