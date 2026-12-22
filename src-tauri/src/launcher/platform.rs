@@ -1,7 +1,7 @@
 //! What only macOS can do for the launcher, besides its panel (`panel.rs`):
 //! tell which material the window effect put behind the page, finish the panel
-//! to it, and tell whether Hako is in front and which version of macOS it runs
-//! on.
+//! to it, tell whether Hako is in front, take it out of hiding, and tell which
+//! version of macOS it runs on.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
 /// puts there before `setup` runs. Linux has none.
@@ -63,6 +63,18 @@ mod imp {
         MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
     }
 
+    /// Has macOS take Hako as an app that is not hidden, without bringing it to
+    /// the front. The panel shows either way, but macOS tells assistive
+    /// technology of no window of an app that is hidden.
+    pub fn unhide() {
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            if app.isHidden() {
+                app.unhideWithoutActivation();
+            }
+        }
+    }
+
     /// The major version of macOS Hako runs on.
     pub fn macos_version() -> u64 {
         let major = NSProcessInfo::processInfo()
@@ -122,10 +134,12 @@ mod imp {
         false
     }
 
+    pub fn unhide() {}
+
     /// Linux is no version of macOS.
     pub fn macos_version() -> u64 {
         0
     }
 }
 
-pub use imp::{finish, is_in_front, macos_version};
+pub use imp::{finish, is_in_front, macos_version, unhide};

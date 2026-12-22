@@ -33,8 +33,7 @@ extension Checks {
     @Suite struct AppInFront {
         @Test("Escape gives the keyboard back, after typing and after a click in the launcher")
         func escape() async throws {
-            try await withHako(["--login"]) { hako in
-                try await TextEdit.typeInEmptyDocument("1")
+            try await withHakoOverTextEdit { hako in
                 try await showAndType(hako)
                 try await escapeAndType("2", hako, holding: "12")
                 try await showAndType(hako)
@@ -65,8 +64,7 @@ extension Checks {
 
         @Test("a click away from the launcher hides it", arguments: ClickAway.allCases)
         func clickAway(_ away: ClickAway) async throws {
-            try await withHako(["--login"]) { hako in
-                try await TextEdit.typeInEmptyDocument("1")
+            try await withHakoOverTextEdit { hako in
                 try TextEdit.place(try await Desktop.usableArea())
                 try await showAndType(hako)
                 try await Pointer.click(at: try away.point(hako))
@@ -83,8 +81,7 @@ extension Checks {
         /// choosing one with the pointer is not leaving the launcher.
         @Test("a click on what macOS shows over the launcher leaves it showing")
         func overlay() async throws {
-            try await withHako(["--login"]) { hako in
-                try await TextEdit.typeInEmptyDocument("1")
+            try await withHakoOverTextEdit { hako in
                 try TextEdit.place(try await Desktop.usableArea())
                 try await showAndType(hako)
                 let point = try besideTheLauncher(hako)
@@ -110,8 +107,7 @@ extension Checks {
 
         @Test("the launcher shows over an app in full screen, and gives the keyboard back")
         func fullScreen() async throws {
-            try await withHako(["--login"]) { hako in
-                try await TextEdit.typeInEmptyDocument("1")
+            try await withHakoOverTextEdit { hako in
                 try await TextEdit.setFullScreen(true, in: hako)
                 try await showAndType(hako)
                 try check(
@@ -123,8 +119,7 @@ extension Checks {
 
         @Test("Command+W and Command+M do nothing in the launcher")
         func windowKeys() async throws {
-            try await withHako(["--login"]) { hako in
-                try await TextEdit.typeInEmptyDocument("1")
+            try await withHakoOverTextEdit { hako in
                 try await showAndType(hako)
                 try await Keyboard.press(.w, .maskCommand)
                 try await Keyboard.press(.m, .maskCommand)
@@ -141,6 +136,17 @@ extension Checks {
                 try await escapeAndType("2", hako, holding: "12")
             }
         }
+    }
+}
+
+/// Starts Hako as at login, without the launcher, and once it listens for
+/// Option+Space, opens a document in TextEdit that holds "1".
+private func withHakoOverTextEdit(_ body: (Hako) async throws -> Void) async throws {
+    try await withHako(["--login"]) { hako in
+        try await Record.wait(
+            for: "Hako listens for Option+Space", in: hako, lines: "registered the global hotkeys")
+        try await TextEdit.typeInEmptyDocument("1")
+        try await body(hako)
     }
 }
 

@@ -261,6 +261,9 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
     // for an empty input ready, and sizes the window to it, while the launcher
     // is hidden.
     place(app)?;
+    if !windows::is_any_open(app) {
+        platform::unhide();
+    }
     panel::show()?;
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
@@ -295,7 +298,7 @@ fn try_hide(app: &AppHandle) -> Result<(), String> {
 /// the user opens it, from the Finder for one, and Hako would stay there with
 /// nothing to show and the keyboard: hiding it makes macOS give both back to
 /// the app that had them. With another window open, the keyboard is that
-/// window's.
+/// window's. Hako stays hidden until the launcher shows again.
 fn leave_the_front(app: &AppHandle) -> Result<(), String> {
     if !platform::is_in_front() || windows::is_any_open(app) {
         return Ok(());
