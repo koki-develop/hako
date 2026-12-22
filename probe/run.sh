@@ -38,7 +38,11 @@ scene() {
   ps -axo time,comm | awk "/hako|WindowServer/"
   echo "after: $(where)"
 }
-scene quick 11 --probe=200
+defaults read com.apple.universalaccess reduceMotion
+defaults write com.apple.universalaccess reduceMotion -bool false
+scene quick 9 --probe=200
+scene again 9 --probe=200
+scene third 9 --probe=200
 scene menu 13 --probe-fail=5000
 defaults write com.apple.universalaccess reduceMotion -bool true
 scene calm 9 --probe-fail=200
