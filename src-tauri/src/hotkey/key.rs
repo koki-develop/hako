@@ -82,6 +82,10 @@ impl Hotkey {
         command: false,
     };
 
+    pub fn has_modifiers(&self) -> bool {
+        self.control || self.option || self.shift || self.command
+    }
+
     /// Whether it can be pressed without typing: with more than Shift held, or
     /// a function key.
     pub fn is_apart_from_typing(&self) -> bool {

@@ -57,16 +57,33 @@ public enum Keyboard {
         }
     }
 
-    /// Holds a key until it has repeated as many times.
-    public static func hold(_ key: Key, _ flags: CGEventFlags = [], repeats: Int) async throws {
+    /// Presses keys together as fingers do: Command and the like first, each with
+    /// an event of its own, which `press` leaves out, and they are let go last.
+    /// The key repeats as many times before that.
+    public static func chord(_ key: Key, _ flags: CGEventFlags, repeats: Int = 0) async throws {
+        let modifiers = [
+            (CGEventFlags.maskControl, CGKeyCode(59)), (.maskAlternate, 58), (.maskShift, 56),
+            (.maskCommand, 55),
+        ].filter { flags.contains($0.0) }
         try await pause(beforePress)
+        var held: CGEventFlags = []
+        for (flag, code) in modifiers {
+            held.insert(flag)
+            post(code, held, down: true)
+            try await pause(repeatInterval)
+        }
         post(key, flags, down: true)
-        try await pause(.milliseconds(300))
+        try await pause(repeats == 0 ? .milliseconds(60) : .milliseconds(300))
         for _ in 0..<repeats {
             post(key, flags, down: true, repeats: true)
             try await pause(repeatInterval)
         }
         post(key, flags, down: false)
+        for (flag, code) in modifiers.reversed() {
+            try await pause(repeatInterval)
+            held.remove(flag)
+            post(code, held, down: false)
+        }
     }
 
     /// Types text a character at a time, each with its own key down and up, as
@@ -104,9 +121,15 @@ public enum Keyboard {
     private static func post(
         _ key: Key, _ flags: CGEventFlags, down: Bool, repeats: Bool = false
     ) {
+        post(key.rawValue, flags.union(key.always), down: down, repeats: repeats)
+    }
+
+    private static func post(
+        _ code: CGKeyCode, _ flags: CGEventFlags, down: Bool, repeats: Bool = false
+    ) {
         let source = CGEventSource(stateID: .hidSystemState)
-        let event = CGEvent(keyboardEventSource: source, virtualKey: key.rawValue, keyDown: down)
-        event?.flags = flags.union(key.always)
+        let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+        event?.flags = flags
         event?.setIntegerValueField(.keyboardEventAutorepeat, value: repeats ? 1 : 0)
         event?.post(tap: .cghidEventTap)
     }

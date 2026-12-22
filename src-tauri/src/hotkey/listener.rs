@@ -3,9 +3,10 @@
 //!
 //! While a hotkey is chosen, Hako takes the shortcuts of macOS as its own, so
 //! that Command+Space is heard here and does not open Spotlight. They are given
-//! back however choosing ends. When it ends with a key, that is once the key is
-//! let go: a held key repeats, and the repeats would press what was given back
-//! or just chosen.
+//! back however choosing ends. When it ends with keys, that is once what is held
+//! with the key, such as Command, is let go: macOS can still act on a shortcut
+//! that it gets back right after its key, and a held key repeats, which would
+//! press what was given back or just chosen.
 
 use super::Action;
 use super::key::{Hotkey, Keys};
@@ -70,8 +71,18 @@ struct Choosing<T> {
 enum Stage<T> {
     /// Waiting for a key, and who asked.
     Open(T),
-    /// Ended with a key, which is not let go yet.
-    Held(u16),
+    /// Ended with keys that are not let go yet.
+    Held(Held),
+}
+
+struct Held {
+    hotkey: Hotkey,
+    /// Whether the keys are still pressed together: Command and the like are, or
+    /// the key alone where there are none. Until then they are not pressed anew.
+    together: bool,
+    /// Whether the key is, as far as macOS tells: with Command held, the windows
+    /// of Hako are not told of it.
+    key: bool,
 }
 
 pub struct Listener<M, T> {
@@ -146,7 +157,9 @@ impl<M: Mac, T> Listener<M, T> {
         };
         match self.stage() {
             Some(Stage::Open(_)) => return self.chosen(keys),
-            Some(Stage::Held(key)) if *key == keys.hotkey.key => return Heard::kept(true),
+            Some(Stage::Held(held)) if held.together && held.hotkey == keys.hotkey => {
+                return Heard::kept(true);
+            }
             Some(Stage::Held(_)) => {
                 self.finish();
             }
@@ -183,11 +196,45 @@ impl<M: Mac, T> Listener<M, T> {
 
     /// Returns whether no one else is to hear of it.
     pub fn key_released(&mut self, key: u16) -> bool {
-        let ended = matches!(self.stage(), Some(Stage::Held(held)) if *held == key);
-        if ended {
-            self.finish();
+        self.let_go(|held| {
+            let released = held.hotkey.key == key;
+            if released {
+                held.key = false;
+                held.together &= held.hotkey.has_modifiers();
+            }
+            released
+        })
+    }
+
+    /// Nothing of Control, Option, Shift and Command is held any more.
+    pub fn modifiers_released(&mut self) {
+        self.let_go(|held| {
+            held.together &= !held.hotkey.has_modifiers();
+            false
+        });
+    }
+
+    /// Changes what is still held of the keys that ended it, and gives back what
+    /// was waiting for that.
+    fn let_go(&mut self, change: impl FnOnce(&mut Held) -> bool) -> bool {
+        let Some(Choosing {
+            taken,
+            stage: Stage::Held(held),
+            ..
+        }) = &mut self.choosing
+        else {
+            return false;
+        };
+        let kept = change(held);
+        if !held.together {
+            for (id, _) in taken.drain(..) {
+                self.mac.unregister(id);
+            }
+            if !held.key {
+                self.finish();
+            }
         }
-        ended
+        kept
     }
 
     /// A key was pressed while a hotkey is chosen.
@@ -217,10 +264,15 @@ impl<M: Mac, T> Listener<M, T> {
                 }
             }
         };
+        let held = Stage::Held(Held {
+            hotkey: keys.hotkey,
+            together: true,
+            key: true,
+        });
         let stage = self
             .choosing
             .as_mut()
-            .map(|choosing| std::mem::replace(&mut choosing.stage, Stage::Held(keys.hotkey.key)));
+            .map(|choosing| std::mem::replace(&mut choosing.stage, held));
         Heard {
             ended: match stage {
                 Some(Stage::Open(asked)) => Some((asked, end)),
@@ -396,6 +448,12 @@ mod tests {
         (mac, listener)
     }
 
+    /// Lets go of a key and what is held with it.
+    fn let_go(listener: &mut Listener<Rc<FakeMac>, Asked>, keys: Keys) {
+        assert!(listener.key_released(keys.hotkey.key));
+        listener.modifiers_released();
+    }
+
     fn assert_given_back(mac: &FakeMac, hotkey: Hotkey) {
         assert_eq!(mac.now(), (vec![hotkey], 0));
         assert!(!mac.watching.get());
@@ -444,7 +502,7 @@ mod tests {
             let heard = listener.key_pressed(pressed, false);
             assert!(heard.kept);
             assert_eq!(heard.ended, Some(("page", End::Changed(pressed.hotkey))));
-            assert!(listener.key_released(pressed.hotkey.key));
+            let_go(&mut listener, pressed);
             assert_given_back(&mac, pressed.hotkey);
             assert_works(&mac, &mut listener, pressed.hotkey);
         }
@@ -456,7 +514,10 @@ mod tests {
         let id = mac.id_of(command_space().hotkey);
         let refused = End::Refused(command_space().hotkey);
         assert_eq!(listener.hotkey_pressed(id).ended, Some(("page", refused)));
+        // macOS would still act on it, were it given back before Command is let go.
         listener.hotkey_released(id);
+        assert_eq!(mac.now().1, 1);
+        listener.modifiers_released();
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
         assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
 
@@ -467,7 +528,7 @@ mod tests {
             heard.ended,
             Some(("page", End::Refused(mission_control().hotkey)))
         );
-        listener.key_released(UP);
+        let_go(&mut listener, mission_control());
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
     }
 
@@ -479,7 +540,7 @@ mod tests {
         });
         let heard = listener.key_pressed(keys(K, "⌘"), false);
         assert_eq!(heard.ended, Some(("page", End::Unchanged)));
-        listener.key_released(K);
+        let_go(&mut listener, keys(K, "⌘"));
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
         assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
     }
@@ -553,6 +614,7 @@ mod tests {
         // As it repeats while it is held.
         assert_eq!(listener.hotkey_pressed(id).act, None);
         listener.hotkey_released(id);
+        listener.modifiers_released();
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
         assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
     }
@@ -573,16 +635,47 @@ mod tests {
     }
 
     #[test]
-    fn until_the_key_is_let_go_its_repeats_reach_no_one() {
+    fn until_the_keys_are_let_go_their_repeats_reach_no_one() {
         let (mac, mut listener) = choosing(mac());
         listener.key_pressed(keys(K, "⌘"), false);
         assert_eq!(mac.now().1, 1);
         assert_eq!(listener.key_pressed(keys(K, "⌘"), true), Heard::kept(true));
         let id = mac.id_of(keys(K, "⌘").hotkey);
         assert_eq!(listener.hotkey_pressed(id).act, None);
-        listener.hotkey_released(id);
+
+        // Command is let go first, and the key goes on repeating without it.
+        listener.modifiers_released();
+        assert_eq!(mac.now(), (vec![keys(K, "⌘").hotkey], 0));
+        assert_eq!(listener.key_pressed(keys(K, ""), true), Heard::kept(true));
+        assert!(listener.key_released(K));
         assert_given_back(&mac, keys(K, "⌘").hotkey);
+    }
+
+    #[test]
+    fn the_hotkey_works_once_the_keys_held_with_it_are_let_go() {
+        // With Command held, macOS may not tell of the key that is let go.
+        let (mac, mut listener) = choosing(mac());
+        listener.key_pressed(keys(K, "⌘"), false);
+        listener.modifiers_released();
         assert_works(&mac, &mut listener, keys(K, "⌘").hotkey);
+        assert_given_back(&mac, keys(K, "⌘").hotkey);
+    }
+
+    #[test]
+    fn a_key_pressed_once_the_others_are_let_go_is_heard_as_ever() {
+        let (mac, mut listener) = choosing(mac());
+        listener.key_pressed(keys(K, "⌘"), false);
+        listener.modifiers_released();
+        assert_eq!(listener.key_pressed(keys(K, ""), false), Heard::kept(false));
+        assert_given_back(&mac, keys(K, "⌘").hotkey);
+    }
+
+    #[test]
+    fn keys_held_before_one_is_pressed_do_not_end_it() {
+        let (mac, mut listener) = choosing(mac());
+        listener.modifiers_released();
+        assert_eq!(mac.now().1, 1);
+        assert!(listener.key_pressed(keys(K, "⌘"), false).ended.is_some());
     }
 
     #[test]

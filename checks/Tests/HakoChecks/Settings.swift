@@ -194,7 +194,7 @@ extension Checks {
 
                 try await Keyboard.press(.tab, .maskShift)
                 try await Keyboard.press(.space)
-                try await Keyboard.press(.k, [.maskControl, .maskAlternate])
+                try await Keyboard.chord(.k, [.maskControl, .maskAlternate])
                 try await wait(
                     for: "the keys pressed after Space on the hotkey become it", in: hako,
                     seen: "\(SettingsWindow.hotkey(in: hako) as Any)"
@@ -312,7 +312,7 @@ extension Checks {
                 try await WayIn.menuBar.open(hako)
                 try await startChoosing(hako)
                 try await checkTexts(hako, "\(look), waiting for keys")
-                try await Keyboard.press(.space, .maskCommand)
+                try await Keyboard.chord(.space, .maskCommand)
                 try await wait(for: "Command+Space is refused", in: hako) {
                     SettingsWindow.refusal(in: hako) != nil
                 }

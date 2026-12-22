@@ -157,6 +157,11 @@ fn hear(app: &AppHandle, told: Told) -> bool {
                 return true;
             }
             Told::KeyReleased(key) => return listener.key_released(key),
+            Told::ModifiersReleased => {
+                listener.modifiers_released();
+                // The page counts what is held too.
+                return false;
+            }
         }
     };
     let Heard { kept, act, ended } = heard;

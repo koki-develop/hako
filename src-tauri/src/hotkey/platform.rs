@@ -17,6 +17,9 @@ pub enum Told {
         repeated: bool,
     },
     KeyReleased(u16),
+    /// Control, Option, Shift and Command are all let go, while the keys are
+    /// watched.
+    ModifiersReleased,
 }
 
 #[cfg(target_os = "macos")]
@@ -308,7 +311,8 @@ mod imp {
     fn hear_keys() -> Option<Retained<AnyObject>> {
         let heard = RcBlock::new(|event: NonNull<NSEvent>| {
             // SAFETY: AppKit passes the event, valid for the call.
-            let kept = tell(told(unsafe { event.as_ref() }));
+            let told = told(unsafe { event.as_ref() });
+            let kept = told.is_some_and(tell);
             if kept {
                 ptr::null_mut()
             } else {
@@ -319,7 +323,7 @@ mod imp {
         // what AppKit asks for.
         let watch = unsafe {
             NSEvent::addLocalMonitorForEventsMatchingMask_handler(
-                NSEventMask::KeyDown | NSEventMask::KeyUp,
+                NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged,
                 &heard,
             )
         };
@@ -329,13 +333,24 @@ mod imp {
         watch
     }
 
-    fn told(event: &NSEvent) -> Told {
+    /// Tauri passes over the monitor with a key that is let go while Command is
+    /// held (`sendEvent:` in tao), so nothing is told of that one.
+    fn told(event: &NSEvent) -> Option<Told> {
+        let held = event.modifierFlags();
+        if event.r#type() == NSEventType::FlagsChanged {
+            let released = !held.intersects(
+                NSEventModifierFlags::Control
+                    | NSEventModifierFlags::Option
+                    | NSEventModifierFlags::Shift
+                    | NSEventModifierFlags::Command,
+            );
+            return released.then_some(Told::ModifiersReleased);
+        }
         let key = event.keyCode();
         if event.r#type() == NSEventType::KeyUp {
-            return Told::KeyReleased(key);
+            return Some(Told::KeyReleased(key));
         }
-        let held = event.modifierFlags();
-        Told::KeyPressed {
+        Some(Told::KeyPressed {
             keys: Keys {
                 hotkey: Hotkey {
                     key,
@@ -347,7 +362,7 @@ mod imp {
                 function: held.contains(NSEventModifierFlags::Function),
             },
             repeated: event.isARepeat(),
-        }
+        })
     }
 
     /// What is printed on a key, in the layout the user types letters with: the

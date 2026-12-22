@@ -26,12 +26,12 @@ struct Pressed: CustomTestStringConvertible {
     static let f5 = Pressed(key: .f5, held: [], name: "F5")
 
     func press() async throws {
-        try await Keyboard.press(key, held)
+        try await Keyboard.chord(key, held)
     }
 
     /// Holds them for a second, as a slow finger does.
     func hold() async throws {
-        try await Keyboard.hold(key, held, repeats: 25)
+        try await Keyboard.chord(key, held, repeats: 25)
     }
 }
 
@@ -107,7 +107,7 @@ extension Checks {
         func refuses(_ pressed: Pressed) async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
-                for hold in [false, true] {
+                for hold in [false, false, false, true] {
                     try await startChoosing(hako)
                     try check(
                         SettingsWindow.refusal(in: hako) == nil,
@@ -158,20 +158,20 @@ extension Checks {
                 try await WayIn.launcherShortcut.open(hako)
                 try await startChoosing(hako)
                 try await Keyboard.press(.n)
-                try await Keyboard.press(.n, .maskShift)
-                try await Keyboard.press(.k, [.maskControl, .maskAlternate, .maskCommand])
+                try await Keyboard.chord(.n, .maskShift)
+                try await Keyboard.chord(.k, [.maskControl, .maskAlternate, .maskCommand])
                 try await holds("the hotkey still waits for keys", in: hako, for: .seconds(2)) {
                     SettingsWindow.hotkey(in: hako) == waiting
                 }
 
-                try await Keyboard.press(.up, .maskControl)
+                try await Keyboard.chord(.up, .maskControl)
                 try await wait(
                     for: "Control+Up shows Mission Control", in: hako,
                     seen: Evidence.onScreenWindows()
                 ) {
                     SystemShortcuts.missionControlShows()
                 }
-                try await Keyboard.press(.up, .maskControl)
+                try await Keyboard.chord(.up, .maskControl)
                 try await wait(
                     for: "Control+Up hides Mission Control", in: hako,
                     seen: Evidence.onScreenWindows()
