@@ -4,7 +4,8 @@ import Testing
 
 /// A probe, not for merge (DEV-411): what an app hidden with Command+H leaves
 /// in front, by how it came there.
-@Suite(.serialized) struct FrontProbe {
+@Suite(.serialized) final class FrontProbe {
+    private var inFront = ""
     static let rounds = 20
 
     enum Way: String, CaseIterable {
@@ -30,6 +31,8 @@ import Testing
                 note("VERDICT \(way.rawValue) error \(error)")
             }
             try? Desktop.quit("Calculator")
+            // Only a Mac that fails is of interest.
+            if round == 0, inFront != "Finder" { return }
         }
     }
 
@@ -82,7 +85,9 @@ import Testing
         try await Keyboard.press(.h, .maskCommand)
         try await pause(.seconds(2))
         note("windows after: \(windows())")
-        note("VERDICT \(way.rawValue) in front: \(try Desktop.frontmostApp())")
+        let app = try Desktop.frontmostApp()
+        inFront = app
+        note("VERDICT \(way.rawValue) in front: \(app)")
     }
 
     private func windows() -> String {

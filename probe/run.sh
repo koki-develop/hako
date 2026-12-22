@@ -14,10 +14,16 @@ lsappinfo metainfo
 "$RUNNER_TEMP/observe" "$HAKO_PROBE_LOG" &
 observer=$!
 /usr/bin/log stream --level debug --style compact \
-  --predicate '(process IN {"launchservicesd","loginwindow","WindowManager","WindowServer","hako","Finder","TextEdit","Calculator","runningboardd"}) AND (eventMessage CONTAINS[c] "front" OR eventMessage CONTAINS[c] "activ" OR eventMessage CONTAINS[c] "hid")' >"$RUNNER_TEMP/system.log" 2>&1 &
+  --predicate '(process IN {"launchservicesd","loginwindow","WindowManager","WindowServer","hako","TextEdit","Calculator"}) AND (NOT (subsystem == "com.apple.xpc")) AND (NOT (eventMessage CONTAINS "MESSAGE: reply")) AND (eventMessage CONTAINS "Process" OR eventMessage CONTAINS[c] "front" OR eventMessage CONTAINS[c] "activ" OR eventMessage CONTAINS[c] "hid")' >"$RUNNER_TEMP/system.log" 2>&1 &
 stream=$!
+echo "=== the look of this Mac"
+for domain in com.apple.spaces com.apple.WindowManager com.apple.dock; do
+  echo "--- $domain"
+  defaults read "$domain" | head -n 60
+done
 echo "=== apps at the start"
-lsappinfo list | grep -E '^ *[0-9]+\)|type=' | paste - - | cut -c1-200
+lsappinfo list | grep -E '^ *[0-9]+\)|type=' | paste - - | cut -c1-160
+lsappinfo info -long -app Finder
 HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/progress.txt" \
   swift test --package-path checks -c release --skip-build --no-parallel --filter FrontProbe >"$RUNNER_TEMP/test.txt" 2>&1
 kill "$stream"
@@ -39,7 +45,7 @@ for line in open(sys.argv[1]):
     m = re.match(r"([0-9.]+) Command\+H", line)
     if m:
         seen[way] = seen.get(way, 0) + 1
-        if seen[way] <= 2: marks.append((float(m[1]), way))
+        if seen[way] <= 1: marks.append((float(m[1]), way))
 lines = []
 for line in open(sys.argv[2], errors="replace"):
     m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line)
@@ -52,5 +58,5 @@ for t, way in marks:
     for u, line in lines:
         if t + 0.2 <= u <= t + 1.5:
             n += 1
-            if n <= 90: print(line[11:420])
+            if n <= 400: print(line[11:460])
 P
