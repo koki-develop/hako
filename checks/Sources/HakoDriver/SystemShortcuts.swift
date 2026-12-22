@@ -9,6 +9,12 @@ public enum SystemShortcuts {
         ScreenWindow.onScreen().contains { $0.owner == "Spotlight" && $0.layer < 25 }
     }
 
+    /// Quits Spotlight, which closes it. macOS starts it again.
+    public static func quitSpotlight() async throws {
+        try run("/usr/bin/killall", ["Spotlight"])
+        try await wait(for: "Spotlight is gone from the screen") { !spotlightShows() }
+    }
+
     /// Whether Mission Control shows, which the Dock draws over every window.
     public static func missionControlShows() -> Bool {
         ScreenWindow.onScreen().contains { $0.owner == "Dock" && $0.layer == 18 }

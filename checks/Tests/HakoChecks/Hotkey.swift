@@ -146,21 +146,12 @@ extension Checks {
                 try check(
                     Record.count(hotkeyPressed) == before + 1,
                     "Command+Space is told of once")
-                // Escape goes to whichever of the two has the keyboard.
-                for _ in 1...3 where SystemShortcuts.spotlightShows() {
-                    try await Keyboard.press(.escape)
-                    try await pause(.milliseconds(500), while: "Escape closes one")
-                    say(
-                        "after Escape, the launcher"
-                            + " \(Launcher.windows(of: hako).isEmpty ? "does not show" : "shows"),"
-                            + " and Spotlight"
-                            + " \(SystemShortcuts.spotlightShows() ? "shows" : "does not")")
-                }
-                try check(!SystemShortcuts.spotlightShows(), "Escape closes Spotlight")
                 try check(
                     Record.count("failed to (un)?register") == 0,
                     "macOS gives and takes back each hotkey")
             }
+            // The launcher had the keyboard, so Escape would not close it.
+            try await SystemShortcuts.quitSpotlight()
             try await withHako(["--login"] + japanese, remembering: true) { hako in
                 try await WayIn.menuBar.open(hako)
                 try await waitHotkey(pressed.name, hako)
