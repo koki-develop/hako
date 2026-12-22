@@ -87,6 +87,51 @@ extension Checks {
             }
         }
 
+        /// Switching the Mac to dark has Hako rebuild the list and the page ask
+        /// for it again, as showing the launcher does, but at a time the check
+        /// chooses: once the list is scrolled.
+        @Test("a list scrolled by hand stays where it is when the apps are listed again")
+        func staysScrolled() async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                try await waitView(hako, "every app is listed, from the first one") {
+                    $0.whole == 8 && $0.first == $0.selected && $0.selectedWhole
+                }
+                let top = Accessibility.view(of: hako)?.first ?? ""
+                let row = try point(
+                    Accessibility.middle(ofRow: top, in: hako), "the row of \(top)")
+                // Which way the wheel turns the list is a setting of the Mac. A
+                // list at its top goes one way alone, so either way these two
+                // turns leave it 200 pixels down.
+                try await Pointer.wheel(at: row, pixels: -400)
+                try await Pointer.wheel(at: row, pixels: 200)
+                try await waitView(hako, "the wheel scrolls the list away from its first app") {
+                    $0.whole >= 7 && $0.first != top && !$0.selectedWhole
+                }
+                let scrolled = Accessibility.view(of: hako)?.first ?? ""
+
+                let rebuilt = try Record.count("rebuilt the list of apps")
+                try await Appearance.setMode(.dark)
+                try await Record.wait(
+                    for: "the list of apps is rebuilt once the Mac is dark", in: hako,
+                    lines: "rebuilt the list of apps", count: rebuilt + 1)
+                try await holds(
+                    "the list stays where the wheel left it, at \(scrolled)", in: hako,
+                    for: .seconds(2)
+                ) {
+                    Accessibility.view(of: hako)?.first == scrolled
+                }
+
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the scrolled launcher")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
+                try await waitView(hako, "the list starts at its first app again") {
+                    $0.whole == 8 && $0.first == top && $0.selected == top && $0.selectedWhole
+                }
+            }
+        }
+
         @Test("Enter opens the last app of a long list")
         func openLast() async throws {
             try await withTestApps(TestApps.thirty) { apps in
