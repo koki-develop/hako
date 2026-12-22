@@ -26,6 +26,19 @@ enum ClickAway: String, CaseIterable, CustomTestStringConvertible {
     }
 }
 
+/// A click that leaves the app in front as it is.
+enum ClickInPlace: String, CaseIterable, CustomTestStringConvertible {
+    case menuBar
+    case command
+
+    var testDescription: String {
+        switch self {
+        case .menuBar: "a click on the menu bar"
+        case .command: "a Command+click on the window of another app"
+        }
+    }
+}
+
 /// What macOS shows over the work at hand, and the layer it does so on.
 enum ShownOver: String, CaseIterable, CustomTestStringConvertible {
     case candidates
@@ -82,17 +95,26 @@ extension Checks {
             }
         }
 
-        /// Hako is in front then, and nothing in the menu bar takes the keyboard.
-        @Test("a click on the menu bar gives the keyboard back when Hako was opened")
-        func menuBarWhenOpened() async throws {
-            let before = { try await TextEdit.typeInEmptyDocument("1") }
+        /// Hako is in front then, and these clicks bring no app there in its place.
+        @Test(
+            "a click that brings no app to the front gives the keyboard back when Hako was opened",
+            arguments: ClickInPlace.allCases)
+        func clickWhenOpened(_ click: ClickInPlace) async throws {
+            let before = {
+                try await TextEdit.typeInEmptyDocument("1")
+                try TextEdit.place(try await Desktop.usableArea())
+            }
             try await withHako(start: .opened, before: before) { hako in
                 try await Launcher.waitShown(hako, "opening Hako shows the launcher")
-                try await Pointer.click(at: Desktop.emptyMenuBar())
-                try await Launcher.waitHidden(hako, "a click on the menu bar hides the launcher")
+                switch click {
+                case .menuBar: try await Pointer.click(at: Desktop.emptyMenuBar())
+                case .command: try await Pointer.click(at: besideTheLauncher(hako), .maskCommand)
+                }
+                try await Launcher.waitHidden(hako, "\(click.testDescription) hides the launcher")
                 try await Keyboard.type("2")
                 try await TextEdit.wait(
-                    toHold: "12", in: hako, "TextEdit has the keyboard back")
+                    toHold: "12", in: hako,
+                    "TextEdit has the keyboard back after \(click.testDescription)")
             }
         }
 

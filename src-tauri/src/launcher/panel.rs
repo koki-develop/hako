@@ -17,7 +17,7 @@
 pub enum Left {
     /// For something else that has the keyboard, or is about to take it.
     ForAnApp,
-    /// For what takes no keyboard: the desktop, the Dock or the menu bar.
+    /// For nothing that takes the keyboard, such as the Dock or the menu bar.
     ForNoApp,
 }
 
@@ -35,13 +35,14 @@ enum Owner {
 /// when it does not: on what macOS shows over the work at hand, such as the
 /// candidates of an input method, the tools of a screenshot or a notification.
 /// Some of those are on the layers of the Dock and the menu bar, so it takes
-/// more than the layer to tell them apart.
+/// more than the layer to tell them apart. `plain` is a click with the main
+/// button and without ⌘: any other leaves the app it is on where it is.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn left_by_click(owner: Owner, layer: i64, in_the_menu_bar: bool) -> Option<Left> {
+fn left_by_click(owner: Owner, layer: i64, in_the_menu_bar: bool, plain: bool) -> Option<Left> {
     match owner {
-        Owner::App => Some(Left::ForAnApp),
-        Owner::Dock => Some(Left::ForNoApp),
-        // The desktop is on layers below those of apps.
+        Owner::App if plain => Some(Left::ForAnApp),
+        Owner::App | Owner::Dock => Some(Left::ForNoApp),
+        // The wallpaper is on layers below those of apps.
         Owner::Other if layer < 0 || in_the_menu_bar => Some(Left::ForNoApp),
         Owner::Other => None,
     }
@@ -59,10 +60,10 @@ mod imp {
     use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
         NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventMask,
-        NSFloatingWindowLevel, NSPanel, NSResponder, NSRunningApplication, NSScreen,
-        NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowAnimationBehavior,
-        NSWindowCollectionBehavior, NSWindowDidResignKeyNotification, NSWindowLevel,
-        NSWindowStyleMask,
+        NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSPanel, NSResponder,
+        NSRunningApplication, NSScreen, NSUserInterfaceItemIdentification, NSView, NSWindow,
+        NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowDidResignKeyNotification,
+        NSWindowLevel, NSWindowStyleMask,
     };
     use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect};
     use objc2_core_graphics::{
@@ -319,7 +320,13 @@ mod imp {
             // SAFETY: AppKit passes the event, valid for the call.
             let event = unsafe { event.as_ref() };
             let how = match clicked(event) {
-                Some(click) => left_by_click(click.owner, click.layer, click.in_the_menu_bar),
+                Some(click) => {
+                    let plain = event.r#type() == NSEventType::LeftMouseDown
+                        && !event
+                            .modifierFlags()
+                            .contains(NSEventModifierFlags::Command);
+                    left_by_click(click.owner, click.layer, click.in_the_menu_bar, plain)
+                }
                 None => Some(Left::ForNoApp),
             };
             if let Some(how) = how {
@@ -497,22 +504,30 @@ mod tests {
     fn a_click_on_an_app_leaves_for_it_on_whatever_layer_its_window_is() {
         for layer in [0, 3, 25, 101] {
             assert_eq!(
-                left_by_click(Owner::App, layer, false),
+                left_by_click(Owner::App, layer, false, true),
                 Some(Left::ForAnApp)
             );
         }
     }
 
     #[test]
-    fn a_click_on_the_desktop_the_dock_or_the_menu_bar_leaves_for_no_app() {
+    fn a_click_that_leaves_an_app_where_it_is_leaves_for_no_app() {
+        assert_eq!(
+            left_by_click(Owner::App, 0, false, false),
+            Some(Left::ForNoApp)
+        );
+    }
+
+    #[test]
+    fn a_click_on_the_wallpaper_the_dock_or_the_menu_bar_leaves_for_no_app() {
         for (owner, layer, in_the_menu_bar) in [
-            (Owner::Other, -2_147_483_626, false),
+            (Owner::Other, -2_147_483_624, false),
             (Owner::Dock, 20, false),
             (Owner::Other, 24, true),
             (Owner::Other, 25, true),
         ] {
             assert_eq!(
-                left_by_click(owner, layer, in_the_menu_bar),
+                left_by_click(owner, layer, in_the_menu_bar, true),
                 Some(Left::ForNoApp)
             );
         }
@@ -522,7 +537,7 @@ mod tests {
     #[test]
     fn a_click_on_what_macos_shows_over_the_work_leaves_the_launcher_showing() {
         for layer in [0, 3, 20, 24, 25, 101, 1499] {
-            assert_eq!(left_by_click(Owner::Other, layer, false), None);
+            assert_eq!(left_by_click(Owner::Other, layer, false, true), None);
         }
     }
 }

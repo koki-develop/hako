@@ -64,7 +64,7 @@ public final class Hako {
                 opened =
                     NSRunningApplication.runningApplications(
                         withBundleIdentifier: identifier
-                    ).first
+                    ).first { !$0.isTerminated }
                 return opened != nil
             }
             guard let pid = opened?.processIdentifier else {
