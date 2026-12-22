@@ -98,13 +98,17 @@ pub fn install(app: &AppHandle) {
         match update.download_and_install(|_, _| {}, || {}).await {
             Ok(()) => {
                 log::info!("PROBE installed in {:?}", began.elapsed());
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    handle.cleanup_before_exit();
-                    let mut env = handle.env();
-                    env.args_os = vec![env.args_os[0].clone(), "--updated".into()];
-                    tauri::process::restart(&env);
-                });
+                let exe = std::env::current_exe().unwrap();
+                let bundle = exe.ancestors().nth(3).unwrap();
+                let opened = std::process::Command::new("/usr/bin/open")
+                    .args(["-n", "-g"])
+                    .arg(bundle)
+                    .args(["--args", "--updated"])
+                    .output();
+                log::info!("PROBE opened the new one: {opened:?}");
+                if opened.is_ok_and(|output| output.status.success()) {
+                    app.exit(0);
+                }
             }
             Err(error) => {
                 log::error!(

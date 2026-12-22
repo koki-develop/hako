@@ -64,28 +64,23 @@ private func shoot(_ name: String, _ rect: String) throws {
 }
 private func press(_ words: String) async throws {
     guard let pid = pids().first, let extra = extra(pid) else { return say("NO MENU EXTRA") }
-    // AXPress on the extra returns only once its menu closes, so it goes from a thread.
-    nonisolated(unsafe) let held = extra
-    Thread.detachNewThread { AXUIElementPerformAction(held, "AXPress" as CFString) }
-    try await pause(.seconds(1))
-    let all = items(extra)
-    say("menu: \(all.map(title))")
-    if let item = all.first(where: { title($0).hasPrefix(words) }) {
-        say(
-            "press \(title(item)): \(AXUIElementPerformAction(item, "AXPress" as CFString).rawValue)"
-        )
-    }
+    let frame = Accessibility.frameOf(extra)
+    try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+    try await pause(.milliseconds(800))
+    say("menu for \(words): \(items(extra).map(title))")
+    try await Keyboard.press(.down)
+    try await pause(.milliseconds(300))
+    try await Keyboard.press(.enter)
 }
 private func menuPicture(_ name: String) async throws {
     guard let pid = pids().first, let extra = extra(pid) else { return say("NO MENU EXTRA") }
     let frame = Accessibility.frameOf(extra)
     say("extra at \(frame)")
     try shoot(name + "-bar", "\(Int(frame.midX) - 90),0,180,\(Int(frame.maxY) + 4)")
-    nonisolated(unsafe) let held = extra
-    Thread.detachNewThread { AXUIElementPerformAction(held, "AXPress" as CFString) }
+    try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await pause(.seconds(1))
     try shoot(name + "-menu", "\(Int(frame.midX) - 110),0,330,200")
-    try run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to key code 53"])
+    try await Keyboard.press(.escape)
     try await pause(.milliseconds(500))
 }
 private func dump(_ what: String) {
@@ -126,6 +121,9 @@ private func dump(_ what: String) {
             "codesign: \((try? run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app])) ?? "BROKEN")"
         )
         say("alerts: \((try? Desktop.alerts()) ?? "?")")
+        try await Keyboard.optionSpace()
+        try await pause(.seconds(2))
+        say("after Option+Space: windows \(windows())")
         dump("a plain update")
         try await quitAll()
         // Started by launchd, as at login.
@@ -186,12 +184,11 @@ private func dump(_ what: String) {
         try readOnly.run()
         try await until("PROBE marked")
         if let extra = extra(readOnly.processIdentifier) {
-            nonisolated(unsafe) let held = extra
-            Thread.detachNewThread { AXUIElementPerformAction(held, "AXPress" as CFString) }
-            try await pause(.seconds(1))
-            if let item = items(extra).first {
-                AXUIElementPerformAction(item, "AXPress" as CFString)
-            }
+            let frame = Accessibility.frameOf(extra)
+            try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+            try await pause(.milliseconds(800))
+            try await Keyboard.press(.down)
+            try await Keyboard.press(.enter)
         }
         try await until("PROBE could not install")
         dump("on a read-only disk")

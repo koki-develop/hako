@@ -57,6 +57,13 @@ jobs:
           echo "==== PROGRESS"
           cat "$RUNNER_TEMP/progress.txt"
           tail -20 "$RUNNER_TEMP/p/out/server.txt"
+          cd "$RUNNER_TEMP/p/out" || exit 1
+          for picture in *.png; do
+            sips -Z 900 "$picture" >/dev/null
+            echo "==== PICTURE $picture"
+            base64 -b 400 -i "$picture"
+          done
+          echo "==== PICTURES END"
         timeout-minutes: 15
         env:
           HAKO_APP: ${{ runner.temp }}/p/old/Hako.app
