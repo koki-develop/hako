@@ -53,7 +53,7 @@ CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo clippy --target 
 - Run `mise trust && mise bootstrap` in a new clone before the first commit (`npm i -g @jdxcode/mise` where there is no mise). It installs the tools, the dependencies and the git hooks. The hooks lint for macOS too, so add its target first (see Commands), and without the hooks git commits unchecked and says nothing.
 - Never go around the hooks (`lefthook.yml`). Where mise is not activated in the shell, go through it: `mise exec -- git commit …`, `mise exec -- git push …`.
 - Commits follow Conventional Commits: release-please makes the version and `CHANGELOG.md` from them. Do not edit either by hand.
-- Open a pull request as a draft, and mark it ready once its review is done and the commands above pass. CI checks a draft on Linux alone, and on macOS too once it is ready (`.github/AGENTS.md`).
+- Open a pull request as a draft, and mark it ready once its review is done and the commands above pass, or sooner when the work needs what only a Mac shows. CI checks a draft on Linux alone, and on macOS too once it is ready (`.github/AGENTS.md`).
 
 ## Dependencies
 
