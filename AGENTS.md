@@ -6,7 +6,7 @@ Hako lives in the menu bar and has no Dock icon. Option+Space shows the launcher
 
 The behaviour lives in Rust (`src-tauri/src/`); the webview draws the input and the list.
 
-Each window has a page of its own: an HTML file at the root of the repository (`launcher.html`), which is an entry in `vite.config.ts` and the `url` of the window, a folder in `src/` (`src/launcher/`), and a file in `src-tauri/capabilities/` that says what the page may ask of Tauri. What the pages share is in `src/`. A command of Hako's own can be called from the page of any window: the capabilities rule over Tauri's own commands alone. What Rust says to the launcher alone (`launcher-hidden`, `launcher-shown`, `launcher-draw`) it sends to that window alone.
+Each window has a page of its own: an HTML file at the root of the repository (`launcher.html`), which is an entry in `vite.config.ts` and the `url` of the window, a folder in `src/` (`src/launcher/`), and a file in `src-tauri/capabilities/` that says what the page may ask of Tauri. What the pages share is in `src/`. A command of Hako's own can be called from the page of any window: the capabilities rule over the commands of Tauri and of its plugins. What only the launcher needs to hear (`launcher-hidden`, `launcher-shown`, `launcher-draw`) Rust sends to that window. Tauri still gives it to a `listen` without a `target` in any page, so the page of another window does not listen for those names.
 
 - `lib.rs` — wires the modules into the Tauri app.
 - `logging.rs` — the record Hako keeps of what it did and what failed (see "The record" below), and the `record_page_error` command.
