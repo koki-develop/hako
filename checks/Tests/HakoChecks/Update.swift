@@ -89,6 +89,7 @@ extension Checks {
         @Test("アップデート in the answer to who asked updates Hako")
         func fromTheAnswer() async throws {
             try await withOldHako { hako, server in
+                try await waitFound(hako, server.version)
                 try await ask(hako, isTold: "Hako v\(server.version) があります", "アップデート", "あとで")
                 try await press("アップデート", hako)
                 try await hako.waitReplaced("アップデート in the dialog updates Hako")
@@ -159,11 +160,15 @@ private func install() throws {
     try FileManager.default.copyItem(atPath: from, toPath: to)
 }
 
-/// Chooses the update in the menu once Hako has found it.
-private func chooseUpdate(_ hako: Hako, _ version: String) async throws {
+private func waitFound(_ hako: Hako, _ version: String) async throws {
     try await Record.wait(
         for: "Hako finds the newer version at the start", in: hako,
         lines: "found Hako \(NSRegularExpression.escapedPattern(for: version))")
+}
+
+/// Chooses the update in the menu once Hako has found it.
+private func chooseUpdate(_ hako: Hako, _ version: String) async throws {
+    try await waitFound(hako, version)
     try await MenuBar.choose(updateItem(version), in: hako)
 }
 

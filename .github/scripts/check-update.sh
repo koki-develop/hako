@@ -15,8 +15,10 @@ archive="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
 scripts="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=.github/scripts/swift-checks.sh
 source "$scripts/swift-checks.sh"
-mountpoint="$workdir/mount"
-mkdir "$mountpoint"
+mkdir "$workdir/mount"
+# With no symbolic link in it, as the disk image has where a person opens it:
+# the updater refuses to run from behind one.
+mountpoint="$(cd "$workdir/mount" && pwd -P)"
 trap 'hdiutil detach "$mountpoint" >/dev/null 2>&1 || true' EXIT
 
 # Signed as a release is, but with the key of the old Hako.

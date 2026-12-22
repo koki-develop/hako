@@ -42,7 +42,7 @@
   "plugins": {
     "updater": {
       "endpoints": ["https://github.com/koki-develop/hako/releases/latest/download/latest.json"],
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBRkFDMzNBMzhGRTIwOTIKUldTU0lQNDRPc1A2cXZyUkRvNnd4UEVNOU9TT21YcTJFQUZPY2NmY0ZiQUNMTXNCTk5LcEsyb0IK",
       "requireSignedVersion": true
     }
   },
