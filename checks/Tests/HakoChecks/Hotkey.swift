@@ -152,10 +152,7 @@ extension Checks {
                     Launcher.windows(of: hako).isEmpty
                 }
                 if way == .tab {
-                    try check(
-                        SettingsWindow.focused(in: hako) == "ログイン時に起動",
-                        "Tab goes on to the next setting, and went to"
-                            + " \(SettingsWindow.focused(in: hako))")
+                    try await waitFocused("ログイン時に起動", hako, "Tab is pressed")
                 }
                 try await checkOpens(.optionSpace, hako)
             }
@@ -228,6 +225,11 @@ extension Checks {
 /// Clicks the hotkey, and waits until it says that it waits for keys.
 func startChoosing(_ hako: Hako) async throws {
     try await SettingsWindow.pressHotkey(in: hako)
+    try await waitChoosing(hako)
+}
+
+/// Waits until the hotkey says that it waits for keys, and refuses none.
+func waitChoosing(_ hako: Hako) async throws {
     try await waitHotkey(waiting, refusal: nil, hako)
 }
 
