@@ -79,12 +79,6 @@ enum WayOut: String, CaseIterable, CustomTestStringConvertible {
                 SettingsWindow.windows(of: hako).isEmpty
             }
         }
-        try await wait(
-            for: "TextEdit is in front", in: hako,
-            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
-        ) {
-            try Desktop.frontmostApp() == "TextEdit" && TextEdit.isOnScreen()
-        }
         try await typeInTextEdit("x", hako)
     }
 }
@@ -139,22 +133,9 @@ extension Checks {
 
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+                try await typeInTextEdit("y", hako)
                 if from == .fullScreen {
-                    // macOS stays on the desktop, where the settings were, and
-                    // gives the keyboard to an app there.
-                    try await wait(
-                        for: "another app is in front on the desktop", in: hako,
-                        seen: "in front: \((try? Desktop.frontmostApp()) ?? "?"),"
-                            + " and TextEdit is on the screen: \(TextEdit.isOnScreen())"
-                    ) {
-                        try Desktop.frontmostApp() != "hako" && !TextEdit.isOnScreen()
-                    }
-                    let front = try Desktop.frontmostApp()
-                    say("ok: \(front) is in front on the desktop")
-                    try await from.leave(hako)
                     try await TextEdit.setFullScreen(false, in: hako)
-                } else {
-                    try await typeInTextEdit("y", hako)
                 }
             }
         }
@@ -333,12 +314,17 @@ private func showLauncher(_ hako: Hako) async throws {
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
 }
 
-/// Types, and waits until TextEdit holds that too.
+/// Waits until TextEdit is in front, types, and waits until it holds that too.
 private func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
-    // While macOS slides to its space, there may be no document to read.
     var before = ""
-    try await wait(for: "the document of TextEdit is there to read", in: hako) {
-        guard let held = TextEdit.text() else { return false }
+    try await wait(
+        for: "TextEdit is in front", in: hako,
+        seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+    ) {
+        // While macOS slides to its space, there may be no document to read.
+        guard try Desktop.frontmostApp() == "TextEdit", TextEdit.isOnScreen(),
+            let held = TextEdit.text()
+        else { return false }
         before = held
         return true
     }
