@@ -65,10 +65,12 @@ func withHako(
     }
 }
 
-/// Runs the check with the apps made beforehand, and removes them afterwards.
+/// Runs the check with the apps made beforehand, and removes them afterwards. On
+/// CI alone: one of them may be Hako, which a person has installed.
 func withTestApps(_ make: () throws -> TestApps, _ body: (TestApps) async throws -> Void)
     async throws
 {
+    try HakoApp.requireCI()
     let apps = try make()
     defer { apps.removeAll() }
     try await body(apps)

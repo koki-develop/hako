@@ -41,9 +41,12 @@ pub fn locations(home: Option<&Path>) -> Vec<Location> {
 
 /// The apps in `locations`, each once, named by `display_name`, with the
 /// items they are listed as in the look the list numbers `look`. A location
-/// that does not exist is skipped.
+/// that does not exist is skipped. Hako itself is left out: `own` is its
+/// identifier, which tells it from any other app wherever it is, whatever its
+/// file is called and wherever the Hako that runs was started from.
 pub fn collect(
     locations: &[Location],
+    own: &str,
     display_name: impl Fn(&Path) -> String,
     look: u64,
 ) -> Vec<(App, Item)> {
@@ -64,7 +67,11 @@ pub fn collect(
             if !seen.insert(real) {
                 continue;
             }
-            let mut other_names = bundle_names(&path);
+            let info = info(&path);
+            if info.identifier.as_deref() == Some(own) {
+                continue;
+            }
+            let mut other_names = info.names;
             if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
                 other_names.push(stem.to_owned());
             }
@@ -80,8 +87,8 @@ pub fn collect(
     apps
 }
 
-/// The apps in `folder` and in the folders directly inside it. What is inside
-/// an app is never looked at.
+/// The apps in `folder` and in the folders directly inside it, but not the
+/// hidden ones. What is inside an app is never looked at.
 fn bundles_in(folder: &Path) -> Vec<PathBuf> {
     let mut bundles = Vec::new();
     for path in children(folder) {
@@ -94,11 +101,18 @@ fn bundles_in(folder: &Path) -> Vec<PathBuf> {
     bundles
 }
 
+/// What is in `folder`, but not what has a name that starts with a dot, which
+/// the Finder hides: an app put there under such a name is not for people to
+/// open.
 fn children(folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
-    entries.flatten().map(|entry| entry.path()).collect()
+    entries
+        .flatten()
+        .filter(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."))
+        .map(|entry| entry.path())
+        .collect()
 }
 
 fn is_bundle(path: &Path) -> bool {
@@ -123,18 +137,30 @@ fn changed(app: &Path) -> Changed {
     }
 }
 
-/// The names the app gives itself in its Info.plist. They are the English
-/// names: the Japanese ones live in its localizations.
-fn bundle_names(app: &Path) -> Vec<String> {
+/// What an app says of itself in its Info.plist: nothing when it cannot be
+/// read.
+#[derive(Default)]
+struct Info {
+    identifier: Option<String>,
+    /// The names the app gives itself. They are the English names: the
+    /// Japanese ones live in its localizations.
+    names: Vec<String>,
+}
+
+fn info(app: &Path) -> Info {
     let Ok(plist::Value::Dictionary(info)) =
         plist::Value::from_file(app.join("Contents/Info.plist"))
     else {
-        return Vec::new();
+        return Info::default();
     };
-    ["CFBundleDisplayName", "CFBundleName"]
-        .into_iter()
-        .filter_map(|key| info.get(key)?.as_string().map(str::to_owned))
-        .collect()
+    let text = |key| info.get(key)?.as_string().map(str::to_owned);
+    Info {
+        identifier: text("CFBundleIdentifier"),
+        names: ["CFBundleDisplayName", "CFBundleName"]
+            .into_iter()
+            .filter_map(text)
+            .collect(),
+    }
 }
 
 #[cfg(test)]
@@ -146,8 +172,28 @@ mod tests {
     use crate::search::Searchable;
     use crate::testing::Folder;
 
+    /// The identifier of Hako itself in these tests.
+    const OWN: &str = "com.example.hako";
+
     fn make_app(path: &Path) {
         fs::create_dir_all(path.join("Contents")).unwrap();
+    }
+
+    /// An app whose Info.plist has these keys, each with its string.
+    fn make_app_with(path: &Path, info: &[(&str, &str)]) {
+        make_app(path);
+        let keys: String = info
+            .iter()
+            .map(|(key, value)| format!("<key>{key}</key><string>{value}</string>"))
+            .collect();
+        fs::write(
+            path.join("Contents/Info.plist"),
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>{keys}</dict></plist>"#
+            ),
+        )
+        .unwrap();
     }
 
     fn file_name(path: &Path) -> String {
@@ -156,7 +202,7 @@ mod tests {
 
     /// The file names of what `locations` collects, sorted.
     fn collected(locations: &[Location]) -> Vec<String> {
-        let mut names: Vec<String> = collect(locations, file_name, 0)
+        let mut names: Vec<String> = collect(locations, OWN, file_name, 0)
             .iter()
             .map(|(app, _)| file_name(&app.path))
             .collect();
@@ -209,6 +255,65 @@ mod tests {
     }
 
     #[test]
+    fn leaves_out_hako_itself_whatever_its_file_is_called() {
+        let folder = Folder::new();
+        let info = [("CFBundleIdentifier", OWN), ("CFBundleName", "Hako")];
+        make_app_with(&folder.join("Hako.app"), &info);
+        make_app_with(&folder.join("Utilities/Box.app"), &info);
+        make_app(&folder.join("Other.app"));
+
+        assert_eq!(
+            collected(&[Location::Folder(folder.path().to_owned())]),
+            ["Other.app"]
+        );
+    }
+
+    #[test]
+    fn keeps_another_app_that_is_called_hako() {
+        let folder = Folder::new();
+        make_app_with(
+            &folder.join("Hako.app"),
+            &[
+                ("CFBundleIdentifier", "com.example.another"),
+                ("CFBundleName", "Hako"),
+            ],
+        );
+
+        assert_eq!(
+            collected(&[Location::Folder(folder.path().to_owned())]),
+            ["Hako.app"]
+        );
+    }
+
+    #[test]
+    fn keeps_an_app_that_does_not_say_its_identifier() {
+        let folder = Folder::new();
+        make_app(&folder.join("Bare.app"));
+        make_app_with(&folder.join("Named.app"), &[("CFBundleName", "Hako")]);
+        make_app(&folder.join("Broken.app"));
+        fs::write(folder.join("Broken.app/Contents/Info.plist"), "<plist>").unwrap();
+
+        assert_eq!(
+            collected(&[Location::Folder(folder.path().to_owned())]),
+            ["Bare.app", "Broken.app", "Named.app"]
+        );
+    }
+
+    #[test]
+    fn leaves_out_hidden_apps_and_the_apps_in_hidden_folders() {
+        let folder = Folder::new();
+        make_app(&folder.join(".Hidden.app"));
+        make_app(&folder.join("Utilities/.Hidden.app"));
+        make_app(&folder.join(".Tools/Inside.app"));
+        make_app(&folder.join("Utilities/Shown.app"));
+
+        assert_eq!(
+            collected(&[Location::Folder(folder.path().to_owned())]),
+            ["Shown.app"]
+        );
+    }
+
+    #[test]
     fn looks_in_the_applications_folders_coreservices_and_the_finder() {
         let paths: Vec<String> = locations(Some(Path::new("/Users/koki")))
             .iter()
@@ -229,20 +334,17 @@ mod tests {
     #[test]
     fn finds_apps_by_the_names_in_their_info_plist() {
         let folder = Folder::new();
-        let notes = folder.join("Notes.app");
-        make_app(&notes);
-        fs::write(
-            notes.join("Contents/Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleName</key><string>Notes</string>
-<key>CFBundleDisplayName</key><string>Notes Display</string>
-</dict></plist>"#,
-        )
-        .unwrap();
+        make_app_with(
+            &folder.join("Notes.app"),
+            &[
+                ("CFBundleName", "Notes"),
+                ("CFBundleDisplayName", "Notes Display"),
+            ],
+        );
 
         let apps = collect(
             &[Location::Folder(folder.path().to_owned())],
+            OWN,
             |_| "メモ".to_owned(),
             0,
         );
@@ -261,19 +363,14 @@ mod tests {
     #[test]
     fn finds_an_app_by_its_file_name_when_its_names_differ() {
         let folder = Folder::new();
-        let code = folder.join("Visual Studio Code.app");
-        make_app(&code);
-        fs::write(
-            code.join("Contents/Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleName</key><string>Code</string>
-</dict></plist>"#,
-        )
-        .unwrap();
+        make_app_with(
+            &folder.join("Visual Studio Code.app"),
+            &[("CFBundleName", "Code")],
+        );
 
         let apps = collect(
             &[Location::Folder(folder.path().to_owned())],
+            OWN,
             |_| "Code".to_owned(),
             0,
         );
@@ -292,6 +389,7 @@ mod tests {
         let catalog = Catalog::new(|_, _| None);
         catalog.list(collect(
             &[Location::Folder(folder.path().to_owned())],
+            OWN,
             |_| "App".to_owned(),
             0,
         ));

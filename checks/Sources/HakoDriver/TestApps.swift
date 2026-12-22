@@ -13,6 +13,12 @@ public final class TestApps {
         try FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
     }
 
+    /// Where the app with the name goes.
+    private static func place(of name: String) -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Applications/\(name).app")
+    }
+
     /// The thirty apps of a list longer than the launcher shows at once. They
     /// have the same score for "hakocheck", so the shorter-then-alphabetical
     /// order lists them from 01 to 30. The first has an icon of the test colour
@@ -28,8 +34,7 @@ public final class TestApps {
     /// Makes an app. With `icon`, its icon is a square of the test colour, and
     /// without it the app has no icon of its own.
     public func make(_ name: String, icon: Bool = false) throws {
-        let bundle = FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Applications/\(name).app")
+        let bundle = Self.place(of: name)
         bundles.append(bundle)
         let contents = bundle.appending(path: "Contents")
         try FileManager.default.createDirectory(
@@ -81,11 +86,19 @@ public final class TestApps {
             [.posixPermissions: 0o755], ofItemAtPath: executable.path)
     }
 
+    /// Puts a copy of the Hako under check among the apps, as if it were
+    /// installed there.
+    public func installHako() throws {
+        let bundle = Self.place(of: "Hako")
+        try FileManager.default.createDirectory(
+            at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
+        bundles.append(bundle)
+        try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
+    }
+
     /// Removes one app, as if it were deleted while Hako listed it.
     public func remove(_ name: String) throws {
-        try FileManager.default.removeItem(
-            at: FileManager.default.homeDirectoryForCurrentUser.appending(
-                path: "Applications/\(name).app"))
+        try FileManager.default.removeItem(at: Self.place(of: name))
     }
 
     /// The names of the apps that were opened, in order, as "HakoCheck02 HakoCheck30".
