@@ -27,20 +27,28 @@ jobs:
         run: probe/voiceover.sh
       - uses: $/.github/actions/setup
       - uses: $/.github/actions/rust-cache
-      - name: Build the Hako of this branch
+      - name: Build both
         run: |
+          mkdir v1 v2
           bun run tauri build --no-sign --bundles app
-          mkdir after
-          cp -R src-tauri/target/release/bundle/macos/Hako.app after/
-          codesign --force --deep --sign - after/Hako.app
+          cp -R src-tauri/target/release/bundle/macos/Hako.app v2/
+          git apply probe/v1.patch
+          bun run tauri build --no-sign --bundles app
+          cp -R src-tauri/target/release/bundle/macos/Hako.app v1/
+          codesign --force --deep --sign - v1/Hako.app
+          codesign --force --deep --sign - v2/Hako.app
       - name: Probe
         run: |
           cp probe/Probe.swift checks/Tests/HakoChecks/
           perl -pi -e 'print "    case delete = 51\n" if /case escape = 53/' checks/Sources/HakoDriver/Keyboard.swift
           swift build --package-path checks -c release --build-tests
-          osascript probe/listen.applescript >"$RUNNER_TEMP/said" 2>&1 &
-          listener=$!
-          HAKO_APP="$PWD/after/Hako.app" HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/did" \
-            swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/says' >"$RUNNER_TEMP/out" 2>&1 || tail -n 40 "$RUNNER_TEMP/out"
-          kill "$listener" || true
-          python3 -I probe/merge.py "$RUNNER_TEMP/did" "$RUNNER_TEMP/said"
+          for app in v2 v1; do
+            echo "=== $app"
+            osascript probe/listen.applescript >"$RUNNER_TEMP/said" 2>&1 &
+            listener=$!
+            rm -f "$RUNNER_TEMP/did"
+            HAKO_APP="$PWD/$app/Hako.app" HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/did" \
+              swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/says' >"$RUNNER_TEMP/out" 2>&1 || tail -n 40 "$RUNNER_TEMP/out"
+            kill "$listener" || true
+            python3 -I probe/merge.py "$RUNNER_TEMP/did" "$RUNNER_TEMP/said"
+          done

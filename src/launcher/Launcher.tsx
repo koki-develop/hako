@@ -50,6 +50,7 @@ function Launcher() {
   const [results, setResults] = useState<Results>(NO_RESULTS);
   // Whether the launcher is on the screen. Hako starts with it hidden.
   const [visible, setVisible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -220,6 +221,7 @@ function Launcher() {
   // While the launcher is hidden its list changes, and VoiceOver would name the
   // app that comes first over what the app in front has to say. So assistive
   // technology is told of a selected row only while the launcher is visible.
+  if (visible && expanded !== count > 0) setExpanded(count > 0);
   const announced = visible ? selectedHit(results) : undefined;
 
   // Points the input at the selected row, once the row is in the page. WebKit
@@ -240,7 +242,7 @@ function Launcher() {
         role="combobox"
         aria-label="検索"
         aria-autocomplete="list"
-        aria-expanded={count > 0}
+        aria-expanded={expanded}
         aria-controls={count > 0 ? LIST_ID : undefined}
         placeholder="検索"
         value={query}
@@ -261,6 +263,7 @@ function Launcher() {
         <div
           ref={listRef}
           className="hits"
+          aria-hidden={!visible}
           style={LIST_SIZES}
           onScroll={(event) => see(event.currentTarget.scrollTop)}
         >
@@ -282,7 +285,7 @@ function Launcher() {
                   className="hit"
                   style={{ marginTop: gap }}
                   role="option"
-                  aria-selected={hit === announced}
+                  aria-selected={index === results.view.selected}
                   data-selected={index === results.view.selected ? "" : undefined}
                   aria-setsize={count}
                   aria-posinset={index + 1}

@@ -10,7 +10,7 @@ private func mark(_ what: String) async throws {
 extension Checks {
   /// PROBE, not for merge.
   @Suite struct Probe {
-    @Test("what VoiceOver says", arguments: 1...2)
+    @Test("what VoiceOver says", arguments: 1...1)
     func says(round: Int) async throws {
       try await withTestApps(TestApps.thirty) { _ in
         try await withHako(japanese) { hako in
@@ -64,6 +64,24 @@ extension Checks {
       }
     }
 
+    @Test("what VoiceOver says as it opens again")
+    func saysOpeningAgain() async throws {
+      try await withHako(japanese) { hako in
+        _ = try await showAgain(hako)
+        for text in ["term", "", "calc", "", "text", "s", "", "term"] {
+          try await mark("type '\(text)'")
+          if !text.isEmpty { try await Keyboard.type(text) }
+          try await pause(.seconds(1))
+          try await mark("escape again")
+          try await Keyboard.press(.escape)
+          try await mark("option+space again")
+          try await Keyboard.optionSpace()
+          try await pause(.seconds(1))
+        }
+        try await mark("end")
+      }
+    }
+
     @Test("what VoiceOver says when it closes with nothing listed", arguments: 1...2)
     func saysClosedEmpty(round: Int) async throws {
       try await withHako(japanese) { hako in
@@ -81,7 +99,7 @@ extension Checks {
       }
     }
 
-    @Test("what VoiceOver says once an app opens", arguments: 1...3)
+    @Test("what VoiceOver says once an app opens", arguments: 1...2)
     func saysOnceOpen(round: Int) async throws {
       try await withHako(japanese) { hako in
         _ = try await showAgain(hako)
