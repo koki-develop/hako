@@ -19,7 +19,7 @@ mountpoint="$workdir/mount"
 mkdir "$mountpoint"
 
 cleanup() {
-  hdiutil detach "$mountpoint" >/dev/null 2>&1 || true
+  diskutil eject "$mountpoint" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -44,7 +44,7 @@ developer_id="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.
 # that identity.
 expected_dr="identifier \"me.koki.hako\" and $developer_id"
 
-hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg" >/dev/null
+diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg" >/dev/null
 app="$mountpoint/Hako.app"
 
 if codesign --verify --deep --strict "$app"; then
@@ -118,7 +118,7 @@ if [[ "$notarized" == true ]]; then
   notarized_by_gatekeeper "the app" --type execute "$app"
 fi
 
-hdiutil detach "$mountpoint" >/dev/null
+diskutil eject "$mountpoint" >/dev/null
 
 if codesign --verify -R "=$developer_id" "$dmg"; then
   echo "ok: the disk image is signed with the Developer ID of the team"
