@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0](https://github.com/koki-develop/hako/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* add a settings window ([#57](https://github.com/koki-develop/hako/issues/57)) ([f596396](https://github.com/koki-develop/hako/commit/f596396cc22a54c779a97dc6187f8204602d8b20))
+* give Hako its own icon ([#58](https://github.com/koki-develop/hako/issues/58)) ([77a54cc](https://github.com/koki-develop/hako/commit/77a54cc3bc0f3dc01271ee5d3b9972576b1cf291))
+* move the menu bar icon while Hako updates ([#61](https://github.com/koki-develop/hako/issues/61)) ([d29bf28](https://github.com/koki-develop/hako/commit/d29bf28bdf5f710600d14602fe634be26b608c9f))
+* move the selection with the up and down arrows ([#51](https://github.com/koki-develop/hako/issues/51)) ([087fa30](https://github.com/koki-develop/hako/commit/087fa30c23aa8753aaced6f1ff1f95cbdee2ff7a))
+* show the launcher without bringing Hako to the front ([#54](https://github.com/koki-develop/hako/issues/54)) ([9593aad](https://github.com/koki-develop/hako/commit/9593aadd810eb615fec0cc24671bf857f2d77c49))
+* update Hako by itself while it is not in use ([#60](https://github.com/koki-develop/hako/issues/60)) ([3ec17e6](https://github.com/koki-develop/hako/commit/3ec17e6720937056fad62f2f034eb5ffdffb20bf))
+* update Hako from the menu bar ([#56](https://github.com/koki-develop/hako/issues/56)) ([1f32965](https://github.com/koki-develop/hako/commit/1f32965002fd65371421abdd94fb6ff81af4c043))
+
+
+### Bug Fixes
+
+* keep a list scrolled by hand where it is, and start again from a damaged database ([#46](https://github.com/koki-develop/hako/issues/46)) ([8c23996](https://github.com/koki-develop/hako/commit/8c23996a4fb67ad9d565b47d8645fd4b270c89e2))
+* leave Hako itself and hidden apps out of the launcher ([#50](https://github.com/koki-develop/hako/issues/50)) ([bec521c](https://github.com/koki-develop/hako/commit/bec521cbaa21bcdba0b94f59a1daa581944d4401))
+
 ## [0.2.0](https://github.com/koki-develop/hako/compare/v0.1.0...v0.2.0) (2026-12-20)
 
 
