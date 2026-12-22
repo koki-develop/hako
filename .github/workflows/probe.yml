@@ -1,0 +1,44 @@
+# A probe, not for merge (DEV-411): which app macOS puts in front when the
+# settings are hidden with Command+H, and in what order the apps came there.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/settings-hide-front-app-6dcyim]
+
+concurrency:
+  group: probe
+  cancel-in-progress: true
+
+jobs:
+  front:
+    permissions:
+      actions: read
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-macos-arm64
+          path: dmg
+          run-id: 51060109094
+          github-token: ${{ github.token }}
+      - run: probe/run.sh dmg/*.dmg
+        env:
+          PART: ${{ matrix.part }}
