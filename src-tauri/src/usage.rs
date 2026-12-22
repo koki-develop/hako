@@ -193,6 +193,12 @@ mod tests {
     }
 
     #[test]
+    fn halves_after_30_days_in_milliseconds() {
+        let usage = opened_at(&[NOW]);
+        assert!(close(usage.weights(NOW + 2_592_000_000).of("app:/a"), 0.5));
+    }
+
+    #[test]
     fn weighs_nothing_for_an_item_never_opened() {
         assert!(close(Usage::default().weights(NOW).of("app:/a"), 0.0));
     }
@@ -249,10 +255,11 @@ mod tests {
         assert!(close(next.weights(NOW).of("app:/a"), 1.5));
     }
 
-    #[test]
-    fn deletes_openings_older_than_a_year() {
+    /// The times left in the database once it was opened with openings at
+    /// `times`.
+    fn kept_of(times: &[i64]) -> Vec<i64> {
         let store = Store::in_memory();
-        for at in [NOW - 366 * DAY, NOW - 364 * DAY] {
+        for at in times {
             store
                 .connection()
                 .execute(
@@ -264,17 +271,29 @@ mod tests {
         let usage = Usage::default();
         usage.attach(store, NOW).unwrap();
 
-        let kept: Vec<i64> = {
-            let store = usage.store.get().unwrap();
-            let connection = store.connection();
-            let mut statement = connection.prepare("SELECT used_at FROM item_uses").unwrap();
-            statement
-                .query_map([], |row| row.get(0))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap()
-        };
-        assert_eq!(kept, [NOW - 364 * DAY]);
+        let connection = usage.store.get().unwrap().connection();
+        let mut statement = connection.prepare("SELECT used_at FROM item_uses").unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn deletes_openings_older_than_a_year() {
+        assert_eq!(
+            kept_of(&[NOW - 366 * DAY, NOW - 364 * DAY]),
+            [NOW - 364 * DAY]
+        );
+    }
+
+    #[test]
+    fn deletes_an_opening_once_it_is_more_than_365_days_old() {
+        // In milliseconds, as the database has it.
+        let year = 31_536_000_000;
+
+        assert_eq!(kept_of(&[NOW - year - 1, NOW - year]), [NOW - year]);
     }
 
     #[test]

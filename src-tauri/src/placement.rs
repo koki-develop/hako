@@ -139,6 +139,34 @@ mod tests {
     }
 
     #[test]
+    fn follows_the_cursor_to_a_retina_display_beside_another() {
+        // 1920x1080 points at 2x, to the right of a 1512-point-wide Retina
+        // display and 100 points lower.
+        let external = Display {
+            x: 3024,
+            y: 200,
+            width: 3840,
+            height: 2160,
+            scale_factor: 2.0,
+        };
+        // The point (2000, 500), reported at the Retina display's scale.
+        let cursor = Point {
+            x: 4000.0,
+            y: 1000.0,
+        };
+
+        let position = launcher_position(cursor, RETINA, &[RETINA, external], WINDOW_WIDTH);
+
+        assert_eq!(
+            position,
+            Point {
+                x: 2097.0,
+                y: 370.0
+            }
+        );
+    }
+
+    #[test]
     fn stays_on_the_retina_display_while_the_cursor_is_on_it() {
         let external = Display {
             x: 1512,

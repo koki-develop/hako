@@ -45,6 +45,8 @@ done <<<"$crates"
   fail "rust-crates.html does not link to the source of: $(printf '%s, ' "${missing[@]}")"
 echo "ok: rust-crates.html links to the source of each of the $(wc -l <<<"$crates" | tr -d ' ') crates for $target"
 
+# The ${} in it is JavaScript's.
+# shellcheck disable=SC2016
 packages="$(node -p 'Object.entries(require(process.argv[1]).dependencies).map(([name, version]) => `${name} ${version}`).join("\n")' "$root/package.json")"
 [[ -n "$packages" ]] || fail "package.json lists no dependencies"
 missing=()

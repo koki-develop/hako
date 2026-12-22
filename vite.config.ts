@@ -19,5 +19,9 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
     include: ["src/**/*.spec.{ts,tsx}"],
+    // Vitest leaves style sheets empty otherwise, and a test reads one.
+    css: true,
+    // What a test spies on is put back before the next one.
+    restoreMocks: true,
   },
 });

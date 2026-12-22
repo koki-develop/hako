@@ -1,9 +1,13 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { StrictMode } from "react";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
+import config from "../src-tauri/tauri.conf.json";
 import App from "./App";
+
+import style from "./style.css?raw";
 
 type Hit = { id: string; name: string; icon: string };
 type Call = { command: string; args: Record<string, unknown> };
@@ -196,6 +200,16 @@ test("focuses the search input from the start", () => {
   expect(document.activeElement).toBe(searchInput());
 });
 
+test("takes what is typed as it is, with nothing corrected or filled in", () => {
+  render(<App />);
+
+  const input = searchInput();
+  expect(input.getAttribute("spellcheck")).toBe("false");
+  expect(input.getAttribute("autocorrect")).toBe("off");
+  expect(input.getAttribute("autocomplete")).toBe("off");
+  expect(input.getAttribute("autocapitalize")).toBe("off");
+});
+
 test("lists the apps that match what is typed, with the first one selected", async () => {
   await start();
 
@@ -358,6 +372,23 @@ test("searches again when the apps change, keeping the selected app", async () =
   expect(queries()).toEqual(["", "n", "n"]);
   expect(listed()).toEqual(["Nova", "メモ", "Numbers"]);
   expect(selected()).toBe("Numbers");
+});
+
+test("searches once for each change of the apps after it was taken off the page and put back", async () => {
+  // Strict mode does that to every component while Hako is developed.
+  render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(queries()).toEqual([""]);
+
+  await itemsChanged();
+
+  expect(queries()).toEqual(["", ""]);
 });
 
 test("selects the first app when the apps change before more typed text is answered", async () => {
@@ -681,6 +712,31 @@ test("fits the window as it was left when the launcher is shown again", async ()
   expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 180]);
 });
 
+test("makes the window tall enough for a page whose height is not whole", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ width: 720, height: 220.25 }),
+  );
+
+  await start();
+
+  expect(callsOf("resize_launcher").map((call) => call.args)).toEqual([{ height: 221 }]);
+});
+
+test("starts from the height the window and the input are given", async () => {
+  // The page asks for no other height while it shows the input alone, so the
+  // window has to be made as tall as the input is drawn.
+  const { height } = config.app.windows[0];
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ width: 720, height }),
+  );
+  answer = () => [];
+
+  await start();
+
+  expect(callsOf("resize_launcher")).toEqual([]);
+  expect(style).toMatch(new RegExp(`\\.search \\{[^}]*\\bheight: ${height}px;`));
+});
+
 test("lists every app that matches, and draws only the ones near the window", async () => {
   answer = () => many;
   await start();
@@ -726,6 +782,21 @@ test("reaches the last app of a long list, and opens it", async () => {
 
   press({ key: "Enter" });
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: many[29].id } }]);
+});
+
+test("tells assistive technology the place of each app in the whole list, however far it is scrolled", async () => {
+  answer = () => many;
+  await start();
+
+  scrollByHand(600);
+
+  const drawn = screen.getAllByRole("option");
+  expect(drawn[0].textContent).not.toBe("App 01");
+  for (const option of drawn) {
+    const place = many.findIndex((hit) => hit.name === option.textContent) + 1;
+    expect(option.getAttribute("aria-posinset")).toBe(String(place));
+    expect(option.getAttribute("aria-setsize")).toBe("30");
+  }
 });
 
 test("leaves the list where a scroll by hand put it", async () => {
@@ -1073,15 +1144,40 @@ test("says it is ready once", async () => {
 });
 
 test("says it is ready without the icons that have not loaded after three seconds", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  render(<App />);
+  // The page has its list, and waits for the icons from here on.
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  await act(() => vi.advanceTimersByTimeAsync(2999));
+  expect(callsOf("launcher_ready")).toEqual([]);
+
+  await act(() => vi.advanceTimersByTimeAsync(1));
+
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+test("does not wait for an icon that cannot be loaded before it says it is ready", async () => {
   await start();
+  const [failing, ...loading] = document.querySelectorAll("img");
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 2900));
+    for (const icon of loading) fireEvent.load(icon);
   });
   expect(callsOf("launcher_ready")).toEqual([]);
 
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    fireEvent.error(failing);
   });
+
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+test("does not wait for icons that had loaded before it looks at them", async () => {
+  vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+
+  await start();
 
   expect(callsOf("launcher_ready")).toHaveLength(1);
 });
