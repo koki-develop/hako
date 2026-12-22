@@ -36,7 +36,7 @@ jobs:
       - name: Probe
         run: |
           cp probe/Probe.swift checks/Tests/HakoChecks/
-          perl -pi -e 's/(\s*)case escape = 53/$1case delete = 51$&/' checks/Sources/HakoDriver/Keyboard.swift
+          perl -pi -e 'print "    case delete = 51\n" if /case escape = 53/' checks/Sources/HakoDriver/Keyboard.swift
           swift build --package-path checks -c release --build-tests
           osascript probe/listen.applescript >"$RUNNER_TEMP/said" 2>&1 &
           listener=$!

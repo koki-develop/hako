@@ -64,6 +64,23 @@ extension Checks {
       }
     }
 
+    @Test("what VoiceOver says when it closes with nothing listed", arguments: 1...2)
+    func saysClosedEmpty(round: Int) async throws {
+      try await withHako(japanese) { hako in
+        _ = try await showAgain(hako)
+        try await mark("type zzzzzz")
+        try await Keyboard.type("zzzzzz")
+        try await pause(.seconds(2))
+        try await mark("escape with nothing listed")
+        try await Keyboard.press(.escape)
+        try await pause(.seconds(3))
+        try await mark("option+space")
+        try await Keyboard.optionSpace()
+        try await pause(.seconds(2))
+        try await mark("end")
+      }
+    }
+
     @Test("what VoiceOver says once an app opens", arguments: 1...3)
     func saysOnceOpen(round: Int) async throws {
       try await withHako(japanese) { hako in
