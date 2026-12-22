@@ -33,38 +33,3 @@ export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
     </div>
   );
 }
-
-type HotkeyRowProps = {
-  name: string;
-  // What the hotkey reads as, such as "⌥ Space".
-  hotkey: string;
-  recording: boolean;
-  // The keys that were pressed and cannot be the hotkey.
-  refused: string | null;
-  onRecord: () => void;
-};
-
-export function HotkeyRow({ name, hotkey, recording, refused, onRecord }: HotkeyRowProps) {
-  const id = useId();
-  const keys = useId();
-  return (
-    <div className="row">
-      <span id={id}>{name}</span>
-      <button
-        type="button"
-        id={keys}
-        className="hotkey"
-        data-recording={recording}
-        aria-labelledby={`${id} ${keys}`}
-        onClick={onRecord}
-      >
-        {recording ? "キーを押してください" : hotkey}
-      </button>
-      {refused !== null && (
-        <p className="refused" role="alert">
-          {refused} は使えないキーです
-        </p>
-      )}
-    </div>
-  );
-}
