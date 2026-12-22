@@ -1,0 +1,30 @@
+# A probe, not for merge (DEV-380).
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/change-hotkey-fe4gwm]
+
+concurrency:
+  group: probe-hotkey
+  cancel-in-progress: true
+
+jobs:
+  give-back:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          swiftc -O probe/give-back.swift -o give-back
+          ./give-back
