@@ -291,9 +291,9 @@ test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends"
   await start();
   await type("n");
 
-  const moved = press({ key: "p", ctrlKey: true });
+  const up = press({ key: "p", ctrlKey: true });
   expect(selected()).toBe("メモ");
-  press({ key: "n", ctrlKey: true });
+  const down = press({ key: "n", ctrlKey: true });
   expect(selected()).toBe("Numbers");
   press({ key: "n", ctrlKey: true });
   press({ key: "n", ctrlKey: true });
@@ -302,16 +302,16 @@ test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends"
   expect(selected()).toBe("Numbers");
 
   // The browser would otherwise move the cursor in the input.
-  expect(moved).toBe(false);
+  expect([up, down]).toEqual([false, false]);
 });
 
 test("moves the selection one app with the down and up arrows, and stops at the ends", async () => {
   await start();
   await type("n");
 
-  const moved = press({ key: "ArrowUp" });
+  const up = press({ key: "ArrowUp" });
   expect(selected()).toBe("メモ");
-  press({ key: "ArrowDown" });
+  const down = press({ key: "ArrowDown" });
   expect(selected()).toBe("Numbers");
   press({ key: "ArrowDown" });
   press({ key: "ArrowDown" });
@@ -320,7 +320,7 @@ test("moves the selection one app with the down and up arrows, and stops at the 
   expect(selected()).toBe("Numbers");
 
   // The browser would otherwise move the cursor in the input.
-  expect(moved).toBe(false);
+  expect([up, down]).toEqual([false, false]);
 });
 
 test("moves the selection with ctrl+n and ctrl+p while Caps Lock is on", async () => {
