@@ -15,7 +15,7 @@ extension Checks {
                     // among them, so the colour is looked for with no app listed.
                     try await Keyboard.type("zzzzzz")
                     try await waitView(hako, "no app is listed for letters no app has") {
-                        $0.input == "zzzzzz" && $0.drawn == 0
+                        $0.input == "zzzzzz" && $0.drawn == 0 && !$0.expanded
                     }
                     try await Launcher.waitHeight(
                         .input, shown, hako,

@@ -20,7 +20,7 @@ import {
   runItem,
   searchItems,
 } from "./backend";
-import { drawn, MAX_HEIGHT, ROW_HEIGHT } from "./list";
+import { drawn, MAX_HEIGHT, PADDING_TOP, ROW_HEIGHT } from "./list";
 import { answered, fresh, type Results, seen, selectedHit } from "./results";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
@@ -30,6 +30,7 @@ const NO_RESULTS: Results = fresh("", NO_ANSWER);
 // The sizes the list is drawn with come from where its scrolling is worked out.
 const LIST_SIZES = {
   "--list-height": `${MAX_HEIGHT}px`,
+  "--list-padding-top": `${PADDING_TOP}px`,
   "--row-height": `${ROW_HEIGHT}px`,
 } as CSSProperties;
 // The height the window has before the page first sizes it: the input alone. It
@@ -37,13 +38,20 @@ const LIST_SIZES = {
 const INPUT_HEIGHT = 60;
 // The window as tauri.conf.json sizes it needs no sizing.
 const SIZED = Promise.resolve();
+const LIST_ID = "hits";
 
 // The input and the list under it. It searches as the text changes and as Rust
 // says the items changed, runs the item chosen, sizes the window to what it
-// shows, and keeps the keyboard in the input.
+// shows, and keeps the keyboard in the input. The input is a combobox to
+// assistive technology, which hears of the selected row through it:
+// https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
 function Launcher() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
+  // Whether the launcher is on the screen. Hako starts with it hidden.
+  const [visible, setVisible] = useState(false);
+  // Whether the input says that its list is open.
+  const [expanded, setExpanded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -94,10 +102,12 @@ function Launcher() {
     // itself while the launcher is hidden, and sizes the window to the list
     // for an empty input: it is shown with that list from its first frame.
     const stopHidden = onLauncherHidden(() => {
+      setVisible(false);
       empty();
       settle();
     });
     const stopShown = onLauncherShown(() => {
+      setVisible(true);
       // Text can still reach the input after the launcher was hidden: an input
       // method could finish what was typed once the input loses the keyboard.
       // Otherwise the list made while it was hidden stays, and so does a
@@ -207,7 +217,22 @@ function Launcher() {
     see(listRef.current?.scrollTop ?? 0, step);
   }
 
-  const rows = drawn(results.view);
+  const { rows, after } = drawn(results.view);
+
+  // While the launcher is hidden its list changes, and VoiceOver would talk of it
+  // over the app in front. So until the launcher shows again, assistive technology
+  // is told of no row, has no list to read, and is not told that the list opened.
+  if (visible && expanded !== count > 0) setExpanded(count > 0);
+  const pointedAt = visible ? selectedHit(results) : undefined;
+
+  // Points the input at the selected row, once the row is in the page. WebKit
+  // looks for the row as the attribute is written, and says nothing of one it
+  // does not find. In the JSX, React would write it before it adds the row.
+  const pointedAtId = pointedAt && rowId(pointedAt);
+  useLayoutEffect(() => {
+    if (pointedAtId) inputRef.current?.setAttribute("aria-activedescendant", pointedAtId);
+    else inputRef.current?.removeAttribute("aria-activedescendant");
+  }, [pointedAtId]);
 
   return (
     <div ref={rootRef} className="launcher" data-pointer={pointerMoved ? "" : undefined}>
@@ -215,7 +240,11 @@ function Launcher() {
         ref={inputRef}
         className="search"
         type="text"
+        role="combobox"
         aria-label="検索"
+        aria-autocomplete="list"
+        aria-expanded={expanded}
+        aria-controls={count > 0 ? LIST_ID : undefined}
         placeholder="検索"
         value={query}
         onChange={(event) => {
@@ -223,8 +252,7 @@ function Launcher() {
           search(event.target.value);
         }}
         onKeyDown={handleKeyDown}
-        // The launcher exists to type into this input, and the first time it is
-        // shown, Rust can say so before the page listens for it.
+        // The launcher exists to type into this input.
         // react-doctor-disable-next-line react-doctor/no-autofocus
         autoFocus
         spellCheck={false}
@@ -236,22 +264,27 @@ function Launcher() {
         <div
           ref={listRef}
           className="hits"
+          aria-hidden={!visible}
           style={LIST_SIZES}
           onScroll={(event) => see(event.currentTarget.scrollTop)}
         >
-          {/* Only the items near the window are drawn. The padding stands in for the rest. */}
+          {/* Only the items near the window and the selected one are drawn. The space
+              around them stands in for the rest. */}
           <ul
+            id={LIST_ID}
             className="rows"
             role="listbox"
             aria-label="候補"
-            style={{ paddingTop: rows.before, paddingBottom: rows.after }}
+            style={{ paddingBottom: after }}
           >
-            {results.hits.slice(rows.first, rows.last).map((hit, offset) => {
-              const index = rows.first + offset;
+            {rows.map(({ index, gap }) => {
+              const hit = results.hits[index];
               return (
                 <li
                   key={hit.id}
+                  id={rowId(hit)}
                   className="hit"
+                  style={{ marginTop: gap }}
                   role="option"
                   aria-selected={index === results.view.selected}
                   aria-setsize={count}
@@ -272,6 +305,13 @@ function Launcher() {
       )}
     </div>
   );
+}
+
+// The id of an item's row in the page. It comes from the item, not from its
+// place: a new first item has to be another id, or assistive technology is not
+// told that it changed. An id can hold no space.
+function rowId(hit: Hit): string {
+  return `hit-${encodeURIComponent(hit.id)}`;
 }
 
 // The down arrow moves the selection down one item and the up arrow up one, and
