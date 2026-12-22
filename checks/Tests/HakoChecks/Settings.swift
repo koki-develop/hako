@@ -140,7 +140,17 @@ extension Checks {
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
                 if from == .fullScreen {
-                    // macOS stays on the desktop, where the settings were.
+                    // macOS stays on the desktop, where the settings were, and
+                    // gives the keyboard to an app there.
+                    try await wait(
+                        for: "another app is in front on the desktop", in: hako,
+                        seen: "in front: \((try? Desktop.frontmostApp()) ?? "?"),"
+                            + " and TextEdit is on the screen: \(TextEdit.isOnScreen())"
+                    ) {
+                        try Desktop.frontmostApp() != "hako" && !TextEdit.isOnScreen()
+                    }
+                    let front = try Desktop.frontmostApp()
+                    say("ok: \(front) is in front on the desktop")
                     try await from.leave(hako)
                     try await TextEdit.setFullScreen(false, in: hako)
                 } else {

@@ -193,7 +193,8 @@ test("GitHub is opened by Rust, and the page goes nowhere", async () => {
 });
 
 test("tells the window in front from one behind another", async () => {
-  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  // As while the window is out of sight.
+  vi.spyOn(document, "hasFocus").mockReturnValue(false);
   await start();
   const page = document.querySelector<HTMLElement>("[data-in-front]");
   expect(page?.dataset.inFront).toBe("true");
