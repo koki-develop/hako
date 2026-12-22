@@ -44,6 +44,7 @@ const SIZED = Promise.resolve();
 function Launcher() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
+  const [shown, setShown] = useState(true);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -94,10 +95,12 @@ function Launcher() {
     // itself while the launcher is hidden, and sizes the window to the list
     // for an empty input: it is shown with that list from its first frame.
     const stopHidden = onLauncherHidden(() => {
+      setShown(false);
       empty();
       settle();
     });
     const stopShown = onLauncherShown(() => {
+      setShown(true);
       // Text can still reach the input after the launcher was hidden: an input
       // method could finish what was typed once the input loses the keyboard.
       // Otherwise the list made while it was hidden stays, and so does a
@@ -217,10 +220,9 @@ function Launcher() {
   const active = rows.rows.some((row) => row.index === results.view.selected)
     ? selectedHit(results)
     : undefined;
-  const activeId = active && rowId(active);
+  const activeId = shown && active ? rowId(active) : undefined;
   // PROBE: the attribute is written once the rows are in the page.
   useLayoutEffect(() => {
-    if (!LATE) return;
     if (activeId) inputRef.current?.setAttribute("aria-activedescendant", activeId);
     else inputRef.current?.removeAttribute("aria-activedescendant");
   }, [activeId]);
@@ -235,7 +237,6 @@ function Launcher() {
         aria-autocomplete="list"
         aria-expanded={count > 0}
         aria-controls={count > 0 ? "hits" : undefined}
-        aria-activedescendant={LATE ? undefined : activeId}
         aria-label="検索"
         placeholder="検索"
         value={query}
@@ -297,8 +298,6 @@ function Launcher() {
     </div>
   );
 }
-
-const LATE = import.meta.env.VITE_PROBE_LATE === "1";
 
 function rowId(hit: Hit): string {
   return `hit-${encodeURIComponent(hit.id)}`;

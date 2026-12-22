@@ -41,21 +41,12 @@ jobs:
           bun run tauri build --no-sign --bundles app
           cp -R src-tauri/target/release/bundle/macos/Hako.app after/
           codesign --force --deep --sign - after/Hako.app
-          mkdir late
-          VITE_PROBE_LATE=1 bun run tauri build --no-sign --bundles app
-          cp -R src-tauri/target/release/bundle/macos/Hako.app late/
-          codesign --force --deep --sign - late/Hako.app
       - name: Probe
         run: |
           swift build --package-path checks -c release --build-tests
-          for app in after late before; do
-            only="Probe/"
-            [[ $app == after ]] || only="Probe/says"
-            echo "=== $app"
-            osascript probe/listen.applescript >"$RUNNER_TEMP/$app.said" 2>&1 &
-            listener=$!
-            HAKO_APP="$PWD/$app/Hako.app" HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/$app.did" \
-              swift test --package-path checks -c release --skip-build --no-parallel --filter "$only" >"$RUNNER_TEMP/$app.out" 2>&1 || tail -n 40 "$RUNNER_TEMP/$app.out"
-            kill "$listener" || true
-            python3 -I probe/merge.py "$RUNNER_TEMP/$app.did" "$RUNNER_TEMP/$app.said"
-          done
+          osascript probe/listen.applescript >"$RUNNER_TEMP/said" 2>&1 &
+          listener=$!
+          HAKO_APP="$PWD/after/Hako.app" HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/did" \
+            swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/says' >"$RUNNER_TEMP/out" 2>&1 || tail -n 40 "$RUNNER_TEMP/out"
+          kill "$listener" || true
+          python3 -I probe/merge.py "$RUNNER_TEMP/did" "$RUNNER_TEMP/said"
