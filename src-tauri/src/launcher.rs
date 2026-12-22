@@ -107,9 +107,16 @@ pub fn show(app: &AppHandle) {
 }
 
 /// Hides the launcher and hands the keyboard back to the app that had it.
+/// Until the launcher is ready its panel is left alone: nothing of it is seen,
+/// and its page cannot draw off the screen.
 pub fn hide(app: &AppHandle) {
-    readiness(app).hide();
-    if let Err(error) = try_hide(app) {
+    let ready = readiness(app).hide();
+    let hidden = if ready {
+        try_hide(app)
+    } else {
+        leave_the_front(app)
+    };
+    if let Err(error) = hidden {
         log::error!("failed to hide the launcher: {error}");
     }
 }
@@ -132,7 +139,6 @@ pub fn toggle(app: &AppHandle) {
 /// Hides the launcher alone, for when another app is about to take the
 /// keyboard, or has it.
 pub fn hide_window(app: &AppHandle) {
-    readiness(app).hide();
     if let Err(error) = try_hide_window(app) {
         log::error!("failed to hide the launcher: {error}");
     }

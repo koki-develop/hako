@@ -296,6 +296,7 @@ extension Checks {
             arguments: [
                 MacLook(.light, .white), MacLook(.light, .black), MacLook(.dark, .white),
                 MacLook(.dark, .black), MacLook(.light, .black, reduceTransparency: true),
+                MacLook(.dark, .white, reduceTransparency: true),
                 MacLook(.light, .white, reduceTransparency: true, increaseContrast: true),
                 MacLook(.dark, .black, reduceTransparency: true, increaseContrast: true),
             ])
