@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn tells_the_time_in_milliseconds() {
-        // From 2026 to 2286: in seconds it would be less, in microseconds more.
+        // From December 2026 to 2286: in seconds it would be less, in microseconds more.
         assert!((NOW..10_000_000_000_000).contains(&now()), "{}", now());
     }
 

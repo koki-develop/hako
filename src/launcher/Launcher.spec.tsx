@@ -545,8 +545,9 @@ test("shows no list, and opens nothing on Enter, when no app matches", async () 
   await start();
   await type("zzz");
 
-  // An empty list would still draw the line above it.
+  // Even with no row in it, the list would draw the line above it.
   expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.querySelector(".hits")).toBeNull();
 
   press({ key: "Enter" });
 
