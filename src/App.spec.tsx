@@ -147,6 +147,12 @@ async function itemsChanged() {
   });
 }
 
+async function draw() {
+  await act(async () => {
+    await emit("launcher-draw");
+  });
+}
+
 // Presses ctrl+n as many times.
 function down(times: number) {
   for (let i = 0; i < times; i++) press({ key: "n", ctrlKey: true });
@@ -365,9 +371,7 @@ test("searches again when the apps change, keeping the selected app", async () =
   press({ key: "n", ctrlKey: true });
   answer = () => [nova, notes, numbers];
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
   expect(queries()).toEqual(["", "n", "n"]);
   expect(listed()).toEqual(["Nova", "メモ", "Numbers"]);
@@ -404,9 +408,7 @@ test("selects the first app when the apps change before more typed text is answe
   answer = () => (++asked === 1 ? new Promise(() => {}) : [notes, numbers]);
   await type("nu");
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
   expect(listed()).toEqual(["メモ", "Numbers"]);
   expect(selected()).toBe("メモ");
@@ -418,9 +420,7 @@ test("selects the first app when the selected app is gone after the apps change"
   press({ key: "n", ctrlKey: true });
   answer = () => [nova, notes];
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
   expect(selected()).toBe("Nova");
 });
@@ -477,9 +477,7 @@ test("keeps the selected item by its id when two items share a name", async () =
   // selected once the order changes.
   answer = () => [second, first];
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
   press({ key: "Enter" });
 
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: second.id } }]);
@@ -683,12 +681,8 @@ test("starts the list at the top, with the first app selected, when the launcher
   await type("app");
   down(12);
   expect(list().scrollTop).toBe(200);
-  await act(async () => {
-    await emit("launcher-hidden");
-  });
-  await act(async () => {
-    await emit("launcher-shown");
-  });
+  await hide();
+  await show();
 
   await type("app");
 
@@ -884,9 +878,7 @@ test("leaves the list where it is when the apps change and the selected app is s
   scrollByHand(600);
   const placed = placements();
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
   expect(placed).toEqual([]);
   expect(list().scrollTop).toBe(600);
@@ -952,9 +944,7 @@ test("starts the list at the top when the selected app is gone after the apps ch
   down(12);
   answer = () => many.filter((hit) => hit !== many[12]);
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
   expect(selected()).toBe("App 01");
   expect(list().scrollTop).toBe(0);
@@ -1077,9 +1067,7 @@ test("stops lighting the row under the pointer when the launcher is hidden", asy
   fireEvent.mouseMove(screen.getAllByRole("option")[1], { movementX: 4 });
   expect(pointerLit()).toBe(true);
 
-  await act(async () => {
-    await emit("launcher-hidden");
-  });
+  await hide();
 
   expect(pointerLit()).toBe(false);
 });
@@ -1130,9 +1118,7 @@ test("starts the list at the top when the apps change before more typed text is 
   answer = () => (++asked === 1 ? new Promise(() => {}) : many);
   await type("app ");
 
-  await act(async () => {
-    await emit("items-changed");
-  });
+  await itemsChanged();
 
   expect(selected()).toBe("App 01");
   expect(list().scrollTop).toBe(0);
@@ -1142,12 +1128,6 @@ test("starts the list at the top when the apps change before more typed text is 
 async function loadIcons() {
   await act(async () => {
     for (const icon of document.querySelectorAll("img")) fireEvent.load(icon);
-  });
-}
-
-async function draw() {
-  await act(async () => {
-    await emit("launcher-draw");
   });
 }
 

@@ -173,8 +173,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
-    use crate::store::testing::Folder;
     use crate::store::{FILE_NAME, Store};
+    use crate::testing::Folder;
 
     /// Some time in December 2026.
     const NOW: i64 = 1_797_000_000_000;
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn keeps_the_openings_in_the_database_for_the_next_run() {
         let folder = Folder::new();
-        let path = folder.path().join(FILE_NAME);
+        let path = folder.join(FILE_NAME);
         let first = Usage::default();
         Store::open(&path, |store| first.attach(store, NOW)).unwrap();
         first.record("app:/a", NOW - 30 * DAY).unwrap();
@@ -328,7 +328,7 @@ mod tests {
     /// The path of a database in `folder` with 2,000 openings in it, more
     /// than one page of the file holds, once `change` has been at it.
     fn database(folder: &Folder, change: impl FnOnce(&rusqlite::Connection)) -> PathBuf {
-        let path = folder.path().join(FILE_NAME);
+        let path = folder.join(FILE_NAME);
         let store = Store::open(&path, Ok).unwrap();
         let connection = store.connection();
         connection

@@ -1,32 +1,28 @@
 //! What the tests of the apps share.
 
-use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
-/// A new, empty folder under the system's temporary folder, removed when
-/// dropped.
-pub struct TempFolder(pub PathBuf);
+use super::catalog::App;
+use super::icons::Changed;
+use crate::items::Item;
 
-impl TempFolder {
-    pub fn new() -> TempFolder {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let folder = std::env::temp_dir().join(format!(
-            "hako-apps-{}-{}",
-            std::process::id(),
-            COUNT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&folder).unwrap();
-        TempFolder(folder)
-    }
-
-    pub fn join(&self, path: &str) -> PathBuf {
-        self.0.join(path)
-    }
+/// An app named as its file is, whose folder and Info.plist last changed
+/// `seconds` after 1970, and its item, in the look Hako starts in.
+pub fn app(path: &str, seconds: u64) -> (App, Item) {
+    app_in(path, seconds, 0)
 }
 
-impl Drop for TempFolder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+/// The same, in the look numbered `look`.
+pub fn app_in(path: &str, seconds: u64, look: u64) -> (App, Item) {
+    let name = Path::new(path).file_stem().unwrap().to_string_lossy();
+    App::new(path.into(), &name, &[], changed_at(seconds), look)
+}
+
+pub fn changed_at(seconds: u64) -> Changed {
+    let time = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+    Changed {
+        folder: time,
+        info_plist: time,
     }
 }
