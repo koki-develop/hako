@@ -30,7 +30,7 @@ import Testing
 private let onTextEdit = CGPoint(x: 520, y: 640)
 private let onOther = CGPoint(x: 100, y: 640)
 
-private typealias Scenario = (Hako, TestApps) async throws -> Void
+private typealias Scenario = @Sendable (Hako, TestApps) async throws -> Void
 
 private let scenarios: [(String, Scenario)] = [
     (
