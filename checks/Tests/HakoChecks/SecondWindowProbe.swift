@@ -8,13 +8,17 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(15))) struct SecondWindowProbe {
     @Test func probe() async throws {
         try HakoApp.requireCI()
-        for (name, scenario) in scenarios {
+        let first = scenarios[0]
+        let short = scenarios.filter { "BF".contains($0.0.first ?? " ") }
+        for (name, scenario) in [first, first, first, first] + short {
             say("\n######## \(name)")
             do {
                 try await withTestApps(TestApps.init) { apps in
                     try apps.make("HakoLogGone")
                     try await withHako(["--login"]) { hako in
                         hako.opensAnAppThatFails = true
+                        try await Record.wait(
+                            for: "hotkeys", in: hako, lines: "registered the global hotkeys")
                         try await TextEdit.typeInEmptyDocument("1")
                         try TextEdit.place(CGRect(x: 500, y: 300, width: 500, height: 390))
                         try await scenario(hako, apps)
@@ -27,8 +31,8 @@ import Testing
     }
 }
 
-private let onTextEdit = CGPoint(x: 520, y: 640)
-private let onOther = CGPoint(x: 100, y: 640)
+private let onTextEdit = CGPoint(x: 520, y: 600)
+private let onOther = CGPoint(x: 100, y: 600)
 
 private typealias Scenario = @Sendable (Hako, TestApps) async throws -> Void
 
@@ -207,7 +211,15 @@ private func openOther(_ hako: Hako) async throws {
 
 private func launch(_ hako: Hako, _ text: String = "abc") async throws {
     try await Keyboard.optionSpace()
-    try await Launcher.waitShown(hako, "the launcher shows")
+    do {
+        try await Launcher.waitShown(hako, "the launcher shows")
+    } catch {
+        try await look(hako, "NOT SHOWN")
+        picture("not-shown")
+        try await Keyboard.optionSpace()
+        try await look(hako, "PRESSED AGAIN")
+        throw error
+    }
     try await Keyboard.type(text)
     try await look(hako, "launcher shown, typed \(text)")
 }

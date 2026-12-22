@@ -40,21 +40,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, xcode: Xcode_26.3, what: SecondWindowProbe }
-          - {
-              runner: macos-15,
-              xcode: Xcode_26.3,
-              what: "AppInFront|ShowAndHide|SearchAndOpen|RecordChecks|LongList|UsedFirst",
-            }
-          - { runner: macos-latest, xcode: Xcode_26.6, what: SecondWindowProbe }
-          - {
-              runner: macos-latest,
-              xcode: Xcode_26.6,
-              what: "AppInFront|ShowAndHide|SearchAndOpen|RecordChecks|LongList|UsedFirst",
-            }
-          - { runner: macos-latest, xcode: Xcode_26.6, what: "Reopen|FirstShow|Glass" }
-          - { runner: xcode-27, xcode: "", what: SecondWindowProbe }
-          - { runner: xcode-27, xcode: "", what: "AppInFront|ShowAndHide|RecordChecks" }
+          - { runner: macos-15, xcode: Xcode_26.3, what: "AppInFront|SecondWindowProbe" }
+          - { runner: macos-latest, xcode: Xcode_26.6, what: "AppInFront|SecondWindowProbe" }
+          - { runner: xcode-27, xcode: "", what: "AppInFront|SecondWindowProbe" }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
