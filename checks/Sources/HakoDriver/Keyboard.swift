@@ -9,7 +9,6 @@ public enum Key: CGKeyCode {
     case p = 35
     case n = 45
     case m = 46
-    case o = 31
     case space = 49
     case escape = 53
     case down = 125

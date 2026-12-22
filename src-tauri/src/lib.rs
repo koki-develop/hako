@@ -6,7 +6,6 @@ mod launcher;
 mod logging;
 mod menu;
 mod placement;
-mod probe;
 mod search;
 mod store;
 #[cfg(test)]
@@ -97,7 +96,6 @@ pub fn run() {
                 Ok(()) => log::info!("registered the global hotkeys"),
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
-            probe::start(app);
             tray::build(app)?;
             icon_style.watch_icon_style(app);
             remember(app, &remembered);

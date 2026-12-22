@@ -62,13 +62,7 @@ public enum Desktop {
     /// How many windows of folders the Finder shows. The desktop is a window of
     /// the Finder too, on a layer below those of apps.
     public static func finderWindows() -> Int {
-        let windows =
-            CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
-            ?? []
-        return windows.filter { window in
-            window[kCGWindowOwnerName as String] as? String == "Finder"
-                && (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
-        }.count
+        ScreenWindow.onScreen().filter { $0.owner == "Finder" && $0.layer == 0 }.count
     }
 
     public static func closeFinderWindows() throws {

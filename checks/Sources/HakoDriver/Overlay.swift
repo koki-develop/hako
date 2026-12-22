@@ -33,12 +33,7 @@ public final class Overlay {
 
     /// Whether the window is on the screen.
     public func isShowing() -> Bool {
-        let windows =
-            CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
-            ?? []
-        return windows.contains {
-            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == process.processIdentifier
-        }
+        ScreenWindow.onScreen().contains { $0.pid == process.processIdentifier }
     }
 
     public func close() {

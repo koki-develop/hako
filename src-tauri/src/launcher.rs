@@ -261,6 +261,8 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
     // for an empty input ready, and sizes the window to it, while the launcher
     // is hidden.
     place(app)?;
+    // Taking Hako out of hiding would bring its other windows back too, which
+    // the user hid.
     if !windows::is_any_open(app) {
         platform::unhide();
     }

@@ -70,13 +70,7 @@ public enum TextEdit {
     /// Whether the window of the document is on the screen, and not in a space
     /// that is not showing.
     public static func isOnScreen() -> Bool {
-        let windows =
-            CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
-            ?? []
-        return windows.contains { window in
-            window[kCGWindowOwnerName as String] as? String == "TextEdit"
-                && (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
-        }
+        ScreenWindow.onScreen().contains { $0.owner == "TextEdit" && $0.layer == 0 }
     }
 
     private static func app() -> AXUIElement? {
