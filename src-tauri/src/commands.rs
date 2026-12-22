@@ -1,0 +1,137 @@
+//! What Hako itself can do from the launcher, as the source of items of kind
+//! `command`. They are found by typing: with nothing typed, only the ones used
+//! lately are listed.
+
+use std::sync::Arc;
+
+use tauri::AppHandle;
+
+use crate::items::{Item, Listed, Outcome, Source};
+use crate::settings;
+
+const KIND: &str = "command";
+
+/// A thing Hako can do. One is added to [`COMMANDS`].
+struct Command {
+    /// What it is known by in what Hako remembers, so it never changes.
+    key: &'static str,
+    /// The name shown for it, and the others it is found by.
+    name: &'static str,
+    other_names: &'static [&'static str],
+    /// The address of its icon, a file in `public/`.
+    icon: &'static str,
+    run: fn(&AppHandle),
+}
+
+const COMMANDS: &[Command] = &[Command {
+    key: "settings",
+    name: "Hako の設定",
+    other_names: &["Hako Settings"],
+    icon: "/settings.svg",
+    run: settings::window::open,
+}];
+
+pub struct Commands {
+    items: Arc<[Item]>,
+}
+
+impl Commands {
+    pub fn new() -> Commands {
+        let items = COMMANDS.iter().map(|command| {
+            let other_names: Vec<String> = command
+                .other_names
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            Item::new(
+                KIND,
+                command.key,
+                command.name.to_owned(),
+                &other_names,
+                command.icon.to_owned(),
+            )
+        });
+        Commands {
+            items: items.collect(),
+        }
+    }
+}
+
+impl Source for Commands {
+    fn kind(&self) -> &'static str {
+        KIND
+    }
+
+    fn listed(&self) -> Listed {
+        Listed::complete(Arc::clone(&self.items))
+    }
+
+    fn run(&self, app: &AppHandle, key: &str) -> Outcome {
+        Outcome::now(match find(key) {
+            Some(command) => {
+                (command.run)(app);
+                Ok(())
+            }
+            None => {
+                let error = format!("Hako has no command {key}");
+                log::error!("{error}");
+                Err(error)
+            }
+        })
+    }
+}
+
+fn find(key: &str) -> Option<&'static Command> {
+    COMMANDS.iter().find(|command| command.key == key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::search::{self, Searchable};
+
+    fn found(query: &str) -> Vec<String> {
+        let system_settings = Item::new(
+            "app",
+            "/System/Applications/System Settings.app",
+            "システム設定".to_owned(),
+            &["System Settings".to_owned()],
+            String::new(),
+        );
+        let commands = Commands::new();
+        let items = std::iter::once(&system_settings).chain(commands.items.iter());
+        search::search(items, query, |_| 0.0)
+            .into_iter()
+            .map(|item| item.name().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn finds_the_settings_by_the_name_of_hako() {
+        for query in ["hako", "Hako の設定", "hako settings"] {
+            assert_eq!(found(query), ["Hako の設定"], "{query}");
+        }
+    }
+
+    #[test]
+    fn puts_the_settings_of_the_mac_before_those_of_hako() {
+        for query in ["設定", "settings"] {
+            assert_eq!(found(query), ["システム設定", "Hako の設定"], "{query}");
+        }
+    }
+
+    #[test]
+    fn lists_no_command_when_nothing_is_typed() {
+        assert!(!Commands::new().listed_when_empty());
+    }
+
+    #[test]
+    fn runs_every_command_by_the_key_of_its_item() {
+        for item in Commands::new().items.iter() {
+            let (kind, key) = crate::items::parse(item.id()).expect("an id");
+            assert_eq!(kind, KIND);
+            assert!(find(key).is_some(), "{key}");
+        }
+        assert!(find("quit").is_none());
+    }
+}

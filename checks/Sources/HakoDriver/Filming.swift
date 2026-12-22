@@ -163,10 +163,10 @@ public struct FirstShowVerdict {
     public var shown: [ShowLook] { looks.filter(\.shown) }
 
     /// What is wrong, or nothing.
-    public func problems() -> [String] {
+    public func problems(of window: String = "the launcher") -> [String] {
         guard let settled = looks.last, settled.top, settled.bottom, settled.edges > 0 else {
             return [
-                "the last frame of the film is not the launcher with its list,"
+                "the last frame of the film is not \(window) with what it shows,"
                     + " so the film does not measure it"
             ]
         }
@@ -179,7 +179,7 @@ public struct FirstShowVerdict {
         guard !partial.isEmpty else { return [] }
         let first = partial[0]
         return [
-            "the launcher showed without all of it in \(partial.count) of \(shown.count) frames,"
+            "\(window) showed without all of it in \(partial.count) of \(shown.count) frames,"
                 + " first at \(first) where it settled with \(settled.edges) edges"
         ]
     }

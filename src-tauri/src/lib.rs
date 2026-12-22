@@ -1,5 +1,7 @@
 mod apps;
 mod autostart;
+mod commands;
+mod displays;
 mod hotkey;
 mod items;
 mod launcher;
@@ -7,6 +9,7 @@ mod logging;
 mod menu;
 mod placement;
 mod search;
+mod settings;
 mod store;
 #[cfg(test)]
 mod testing;
@@ -63,8 +66,12 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(updates::plugin())
         .menu(menu::build)
-        .manage(items::Items::new(vec![Box::new(apps)], usage))
+        .manage(items::Items::new(
+            vec![Box::new(apps), Box::new(commands::Commands::new())],
+            usage,
+        ))
         .manage(launcher::State::new())
+        .manage(settings::window::State::default())
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
             apps::ICON_SCHEME,
@@ -78,9 +85,15 @@ pub fn run() {
             items::search_items,
             items::run_item,
             logging::record_page_error,
+            settings::window::settings_ready,
+            settings::read_settings,
+            settings::change_settings,
+            settings::open_repository,
         ])
+        .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
             launcher::on_window_event(window, event);
+            settings::window::on_window_event(window, event);
             windows::on_window_event(window, event);
         })
         .setup(move |app| {

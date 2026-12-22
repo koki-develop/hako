@@ -56,9 +56,11 @@ impl Readiness {
     }
 
     /// A request to hide the launcher, which drops a request to show it kept
-    /// until it is ready.
-    pub fn hide(&mut self) {
+    /// until it is ready. Gives whether it is ready, and so whether there can
+    /// be anything on the screen to hide.
+    pub fn hide(&mut self) -> bool {
         self.wanted = false;
+        self.is_ready()
     }
 
     /// The page has its list and says it is ready. True the first time, when
@@ -123,6 +125,17 @@ mod tests {
         readiness.hide();
         assert!(readiness.page_ready());
         assert_eq!(readiness.drawn(), Some(false));
+    }
+
+    #[test]
+    fn has_nothing_to_hide_until_it_is_ready() {
+        let mut readiness = Readiness::default();
+        assert!(!readiness.hide());
+        assert!(readiness.page_ready());
+        // The page still draws out of sight.
+        assert!(!readiness.hide());
+        assert_eq!(readiness.drawn(), Some(false));
+        assert!(readiness.hide());
     }
 
     #[test]

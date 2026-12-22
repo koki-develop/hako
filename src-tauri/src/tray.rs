@@ -1,13 +1,13 @@
-//! The menu bar icon and its menu: the only way to quit Hako, the switch for
-//! starting it at login, and what `updates.rs` knows of a newer Hako: a mark on
-//! the icon and an item that updates.
+//! The menu bar icon and its menu: the settings, quitting Hako, and what
+//! `updates.rs` knows of a newer Hako: a mark on the icon and an item that
+//! updates.
 
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, Wry};
 
-use crate::{autostart, updates};
+use crate::{menu, updates};
 
 // Template images: macOS draws them from their alpha channel alone, in the
 // colour the menu bar calls for.
@@ -16,8 +16,6 @@ const ICON_MARKED: Image = tauri::include_image!("./icons/tray-update.png");
 
 const UPDATE_ID: &str = "update";
 const ASK_FOR_UPDATE_ID: &str = "ask-for-update";
-const LAUNCH_AT_LOGIN_ID: &str = "launch-at-login";
-const QUIT_ID: &str = "quit";
 
 /// What of the menu bar changes with what is known of a newer Hako.
 struct State {
@@ -30,10 +28,6 @@ struct State {
 
 /// Puts the icon in the menu bar. The app keeps it there until it exits.
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
-    let launches_at_login = autostart::is_enabled(app).unwrap_or_else(|error| {
-        log::error!("failed to read whether Hako starts at login: {error}");
-        false
-    });
     let update = MenuItem::with_id(app, UPDATE_ID, "", true, None::<&str>)?;
     let ask_for_update = MenuItem::with_id(
         app,
@@ -42,23 +36,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let launch_at_login = CheckMenuItem::with_id(
-        app,
-        LAUNCH_AT_LOGIN_ID,
-        "ログイン時に起動",
-        true,
-        launches_at_login,
-        None::<&str>,
-    )?;
-    let quit = MenuItem::with_id(app, QUIT_ID, "Hako を終了", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
+            &menu::settings_item(app)?,
             &ask_for_update,
             &PredefinedMenuItem::separator(app)?,
-            &launch_at_login,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
+            &menu::quit_item(app, None)?,
         ],
     )?;
 
@@ -66,16 +50,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         .icon_templated(ICON)
         .menu(&menu)
         // This receives the events of every menu in the app, so it goes by id.
-        .on_menu_event(move |app, event| {
+        // What the items of `menu.rs` do is written there.
+        .on_menu_event(|app, event| {
             if event.id() == UPDATE_ID {
                 updates::update(app);
             } else if event.id() == ASK_FOR_UPDATE_ID {
                 updates::ask(app);
-            } else if event.id() == LAUNCH_AT_LOGIN_ID {
-                apply_launch_at_login(app, &launch_at_login);
-            } else if event.id() == QUIT_ID {
-                log::info!("quitting from the menu bar");
-                app.exit(0);
             }
         })
         .build(app)?;
@@ -113,27 +93,5 @@ impl State {
             None => {}
         }
         Ok(())
-    }
-}
-
-/// Makes the login item match the check mark, which the click has already
-/// flipped. When that fails the check mark goes back, so it never shows a
-/// state Hako is not in.
-fn apply_launch_at_login(app: &AppHandle, item: &CheckMenuItem<Wry>) {
-    let enabled = match item.is_checked() {
-        Ok(enabled) => enabled,
-        Err(error) => {
-            log::error!("failed to read the launch at login check mark: {error}");
-            return;
-        }
-    };
-    match autostart::set_enabled(app, enabled) {
-        Ok(()) => log::info!("set Hako to start at login: {enabled}"),
-        Err(error) => {
-            log::error!("failed to change whether Hako starts at login: {error}");
-            if let Err(error) = item.set_checked(!enabled) {
-                log::error!("failed to restore the launch at login check mark: {error}");
-            }
-        }
     }
 }

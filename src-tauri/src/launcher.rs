@@ -7,10 +7,10 @@ mod readiness;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, Monitor, Theme, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
-use crate::placement::{self, Display, Point};
-use crate::{items, windows};
+use crate::placement::{self, Point};
+use crate::{displays, items, windows};
 use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
@@ -107,9 +107,16 @@ pub fn show(app: &AppHandle) {
 }
 
 /// Hides the launcher and hands the keyboard back to the app that had it.
+/// Until the launcher is ready its panel is left alone: nothing of it is seen,
+/// and its page cannot draw off the screen.
 pub fn hide(app: &AppHandle) {
-    readiness(app).hide();
-    if let Err(error) = try_hide(app) {
+    let ready = readiness(app).hide();
+    let hidden = if ready {
+        try_hide(app)
+    } else {
+        leave_the_front(app)
+    };
+    if let Err(error) = hidden {
         log::error!("failed to hide the launcher: {error}");
     }
 }
@@ -365,30 +372,9 @@ fn window(app: &AppHandle) -> WebviewWindow {
 /// Where to put the launcher, `width` points wide, or `None` when no display is
 /// connected.
 fn position(app: &AppHandle, width: f64) -> tauri::Result<Option<Point>> {
-    let Some(primary) = app.primary_monitor()? else {
-        return Ok(None);
-    };
-    let displays: Vec<Display> = app.available_monitors()?.iter().map(display).collect();
-    let cursor = app.cursor_position()?;
-    Ok(Some(placement::launcher_position(
-        Point {
-            x: cursor.x,
-            y: cursor.y,
-        },
-        display(&primary),
-        &displays,
-        width,
-    )))
-}
-
-fn display(monitor: &Monitor) -> Display {
-    Display {
-        x: monitor.position().x,
-        y: monitor.position().y,
-        width: monitor.size().width,
-        height: monitor.size().height,
-        scale_factor: monitor.scale_factor(),
-    }
+    displays::place(app, |cursor, primary, displays| {
+        placement::launcher_position(cursor, primary, displays, width)
+    })
 }
 
 #[cfg(test)]

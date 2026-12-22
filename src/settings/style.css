@@ -1,0 +1,221 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: 13px;
+
+  /* The blue of macOS. WebKit gives a page this one whatever accent colour the Mac has. */
+  --selected: -apple-system-selected-content-background;
+  --on: AccentColor;
+  --quiet: color-mix(in srgb, CanvasText 68%, transparent);
+  --link: light-dark(#0058c4, #8ac4ff);
+}
+
+/* The window itself draws what is behind the sidebar, so the page stays see-through. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color: CanvasText;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--on) 60%, transparent);
+  outline-offset: 1px;
+}
+
+.settings {
+  display: flex;
+  height: 100%;
+}
+
+.sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 200px;
+
+  /* Tinted, so that the small text reads whatever the desktop shows through:
+     over white in dark mode and over black in light mode, too. */
+  background: color-mix(in srgb, Canvas 40%, transparent);
+}
+
+/* Under the buttons macOS draws, and as wide as the sidebar to drag the window by. */
+.title-bar {
+  flex: none;
+  height: 42px;
+}
+
+/* Scrolls when there are more categories than the window has room for. */
+.categories {
+  flex: 1;
+  min-height: 0;
+  padding: 0 10px;
+  overflow-y: auto;
+}
+
+.category {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+}
+
+.category[aria-current] {
+  background: var(--selected);
+  color: #fff;
+  font-weight: 600;
+}
+
+[data-in-front="false"] .category[aria-current] {
+  background: -apple-system-unemphasized-selected-content-background;
+  color: inherit;
+}
+
+.category-icon,
+.outward {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.outward {
+  width: 9px;
+  height: 9px;
+}
+
+.about {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  padding: 8px 19px 12px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.repository {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 3px;
+  color: var(--link);
+}
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: light-dark(#fff, #1e1e1e);
+}
+
+.page-name {
+  flex: none;
+  margin: 0;
+  padding: 0 20px;
+  font-size: 15px;
+  line-height: 52px;
+}
+
+/* Scrolls when a category has more settings than the window has room for. */
+.page-content {
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 20px;
+  overflow-y: auto;
+}
+
+.group {
+  border-radius: 12px;
+  background: light-dark(#f6f6f6, #282828);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 12px;
+}
+
+.row + .row {
+  border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+}
+
+.switch {
+  flex: none;
+  box-sizing: border-box;
+  width: 36px;
+  height: 16px;
+  padding: 1.5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, CanvasText 18%, transparent);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--on);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+}
+
+.knob {
+  display: block;
+  width: 21px;
+  height: 13px;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 0.5px 2px rgb(0 0 0 / 25%);
+  transition: transform 0.15s;
+}
+
+.switch[aria-checked="true"] .knob {
+  transform: translateX(12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .knob {
+    transition: none;
+  }
+}
+
+/* What is told apart by a faint shade gets an edge, as macOS gives its own. */
+@media (prefers-contrast: more) {
+  :root {
+    --quiet: CanvasText;
+  }
+
+  .group,
+  .switch {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
+  }
+
+  .page {
+    border-left: 1px solid color-mix(in srgb, CanvasText 60%, transparent);
+  }
+}
