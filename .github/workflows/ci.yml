@@ -4,7 +4,7 @@ permissions: {}
 
 on:
   push:
-    branches: [main, claude/project-thread-jykr6g]
+    branches: [main]
   pull_request:
 
 # A new push to a pull request stops the run of its last one, which nobody is
