@@ -11,6 +11,7 @@ mod store;
 #[cfg(test)]
 mod testing;
 mod tray;
+mod updates;
 mod usage;
 
 use std::sync::Arc;
@@ -59,6 +60,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(autostart::plugin())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .menu(menu::build)
         .manage(items::Items::new(vec![Box::new(apps)], usage))
         .manage(launcher::State::new())
@@ -92,11 +94,12 @@ pub fn run() {
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
             tray::build(app)?;
+            updates::start(app);
             icon_style.watch_icon_style(app);
             remember(app, &remembered);
             items::refresh(app);
             launcher::finish(app);
-            if !at_login {
+            if !at_login && !std::env::args().any(|arg| arg == "--updated") {
                 launcher::show(app);
             }
             Ok(())

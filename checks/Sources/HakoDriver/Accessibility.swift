@@ -94,6 +94,8 @@ public enum Accessibility {
             top: frame(input).maxY)
     }
 
+    public static func frameOf(_ element: AXUIElement) -> CGRect { frame(element) }
+
     static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
         var value: AnyObject?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success

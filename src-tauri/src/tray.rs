@@ -3,9 +3,9 @@
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
-use crate::autostart;
+use crate::{autostart, updates};
 
 const LAUNCH_AT_LOGIN_ID: &str = "launch-at-login";
 const QUIT_ID: &str = "quit";
@@ -25,16 +25,20 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let quit = MenuItem::with_id(app, QUIT_ID, "Hako を終了", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check", "アップデートを確認…", true, None::<&str>)?;
+    let item = MenuItem::with_id(app, "update", "", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
+            &check,
+            &PredefinedMenuItem::separator(app)?,
             &launch_at_login,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
     )?;
 
-    TrayIconBuilder::new()
+    let tray = TrayIconBuilder::new()
         // A template image: macOS draws it from its alpha channel alone, in
         // the colour the menu bar calls for.
         .icon_templated(tauri::include_image!("./icons/tray.png"))
@@ -46,9 +50,19 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             } else if event.id() == QUIT_ID {
                 log::info!("quitting from the menu bar");
                 app.exit(0);
+            } else if event.id() == "check" {
+                updates::manual(app);
+            } else if event.id() == "update" {
+                updates::install(app);
             }
         })
         .build(app)?;
+    app.manage(updates::Shown {
+        tray,
+        menu,
+        item,
+        update: Default::default(),
+    });
     Ok(())
 }
 
