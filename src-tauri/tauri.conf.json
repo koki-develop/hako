@@ -33,7 +33,6 @@
         "title": "Hako の設定",
         "width": 580,
         "height": 220,
-        "center": true,
         "visible": false,
         "resizable": false,
         "minimizable": false,
@@ -56,6 +55,13 @@
         "base-uri": "'none'",
         "form-action": "'none'"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/koki-develop/hako/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBRkFDMzNBMzhGRTIwOTIKUldTU0lQNDRPc1A2cXZyUkRvNnd4UEVNOU9TT21YcTJFQUZPY2NmY0ZiQUNMTXNCTk5LcEsyb0IK",
+      "requireSignedVersion": true
     }
   },
   "bundle": {

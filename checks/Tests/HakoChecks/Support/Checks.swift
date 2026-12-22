@@ -89,12 +89,14 @@ func attach(_ files: [URL]) async {
 }
 
 /// Closes what a check may have opened, so that the next check starts with the
-/// dark desktop.
+/// dark desktop, and leaves nothing for macOS to start at login.
 func tidyDesktop() {
     do {
         try Desktop.closeAlerts()
         try Desktop.closeFinderWindows()
         try Desktop.quit("TextEdit")
+        Browser.quit()
+        try StartAtLogin.remove()
     } catch {
         say("could not tidy the desktop: \(error)")
     }
@@ -104,6 +106,19 @@ func tidyDesktop() {
         try SystemSettings.quit()
     } catch {
         say("could not quit System Settings: \(error)")
+    }
+}
+
+/// Starts Hako as at login, without the launcher, and once it listens for
+/// Option+Space, opens a document in TextEdit that holds "1".
+func withHakoOverTextEdit(
+    _ arguments: [String] = [], _ body: (Hako) async throws -> Void
+) async throws {
+    try await withHako(["--login"] + arguments) { hako in
+        try await Record.wait(
+            for: "Hako listens for Option+Space", in: hako, lines: "registered the global hotkeys")
+        try await TextEdit.typeInEmptyDocument("1")
+        try await body(hako)
     }
 }
 

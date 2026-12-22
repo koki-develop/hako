@@ -99,6 +99,17 @@ public enum Desktop {
             """)
     }
 
+    /// Presses the button of an alert an app without a window of its own shows
+    /// through macOS (`CFUserNotification`).
+    public static func press(_ button: String) throws {
+        try osascript(
+            """
+            tell application "System Events" to tell process "UserNotificationCenter"
+                click button "\(button)" of window 1
+            end tell
+            """)
+    }
+
     /// Presses OK on the alerts macOS shows for itself, such as the one that says
     /// an app opened as it was removed cannot be found, and returns how many it
     /// closed. An alert has the keyboard while it shows, and one left on the

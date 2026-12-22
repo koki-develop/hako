@@ -1,0 +1,309 @@
+import CoreGraphics
+import Foundation
+import HakoDriver
+import Testing
+
+/// How a person opens the settings.
+enum WayIn: String, CaseIterable, CustomTestStringConvertible {
+    case menuBar
+    case menuBarOverLauncher
+    case launcherItem
+    case launcherShortcut
+
+    var testDescription: String {
+        switch self {
+        case .menuBar: "設定… in the menu bar"
+        case .menuBarOverLauncher: "設定… in the menu bar while the launcher shows"
+        case .launcherItem: "Hako の設定 in the launcher"
+        case .launcherShortcut: "Command+comma in the launcher"
+        }
+    }
+
+    func open(_ hako: Hako) async throws {
+        switch self {
+        case .menuBar:
+            try await MenuBar.choose("設定…", in: hako)
+        case .menuBarOverLauncher:
+            try await showLauncher(hako)
+            try await MenuBar.choose("設定…", in: hako)
+        case .launcherItem:
+            try await showLauncher(hako)
+            try await Keyboard.type("hako")
+            try await waitView(hako, "the launcher finds the settings") {
+                $0.input == "hako" && $0.selected == "Hako の設定"
+            }
+            try await Keyboard.press(.enter)
+        case .launcherShortcut:
+            try await showLauncher(hako)
+            try await Keyboard.press(.comma, .maskCommand)
+        }
+        try await SettingsWindow.waitInFront(
+            hako, "\(testDescription) shows the settings in front, with the keyboard")
+        try await Launcher.waitHidden(hako, "the launcher is hidden for the settings")
+    }
+}
+
+/// Where the settings are when they are asked for again.
+enum WayOut: String, CaseIterable, CustomTestStringConvertible {
+    case behind
+    case hidden
+    case fullScreen
+
+    var testDescription: String {
+        switch self {
+        case .behind: "behind another app"
+        case .hidden: "hidden with Command+H"
+        case .fullScreen: "in another space than an app in full screen"
+        }
+    }
+
+    /// Leaves the settings for TextEdit, which has the keyboard then.
+    func leave(_ hako: Hako) async throws {
+        switch self {
+        case .behind:
+            try TextEdit.activate()
+        case .hidden:
+            try await Keyboard.press(.h, .maskCommand)
+            try await wait(
+                for: "Command+H hides the settings", in: hako, seen: Evidence.onScreenWindows()
+            ) {
+                SettingsWindow.windows(of: hako).isEmpty
+            }
+        case .fullScreen:
+            try TextEdit.activate()
+            try await TextEdit.setFullScreen(true, in: hako)
+        }
+        let before = TextEdit.text() ?? ""
+        try await Keyboard.type("x")
+        try await TextEdit.wait(toHold: before + "x", in: hako, "TextEdit has the keyboard")
+    }
+}
+
+extension Checks {
+    /// The window of the settings: opening it, what it does with the keys, the
+    /// switch for starting Hako at login, and how it looks.
+    @Suite struct Settings {
+        @Test(
+            "every way in shows the settings, and Command+W closes them", arguments: WayIn.allCases)
+        func opens(_ way: WayIn) async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await way.open(hako)
+                let display = CGDisplayBounds(CGMainDisplayID())
+                let frame = try SettingsWindow.frame(of: hako)
+                try check(
+                    abs(frame.midX - display.midX) <= 1 && abs(frame.midY - display.midY) <= 1,
+                    "the settings, at \(frame), are in the middle of the display, \(display)")
+                try await wait(for: "Hako is in the Dock", in: hako) { isInDock() }
+
+                try await Keyboard.press(.w, .maskCommand)
+                try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+                try await wait(for: "Hako is no longer in the Dock", in: hako) { !isInDock() }
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard back")
+            }
+        }
+
+        @Test("asked for again, the one window comes forward", arguments: WayOut.allCases)
+        func comesForward(_ from: WayOut) async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.launcherShortcut.open(hako)
+                let window = SettingsWindow.windows(of: hako).first?.id
+                try await from.leave(hako)
+                try await WayIn.launcherShortcut.open(hako)
+
+                try await from.leave(hako)
+                try hako.openAgain()
+                try await SettingsWindow.waitInFront(
+                    hako, "opening Hako again brings the settings forward")
+                try check(
+                    Launcher.windows(of: hako).isEmpty,
+                    "opening Hako again shows the launcher over the settings")
+                try check(
+                    SettingsWindow.windows(of: hako).first?.id == window,
+                    "the settings are in another window than before")
+                if from == .fullScreen {
+                    try TextEdit.activate()
+                    try await TextEdit.setFullScreen(false, in: hako)
+                }
+            }
+        }
+
+        @Test("the switch has macOS start Hako at login, and no longer")
+        func launchAtLogin() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.menuBar.open(hako)
+                try check(
+                    SettingsWindow.launchAtLogin(in: hako) == false,
+                    "Hako is not started at login before the switch is pressed")
+                for on in [true, false] {
+                    try await SettingsWindow.pressLaunchAtLogin(in: hako)
+                    try await waitLaunchAtLogin(on, hako, "the switch is pressed")
+                    try await Keyboard.press(.w, .maskCommand)
+                    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+                    try await WayIn.menuBar.open(hako)
+                    try await waitLaunchAtLogin(on, hako, "the settings are opened again")
+                }
+            }
+        }
+
+        @Test("Command+M, Escape and Command+comma leave the settings, and Command+Q quits Hako")
+        func keys() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.launcherShortcut.open(hako)
+                try await Keyboard.press(.m, .maskCommand)
+                try await Keyboard.press(.escape)
+                try await Keyboard.press(.comma, .maskCommand)
+                try await holds(
+                    "Command+M, Escape and Command+comma leave the settings in front", in: hako,
+                    for: .seconds(2)
+                ) {
+                    SettingsWindow.isInFront(hako)
+                }
+                try await Keyboard.press(.q, .maskCommand)
+                try await wait(for: "Command+Q quits Hako") { !hako.isRunning }
+            }
+        }
+
+        @Test("over the settings, the keys of the launcher are its own, and Escape goes back")
+        func launcherOver() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.launcherShortcut.open(hako)
+                try await showLauncher(hako)
+                for key in [Key.w, .m, .h, .q] {
+                    try await Keyboard.press(key, .maskCommand)
+                }
+                try await holds(
+                    "Command with W, M, H and Q leave the launcher and the settings showing",
+                    in: hako, for: .seconds(2)
+                ) {
+                    Launcher.windows(of: hako).count == 1
+                        && SettingsWindow.windows(of: hako).count == 1
+                }
+                try await Keyboard.type("textedit")
+                try await waitView(hako, "the launcher still has the keyboard") {
+                    $0.input == "textedit"
+                }
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher")
+                try await SettingsWindow.waitInFront(hako, "the settings have the keyboard back")
+
+                try await showLauncher(hako)
+                try await Keyboard.type("textedit")
+                try await waitView(hako, "the launcher finds TextEdit") {
+                    $0.input == "textedit" && $0.selected == "テキストエディット"
+                }
+                try await Keyboard.press(.enter)
+                try await wait(for: "TextEdit comes forward", in: hako) {
+                    try Desktop.frontmostApp() == "TextEdit"
+                }
+                try check(
+                    SettingsWindow.windows(of: hako).count == 1,
+                    "the settings are gone after an app was opened from the launcher")
+            }
+        }
+
+        @Test("GitHub opens in the browser, and the settings stay as they are")
+        func repository() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.launcherShortcut.open(hako)
+                try await SettingsWindow.pressRepository(in: hako)
+                try await wait(for: "GitHub opens in the browser", in: hako) {
+                    Browser.isInFront()
+                }
+                try check(
+                    SettingsWindow.launchAtLogin(in: hako) == false,
+                    "the settings no longer show what they did")
+            }
+        }
+
+        @Test("the settings show with all of it from the first frame")
+        func firstShown() async throws {
+            try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
+                try await Record.wait(
+                    for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
+                let filming = try await Filming.start()
+                let looks: [ShowLook]
+                do {
+                    try await WayIn.menuBar.open(hako)
+                    try await pause(.seconds(2), while: "the settings settle")
+                    looks = try await filming.stop(
+                        measuring: try SettingsWindow.pageFrame(of: hako))
+                } catch {
+                    await filming.cancel()
+                    throw error
+                }
+                let problems = FirstShowVerdict(looks).problems(of: "the settings")
+                try check(
+                    problems.isEmpty,
+                    "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
+                say("ok: the settings showed with all of it from the first frame")
+            }
+        }
+
+        @Test(
+            "the settings read, in front and behind another app",
+            arguments: [
+                MacLook(.light, .white), MacLook(.light, .black), MacLook(.dark, .white),
+                MacLook(.dark, .black), MacLook(.light, .black, reduceTransparency: true),
+                MacLook(.light, .white, reduceTransparency: true, increaseContrast: true),
+                MacLook(.dark, .black, reduceTransparency: true, increaseContrast: true),
+            ])
+        func readable(_ look: MacLook) async throws {
+            try await withHako(["--login"] + japanese, look: look) { hako in
+                try await WayIn.menuBar.open(hako)
+                try await checkTexts(hako, "\(look), in front")
+                try Desktop.activateFinder()
+                try await wait(for: "the Finder is in front", in: hako) {
+                    !SettingsWindow.isInFront(hako)
+                }
+                try await checkTexts(hako, "\(look), behind")
+            }
+        }
+    }
+}
+
+private func showLauncher(_ hako: Hako) async throws {
+    try await Keyboard.optionSpace()
+    try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+}
+
+private func isInDock() -> Bool {
+    (try? Desktop.dockIcon("Hako")) != nil
+}
+
+/// Waits until the switch says whether macOS starts Hako at login, and macOS is
+/// to do so, in the way that does not show the launcher.
+private func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
+    let command = on ? [try HakoApp.executable().path, "--login"] : nil
+    try await wait(
+        for: "Hako is\(on ? "" : " not") started at login once \(when)", in: hako,
+        seen: "the switch is on: \(SettingsWindow.launchAtLogin(in: hako) as Any),"
+            + " and macOS runs \((try? StartAtLogin.command()) as Any)"
+    ) {
+        try SettingsWindow.launchAtLogin(in: hako) == on && StartAtLogin.command() == command
+    }
+}
+
+/// Every text of the settings reads on what is behind it.
+private func checkTexts(_ hako: Hako, _ look: String) async throws {
+    let picture = try await settledPicture(hako, of: SettingsWindow.frame)
+    let selected = try SettingsWindow.buttonFrame("一般", in: hako)
+    let texts: [(String, CGRect)] = [
+        // The name of the category, right of its icon and inside the round
+        // corners of what marks it.
+        (
+            "the selected category",
+            CGRect(x: selected.minX + 34, y: selected.midY - 7, width: 30, height: 14)
+        ),
+        ("the version", try SettingsWindow.textFrame("Hako \(HakoApp.version())", in: hako)),
+        ("GitHub", try SettingsWindow.buttonFrame("GitHub", in: hako)),
+        ("the title", try SettingsWindow.textFrame("一般", in: hako)),
+        ("the setting", try SettingsWindow.textFrame("ログイン時に起動", in: hako)),
+    ]
+    for (what, frame) in texts {
+        // Most of the place of a text is what is behind it.
+        let reading = try textOn(picture, text: frame, background: frame)
+        try check(reading.ratio >= textContrast, "\(what) reads, \(look) (\(reading))")
+        say("ok: \(what) reads, \(look) (\(reading))")
+    }
+}

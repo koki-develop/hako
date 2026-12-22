@@ -3,14 +3,15 @@ import Foundation
 
 /// The keys the checks press, by their key codes.
 public enum Key: CGKeyCode {
+    case h = 4
     case v = 9
     case q = 12
     case w = 13
     case enter = 36
     case p = 35
+    case comma = 43
     case n = 45
     case m = 46
-    case comma = 43
     case space = 49
     case escape = 53
     case down = 125

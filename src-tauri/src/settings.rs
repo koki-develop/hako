@@ -1,161 +1,165 @@
-//! A prototype, not for merge (DEV-344).
+//! The settings of Hako: what the user can choose, as one piece of data, and
+//! where each choice is kept. The page of the settings reads and changes them
+//! here and keeps none of its own.
 
-use std::sync::Arc;
+mod opening;
+mod platform;
+pub mod window;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::AppHandle;
 
-use crate::items::{Item, Listed, Outcome, Source};
-use crate::{autostart, launcher};
+use crate::autostart;
 
-pub const WINDOW_LABEL: &str = "settings";
+/// Where Hako is developed.
+const REPOSITORY: &str = "https://github.com/koki-develop/hako";
 
-pub fn open(app: &AppHandle) {
-    let handle = app.clone();
-    let asked = app.run_on_main_thread(move || {
-        launcher::hide_window(&handle);
-        if let Err(error) = try_open(&handle) {
-            log::error!("failed to open the settings: {error}");
-        }
-    });
-    if let Err(error) = asked {
-        log::error!("failed to open the settings: {error}");
-    }
-}
-
-fn try_open(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
-        if window.is_visible()? {
-            window.set_focus()?;
-        }
-        return Ok(());
-    }
-    let config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == WINDOW_LABEL)
-        .expect("tauri.conf.json declares the settings window");
-    WebviewWindowBuilder::from_config(app, config)?.build()?;
-    log::info!("made the settings window");
-    Ok(())
-}
-
-#[tauri::command]
-pub fn settings_ready(window: WebviewWindow) {
-    log::info!("the settings page is ready");
-    if let Err(error) = window.show().and_then(|()| window.set_focus()) {
-        log::error!("failed to show the settings: {error}");
-    }
-    #[cfg(target_os = "macos")]
-    snapshot(&window);
-}
-
-/// What WebKit draws of the page, on its own: the runners of macOS 27 leave
-/// the page out of pictures of the screen.
-#[cfg(target_os = "macos")]
-pub fn snapshot(window: &WebviewWindow) {
-    let handle = window.clone();
-    std::thread::spawn(move || {
-        for i in 0..200 {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            if handle
-                .with_webview(move |view| snap(view.inner(), i))
-                .is_err()
-            {
-                return;
-            }
-        }
-    });
-}
-
-#[cfg(target_os = "macos")]
-fn snap(view: *mut std::ffi::c_void, _i: i32) {
-    use objc2::msg_send;
-    use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
-    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
-    use objc2_foundation::{NSDictionary, ns_string};
-    let done = block2::RcBlock::new(|image: *mut NSImage, _error: *mut AnyObject| {
-        let Some(image) = (unsafe { image.as_ref() }) else {
-            return;
-        };
-        let Some(tiff) = image.TIFFRepresentation() else {
-            return;
-        };
-        let Some(rep) = NSBitmapImageRep::imageRepWithData(&tiff) else {
-            return;
-        };
-        let png: Option<Retained<objc2_foundation::NSData>> = unsafe {
-            rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
-        };
-        if let Some(png) = png {
-            png.writeToFile_atomically(ns_string!("/tmp/hako-settings-page.png"), true);
-        }
-    });
-    let view = view.cast::<AnyObject>();
-    unsafe {
-        let _: () = msg_send![view, takeSnapshotWithConfiguration: std::ptr::null::<AnyObject>(), completionHandler: &*done];
-    }
-}
-
-#[derive(Serialize)]
+/// Everything the user can choose. A setting is added here and in [`Change`],
+/// [`read`] and [`apply`].
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    /// Whether macOS starts Hako at login. macOS keeps it.
     launch_at_login: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// What to change: the settings it names, and no other.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Change {
     launch_at_login: Option<bool>,
 }
 
-#[tauri::command]
-pub fn read_settings(app: AppHandle) -> Result<Settings, String> {
+/// Where the settings are kept.
+trait Kept {
+    fn launches_at_login(&self) -> Result<bool, String>;
+    fn set_launch_at_login(&self, on: bool) -> Result<(), String>;
+}
+
+impl Kept for AppHandle {
+    fn launches_at_login(&self) -> Result<bool, String> {
+        autostart::is_enabled(self).map_err(|error| error.to_string())
+    }
+
+    fn set_launch_at_login(&self, on: bool) -> Result<(), String> {
+        autostart::set_enabled(self, on).map_err(|error| error.to_string())
+    }
+}
+
+fn read(kept: &impl Kept) -> Result<Settings, String> {
     Ok(Settings {
-        launch_at_login: autostart::is_enabled(&app).map_err(|error| error.to_string())?,
+        launch_at_login: kept
+            .launches_at_login()
+            .map_err(|error| format!("failed to read whether Hako starts at login: {error}"))?,
     })
 }
 
-#[tauri::command]
-pub fn change_settings(app: AppHandle, change: Change) -> Result<Settings, String> {
+fn apply(kept: &impl Kept, change: &Change) -> Result<(), String> {
     if let Some(on) = change.launch_at_login {
-        autostart::set_enabled(&app, on).map_err(|error| error.to_string())?;
+        kept.set_launch_at_login(on)
+            .map_err(|error| format!("failed to change whether Hako starts at login: {error}"))?;
         log::info!("set Hako to start at login: {on}");
     }
-    read_settings(app)
+    Ok(())
 }
 
+/// The settings as they are.
+#[tauri::command]
+pub fn read_settings(app: AppHandle) -> Result<Settings, String> {
+    read(&app).inspect_err(|error| log::error!("{error}"))
+}
+
+/// Changes the settings the change names, and answers with all of them as they
+/// are then.
+#[tauri::command]
+pub fn change_settings(app: AppHandle, change: Change) -> Result<Settings, String> {
+    apply(&app, &change)
+        .and_then(|()| read(&app))
+        .inspect_err(|error| log::error!("{error}"))
+}
+
+/// Opens Hako's repository in the user's browser.
 #[tauri::command]
 pub fn open_repository() {
-    log::info!("PROBE open the repository");
-}
-
-pub struct Commands(Arc<[Item]>);
-
-impl Commands {
-    pub fn new() -> Commands {
-        Commands(Arc::new([Item::new(
-            "command",
-            "settings",
-            "Hako の設定".to_owned(),
-            &["Hako Settings".to_owned()],
-            "/settings.svg".to_owned(),
-        )]))
+    match platform::browse(REPOSITORY) {
+        Ok(()) => log::info!("opened Hako's repository"),
+        Err(error) => log::error!("failed to open Hako's repository: {error}"),
     }
 }
 
-impl Source for Commands {
-    fn kind(&self) -> &'static str {
-        "command"
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// Keeps the settings in memory, and what was set.
+    #[derive(Default)]
+    struct Memory {
+        launch_at_login: RefCell<bool>,
+        set: RefCell<Vec<bool>>,
+        fails: bool,
     }
-    fn listed(&self) -> Listed {
-        Listed::complete(Arc::clone(&self.0))
+
+    impl Kept for Memory {
+        fn launches_at_login(&self) -> Result<bool, String> {
+            Ok(*self.launch_at_login.borrow())
+        }
+
+        fn set_launch_at_login(&self, on: bool) -> Result<(), String> {
+            if self.fails {
+                return Err("no room".to_owned());
+            }
+            *self.launch_at_login.borrow_mut() = on;
+            self.set.borrow_mut().push(on);
+            Ok(())
+        }
     }
-    fn run(&self, app: &AppHandle, _key: &str) -> Outcome {
-        open(app);
-        Outcome::now(Ok(()))
+
+    fn change(json: &str) -> Change {
+        serde_json::from_str(json).expect("a change the page sends")
+    }
+
+    #[test]
+    fn gives_the_page_every_setting_by_the_name_it_knows() {
+        let kept = Memory::default();
+        let settings = read(&kept).expect("the settings");
+        assert_eq!(
+            serde_json::to_value(settings).expect("JSON"),
+            serde_json::json!({ "launchAtLogin": false })
+        );
+    }
+
+    #[test]
+    fn changes_the_setting_the_change_names() {
+        let kept = Memory::default();
+        apply(&kept, &change(r#"{"launchAtLogin": true}"#)).expect("changed");
+        assert!(read(&kept).expect("the settings").launch_at_login);
+        apply(&kept, &change(r#"{"launchAtLogin": false}"#)).expect("changed");
+        assert!(!read(&kept).expect("the settings").launch_at_login);
+    }
+
+    #[test]
+    fn leaves_the_settings_the_change_does_not_name() {
+        let kept = Memory::default();
+        apply(&kept, &change("{}")).expect("changed nothing");
+        assert!(kept.set.borrow().is_empty());
+    }
+
+    #[test]
+    fn refuses_a_change_to_a_setting_there_is_none_of() {
+        assert!(serde_json::from_str::<Change>(r#"{"launchAtLogon": true}"#).is_err());
+    }
+
+    #[test]
+    fn says_what_could_not_be_changed() {
+        let kept = Memory {
+            fails: true,
+            ..Memory::default()
+        };
+        assert_eq!(
+            apply(&kept, &change(r#"{"launchAtLogin": true}"#)),
+            Err("failed to change whether Hako starts at login: no room".to_owned())
+        );
     }
 }

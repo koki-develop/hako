@@ -2,6 +2,10 @@ import Foundation
 
 /// The built app the checks start: `HAKO_APP` names it.
 public enum HakoApp {
+    /// The app a check starts in the place of the one `HAKO_APP` names, while it
+    /// is set.
+    @TaskLocal public static var other: String?
+
     /// The checks delete Hako's record and what it remembers, close the Finder's
     /// windows and make apps in ~/Applications, so they run on CI alone.
     public static func requireCI() throws {
@@ -13,7 +17,7 @@ public enum HakoApp {
     }
 
     public static func bundle() throws -> Bundle {
-        guard let path = ProcessInfo.processInfo.environment["HAKO_APP"] else {
+        guard let path = other ?? ProcessInfo.processInfo.environment["HAKO_APP"] else {
             throw CheckFailure("HAKO_APP does not name the app to check")
         }
         guard let bundle = Bundle(path: path) else {
@@ -27,6 +31,17 @@ public enum HakoApp {
             throw CheckFailure("the app has no executable")
         }
         return url
+    }
+
+    /// The version of the app that is there now. A `Bundle` would go on saying
+    /// the version it read first.
+    public static func version() throws -> String {
+        try run(
+            "/usr/bin/plutil",
+            [
+                "-extract", "CFBundleShortVersionString", "raw",
+                try bundle().bundlePath + "/Contents/Info.plist",
+            ])
     }
 
     /// The identifier the app says it has, which names the folder of its record.

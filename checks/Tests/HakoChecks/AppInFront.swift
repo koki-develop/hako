@@ -228,17 +228,6 @@ extension Checks {
     }
 }
 
-/// Starts Hako as at login, without the launcher, and once it listens for
-/// Option+Space, opens a document in TextEdit that holds "1".
-private func withHakoOverTextEdit(_ body: (Hako) async throws -> Void) async throws {
-    try await withHako(["--login"]) { hako in
-        try await Record.wait(
-            for: "Hako listens for Option+Space", in: hako, lines: "registered the global hotkeys")
-        try await TextEdit.typeInEmptyDocument("1")
-        try await body(hako)
-    }
-}
-
 /// Shows the launcher and types in it.
 private func showAndType(_ hako: Hako) async throws {
     try await Keyboard.optionSpace()

@@ -7,10 +7,10 @@ mod readiness;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, Monitor, Theme, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
-use crate::placement::{self, Display, Point};
-use crate::{items, windows};
+use crate::placement::{self, Point};
+use crate::{displays, items, windows};
 use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
@@ -127,11 +127,6 @@ pub fn toggle(app: &AppHandle) {
         Ok(false) => show(app),
         Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
     }
-}
-
-/// Whether the launcher is on the screen.
-pub fn is_showing() -> bool {
-    panel::is_visible().unwrap_or(false)
 }
 
 /// Hides the launcher alone, for when another app is about to take the
@@ -370,30 +365,9 @@ fn window(app: &AppHandle) -> WebviewWindow {
 /// Where to put the launcher, `width` points wide, or `None` when no display is
 /// connected.
 fn position(app: &AppHandle, width: f64) -> tauri::Result<Option<Point>> {
-    let Some(primary) = app.primary_monitor()? else {
-        return Ok(None);
-    };
-    let displays: Vec<Display> = app.available_monitors()?.iter().map(display).collect();
-    let cursor = app.cursor_position()?;
-    Ok(Some(placement::launcher_position(
-        Point {
-            x: cursor.x,
-            y: cursor.y,
-        },
-        display(&primary),
-        &displays,
-        width,
-    )))
-}
-
-fn display(monitor: &Monitor) -> Display {
-    Display {
-        x: monitor.position().x,
-        y: monitor.position().y,
-        width: monitor.size().width,
-        height: monitor.size().height,
-        scale_factor: monitor.scale_factor(),
-    }
+    displays::place(app, |cursor, primary, displays| {
+        placement::launcher_position(cursor, primary, displays, width)
+    })
 }
 
 #[cfg(test)]
