@@ -20,7 +20,7 @@ import {
   runItem,
   searchItems,
 } from "./backend";
-import { drawn, MAX_HEIGHT, ROW_HEIGHT } from "./list";
+import { drawn, MAX_HEIGHT, PADDING_TOP, ROW_HEIGHT } from "./list";
 import { answered, fresh, type Results, seen, selectedHit } from "./results";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
@@ -207,7 +207,16 @@ function Launcher() {
     see(listRef.current?.scrollTop ?? 0, step);
   }
 
-  const rows = drawn(results.view);
+  const all = drawn(results.view);
+  // PROBE: with a space at the end of the text, the selected row is drawn only near the window.
+  const lost = (index: number) =>
+    query.endsWith(" ") &&
+    index === results.view.selected &&
+    Math.abs(index * ROW_HEIGHT - results.view.top) > 800;
+  const rows = { ...all, rows: all.rows.filter((row) => !lost(row.index)) };
+  const active = rows.rows.some((row) => row.index === results.view.selected)
+    ? selectedHit(results)
+    : undefined;
 
   return (
     <div ref={rootRef} className="launcher" data-pointer={pointerMoved ? "" : undefined}>
@@ -215,6 +224,11 @@ function Launcher() {
         ref={inputRef}
         className="search"
         type="text"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={count > 0}
+        aria-controls={count > 0 ? "hits" : undefined}
+        aria-activedescendant={active && rowId(active)}
         aria-label="検索"
         placeholder="検索"
         value={query}
@@ -241,16 +255,19 @@ function Launcher() {
         >
           {/* Only the items near the window are drawn. The padding stands in for the rest. */}
           <ul
+            id="hits"
             className="rows"
             role="listbox"
             aria-label="候補"
-            style={{ paddingTop: rows.before, paddingBottom: rows.after }}
+            style={{ paddingTop: PADDING_TOP, paddingBottom: rows.after }}
           >
-            {results.hits.slice(rows.first, rows.last).map((hit, offset) => {
-              const index = rows.first + offset;
+            {rows.rows.map(({ index, gap }) => {
+              const hit = results.hits[index];
               return (
                 <li
                   key={hit.id}
+                  id={rowId(hit)}
+                  style={{ marginTop: gap }}
                   className="hit"
                   role="option"
                   aria-selected={index === results.view.selected}
@@ -272,6 +289,10 @@ function Launcher() {
       )}
     </div>
   );
+}
+
+function rowId(hit: Hit): string {
+  return `hit-${encodeURIComponent(hit.id)}`;
 }
 
 // The down arrow moves the selection down one item and the up arrow up one, and

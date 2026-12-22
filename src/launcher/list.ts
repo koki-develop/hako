@@ -5,7 +5,7 @@
 export const ROW_HEIGHT = 40;
 const MAX_ROWS = 8;
 // The space above the first row and below the last.
-const PADDING_TOP = 6;
+export const PADDING_TOP = 6;
 const PADDING_BOTTOM = 8;
 // The tallest the list is on screen.
 export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT + PADDING_BOTTOM;
@@ -25,7 +25,7 @@ export type View = {
 };
 
 // The rows to draw, and the space that stands in for the rest.
-export type Drawn = { first: number; last: number; before: number; after: number };
+export type Drawn = { rows: { index: number; gap: number }[]; after: number };
 
 // A new list: its first row is selected, and it starts at the top.
 export function listed(count: number): View {
@@ -64,12 +64,16 @@ export function drawn(view: View): Drawn {
   const first = Math.max(above - OVERSCAN, 0);
   const last = Math.min(below + OVERSCAN, view.count);
 
-  return {
-    first,
-    last,
-    before: PADDING_TOP + first * ROW_HEIGHT,
-    after: PADDING_BOTTOM + (view.count - last) * ROW_HEIGHT,
-  };
+  const indexes = Array.from({ length: Math.max(last - first, 0) }, (_, i) => first + i);
+  if (view.count > 0 && view.selected < first) indexes.unshift(view.selected);
+  if (view.count > 0 && view.selected >= last) indexes.push(view.selected);
+  let next = 0;
+  const rows = indexes.map((index) => {
+    const gap = (index - next) * ROW_HEIGHT;
+    next = index + 1;
+    return { index, gap };
+  });
+  return { rows, after: PADDING_BOTTOM + (view.count - next) * ROW_HEIGHT };
 }
 
 // How far a list of `count` rows scrolls.
