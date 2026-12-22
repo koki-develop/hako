@@ -18,11 +18,8 @@
         "title": "Hako",
         "width": 750,
         "height": 60,
-        "resizable": false,
         "decorations": false,
         "transparent": true,
-        "alwaysOnTop": true,
-        "visibleOnAllWorkspaces": true,
         "visible": false,
         "windowEffects": {
           "effects": ["liquidGlassRegular", "hudWindow"],

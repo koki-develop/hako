@@ -1,13 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// A launcher window on the screen.
-public struct LauncherWindow {
-    public let id: CGWindowID
-    /// In points from the top left of the screens.
-    public let frame: CGRect
-}
-
 /// Where the launcher is shown: its top edge, which stays where it is while the
 /// launcher shows.
 public struct Placement {
@@ -38,38 +31,27 @@ public enum Launcher {
     /// the eight rows of 40 it shows at once.
     public static let eightRows: CGFloat = 335
 
-    /// The launcher windows the process has on screen, and not clear. The menu
-    /// bar icon is a window of the process too, so the width tells them apart.
-    public static func windows(of hako: Hako) -> [LauncherWindow] {
-        windows(of: hako, [.optionOnScreenOnly])
+    /// The layer the launcher's window is on, which no other window of Hako is.
+    private static let layer = 5
+
+    /// The launcher windows the process has on screen, and not clear.
+    public static func windows(of hako: Hako) -> [ScreenWindow] {
+        ScreenWindow.onScreen().filter { isLauncher($0, of: hako) }
     }
 
     /// The launcher window whether it shows or not: Hako sizes it while it is
     /// hidden too.
-    public static func anyWindow(of hako: Hako) -> LauncherWindow? {
-        windows(of: hako, [.optionAll]).first
+    public static func anyWindow(of hako: Hako) -> ScreenWindow? {
+        ScreenWindow.all().first { isLauncher($0, of: hako) }
     }
 
-    private static func windows(of hako: Hako, _ options: CGWindowListOption) -> [LauncherWindow] {
-        let windows =
-            CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]
-            ?? []
-        return windows.compactMap { window in
-            guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber,
-                owner.int32Value == hako.pid,
-                // Before it first shows, the launcher is put on the screen clear,
-                // for its page to draw out of sight: that is not showing.
-                (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 >= 0.99,
-                let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-                frame.width >= 700,
-                let id = window[kCGWindowNumber as String] as? NSNumber
-            else { return nil }
-            return LauncherWindow(id: id.uint32Value, frame: frame)
-        }
+    /// Before it first shows, the launcher is put on the screen clear, for its
+    /// page to draw out of sight: that is not showing.
+    private static func isLauncher(_ window: ScreenWindow, of hako: Hako) -> Bool {
+        window.pid == hako.pid && window.layer == layer && window.alpha >= 0.99
     }
 
-    public static func window(of hako: Hako) -> LauncherWindow? {
+    public static func window(of hako: Hako) -> ScreenWindow? {
         windows(of: hako).first
     }
 

@@ -2,9 +2,9 @@ import CoreGraphics
 import Foundation
 
 /// Moves the pointer, clicks and turns the wheel, through the events macOS gets
-/// from a mouse. Every event says that no modifier key is held: an event made
-/// without a source takes the keys macOS last saw held, and ctrl+click opens the
-/// page's menu.
+/// from a mouse. Every event says which modifier keys are held, none unless
+/// given: an event made without a source takes the keys macOS last saw held, and
+/// ctrl+click opens the page's menu.
 public enum Pointer {
     /// Moves the pointer to the bottom left corner of the main display, away from
     /// the launcher, so that it is over nothing the checks look at.
@@ -13,10 +13,10 @@ public enum Pointer {
         try await move(to: CGPoint(x: display.minX + 2, y: display.maxY - 2))
     }
 
-    public static func click(at point: CGPoint) async throws {
+    public static func click(at point: CGPoint, _ flags: CGEventFlags = []) async throws {
         try await move(to: point)
-        try await post(mouse(.leftMouseDown, point))
-        try await post(mouse(.leftMouseUp, point))
+        try await post(mouse(.leftMouseDown, point), flags)
+        try await post(mouse(.leftMouseUp, point), flags)
     }
 
     /// Turns the wheel by as many pixels at the point.
@@ -31,7 +31,17 @@ public enum Pointer {
     /// Moves the pointer to the point, as over a row of the list. The move says
     /// how far the pointer went, as a mouse's does: the page lights the row under
     /// the pointer only on a move that went somewhere.
+    ///
+    /// The pointer arrives in two moves, the first a point short. While Hako is
+    /// not the app in front, WebKit says of the first move over the page that it
+    /// went nowhere, however far it came, and a mouse never crosses the screen in
+    /// one move.
     public static func move(to point: CGPoint) async throws {
+        try await step(to: CGPoint(x: point.x - 1, y: point.y))
+        try await step(to: point)
+    }
+
+    private static func step(to point: CGPoint) async throws {
         let event = mouse(.mouseMoved, point)
         if let event, let from = CGEvent(source: nil)?.location {
             event.setIntegerValueField(
@@ -47,8 +57,8 @@ public enum Pointer {
             mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
     }
 
-    private static func post(_ event: CGEvent?) async throws {
-        event?.flags = []
+    private static func post(_ event: CGEvent?, _ flags: CGEventFlags = []) async throws {
+        event?.flags = flags
         event?.post(tap: .cghidEventTap)
         try await pause(.milliseconds(150))
     }

@@ -15,17 +15,88 @@ public enum TextEdit {
         try run("/usr/bin/open", ["-b", identifier, file.path])
     }
 
+    /// Opens an empty document, and waits until it is there to type in.
+    public static func typeInEmptyDocument(_ text: String) async throws {
+        try openEmptyDocument()
+        try await wait(toHold: "", "TextEdit has an empty document")
+        try await Keyboard.type(text)
+        try await wait(toHold: text, "TextEdit has the keyboard")
+    }
+
+    /// Brings TextEdit to the front as it is, without opening anything.
+    public static func activate() throws {
+        try osascript("tell application \"TextEdit\" to activate")
+    }
+
     /// What the document holds, or nil while there is none to read.
     public static func text() -> String? {
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-        guard let app = running.first(where: { !$0.isTerminated }) else { return nil }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        return Accessibility.find("AXTextArea", in: element)
+        app().flatMap { Accessibility.find("AXTextArea", in: $0) }
             .flatMap { Accessibility.attribute($0, "AXValue") as? String }
     }
 
+    /// Where the window of the document is, in points from the top left of the
+    /// screens.
+    public static func frame() throws -> CGRect {
+        Accessibility.frame(try window())
+    }
+
+    /// Moves the window of the document there, and makes it as large.
+    public static func place(_ frame: CGRect) throws {
+        let window = try window()
+        var origin = frame.origin
+        var size = frame.size
+        guard let position = AXValueCreate(.cgPoint, &origin),
+            let extent = AXValueCreate(.cgSize, &size)
+        else { throw CheckFailure("the frame \(frame) is not one to give a window") }
+        try set("AXPosition", of: window, to: position)
+        try set("AXSize", of: window, to: extent)
+    }
+
+    /// Puts the document in full screen, or takes it out, and waits until the
+    /// window has done so.
+    public static func setFullScreen(_ on: Bool, in hako: Hako) async throws {
+        try set("AXFullScreen", of: try window(), to: on as CFBoolean)
+        let display = CGDisplayBounds(CGMainDisplayID())
+        try await HakoDriver.wait(
+            for: "TextEdit is \(on ? "in" : "out of") full screen", in: hako,
+            seen: "its window is at \((try? frame()) ?? .null) and on the screen: \(isOnScreen())"
+        ) {
+            // While macOS slides the window, there may be none to read.
+            guard let place = try? frame() else { return false }
+            return isOnScreen() && (place == display) == on
+        }
+        // The window has its new size before macOS is done sliding it in.
+        try await pause(.seconds(2))
+    }
+
+    /// Whether the window of the document is on the screen, and not in a space
+    /// that is not showing.
+    public static func isOnScreen() -> Bool {
+        ScreenWindow.onScreen().contains { $0.owner == "TextEdit" && $0.layer == 0 }
+    }
+
+    private static func app() -> AXUIElement? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .first { !$0.isTerminated }
+            .map { AXUIElementCreateApplication($0.processIdentifier) }
+    }
+
+    private static func window() throws -> AXUIElement {
+        guard let window = app().flatMap({ Accessibility.find("AXWindow", in: $0) }) else {
+            throw CheckFailure("TextEdit has no window")
+        }
+        return window
+    }
+
+    private static func set(_ name: String, of window: AXUIElement, to value: CFTypeRef) throws {
+        let result = AXUIElementSetAttributeValue(window, name as CFString, value)
+        try check(result == .success, "TextEdit's window takes no \(name) (\(result.rawValue))")
+    }
+
     /// Waits until the document holds the text.
-    public static func wait(toHold text: String, in hako: Hako, _ what: String) async throws {
+    public static func wait(toHold text: String, in hako: Hako? = nil, _ what: String)
+        async throws
+    {
         try await HakoDriver.wait(
             for: what, in: hako,
             seen: self.text().map { "TextEdit has \"\($0)\"" } ?? "TextEdit has no document"

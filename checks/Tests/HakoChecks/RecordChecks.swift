@@ -26,11 +26,7 @@ extension Checks {
                         lines: "rebuilt the list of apps")
                     try await Keyboard.optionSpace()
                     try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
-                    try TextEdit.openEmptyDocument()
-                    try await TextEdit.wait(toHold: "", in: hako, "TextEdit has an empty document")
-                    try await Keyboard.type("1")
-                    try await TextEdit.wait(
-                        toHold: "1", in: hako, "TextEdit has the keyboard before the launcher")
+                    try await TextEdit.typeInEmptyDocument("1")
                     let rebuilt = try Record.count("rebuilt the list of apps")
                     try await Keyboard.optionSpace()
                     try await Launcher.waitShown(

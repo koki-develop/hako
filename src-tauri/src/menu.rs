@@ -1,6 +1,9 @@
-//! The application menu. Hako has no Dock icon, so this menu never shows, but
-//! macOS runs the editing shortcuts (⌘C, ⌘V, ⌘Z, ...) through its items:
-//! without the Edit menu they do nothing in the search input.
+//! The application menu. It shows while a window besides the launcher is open
+//! (`windows.rs`), and macOS runs the shortcuts through its items whether it
+//! shows or not: without the Edit menu, ⌘C, ⌘V, ⌘Z and the like do nothing in
+//! the search input, and without the Window menu ⌘W closes no window. The
+//! launcher can neither be closed nor put away in the Dock, so in it ⌘W and ⌘M
+//! do nothing.
 
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
@@ -23,5 +26,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &PredefinedMenuItem::select_all(app, Some("すべてを選択"))?,
         ],
     )?;
-    Menu::with_items(app, &[&application, &edit])
+    let window = Submenu::with_items(
+        app,
+        "ウインドウ",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some("しまう"))?,
+            &PredefinedMenuItem::close_window(app, Some("閉じる"))?,
+        ],
+    )?;
+    Menu::with_items(app, &[&application, &edit, &window])
 }
