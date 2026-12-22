@@ -34,6 +34,7 @@
         "width": 580,
         "height": 220,
         "visible": false,
+        "focus": false,
         "resizable": false,
         "minimizable": false,
         "maximizable": false,

@@ -120,8 +120,9 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
     app.show()?;
     window.show()?;
     window.set_focus()?;
-    // Tauri gives the keyboard to the page by itself only in a window that is
-    // made on the screen.
+    // The window is made without focus, as Tauri would bring Hako to the front
+    // then, long before there is a window to see: so the page is given the
+    // keyboard here.
     AsRef::<Webview>::as_ref(&window).set_focus()?;
     log::info!("showed the settings");
     Ok(())

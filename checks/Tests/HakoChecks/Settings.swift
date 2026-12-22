@@ -177,21 +177,19 @@ extension Checks {
             }
         }
 
-        /// Option+Tab goes through all there is to press whether or not "Keyboard
-        /// navigation" is on in System Settings, as Tab does only when it is.
         @Test("the switch is reached and pressed with the keyboard alone")
         func keyboardAlone() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 var focused: [String] = []
                 for _ in 1...3 {
-                    try await Keyboard.press(.tab, .maskAlternate)
+                    try await Keyboard.press(.tab)
                     try await pause(.milliseconds(300))
                     focused.append(SettingsWindow.focused(in: hako))
                 }
                 try check(
                     focused == ["一般", "GitHub", "ログイン時に起動"],
-                    "Option+Tab goes through all there is to press, and went to \(focused)")
+                    "Tab goes through all there is to press, and went to \(focused)")
                 try await Keyboard.press(.space)
                 try await waitLaunchAtLogin(true, hako, "Space is pressed on the switch")
                 try await Keyboard.press(.space)
