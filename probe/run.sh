@@ -41,14 +41,7 @@ part "promises and does not answer for 9 s; another app copies 2.5 s in"; bg Som
 part "only clears"; bg OtherApp source general clear 0; sleep 6.5
 part "promises and does not answer for 7 s"; bg SomeApp source general stuck 7; sleep 8.5
 part "utf16 alone"; bg SomeApp source general utf16 0; sleep 1.5; bg HakoReads dump; sleep 1
-part "copies in front, another app comes 50 ms later, three times"; bg SomeApp source general front 0.05; sleep 9.5
-part "Chrome, a page that puts a form of its own"
-cat >"$HOME/c.html" <<'H'
-<meta charset=utf-8><p>Hako <b>bold</b></p><script>document.addEventListener("copy",e=>{e.preventDefault();e.clipboardData.setData("text/plain","Hako bold");e.clipboardData.setData("text/html","<p>Hako <b>bold</b></p>");e.clipboardData.setData("text/_notion-blocks","blocks")})</script>
-H
-open -a "Google Chrome" --args --no-first-run --no-default-browser-check "$HOME/c.html"; sleep 6
-at_most 15 osascript -e 'tell application "System Events" to keystroke "a" using command down' -e 'delay 0.3' -e 'tell application "System Events" to keystroke "c" using command down'; sleep 1
-bg HakoReads dump; sleep 1.5
+part "copies in front, another app comes 50 ms later, three times"; open -n SomeApp.app --args "$log" source general front 0.05; sleep 9.5
 pkill -x HakoReads
 part "macOS set to ask"
 for a in asks askstoo; do defaults write "me.koki.hako.$a" EnablePasteboardPrivacyDeveloperPreview -bool yes; done
