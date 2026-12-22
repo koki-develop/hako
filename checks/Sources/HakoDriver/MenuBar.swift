@@ -54,7 +54,7 @@ public enum MenuBar {
     }
 
     /// Whether a window of Hako is on a layer over the menu bar, where menus are.
-    private static func isOpen(_ hako: Hako) -> Bool {
+    public static func isOpen(_ hako: Hako) -> Bool {
         let menuBar = CGWindowLevelForKey(.statusWindow)
         return ScreenWindow.onScreen().contains { $0.pid == hako.pid && $0.layer > menuBar }
     }

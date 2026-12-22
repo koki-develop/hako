@@ -16,11 +16,18 @@ public struct IconLook: Sendable, CustomStringConvertible {
     /// The dot at the upper right that marks the icon.
     public let dot: Double
 
-    /// The box is neither in its place nor above it.
-    public var isEmpty: Bool { box < 0.05 && above < 0.05 }
+    /// Less than half of the box is in its place. It is so for half a second of
+    /// each lap; it is all gone for a few frames alone, which a busy Mac can
+    /// leave out.
+    public var isBoxOut: Bool { box < 0.4 }
 
     public var description: String {
         String(format: "%.3f h %.2f box %.2f above %.2f dot %.2f", time, h, box, above, dot)
+    }
+
+    /// How many times the box goes out of the icon.
+    public static func laps(_ looks: some Sequence<IconLook>) -> Int {
+        zip(looks, looks.dropFirst()).filter { !$0.isBoxOut && $1.isBoxOut }.count
     }
 
     /// Measures the icon whose picture has its top left at the point.
@@ -80,11 +87,7 @@ public final class IconFilm: @unchecked Sendable {
     public var looks: [IconLook] { lock.withLock { taken } }
 
     /// How many times the box has gone out of the icon.
-    public var laps: Int {
-        let looks = looks
-        return zip(looks, looks.dropFirst()).filter { !$0.isEmpty && $1.isEmpty && $1.h > 0.05 }
-            .count
-    }
+    public var laps: Int { IconLook.laps(looks) }
 
     public func stop() async throws -> [IconLook] {
         try await stream?.stop()

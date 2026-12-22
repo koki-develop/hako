@@ -134,9 +134,21 @@ fn move_icon(app: &AppHandle) {
     let frames = motion::lap(ICON.rgba(), width as usize, platform::reduces_motion());
     loop {
         let began = Instant::now();
-        for (at, rgba) in &frames {
+        for (i, (at, rgba)) in frames.iter().enumerate() {
+            // macOS asking for a password holds the main thread up, and with it
+            // the icon. What is late by then is left out.
+            if frames
+                .get(i + 1)
+                .is_some_and(|(next, _)| began.elapsed() >= *next)
+            {
+                continue;
+            }
             thread::sleep(at.saturating_sub(began.elapsed()));
-            draw(app, Image::new_owned(rgba.clone(), width, height));
+            // This returns once the main thread has drawn it.
+            let frame = Image::new(rgba, width, height);
+            if let Err(error) = state.icon.set_icon_templated(Some(frame)) {
+                log::error!("failed to move the menu bar icon: {error}");
+            }
         }
         thread::sleep(motion::LAP.saturating_sub(began.elapsed()));
         let mut moving = state.moving();
@@ -148,15 +160,11 @@ fn move_icon(app: &AppHandle) {
     }
 }
 
-fn draw(app: &AppHandle, icon: Image<'static>) {
-    let handle = app.clone();
-    let drawn = app.run_on_main_thread(move || {
-        if let Err(error) = handle.state::<State>().icon.set_icon_templated(Some(icon)) {
-            log::error!("failed to move the menu bar icon: {error}");
-        }
-    });
-    if let Err(error) = drawn {
-        log::error!("failed to move the menu bar icon: {error}");
+/// Closes the menu if it is open, for Hako to quit: an app goes on running
+/// until its menu is closed.
+pub fn close_menu(app: &AppHandle) {
+    if let Err(error) = platform::close_menu(&app.state::<State>().icon) {
+        log::error!("failed to close the menu: {error}");
     }
 }
 

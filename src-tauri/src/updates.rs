@@ -310,6 +310,7 @@ fn take(app: &AppHandle, step: Step) -> Result<Option<Step>, Dialog> {
                 .and_then(|bundle| open(&bundle))
                 .map_err(|error| failed_to_open(&error))?;
             log::info!("quitting for the newer Hako");
+            tray::close_menu(app);
             app.exit(0);
             Ok(None)
         }

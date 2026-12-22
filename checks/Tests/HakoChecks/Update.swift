@@ -49,6 +49,7 @@ extension Checks {
                 try await wait(
                     for: "the icon goes on with the menu open", in: hako, seen: "\(film.laps) laps"
                 ) { film.laps >= laps + 2 }
+                try check(MenuBar.isOpen(hako), "the menu closed before the update ended")
                 server.release()
                 try await hako.waitReplaced("the update ends with the menu open")
                 let looks = try await film.stop()
@@ -447,12 +448,12 @@ private func checkMoved(
     try check(
         moving.allSatisfy { abs($0.h - before.h) < 0.05 && $0.dot < 0.1 },
         "more than the box of the icon changed: \(summary(looks))")
-    try check(moving.contains(where: \.isEmpty), "the box never went: \(summary(looks))")
+    let gone = IconLook.laps(looks[..<to])
+    try check(gone > 0, "the box never went: \(summary(looks))")
     try check(
         moving.last.map { $0.box > 0.97 * before.box && $0.above < 0.05 } == true,
         "the icon was not at rest at the end of the update: \(summary(looks))")
     if let laps {
-        let gone = zip(moving, moving.dropFirst()).filter { !$0.isEmpty && $1.isEmpty }.count
         // A lap takes 1.2 seconds.
         try check(
             gone == laps && took > 1.2 * Double(laps) - 0.2,
