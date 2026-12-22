@@ -17,14 +17,18 @@ public enum MenuBar {
         icon(of: hako).map(Accessibility.frame)
     }
 
-    /// Clicks the icon, and returns the items of the menu once it is open.
-    public static func open(_ hako: Hako) async throws -> [Item] {
-        // While Hako starts it is busy, and macOS moves its icon into place: a
-        // click would come late, or miss. The launcher has drawn at the end of
-        // that.
+    /// Where the icon is once it stays there. While Hako starts it is busy, and
+    /// macOS moves its icon into place: a click would come late, or miss. The
+    /// launcher has drawn at the end of that.
+    static func settledIconFrame(of hako: Hako) async throws -> CGRect {
         try await Record.wait(
             for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
-        let frame = try await still("the icon of Hako", in: hako) { iconFrame(of: hako) }
+        return try await still("the icon of Hako", in: hako) { iconFrame(of: hako) }
+    }
+
+    /// Clicks the icon, and returns the items of the menu once it is open.
+    public static func open(_ hako: Hako) async throws -> [Item] {
+        let frame = try await settledIconFrame(of: hako)
         try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
         try await wait(
             for: "the menu of Hako opens", in: hako, seen: Evidence.onScreenWindows()
@@ -50,7 +54,7 @@ public enum MenuBar {
     }
 
     /// Whether a window of Hako is on a layer over the menu bar, where menus are.
-    private static func isOpen(_ hako: Hako) -> Bool {
+    public static func isOpen(_ hako: Hako) -> Bool {
         let menuBar = CGWindowLevelForKey(.statusWindow)
         return ScreenWindow.onScreen().contains { $0.pid == hako.pid && $0.layer > menuBar }
     }
