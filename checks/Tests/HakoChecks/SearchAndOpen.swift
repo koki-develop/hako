@@ -48,5 +48,29 @@ extension Checks {
                     lines: "opened .*Finder\\.app")
             }
         }
+
+        @Test("Hako itself and an app the Finder hides are not listed")
+        func leftOut() async throws {
+            try await withTestApps(TestApps.init) { apps in
+                try apps.make("HakoSeen")
+                try apps.make(".HakoHidden")
+                try apps.installHako()
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await Keyboard.type("hako")
+                    // HakoSeen is found by the same look through the folder, so
+                    // once it is listed, the others would be too.
+                    try await waitView(hako, "HakoSeen is listed") {
+                        $0.input == "hako" && $0.names.contains("HakoSeen")
+                    }
+                    let names = Accessibility.view(of: hako)?.names ?? []
+                    try check(
+                        names.contains("HakoSeen") && !names.contains("Hako")
+                            && !names.contains { $0.contains("HakoHidden") },
+                        "neither Hako nor .HakoHidden is listed (listed: \(names))")
+                    say("ok: neither Hako nor .HakoHidden is listed")
+                }
+            }
+        }
     }
 }
