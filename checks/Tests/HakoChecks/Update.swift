@@ -134,7 +134,8 @@ private func withOldHako(
     try HakoApp.requireCI()
     // What a check that failed may have left: a Hako it did not follow, and
     // the dialogs of one, which outlive it.
-    try Hako.killAll()
+    // The first check finds no app there at all.
+    try? Hako.killAll()
     _ = try? run("/usr/bin/pkill", ["UserNotificationCenter"])
     if installed {
         try install()

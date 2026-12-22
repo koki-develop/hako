@@ -11,7 +11,7 @@ set -euo pipefail
 
 old_dmg="$1"
 key="$2"
-archive="$3"
+archive="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
 scripts="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=.github/scripts/swift-checks.sh
 source "$scripts/swift-checks.sh"
