@@ -16,11 +16,25 @@ pub struct State {
     in_the_dock: AtomicBool,
 }
 
-/// Brings Hako in and out of the Dock as its windows open and close. A window
-/// that opens gets the keyboard, and one that closes is gone from Tauri's
-/// windows by the time it is said to be destroyed.
+/// Puts Hako in the Dock and makes a window, out of sight and with Hako not in
+/// front. macOS decides as a window is made and as an app comes forward whether
+/// the app is one with a Dock icon. For a Hako that gets its icon later, the
+/// window belongs in the space of an app in full screen, which macOS then
+/// leaves without it, and the app before Hako stays the one in front, which
+/// leaves the keyboard nowhere when Hako is hidden.
+pub fn make<T>(app: &AppHandle, make: impl FnOnce() -> tauri::Result<T>) -> tauri::Result<T> {
+    set_in_the_dock(app, true);
+    let made = make();
+    if made.is_err() {
+        follow(app);
+    }
+    made
+}
+
+/// Takes Hako out of the Dock when its last window closes. A window that
+/// closes is gone from Tauri's windows by the time it is said to be destroyed.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(true) | WindowEvent::Destroyed = event {
+    if matches!(event, WindowEvent::Destroyed) {
         follow(window.app_handle());
     }
 }
@@ -59,19 +73,21 @@ pub fn come_forward(app: &AppHandle) -> bool {
 /// leaving the Dock also makes macOS give the keyboard to the app that had it
 /// before.
 fn follow(app: &AppHandle) {
-    let open = is_any_open(app);
-    if app
+    set_in_the_dock(app, is_any_open(app));
+}
+
+fn set_in_the_dock(app: &AppHandle, in_the_dock: bool) {
+    let before = app
         .state::<State>()
         .in_the_dock
-        .swap(open, Ordering::Relaxed)
-        == open
-    {
+        .swap(in_the_dock, Ordering::Relaxed);
+    if before == in_the_dock {
         return;
     }
     #[cfg(target_os = "macos")]
     {
         use tauri::ActivationPolicy;
-        let policy = if open {
+        let policy = if in_the_dock {
             ActivationPolicy::Regular
         } else {
             ActivationPolicy::Accessory
@@ -81,7 +97,7 @@ fn follow(app: &AppHandle) {
             return;
         }
     }
-    log::info!("Hako is in the Dock: {open}");
+    log::info!("Hako is in the Dock: {in_the_dock}");
 }
 
 fn any_ordinary<'a>(labels: impl IntoIterator<Item = &'a String>) -> bool {

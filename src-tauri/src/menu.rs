@@ -1,17 +1,55 @@
-//! The application menu. It shows while a window besides the launcher is open
+//! The application menu, and what its items and those of the menu bar icon
+//! (`tray.rs`) do. It shows while a window besides the launcher is open
 //! (`windows.rs`), and macOS runs the shortcuts through its items whether it
 //! shows or not: without the Edit menu, ⌘C, ⌘V, ⌘Z and the like do nothing in
 //! the search input, and without the Window menu ⌘W closes no window. The
 //! launcher can neither be closed nor put away in the Dock, so in it ⌘W and ⌘M
-//! do nothing.
+//! do nothing. It keeps ⌘Q and ⌘H from the menu itself (`launcher/panel.rs`).
 
-use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
-/// Builds the menu. macOS treats the first submenu as the application's own;
-/// it is left empty, so there is no Quit item and ⌘Q does not quit Hako.
+use crate::settings;
+
+const SETTINGS_ID: &str = "settings";
+const QUIT_ID: &str = "quit";
+
+/// The item that opens the settings. ⌘, opens them while Hako has the
+/// keyboard.
+pub fn settings_item(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
+    MenuItem::with_id(app, SETTINGS_ID, "設定…", true, Some("Cmd+,"))
+}
+
+/// The item that quits Hako. Only a menu that has the keyboard's shortcuts
+/// gives it one.
+pub fn quit_item(app: &AppHandle, shortcut: Option<&str>) -> tauri::Result<MenuItem<Wry>> {
+    MenuItem::with_id(app, QUIT_ID, "Hako を終了", true, shortcut)
+}
+
+/// Does what the item chosen says, in whichever menu it is.
+pub fn on_event(app: &AppHandle, event: MenuEvent) {
+    if event.id() == SETTINGS_ID {
+        settings::window::open(app);
+    } else if event.id() == QUIT_ID {
+        log::info!("quitting from the menu");
+        app.exit(0);
+    }
+}
+
+/// Builds the menu. macOS treats the first submenu as the application's own.
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let application = Submenu::with_items(app, "Hako", true, &[])?;
+    let application = Submenu::with_items(
+        app,
+        "Hako",
+        true,
+        &[
+            &settings_item(app)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, Some("Hako を隠す"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &quit_item(app, Some("Cmd+Q"))?,
+        ],
+    )?;
     let edit = Submenu::with_items(
         app,
         "編集",

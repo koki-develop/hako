@@ -48,6 +48,15 @@ fn left_by_click(owner: Owner, layer: i64, in_the_menu_bar: bool, plain: bool) -
     }
 }
 
+/// Whether the launcher keeps a key pressed with ⌘ alone from the menu of
+/// Hako: ⌘Q and ⌘H, which quit and hide Hako in its other windows, are pressed
+/// by mistake in the launcher, or for the app under it. `key` is what the key
+/// types while ⌘ is held.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn keeps_from_the_menu(key: &str) -> bool {
+    ["q", "h"].iter().any(|kept| key.eq_ignore_ascii_case(kept))
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use std::cell::{OnceCell, RefCell};
@@ -76,7 +85,7 @@ mod imp {
     };
     use tauri::WebviewWindow;
 
-    use super::{Left, Owner, left_by_click};
+    use super::{Left, Owner, keeps_from_the_menu, left_by_click};
 
     /// Over the windows other apps keep in front of the rest, which are on
     /// `NSFloatingWindowLevel`, and under the Dock. No other window of Hako is
@@ -108,8 +117,30 @@ mod imp {
             fn can_become_main_window(&self) -> bool {
                 false
             }
+
+            /// macOS asks the window with the keyboard for each shortcut
+            /// before it looks for it in the menu.
+            #[unsafe(method(performKeyEquivalent:))]
+            fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+                // SAFETY: this is the method of NSWindow, with the argument it
+                // was called with here.
+                is_kept(event)
+                    || unsafe { msg_send![super(self), performKeyEquivalent: event] }
+            }
         }
     );
+
+    fn is_kept(event: &NSEvent) -> bool {
+        let modifiers = event.modifierFlags()
+            & (NSEventModifierFlags::Command
+                | NSEventModifierFlags::Control
+                | NSEventModifierFlags::Option
+                | NSEventModifierFlags::Shift);
+        modifiers == NSEventModifierFlags::Command
+            && event
+                .charactersByApplyingModifiers(NSEventModifierFlags::Command)
+                .is_some_and(|key| keeps_from_the_menu(&key.to_string()))
+    }
 
     struct Launcher {
         panel: Retained<LauncherPanel>,
@@ -530,6 +561,16 @@ mod tests {
                 left_by_click(owner, layer, in_the_menu_bar, true),
                 Some(Left::ForNoApp)
             );
+        }
+    }
+
+    #[test]
+    fn keeps_quitting_and_hiding_from_the_menu_and_no_other_shortcut() {
+        for key in ["q", "Q", "h", "H"] {
+            assert!(keeps_from_the_menu(key), "{key}");
+        }
+        for key in [",", "v", "w", "m", "a", ""] {
+            assert!(!keeps_from_the_menu(key), "{key}");
         }
     }
 

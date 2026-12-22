@@ -206,14 +206,15 @@ extension Checks {
             }
         }
 
-        @Test("Command+W and Command+M do nothing in the launcher")
+        @Test("Command with W, M, H and Q does nothing in the launcher")
         func windowKeys() async throws {
             try await withHakoOverTextEdit { hako in
                 try await showAndType(hako)
-                try await Keyboard.press(.w, .maskCommand)
-                try await Keyboard.press(.m, .maskCommand)
+                for key in [Key.w, .m, .h, .q] {
+                    try await Keyboard.press(key, .maskCommand)
+                }
                 try await holds(
-                    "Command+W and Command+M leave the launcher showing", in: hako,
+                    "Command with W, M, H and Q leave the launcher showing", in: hako,
                     for: .seconds(2)
                 ) {
                     Launcher.windows(of: hako).count == 1
@@ -225,17 +226,6 @@ extension Checks {
                 try await escapeAndType("2", hako, holding: "12")
             }
         }
-    }
-}
-
-/// Starts Hako as at login, without the launcher, and once it listens for
-/// Option+Space, opens a document in TextEdit that holds "1".
-private func withHakoOverTextEdit(_ body: (Hako) async throws -> Void) async throws {
-    try await withHako(["--login"]) { hako in
-        try await Record.wait(
-            for: "Hako listens for Option+Space", in: hako, lines: "registered the global hotkeys")
-        try await TextEdit.typeInEmptyDocument("1")
-        try await body(hako)
     }
 }
 

@@ -1,4 +1,4 @@
-//! Where the launcher window goes, as plain arithmetic over what the windowing
+//! Where the windows go, as plain arithmetic over what the windowing
 //! layer reports. Nothing here touches a window, so it runs in a unit test.
 
 /// A display as `tauri::Monitor` reports it: its origin and size multiplied by
@@ -31,19 +31,26 @@ pub fn launcher_position(
     displays: &[Display],
     window_width: f64,
 ) -> Point {
-    let cursor = Point {
-        x: cursor.x / primary.scale_factor,
-        y: cursor.y / primary.scale_factor,
-    };
-    let screen = displays
-        .iter()
-        .map(|display| Screen::of(*display))
-        .find(|screen| screen.contains(cursor))
-        .unwrap_or_else(|| Screen::of(primary));
-
+    let screen = Screen::under(cursor, primary, displays);
     Point {
         x: (screen.x + (screen.width - window_width) / 2.0).round(),
         y: (screen.y + screen.height / 4.0).round(),
+    }
+}
+
+/// The top-left corner for a window of that size in points, in the middle of
+/// the display under the cursor, which is found as for the launcher.
+pub fn centre(
+    cursor: Point,
+    primary: Display,
+    displays: &[Display],
+    window_width: f64,
+    window_height: f64,
+) -> Point {
+    let screen = Screen::under(cursor, primary, displays);
+    Point {
+        x: (screen.x + (screen.width - window_width) / 2.0).round(),
+        y: (screen.y + (screen.height - window_height) / 2.0).round(),
     }
 }
 
@@ -56,6 +63,20 @@ struct Screen {
 }
 
 impl Screen {
+    /// The display under the cursor, or `primary` when it is on none. The
+    /// cursor is in the units of [`launcher_position`].
+    fn under(cursor: Point, primary: Display, displays: &[Display]) -> Self {
+        let cursor = Point {
+            x: cursor.x / primary.scale_factor,
+            y: cursor.y / primary.scale_factor,
+        };
+        displays
+            .iter()
+            .map(|display| Self::of(*display))
+            .find(|screen| screen.contains(cursor))
+            .unwrap_or_else(|| Self::of(primary))
+    }
+
     fn of(display: Display) -> Self {
         Self {
             x: f64::from(display.x) / display.scale_factor,
@@ -285,6 +306,37 @@ mod tests {
         let position = launcher_position(cursor, primary, &[], WINDOW_WIDTH);
 
         assert_eq!(position, Point { x: 585.0, y: 270.0 });
+    }
+
+    #[test]
+    fn centres_a_window_on_the_display_under_the_cursor() {
+        // 1920x1080 at 1x, to the right of a 1512-point-wide Retina display.
+        let external = Display {
+            x: 1512,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        };
+        let displays = [RETINA, external];
+        let on_retina = Point { x: 200.0, y: 200.0 };
+        // The point (2000, 500), reported at the Retina display's scale.
+        let on_external = Point {
+            x: 4000.0,
+            y: 1000.0,
+        };
+
+        assert_eq!(
+            centre(on_retina, RETINA, &displays, 580.0, 220.0),
+            Point { x: 466.0, y: 381.0 }
+        );
+        assert_eq!(
+            centre(on_external, RETINA, &displays, 580.0, 220.0),
+            Point {
+                x: 2182.0,
+                y: 430.0
+            }
+        );
     }
 
     #[test]

@@ -173,8 +173,7 @@ private func glassApps() throws -> TestApps {
     return apps
 }
 
-/// The contrast WCAG asks of text, and of the edges of what can be used.
-private let textContrast = 4.5
+/// The contrast WCAG asks of the edges of what can be used.
 private let edgeContrast = 3.0
 
 /// How far the selected row stands out from a plain row: at a glance, and in
@@ -222,13 +221,6 @@ private func waitTwoRows(_ hako: Hako) async throws {
     }
 }
 
-private func launcherFrame(_ hako: Hako) throws -> CGRect {
-    guard let frame = Launcher.window(of: hako)?.frame else {
-        throw CheckFailure("the launcher is not showing to be measured")
-    }
-    return frame
-}
-
 /// Waits until the glass behind the input has turned to the mode: light is
 /// about 0.64 or brighter, and dark about 0.04 or darker, over either desktop.
 private func waitGlassTurns(_ mode: MacLook.Mode, _ hako: Hako) async throws {
@@ -241,46 +233,6 @@ private func waitGlassTurns(_ mode: MacLook.Mode, _ hako: Hako) async throws {
         seen = try Picture.screen().meanLuminance(in: inputBackground(input))
         return mode == .light ? seen >= 0.3 : seen <= 0.2
     }
-}
-
-/// A picture of the screen once the launcher has stopped changing: the glass
-/// and the page take a moment to follow a change. Two pictures half a second
-/// apart agree on the launcher's mean luminance to within 0.01.
-private func settledPicture(_ hako: Hako) async throws -> Picture {
-    var last: Double?
-    var picture: Picture?
-    try await wait(for: "the launcher stops changing", in: hako) {
-        let frame = try launcherFrame(hako)
-        let shot = try Picture.screen()
-        let mean = try shot.meanLuminance(in: frame)
-        defer { (last, picture) = (mean, shot) }
-        return last.map { abs($0 - mean) < 0.01 } ?? false
-    }
-    return picture!
-}
-
-/// How text reads on what is behind it: the luminance of each and their
-/// contrast.
-private struct Reading: CustomStringConvertible {
-    let ink: Double
-    let behind: Double
-    var ratio: Double { contrast(ink, behind) }
-
-    var description: String {
-        "contrast: \(format(ratio)), letters: \(format(ink)), behind: \(format(behind))"
-    }
-}
-
-/// How the text in `text` reads on the middle of `background`, taking the
-/// pixel of the text farthest from the background, as WCAG measures the
-/// letters and not their smoothed edges.
-private func textOn(_ picture: Picture, text: CGRect, background: CGRect) throws -> Reading {
-    let behind = median(picture.luminances(in: background))
-    let letters = picture.luminances(in: text)
-    guard let ink = letters.max(by: { abs($0 - behind) < abs($1 - behind) }) else {
-        throw CheckFailure("the picture of the screen has nothing at \(text)")
-    }
-    return Reading(ink: ink, behind: behind)
 }
 
 /// The part of the input right of where text is typed, which has no letters.
@@ -436,8 +388,4 @@ private func checkNoShadowBelow(_ picture: Picture, _ hako: Hako, tallBottom: CG
         "no shadow is left 100 points below the launcher, which a taller one reached down to"
             + " \(tallBottom) (below: \(format(below)), desktop: \(format(behind)))")
     say("ok: no shadow is left below the launcher")
-}
-
-private func format(_ value: Double) -> String {
-    String(format: "%.2f", value)
 }

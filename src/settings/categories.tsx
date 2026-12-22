@@ -1,0 +1,27 @@
+// The categories of the settings, in the order the sidebar lists them. A
+// category is a component in a file of its own and one entry here.
+
+import type { ComponentType } from "react";
+
+import General from "./General";
+import type { Settings } from "./useSettings";
+
+// What the page of a category gets: the settings, and how to change them.
+export type CategoryProps = Pick<Settings, "values" | "change">;
+
+export type Category = {
+  key: string;
+  name: string;
+  // The strokes of its icon, 16 by 16.
+  icon: string;
+  Page: ComponentType<CategoryProps>;
+};
+
+export const categories: readonly [Category, ...Category[]] = [
+  {
+    key: "general",
+    name: "一般",
+    icon: "M10.3 8a2.3 2.3 0 1 1-4.6 0a2.3 2.3 0 1 1 4.6 0M12.7 8a4.7 4.7 0 1 1-9.4 0a4.7 4.7 0 1 1 9.4 0M8 1.6v1.7M8 12.7v1.7M1.6 8h1.7M12.7 8h1.7M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M12.5 3.5l-1.2 1.2M4.7 11.3l-1.2 1.2",
+    Page: General,
+  },
+];
