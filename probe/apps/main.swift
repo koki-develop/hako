@@ -110,8 +110,10 @@ func put() {
   if how == "urls" { ok = p.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL }) } else {
     ok = p.writeObjects(paths.map { let i = NSPasteboardItem(); i.setString(URL(fileURLWithPath: $0).absoluteString, forType: .fileURL); return i })
   }
-  log("put as \(how): \(ok), count \(p.changeCount)")
-  finish()
+  log("put \(paths.map { ($0 as NSString).lastPathComponent }) as \(how): \(ok), it reads back \(p.pasteboardItems?.map { $0.string(forType: .fileURL) ?? "-" } ?? [])")
+  log("END")
+  // Stays, as Hako does: what an app put may be asked for later.
+  DispatchQueue.main.asyncAfter(deadline: .now() + 7) { exit(0) }
 }
 
 func windows() {
@@ -123,6 +125,7 @@ func windows() {
 if role == "windows" { windows() }
 let app = NSApplication.shared; app.setActivationPolicy(.accessory)
 DispatchQueue.main.async {
+  if role == "put" { put(); return }
   Thread.detachNewThread {
     autoreleasepool {
       switch role {
@@ -130,7 +133,6 @@ DispatchQueue.main.async {
       case "touch": touch()
       case "keep": keepPlaces()
       case "find": findPlaces()
-      case "put": put()
       default: exit(2)
       }
     }
