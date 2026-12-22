@@ -332,8 +332,8 @@ private func isInDock() -> Bool {
 }
 
 /// Waits until the keyboard works on what has the name in the settings, the page
-/// itself by the title of the window. macOS may say that it works on nothing for
-/// a moment after the settings show.
+/// itself by the title of the window. For a moment after the settings show,
+/// assistive technology may read that it works on nothing.
 private func waitFocused(_ name: String, _ hako: Hako, _ when: String) async throws {
     try await wait(
         for: "the keyboard works on \(name) once \(when)", in: hako,
