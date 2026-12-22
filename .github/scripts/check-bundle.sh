@@ -32,13 +32,13 @@ echo "ok: the app says it is in Japanese"
 assets="$app/Contents/Resources/Assets.car"
 [[ -f "$assets" ]] || fail "the app has no Assets.car, so macOS cannot draw its icon in dark or tinted"
 icon_name="$(plutil -extract CFBundleIconName raw "$plist")" || fail "the app does not name the icon in its Assets.car"
+looks="$(assetutil --info "$assets" |
+  jq -r --arg name "$icon_name" '.[] | select(.AssetType == "IconImageStack" and .Name == $name) | .Appearance')"
 for look in NSAppearanceNameAqua NSAppearanceNameDarkAqua ISAppearanceTintable; do
-  assetutil --info "$assets" |
-    jq -e --arg name "$icon_name" --arg look "$look" 'any(.[]; .AssetType == "IconImageStack" and .Name == $name and .Appearance == $look)' >/dev/null ||
-    fail "Assets.car has no icon named $icon_name for $look"
+  grep -qx "$look" <<<"$looks" || fail "Assets.car has no icon named $icon_name for $look"
 done
 echo "ok: the app has its icon for macOS 26 and later"
-# macOS 15 and earlier and the dialogs of an update show this one.
+# macOS 15 and earlier, the dialogs of an update and the disk image show this one.
 icns="$(plutil -extract CFBundleIconFile raw "$plist")"
 [[ "$icns" == "icon.icns" ]] || fail "the icon for macOS 15 and earlier is $icns, not icon.icns"
 cmp "$repo/src-tauri/icons/icon.icns" "$app/Contents/Resources/icon.icns" || fail "icon.icns in the app is not the one in the repository"
