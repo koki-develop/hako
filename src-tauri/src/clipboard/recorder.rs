@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use log::Level;
+
 use super::message::{self, Content, End, Received};
 use super::read;
 use super::watch::Found;
@@ -72,7 +74,7 @@ impl Recorder {
                 log::error!("could not stop reading the copy before: {error}");
             }
         }
-        // The thread goes on for as long as there is a sender.
+        // It fails only once the thread panicked, which is in the record.
         let _ = self.found.send((found, SystemTime::now()));
     }
 }
@@ -123,8 +125,8 @@ fn read_one(
         (reading.process.take(), reading.newest != Some(found.count))
     };
     let status = process.and_then(|mut process| process.wait().ok());
-    if let Some(trouble) = trouble(&received, status, stopped, started.elapsed()) {
-        log::error!("{trouble}");
+    if let Some((level, trouble)) = trouble(&received, status, stopped, started.elapsed()) {
+        log::log!(level, "{trouble}");
     }
     copied(received, found.source, at)
 }
@@ -157,28 +159,32 @@ fn trouble(
     status: Option<ExitStatus>,
     stopped: bool,
     after: Duration,
-) -> Option<String> {
+) -> Option<(Level, String)> {
+    let mut level = Level::Error;
     let why = match received.end {
         Some(End::Partial) => "the app it was copied in did not give all of it".to_owned(),
         Some(_) => return None,
         None if stopped => return None,
         None => match status {
             Some(status) if status.signal() == Some(libc::SIGALRM) => {
-                // Nothing came after the app cleared the clipboard.
-                if !received.began {
-                    return None;
+                if received.began {
+                    "it took too long".to_owned()
+                } else {
+                    // Most likely, an app only cleared the clipboard.
+                    level = Level::Info;
+                    "nothing came".to_owned()
                 }
-                "it took too long".to_owned()
             }
             Some(status) => format!("the process that reads it ended with {status}"),
             None => "the process that reads it was lost".to_owned(),
         },
     };
-    Some(format!(
+    let trouble = format!(
         "did not read all that was copied: {why} (after {:.1} s, with {} forms read)",
         after.as_secs_f64(),
         received.contents.len()
-    ))
+    );
+    Some((level, trouble))
 }
 
 #[cfg(test)]
@@ -441,7 +447,19 @@ mod tests {
 
         assert_eq!(
             trouble(&received(None), timed_out, false).unwrap(),
-            "did not read all that was copied: it took too long (after 5.0 s, with 1 forms read)"
+            (
+                Level::Error,
+                "did not read all that was copied: it took too long (after 5.0 s, with 1 forms read)"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            trouble(&Received::default(), timed_out, false).unwrap(),
+            (
+                Level::Info,
+                "did not read all that was copied: nothing came (after 5.0 s, with 0 forms read)"
+                    .to_owned()
+            )
         );
         for (received, status) in [
             (received(Some(End::Partial)), status(0)),
@@ -449,18 +467,27 @@ mod tests {
             (nothing, exited),
             (Received::default(), None),
         ] {
-            let trouble = trouble(&received, status, false).expect("it is recorded");
+            let (level, trouble) = trouble(&received, status, false).expect("it is recorded");
+            assert_eq!(level, Level::Error, "{trouble}");
             assert!(!trouble.contains("secret"), "{trouble}");
         }
-        // Nothing went wrong: it was read, there was nothing to read, or Hako
-        // stopped it.
+        // Nothing went wrong: it was read, or Hako stopped it.
         assert_eq!(trouble(&received(Some(End::Whole)), status(0), false), None);
         assert_eq!(
             trouble(&received(Some(End::Replaced)), status(0), false),
             None
         );
-        assert_eq!(trouble(&Received::default(), timed_out, false), None);
         assert_eq!(trouble(&received(None), status(libc::SIGKILL), true), None);
+    }
+
+    #[test]
+    fn a_process_that_hangs_ends_itself_when_hako_is_gone() {
+        let mut process = plays(FINDS_NOTHING_IN_TIME)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(process.stdout.take());
+        assert_eq!(process.wait().unwrap().signal(), Some(libc::SIGALRM));
     }
 
     #[test]

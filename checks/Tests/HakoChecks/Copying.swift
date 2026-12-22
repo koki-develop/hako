@@ -15,7 +15,9 @@ extension Checks {
                 let first = try await ReadCopy.after("a copy in TextEdit", copyAll)
                 try check(first.text == "Hako is bold", "the text is \(first.text ?? "not there")")
                 let rtf = String(decoding: first.forms["public.rtf"] ?? Data(), as: UTF8.self)
-                try check(rtf.contains(#"\b"#), "the RTF has nothing bold: \(rtf)")
+                // Not \blue, which the colours have.
+                try check(
+                    rtf.contains(/\\b(?![a-z])/), "the RTF has nothing bold: \(rtf)")
                 try check(first.end == "whole", "it is read whole, not \(first)")
                 let second = try await ReadCopy.after("the same copy again", copyAll)
                 try check(second.forms == first.forms, "the second copy differs: \(second)")
@@ -31,12 +33,16 @@ extension Checks {
                 let copy = try await ReadCopy.after("a copy in the browser", copyAll)
                 try check(copy.text == "from the page", "the text is \(copy.text ?? "not there")")
                 let html = String(decoding: copy.forms["public.html"] ?? Data(), as: UTF8.self)
-                try check(html.contains("<b>page</b>"), "the HTML is not the page's: \(html)")
+                // Safari adds the style to each tag.
+                try check(
+                    html.contains(/<b[ >][^<]*page<\/b>/), "the HTML is not the page's: \(html)")
                 let own = copy.forms["com.apple.WebKit.custom-pasteboard-data"] ?? Data()
                 try check(
                     own.range(of: Data("blocks of the page".utf8)) != nil,
                     "what the page copies for itself is not there: \(copy)")
                 try check(copy.end == "whole", "it is read whole, not \(copy)")
+                let second = try await ReadCopy.after("the same copy again", copyAll)
+                try check(second.forms == copy.forms, "the second copy differs: \(second)")
             }
         }
 

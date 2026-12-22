@@ -63,9 +63,17 @@ impl Watch {
         })
     }
 
-    /// Another app came to the front. Look before it.
-    pub fn came_to_front(&mut self, app: Option<String>) {
+    /// The same once another app came to the front: a copy not seen until then
+    /// was made in the one before.
+    pub fn came_to_front(
+        &mut self,
+        app: Option<String>,
+        count: i64,
+        access: impl FnOnce() -> Access,
+    ) -> Option<Found> {
+        let found = self.look(count, access);
         self.in_front = app;
+        found
     }
 
     /// Hako put something on the clipboard itself, which left it at `count`.
@@ -84,6 +92,10 @@ mod tests {
         Watch::new(1, Some("Safari".to_owned()))
     }
 
+    fn slack() -> Option<String> {
+        Some("Slack".to_owned())
+    }
+
     fn found(count: i64, source: &str) -> Option<Found> {
         Some(Found {
             count,
@@ -96,7 +108,7 @@ mod tests {
         let mut watch = watch();
         assert_eq!(watch.look(2, ALLOWED), found(2, "Safari"));
         assert_eq!(watch.look(2, ALLOWED), None);
-        watch.came_to_front(Some("Slack".to_owned()));
+        assert_eq!(watch.came_to_front(slack(), 2, ALLOWED), None);
         assert_eq!(watch.look(2, ALLOWED), None);
     }
 
@@ -108,8 +120,7 @@ mod tests {
     #[test]
     fn a_copy_belongs_to_the_app_in_front_before_the_one_that_comes() {
         let mut watch = watch();
-        assert_eq!(watch.look(2, ALLOWED), found(2, "Safari"));
-        watch.came_to_front(Some("Slack".to_owned()));
+        assert_eq!(watch.came_to_front(slack(), 2, ALLOWED), found(2, "Safari"));
         assert_eq!(watch.look(3, ALLOWED), found(3, "Slack"));
     }
 

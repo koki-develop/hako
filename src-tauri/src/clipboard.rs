@@ -17,7 +17,7 @@ use std::time::Duration;
 pub use read::read_if_asked;
 
 use recorder::{Copied, Recorder};
-use watch::{Access, Watch};
+use watch::{Access, Found, Watch};
 
 /// How often Hako looks whether something was copied.
 const INTERVAL: Duration = Duration::from_millis(500);
@@ -51,11 +51,7 @@ impl Clipboard {
         platform::follow(
             INTERVAL,
             move || lock(&looked).look(),
-            move |app| {
-                let mut following = lock(&came);
-                following.look();
-                following.watch.came_to_front(app);
-            },
+            move |app| lock(&came).came_to_front(app),
         );
         Ok(Clipboard(following))
     }
@@ -69,19 +65,34 @@ impl Clipboard {
 
 impl Following {
     fn look(&mut self) {
-        let known = &mut self.access;
-        let found = self.watch.look(platform::count(), || {
-            let access = platform::access();
-            if access != *known {
-                record_access(access);
-                *known = access;
-            }
-            access
-        });
+        let found = self
+            .watch
+            .look(platform::count(), || access_now(&mut self.access));
+        self.read(found);
+    }
+
+    fn came_to_front(&mut self, app: Option<String>) {
+        let found = self
+            .watch
+            .came_to_front(app, platform::count(), || access_now(&mut self.access));
+        self.read(found);
+    }
+
+    fn read(&self, found: Option<Found>) {
         if let Some(found) = found {
             self.recorder.read(found);
         }
     }
+}
+
+/// What macOS says now, which is recorded when it is not what it said before.
+fn access_now(before: &mut Access) -> Access {
+    let access = platform::access();
+    if access != *before {
+        record_access(access);
+        *before = access;
+    }
+    access
 }
 
 fn lock(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
