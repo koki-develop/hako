@@ -21,6 +21,8 @@ observer=$!
 /usr/bin/log stream --level debug --style compact \
   --predicate '(process IN {"launchservicesd","loginwindow","WindowManager","WindowServer","hako","TextEdit","Calculator"}) AND (NOT (subsystem == "com.apple.xpc")) AND (NOT (eventMessage CONTAINS "MESSAGE: reply")) AND (eventMessage CONTAINS "Process" OR eventMessage CONTAINS[c] "front" OR eventMessage CONTAINS[c] "activ" OR eventMessage CONTAINS[c] "hid")' >"$RUNNER_TEMP/system.log" 2>&1 &
 stream=$!
+echo "=== who set the next front process"
+sudo log show --last boot --info --debug --style compact --predicate '(process == "WindowServer" OR process == "loginwindow" OR process == "launchservicesd" OR process == "Finder") AND (eventMessage CONTAINS[c] "nextFront" OR eventMessage CONTAINS[c] "next front" OR eventMessage CONTAINS "SETFRONT" OR eventMessage CONTAINS "Changed front application")' | cut -c1-400 | head -n 80
 echo "=== apps at the start"
 lsappinfo list | grep -E '^ *[0-9]+\)|type=' | paste - - | cut -c1-160
 lsappinfo info -app Accessibility | head -n 30

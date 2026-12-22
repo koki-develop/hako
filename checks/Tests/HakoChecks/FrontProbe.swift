@@ -19,18 +19,23 @@ import Testing
         case calculator
         /// The same, with the app opened before.
         case calculatorAgain
+        /// The calculator, with no Hako running.
+        case plain
     }
 
     @Test func front() async throws {
-        await round(.check, "first")
-        await round(.check, "first")
-        for way in Way.allCases + Way.allCases {
-            await round(way, "then")
+        await round(.plain, "first")
+        if inFront != "Finder" { return }
+        await round(.plain, "again")
+        for app in ["Accessibility", "Dock", "Finder"] {
+            let killed = try? run("/usr/bin/killall", [app])
+            note("killed \(app): \(killed != nil)")
+            try await pause(.seconds(5))
+            await round(.plain, "without the old \(app)")
         }
-        try Desktop.activateFinder()
-        note("the Finder is activated")
-        try await pause(.seconds(2))
-        await round(.check, "after the Finder")
+        await round(.check, "last")
+        await round(.running, "last")
+        await round(.check, "last")
     }
 
     private func round(_ way: Way, _ when: String) async {
@@ -63,6 +68,16 @@ import Testing
                 try await Launcher.waitShown(hako, "starting Hako shows the launcher")
                 try await settings(hako, way)
             }
+        case .plain:
+            tidyDesktop()
+            try await pause(.seconds(2))
+            try await type()
+            try run("/usr/bin/open", ["-a", "Calculator"])
+            try await wait(for: "Calculator is in front") {
+                try Desktop.frontmostApp() == "Calculator"
+            }
+            try await pause(.seconds(1))
+            try await hide(way)
         case .calculator, .calculatorAgain:
             try await withHako(["--login"] + japanese) { hako in
                 if way == .calculatorAgain {
