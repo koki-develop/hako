@@ -5,9 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::utils::config::WindowConfig;
-use tauri::{
-    AppHandle, Manager, Webview, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
-};
+use tauri::{AppHandle, Manager, Webview, WebviewWindowBuilder, Window, WindowEvent};
 
 use super::opening::{Ask, Opening};
 use crate::{displays, launcher, placement, windows};
@@ -27,7 +25,7 @@ pub struct State {
 
 /// Opens the settings, or brings them forward when they are open. The launcher
 /// is hidden for them, and gives up the front when Hako has it without a
-/// window, for Hako to come forward with this one (`windows::made`). This is
+/// window, for Hako to come forward with this one (`windows::make`). This is
 /// the one way in, whatever the user pressed.
 pub fn open(app: &AppHandle) {
     let handle = app.clone();
@@ -66,12 +64,11 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 /// Makes the window out of sight, and shows it as it is when its page is not
 /// ready in time.
 fn make(app: &AppHandle, window: u64) {
-    if let Err(error) = try_make(app) {
+    if let Err(error) = windows::make(app, || try_make(app)) {
         log::error!("failed to make the window of the settings: {error}");
         opening(app).closed();
         return;
     }
-    windows::made(app);
     let handle = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(PAGE_WAIT);
@@ -92,7 +89,12 @@ fn make(app: &AppHandle, window: u64) {
     });
 }
 
-fn try_make(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+/// The window is made without focus (`focus` in `tauri.conf.json`), as Tauri
+/// would bring Hako to the front then, long before there is a window to see. So
+/// the page is given the keyboard of the window here, and it is before the
+/// window shows: macOS would otherwise pick what has the keyboard, the first
+/// button of the page.
+fn try_make(app: &AppHandle) -> tauri::Result<()> {
     let config = config(app);
     let mut builder = WebviewWindowBuilder::from_config(app, config)?;
     let place = displays::place(app, |cursor, primary, displays| {
@@ -101,7 +103,8 @@ fn try_make(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if let Some(place) = place {
         builder = builder.position(place.x, place.y);
     }
-    builder.build()
+    let window = builder.build()?;
+    AsRef::<Webview>::as_ref(&window).set_focus()
 }
 
 /// Shows the window in front with the keyboard, also when Hako was hidden:
@@ -120,10 +123,6 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
     app.show()?;
     window.show()?;
     window.set_focus()?;
-    // The window is made without focus, as Tauri would bring Hako to the front
-    // then, long before there is a window to see: so the page is given the
-    // keyboard here.
-    AsRef::<Webview>::as_ref(&window).set_focus()?;
     log::info!("showed the settings");
     Ok(())
 }
