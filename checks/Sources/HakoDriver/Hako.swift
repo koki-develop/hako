@@ -88,9 +88,12 @@ public final class Hako {
 
     /// Waits until another process of Hako runs from the same place and the one
     /// followed so far is gone, as when Hako updates itself, and follows that.
-    public func waitReplaced(_ what: String) async throws {
+    public func waitReplaced(_ what: String, timeout: Duration = patience) async throws {
         let before = pid
-        try await wait(for: what, seen: "the processes of Hako: \((try? Self.processes()) ?? [])") {
+        try await wait(
+            for: what, timeout: timeout,
+            seen: "the processes of Hako: \((try? Self.processes()) ?? [])"
+        ) {
             let now = try Self.processes()
             guard now.count == 1, let pid = now.first, pid != before else { return false }
             self.pid = pid
