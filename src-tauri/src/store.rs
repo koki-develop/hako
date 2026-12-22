@@ -201,42 +201,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 #[cfg(test)]
-pub mod testing {
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// A folder of its own for one test, removed when it is dropped.
-    pub struct Folder(PathBuf);
-
-    impl Folder {
-        pub fn new() -> Folder {
-            static COUNT: AtomicU32 = AtomicU32::new(0);
-            let path = std::env::temp_dir().join(format!(
-                "hako-test-{}-{}",
-                std::process::id(),
-                COUNT.fetch_add(1, Ordering::Relaxed)
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("a test folder is made");
-            Folder(path)
-        }
-
-        pub fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
-    use super::testing::Folder;
     use super::*;
+    use crate::testing::Folder;
 
     /// Opens the database, and reads nothing from it.
     fn open(path: &Path) -> Result<Store, String> {
@@ -268,7 +235,7 @@ mod tests {
     #[test]
     fn makes_the_file_and_its_folder_with_the_tables() {
         let folder = Folder::new();
-        let path = folder.path().join("data").join(FILE_NAME);
+        let path = folder.join("data").join(FILE_NAME);
         let store = open(&path).unwrap();
         assert!(path.exists());
         assert_eq!(count_uses(&store), 0);
@@ -277,7 +244,7 @@ mod tests {
     #[test]
     fn keeps_what_was_written_when_opened_again() {
         let folder = Folder::new();
-        let path = folder.path().join(FILE_NAME);
+        let path = folder.join(FILE_NAME);
         add_use(&open(&path).unwrap());
         assert_eq!(count_uses(&open(&path).unwrap()), 1);
     }
@@ -285,7 +252,7 @@ mod tests {
     #[test]
     fn writes_ahead_of_the_file() {
         let folder = Folder::new();
-        let store = open(&folder.path().join(FILE_NAME)).unwrap();
+        let store = open(&folder.join(FILE_NAME)).unwrap();
         let mode: String = store
             .connection()
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
@@ -296,7 +263,7 @@ mod tests {
     #[test]
     fn sets_aside_a_file_that_is_not_a_database_and_starts_again() {
         let folder = Folder::new();
-        let path = folder.path().join(FILE_NAME);
+        let path = folder.join(FILE_NAME);
         let junk = vec![b'x'; 4096];
         std::fs::write(&path, &junk).unwrap();
         // What SQLite kept beside it does not belong to the new file.
@@ -313,7 +280,7 @@ mod tests {
     #[test]
     fn leaves_a_file_made_by_a_newer_hako_as_it_is() {
         let folder = Folder::new();
-        let path = folder.path().join(FILE_NAME);
+        let path = folder.join(FILE_NAME);
         {
             let store = open(&path).unwrap();
             add_use(&store);
@@ -339,7 +306,7 @@ mod tests {
         let folder = Folder::new();
         // A folder where the file should be: SQLite cannot open it, and it is
         // not a damaged database.
-        let path = folder.path().join(FILE_NAME);
+        let path = folder.join(FILE_NAME);
         std::fs::create_dir(&path).unwrap();
 
         assert!(open(&path).is_err());

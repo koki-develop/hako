@@ -8,6 +8,8 @@ mod menu;
 mod placement;
 mod search;
 mod store;
+#[cfg(test)]
+mod testing;
 mod tray;
 mod usage;
 

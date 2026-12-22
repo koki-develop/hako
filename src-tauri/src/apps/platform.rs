@@ -235,7 +235,7 @@ mod tests {
     use super::imp::png_of;
     use super::*;
     use crate::apps::icons::Appearance;
-    use crate::apps::testing::TempFolder;
+    use crate::testing::Folder;
 
     /// The width and the height a PNG says it has.
     fn png_size(png: &[u8]) -> (u32, u32) {
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn gives_apps_without_an_icon_the_same_picture_which_no_other_app_has() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         make_app_without_icon(&folder.join("One.app"));
         make_app_without_icon(&folder.join("Two.app"));
 
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn gives_the_new_icon_once_the_folder_of_the_app_changes() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         let app = folder.join("Copied.app");
         // An app being copied: its Info.plist names an icon that is not
         // there yet.
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn opens_an_app() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         let ran = folder.join("ran");
         let app = folder.join("Marks.app");
         make_app(&app, &format!("#!/bin/sh\ntouch '{}'\n", ran.display()));
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn says_why_an_app_that_is_gone_could_not_be_opened() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         let gone = folder.join("Gone.app");
 
         let error = opened(&gone).expect_err("no app to open");

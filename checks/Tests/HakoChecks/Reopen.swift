@@ -123,7 +123,8 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
                     + ReopenVerdict.summary(frames) + ")")
             say(
                 "ok: the launcher shown again after \(name) has an empty input from its"
-                    + " first frame (\(verdict.shownAgain) frames recorded)")
+                    + " first frame (\(verdict.shownAgain) frames recorded; brightness and edges,"
+                    + " frame by frame: \(ReopenVerdict.summary(frames)))")
         }
     }
 }

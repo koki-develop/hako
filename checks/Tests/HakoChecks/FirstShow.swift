@@ -92,6 +92,8 @@ private func judge(_ looks: [ShowLook], _ name: String) async throws {
         problems.joined(separator: "; ") + " (frame by frame: "
             + FirstShowVerdict.summary(verdict.shown.prefix(12).map { $0 }) + ")")
     say(
-        "ok: the launcher \(name) showed whole from its first frame (\(verdict.shown.count) frames)"
+        "ok: the launcher \(name) showed whole from its first frame"
+            + " (\(verdict.shown.count) frames, first \(verdict.shown.first.map(\.description) ?? "none"),"
+            + " settled \(looks.last.map(\.description) ?? "none"))"
     )
 }

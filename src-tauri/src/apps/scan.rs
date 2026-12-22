@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::App;
+use super::catalog::App;
 use super::icons::Changed;
 use crate::items::Item;
 
@@ -142,9 +142,9 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::apps::Catalog;
-    use crate::apps::testing::TempFolder;
+    use crate::apps::catalog::Catalog;
     use crate::search::Searchable;
+    use crate::testing::Folder;
 
     fn make_app(path: &Path) {
         fs::create_dir_all(path.join("Contents")).unwrap();
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn collects_apps_and_the_apps_one_folder_down() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         make_app(&folder.join("A.app"));
         make_app(&folder.join("Utilities/B.app"));
         make_app(&folder.join("Deep/Deeper/C.app"));
@@ -174,14 +174,14 @@ mod tests {
         fs::write(folder.join("Notes.txt"), "").unwrap();
 
         assert_eq!(
-            collected(&[Location::Folder(folder.0.clone())]),
+            collected(&[Location::Folder(folder.path().to_owned())]),
             ["A.app", "B.app"]
         );
     }
 
     #[test]
     fn takes_one_app_and_skips_locations_that_do_not_exist() {
-        let core = TempFolder::new();
+        let core = Folder::new();
         make_app(&core.join("Finder.app"));
         make_app(&core.join("Other.app"));
 
@@ -195,15 +195,15 @@ mod tests {
 
     #[test]
     fn counts_links_to_the_same_app_once() {
-        let folder = TempFolder::new();
-        let elsewhere = TempFolder::new();
+        let folder = Folder::new();
+        let elsewhere = Folder::new();
         make_app(&elsewhere.join("Safari.app"));
         std::os::unix::fs::symlink(elsewhere.join("Safari.app"), folder.join("Safari.app"))
             .unwrap();
 
         let locations = [
-            Location::Folder(folder.0.clone()),
-            Location::Folder(elsewhere.0.clone()),
+            Location::Folder(folder.path().to_owned()),
+            Location::Folder(elsewhere.path().to_owned()),
         ];
         assert_eq!(collected(&locations), ["Safari.app"]);
     }
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn finds_apps_by_the_names_in_their_info_plist() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         let notes = folder.join("Notes.app");
         make_app(&notes);
         fs::write(
@@ -242,7 +242,7 @@ mod tests {
         .unwrap();
 
         let apps = collect(
-            &[Location::Folder(folder.0.clone())],
+            &[Location::Folder(folder.path().to_owned())],
             |_| "メモ".to_owned(),
             0,
         );
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn finds_an_app_by_its_file_name_when_its_names_differ() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         let code = folder.join("Visual Studio Code.app");
         make_app(&code);
         fs::write(
@@ -273,7 +273,7 @@ mod tests {
         .unwrap();
 
         let apps = collect(
-            &[Location::Folder(folder.0.clone())],
+            &[Location::Folder(folder.path().to_owned())],
             |_| "Code".to_owned(),
             0,
         );
@@ -288,10 +288,10 @@ mod tests {
     }
 
     /// The address of the icon of the one app in `folder`.
-    fn icon_address(folder: &TempFolder) -> String {
+    fn icon_address(folder: &Folder) -> String {
         let catalog = Catalog::new(|_, _| None);
         catalog.list(collect(
-            &[Location::Folder(folder.0.clone())],
+            &[Location::Folder(folder.path().to_owned())],
             |_| "App".to_owned(),
             0,
         ));
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn gives_an_app_another_icon_address_when_its_folder_changes() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         let app = folder.join("Notes.app");
         make_app_changed_at(&app, 1_000);
         let before = icon_address(&folder);
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn gives_an_app_another_icon_address_when_its_info_plist_is_rewritten() {
-        let folder = TempFolder::new();
+        let folder = Folder::new();
         let app = folder.join("Notes.app");
         make_app_changed_at(&app, 1_000);
 
