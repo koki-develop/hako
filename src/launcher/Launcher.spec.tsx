@@ -785,7 +785,7 @@ test("starts from the height the window and the input are given", async () => {
   expect(style).toMatch(new RegExp(`\\.search \\{[^}]*\\sheight: ${height}px;`));
 });
 
-test("lists every app that matches, and draws only the ones near the window and the selected one", async () => {
+test("lists every app that matches, and draws only the ones near the window", async () => {
   answer = () => many;
   await start();
 
@@ -1258,8 +1258,11 @@ test("tells assistive technology of no selected app while the launcher is hidden
   answer = () => [nova, numbers];
   await itemsChanged();
   expect(pointedAt()).toBeUndefined();
-  // The launcher is shown with what it drew last, so the row is lit already.
+  // The launcher is shown with what it drew last, so the row is lit already,
+  // and not by what assistive technology is told.
   expect(selected()).toBe("Nova");
+  expect(style).toMatch(/\.hit\[data-selected\] \{/);
+  expect(style).not.toContain("aria-selected");
 
   await show();
   expect(pointedAt()).toBe("Nova");
