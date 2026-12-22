@@ -41,5 +41,6 @@ while IFS= read -r id; do
   if [[ "$id" == *"/Update/"* ]]; then updates+=("$id"); fi
 done < <(list_tests)
 (("${#updates[@]}" > 0)) || fail "swift test list lists no tests of the update"
+restart_finder
 run_tests "${updates[@]}"
 echo "ok: an old Hako updates itself to $version"
