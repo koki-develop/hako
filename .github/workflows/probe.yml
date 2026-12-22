@@ -1,0 +1,33 @@
+# A probe, not for merge: the layers of what macOS shows over the work at hand.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-ev8paa]
+
+jobs:
+  layers:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-latest, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          echo hello > /tmp/probe.txt
+          swiftc -o /tmp/layers probe/layers.swift
+          /tmp/layers
+          sips -Z 900 /tmp/viewer.png -s format jpeg --out /tmp/viewer.jpg > /dev/null
+          echo "VIEWER $(base64 -i /tmp/viewer.jpg | tr -d '\n')"
