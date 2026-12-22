@@ -18,9 +18,8 @@ struct Pressed: CustomTestStringConvertible {
         key: .k, held: [.maskControl, .maskAlternate], name: "⌃ ⌥ K")
     static let optionSpace = Pressed(key: .space, held: .maskAlternate, name: "⌥ Space")
     static let commandSpace = Pressed(key: .space, held: .maskCommand, name: "⌘ Space")
-    /// Takes a picture of a part of the screen.
-    static let screenshot = Pressed(
-        key: .four, held: [.maskCommand, .maskShift], name: "⇧ ⌘ 4")
+    /// Brings the next window of the app to the front, so with one nothing.
+    static let nextWindow = Pressed(key: .backtick, held: .maskCommand, name: "⌘ `")
     static let commandW = Pressed(key: .w, held: .maskCommand, name: "⌘ W")
     static let commandQ = Pressed(key: .q, held: .maskCommand, name: "⌘ Q")
     static let f5 = Pressed(key: .f5, held: [], name: "F5")
@@ -98,32 +97,43 @@ extension Checks {
                 try await choose(pressed, hako)
                 try check(SettingsWindow.isInFront(hako), "the settings are still in front")
                 try await checkOnly(pressed, opens: hako, and: .optionSpace)
-                try await checkSpotlight(hako)
             }
         }
 
-        @Test(
-            "a shortcut of macOS is refused, held or not, and does nothing meanwhile",
-            arguments: [Pressed.commandSpace, .screenshot])
-        func refuses(_ pressed: Pressed) async throws {
+        @Test("a shortcut of macOS is refused, held or not", arguments: [false, true])
+        func refuses(held: Bool) async throws {
+            let pressed = Pressed.nextWindow
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
-                for hold in [false, false, false, true] {
-                    try await startChoosing(hako)
-                    try check(
-                        SettingsWindow.refusal(in: hako) == nil,
-                        "nothing is refused while the hotkey is chosen")
-                    try await (hold ? pressed.hold() : pressed.press())
-                    try await waitHotkey(
-                        Pressed.optionSpace.name, refusal: "\(pressed.name) は使えないキーです", hako)
-                    try await holds("macOS does nothing", in: hako, for: .seconds(2)) {
-                        SettingsWindow.isInFront(hako) && !SystemShortcuts.spotlightShows()
-                            && !SystemShortcuts.screenshotShows()
-                    }
-                }
+                try await startChoosing(hako)
+                try await (held ? pressed.hold() : pressed.press())
+                try await waitHotkey(
+                    Pressed.optionSpace.name, refusal: "\(pressed.name) は使えないキーです", hako)
                 try await checkOpens(.optionSpace, hako)
-                try await checkSpotlight(hako)
-                try await checkScreenshot(hako)
+            }
+        }
+
+        @Test("Command+Space is refused, and opens Spotlight as ever")
+        func refusesSpotlight() async throws {
+            let pressed = Pressed.commandSpace
+            let refusal = "\(pressed.name) は使えないキーです"
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.launcherShortcut.open(hako)
+                try await startChoosing(hako)
+                try await pressed.press()
+                try await wait(
+                    for: "Command+Space opens Spotlight", in: hako,
+                    seen: Evidence.onScreenWindows()
+                ) {
+                    SystemShortcuts.spotlightShows()
+                }
+                try await Keyboard.press(.escape)
+                try await wait(for: "Escape closes Spotlight", in: hako) {
+                    !SystemShortcuts.spotlightShows()
+                }
+                // It is still there to read once Spotlight is gone.
+                try await waitHotkey(Pressed.optionSpace.name, refusal: refusal, hako)
+                try await checkOpens(.optionSpace, hako)
             }
         }
 
@@ -147,7 +157,6 @@ extension Checks {
                         "Tab goes on to the next setting, and went to"
                             + " \(SettingsWindow.focused(in: hako))")
                 }
-                try await checkSpotlight(hako)
                 try await checkOpens(.optionSpace, hako)
             }
         }
@@ -261,34 +270,5 @@ private func checkOnly(_ pressed: Pressed, opens hako: Hako, and former: Pressed
         "\(former.name) no longer shows the launcher", in: hako, for: .seconds(2)
     ) {
         Launcher.windows(of: hako).isEmpty
-    }
-}
-
-/// Command+Space opens Spotlight, as it does when Hako has let go of it.
-private func checkSpotlight(_ hako: Hako) async throws {
-    try await Pressed.commandSpace.press()
-    try await wait(
-        for: "Command+Space opens Spotlight", in: hako, seen: Evidence.onScreenWindows()
-    ) {
-        SystemShortcuts.spotlightShows()
-    }
-    try await Keyboard.press(.escape)
-    try await wait(for: "Escape closes Spotlight", in: hako) {
-        !SystemShortcuts.spotlightShows()
-    }
-}
-
-/// Command+Shift+4 starts a picture of a part of the screen, as it does when
-/// Hako has let go of it.
-private func checkScreenshot(_ hako: Hako) async throws {
-    try await Pressed.screenshot.press()
-    try await wait(
-        for: "Command+Shift+4 starts a picture", in: hako, seen: Evidence.onScreenWindows()
-    ) {
-        SystemShortcuts.screenshotShows()
-    }
-    try await Keyboard.press(.escape)
-    try await wait(for: "Escape ends the picture", in: hako) {
-        !SystemShortcuts.screenshotShows()
     }
 }

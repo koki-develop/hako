@@ -122,8 +122,6 @@ mod imp {
     const HOT_KEY_ID: u32 = u32::from_be_bytes(*b"hkid");
     /// What tells the hotkeys of Hako from others in its process.
     const SIGNATURE: u32 = u32::from_be_bytes(*b"hako");
-    /// `kEventHotKeyExclusive`.
-    const ALONE: u32 = 1;
     /// `cmdKey`, `shiftKey`, `optionKey`, `controlKey` and
     /// `kEventKeyModifierFnMask`.
     const COMMAND: u32 = 1 << 8;
@@ -208,7 +206,7 @@ mod imp {
     pub struct ThisMac;
 
     impl Mac for ThisMac {
-        fn register(&self, id: u32, keys: Keys, alone: bool) -> Result<(), String> {
+        fn register(&self, id: u32, keys: Keys) -> Result<(), String> {
             let mut registered = ptr::null_mut();
             // SAFETY: what macOS gives is written to `registered`, which lives
             // until the call returns.
@@ -221,7 +219,7 @@ mod imp {
                         id,
                     },
                     GetApplicationEventTarget(),
-                    if alone { ALONE } else { 0 },
+                    0,
                     &mut registered,
                 )
             };
@@ -444,7 +442,7 @@ mod imp {
     pub struct ThisMac;
 
     impl Mac for ThisMac {
-        fn register(&self, _id: u32, _keys: Keys, _alone: bool) -> Result<(), String> {
+        fn register(&self, _id: u32, _keys: Keys) -> Result<(), String> {
             Ok(())
         }
 

@@ -14,11 +14,6 @@ public enum SystemShortcuts {
         ScreenWindow.onScreen().contains { $0.owner == "Dock" && $0.layer == 18 }
     }
 
-    /// Whether macOS is taking a picture of a part of the screen.
-    public static func screenshotShows() -> Bool {
-        ScreenWindow.onScreen().contains { $0.owner == "screencaptureui" }
-    }
-
     /// Turns Command+Space for Spotlight on or off, as System Settings does under
     /// Keyboard Shortcuts, and waits until macOS has it so.
     public static func setSpotlight(_ on: Bool) async throws {

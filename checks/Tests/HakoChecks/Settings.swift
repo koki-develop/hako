@@ -312,8 +312,8 @@ extension Checks {
                 try await WayIn.menuBar.open(hako)
                 try await startChoosing(hako)
                 try await checkTexts(hako, "\(look), waiting for keys")
-                try await Keyboard.chord(.space, .maskCommand)
-                try await wait(for: "Command+Space is refused", in: hako) {
+                try await Keyboard.chord(.backtick, .maskCommand)
+                try await wait(for: "Command+` is refused", in: hako) {
                     SettingsWindow.refusal(in: hako) != nil
                 }
                 try await checkTexts(hako, "\(look), in front")

@@ -7,7 +7,6 @@ public enum Key: CGKeyCode, Sendable {
     case v = 9
     case q = 12
     case w = 13
-    case four = 21
     case p = 35
     case enter = 36
     case k = 40
@@ -16,6 +15,7 @@ public enum Key: CGKeyCode, Sendable {
     case m = 46
     case tab = 48
     case space = 49
+    case backtick = 50
     case escape = 53
     case f5 = 96
     case down = 125

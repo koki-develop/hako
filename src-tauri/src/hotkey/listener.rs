@@ -1,21 +1,19 @@
 //! What Hako listens for system-wide, and choosing another hotkey by pressing
 //! it. Nothing here asks macOS anything: that goes through [`Mac`].
 //!
-//! While a hotkey is chosen, Hako takes the shortcuts of macOS as its own, so
-//! that Command+Space is heard here and does not open Spotlight. They are given
-//! back however choosing ends. When it ends with keys, that is once what is held
-//! with the key, such as Command, is let go: macOS can still act on a shortcut
-//! that it gets back right after its key, and a held key repeats, which would
-//! press what was given back or just chosen.
+//! While a hotkey is chosen, Hako registers the shortcuts of macOS too: no
+//! window is told of Command+Space, and this way it is heard here and can be
+//! refused. macOS acts on it all the same, so Spotlight opens as well: only an
+//! app that may control the Mac (Accessibility) can keep macOS from that. An
+//! exclusive registration does not, though Carbon's headers read as if it did.
 
 use super::Action;
 use super::key::{Hotkey, Keys};
 
 /// What macOS does for the hotkeys.
 pub trait Mac {
-    /// Has macOS tell of the keys under the number. With `alone`, it tells no
-    /// one else, itself included.
-    fn register(&self, id: u32, keys: Keys, alone: bool) -> Result<(), String>;
+    /// Has macOS tell of the keys under the number.
+    fn register(&self, id: u32, keys: Keys) -> Result<(), String>;
     fn unregister(&self, id: u32);
     /// The shortcuts macOS has itself and that are on.
     fn shortcuts(&self) -> Result<Vec<Keys>, String>;
@@ -59,20 +57,20 @@ struct Hold {
     id: Option<u32>,
 }
 
-struct Choosing<T> {
-    action: Action,
-    /// The shortcuts of macOS, all of them.
-    shortcuts: Vec<Keys>,
-    /// The ones macOS lets Hako have meanwhile.
-    taken: Vec<(u32, Keys)>,
-    stage: Stage<T>,
+enum Stage<T> {
+    Choosing(Choosing<T>),
+    /// Ended with keys that are not let go yet. They repeat, which would press
+    /// what was just chosen.
+    Held(Held),
 }
 
-enum Stage<T> {
-    /// Waiting for a key, and who asked.
-    Open(T),
-    /// Ended with keys that are not let go yet.
-    Held(Held),
+struct Choosing<T> {
+    action: Action,
+    asked: T,
+    /// The shortcuts of macOS, all of them.
+    shortcuts: Vec<Keys>,
+    /// The ones Hako hears of meanwhile.
+    heard: Vec<(u32, Keys)>,
 }
 
 struct Held {
@@ -89,7 +87,7 @@ pub struct Listener<M, T> {
     mac: M,
     last_id: u32,
     holds: Vec<Hold>,
-    choosing: Option<Choosing<T>>,
+    stage: Option<Stage<T>>,
 }
 
 impl<M: Mac, T> Listener<M, T> {
@@ -98,14 +96,14 @@ impl<M: Mac, T> Listener<M, T> {
             mac,
             last_id: 0,
             holds: Vec::new(),
-            choosing: None,
+            stage: None,
         }
     }
 
     /// Starts listening for the hotkey of an action. It counts as the hotkey
     /// even when macOS does not take it.
     pub fn listen(&mut self, action: Action, hotkey: Hotkey) -> Result<(), String> {
-        let registered = self.register(hotkey.into(), false);
+        let registered = self.register(hotkey.into());
         self.holds.push(Hold {
             action,
             hotkey,
@@ -123,30 +121,26 @@ impl<M: Mac, T> Listener<M, T> {
     /// was `asked` comes back with how it ended. One that is still choosing is
     /// stopped first ([`Listener::stop`]).
     pub fn choose(&mut self, action: Action, asked: T) -> Result<(), String> {
-        self.finish();
+        self.end(None);
         let shortcuts = self.mac.shortcuts()?;
-        // The rest macOS lets no app have: it acts on them, and they are not
-        // heard here.
-        let taken = shortcuts
+        // The rest macOS tells no app of.
+        let heard = shortcuts
             .iter()
-            .filter_map(|keys| Some((self.register(*keys, true).ok()?, *keys)))
+            .filter_map(|keys| Some((self.register(*keys).ok()?, *keys)))
             .collect();
         self.mac.watch_keys(true);
-        self.choosing = Some(Choosing {
+        self.stage = Some(Stage::Choosing(Choosing {
             action,
+            asked,
             shortcuts,
-            taken,
-            stage: Stage::Open(asked),
-        });
+            heard,
+        }));
         Ok(())
     }
 
-    /// Ends choosing with the hotkey as it was, and gives everything back.
+    /// Ends choosing with the hotkey as it was.
     pub fn stop(&mut self) -> Option<(T, End)> {
-        match self.finish()? {
-            Stage::Open(asked) => Some((asked, End::Unchanged)),
-            Stage::Held(_) => None,
-        }
+        self.end(None).map(|asked| (asked, End::Unchanged))
     }
 
     /// A key registered with macOS was pressed. A held one may be told of
@@ -155,13 +149,13 @@ impl<M: Mac, T> Listener<M, T> {
         let Some(keys) = self.registered_as(id) else {
             return Heard::kept(true);
         };
-        match self.stage() {
-            Some(Stage::Open(_)) => return self.chosen(keys),
+        match &self.stage {
+            Some(Stage::Choosing(_)) => return self.chosen(keys),
             Some(Stage::Held(held)) if held.together && held.hotkey == keys.hotkey => {
                 return Heard::kept(true);
             }
             Some(Stage::Held(_)) => {
-                self.finish();
+                self.end(None);
             }
             None => {}
         }
@@ -183,11 +177,11 @@ impl<M: Mac, T> Listener<M, T> {
 
     /// A key was pressed in a window of Hako, or repeats as it is held.
     pub fn key_pressed(&mut self, keys: Keys, repeated: bool) -> Heard<T> {
-        match self.stage() {
+        match &self.stage {
             Some(_) if repeated => Heard::kept(true),
-            Some(Stage::Open(_)) => self.chosen(keys),
+            Some(Stage::Choosing(_)) => self.chosen(keys),
             Some(Stage::Held(_)) => {
-                self.finish();
+                self.end(None);
                 Heard::kept(false)
             }
             None => Heard::kept(false),
@@ -214,32 +208,21 @@ impl<M: Mac, T> Listener<M, T> {
         });
     }
 
-    /// Changes what is still held of the keys that ended it, and gives back what
-    /// was waiting for that.
+    /// Changes what is still held of the keys that ended it.
     fn let_go(&mut self, change: impl FnOnce(&mut Held) -> bool) -> bool {
-        let Some(Choosing {
-            taken,
-            stage: Stage::Held(held),
-            ..
-        }) = &mut self.choosing
-        else {
+        let Some(Stage::Held(held)) = &mut self.stage else {
             return false;
         };
         let kept = change(held);
-        if !held.together {
-            for (id, _) in taken.drain(..) {
-                self.mac.unregister(id);
-            }
-            if !held.key {
-                self.finish();
-            }
+        if !held.together && !held.key {
+            self.end(None);
         }
         kept
     }
 
     /// A key was pressed while a hotkey is chosen.
     fn chosen(&mut self, keys: Keys) -> Heard<T> {
-        let Some(choosing) = &self.choosing else {
+        let Some(Stage::Choosing(choosing)) = &self.stage else {
             return Heard::kept(false);
         };
         let action = choosing.action;
@@ -264,27 +247,20 @@ impl<M: Mac, T> Listener<M, T> {
                 }
             }
         };
-        let held = Stage::Held(Held {
+        let asked = self.end(Some(Held {
             hotkey: keys.hotkey,
             together: true,
             key: true,
-        });
-        let stage = self
-            .choosing
-            .as_mut()
-            .map(|choosing| std::mem::replace(&mut choosing.stage, held));
+        }));
         Heard {
-            ended: match stage {
-                Some(Stage::Open(asked)) => Some((asked, end)),
-                _ => None,
-            },
+            ended: asked.map(|asked| (asked, end)),
             ..Heard::kept(true)
         }
     }
 
     /// The hotkey before is let go once macOS has taken the new one.
     fn change(&mut self, action: Action, hotkey: Hotkey) -> Result<(), String> {
-        let id = self.register(hotkey.into(), false)?;
+        let id = self.register(hotkey.into())?;
         if let Some(hold) = self.holds.iter_mut().find(|hold| hold.action == action) {
             hold.hotkey = hotkey;
             if let Some(before) = hold.id.replace(id) {
@@ -294,35 +270,38 @@ impl<M: Mac, T> Listener<M, T> {
         Ok(())
     }
 
-    /// Gives back what choosing took.
-    fn finish(&mut self) -> Option<Stage<T>> {
-        let choosing = self.choosing.take()?;
-        self.mac.watch_keys(false);
-        for (id, _) in &choosing.taken {
+    /// Ends the stage it is at, if any, and waits for the keys that are `held`.
+    /// Returns who asked for a hotkey and has no answer yet.
+    fn end(&mut self, held: Option<Held>) -> Option<T> {
+        let before = std::mem::replace(&mut self.stage, held.map(Stage::Held))?;
+        if self.stage.is_none() {
+            self.mac.watch_keys(false);
+        }
+        let Stage::Choosing(choosing) = before else {
+            return None;
+        };
+        for (id, _) in &choosing.heard {
             self.mac.unregister(*id);
         }
-        Some(choosing.stage)
+        Some(choosing.asked)
     }
 
-    fn register(&mut self, keys: Keys, alone: bool) -> Result<u32, String> {
+    fn register(&mut self, keys: Keys) -> Result<u32, String> {
         self.last_id += 1;
-        self.mac.register(self.last_id, keys, alone)?;
+        self.mac.register(self.last_id, keys)?;
         Ok(self.last_id)
     }
 
     fn registered_as(&self, id: u32) -> Option<Keys> {
         let own = self.holds.iter().find(|hold| hold.id == Some(id));
-        own.map(|hold| hold.hotkey.into()).or_else(|| {
-            let taken = &self.choosing.as_ref()?.taken;
-            taken
-                .iter()
-                .find(|(taken, _)| *taken == id)
-                .map(|(_, keys)| *keys)
-        })
-    }
-
-    fn stage(&self) -> Option<&Stage<T>> {
-        self.choosing.as_ref().map(|choosing| &choosing.stage)
+        if let Some(hold) = own {
+            return Some(hold.hotkey.into());
+        }
+        let Some(Stage::Choosing(choosing)) = &self.stage else {
+            return None;
+        };
+        let heard = choosing.heard.iter().find(|(heard, _)| *heard == id);
+        heard.map(|(_, keys)| *keys)
     }
 }
 
@@ -345,20 +324,20 @@ mod tests {
     #[derive(Default)]
     struct FakeMac {
         shortcuts: Vec<Keys>,
-        /// The shortcuts macOS lets no app have.
+        /// The shortcuts macOS tells no app of.
         kept: Vec<Keys>,
         /// What it registers for no reason to be seen.
         fails: Option<Hotkey>,
-        registered: RefCell<BTreeMap<u32, (Keys, bool)>>,
+        registered: RefCell<BTreeMap<u32, Keys>>,
         watching: Cell<bool>,
     }
 
     impl Mac for Rc<FakeMac> {
-        fn register(&self, id: u32, keys: Keys, alone: bool) -> Result<(), String> {
-            if self.fails == Some(keys.hotkey) || (alone && self.kept.contains(&keys)) {
+        fn register(&self, id: u32, keys: Keys) -> Result<(), String> {
+            if self.fails == Some(keys.hotkey) || self.kept.contains(&keys) {
                 return Err("no".to_owned());
             }
-            let before = self.registered.borrow_mut().insert(id, (keys, alone));
+            let before = self.registered.borrow_mut().insert(id, keys);
             assert_eq!(before, None, "{id} is registered once");
             Ok(())
         }
@@ -378,23 +357,21 @@ mod tests {
     }
 
     impl FakeMac {
-        /// The hotkeys Hako has, and the shortcuts of macOS it has taken.
+        /// The hotkeys Hako has, and how many shortcuts of macOS it hears of.
         fn now(&self) -> (Vec<Hotkey>, usize) {
             let registered = self.registered.borrow();
             let own = registered
                 .values()
-                .filter(|(_, alone)| !alone)
-                .map(|(keys, _)| keys.hotkey)
+                .filter(|keys| !self.shortcuts.contains(keys))
+                .map(|keys| keys.hotkey)
                 .collect::<Vec<_>>();
-            let taken = registered.len() - own.len();
-            (own, taken)
+            let heard = registered.len() - own.len();
+            (own, heard)
         }
 
         fn id_of(&self, hotkey: Hotkey) -> u32 {
             let registered = self.registered.borrow();
-            let found = registered
-                .iter()
-                .find(|(_, (keys, _))| keys.hotkey == hotkey);
+            let found = registered.iter().find(|(_, keys)| keys.hotkey == hotkey);
             *found.expect("the keys are registered").0
         }
     }
@@ -420,7 +397,7 @@ mod tests {
         keys(UP, "⌃fn")
     }
 
-    /// A Mac with two shortcuts of its own, one of which no app gets.
+    /// A Mac with two shortcuts of its own, one of which it tells no app of.
     fn mac() -> FakeMac {
         FakeMac {
             shortcuts: vec![command_space(), mission_control()],
@@ -514,10 +491,8 @@ mod tests {
         let id = mac.id_of(command_space().hotkey);
         let refused = End::Refused(command_space().hotkey);
         assert_eq!(listener.hotkey_pressed(id).ended, Some(("page", refused)));
-        // macOS would still act on it, were it given back before Command is let go.
-        listener.hotkey_released(id);
-        assert_eq!(mac.now().1, 1);
-        listener.modifiers_released();
+        assert_eq!(mac.now().1, 0);
+        let_go(&mut listener, command_space());
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
         assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
 
@@ -638,14 +613,13 @@ mod tests {
     fn until_the_keys_are_let_go_their_repeats_reach_no_one() {
         let (mac, mut listener) = choosing(mac());
         listener.key_pressed(keys(K, "⌘"), false);
-        assert_eq!(mac.now().1, 1);
+        assert_eq!(mac.now(), (vec![keys(K, "⌘").hotkey], 0));
         assert_eq!(listener.key_pressed(keys(K, "⌘"), true), Heard::kept(true));
         let id = mac.id_of(keys(K, "⌘").hotkey);
         assert_eq!(listener.hotkey_pressed(id).act, None);
 
         // Command is let go first, and the key goes on repeating without it.
         listener.modifiers_released();
-        assert_eq!(mac.now(), (vec![keys(K, "⌘").hotkey], 0));
         assert_eq!(listener.key_pressed(keys(K, ""), true), Heard::kept(true));
         assert!(listener.key_released(K));
         assert_given_back(&mac, keys(K, "⌘").hotkey);
