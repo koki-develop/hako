@@ -6,15 +6,16 @@ out="$RUNNER_TEMP/out"; mkdir -p "$out"
 tool="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
 ls "$(dirname "$tool")"; "$tool" --version; "$tool" --help 2>&1 | head -60
 actool --version --output-format=human-readable-text
-for i in probe/icons/*.icon; do
-  n=$(basename "$i" .icon)
-  for r in Default Dark ClearLight ClearDark TintedLight TintedDark; do
-    "$tool" "$i" --export-image --output-file "$out/$n-$r.png" --platform macOS --rendition $r --width 512 --height 512 --scale 1 2>&1 | tail -3
-  done
-  for s in 16 32; do for r in Default Dark; do
-    "$tool" "$i" --export-image --output-file "$out/$n-$r-$s.png" --platform macOS --rendition $r --width $s --height $s --scale 1 >/dev/null 2>&1
-  done; done
-done
+export tool out
+draw() { # <icon> <rendition> <size>
+  local n; n=$(basename "$1" .icon)
+  "$tool" "$1" --export-image --output-file "$out/$n-$2-$3.png" --platform macOS --rendition "$2" --width "$3" --height "$3" --scale 1 2>&1 | tail -3
+}
+export -f draw
+time { for i in probe/icons/*.icon; do
+  for r in Default Dark ClearLight ClearDark TintedLight TintedDark; do echo "$i $r 512"; done
+  for s in 16 32; do echo "$i Default $s"; echo "$i Dark $s"; done
+done | xargs -P 4 -L 1 bash -c 'draw "$@"' _ ; }
 # As Tauri compiles it (tauri-bundler 2.11.0, src/bundle/macos/icon.rs), and for an older macOS, for its icns.
 mkdir -p "$RUNNER_TEMP/apps"
 for n in a b c; do
@@ -38,3 +39,41 @@ for n in a b c; do
   done
 done
 swiftc -O probe/look.swift -o "$RUNNER_TEMP/look" && "$RUNNER_TEMP/look" "$RUNNER_TEMP/apps" "$out"
+
+# In the Dock and in a Finder window.
+home="$HOME/Applications"; mkdir -p "$home"
+for n in a b c; do cp -R "$RUNNER_TEMP/apps/Hako-$n-car.app" "$home/Hako $n.app"; done
+cp -R "$home/Hako a.app" "$home/Hako now.app"; rm "$home/Hako now.app/Contents/Resources/Assets.car"
+cp src-tauri/icons/icon.icns "$home/Hako now.app/Contents/Resources/icon.icns"
+plutil -remove CFBundleIconName "$home/Hako now.app/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string probe.now "$home/Hako now.app/Contents/Info.plist"
+for a in "$home"/*.app; do codesign -s - -f "$a" 2>/dev/null; /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$a"; done
+defaults write com.apple.dock persistent-apps -array
+defaults write com.apple.dock persistent-others -array
+defaults write com.apple.dock show-recents -bool false
+defaults write com.apple.dock tilesize -int 64
+sys=/System/Applications
+for a in "/Applications/Safari.app" "$sys/Mail.app" "$home/Hako a.app" "$sys/Notes.app" "$home/Hako b.app" "$sys/Calendar.app" "$home/Hako c.app" "$sys/Utilities/Terminal.app" "$home/Hako now.app" "$sys/System Settings.app"; do
+  defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$a</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
+done
+defaults write com.apple.universalaccess reduceTransparency -bool false
+osascript -e "tell application \"System Events\" to tell every desktop to set picture to \"$(find /System/Library/Desktop\ Pictures -maxdepth 1 -name '*.heic' | head -1)\""
+scene() { # <name> <dark> <icon theme>
+  osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $2"
+  if [ "$3" = none ]; then defaults delete -g AppleIconAppearanceTheme; else defaults write -g AppleIconAppearanceTheme "$3"; fi
+  killall Dock Finder; sleep 5
+  osascript -e "tell application \"Finder\"
+    activate
+    close every window
+    set w to make new Finder window to (POSIX file \"$home\" as alias)
+    set current view of w to list view
+    set bounds of w to {60, 60, 760, 330}
+  end tell" 2>&1
+  sleep 4
+  screencapture -x "$out/scene-$1.png"
+}
+scene light false none; scene dark true none; scene darkicons true RegularDark
+sips -g pixelWidth "$out/scene-light.png" | tail -1
+
+rm -rf "$out"/*.iconset
+echo "TAR $(tar -C "$out" -cz . | base64 | tr -d '\n' | fold -w 30000 | sed 's/^/TARPART /')"

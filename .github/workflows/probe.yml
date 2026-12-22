@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, xcode-27, macos-15]
+        runner: [macos-latest, xcode-27]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -26,9 +26,3 @@ jobs:
         with:
           persist-credentials: false
       - run: probe/run.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: look-${{ matrix.runner }}
-          path: ${{ runner.temp }}/out
-          retention-days: 3
