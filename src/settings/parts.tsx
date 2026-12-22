@@ -61,11 +61,6 @@ export function HotkeyRow({ name, hotkey, choosing }: HotkeyRowProps) {
       >
         {choosing.choosing ? "キーを押してください" : hotkey}
       </button>
-      {choosing.refused !== null && (
-        <p className="refused" role="alert">
-          {`${choosing.refused} は使えないキーです`}
-        </p>
-      )}
     </div>
   );
 }

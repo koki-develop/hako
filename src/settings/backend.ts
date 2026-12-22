@@ -22,14 +22,10 @@ export function changeSettings(change: Change): Promise<Values> {
 // What a hotkey does.
 export type Action = "launcher";
 
-// How choosing a hotkey ended: what it is now, and the keys that were pressed
-// and cannot be it.
-export type Chosen = { hotkey: string; refused: string | null };
-
 // Has the next keys the user presses become the hotkey of the action, and
-// answers once that ended.
-export function chooseHotkey(action: Action): Promise<Chosen> {
-  return invoke<Chosen>("choose_hotkey", { action });
+// answers with what it is once that ended, changed or not.
+export function chooseHotkey(action: Action): Promise<string> {
+  return invoke<string>("choose_hotkey", { action });
 }
 
 // Leaves the hotkey as it is when one is being chosen.

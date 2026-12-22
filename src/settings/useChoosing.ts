@@ -6,8 +6,6 @@ export type Choosing = {
   field: RefObject<HTMLButtonElement | null>;
   // Whether the next keys pressed become the hotkey.
   choosing: boolean;
-  // The keys that were pressed last and cannot be the hotkey.
-  refused: string | null;
   start: () => void;
 };
 
@@ -18,7 +16,6 @@ export type Choosing = {
 export function useChoosing(action: Action, onChosen: (hotkey: string) => void): Choosing {
   const field = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
   // As `choosing`, for the page to know as it goes away.
   const waiting = useRef(false);
 
@@ -27,15 +24,12 @@ export function useChoosing(action: Action, onChosen: (hotkey: string) => void):
     waiting.current = true;
     // WebKit does not focus a button that is clicked, and Tab goes on from here.
     field.current?.focus();
-    setRefused(null);
     setChoosing(true);
     // Rust records its failures.
-    const chosen = await chooseHotkey(action).catch(() => null);
+    const hotkey = await chooseHotkey(action).catch(() => null);
     waiting.current = false;
     setChoosing(false);
-    if (!chosen) return;
-    setRefused(chosen.refused);
-    onChosen(chosen.hotkey);
+    if (hotkey !== null) onChosen(hotkey);
   }, [action, onChosen]);
 
   useEffect(() => {
@@ -54,5 +48,5 @@ export function useChoosing(action: Action, onChosen: (hotkey: string) => void):
     [],
   );
 
-  return { field, choosing, refused, start: () => void start() };
+  return { field, choosing, start: () => void start() };
 }

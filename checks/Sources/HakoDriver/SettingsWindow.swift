@@ -101,14 +101,6 @@ public enum SettingsWindow {
         return Accessibility.frame(button)
     }
 
-    /// What is said under the hotkey of keys that cannot be it, or nil when
-    /// nothing is.
-    public static func refusal(in hako: Hako) -> String? {
-        window(of: hako).flatMap { window in
-            all("AXStaticText", in: window).map(words).first { $0.hasSuffix("使えないキーです") }
-        }
-    }
-
     private static func hotkeyButton(in window: AXUIElement) -> AXUIElement? {
         all("AXButton", in: window).first { words(of: $0).hasPrefix(hotkeyName) }
     }

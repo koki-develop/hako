@@ -152,11 +152,6 @@ impl Keys {
         self.hotkey.is_apart_from_typing()
             && (!self.function || has_function_always(self.hotkey.key))
     }
-
-    /// Whether pressing the hotkey presses these.
-    pub fn is(&self, hotkey: Hotkey) -> bool {
-        self.hotkey == hotkey && (!self.function || has_function_always(hotkey.key))
-    }
 }
 
 fn has_function_always(key: u16) -> bool {
@@ -247,15 +242,6 @@ mod tests {
         assert!(keys(UP, "⌃", true).can_be_hotkey());
         assert!(keys(F5, "", true).can_be_hotkey());
         assert!(!keys(UP, "", true).can_be_hotkey());
-    }
-
-    #[test]
-    fn a_shortcut_of_macos_with_fn_is_another_one_but_on_the_keys_that_always_have_it() {
-        assert!(keys(F, "⌃", false).is(with(F, "⌃")));
-        assert!(!keys(F, "⌃", true).is(with(F, "⌃")));
-        assert!(keys(UP, "⌃", true).is(with(UP, "⌃")));
-        assert!(keys(F5, "⌃", false).is(with(F5, "⌃")));
-        assert!(!keys(UP, "⌃⇧", true).is(with(UP, "⌃")));
     }
 
     #[test]

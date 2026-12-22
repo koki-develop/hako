@@ -307,9 +307,9 @@ extension Checks {
                 try await WayIn.menuBar.open(hako)
                 try await startChoosing(hako)
                 try await checkTexts(hako, "\(look), waiting for keys")
-                try await Keyboard.chord(.backtick, .maskCommand)
-                try await wait(for: "Command+` is refused", in: hako) {
-                    SettingsWindow.refusal(in: hako) != nil
+                try await Keyboard.press(.escape)
+                try await wait(for: "Escape leaves the hotkey as it was", in: hako) {
+                    SettingsWindow.hotkey(in: hako) == "⌥ Space"
                 }
                 try await checkTexts(hako, "\(look), in front")
                 try Desktop.activateFinder()
@@ -379,7 +379,7 @@ private func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async t
 private func checkTexts(_ hako: Hako, _ look: String) async throws {
     let picture = try await settledPicture(hako, of: SettingsWindow.frame)
     let selected = try SettingsWindow.buttonFrame("一般", in: hako)
-    var texts: [(String, CGRect)] = [
+    let texts: [(String, CGRect)] = [
         // The name of the category, right of its icon and inside the round
         // corners of what marks it.
         (
@@ -393,9 +393,6 @@ private func checkTexts(_ hako: Hako, _ look: String) async throws {
         // Inside its round corners.
         ("the hotkey", try SettingsWindow.hotkeyFrame(in: hako).insetBy(dx: 8, dy: 5)),
     ]
-    if let refusal = SettingsWindow.refusal(in: hako) {
-        texts.append(("what is refused", try SettingsWindow.textFrame(refusal, in: hako)))
-    }
     // Each is measured before any fails the check, for the log to say how all of
     // them read.
     var unread: [String] = []

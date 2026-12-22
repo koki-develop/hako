@@ -7,7 +7,7 @@ mod platform;
 
 use std::sync::{Mutex, MutexGuard};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tauri::async_runtime::{Sender, channel};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
@@ -50,19 +50,10 @@ impl Action {
     }
 }
 
-/// How choosing a hotkey ended, as the page shows it.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Chosen {
-    /// What the hotkey reads as now.
-    hotkey: String,
-    /// What was pressed and cannot be the hotkey.
-    refused: Option<String>,
-}
-
 struct Asked {
     action: Action,
-    answer: Sender<Chosen>,
+    /// Gets what the hotkey reads as once choosing ended.
+    answer: Sender<String>,
 }
 
 pub struct State {
@@ -97,9 +88,10 @@ pub fn name(app: &AppHandle, action: Action) -> String {
 }
 
 /// Has the next key the user presses in the window become the hotkey of the
-/// action, and answers once that ended, with a new hotkey or without.
+/// action, and answers with what the hotkey reads as once that ended, changed or
+/// not.
 #[tauri::command]
-pub async fn choose_hotkey(window: WebviewWindow, action: Action) -> Result<Chosen, String> {
+pub async fn choose_hotkey(window: WebviewWindow, action: Action) -> Result<String, String> {
     let app = window.app_handle().clone();
     let (answer, mut answered) = channel(1);
     let handle = app.clone();
@@ -182,15 +174,8 @@ fn answer(app: &AppHandle, asked: Asked, end: End) {
             Err(error) => log::error!("failed to keep the hotkey that was chosen: {error}"),
         }
     }
-    let chosen = Chosen {
-        hotkey: name(app, action),
-        refused: match end {
-            End::Refused(hotkey) => Some(hotkey.name(platform::printed)),
-            End::Changed(_) | End::Unchanged => None,
-        },
-    };
     // A page that is gone waits for no answer.
-    let _ = answer.try_send(chosen);
+    let _ = answer.try_send(name(app, action));
 }
 
 fn listener(app: &AppHandle) -> MutexGuard<'_, Listener<ThisMac, Asked>> {

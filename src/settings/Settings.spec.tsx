@@ -5,7 +5,6 @@ import { beforeEach, expect, test, vi } from "vitest";
 import Settings from "./Settings";
 
 type Values = { launcherHotkey: string; launchAtLogin: boolean };
-type Chosen = { hotkey: string; refused: string | null };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -15,7 +14,7 @@ let kept: Values;
 let version: () => string | Promise<string>;
 let read: () => Values | Promise<Values>;
 let change: (change: Partial<Values>) => Values | Promise<Values>;
-let choose: () => Promise<Chosen>;
+let choose: () => Promise<string>;
 
 beforeEach(() => {
   calls = [];
@@ -217,16 +216,12 @@ function hotkey(): HTMLButtonElement {
   return screen.getByRole<HTMLButtonElement>("button", { name: /^ランチャーを開く/ });
 }
 
-function refusal(): string | null {
-  return screen.queryByRole("alert")?.textContent ?? null;
-}
-
 // Presses the hotkey, and gives back what Rust answers it with.
 function startChoosing() {
-  const answer = later<Chosen>();
+  const answer = later<string>();
   choose = () => answer.promise;
   fireEvent.click(hotkey());
-  return async (chosen: Chosen) => {
+  return async (chosen: string) => {
     answer.resolve(chosen);
     await settle();
   };
@@ -252,21 +247,8 @@ test("pressed, it waits for keys, and shows the hotkey they became", async () =>
   expect(document.activeElement).toBe(hotkey());
   expect(callsOf("choose_hotkey").map((call) => call.args)).toEqual([{ action: "launcher" }]);
 
-  await answer({ hotkey: "⌃ ⌥ K", refused: null });
+  await answer("⌃ ⌥ K");
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
-  expect(refusal()).toBeNull();
-});
-
-test("keys that cannot be the hotkey are named under it until it is pressed again", async () => {
-  await start();
-  await startChoosing()({ hotkey: "⌥ Space", refused: "⌘ Space" });
-  expect(hotkey().textContent).toBe("⌥ Space");
-  expect(refusal()).toBe("⌘ Space は使えないキーです");
-
-  const answer = startChoosing();
-  expect(refusal()).toBeNull();
-  await answer({ hotkey: "⌥ Space", refused: null });
-  expect(refusal()).toBeNull();
 });
 
 test("waiting for keys, a press anywhere else stops it, and one on it does not", async () => {
@@ -282,7 +264,7 @@ test("waiting for keys, a press anywhere else stops it, and one on it does not",
   fireEvent.pointerDown(screen.getByRole("heading", { level: 1 }));
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
 
-  await answer({ hotkey: "⌥ Space", refused: null });
+  await answer("⌥ Space");
   fireEvent.pointerDown(document.body);
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
 });
