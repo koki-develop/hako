@@ -16,8 +16,8 @@ use crate::placement::{self, Display, Point};
 use platform::Material;
 use readiness::{Readiness, Show};
 
-/// The label `tauri.conf.json` gives the one window by default.
-const WINDOW_LABEL: &str = "main";
+/// The label `tauri.conf.json` gives the window.
+const WINDOW_LABEL: &str = "launcher";
 
 /// Tells the webview the launcher has just been shown, so it focuses the input
 /// and empties it of anything that reached it after the launcher was hidden.
@@ -173,7 +173,7 @@ pub fn launcher_ready(app: AppHandle) {
     if let Err(error) = platform::show_unseen(&window) {
         log::error!("failed to show the launcher out of sight: {error}");
     }
-    if let Err(error) = app.emit(DRAW_EVENT, ()) {
+    if let Err(error) = app.emit_to(WINDOW_LABEL, DRAW_EVENT, ()) {
         log::error!("failed to ask the webview to draw: {error}");
     }
     let handle = app.clone();
@@ -274,7 +274,7 @@ fn try_show(app: &AppHandle) -> tauri::Result<()> {
     window.show()?;
     redraw_shadow(&window);
     window.set_focus()?;
-    app.emit(SHOWN_EVENT, ())
+    app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
 }
 
 /// Puts the launcher where it shows: on the display under the cursor.
@@ -306,7 +306,7 @@ fn try_hide(app: &AppHandle) -> tauri::Result<()> {
 /// A webview that did not hear of it is no reason to stop hiding the app.
 fn try_hide_window(app: &AppHandle) -> tauri::Result<()> {
     window(app).hide()?;
-    if let Err(error) = app.emit(HIDDEN_EVENT, ()) {
+    if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
     }
     Ok(())

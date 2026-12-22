@@ -13,6 +13,8 @@
   "app": {
     "windows": [
       {
+        "label": "launcher",
+        "url": "launcher.html",
         "title": "Hako",
         "width": 750,
         "height": 60,
