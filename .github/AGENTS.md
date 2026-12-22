@@ -7,6 +7,8 @@
 - The certificate and the key to notarize with are secrets of the repository, and only `release.yml` passes the second. The key that signs updates and the key of the tap's GitHub App are in the `release` environment, which `main` alone can use.
 - `ghasec` checks the workflows. actionlint is not used.
 - The account runs five macOS jobs at once, and one run of CI takes up to five, so another macOS job makes every pull request wait.
+- A pull request runs the macOS jobs only when it is ready for review and changes something other than an `AGENTS.md`, a `CLAUDE.md` or the `README.md` of the root (the `docs` job of `ci.yml`). A new kind of document goes in that list only if nothing in the app or its checks reads it.
+- A skipped job looks as good as one that passed, and nothing on GitHub asks for the macOS jobs before a merge. Merge a pull request that changes anything else only once every job has passed, with none skipped, in the run of its last commit that started after it was marked ready. Re-running a run of the draft skips them again.
 - The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. The certificate is valid for a year, and `sign` warns 30 days before it ends.
 
 ## Releases

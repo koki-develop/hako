@@ -2,10 +2,16 @@ name: CI
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 on:
   push:
     branches: [main]
   pull_request:
+    # The default ones, and ready_for_review: the jobs on macOS wait for it.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # A new push to a pull request stops the run of its last one, which nobody is
 # waiting for, so that it does not hold Macs the new run needs. Each push to
@@ -15,10 +21,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether a pull request changes only documents that no job on macOS reads,
+  # neither in the app nor in its checks. Any other file, or a diff that fails,
+  # leaves the output empty, and macOS runs. It runs on main and for a draft
+  # too, where nothing asks for its answer, as a skipped job can skip those
+  # that need it.
+  docs:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      only: ${{ steps.diff.outputs.only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit of the pull request and its parents, the first of
+          # which is the branch it goes into.
+          fetch-depth: 2
+      # Without renames, a file renamed to a document counts as deleted too.
+      - id: diff
+        run: |
+          if git diff --quiet --no-renames HEAD^ HEAD -- . ':(exclude,glob)**/AGENTS.md' ':(exclude,glob)**/CLAUDE.md' ':(exclude)README.md'; then
+            echo "only=true" >>"$GITHUB_OUTPUT"
+          fi
+
   verify:
+    needs: docs
     permissions:
       contents: read
     uses: $/.github/workflows/_verify.yml
+    with:
+      macos: ${{ github.event_name == 'push' || !(github.event.pull_request.draft || needs.docs.outputs.only == 'true') }}
     # Not the key to notarize with: that is for release.yml alone.
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
