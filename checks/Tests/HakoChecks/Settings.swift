@@ -69,7 +69,7 @@ enum WayOut: String, CaseIterable, CustomTestStringConvertible {
     /// Leaves the settings for TextEdit, which has the keyboard then.
     func leave(_ hako: Hako) async throws {
         switch self {
-        case .behind:
+        case .behind, .fullScreen:
             try TextEdit.activate()
         case .hidden:
             try await Keyboard.press(.h, .maskCommand)
@@ -78,13 +78,14 @@ enum WayOut: String, CaseIterable, CustomTestStringConvertible {
             ) {
                 SettingsWindow.windows(of: hako).isEmpty
             }
-        case .fullScreen:
-            try TextEdit.activate()
-            try await TextEdit.setFullScreen(true, in: hako)
         }
-        let before = TextEdit.text() ?? ""
-        try await Keyboard.type("x")
-        try await TextEdit.wait(toHold: before + "x", in: hako, "TextEdit has the keyboard")
+        try await wait(
+            for: "TextEdit is in front", in: hako,
+            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+        ) {
+            try Desktop.frontmostApp() == "TextEdit" && TextEdit.isOnScreen()
+        }
+        try await typeInTextEdit("x", hako)
     }
 }
 
@@ -107,14 +108,16 @@ extension Checks {
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
                 try await wait(for: "Hako is no longer in the Dock", in: hako) { !isInDock() }
-                try await Keyboard.type("2")
-                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard back")
+                try await typeInTextEdit("2", hako)
             }
         }
 
         @Test("asked for again, the one window comes forward", arguments: WayOut.allCases)
         func comesForward(_ from: WayOut) async throws {
             try await withHakoOverTextEdit(japanese) { hako in
+                if from == .fullScreen {
+                    try await TextEdit.setFullScreen(true, in: hako)
+                }
                 try await WayIn.launcherShortcut.open(hako)
                 let window = SettingsWindow.windows(of: hako).first?.id
                 for way in from.ways {
@@ -133,23 +136,13 @@ extension Checks {
                 try check(
                     SettingsWindow.windows(of: hako).first?.id == window,
                     "the settings are in another window than before")
-                if from == .fullScreen {
-                    try TextEdit.activate()
-                    try await TextEdit.setFullScreen(false, in: hako)
-                }
-            }
-        }
 
-        @Test("over an app in full screen, the settings open, and give the keyboard back")
-        func overFullScreen() async throws {
-            try await withHakoOverTextEdit(japanese) { hako in
-                try await TextEdit.setFullScreen(true, in: hako)
-                try await WayIn.launcherShortcut.open(hako)
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
-                try await Keyboard.type("2")
-                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard back")
-                try await TextEdit.setFullScreen(false, in: hako)
+                try await typeInTextEdit("y", hako)
+                if from == .fullScreen {
+                    try await TextEdit.setFullScreen(false, in: hako)
+                }
             }
         }
 
@@ -307,6 +300,13 @@ private func showLauncher(_ hako: Hako) async throws {
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
 }
 
+/// Types, and waits until TextEdit holds that too.
+private func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
+    let before = TextEdit.text() ?? ""
+    try await Keyboard.type(text)
+    try await TextEdit.wait(toHold: before + text, in: hako, "TextEdit has the keyboard")
+}
+
 private func isInDock() -> Bool {
     (try? Desktop.dockIcon("Hako")) != nil
 }
@@ -341,10 +341,15 @@ private func checkTexts(_ hako: Hako, _ look: String) async throws {
         ("the title", try SettingsWindow.textFrame("一般", in: hako)),
         ("the setting", try SettingsWindow.textFrame("ログイン時に起動", in: hako)),
     ]
+    // Each is measured before any fails the check, for the log to say how all of
+    // them read.
+    var unread: [String] = []
     for (what, frame) in texts {
         // Most of the place of a text is what is behind it.
         let reading = try textOn(picture, text: frame, background: frame)
-        try check(reading.ratio >= textContrast, "\(what) reads, \(look) (\(reading))")
-        say("ok: \(what) reads, \(look) (\(reading))")
+        let reads = reading.ratio >= textContrast
+        say("\(reads ? "ok: " : "")\(what) reads, \(look) (\(reading))")
+        if !reads { unread.append("\(what) reads, \(look) (\(reading))") }
     }
+    try check(unread.isEmpty, unread.joined(separator: "; "))
 }

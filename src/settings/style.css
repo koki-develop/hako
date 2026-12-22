@@ -7,7 +7,7 @@
   --selected: -apple-system-selected-content-background;
   --on: AccentColor;
   --quiet: color-mix(in srgb, CanvasText 68%, transparent);
-  --link: light-dark(#0058c4, #6cb4ff);
+  --link: light-dark(#0058c4, #8ac4ff);
 }
 
 /* The window itself draws what is behind the sidebar, so the page stays see-through. */
@@ -48,6 +48,10 @@ button:focus-visible {
   flex: none;
   flex-direction: column;
   width: 200px;
+
+  /* Tinted, so that the small text reads whatever the desktop shows through:
+     over white in dark mode and over black in light mode, too. */
+  background: color-mix(in srgb, Canvas 40%, transparent);
 }
 
 /* Under the buttons macOS draws, and as wide as the sidebar to drag the window by. */
