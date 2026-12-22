@@ -51,6 +51,7 @@ jobs:
           GHASEC_GITHUB_TOKEN: ${{ github.token }}
       - run: git ls-files -z '*.sh' | xargs -0 shellcheck
       - run: .github/scripts/check-update-settings.sh
+      - run: .github/scripts/check-agents.sh
       - run: bun run fmt:check
       - run: cargo fmt --check
         working-directory: src-tauri

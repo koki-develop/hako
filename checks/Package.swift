@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
 // The checks of the built app on a Mac: they start Hako and drive it the way a
-// person would. See "Tests" in AGENTS.md.
+// person would. See AGENTS.md beside this file.
 import PackageDescription
 
 let settings: [SwiftSetting] = [.treatAllWarnings(as: .error)]

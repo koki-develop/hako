@@ -38,6 +38,9 @@ const INPUT_HEIGHT = 60;
 // The window as tauri.conf.json sizes it needs no sizing.
 const SIZED = Promise.resolve();
 
+// The input and the list under it. It searches as the text changes and as Rust
+// says the items changed, runs the item chosen, sizes the window to what it
+// shows, and keeps the keyboard in the input.
 function Launcher() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);

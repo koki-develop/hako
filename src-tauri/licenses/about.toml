@@ -1,5 +1,7 @@
 # What cargo-about puts in the licenses of the Rust crates, which
-# `bun run licenses` writes. See AGENTS.md.
+# `bun run licenses` writes, in the page rust-crates.hbs. See Licenses in
+# src-tauri/AGENTS.md. oxfmt leaves that page alone (.oxfmtrc.json): it reads
+# .hbs as Glimmer templates, and cannot read this one.
 
 # The licenses a crate in Hako may have. A crate under any other license stops
 # the build, until the license has been read and added here.
