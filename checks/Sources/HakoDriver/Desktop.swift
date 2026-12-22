@@ -1,8 +1,12 @@
-import Foundation
+import AppKit
+import ApplicationServices
 
 /// The other apps on the desktop, through the tools and AppleScript macOS has.
 public enum Desktop {
-    /// The name of the app in front.
+    /// The name of the app in front, as System Events gives it. It never names
+    /// Hako, which has no Dock icon: while the launcher shows, it is still the
+    /// app the launcher was opened over. So it does not say who has the keyboard,
+    /// and it tells that an app was opened only when another was in front before.
     public static func frontmostApp() throws -> String {
         try osascript(
             "tell application \"System Events\" to name of first application process"
@@ -10,16 +14,55 @@ public enum Desktop {
         )
     }
 
-    /// Opens the Finder the way a person switching apps does. Without a window
-    /// of its own, it opens one.
-    public static func openFinder() throws {
-        try run("/usr/bin/open", ["-a", "Finder"])
-    }
-
     /// Gives the Finder the keyboard without opening a window. A click on the
     /// desktop would do the same, but macOS then moves windows aside to show it.
     public static func activateFinder() throws {
         try osascript("tell application \"Finder\" to activate")
+    }
+
+    /// What the menu bar and the Dock leave of the main display, in points from its
+    /// top left.
+    public static func usableArea() async throws -> CGRect {
+        let area = await MainActor.run {
+            NSScreen.screens.first.map { screen in
+                CGRect(
+                    x: screen.visibleFrame.minX,
+                    y: screen.frame.height - screen.visibleFrame.maxY,
+                    width: screen.visibleFrame.width, height: screen.visibleFrame.height)
+            }
+        }
+        guard let area else { throw CheckFailure("there is no display") }
+        return area
+    }
+
+    /// A point of the menu bar between the menus of the app in front and the
+    /// icons, where there is nothing to press.
+    public static func emptyMenuBar() -> CGPoint {
+        let display = CGDisplayBounds(CGMainDisplayID())
+        return CGPoint(x: display.minX + display.width * 0.65, y: display.minY + 10)
+    }
+
+    /// The middle of the Dock icon with the name, in points from the top left of
+    /// the screens.
+    public static func dockIcon(_ name: String) throws -> CGPoint {
+        guard
+            let dock = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.dock"
+            ).first,
+            let list = Accessibility.find(
+                "AXList", in: AXUIElementCreateApplication(dock.processIdentifier)),
+            let icon = Accessibility.children(list).first(where: {
+                Accessibility.attribute($0, "AXTitle") as? String == name
+            })
+        else { throw CheckFailure("the Dock has no icon of \(name)") }
+        let frame = Accessibility.frame(icon)
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// How many windows of folders the Finder shows. The desktop is a window of
+    /// the Finder too, on a layer below those of apps.
+    public static func finderWindows() -> Int {
+        ScreenWindow.onScreen().filter { $0.owner == "Finder" && $0.layer == 0 }.count
     }
 
     public static func closeFinderWindows() throws {
@@ -57,18 +100,26 @@ public enum Desktop {
     }
 
     /// Presses OK on the alerts macOS shows for itself, such as the one that says
-    /// an app opened as it was removed cannot be found. An alert left on the
+    /// an app opened as it was removed cannot be found, and returns how many it
+    /// closed. An alert has the keyboard while it shows, and one left on the
     /// screen would be in front of the launcher of the next check.
-    public static func closeAlerts() throws {
-        try osascript(
+    @discardableResult
+    public static func closeAlerts() throws -> Int {
+        let pressed = try osascript(
             """
+            set okPressed to 0
             tell application "System Events"
                 if exists process "CoreServicesUIAgent" then
                     repeat with shown in windows of process "CoreServicesUIAgent"
-                        if exists button "OK" of shown then click button "OK" of shown
+                        if exists button "OK" of shown then
+                            click button "OK" of shown
+                            set okPressed to okPressed + 1
+                        end if
                     end repeat
                 end if
             end tell
+            okPressed as text
             """)
+        return Int(pressed) ?? 0
     }
 }

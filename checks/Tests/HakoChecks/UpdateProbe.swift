@@ -197,15 +197,19 @@ private func dump(_ what: String) {
         try await Appearance.restore()
     }
 
-    private func windows() -> Int {
+    /// The layer and the size of each window of Hako on the screen.
+    private func windows() -> String {
         let all =
             CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
             ?? []
         let mine = Set(pids().map(Int.init))
         return all.filter {
             mine.contains(($0[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? 0)
-                && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue != 25
-        }.count
+        }.map {
+            let bounds = $0[kCGWindowBounds as String] as? [String: Any] ?? [:]
+            return
+                "\($0[kCGWindowLayer as String] ?? "?"):\(bounds["Width"] ?? "?")x\(bounds["Height"] ?? "?")"
+        }.joined(separator: " ") + " front: \((try? Desktop.frontmostApp()) ?? "?")"
     }
 
     private func alertPicture(_ name: String) throws {

@@ -1,8 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 
-import App from "./App";
-import { recordUncaught } from "./uncaught";
+import { recordUncaught } from "../uncaught";
+import Launcher from "./Launcher";
 
 import "./style.css";
 
@@ -11,6 +11,6 @@ recordUncaught();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    <Launcher />
   </React.StrictMode>,
 );

@@ -37,18 +37,8 @@ public enum Evidence {
 
     /// The windows on the screen, front to back: layer, app, title and frame.
     public static func onScreenWindows() -> String {
-        let windows =
-            CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
-            ?? []
-        return windows.map { window in
-            let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
-            let owner = window[kCGWindowOwnerName as String] as? String ?? "?"
-            let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? 0
-            let title = window[kCGWindowName as String] as? String ?? ""
-            let frame =
-                (window[kCGWindowBounds as String] as? NSDictionary)
-                .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) } ?? .zero
-            return "layer \(layer)\t\(owner) (\(pid))\t\"\(title)\"\t\(frame)"
+        ScreenWindow.onScreen().map {
+            "layer \($0.layer)\t\($0.owner) (\($0.pid))\t\"\($0.title)\"\t\($0.frame)"
         }.joined(separator: "\n") + "\n"
     }
 }

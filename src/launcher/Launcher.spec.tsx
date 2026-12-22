@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
-import config from "../src-tauri/tauri.conf.json";
-import App from "./App";
+import config from "../../src-tauri/tauri.conf.json";
+import Launcher from "./Launcher";
 
 import style from "./style.css?raw";
 
@@ -83,7 +83,7 @@ beforeEach(() => {
 // Shows the launcher's page and waits for its list for an empty input, which
 // it asks for once it listens to Rust.
 async function start() {
-  render(<App />);
+  render(<Launcher />);
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -189,25 +189,25 @@ function placements(): number[] {
 }
 
 test("shows the search input", () => {
-  render(<App />);
+  render(<Launcher />);
 
   expect(searchInput().placeholder).toBe("検索");
 });
 
 test("names the search input for assistive technology", () => {
-  render(<App />);
+  render(<Launcher />);
 
   expect(screen.getByRole("textbox", { name: "検索" })).toBe(searchInput());
 });
 
 test("focuses the search input from the start", () => {
-  render(<App />);
+  render(<Launcher />);
 
   expect(document.activeElement).toBe(searchInput());
 });
 
 test("takes what is typed as it is, with nothing corrected or filled in", () => {
-  render(<App />);
+  render(<Launcher />);
 
   const input = searchInput();
   expect(input.getAttribute("spellcheck")).toBe("false");
@@ -414,7 +414,7 @@ test("searches once for each change of the apps after it was taken off the page 
   // Strict mode does that to every component while Hako is developed.
   render(
     <StrictMode>
-      <App />
+      <Launcher />
     </StrictMode>,
   );
   await act(async () => {
@@ -554,7 +554,7 @@ test.each([
 });
 
 test("hides the launcher on Escape", () => {
-  render(<App />);
+  render(<Launcher />);
 
   fireEvent.keyDown(searchInput(), { key: "Escape" });
 
@@ -577,7 +577,7 @@ test.each([
   // isComposing has already gone back to false.
   { name: "on the key that ends a composition", init: { key: "Escape", keyCode: 229 } },
 ])("keeps the launcher on Escape $name", ({ init }) => {
-  render(<App />);
+  render(<Launcher />);
 
   fireEvent.keyDown(searchInput(), init);
 
@@ -585,7 +585,7 @@ test.each([
 });
 
 test("keeps the launcher on other keys", () => {
-  render(<App />);
+  render(<Launcher />);
 
   fireEvent.keyDown(searchInput(), { key: "a" });
 
@@ -1217,7 +1217,7 @@ test("says it is ready without the icons that have not loaded after three second
   onTestFinished(() => {
     vi.useRealTimers();
   });
-  render(<App />);
+  render(<Launcher />);
   // The page has its list, and waits for the icons from here on.
   await act(() => vi.advanceTimersByTimeAsync(0));
   await act(() => vi.advanceTimersByTimeAsync(2999));

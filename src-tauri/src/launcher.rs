@@ -1,23 +1,22 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
+mod panel;
 mod platform;
 mod readiness;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, Theme, WebviewWindow,
-    Window, WindowEvent,
-};
+use tauri::{AppHandle, Emitter, Manager, Monitor, Theme, WebviewWindow, Window, WindowEvent};
 
-use crate::items;
 use crate::placement::{self, Display, Point};
+use crate::{items, windows};
+use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
 
-/// The label `tauri.conf.json` gives the one window by default.
-const WINDOW_LABEL: &str = "main";
+/// The label `tauri.conf.json` gives the window.
+pub const WINDOW_LABEL: &str = "launcher";
 
 /// Tells the webview the launcher has just been shown, so it focuses the input
 /// and empties it of anything that reached it after the launcher was hidden.
@@ -62,11 +61,20 @@ fn glass_tint(macos: u64) -> f64 {
     if macos >= 27 { 0.3 } else { 0.85 }
 }
 
-/// Finishes the window to the material `tauri.conf.json` put behind the page,
-/// and records which material that is. Once, before the launcher is first shown.
+/// Moves the launcher into its panel, finishes the panel to the material
+/// `tauri.conf.json` put behind the page, and records which material that is.
+/// Once, before the launcher is first shown.
 pub fn finish(app: &AppHandle) {
+    let handle = app.clone();
+    let made = panel::make(&window(app), move |left| match left {
+        Left::ForAnApp => hide_window(&handle),
+        Left::ForNoApp => hide(&handle),
+    });
+    if let Err(error) = made {
+        log::error!("failed to make the launcher's panel: {error}");
+    }
     let tint = glass_tint(platform::macos_version());
-    match platform::finish(&window(app), corner_radius(app), tint) {
+    match platform::finish(corner_radius(app), tint) {
         Ok(Material::LiquidGlass) => {
             log::info!(
                 "the launcher shows Liquid Glass, tinted {:.0}%",
@@ -84,8 +92,8 @@ pub fn finish(app: &AppHandle) {
 /// last time is found. Until the page has drawn once, the launcher would show
 /// an empty window, so it is shown once the page has.
 pub fn show(app: &AppHandle) {
-    // The lock is let go before the window is touched: macOS can tell of the
-    // window's focus while it is shown, and the launcher reads the state then.
+    // The lock is let go before the panel is touched: macOS can tell of the
+    // keyboard while it is shown, and the launcher reads the state then.
     let asked = readiness(app).show();
     match asked {
         Show::Now => {
@@ -114,15 +122,15 @@ pub fn toggle(app: &AppHandle) {
         show(app);
         return;
     }
-    match window(app).is_visible() {
+    match panel::is_visible() {
         Ok(true) => hide(app),
         Ok(false) => show(app),
         Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
     }
 }
 
-/// Hides the launcher window alone, for when another app is about to take the
-/// keyboard.
+/// Hides the launcher alone, for when another app is about to take the
+/// keyboard, or has it.
 pub fn hide_window(app: &AppHandle) {
     if let Err(error) = try_hide_window(app) {
         log::error!("failed to hide the launcher: {error}");
@@ -130,18 +138,16 @@ pub fn hide_window(app: &AppHandle) {
 }
 
 /// Hands the keyboard back to the app that had it before the launcher was
-/// shown, unless the launcher is showing again: for when the launcher hid its
-/// window for an app that then did not take the keyboard.
+/// shown, unless the launcher is showing again: for when the launcher was
+/// hidden for an app that then did not take the keyboard.
 pub fn return_keyboard(app: &AppHandle) {
     let handle = app.clone();
     // On the main thread, which also shows the launcher, so that it cannot be
     // shown again between the look and the hiding.
-    let asked = app.run_on_main_thread(move || match window(&handle).is_visible() {
+    let asked = app.run_on_main_thread(move || match panel::is_visible() {
         Ok(true) => {}
-        Ok(false) =>
-        {
-            #[cfg(target_os = "macos")]
-            if let Err(error) = handle.hide() {
+        Ok(false) => {
+            if let Err(error) = leave_the_front(&handle) {
                 log::error!("failed to give the keyboard back: {error}");
             }
         }
@@ -153,7 +159,7 @@ pub fn return_keyboard(app: &AppHandle) {
 }
 
 /// The page has its first full list, sized the window to it and has the
-/// icons of its rows: the launcher puts the window, unseen, where it shows,
+/// icons of its rows: the launcher puts its panel, unseen, where it shows,
 /// so that the page draws once. A page that says so again changes nothing.
 #[tauri::command]
 pub fn launcher_ready(app: AppHandle) {
@@ -166,14 +172,13 @@ pub fn launcher_ready(app: AppHandle) {
         "the launcher's page is ready, {} ms after the start",
         state.started.elapsed().as_millis()
     );
-    let window = window(&app);
-    if let Err(error) = place(&app, &window) {
+    if let Err(error) = place(&app) {
         log::error!("failed to place the launcher: {error}");
     }
-    if let Err(error) = platform::show_unseen(&window) {
+    if let Err(error) = panel::show_unseen() {
         log::error!("failed to show the launcher out of sight: {error}");
     }
-    if let Err(error) = app.emit(DRAW_EVENT, ()) {
+    if let Err(error) = app.emit_to(WINDOW_LABEL, DRAW_EVENT, ()) {
         log::error!("failed to ask the webview to draw: {error}");
     }
     let handle = app.clone();
@@ -193,7 +198,7 @@ pub fn launcher_drawn(app: AppHandle) {
     drawn(&app, true);
 }
 
-/// Hides the window the page drew in out of sight, and shows the launcher
+/// Hides the panel the page drew in out of sight, and shows the launcher
 /// when it was asked to show meanwhile. Once: after the page drew, or after
 /// the wait for it ran out, whichever comes first.
 fn drawn(app: &AppHandle, by_the_page: bool) {
@@ -210,7 +215,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
-    if let Err(error) = platform::hide_unseen(&window(app)) {
+    if let Err(error) = panel::hide_unseen() {
         log::error!("failed to put the launcher out of sight: {error}");
     }
     if wanted && let Err(error) = try_show(app) {
@@ -228,8 +233,8 @@ pub fn hide_launcher(app: AppHandle) {
 /// the candidates under the input change, also while it is hidden. The top
 /// edge stays where it is.
 #[tauri::command]
-pub fn resize_launcher(app: AppHandle, height: f64) {
-    if let Err(error) = try_resize(&app, height) {
+pub fn resize_launcher(height: f64) {
+    if let Err(error) = try_resize(height) {
         log::error!("failed to resize the launcher: {error}");
     }
 }
@@ -240,17 +245,10 @@ pub fn theme(app: &AppHandle) -> tauri::Result<Theme> {
     window(app).theme()
 }
 
-/// Hides the launcher when it loses the keyboard: a click outside it, or a
-/// switch to another app. The app that took the keyboard keeps it, so this
-/// hides the window alone. It can also come after one of the other ways has
-/// hidden the launcher: the webview then empties itself twice, which changes
-/// nothing.
-///
 /// When the Mac changes between light and dark, the items are brought up to
 /// date, as some icons are drawn otherwise in each.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     match event {
-        WindowEvent::Focused(false) => hide_window(window.app_handle()),
         WindowEvent::ThemeChanged(theme) if window.label() == WINDOW_LABEL => {
             let appearance = match theme {
                 Theme::Dark => "dark",
@@ -263,26 +261,30 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-fn try_show(app: &AppHandle) -> tauri::Result<()> {
-    let window = window(app);
+fn try_show(app: &AppHandle) -> Result<(), String> {
     // It comes back as tall as the page last made it: the page gets the list
     // for an empty input ready, and sizes the window to it, while the launcher
     // is hidden.
-    place(app, &window)?;
-    #[cfg(target_os = "macos")]
-    app.show()?;
-    window.show()?;
-    redraw_shadow(&window);
-    window.set_focus()?;
-    app.emit(SHOWN_EVENT, ())
+    place(app)?;
+    // Taking Hako out of hiding would bring its other windows back too, which
+    // the user hid.
+    if !windows::is_any_open(app) {
+        platform::unhide();
+    }
+    panel::show()?;
+    redraw_shadow();
+    app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
+        .map_err(|error| error.to_string())
 }
 
 /// Puts the launcher where it shows: on the display under the cursor.
-fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
-    if let Some(position) = position(app, window)? {
-        window.set_position(position)?;
+fn place(app: &AppHandle) -> Result<(), String> {
+    let width = panel::width()?;
+    let position = position(app, width).map_err(|error| error.to_string())?;
+    match position {
+        Some(point) => panel::place(point.x, point.y),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn readiness(app: &AppHandle) -> MutexGuard<'_, Readiness> {
@@ -293,41 +295,50 @@ fn readiness(app: &AppHandle) -> MutexGuard<'_, Readiness> {
         .expect("whether the launcher is ready is never poisoned")
 }
 
-fn try_hide(app: &AppHandle) -> tauri::Result<()> {
+fn try_hide(app: &AppHandle) -> Result<(), String> {
     try_hide_window(app)?;
-    // Hiding the app as well makes macOS give the keyboard back to the app
-    // that had it before the launcher was shown.
+    leave_the_front(app)
+}
+
+/// The launcher takes the keyboard without bringing Hako to the front, so
+/// hiding it gives the keyboard back. But macOS brings Hako to the front when
+/// the user opens it, from the Finder for one, and Hako would stay there with
+/// nothing to show and the keyboard: hiding it makes macOS give both back to
+/// the app that had them. With another window open, Hako stays in front, as
+/// any app the user opened does. Hako stays hidden until the launcher shows
+/// again.
+fn leave_the_front(app: &AppHandle) -> Result<(), String> {
+    if !platform::is_in_front() || windows::is_any_open(app) {
+        return Ok(());
+    }
     #[cfg(target_os = "macos")]
-    app.hide()?;
+    app.hide().map_err(|error| error.to_string())?;
     Ok(())
 }
 
 /// Every way the launcher is hidden comes here, so the webview hears of each.
-/// A webview that did not hear of it is no reason to stop hiding the app.
-fn try_hide_window(app: &AppHandle) -> tauri::Result<()> {
-    window(app).hide()?;
-    if let Err(error) = app.emit(HIDDEN_EVENT, ()) {
+/// Hiding it takes its keyboard, which macOS tells of as when the user leaves
+/// the launcher, so it can come here again: the webview then empties itself
+/// twice, which changes nothing.
+fn try_hide_window(app: &AppHandle) -> Result<(), String> {
+    panel::hide()?;
+    if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
     }
     Ok(())
 }
 
-fn try_resize(app: &AppHandle, height: f64) -> tauri::Result<()> {
-    let window = window(app);
-    // macOS keeps the bottom edge in place when a window changes size, so the
-    // top edge is put back.
-    let position = window.outer_position()?;
-    set_height(&window, height)?;
-    window.set_position(position)?;
-    redraw_shadow(&window);
+fn try_resize(height: f64) -> Result<(), String> {
+    panel::set_height(height)?;
+    redraw_shadow();
     Ok(())
 }
 
 /// macOS keeps the shadow of the window's shape when it was last drawn, which
 /// the glass leaves square at the corners, so it is drawn again whenever the
 /// window shows or changes size.
-fn redraw_shadow(window: &WebviewWindow) {
-    if let Err(error) = platform::redraw_shadow(window) {
+fn redraw_shadow() {
+    if let Err(error) = panel::redraw_shadow() {
         log::error!("failed to redraw the launcher's shadow: {error}");
     }
 }
@@ -344,32 +355,22 @@ fn corner_radius(app: &AppHandle) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn set_height(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
-    let width = window
-        .inner_size()?
-        .to_logical::<f64>(window.scale_factor()?)
-        .width;
-    window.set_size(LogicalSize::new(width, height))
-}
-
+/// The window Tauri made for the launcher. It never shows: the launcher is in
+/// its panel.
 fn window(app: &AppHandle) -> WebviewWindow {
     app.get_webview_window(WINDOW_LABEL)
         .expect("tauri.conf.json declares the launcher window")
 }
 
-/// Where to put the launcher, or `None` when no display is connected.
-fn position(
-    app: &AppHandle,
-    window: &WebviewWindow,
-) -> tauri::Result<Option<LogicalPosition<f64>>> {
+/// Where to put the launcher, `width` points wide, or `None` when no display is
+/// connected.
+fn position(app: &AppHandle, width: f64) -> tauri::Result<Option<Point>> {
     let Some(primary) = app.primary_monitor()? else {
         return Ok(None);
     };
     let displays: Vec<Display> = app.available_monitors()?.iter().map(display).collect();
     let cursor = app.cursor_position()?;
-    let width = f64::from(window.outer_size()?.width) / window.scale_factor()?;
-
-    let point = placement::launcher_position(
+    Ok(Some(placement::launcher_position(
         Point {
             x: cursor.x,
             y: cursor.y,
@@ -377,8 +378,7 @@ fn position(
         display(&primary),
         &displays,
         width,
-    );
-    Ok(Some(LogicalPosition::new(point.x, point.y)))
+    )))
 }
 
 fn display(monitor: &Monitor) -> Display {

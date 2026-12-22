@@ -13,6 +13,9 @@ extension Checks {
                 try await waitView(hako, "the Japanese name of TextEdit lists it") {
                     $0.input == "テキスト" && $0.drawn > 0
                 }
+                try check(
+                    Desktop.frontmostApp() != "TextEdit",
+                    "TextEdit is not in front before Enter")
                 try await Keyboard.press(.enter)
                 try await wait(for: "Enter opens the app in the first row", in: hako) {
                     try Desktop.frontmostApp() == "TextEdit"
@@ -30,14 +33,25 @@ extension Checks {
 
         @Test("typing finder lists the Finder, and Enter opens it")
         func finder() async throws {
-            try await withHako(japanese) { hako in
+            // Another app is in front, for Enter to bring the Finder there.
+            let before = { try await TextEdit.typeInEmptyDocument("1") }
+            try await withHako(japanese, before: before) { hako in
                 _ = try await showAgain(hako)
                 try await Keyboard.type("finder")
                 try await waitView(hako, "the Finder is listed") {
                     $0.input == "finder" && $0.drawn > 0
                 }
+                // The Finder always runs, and opening it with no window of its
+                // own shows one.
+                try check(
+                    Desktop.finderWindows() == 0, "the Finder shows no window before Enter")
+                try check(
+                    Desktop.frontmostApp() == "TextEdit", "TextEdit is in front before Enter")
                 try await Keyboard.press(.enter)
-                try await wait(for: "Enter opens the Finder", in: hako) {
+                try await wait(for: "Enter opens the Finder, which shows a window", in: hako) {
+                    Desktop.finderWindows() > 0
+                }
+                try await wait(for: "the Finder comes to the front", in: hako) {
                     try Desktop.frontmostApp() == "Finder"
                 }
                 try await Launcher.waitHidden(hako, "opening the Finder hides the launcher")

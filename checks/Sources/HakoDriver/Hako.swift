@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Where Hako's record goes: the file it keeps, or standard error alone when it
@@ -7,10 +8,18 @@ public enum RecordSource {
     case standardError
 }
 
+/// How Hako is started.
+public enum Start {
+    /// From its executable, which leaves the app in front where it is, as a start
+    /// at login does.
+    case executable
+    /// Opened, as from the Finder, which brings Hako to the front.
+    case opened
+}
+
 /// A running Hako, started from the app under check.
 public final class Hako {
     public let pid: pid_t
-    private let process: Process
     /// The file Hako's standard error goes to.
     public let standardError: URL
     /// What the checks pasted into the launcher, which the record must not keep.
@@ -19,32 +28,65 @@ public final class Hako {
     /// Hako opened must be recorded as opened.
     public var opensAnAppThatFails = false
 
-    private init(process: Process, standardError: URL) {
-        self.process = process
-        self.pid = process.processIdentifier
+    private let running: () -> Bool
+
+    private init(pid: pid_t, standardError: URL, running: @escaping () -> Bool) {
+        self.pid = pid
         self.standardError = standardError
+        self.running = running
     }
 
-    /// Starts Hako with the arguments, the way a person or a start at login does.
-    public static func start(_ arguments: [String]) throws -> Hako {
-        let process = Process()
-        process.executableURL = try HakoApp.executable()
-        process.arguments = arguments
+    /// Starts Hako with the arguments.
+    public static func start(_ arguments: [String], _ start: Start = .executable) async throws
+        -> Hako
+    {
         let standardError = FileManager.default.temporaryDirectory
             .appending(path: "hako-stderr-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: standardError.path, contents: nil)
-        process.standardError = try FileHandle(forWritingTo: standardError)
-        try process.run()
-        return Hako(process: process, standardError: standardError)
+        switch start {
+        case .executable:
+            let process = Process()
+            process.executableURL = try HakoApp.executable()
+            process.arguments = arguments
+            process.standardError = try FileHandle(forWritingTo: standardError)
+            try process.run()
+            return Hako(pid: process.processIdentifier, standardError: standardError) {
+                process.isRunning
+            }
+        case .opened:
+            try run(
+                "/usr/bin/open",
+                ["--stderr", standardError.path, try HakoApp.bundle().bundlePath, "--args"]
+                    + arguments)
+            let identifier = try HakoApp.identifier()
+            var opened: NSRunningApplication?
+            try await wait(for: "Hako runs once it is opened") {
+                opened =
+                    NSRunningApplication.runningApplications(
+                        withBundleIdentifier: identifier
+                    ).first { !$0.isTerminated }
+                return opened != nil
+            }
+            guard let pid = opened?.processIdentifier else {
+                throw CheckFailure("Hako was opened and has no process")
+            }
+            return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
+        }
     }
 
     public var isRunning: Bool {
-        process.isRunning
+        running()
     }
 
     /// What Hako wrote to standard error so far.
     public var standardErrorText: String {
         (try? String(contentsOf: standardError, encoding: .utf8)) ?? ""
+    }
+
+    /// Opens Hako again while it runs, as from the Finder: macOS brings it to the
+    /// front and tells it.
+    public func openAgain() throws {
+        try run("/usr/bin/open", [try HakoApp.bundle().bundlePath])
     }
 
     func remember(pasted text: String) {
@@ -54,8 +96,8 @@ public final class Hako {
     /// Stops Hako and waits until it is gone, so that the next Hako can register
     /// the same hotkeys. A Hako that does not stop in a few seconds is killed.
     public func stop() {
-        guard process.isRunning else { return }
-        process.terminate()
+        guard isRunning else { return }
+        kill(pid, SIGTERM)
         if gone(within: 5) { return }
         say("Hako did not stop in 5 seconds, so it is killed")
         kill(pid, SIGKILL)
@@ -67,10 +109,10 @@ public final class Hako {
     /// Whether Hako is gone within as many seconds.
     private func gone(within seconds: TimeInterval) -> Bool {
         let end = Date().addingTimeInterval(seconds)
-        while process.isRunning && Date() < end {
+        while isRunning && Date() < end {
             Thread.sleep(forTimeInterval: 0.1)
         }
-        return !process.isRunning
+        return !isRunning
     }
 
     /// The record from where it goes.
@@ -127,7 +169,8 @@ public final class Hako {
             problems.append("the record does not say \"\(material)\"")
         }
         let failures = [
-            "the launcher has no material", "failed to finish the launcher",
+            "failed to make the launcher's panel", "the launcher has no material",
+            "failed to finish the launcher",
             "failed to redraw the launcher's shadow",
         ]
         for failure in failures {
