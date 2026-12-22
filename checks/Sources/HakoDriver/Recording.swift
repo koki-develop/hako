@@ -137,29 +137,44 @@ public struct Look: Sendable, CustomStringConvertible {
 }
 
 /// Whether a recording shows the launcher shown again with none of the text it
-/// was hidden with. The frames are cut by the times the check took itself: when
-/// it saw the launcher hidden, and when it pressed Option+Space to show it again.
-/// The recording sends a frame only when the screen changes, so the dark desktop
-/// behind the hidden launcher may come as one frame or none: a picture taken
-/// while it is hidden shows it instead.
+/// was hidden with. The launcher is gone from the first frame without text after
+/// the check went to hide it, and any text from then on is wrong. The time macOS
+/// lists no launcher any more does not tell that, as the screen still shows it
+/// for a frame or two after. The recording sends a frame only when the screen
+/// changes, so the dark desktop behind the hidden launcher may come as one frame
+/// or none: a picture taken while it is hidden shows it instead, and the launcher
+/// is gone by then at the latest.
 public struct ReopenVerdict {
-    /// The frames before it was hidden with the launcher and its text: none means
+    /// The frames before it was gone with the launcher and its text: none means
     /// the recording does not measure the launcher.
     public let withTextBefore: Int
-    /// The frames from the time it was hidden that had text, the dimmer frames
-    /// of the launcher fading in included.
+    /// The frames from the time it was gone that had text, the dimmer frames of
+    /// the launcher fading in included.
     public let withText: Int
-    /// The frames of the launcher from the time Option+Space was pressed.
+    /// When the first of those was, in seconds from the time the check went to
+    /// press Option+Space: less than 0 while the launcher was hidden.
+    public let firstText: Double?
+    /// The frames of the launcher from the time the check went to press
+    /// Option+Space.
     public let shownAgain: Int
     /// Where the launcher was, while it was hidden.
     public let whileHidden: Look
 
-    public init(_ frames: [Frame], hiddenAt: Double, pressedAt: Double, whileHidden: Look) {
-        let before = frames.filter { $0.time < hiddenAt }.map(\.look)
-        let after = frames.filter { $0.time >= hiddenAt }
-        withTextBefore = before.filter { $0.bright && $0.text }.count
-        withText = after.filter { $0.look.text }.count
-        shownAgain = after.filter { $0.time >= pressedAt && $0.look.bright }.count
+    /// The times are the ones the check took: before it hid the launcher, after
+    /// it took the picture `whileHidden` is measured in, and before it pressed
+    /// Option+Space to show it again.
+    public init(
+        _ frames: [Frame], hidingAt: Double, pictureAt: Double, pressedAt: Double,
+        whileHidden: Look
+    ) {
+        let withoutText = frames.filter { $0.time >= hidingAt && !$0.look.text }.map(\.time)
+        let goneAt = min(withoutText.min() ?? pictureAt, pictureAt)
+        let textAgain = frames.filter { $0.time >= goneAt && $0.look.text }.map(\.time)
+        withTextBefore =
+            frames.filter { $0.time < goneAt && $0.look.bright && $0.look.text }.count
+        withText = textAgain.count
+        firstText = textAgain.min().map { $0 - pressedAt }
+        shownAgain = frames.filter { $0.time >= pressedAt && $0.look.bright }.count
         self.whileHidden = whileHidden
     }
 
@@ -176,10 +191,13 @@ public struct ReopenVerdict {
                 "the launcher is still on the screen while it is hidden by \(way)"
                     + " (where it was: \(whileHidden))")
         }
-        if withText > 0 {
+        if let firstText {
             problems.append(
                 "the launcher shown again after \(way) had the text it was hidden with,"
-                    + " in \(withText) frames, with \(shownAgain) frames of the launcher"
+                    + " in \(withText) frames, the first "
+                    + String(format: "%.2f", firstText)
+                    + " s after the check turned to Option+Space,"
+                    + " with \(shownAgain) frames of the launcher"
                     + " recorded after it was shown again")
         }
         if shownAgain == 0 {
