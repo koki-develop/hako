@@ -6,8 +6,6 @@ import Foundation
 import HakoDriver
 import Testing
 
-private let shots = URL(filePath: ProcessInfo.processInfo.environment["PROBE_SHOTS"] ?? "/tmp")
-
 private func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
     var value: AnyObject?
     return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success
@@ -27,19 +25,24 @@ private func menus(_ element: AXUIElement, _ depth: Int = 0) -> [(String, AXUIEl
     return found
 }
 
-private func look(_ hako: Hako, _ what: String) {
-    let system = AXUIElementCreateApplication(hako.pid)
-    var focused = "nothing"
-    if let element = value(system, "AXFocusedUIElement") {
-        let element = element as! AXUIElement
-        focused = "\(value(element, "AXRole") as? String ?? "?")"
+private func text(_ element: AXUIElement, _ depth: Int = 0) -> AXUIElement? {
+    if depth > 20 { return nil }
+    let role = value(element, "AXRole") as? String ?? ""
+    if role == "AXTextField" || role == "AXComboBox" { return element }
+    for child in value(element, "AXChildren") as? [AXUIElement] ?? [] {
+        if let found = text(child, depth + 1) { return found }
     }
-    say(
-        "PROBE \(what): shown=\(Launcher.window(of: hako) != nil) focused=\(focused)"
-            + " view=\(Accessibility.view(of: hako).map { "input=\($0.input) drawn=\($0.drawn) first=\($0.first) selected=\($0.selected) expanded=\($0.expanded)" } ?? "none")"
-            + " menu=\(menus(system).map(\.0))")
-    try? Screen.shootAll(
-        to: shots.appending(path: "\(what.replacingOccurrences(of: " ", with: "-")).png"))
+    return nil
+}
+
+private func look(_ hako: Hako, _ what: String) {
+    let app = AXUIElementCreateApplication(hako.pid)
+    let focused = value(app, "AXFocusedUIElement").map { value($0 as! AXUIElement, "AXRole") as? String ?? "?" } ?? "nothing"
+    let typed = text(app).flatMap { value($0, "AXValue") as? String } ?? "unread"
+    let windows = (CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? [])
+        .filter { ($0["kCGWindowOwnerPID"] as? Int32) == hako.pid }
+        .map { "layer \($0["kCGWindowLayer"] ?? "?") \(($0["kCGWindowBounds"] as? [String: Any]).map { "\($0["Width"] ?? 0)x\($0["Height"] ?? 0)" } ?? "")" }
+    say("PROBE \(what): shown=\(Launcher.window(of: hako) != nil) focused=\(focused) input=[\(typed)] windows=\(windows) menu=\(menus(app).map(\.0))")
 }
 
 private func rightClick(_ point: CGPoint) async throws {
@@ -54,84 +57,58 @@ private func rightClick(_ point: CGPoint) async throws {
     try await pause(.seconds(1))
 }
 
+private func place(_ hako: Hako, down: CGFloat) throws -> CGPoint {
+    guard let frame = Launcher.window(of: hako)?.frame else { throw CheckFailure("no launcher") }
+    return CGPoint(x: frame.midX, y: frame.minY + down)
+}
+
 extension Checks {
     @Suite struct Probe {
         @Test func tab() async throws {
             try await withHako(japanese) { hako in
-                for (name, flags) in [("tab", CGEventFlags()), ("shift tab", .maskShift)] {
-                    _ = try await showAgain(hako)
-                    try await Keyboard.type("s")
-                    try await pause(.seconds(1))
-                    look(hako, "\(name) 0 typed s")
-                    try await Keyboard.press(.tab, flags)
-                    try await pause(.seconds(1))
-                    look(hako, "\(name) 1 after tab")
-                    try await Keyboard.type("a")
-                    try await pause(.seconds(1))
-                    look(hako, "\(name) 2 typed a")
-                    try await Keyboard.press(.down)
-                    try await pause(.seconds(1))
-                    look(hako, "\(name) 3 down")
-                    try await Keyboard.press(.escape)
-                    try await pause(.seconds(2))
-                    look(hako, "\(name) 4 escape")
-                    if Launcher.window(of: hako) == nil {
-                        try await Keyboard.optionSpace()
-                        try await pause(.seconds(2))
-                    }
-                }
-            }
-        }
-
-        @Test func menu() async throws {
-            try await withHako(japanese) { hako in
                 _ = try await showAgain(hako)
                 try await Keyboard.type("s")
                 try await pause(.seconds(1))
-                look(hako, "menu 0 typed s")
-                let first = Accessibility.view(of: hako)?.first ?? ""
-                let row = try point(Accessibility.middle(ofRow: first, in: hako), "row")
-                try await rightClick(row)
-                look(hako, "menu 1 right click on a row")
-                let items = menus(AXUIElementCreateApplication(hako.pid))
-                if let reload = items.first(where: {
-                    $0.0.contains("読み込") || $0.0.contains("Reload")
-                }) {
-                    AXUIElementPerformAction(reload.1, "AXPress" as CFString)
-                    try await pause(.milliseconds(300))
-                    look(hako, "menu 2 just after reload")
-                    try await pause(.seconds(3))
-                    look(hako, "menu 3 later after reload")
-                    try await Keyboard.type("a")
-                    try await pause(.seconds(1))
-                    look(hako, "menu 4 typed a")
-                    try await Keyboard.press(.escape)
-                    try await pause(.seconds(2))
-                    look(hako, "menu 5 escape")
-                    try await Keyboard.optionSpace()
-                    try await pause(.seconds(2))
-                    look(hako, "menu 6 shown again")
-                } else {
-                    try await Keyboard.press(.escape)
-                    try await pause(.seconds(1))
-                    look(hako, "menu 2 escape without reload")
-                }
-            }
-        }
-
-        @Test func inputMenu() async throws {
-            try await withHako(japanese) { hako in
-                _ = try await showAgain(hako)
-                try await Keyboard.type("s")
+                look(hako, "tab 0 typed s")
+                try await Keyboard.press(.tab)
                 try await pause(.seconds(1))
-                let input = try point(
-                    Accessibility.inputFrame(in: hako).map { CGPoint(x: $0.midX, y: $0.midY) },
-                    "input")
-                try await rightClick(input)
-                look(hako, "input menu 1 right click on the input")
+                look(hako, "tab 1 after tab")
+                try await Keyboard.type("a")
+                try await pause(.seconds(1))
+                look(hako, "tab 2 typed a")
                 try await Keyboard.press(.escape)
+                try await pause(.seconds(2))
+                look(hako, "tab 3 escape")
+            }
+        }
+
+        @Test(arguments: [("row", 87.0), ("input", 30.0)])
+        func menu(_ name: String, _ down: Double) async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                try await Keyboard.type("s")
                 try await pause(.seconds(1))
-                look(hako, "input menu 2 escape")
+                look(hako, "\(name) 0 typed s")
+                try await rightClick(try place(hako, down: down))
+                look(hako, "\(name) 1 right click")
+                let items = menus(AXUIElementCreateApplication(hako.pid))
+                guard let reload = items.first(where: { $0.0.contains("読み込") || $0.0.contains("Reload") }) else {
+                    try await Keyboard.press(.escape)
+                    try await pause(.seconds(1))
+                    look(hako, "\(name) 2 escape, no reload in the menu")
+                    return
+                }
+                AXUIElementPerformAction(reload.1, "AXPress" as CFString)
+                try await pause(.milliseconds(300))
+                look(hako, "\(name) 2 just after reload")
+                try await pause(.seconds(3))
+                look(hako, "\(name) 3 later after reload")
+                try await Keyboard.type("a")
+                try await pause(.seconds(1))
+                look(hako, "\(name) 4 typed a")
+                try await Keyboard.press(.escape)
+                try await pause(.seconds(2))
+                look(hako, "\(name) 5 escape")
             }
         }
     }
