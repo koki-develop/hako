@@ -8,8 +8,12 @@ const INTERVAL: Duration = Duration::from_secs(3 * 60 * 60);
 /// How long after a look that failed: a Mac that has just started or woken
 /// often has no network yet.
 const RETRY: Duration = Duration::from_secs(15 * 60);
+/// How long after an update that failed Hako tries again by itself.
+const TRY_AGAIN: Duration = Duration::from_secs(3 * 60 * 60);
+/// How long a newer Hako waits for a time to update before the icon is marked.
+const PATIENCE: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// A newer Hako: its version, and what it is replaced with.
+/// A newer Hako: its version, and what it is downloaded with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release<P> {
     pub version: String,
@@ -17,17 +21,19 @@ pub struct Release<P> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Newer<P> {
+enum Newer<P, D> {
     /// It can be downloaded.
     Found(Release<P>),
+    /// It only has to be put in the place of this Hako.
+    Downloaded(Release<P>, D),
     /// It is where this Hako was started from, which only has to be opened.
     InPlace { version: String },
 }
 
-impl<P> Newer<P> {
+impl<P, D> Newer<P, D> {
     fn version(&self) -> &str {
         match self {
-            Newer::Found(release) => &release.version,
+            Newer::Found(release) | Newer::Downloaded(release, _) => &release.version,
             Newer::InPlace { version } => version,
         }
     }
@@ -51,10 +57,11 @@ pub enum Look {
     No,
 }
 
-/// What is left to do for the newer Hako to run.
+/// What comes next for the newer Hako to run.
 #[derive(Debug, PartialEq)]
-pub enum Step<P> {
-    Replace(Release<P>),
+pub enum Step<P, D> {
+    Download(Release<P>),
+    Replace(Release<P>, D),
     Open,
 }
 
@@ -78,32 +85,55 @@ enum Asked {
     Answered,
 }
 
-pub struct Status<P> {
-    newer: Option<Newer<P>>,
-    looking: bool,
-    updating: bool,
-    asked: Asked,
-    next_look: SystemTime,
+/// Whether a step is being taken, and for whom.
+#[derive(Clone, Copy, PartialEq)]
+enum Updating {
+    No,
+    /// Nobody is told of it, also when it fails.
+    ByItself,
+    /// The user waits for the newer Hako, so every step left is taken.
+    ForTheUser,
 }
 
-impl<P: Clone> Status<P> {
+pub struct Status<P, D> {
+    newer: Option<Newer<P, D>>,
+    /// When this Hako first found a newer one.
+    found_at: SystemTime,
+    /// Whether Hako cannot update by itself, or has not for long.
+    stuck: bool,
+    looking: bool,
+    updating: Updating,
+    asked: Asked,
+    /// How many dialogs say that an update failed.
+    failures_on_screen: usize,
+    next_look: SystemTime,
+    /// When Hako may take the next step by itself.
+    next_try: SystemTime,
+}
+
+impl<P: Clone, D: Clone> Status<P, D> {
     /// A Hako that has just started looks at once.
-    pub fn new(now: SystemTime) -> Status<P> {
+    pub fn new(now: SystemTime) -> Status<P, D> {
         Status {
             newer: None,
+            found_at: now,
+            stuck: false,
             looking: false,
-            updating: false,
+            updating: Updating::No,
             asked: Asked::No,
+            failures_on_screen: 0,
             next_look: now,
+            next_try: now,
         }
     }
 
     /// Whether to look on Hako's own account, which nobody is told of. Hako
     /// looks when this says so.
     pub fn look_when_due(&mut self, now: SystemTime) -> bool {
-        // Later than any look is put off to: the clock was set back.
-        let due = now >= self.next_look || self.next_look > now + INTERVAL;
-        let look = due && !self.looking && !self.updating && !self.in_place();
+        let look = is_due(self.next_look, now)
+            && !self.looking
+            && self.updating != Updating::ForTheUser
+            && !self.in_place();
         self.looking |= look;
         look
     }
@@ -136,25 +166,39 @@ impl<P: Clone> Status<P> {
     ) -> Option<Answer> {
         self.looking = false;
         self.next_look = now + if found.is_ok() { INTERVAL } else { RETRY };
-        // An update goes on with what it started with, and says itself how it
-        // ended.
-        if self.updating || self.in_place() {
+        // An update for the user goes on with what it started with, and says
+        // itself how it ended.
+        if self.updating == Updating::ForTheUser {
             if self.asked == Asked::Waiting {
                 self.asked = Asked::No;
             }
             return None;
         }
-        let answer = match found {
-            Ok(Some(release)) => {
+        let answer = match (found, &self.newer) {
+            // It was put in place during the look.
+            (_, Some(Newer::InPlace { version })) => Answer::Newer {
+                version: version.clone(),
+            },
+            (Ok(Some(release)), newer) => {
                 let version = release.version.clone();
-                self.newer = Some(Newer::Found(release));
+                if newer.is_none() {
+                    self.found_at = now;
+                }
+                let downloaded = matches!(
+                    newer,
+                    Some(Newer::Downloaded(downloaded, _)) if downloaded.version == version
+                );
+                if !downloaded {
+                    self.newer = Some(Newer::Found(release));
+                }
                 Answer::Newer { version }
             }
-            Ok(None) => {
+            (Ok(None), _) => {
                 self.newer = None;
+                self.stuck = false;
                 Answer::Latest
             }
-            Err(()) => Answer::Failed,
+            (Err(()), _) => Answer::Failed,
         };
         if self.asked != Asked::Waiting {
             return None;
@@ -168,34 +212,88 @@ impl<P: Clone> Status<P> {
         self.asked = Asked::No;
     }
 
-    /// The user wants the newer Hako. `None` when it is already on its way.
-    pub fn update(&mut self) -> Option<Step<P>> {
-        if self.updating {
+    /// Whether a newer Hako is known and not running yet.
+    pub fn is_waiting(&self) -> bool {
+        self.newer.is_some()
+    }
+
+    /// The step to take on Hako's own account, given whether Hako is in use
+    /// and whether it can replace the app it runs from without asking for a
+    /// password. A dialog of an update counts as in use too.
+    pub fn by_itself(
+        &mut self,
+        now: SystemTime,
+        in_use: bool,
+        can_replace: bool,
+    ) -> Option<Step<P, D>> {
+        let newer = self.newer.as_ref()?;
+        let barred = !can_replace && !matches!(newer, Newer::InPlace { .. });
+        self.stuck = barred || now >= self.found_at + PATIENCE;
+        if self.updating != Updating::No || barred || !is_due(self.next_try, now) {
             return None;
         }
-        let step = match self.newer.as_ref()? {
-            Newer::Found(release) => Step::Replace(release.clone()),
-            Newer::InPlace { .. } => Step::Open,
-        };
-        self.updating = true;
+        let step = self.step()?;
+        let in_use = in_use || self.asked != Asked::No || self.failures_on_screen > 0;
+        if in_use && !matches!(step, Step::Download(_)) {
+            return None;
+        }
+        self.updating = Updating::ByItself;
         Some(step)
     }
 
-    /// The newer Hako is where this one was started from.
-    pub fn replaced(&mut self, version: String) {
-        self.newer = Some(Newer::InPlace { version });
+    /// The user wants the newer Hako. `None` when the step on its way goes on
+    /// for the user, or there is none to take.
+    pub fn update(&mut self) -> Option<Step<P, D>> {
+        let step = match self.updating {
+            Updating::No => self.step()?,
+            Updating::ByItself => {
+                self.updating = Updating::ForTheUser;
+                return None;
+            }
+            Updating::ForTheUser => return None,
+        };
+        self.updating = Updating::ForTheUser;
+        Some(step)
     }
 
-    /// The step the user asked for did not work out: it can be asked for again.
-    pub fn update_failed(&mut self) {
-        self.updating = false;
+    /// The download is over. What this and `replaced` return is the step that
+    /// is left for the user who waits.
+    pub fn downloaded(&mut self, version: &str, download: D) -> Option<Step<P, D>> {
+        // A look may have found another version meanwhile.
+        if let Some(Newer::Found(release)) = &self.newer
+            && release.version == version
+        {
+            self.newer = Some(Newer::Downloaded(release.clone(), download));
+        }
+        self.go_on()
+    }
+
+    /// The newer Hako is where this one was started from.
+    pub fn replaced(&mut self, version: String) -> Option<Step<P, D>> {
+        self.newer = Some(Newer::InPlace { version });
+        self.go_on()
+    }
+
+    /// A step did not work out, and says whether the user is to be told, who
+    /// can ask for it again.
+    pub fn failed(&mut self, now: SystemTime) -> bool {
+        let tell = self.updating == Updating::ForTheUser;
+        self.updating = Updating::No;
+        self.next_try = now + TRY_AGAIN;
+        self.failures_on_screen += usize::from(tell);
+        tell
+    }
+
+    /// The dialog that says so has left the screen.
+    pub fn failure_read(&mut self) {
+        self.failures_on_screen -= 1;
     }
 
     pub fn shown(&self) -> Shown {
         Shown {
-            marked: self.newer.is_some(),
+            marked: self.stuck,
             update: self.newer.as_ref().map(|newer| {
-                if self.updating {
+                if self.updating == Updating::ForTheUser {
                     ("アップデート中…".to_owned(), false)
                 } else {
                     // Hako quits for the newer one, and the answer would stay
@@ -208,13 +306,42 @@ impl<P: Clone> Status<P> {
         }
     }
 
+    /// After a step: the next one when the user waits, and otherwise none until
+    /// `by_itself` says so.
+    fn go_on(&mut self) -> Option<Step<P, D>> {
+        let next = match self.updating {
+            Updating::ForTheUser => self.step(),
+            _ => None,
+        };
+        if next.is_none() {
+            self.updating = Updating::No;
+        }
+        next
+    }
+
+    fn step(&self) -> Option<Step<P, D>> {
+        Some(match self.newer.as_ref()? {
+            Newer::Found(release) => Step::Download(release.clone()),
+            Newer::Downloaded(release, download) => {
+                Step::Replace(release.clone(), download.clone())
+            }
+            Newer::InPlace { .. } => Step::Open,
+        })
+    }
+
     fn can_ask(&self) -> bool {
-        self.asked == Asked::No && !self.updating
+        self.asked == Asked::No && self.updating != Updating::ForTheUser
     }
 
     fn in_place(&self) -> bool {
         matches!(self.newer, Some(Newer::InPlace { .. }))
     }
+}
+
+/// Whether the time has come. Nothing is put off for longer than `INTERVAL`:
+/// a time later than that means that the clock was set back.
+fn is_due(at: SystemTime, now: SystemTime) -> bool {
+    now >= at || at > now + INTERVAL
 }
 
 #[cfg(test)]
@@ -240,17 +367,33 @@ mod tests {
         Some((text.to_owned(), enabled))
     }
 
+    fn download(version: &str) -> Option<Step<&'static str, &'static str>> {
+        Some(Step::Download(release(version)))
+    }
+
+    fn replace(version: &str) -> Option<Step<&'static str, &'static str>> {
+        Some(Step::Replace(release(version), "download"))
+    }
+
     /// A Hako that started at the time returned.
-    fn started() -> (Status<&'static str>, SystemTime) {
+    fn started() -> (Status<&'static str, &'static str>, SystemTime) {
         let now = SystemTime::now();
         (Status::new(now), now)
     }
 
     /// A Hako that has found a newer version by itself.
-    fn found(version: &str) -> (Status<&'static str>, SystemTime) {
+    fn found(version: &str) -> (Status<&'static str, &'static str>, SystemTime) {
         let (mut status, now) = started();
         assert!(status.look_when_due(now));
         assert_eq!(status.looked(Ok(Some(release(version))), now), None);
+        (status, now)
+    }
+
+    /// One that has downloaded it too.
+    fn downloaded(version: &str) -> (Status<&'static str, &'static str>, SystemTime) {
+        let (mut status, now) = found(version);
+        assert_eq!(status.by_itself(now, true, true), download(version));
+        assert_eq!(status.downloaded(version, "download"), None);
         (status, now)
     }
 
@@ -270,12 +413,12 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_version_shows_as_a_mark_and_an_item_with_its_number() {
+    fn a_newer_version_shows_as_an_item_with_its_number() {
         let (status, _) = found("0.3.0");
         assert_eq!(
             status.shown(),
             Shown {
-                marked: true,
+                marked: false,
                 update: item("アップデート（v0.3.0）", true),
                 can_ask: true,
             }
@@ -296,7 +439,6 @@ mod tests {
         let (mut status, now) = started();
         status.look_when_due(now);
         assert_eq!(status.looked(Err(()), now), None);
-        assert!(!status.shown().marked);
         assert!(!status.look_when_due(now + RETRY - MINUTE));
         assert!(status.look_when_due(now + RETRY));
     }
@@ -368,7 +510,7 @@ mod tests {
             status.looked(Ok(Some(release("0.3.0"))), now + INTERVAL),
             None
         );
-        assert!(status.shown().marked);
+        assert_eq!(status.shown().update, item("アップデート（v0.3.0）", false));
     }
 
     #[test]
@@ -378,63 +520,252 @@ mod tests {
         assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
         status.looked(Ok(Some(release("0.4.0"))), now);
         assert_eq!(status.shown().update, item("アップデート（v0.4.0）", true));
-        assert_eq!(status.update(), Some(Step::Replace(release("0.4.0"))));
-        status.update_failed();
         // The release was taken back.
         status.looked(Ok(None), now);
         assert_eq!(status.shown().update, None);
-        assert!(!status.shown().marked);
         assert_eq!(status.update(), None);
     }
 
     #[test]
-    fn updates_once_however_many_times_it_is_asked_to() {
+    fn an_update_the_user_asks_for_takes_every_step_whatever_is_in_use() {
         let (mut status, now) = found("0.3.0");
-        assert_eq!(status.update(), Some(Step::Replace(release("0.3.0"))));
+        assert_eq!(status.update(), download("0.3.0"));
         assert_eq!(status.update(), None);
         assert_eq!(
             status.shown(),
             Shown {
-                marked: true,
+                marked: false,
                 update: item("アップデート中…", false),
                 can_ask: false,
             }
         );
         assert_eq!(status.ask(), Look::No);
         assert!(!status.look_when_due(now + INTERVAL));
+        assert_eq!(status.by_itself(now, false, true), None);
+        assert_eq!(status.downloaded("0.3.0", "download"), replace("0.3.0"));
+        assert_eq!(status.replaced("0.3.0".to_owned()), Some(Step::Open));
+        assert_eq!(status.shown().update, item("アップデート中…", false));
     }
 
     #[test]
-    fn a_look_that_ends_during_an_update_leaves_the_menu_as_it_is() {
+    fn a_look_that_ends_during_an_update_for_the_user_leaves_the_menu_as_it_is() {
         let (mut status, now) = found("0.3.0");
         assert!(status.look_when_due(now + INTERVAL));
         status.update();
         status.looked(Ok(None), now + INTERVAL);
         assert_eq!(status.shown().update, item("アップデート中…", false));
-        assert!(status.shown().marked);
     }
 
     #[test]
-    fn an_update_that_failed_can_be_asked_for_again() {
-        let (mut status, _) = found("0.3.0");
+    fn an_update_that_failed_for_the_user_is_told_and_can_be_asked_for_again() {
+        let (mut status, now) = found("0.3.0");
         status.update();
-        status.update_failed();
+        assert!(status.failed(now));
         assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
-        assert_eq!(status.update(), Some(Step::Replace(release("0.3.0"))));
+        assert_eq!(status.update(), download("0.3.0"));
     }
 
     #[test]
     fn a_replaced_hako_that_could_not_be_opened_is_only_opened_again() {
         let (mut status, now) = found("0.3.0");
         status.update();
+        status.downloaded("0.3.0", "download");
         status.replaced("0.3.0".to_owned());
-        assert_eq!(status.shown().update, item("アップデート中…", false));
-        status.update_failed();
+        assert!(status.failed(now));
         assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
         // This Hako is still the old one, and would find the same again.
         assert!(!status.look_when_due(now + INTERVAL));
         assert_eq!(status.ask(), Look::Known(newer("0.3.0")));
         status.answered();
         assert_eq!(status.update(), Some(Step::Open));
+    }
+
+    #[test]
+    fn with_nothing_newer_hako_does_nothing_by_itself() {
+        let (mut status, now) = started();
+        assert!(!status.is_waiting());
+        assert_eq!(status.by_itself(now, false, true), None);
+    }
+
+    #[test]
+    fn updates_by_itself_once_out_of_use() {
+        let (mut status, now) = found("0.3.0");
+        assert!(status.is_waiting());
+        // The download disturbs nobody.
+        assert_eq!(status.by_itself(now, true, true), download("0.3.0"));
+        assert_eq!(status.by_itself(now, false, true), None);
+        assert_eq!(status.downloaded("0.3.0", "download"), None);
+        assert_eq!(status.by_itself(now, true, true), None);
+        assert_eq!(status.by_itself(now, false, true), replace("0.3.0"));
+        assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
+        assert_eq!(status.replaced("0.3.0".to_owned()), None);
+        assert_eq!(status.by_itself(now, false, true), Some(Step::Open));
+        assert_eq!(status.by_itself(now, false, true), None);
+        assert!(!status.shown().marked);
+    }
+
+    #[test]
+    fn a_hako_used_again_once_replaced_is_opened_when_out_of_use() {
+        let (mut status, now) = downloaded("0.3.0");
+        status.by_itself(now, false, true);
+        status.replaced("0.3.0".to_owned());
+        assert_eq!(status.by_itself(now, true, true), None);
+        assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
+        assert_eq!(status.by_itself(now, false, true), Some(Step::Open));
+    }
+
+    #[test]
+    fn a_dialog_of_an_update_counts_as_in_use() {
+        let (mut status, now) = downloaded("0.3.0");
+        status.ask();
+        assert_eq!(status.by_itself(now, false, true), None);
+        status.looked(Ok(Some(release("0.3.0"))), now);
+        assert_eq!(status.by_itself(now, false, true), None);
+        status.answered();
+        assert_eq!(status.by_itself(now, false, true), replace("0.3.0"));
+
+        let (mut status, now) = downloaded("0.3.0");
+        status.update();
+        assert!(status.failed(now));
+        let later = now + TRY_AGAIN;
+        assert_eq!(status.by_itself(later, false, true), None);
+        status.failure_read();
+        assert_eq!(status.by_itself(later, false, true), replace("0.3.0"));
+    }
+
+    #[test]
+    fn a_step_that_failed_by_itself_is_not_told_and_tried_again_after_three_hours() {
+        let (mut downloading, now) = found("0.3.0");
+        downloading.by_itself(now, false, true);
+        let (mut replacing, _) = downloaded("0.3.0");
+        replacing.by_itself(now, false, true);
+        let (mut opening, _) = downloaded("0.3.0");
+        opening.by_itself(now, false, true);
+        opening.replaced("0.3.0".to_owned());
+        opening.by_itself(now, false, true);
+
+        for (mut status, step) in [
+            (downloading, download("0.3.0")),
+            (replacing, replace("0.3.0")),
+            (opening, Some(Step::Open)),
+        ] {
+            assert!(!status.failed(now));
+            assert_eq!(status.shown().update, item("アップデート（v0.3.0）", true));
+            assert!(!status.shown().marked);
+            let later = now + TRY_AGAIN;
+            assert_eq!(status.by_itself(later - MINUTE, false, true), None);
+            assert_eq!(status.by_itself(later, false, true), step);
+            status.failed(later);
+            // The user need not wait.
+            assert_eq!(status.update(), step);
+        }
+    }
+
+    #[test]
+    fn an_update_asked_for_during_a_step_by_itself_goes_on_for_the_user() {
+        let (mut status, now) = found("0.3.0");
+        status.by_itself(now, true, true);
+        assert_eq!(status.update(), None);
+        assert_eq!(status.shown().update, item("アップデート中…", false));
+        assert_eq!(status.downloaded("0.3.0", "download"), replace("0.3.0"));
+
+        let (mut status, now) = found("0.3.0");
+        status.by_itself(now, true, true);
+        status.update();
+        assert!(status.failed(now));
+    }
+
+    #[test]
+    fn what_was_downloaded_is_kept_for_the_same_version_alone() {
+        let (mut status, now) = downloaded("0.3.0");
+        status.looked(Ok(Some(release("0.3.0"))), now);
+        assert_eq!(status.by_itself(now, true, true), None);
+        status.looked(Err(()), now);
+        assert_eq!(status.by_itself(now, true, true), None);
+        status.looked(Ok(Some(release("0.4.0"))), now);
+        assert_eq!(status.by_itself(now, true, true), download("0.4.0"));
+
+        // The release was taken back.
+        let (mut status, now) = downloaded("0.3.0");
+        status.looked(Ok(None), now);
+        assert!(!status.is_waiting());
+        assert_eq!(status.by_itself(now, false, true), None);
+    }
+
+    #[test]
+    fn a_download_of_a_version_no_longer_offered_is_dropped() {
+        let (mut status, now) = found("0.3.0");
+        status.by_itself(now, true, true);
+        status.ask();
+        status.looked(Ok(Some(release("0.4.0"))), now);
+        assert_eq!(status.downloaded("0.3.0", "download"), None);
+        assert_eq!(status.by_itself(now, true, true), download("0.4.0"));
+
+        // The user pressed the item with the later version.
+        let (mut status, now) = found("0.3.0");
+        status.by_itself(now, true, true);
+        status.looked(Ok(Some(release("0.4.0"))), now);
+        status.update();
+        assert_eq!(status.downloaded("0.3.0", "download"), download("0.4.0"));
+
+        let (mut status, now) = found("0.3.0");
+        status.by_itself(now, true, true);
+        status.looked(Ok(None), now);
+        assert_eq!(status.downloaded("0.3.0", "download"), None);
+        assert!(!status.is_waiting());
+    }
+
+    #[test]
+    fn whoever_asks_while_hako_replaces_itself_is_told_of_what_is_in_place() {
+        let (mut status, now) = downloaded("0.3.0");
+        status.by_itself(now, false, true);
+        assert_eq!(status.ask(), Look::Go);
+        status.replaced("0.3.0".to_owned());
+        assert_eq!(status.by_itself(now, false, true), None);
+        assert_eq!(status.looked(Ok(None), now), Some(newer("0.3.0")));
+        assert_eq!(status.shown().update, item("アップデート（v0.3.0）", false));
+    }
+
+    #[test]
+    fn the_icon_is_marked_at_once_where_hako_cannot_replace_itself() {
+        let (mut status, now) = found("0.3.0");
+        assert_eq!(status.by_itself(now, false, false), None);
+        assert!(status.shown().marked);
+        // The user can still update, and give the password.
+        assert_eq!(status.update(), download("0.3.0"));
+        assert!(status.failed(now));
+        assert_eq!(status.by_itself(now + TRY_AGAIN, false, false), None);
+        assert!(status.shown().marked);
+        status.looked(Ok(None), now);
+        assert!(!status.shown().marked);
+    }
+
+    #[test]
+    fn a_hako_already_in_place_needs_nothing_replaced() {
+        let (mut status, now) = downloaded("0.3.0");
+        status.by_itself(now, false, true);
+        status.replaced("0.3.0".to_owned());
+        assert_eq!(status.by_itself(now, false, false), Some(Step::Open));
+        assert!(!status.shown().marked);
+    }
+
+    #[test]
+    fn the_icon_is_marked_once_a_newer_hako_has_waited_for_a_day() {
+        let (mut status, now) = downloaded("0.3.0");
+        status.by_itself(now + PATIENCE - MINUTE, true, true);
+        assert!(!status.shown().marked);
+        // An even newer version does not start the wait again.
+        status.looked(Ok(Some(release("0.4.0"))), now + PATIENCE - MINUTE);
+        status.by_itself(now + PATIENCE, true, true);
+        assert!(status.shown().marked);
+    }
+
+    #[test]
+    fn a_release_taken_back_starts_the_wait_again() {
+        let (mut status, now) = downloaded("0.3.0");
+        status.looked(Ok(None), now);
+        status.looked(Ok(Some(release("0.4.0"))), now + PATIENCE);
+        status.by_itself(now + PATIENCE, true, true);
+        assert!(!status.shown().marked);
     }
 }
