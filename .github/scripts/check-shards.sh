@@ -6,7 +6,8 @@
 #
 # The tools of macOS that check-app.sh uses are stand-ins here, so it runs
 # anywhere. The stand-in for swift runs a test when a filter matches its
-# identifier followed by "/", as Swift Testing does.
+# identifier followed by "/", as Swift Testing does, and lists the tests in
+# another order each time.
 #
 # usage: check-shards.sh
 set -euo pipefail
@@ -28,7 +29,11 @@ cat >"$workdir/bin/swift" <<'SWIFT'
 set -euo pipefail
 case "$1 $2" in
 "build "*) ;;
-"test list") cat "$WORKDIR/tests" ;;
+"test list")
+  sed '1!G;h;$!d' "$WORKDIR/tests" >"$WORKDIR/turned"
+  mv "$WORKDIR/turned" "$WORKDIR/tests"
+  cat "$WORKDIR/tests"
+  ;;
 "test "*)
   ran=0
   while IFS= read -r id; do
@@ -41,7 +46,7 @@ case "$1 $2" in
       fi
     done
   done <"$WORKDIR/tests"
-  echo "Test run with $ran tests in 1 suite passed after 1.000 seconds."
+  echo "Test run with $((ran - ${MISSED:-0})) tests in 1 suite ${VERDICT:-passed} after 1.000 seconds."
   ;;
 esac
 SWIFT
@@ -82,8 +87,12 @@ for count in 1 2 3 5; do
     fail "$count Macs do not run each test once (< is to run, > ran)"
 done
 
-# A Mac on which fewer tests run than it took is to fail.
-sed -i.old 's/passed after/failed after/' "$workdir/bin/swift"
-if "$script" Hako.dmg 1 1 >"$workdir/output" 2>&1; then fail "a Mac on which no test passes does not fail"; fi
+# A Mac is to fail when the tests do, and when fewer run than it took.
+if VERDICT=failed "$script" Hako.dmg 1 1 >"$workdir/output" 2>&1; then
+  fail "a Mac on which the tests fail passes"
+fi
+if MISSED=1 "$script" Hako.dmg 1 1 >"$workdir/output" 2>&1; then
+  fail "a Mac on which a test it took does not run passes"
+fi
 
 echo "ok: the Macs that share the checks of the app run each test once"

@@ -168,12 +168,14 @@ public final class Hako {
     }
 
     /// The errors any check may find in the record, which come from the Mac it
-    /// runs on: Hako started from a disk image of CI cannot look for updates, or
-    /// finds none to read, and a busy Mac draws the page late.
+    /// runs on: every Hako looks for updates at its start and may not reach them
+    /// or find none to read, and a busy Mac draws the pages late.
     private static let errorsOfTheMac = [
+        "failed to check for updates",
         "failed to look for a newer Hako",
         "update endpoint did not respond with a successful status code",
         "the launcher's page did not draw within",
+        "the page of the settings was not ready within",
     ]
 
     /// What every check expects of the record: no error but those the check

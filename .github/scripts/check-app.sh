@@ -27,7 +27,7 @@ trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
 build_checks
 all=()
 while IFS= read -r id; do
-  if [[ "$id" != *"/Update/"* ]]; then all+=("$id"); fi
+  if ! updates_hako "$id"; then all+=("$id"); fi
 done < <(list_tests)
 (("${#all[@]}" > 0)) || fail "swift test list lists no tests of the app"
 mine=()
