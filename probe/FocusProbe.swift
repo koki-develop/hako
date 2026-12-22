@@ -40,42 +40,34 @@ private func follow(_ hako: Hako, for duration: Duration, until end: String? = n
   return seen.joined(separator: " > ")
 }
 
+/// Presses Tab at once.
+private func tabNow() {
+  let source = CGEventSource(stateID: .hidSystemState)
+  for down in [true, false] {
+    CGEvent(keyboardEventSource: source, virtualKey: 48, keyDown: down)?.post(
+      tap: .cghidEventTap)
+    usleep(30_000)
+  }
+}
+
 @Suite(.serialized) struct FocusProbe {
-  @Test func follows() async throws {
-    let clock = ContinuousClock()
-    let end = clock.now + .seconds(15 * 60)
-    var round = 0
-    while clock.now < end {
-      round += 1
+  /// Tab pressed while macOS says that the keyboard works on nothing.
+  @Test func tabAtOnce() async throws {
+    for round in 1...18 {
       do {
         try await withHakoOverTextEdit(japanese) { hako in
-          for opening in 1...2 {
-            try await Keyboard.optionSpace()
-            try await Launcher.waitShown(hako, "the launcher shows")
-            try await Keyboard.press(.comma, .maskCommand)
-            // Every other round looks without a pause, to read as
-            // early as the check can.
-            let tight = round % 2 == 0
-            if tight {
-              while try
-                !(SettingsWindow.isInFront(hako)
-                && SettingsWindow.launchAtLogin(in: hako) != nil
-                && Desktop.frontmostApp() == "hako")
-              {}
-            } else {
-              try await SettingsWindow.waitInFront(hako, "the settings show")
-              try await Launcher.waitHidden(hako, "the launcher is hidden")
-            }
-            let page = try await follow(hako, for: .seconds(4))
-            say("PROBE \(round).\(opening) \(tight ? "tight" : "as the check") page: \(page)")
-            for name in ["一般", "GitHub", "ログイン時に起動"] {
-              try await Keyboard.press(.tab)
-              let tab = try await follow(hako, for: .seconds(3), until: name)
-              say("PROBE \(round).\(opening) tab: \(tab)")
-            }
-            try await Keyboard.press(.w, .maskCommand)
-            try await SettingsWindow.waitClosed(hako, "the settings close")
-          }
+          try await Keyboard.optionSpace()
+          try await Launcher.waitShown(hako, "the launcher shows")
+          try await Keyboard.press(.comma, .maskCommand)
+          while try
+            !(SettingsWindow.isInFront(hako)
+            && SettingsWindow.launchAtLogin(in: hako) != nil
+            && Desktop.frontmostApp() == "hako")
+          {}
+          let before = focused(hako)
+          tabNow()
+          let after = try await follow(hako, for: .seconds(4))
+          say("PROBE \(round) before Tab: \(before), after: \(after)")
         }
       } catch {
         say("PROBE \(round) failed: \(error)")
