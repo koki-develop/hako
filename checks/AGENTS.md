@@ -1,6 +1,6 @@
 # The checks of the built app
 
-Swift Testing tests that start the built Hako on a Mac and drive it as a person would. They need macOS and take over its keyboard, pointer and screen, so they run in CI: push, and read the `check` jobs. `Sources/HakoDriver/` drives the app and the desktop, and `Tests/HakoChecks/` holds a suite for each part of the app.
+Swift Testing tests that start the built Hako on a Mac and drive it as a person would. They need macOS and take over its keyboard, pointer and screen, so they run in CI, for a pull request that is ready for review: push, and read the `check` jobs. `Sources/HakoDriver/` drives the app and the desktop, and `Tests/HakoChecks/` holds a suite for each part of the app.
 
 Format on Linux with the Swift of `mise.toml` (`mise install swift`), from the root of the repository:
 
