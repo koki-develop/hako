@@ -86,6 +86,10 @@ case "write":  // <how> <file>
   // Stays, in case something is made only when it is asked for.
   RunLoop.main.run(until: Date().addingTimeInterval(6))
   print("  peak of the writer (\(args[1])) \(peak())")
+case "rtfd":  // <picture> <out.rtfd> <words before it>
+  let wrap = FileWrapper(regularFileWithContents: file(1)); wrap.preferredFilename = "a.png"
+  let all = NSMutableAttributedString(string: args[3]); all.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrap)))
+  try! all.rtfdFileWrapper(from: NSRange(location: 0, length: all.length), documentAttributes: [:])!.write(to: URL(fileURLWithPath: args[2]), options: [], originalContentsURL: nil)
 case "rightclick":
   let at = CGPoint(x: Double(args[1])!, y: Double(args[2])!)
   for t in [CGEventType.mouseMoved, .rightMouseDown, .rightMouseUp] {
