@@ -80,6 +80,21 @@ func source() {
       Thread.sleep(forTimeInterval: s)
       p.setData(Data("{\\rtf1 slow}".utf8), forType: .rtf); log("wrote rtf: \(p.changeCount)")
       return
+    case "clear": p.clearContents()
+    case "utf16": p.clearContents(); p.setData("utf16 だけ".data(using: .utf16LittleEndian)!, forType: .init("public.utf16-plain-text"))
+    case "front":  // copies in front, then another app comes to the front at once
+      NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
+      for k in 0..<3 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(k) * 2.37) {
+          p.clearContents(); p.setString("front \(k)", forType: .string); log("copied, active: \(NSApp.isActive)")
+          let other = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first
+          DispatchQueue.main.asyncAfter(deadline: .now() + s) {
+            if let other { NSApp.yieldActivation(to: other); log("the other app comes: \(other.activate(from: .current, options: []))") }
+          }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { NSApp.activate(ignoringOtherApps: true) }
+        }
+      }
+      return
     default: break
     }
     log("done")
@@ -133,6 +148,57 @@ func reader() {
   }
 }
 
+// The reader of the plan: waits until what was copied is all there, reads the
+// forms it wants one by one, and hands each over as soon as it has it.
+func settle() {
+  let p = NSPasteboard.general; let first = Int(rest[0])!
+  let wanted = ["public.utf8-plain-text", "public.rtf", "public.html"]
+  func say(_ s: String) { FileHandle.standardOutput.write((s + "\n").data(using: .utf8)!) }
+  var before: [[String]] = []; var got: Set<String> = []; var looks = 0
+  while p.changeCount == first {
+    looks += 1
+    let types = autoreleasepool { (p.pasteboardItems ?? []).map { $0.types.map(\.rawValue) } }
+    if types.isEmpty || types != before { before = types; Thread.sleep(forTimeInterval: 0.1); continue }
+    var missing = false
+    for (k, item) in (p.pasteboardItems ?? []).enumerated() { for t in wanted where types[k].contains(t) && !got.contains("\(k) \(t)") {
+      if let d = item.data(forType: .init(t)) { got.insert("\(k) \(t)"); say("\(t)=\(d.count)") } else { missing = true } } }
+    if missing { say("nil"); Thread.sleep(forTimeInterval: 0.1); continue }
+    say("whole after \(looks) looks"); exit(0)
+  }
+  say("replaced"); exit(3)
+}
+
+// The watcher of the plan: looks at the count every 0.5 s on the main thread,
+// and whenever another app comes to the front; a process of its own reads.
+var seen = NSPasteboard.general.changeCount
+var front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
+var reading: Process?
+func look(_ why: String) {
+  let n = NSPasteboard.general.changeCount
+  guard n != seen else { return }
+  seen = n
+  let now = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
+  log("count \(n) seen by \(why); in front by the notices: \(front), at this moment: \(now)")
+  if let r = reading, r.isRunning { r.terminate(); log("stopped the one before") }
+  let c = Process(); let out = Pipe(); reading = c
+  c.executableURL = Bundle.main.executableURL; c.arguments = [logPath, "settle", String(n)]; c.standardOutput = out
+  let t = DispatchTime.now(); try! c.run()
+  DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if c.isRunning { c.terminate(); log("\(n): stopped after 5 s") } }
+  Thread.detachNewThread {
+    let d = out.fileHandleForReading.readDataToEndOfFile(); c.waitUntilExit()
+    log("\(n): [\(String(decoding: d, as: UTF8.self).split(separator: "\n").joined(separator: ", "))] in \(ms(t)), status \(c.terminationStatus)")
+  }
+}
+func watcher() {
+  heartbeat()
+  let t = Timer(timeInterval: 0.5, repeats: true) { _ in look("the timer") }; t.tolerance = 0.05; RunLoop.main.add(t, forMode: .common)
+  let o = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
+    look("an app coming to the front")
+    front = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier ?? "-"
+  }
+  keep.append(o as AnyObject)
+}
+
 func counts() {
   let p = NSPasteboard.withUniqueName()
   func at(_ w: String) { log("\(w): \(p.changeCount)") }
@@ -161,6 +227,8 @@ switch role {
 case "child":
   autoreleasepool { log("bundle \(Bundle.main.bundleIdentifier ?? "-"), behaviour \(behaviour())"); readAll(board(rest[0]), "child") }
   exit(0)
+case "settle": settle()
+case "started": print(Date().timeIntervalSince1970); exit(0)
 case "windows": print(windows()); exit(0)
 default:
   let app = NSApplication.shared; app.setActivationPolicy(.accessory)
@@ -168,6 +236,7 @@ default:
     switch role {
     case "source": source()
     case "reader": reader()
+    case "watcher": watcher()
     case "counts": counts()
     case "dump": dump()
     default: exit(2)
