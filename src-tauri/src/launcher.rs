@@ -66,6 +66,12 @@ fn glass_tint(macos: u64) -> f64 {
 /// and records which material that is. Once, before the launcher is first shown.
 pub fn finish(app: &AppHandle) {
     let tint = glass_tint(platform::macos_version());
+    if mode().starts_with("panel") {
+        match platform::become_panel(&window(app), mode() == "panel-tag") {
+            Ok(said) => log::info!("PROBE panel: {said}"),
+            Err(error) => log::error!("PROBE panel failed: {error}"),
+        }
+    }
     match platform::finish(&window(app), corner_radius(app), tint) {
         Ok(Material::LiquidGlass) => {
             log::info!(
@@ -138,10 +144,11 @@ pub fn return_keyboard(app: &AppHandle) {
     // shown again between the look and the hiding.
     let asked = app.run_on_main_thread(move || match window(&handle).is_visible() {
         Ok(true) => {}
-        Ok(false) =>
-        {
+        Ok(false) => {
             #[cfg(target_os = "macos")]
-            if let Err(error) = handle.hide() {
+            if !mode().starts_with("panel")
+                && let Err(error) = handle.hide()
+            {
                 log::error!("failed to give the keyboard back: {error}");
             }
         }
@@ -250,7 +257,9 @@ pub fn theme(app: &AppHandle) -> tauri::Result<Theme> {
 /// date, as some icons are drawn otherwise in each.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     match event {
-        WindowEvent::Focused(false) => hide_window(window.app_handle()),
+        WindowEvent::Focused(false) if window.label() == WINDOW_LABEL => {
+            hide_window(window.app_handle())
+        }
         WindowEvent::ThemeChanged(theme) if window.label() == WINDOW_LABEL => {
             let appearance = match theme {
                 Theme::Dark => "dark",
@@ -263,8 +272,21 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+pub fn mode() -> String {
+    std::env::var("HAKO_PROBE_MODE").unwrap_or_else(|_| "current".to_owned())
+}
+
 fn try_show(app: &AppHandle) -> tauri::Result<()> {
     let window = window(app);
+    if mode().starts_with("panel") {
+        place(app, &window)?;
+        window.show()?;
+        redraw_shadow(&window);
+        return app.emit(SHOWN_EVENT, ());
+    }
+    if mode() == "activate" {
+        platform::remember_front();
+    }
     // It comes back as tall as the page last made it: the page gets the list
     // for an empty input ready, and sizes the window to it, while the launcher
     // is hidden.
@@ -295,6 +317,13 @@ fn readiness(app: &AppHandle) -> MutexGuard<'_, Readiness> {
 
 fn try_hide(app: &AppHandle) -> tauri::Result<()> {
     try_hide_window(app)?;
+    if mode().starts_with("panel") {
+        return Ok(());
+    }
+    if mode() == "activate" {
+        platform::activate_remembered();
+        return Ok(());
+    }
     // Hiding the app as well makes macOS give the keyboard back to the app
     // that had it before the launcher was shown.
     #[cfg(target_os = "macos")]

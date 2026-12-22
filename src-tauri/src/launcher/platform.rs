@@ -96,6 +96,78 @@ mod imp {
         Ok(())
     }
 
+    objc2::define_class!(
+        #[unsafe(super(objc2_app_kit::NSPanel, NSWindow, objc2_app_kit::NSResponder, NSObject))]
+        #[thread_kind = objc2::MainThreadOnly]
+        #[name = "HakoLauncherPanel"]
+        struct LauncherPanel;
+
+        impl LauncherPanel {
+            #[unsafe(method(canBecomeKeyWindow))]
+            fn can_become_key_window(&self) -> bool {
+                true
+            }
+            #[unsafe(method(canBecomeMainWindow))]
+            fn can_become_main_window(&self) -> bool {
+                false
+            }
+        }
+    );
+
+    pub fn become_panel(window: &WebviewWindow, tag: bool) -> Result<String, String> {
+        use objc2::ClassType;
+        let ns_window = ns_window(window)?;
+        let object: &objc2::runtime::AnyObject = &ns_window;
+        let before = object.class();
+        let ours = LauncherPanel::class();
+        let said = format!(
+            "class {:?} size {}, super {:?}, NSWindow {}, NSPanel {}, ours {}",
+            before.name(),
+            before.instance_size(),
+            before.superclass().map(|class| class.name().to_owned()),
+            NSWindow::class().instance_size(),
+            objc2_app_kit::NSPanel::class().instance_size(),
+            ours.instance_size()
+        );
+        // SAFETY: probe.
+        unsafe { objc2::runtime::AnyObject::set_class(object, ours) };
+        ns_window.setStyleMask(
+            ns_window.styleMask() | objc2_app_kit::NSWindowStyleMask::NonactivatingPanel,
+        );
+        if tag {
+            let _: () = unsafe { objc2::msg_send![&*ns_window, _setPreventsActivation: true] };
+        }
+        Ok(format!("{said}; mask {:?}", ns_window.styleMask()))
+    }
+
+    static FRONT: std::sync::Mutex<i32> = std::sync::Mutex::new(0);
+
+    pub fn remember_front() {
+        let front = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication();
+        let pid = front.map_or(0, |app| app.processIdentifier());
+        if pid != std::process::id() as i32 {
+            *FRONT.lock().unwrap() = pid;
+        } else {
+            *FRONT.lock().unwrap() = 0;
+        }
+        log::info!("PROBE front was {pid}");
+    }
+
+    pub fn activate_remembered() {
+        let mtm = MainThreadMarker::new().unwrap();
+        let pid = *FRONT.lock().unwrap();
+        let Some(app) =
+            objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        else {
+            log::info!("PROBE nothing to activate");
+            return;
+        };
+        let ours = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        ours.yieldActivationToApplication(&app);
+        let done = app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions(0));
+        log::info!("PROBE activated {pid}: {done}");
+    }
+
     /// The major version of macOS Hako runs on.
     pub fn macos_version() -> u64 {
         let major = NSProcessInfo::processInfo()
@@ -163,6 +235,12 @@ mod imp {
         Ok(Material::None)
     }
 
+    pub fn become_panel(_window: &WebviewWindow, _tag: bool) -> Result<String, String> {
+        Ok(String::new())
+    }
+    pub fn remember_front() {}
+    pub fn activate_remembered() {}
+
     pub fn redraw_shadow(_window: &WebviewWindow) -> Result<(), String> {
         Ok(())
     }
@@ -181,4 +259,7 @@ mod imp {
     }
 }
 
-pub use imp::{finish, hide_unseen, macos_version, redraw_shadow, show_unseen};
+pub use imp::{
+    activate_remembered, become_panel, finish, hide_unseen, macos_version, redraw_shadow,
+    remember_front, show_unseen,
+};

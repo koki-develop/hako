@@ -1,0 +1,181 @@
+import AppKit
+import Foundation
+import HakoDriver
+import Testing
+
+/// A probe, not for merge.
+@Suite(.serialized) struct SecondWindowProbe {
+    @Test func probe() async throws {
+        let modes = [
+            ("current", "plain", "before"), ("activate", "plain", "before"),
+            ("panel", "plain", "before"), ("panel-tag", "hide", "before"),
+            ("panel-tag", "plain", "after"),
+        ]
+        for (mode, close, policy) in modes {
+            probeEnvironment = [
+                "HAKO_PROBE_MODE": mode, "HAKO_PROBE_CLOSE": close, "HAKO_PROBE_POLICY": policy,
+            ]
+            say("\n######## mode=\(mode) close=\(close) policy=\(policy)")
+            do {
+                try await scenario()
+            } catch {
+                say("PROBE FAILED: \(error)")
+            }
+        }
+    }
+}
+
+private func windows(_ hako: Hako) -> String {
+    let all =
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]] ?? []
+    return all.compactMap { window in
+        let owner = window[kCGWindowOwnerName as String] as? String ?? "?"
+        let layer = window[kCGWindowLayer as String] as? Int ?? 0
+        guard layer < 20, ["hako", "Hako", "TextEdit", "Finder", "Calculator"].contains(owner),
+            let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+            let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+        else { return nil }
+        let what =
+            owner.lowercased() == "hako" ? (frame.width >= 700 ? "LAUNCHER" : "OTHER") : owner
+        return "\(what)@\(layer)"
+    }.joined(separator: " > ")
+}
+
+private func document() -> String {
+    (try? osascript("tell application \"TextEdit\" to get text of front document")) ?? "?"
+}
+
+private func look(_ hako: Hako, _ what: String) async throws {
+    try await pause(.milliseconds(900))
+    let front = (try? Desktop.frontmostApp()) ?? "?"
+    let kind =
+        (try? run("/usr/bin/lsappinfo", ["info", "-only", "ApplicationType", "\(hako.pid)"])) ?? "?"
+    let input = Accessibility.view(of: hako)?.input ?? "-"
+    say(
+        "[\(what)] front=\(front) | \(windows(hako)) | \(kind) | launcher='\(input)'"
+            + " other='\(Accessibility.otherText(in: hako))' textedit='\(document())'")
+}
+
+private func cursor() -> String {
+    let selector = NSSelectorFromString("currentSystemCursor")
+    guard
+        let now = (NSCursor.self as AnyObject).perform(selector)?.takeUnretainedValue() as? NSCursor
+    else { return "?" }
+    return "system \(now.hotSpot) \(now.image.size), ibeam \(NSCursor.iBeam.hotSpot)"
+        + " \(NSCursor.iBeam.image.size), arrow \(NSCursor.arrow.hotSpot)"
+}
+
+private func clickTextEdit() async throws {
+    try await Pointer.click(at: CGPoint(x: 870, y: 710))
+}
+
+private func scenario() async throws {
+    try HakoApp.requireCI()
+    tidyDesktop()
+    try? Desktop.quit("Calculator")
+    try Record.clear()
+    let file = "/tmp/probe-\(UUID().uuidString).txt"
+    FileManager.default.createFile(atPath: file, contents: Data())
+    try run("/usr/bin/open", ["-a", "TextEdit", file])
+    try await pause(.seconds(2))
+    try osascript(
+        "tell application \"TextEdit\" to set bounds of front window to {100, 230, 920, 740}")
+    try osascript("tell application \"TextEdit\" to activate")
+    try await Pointer.park()
+    let hako = try Hako.start(["--login"])
+    defer {
+        say((try? Record.text()) ?? "no record")
+        hako.stop()
+    }
+    try await pause(.seconds(5))
+    try await clickTextEdit()
+    try await look(hako, "start")
+
+    say("-- 1 only the launcher")
+    try await Keyboard.optionSpace()
+    try await look(hako, "1 shown")
+    try await Keyboard.type("abc")
+    try await look(hako, "1 typed abc")
+    if let input = Accessibility.inputFrame(in: hako) {
+        try await Pointer.move(to: CGPoint(x: input.midX + 5, y: input.midY))
+        try await Pointer.move(to: CGPoint(x: input.midX, y: input.midY))
+        try await pause(.milliseconds(500))
+        say("cursor over the input: \(cursor())")
+        try await Pointer.click(at: CGPoint(x: input.midX, y: input.midY))
+        try await look(hako, "1 clicked in the input")
+    }
+    try await Pointer.park()
+    try await Keyboard.press(.w, .maskCommand)
+    try await look(hako, "1 cmd+W in the launcher")
+    try await Keyboard.press(.escape)
+    try await look(hako, "1 escape")
+    try await Keyboard.type("T1")
+    try await look(hako, "1 typed T1")
+
+    say("-- 2 click on the app in front while the launcher shows")
+    try await Keyboard.optionSpace()
+    try await look(hako, "2 shown")
+    try await clickTextEdit()
+    try await look(hako, "2 clicked TextEdit")
+    try await Keyboard.type("T2")
+    try await look(hako, "2 typed T2")
+
+    say("-- 3 open the other window")
+    try await Keyboard.press(.o, [.maskAlternate, .maskShift])
+    try await pause(.seconds(1))
+    try await look(hako, "3 other opened")
+    try await Keyboard.type("O3")
+    try await look(hako, "3 typed O3")
+    try await Keyboard.optionSpace()
+    try await look(hako, "3 launcher over the other")
+    try await Keyboard.type("abc")
+    try await look(hako, "3 typed abc")
+    try await Keyboard.press(.escape)
+    try await look(hako, "3 escape")
+    try await Keyboard.type("O4")
+    try await look(hako, "3 typed O4")
+
+    say("-- 4 TextEdit in front of the other window")
+    try await clickTextEdit()
+    try await look(hako, "4 clicked TextEdit")
+    try await Keyboard.optionSpace()
+    try await look(hako, "4 shown")
+    try await Keyboard.press(.escape)
+    try await look(hako, "4 escape")
+    try await Keyboard.type("T4")
+    try await look(hako, "4 typed T4")
+
+    say("-- 5 open an app")
+    try await Keyboard.optionSpace()
+    try await pause(.seconds(1))
+    try await Keyboard.type("calculator")
+    try await look(hako, "5 typed calculator")
+    try await Keyboard.press(.enter)
+    try await pause(.seconds(3))
+    try await look(hako, "5 enter, not running")
+    try osascript("tell application \"TextEdit\" to activate")
+    try await Keyboard.optionSpace()
+    try await pause(.seconds(1))
+    try await Keyboard.type("calculator")
+    try await pause(.seconds(1))
+    try await Keyboard.press(.enter)
+    try await pause(.seconds(1))
+    try await look(hako, "5 enter, running")
+    try Desktop.quit("Calculator")
+    try osascript("tell application \"TextEdit\" to activate")
+    try await look(hako, "5 TextEdit again")
+
+    say("-- 6 close the other window")
+    try await Keyboard.press(.o, [.maskAlternate, .maskShift])
+    try await look(hako, "6 other in front")
+    try await Keyboard.press(.w, .maskCommand)
+    try await pause(.seconds(1))
+    try await look(hako, "6 cmd+W")
+    try await Keyboard.type("T6")
+    try await look(hako, "6 typed T6")
+    try await Keyboard.optionSpace()
+    try await look(hako, "6 launcher shown")
+    try await Keyboard.press(.escape)
+    try await look(hako, "6 escape")
+}

@@ -6,6 +6,7 @@ mod launcher;
 mod logging;
 mod menu;
 mod placement;
+mod probe;
 mod search;
 mod store;
 #[cfg(test)]
@@ -75,7 +76,10 @@ pub fn run() {
             items::run_item,
             logging::record_page_error,
         ])
-        .on_window_event(launcher::on_window_event)
+        .on_window_event(|window, event| {
+            probe::on_window_event(window, event);
+            launcher::on_window_event(window, event);
+        })
         .setup(move |app| {
             let app = app.handle();
             // First, so that what follows is recorded.
@@ -91,6 +95,7 @@ pub fn run() {
                 Ok(()) => log::info!("registered the global hotkeys"),
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
+            probe::start(app);
             tray::build(app)?;
             icon_style.watch_icon_style(app);
             remember(app, &remembered);

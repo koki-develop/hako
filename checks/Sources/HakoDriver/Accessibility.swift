@@ -38,6 +38,16 @@ public enum Accessibility {
             selectedWhole: selected.map(launcher.isWhole) ?? false)
     }
 
+    public static func otherText(in hako: Hako) -> String {
+        let app = AXUIElementCreateApplication(hako.pid)
+        for window in children(app) {
+            if let area = find("AXTextArea", in: window) {
+                return attribute(area, "AXValue") as? String ?? "?"
+            }
+        }
+        return "-"
+    }
+
     /// The middle of the row with the name, in points from the top left of the
     /// screens.
     public static func middle(ofRow named: String, in hako: Hako) -> CGPoint? {
