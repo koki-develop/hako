@@ -1,3 +1,4 @@
+import CoreGraphics
 import HakoDriver
 import Testing
 
@@ -60,6 +61,62 @@ extension Checks {
                 try await Record.wait(
                     for: "the record says the Finder opened", in: hako,
                     lines: "opened .*Finder\\.app")
+            }
+        }
+
+        @Test("Tab leaves the keyboard in the input")
+        func tab() async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                try await Keyboard.type("f")
+                try await Keyboard.press(.tab)
+                try await Keyboard.type("i")
+                try await waitView(hako, "typing reaches the input after Tab") {
+                    $0.input == "fi"
+                }
+                try await Keyboard.press(.tab, .maskShift)
+                try await Keyboard.type("n")
+                try await waitView(hako, "typing reaches the input after Shift+Tab") {
+                    $0.input == "fin"
+                }
+                try await Keyboard.press(.tab)
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher after Tab")
+            }
+        }
+
+        @Test("a right click on a row opens no menu, and one on the input does")
+        func rightClick() async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                try await Keyboard.type("finder")
+                try await waitView(hako, "the Finder is listed") {
+                    $0.input == "finder" && $0.whole > 0
+                }
+                let input = try point(
+                    Accessibility.inputFrame(in: hako).map { CGPoint(x: $0.midX, y: $0.midY) },
+                    "the input")
+                try await Pointer.rightClick(at: input)
+                try await wait(for: "a right click on the input opens its menu", in: hako) {
+                    Launcher.showsMenu(hako)
+                }
+                try await Keyboard.press(.escape)
+                try await wait(for: "Escape closes the menu", in: hako) {
+                    !Launcher.showsMenu(hako)
+                }
+
+                let name = Accessibility.view(of: hako)?.first ?? ""
+                try await Pointer.rightClick(
+                    at: try point(Accessibility.middle(ofRow: name, in: hako), "the row of \(name)")
+                )
+                try await holds(
+                    "a right click on a row opens no menu", in: hako, for: .seconds(2)
+                ) {
+                    !Launcher.showsMenu(hako)
+                }
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(
+                    hako, "Escape hides the launcher after a right click on a row")
             }
         }
 
