@@ -10,7 +10,7 @@ private func mark(_ what: String) async throws {
 extension Checks {
     /// PROBE, not for merge.
     @Suite struct Probe {
-        @Test("what VoiceOver says", arguments: 1...3)
+        @Test("what VoiceOver says", arguments: 1...2)
         func says(round: Int) async throws {
             try await withTestApps(TestApps.thirty) { _ in
                 try await withHako(japanese) { hako in
@@ -40,12 +40,17 @@ extension Checks {
                     try await Keyboard.type("zz")
                     try await pause(.seconds(1))
 
+                    try await mark("delete, delete: apps are listed again")
+                    try await Keyboard.press(.delete, times: 2)
                     try await mark("escape")
                     try await Keyboard.press(.escape)
                     try await mark("option+space")
                     try await Keyboard.optionSpace()
                     try await mark("ctrl+n")
                     try await Keyboard.press(.n, .maskControl)
+                    try await mark("paste hakocheck29: a row that was not drawn")
+                    try await Keyboard.paste("hakocheck29", into: hako)
+                    try await pause(.seconds(1))
                     try await mark("end")
                 }
             }

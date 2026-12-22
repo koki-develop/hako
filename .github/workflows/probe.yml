@@ -41,10 +41,14 @@ jobs:
           bun run tauri build --no-sign --bundles app
           cp -R src-tauri/target/release/bundle/macos/Hako.app after/
           codesign --force --deep --sign - after/Hako.app
+          mkdir late
+          VITE_PROBE_LATE=1 bun run tauri build --no-sign --bundles app
+          cp -R src-tauri/target/release/bundle/macos/Hako.app late/
+          codesign --force --deep --sign - late/Hako.app
       - name: Probe
         run: |
           swift build --package-path checks -c release --build-tests
-          for app in after before; do
+          for app in after late before; do
             only="Probe/"
             [[ $app == after ]] || only="Probe/says"
             echo "=== $app"

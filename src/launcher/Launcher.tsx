@@ -217,6 +217,13 @@ function Launcher() {
   const active = rows.rows.some((row) => row.index === results.view.selected)
     ? selectedHit(results)
     : undefined;
+  const activeId = active && rowId(active);
+  // PROBE: the attribute is written once the rows are in the page.
+  useLayoutEffect(() => {
+    if (!LATE) return;
+    if (activeId) inputRef.current?.setAttribute("aria-activedescendant", activeId);
+    else inputRef.current?.removeAttribute("aria-activedescendant");
+  }, [activeId]);
 
   return (
     <div ref={rootRef} className="launcher" data-pointer={pointerMoved ? "" : undefined}>
@@ -228,7 +235,7 @@ function Launcher() {
         aria-autocomplete="list"
         aria-expanded={count > 0}
         aria-controls={count > 0 ? "hits" : undefined}
-        aria-activedescendant={active && rowId(active)}
+        aria-activedescendant={LATE ? undefined : activeId}
         aria-label="検索"
         placeholder="検索"
         value={query}
@@ -290,6 +297,8 @@ function Launcher() {
     </div>
   );
 }
+
+const LATE = import.meta.env.VITE_PROBE_LATE === "1";
 
 function rowId(hit: Hit): string {
   return `hit-${encodeURIComponent(hit.id)}`;
