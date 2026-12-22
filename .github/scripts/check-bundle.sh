@@ -32,8 +32,11 @@ echo "ok: the app says it is in Japanese"
 assets="$app/Contents/Resources/Assets.car"
 [[ -f "$assets" ]] || fail "the app has no Assets.car, so macOS cannot draw its icon in dark or tinted"
 icon_name="$(plutil -extract CFBundleIconName raw "$plist")" || fail "the app does not name the icon in its Assets.car"
-assetutil --info "$assets" | jq -e --arg name "$icon_name" 'any(.[]; .AssetType == "Icon Image" and .Name == $name)' >/dev/null ||
-  fail "Assets.car has no icon named $icon_name"
+for look in NSAppearanceNameAqua NSAppearanceNameDarkAqua ISAppearanceTintable; do
+  assetutil --info "$assets" |
+    jq -e --arg name "$icon_name" --arg look "$look" 'any(.[]; .AssetType == "IconImageStack" and .Name == $name and .Appearance == $look)' >/dev/null ||
+    fail "Assets.car has no icon named $icon_name for $look"
+done
 echo "ok: the app has its icon for macOS 26 and later"
 # macOS 15 and earlier and the dialogs of an update show this one.
 icns="$(plutil -extract CFBundleIconFile raw "$plist")"
