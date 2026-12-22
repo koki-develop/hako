@@ -61,7 +61,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(autostart::plugin())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(vec![Box::new(apps)], usage))
         .manage(launcher::State::new())
@@ -93,6 +93,10 @@ pub fn run() {
                 app.package_info().version,
                 commit(),
             );
+            let after_update = updates::started_by_update(std::env::args());
+            if after_update {
+                log::info!("took the place of an older Hako");
+            }
             // Without the hotkey Hako still opens from the Finder or Spotlight.
             match hotkey::register(app) {
                 Ok(()) => log::info!("registered the global hotkeys"),
@@ -104,7 +108,9 @@ pub fn run() {
             remember(app, &remembered);
             items::refresh(app);
             launcher::finish(app);
-            if !at_login && !std::env::args().any(|arg| arg == "--updated") {
+            // The user who opens Hako wants the launcher. One who updates it
+            // is at work in another app.
+            if !at_login && !after_update {
                 launcher::show(app);
             }
             Ok(())

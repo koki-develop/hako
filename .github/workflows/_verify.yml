@@ -50,6 +50,7 @@ jobs:
         env:
           GHASEC_GITHUB_TOKEN: ${{ github.token }}
       - run: git ls-files -z '*.sh' | xargs -0 shellcheck
+      - run: .github/scripts/check-update-settings.sh
       - run: bun run fmt:check
       - run: cargo fmt --check
         working-directory: src-tauri
@@ -99,6 +100,37 @@ jobs:
           overwrite: true
           retention-days: 1
 
+  # A Hako older than any release, which check-update updates to the one build
+  # makes. It looks for updates on the Mac it runs on, and takes those signed
+  # with a key made here, for this run alone. Whoever has that key can do
+  # nothing with it but update this Hako, so it goes along with it.
+  build-old:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - name: Build it with a key of its own
+        run: |
+          mkdir old
+          bun run tauri signer generate --ci -w old/update.key >/dev/null
+          key="$(jq -n --rawfile key old/update.key.pub '{plugins: {updater: {pubkey: $key}}}')"
+          bun run tauri build --no-sign --config checks/old-hako.json --config "$key"
+          mv src-tauri/target/release/bundle/dmg/*.dmg old/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hako-old-unsigned
+          path: old
+          if-no-files-found: error
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
+          retention-days: 7
+
   # What needs macOS but not the app: clippy and the Rust tests, and the Swift
   # checks of the app, which compile only on macOS, built before there is an
   # app to check with them. The version of Xcode they are built with is
@@ -125,7 +157,7 @@ jobs:
   # The signing key is used here alone, by Apple's tools and sign.sh. Nothing
   # of the build's dependencies runs in this job.
   sign:
-    needs: build
+    needs: [build, build-old]
     permissions:
       contents: read
     runs-on: macos-latest
@@ -141,6 +173,10 @@ jobs:
         with:
           name: hako-unsigned
           path: dmg
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-old-unsigned
+          path: old
       - name: Sign the app and the disk image, and notarize them when asked to
         run: .github/scripts/sign.sh dmg/*.dmg
         env:
@@ -151,6 +187,13 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
+      # By the same team, as macOS lets an app replace only what is of its own
+      # team. It never leaves CI, so it is not notarized.
+      - name: Sign the old Hako
+        run: .github/scripts/sign.sh old/*.dmg
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hako-macos-arm64
@@ -158,6 +201,23 @@ jobs:
           if-no-files-found: error
           # A job run again replaces what its earlier run uploaded.
           overwrite: true
+      # What an installed Hako updates itself from, for check-update and, for a
+      # release, for the job that signs it with the key of Hako.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hako-update
+          path: dmg/*.app.tar.gz
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hako-old
+          path: |
+            old/*.dmg
+            old/update.key*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   # What the app and the disk image are: how they are signed (and notarized,
   # when they were), what the app holds, and the cask that installs it.
@@ -224,6 +284,43 @@ jobs:
         if: failure()
         with:
           name: check-evidence-${{ matrix.shard }}
+          path: ${{ runner.temp }}/check-evidence
+          if-no-files-found: ignore
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
+          retention-days: 7
+
+  # Updates an old Hako to the one this run built, from the archive a release
+  # would carry, and checks what it does when that fails.
+  check-update:
+    needs: sign
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-update
+          path: update
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-old
+          path: old
+      - uses: $/.github/actions/setup
+      - name: Check that an old Hako updates itself to this one
+        run: .github/scripts/check-update.sh old/*.dmg old/update.key update/*.app.tar.gz
+        timeout-minutes: 20
+      # What the screen and Hako looked like when a check failed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: check-evidence-update
           path: ${{ runner.temp }}/check-evidence
           if-no-files-found: ignore
           # A job run again replaces what its earlier run uploaded.

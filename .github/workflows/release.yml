@@ -63,8 +63,55 @@ jobs:
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
 
-  publish:
+  # Signs what an installed Hako updates itself from with the key of Hako, which
+  # is in the release environment: main alone can use it. The tool that signs is
+  # Tauri's, so its package is installed before the key is there, without
+  # running anything of the packages, and the key is given to one step.
+  sign-update:
     needs: [verify, release-please]
+    if: needs.release-please.outputs.release_created == 'true'
+    environment: release
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: bun node aqua:jedisct1/minisign
+          cache: false
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-update
+          path: update
+      - name: Sign the update and write latest.json
+        run: |
+          archive="Hako_${VERSION}_aarch64.app.tar.gz"
+          UPDATE_PUBLIC_KEY="$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)" \
+            .github/scripts/sign-update.sh "update/$archive" "$VERSION" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/$archive" latest.json
+        env:
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hako-latest
+          path: latest.json
+          if-no-files-found: error
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
+
+  # Publishes the release without marking it as the latest: the installed Hako
+  # look for the latest one, and are to find it only once it has been checked
+  # as published (offer-update).
+  publish:
+    needs: [sign-update, release-please]
     if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: write # for the release
@@ -76,17 +123,20 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: hako-macos-arm64
-          path: dmg
-      - name: Put the disk image on the draft release and publish it
+          pattern: hako-{macos-arm64,update,latest}
+          path: assets
+          merge-multiple: true
+      - name: Put the disk image and the update on the draft release and publish it
         run: |
-          dmg="dmg/Hako_${VERSION}_aarch64.dmg"
-          if [[ ! -f "$dmg" ]]; then
-            echo "FAILED: the build made $(ls dmg), not $dmg for $TAG_NAME" >&2
-            exit 1
-          fi
-          gh release upload "$TAG_NAME" "$dmg" --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit "$TAG_NAME" --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          assets=("assets/Hako_${VERSION}_aarch64.dmg" "assets/Hako_${VERSION}_aarch64.app.tar.gz" assets/latest.json)
+          for asset in "${assets[@]}"; do
+            if [[ ! -f "$asset" ]]; then
+              echo "FAILED: the build made $(ls assets), not $asset for $TAG_NAME" >&2
+              exit 1
+            fi
+          done
+          gh release upload "$TAG_NAME" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG_NAME" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
@@ -157,3 +207,55 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+
+  # Marks the release as the latest, which is what offers it to the installed
+  # Hako, once what they would download has been checked as published.
+  offer-update:
+    needs: [brew-check, release-please]
+    permissions:
+      contents: write # for the mark on the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-offer-update
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: aqua:jedisct1/minisign
+          cache: false
+      - name: Check the update on the release
+        run: |
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output latest.json \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/latest.json"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output update.tar.gz \
+            "$(jq -r '.platforms["darwin-aarch64"].url' latest.json)"
+          UPDATE_PUBLIC_KEY="$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)" \
+            .github/scripts/verify-update.sh latest.json update.tar.gz "$VERSION"
+        env:
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+      - name: Mark the release as the latest
+        run: gh release edit "$TAG_NAME" --latest --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+      # GitHub can take a moment to give the new one at the address of the
+      # latest.
+      - name: Check that the installed Hako find it
+        run: |
+          for _ in $(seq 1 30); do
+            offered="$(curl --fail --silent --location "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json" | jq -r .version || true)"
+            if [[ "$offered" == "$VERSION" ]]; then
+              echo "ok: the installed Hako are offered $VERSION"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "FAILED: the installed Hako are offered ${offered:-nothing}, not $VERSION" >&2
+          exit 1
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}

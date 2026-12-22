@@ -5,6 +5,9 @@
 # tools touch the keys here: the build, and the code of its dependencies, ran
 # in a job of its own without them.
 #
+# Beside the disk image it leaves the signed app as an archive, <name of the
+# .dmg>.app.tar.gz, which an installed Hako updates itself from.
+#
 # usage: sign.sh <path to the .dmg>
 # environment:
 #   APPLE_CERTIFICATE           the certificate and its private key, a .p12 in base64
@@ -149,6 +152,10 @@ if [[ "$notarizing" == true ]]; then
   notarize "$workdir/Hako.zip"
   xcrun stapler staple "$mountpoint/Hako.app"
 fi
+# After the ticket is on the app, so that the app an update puts in place has
+# it. The files macOS would add for what an archive cannot hold are left out:
+# they would be put in the app.
+COPYFILE_DISABLE=1 tar -czf "${dmg%.dmg}.app.tar.gz" -C "$mountpoint" Hako.app
 hdiutil detach "$mountpoint" >/dev/null || hdiutil detach "$mountpoint" -force >/dev/null
 rm "$dmg"
 hdiutil convert "$readwrite" -format UDZO -imagekey zlib-level=9 -o "$dmg" >/dev/null

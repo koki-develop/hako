@@ -10,6 +10,10 @@ version="$1"
 sha256="$2"
 url="$3"
 
+# Hako updates itself (updates.rs). `auto_updates` tells Homebrew so: it then
+# goes by the version of the app that is installed, and `brew upgrade` leaves
+# alone one that is as new as the cask or newer.
+#
 # What Hako writes outside the app: what it remembers (store.rs), the record
 # (logging.rs), the login item
 # (tauri-plugin-autostart names it after the app), and what the web view and
@@ -28,6 +32,7 @@ cask "hako" do
   desc "Everyday tools in one box"
   homepage "https://github.com/koki-develop/hako"
 
+  auto_updates true
   depends_on arch: :arm64
   depends_on :macos
 

@@ -82,6 +82,14 @@ brew install --cask "$cask"
 installed="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 [[ "$installed" == "$version" ]] || fail "the cask installed version $installed, not $version"
 echo "ok: the cask installs Hako $version in /Applications"
+# macOS runs a quarantined app from a copy nothing can be written to until a
+# person has moved it, and Hako could not update itself there.
+translocation="$(security translocate-policy-check "$app" 2>&1)"
+echo "$translocation"
+if ! grep -qi 'not translocate' <<<"$translocation"; then
+  fail "macOS would run the installed app from another place than /Applications"
+fi
+echo "ok: macOS runs the installed app from /Applications"
 
 if [[ -n "$release_url" ]]; then
   # Gatekeeper is asked about the app as Homebrew left it, quarantined. The
@@ -118,6 +126,16 @@ sed -i '' "s/^  version \"$version\"$/  version \"$version.1\"/" "$tap_dir/Casks
 brew upgrade --cask "$cask"
 wait_until "Hako was not running again after the upgrade" restarted
 echo "ok: an upgrade quits Hako and opens the new one (pid $(running))"
+
+# One that has updated itself is newer than what Homebrew installed, and newer
+# than a cask that is behind: an upgrade is not to put the older one back.
+newer=9999.0.0
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $newer" "$app/Contents/Info.plist"
+sed -i '' "s/^  version \"$version.1\"$/  version \"$version.2\"/" "$tap_dir/Casks/hako.rb"
+brew upgrade --cask "$cask"
+installed="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+[[ "$installed" == "$newer" ]] || fail "an upgrade put $installed in the place of $newer"
+echo "ok: an upgrade leaves a Hako alone that has updated itself"
 
 # The Hako that runs has written its record and its data, which zapping is to
 # remove. Nothing else runs Hako in this job before it.

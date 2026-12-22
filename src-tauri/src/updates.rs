@@ -1,160 +1,303 @@
-//! PROBE, not for merge.
-#![allow(deprecated)]
-use std::sync::Mutex;
-use std::time::Duration;
+//! Updating Hako: looking for a newer version, at the start, every few hours
+//! and when the user asks, saying so in the menu bar, and, once the user wants
+//! it, putting it in the place of this one and opening it. What to do and show
+//! when is decided in `updates/status.rs`.
+//!
+//! The official updater plugin looks, downloads and replaces the app. It takes
+//! only what is signed with the key whose public half is in `tauri.conf.json`,
+//! which also says where it looks.
 
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIcon;
+mod platform;
+mod status;
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-pub struct Shown {
-    pub tray: TrayIcon,
-    pub menu: Menu<Wry>,
-    pub item: MenuItem<Wry>,
-    pub update: Mutex<Option<Update>>,
-}
+use crate::tray;
+use platform::{Choice, Dialog};
+use status::{Answer, Look, Release, Status, Step};
 
-pub fn start(app: &AppHandle) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        look(&app, false).await;
-    });
-}
+pub use status::Shown;
 
-pub fn manual(app: &AppHandle) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        look(&app, true).await;
-    });
-}
+/// What Hako is started with when it takes the place of an older one.
+const UPDATED_ARG: &str = "--updated";
 
-async fn look(app: &AppHandle, manual: bool) {
-    let result = async {
-        app.updater_builder()
-            .timeout(Duration::from_secs(30))
-            .configure_client(|client| {
-                client
-                    .connect_timeout(Duration::from_secs(10))
-                    .read_timeout(Duration::from_secs(10))
-            })
-            .build()?
-            .check()
-            .await
+/// How often Hako checks whether it is time to look. It goes by the clock and
+/// not by a wait as long as the interval, which would stand still while the
+/// Mac sleeps.
+const CLOCK: Duration = Duration::from_secs(60);
+
+/// A connection that takes longer, or sends nothing for as long, has failed.
+/// There is no limit on the whole download, which may be slow.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub struct State(Mutex<Status<Update>>);
+
+impl State {
+    /// Never held while something waits for the main thread, which takes it
+    /// too.
+    fn lock(&self) -> MutexGuard<'_, Status<Update>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
-    .await;
-    match result {
-        Ok(Some(update)) => {
-            log::info!("PROBE found {}", update.version);
-            let shown = app.state::<Shown>();
-            let words = format!("アップデート（v{}）", update.version);
-            let _ = shown.item.set_text(&words);
-            let _ = shown.menu.insert(&shown.item, 0);
-            *shown.update.lock().unwrap() = Some(update);
-            let icon = match std::env::var("HAKO_PROBE_MARK").as_deref() {
-                Ok("2") => (tauri::include_image!("./icons/tray-2.png"), true),
-                Ok("3") => (tauri::include_image!("./icons/tray-3.png"), false),
-                _ => (tauri::include_image!("./icons/tray-1.png"), true),
-            };
-            let set = if icon.1 {
-                shown.tray.set_icon_templated(Some(icon.0))
-            } else {
-                shown
-                    .tray
-                    .set_icon(Some(icon.0))
-                    .and_then(|()| shown.tray.set_icon_as_template(false))
-            };
-            log::info!("PROBE marked: {set:?}");
-        }
-        Ok(None) => {
-            log::info!("PROBE nothing newer");
-            if manual {
-                alert(
-                    "Hako は最新です",
-                    &format!("バージョン {} を使っています。", app.package_info().version),
-                    None,
-                );
+}
+
+pub fn plugin() -> impl tauri::plugin::Plugin<Wry> {
+    tauri_plugin_updater::Builder::new().build()
+}
+
+/// Whether this Hako has just taken the place of an older one, given the
+/// arguments it was started with.
+pub fn started_by_update(mut args: impl Iterator<Item = String>) -> bool {
+    args.any(|arg| arg == UPDATED_ARG)
+}
+
+/// Looks for a newer Hako now and from here on. The menu bar icon is there by
+/// then.
+pub fn start(app: &AppHandle) {
+    app.manage(State(Mutex::new(Status::new(SystemTime::now()))));
+    let app = app.clone();
+    thread::spawn(move || {
+        loop {
+            if app.state::<State>().lock().look_when_due(SystemTime::now()) {
+                look(&app);
             }
+            thread::sleep(CLOCK);
+        }
+    });
+}
+
+/// The user asks whether there is a newer Hako, and is told either way.
+pub fn ask(app: &AppHandle) {
+    let look_for = app.state::<State>().lock().ask();
+    refresh(app);
+    let app = app.clone();
+    match look_for {
+        Look::Go => {
+            thread::spawn(move || look(&app));
+        }
+        Look::Known(answer) => {
+            thread::spawn(move || tell(&app, answer));
+        }
+        Look::No => {}
+    }
+}
+
+/// The user wants the newer Hako.
+pub fn update(app: &AppHandle) {
+    let step = app.state::<State>().lock().update();
+    let Some(step) = step else {
+        return;
+    };
+    refresh(app);
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Some(failure) = carry_out(&app, step) {
+            app.state::<State>().lock().update_failed();
+            refresh(&app);
+            platform::show(&failure);
+        }
+    });
+}
+
+/// Has the menu bar show what is known now.
+fn refresh(app: &AppHandle) {
+    let handle = app.clone();
+    // Read on the main thread, so that the last thing shown is the last thing
+    // known.
+    let shown = app.run_on_main_thread(move || {
+        let shown = handle.state::<State>().lock().shown();
+        tray::show(&handle, &shown);
+    });
+    if let Err(error) = shown {
+        log::error!("failed to show the update in the menu bar: {error}");
+    }
+}
+
+fn look(app: &AppHandle) {
+    let found = newer(app);
+    match &found {
+        Ok(Some(release)) => log::info!("found Hako {}", release.version),
+        Ok(None) => log::info!("found no newer Hako"),
+        Err(error) => log::error!("failed to look for a newer Hako: {error}"),
+    }
+    let answer = app
+        .state::<State>()
+        .lock()
+        .looked(found.map_err(|_| ()), SystemTime::now());
+    refresh(app);
+    if let Some(answer) = answer {
+        let app = app.clone();
+        // The one who looks goes on while the answer is on the screen.
+        thread::spawn(move || tell(&app, answer));
+    }
+}
+
+fn newer(app: &AppHandle) -> Result<Option<Release<Update>>, String> {
+    // What `tauri dev` runs is no app, and must not be replaced.
+    bundle()?;
+    let updater = app
+        .updater_builder()
+        .configure_client(|client| {
+            client
+                .connect_timeout(CONNECT_TIMEOUT)
+                .read_timeout(READ_TIMEOUT)
+        })
+        .build()
+        .map_err(|error| error.to_string())?;
+    let update =
+        tauri::async_runtime::block_on(updater.check()).map_err(|error| error.to_string())?;
+    Ok(update.map(|update| Release {
+        version: update.version.clone(),
+        package: update,
+    }))
+}
+
+/// Tells the user what came of the look they asked for, and waits until they
+/// have read it.
+fn tell(app: &AppHandle, answer: Answer) {
+    let dialog = match answer {
+        Answer::Newer { version } => Dialog {
+            title: format!("Hako v{version} があります"),
+            message: "アップデートすると、Hako が再起動します。".to_owned(),
+            accept: "アップデート",
+            decline: Some("あとで"),
+        },
+        Answer::Latest => Dialog {
+            title: "Hako は最新です".to_owned(),
+            message: format!("バージョン {} を使っています。", app.package_info().version),
+            accept: "OK",
+            decline: None,
+        },
+        Answer::Failed => Dialog {
+            title: "アップデートを確認できません".to_owned(),
+            message: "少し時間をおいて、もう一度試してください。".to_owned(),
+            accept: "OK",
+            decline: None,
+        },
+    };
+    let choice = platform::show(&dialog);
+    app.state::<State>().lock().answered();
+    refresh(app);
+    if dialog.decline.is_some() && choice == Choice::Accept {
+        update(app);
+    }
+}
+
+/// Puts the newer Hako in the place of this one, opens it and quits. It
+/// returns only when that failed, with what to tell the user.
+fn carry_out(app: &AppHandle, step: Step<Update>) -> Option<Dialog> {
+    if let Step::Replace(release) = step {
+        log::info!("updating to Hako {}", release.version);
+        let began = Instant::now();
+        if let Err(error) = replace(&release.package) {
+            log::error!("failed to update to Hako {}: {error}", release.version);
+            return Some(Dialog {
+                title: "アップデートできませんでした".to_owned(),
+                message: "Hako は今のバージョンのまま使えます。".to_owned(),
+                accept: "OK",
+                decline: None,
+            });
+        }
+        log::info!(
+            "put Hako {} in place in {:.1?}",
+            release.version,
+            began.elapsed()
+        );
+        app.state::<State>().lock().replaced(release.version);
+    }
+    match bundle().and_then(|bundle| open(&bundle)) {
+        Ok(()) => {
+            log::info!("quitting for the newer Hako");
+            app.exit(0);
+            None
         }
         Err(error) => {
-            log::error!("PROBE could not look: {error}");
-            if manual {
-                alert(
-                    "アップデートを確認できませんでした",
-                    "インターネットにつながっているか確かめて、もう一度試してください。",
-                    None,
-                );
-            }
+            log::error!("failed to open the newer Hako: {error}");
+            Some(Dialog {
+                title: "Hako を開き直せませんでした".to_owned(),
+                message: "メニューバーの Hako から、もう一度「アップデート」を選んでください。"
+                    .to_owned(),
+                accept: "OK",
+                decline: None,
+            })
         }
     }
 }
 
-pub fn install(app: &AppHandle) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let update = app.state::<Shown>().update.lock().unwrap().clone();
-        let Some(update) = update else { return };
-        let began = std::time::Instant::now();
-        match update.download_and_install(|_, _| {}, || {}).await {
-            Ok(()) => {
-                log::info!("PROBE installed in {:?}", began.elapsed());
-                let exe = std::env::current_exe().unwrap();
-                let bundle = exe.ancestors().nth(3).unwrap();
-                let opened = std::process::Command::new("/usr/bin/open")
-                    .args(["-n", "-g"])
-                    .arg(bundle)
-                    .args(["--args", "--updated"])
-                    .output();
-                log::info!("PROBE opened the new one: {opened:?}");
-                if opened.is_ok_and(|output| output.status.success()) {
-                    app.exit(0);
-                }
-            }
-            Err(error) => {
-                log::error!(
-                    "PROBE could not install after {:?}: {error}",
-                    began.elapsed()
-                );
-                alert(
-                    "アップデートできませんでした",
-                    "Hako は今のバージョンのまま使えます。",
-                    None,
-                );
-            }
-        }
-    });
+/// The download is checked against the key of Hako before anything is
+/// replaced.
+fn replace(update: &Update) -> Result<(), String> {
+    tauri::async_runtime::block_on(update.download_and_install(|_, _| {}, || {}))
+        .map_err(|error| error.to_string())
 }
 
-#[cfg(target_os = "macos")]
-fn alert(header: &str, message: &str, other: Option<&str>) {
-    use objc2_core_foundation::{CFString, CFURL, CFUserNotification};
-    let (header, message) = (header.to_owned(), message.to_owned());
-    let other = other.map(str::to_owned);
-    std::thread::spawn(move || {
-        let icon = std::env::current_exe()
-            .ok()
-            .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources/icon.icns")))
-            .and_then(CFURL::from_file_path);
-        let mut response = 0;
-        // SAFETY: probe.
-        let status = unsafe {
-            CFUserNotification::display_alert(
-                0.0,
-                3,
-                icon.as_deref(),
-                None,
-                None,
-                Some(&CFString::from_str(&header)),
-                Some(&CFString::from_str(&message)),
-                Some(&CFString::from_static_str("OK")),
-                other.map(|words| CFString::from_str(&words)).as_deref(),
-                None,
-                &mut response,
-            )
-        };
-        log::info!("PROBE alert: {status} {response}");
-    });
+/// The app this Hako runs from.
+fn bundle() -> Result<std::path::PathBuf, String> {
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("could not find where Hako runs from: {error}"))?;
+    bundle_of(&executable)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "Hako does not run from an app".to_owned())
 }
 
-#[cfg(not(target_os = "macos"))]
-fn alert(_: &str, _: &str, _: Option<&str>) {}
+/// The app an executable is in: `Hako.app/Contents/MacOS/hako`.
+fn bundle_of(executable: &Path) -> Option<&Path> {
+    let contents = executable.parent()?.parent()?;
+    let bundle = contents.parent()?;
+    (contents.ends_with("Contents") && bundle.extension()? == "app").then_some(bundle)
+}
+
+/// Opens the newer Hako beside this one, without bringing it to the front.
+/// Tauri's own `restart` quits whether or not the app could be opened, which
+/// would leave the user with no Hako.
+fn open(bundle: &Path) -> Result<(), String> {
+    let output = Command::new("/usr/bin/open")
+        .args(["-n", "-g"])
+        .arg(bundle)
+        .args(["--args", UPDATED_ARG])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(args: &[&str]) -> impl Iterator<Item = String> {
+        args.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    #[test]
+    fn a_start_by_an_update_is_told_from_any_other() {
+        assert!(started_by_update(args(&["hako", "--updated"])));
+        assert!(!started_by_update(args(&["hako"])));
+        assert!(!started_by_update(args(&["hako", "--login"])));
+    }
+
+    #[test]
+    fn only_a_hako_that_runs_from_an_app_has_one_to_replace() {
+        assert_eq!(
+            bundle_of(Path::new("/Applications/Hako.app/Contents/MacOS/hako")),
+            Some(Path::new("/Applications/Hako.app"))
+        );
+        assert_eq!(
+            bundle_of(Path::new("/src/hako/src-tauri/target/debug/hako")),
+            None
+        );
+    }
+}
