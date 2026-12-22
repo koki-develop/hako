@@ -1,105 +1,65 @@
 import CoreGraphics
-import CoreMedia
 import Foundation
-import ScreenCaptureKit
 
 /// Films the whole screen frame by frame, at half its size and in grey, for
 /// a check that does not know beforehand where the launcher will show: once it
 /// has shown, each frame is measured where it is (see `ShowLook`).
-public final class Filming: NSObject, SCStreamOutput, @unchecked Sendable {
+public final class Filming: @unchecked Sendable {
     /// One frame: when the screen showed it, and its grey pixels.
     struct Still {
         let time: Double
+        let width: Int
+        let height: Int
         let pixels: [UInt8]
+
+        init(_ frame: ScreenFrame) {
+            time = frame.time
+            width = frame.width
+            height = frame.height
+            var pixels = [UInt8](repeating: 255, count: width * height)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let pixel = frame.pixels + y * frame.rowBytes + x * 4
+                    let red = Int(pixel[2]) * 299
+                    let green = Int(pixel[1]) * 587
+                    let blue = Int(pixel[0]) * 114
+                    pixels[y * width + x] = UInt8((red + green + blue) / 1000)
+                }
+            }
+            self.pixels = pixels
+        }
     }
 
-    /// Pixels of the film to a point of the screen, each way.
+    /// Points of the screen to a pixel of the film, each way.
     static let scale = 2
-    private let width: Int
-    private let height: Int
     private let lock = NSLock()
     private var stills: [Still] = []
-    private var untimed = 0
-    private var stream: SCStream?
+    private var stream: ScreenStream?
 
-    private init(width: Int, height: Int) {
-        self.width = width
-        self.height = height
-    }
+    private init() {}
 
     /// Starts filming the main display.
     public static func start() async throws -> Filming {
-        let content = try await SCShareableContent.excludingDesktopWindows(
-            false, onScreenWindowsOnly: false)
-        guard let display = content.displays.first else {
-            throw CheckFailure("there is no display to film")
+        let filming = Filming()
+        filming.stream = try await ScreenStream.start("the film", scale: scale) {
+            [weak filming] frame in
+            guard let filming else { return }
+            let still = Still(frame)
+            filming.lock.withLock { filming.stills.append(still) }
         }
-        let filming = Filming(width: display.width / scale, height: display.height / scale)
-        let configuration = SCStreamConfiguration()
-        configuration.width = filming.width
-        configuration.height = filming.height
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 120)
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        configuration.showsCursor = false
-        let stream = SCStream(
-            filter: SCContentFilter(display: display, excludingWindows: []),
-            configuration: configuration, delegate: nil)
-        try stream.addStreamOutput(
-            filming, type: .screen, sampleHandlerQueue: DispatchQueue(label: "filming"))
-        try await stream.startCapture()
-        filming.stream = stream
         return filming
     }
 
     /// Stops filming, and measures each frame that changed where the launcher
     /// is, at that frame of the screen, in points.
     public func stop(measuring launcher: CGRect) async throws -> [ShowLook] {
-        try await stream?.stopCapture()
-        let (stills, untimed) = lock.withLock { (self.stills, self.untimed) }
-        try check(
-            untimed == 0,
-            "\(untimed) frames of the film came without the time they were shown")
-        return stills.map { ShowLook.measure($0, width: width, in: launcher) }
+        try await stream?.stop()
+        return lock.withLock { stills }.map { ShowLook.measure($0, in: launcher) }
     }
 
     /// Stops filming without measuring anything, for a check that failed.
     public func cancel() async {
-        try? await stream?.stopCapture()
-    }
-
-    public func stream(
-        _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
-        of type: SCStreamOutputType
-    ) {
-        guard type == .screen,
-            let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
-                as? [[SCStreamFrameInfo: Any]],
-            let status = info.first?[.status] as? Int, SCFrameStatus(rawValue: status) == .complete,
-            let buffer = CMSampleBufferGetImageBuffer(sample)
-        else { return }
-        guard let ticks = info.first?[.displayTime] as? UInt64 else {
-            lock.withLock { untimed += 1 }
-            return
-        }
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let address = CVPixelBufferGetBaseAddress(buffer) else { return }
-        let base = address.assumingMemoryBound(to: UInt8.self)
-        let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
-        let rows = min(height, CVPixelBufferGetHeight(buffer))
-        let columns = min(width, CVPixelBufferGetWidth(buffer))
-        var pixels = [UInt8](repeating: 255, count: width * height)
-        for y in 0..<rows {
-            for x in 0..<columns {
-                let pixel = base + y * rowBytes + x * 4
-                let red = Int(pixel[2]) * 299
-                let green = Int(pixel[1]) * 587
-                let blue = Int(pixel[0]) * 114
-                pixels[y * width + x] = UInt8((red + green + blue) / 1000)
-            }
-        }
-        let still = Still(time: Recording.seconds(ticks), pixels: pixels)
-        lock.withLock { stills.append(still) }
+        try? await stream?.stop()
     }
 }
 
@@ -135,16 +95,15 @@ public struct ShowLook: Sendable, CustomStringConvertible {
     /// darker than this: the glass is tinted toward black in dark mode.
     static let darker = 160
 
-    static func measure(_ still: Filming.Still, width: Int, in launcher: CGRect) -> ShowLook {
+    static func measure(_ still: Filming.Still, in launcher: CGRect) -> ShowLook {
         let scale = Filming.scale
         let left = Int(launcher.minX) / scale + 4
         let right = Int(launcher.maxX) / scale - 4
         let top = Int(launcher.minY) / scale
         let bottom = Int(launcher.maxY) / scale
-        let height = still.pixels.count / width
         func grey(_ x: Int, _ y: Int) -> Int {
-            guard x >= 0, x < width, y >= 0, y < height else { return 255 }
-            return Int(still.pixels[y * width + x])
+            guard x >= 0, x < still.width, y >= 0, y < still.height else { return 255 }
+            return Int(still.pixels[y * still.width + x])
         }
         func band(_ from: Int, _ to: Int) -> Bool {
             var sum = 0
