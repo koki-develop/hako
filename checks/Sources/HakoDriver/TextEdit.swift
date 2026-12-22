@@ -61,7 +61,9 @@ public enum TextEdit {
             for: "TextEdit is \(on ? "in" : "out of") full screen", in: hako,
             seen: "its window is at \((try? frame()) ?? .null) and on the screen: \(isOnScreen())"
         ) {
-            try isOnScreen() && (frame() == display) == on
+            // While macOS slides the window, there may be none to read.
+            guard let place = try? frame() else { return false }
+            return isOnScreen() && (place == display) == on
         }
         // The window has its new size before macOS is done sliding it in.
         try await pause(.seconds(2))
