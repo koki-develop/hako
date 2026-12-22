@@ -12,39 +12,28 @@ on:
     branches: [claude/project-thread-ev8paa]
 
 jobs:
-  probe:
+  build:
     permissions:
       contents: read
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [xcode-27]
-        mode: ["host,plain,before"]
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: gh run download 50947618061 -R "$GITHUB_REPOSITORY" -n hako-probe -D dmg
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: bun run tauri build --no-sign
         env:
-          GH_TOKEN: ${{ github.token }}
-      - run: |
-          sw_vers
-          swift --version
-          mkdir -p "$RUNNER_TEMP/mount" "$RUNNER_TEMP/app"
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" dmg/*.dmg
-          cp -R "$RUNNER_TEMP/mount/Hako.app" "$RUNNER_TEMP/app/"
-          codesign --force --deep -s - "$RUNNER_TEMP/app/Hako.app"
-      - run: swift build --package-path checks -c release --build-tests
-      - run: |
-          HAKO_APP="$RUNNER_TEMP/app/Hako.app" HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/progress.txt" swift test --package-path checks -c release --skip-build --no-parallel --filter SecondWindowProbe || true
-          echo "==== PROGRESS"
-          cat "$RUNNER_TEMP/progress.txt"
-        env:
-          PROBE_MODE: ${{ matrix.mode }}
+          HAKO_COMMIT: ${{ github.sha }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hako-probe
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 1
   suite:
+    needs: build
     permissions:
       contents: read
       actions: read
@@ -53,22 +42,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        steps: ["", "1"]
+        steps: ["1"]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      HAKO_COMMIT: 66da21a
+      HAKO_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rm checks/Tests/HakoChecks/SecondWindowProbe.swift
-      - run: gh run download 50947618061 -R "$GITHUB_REPOSITORY" -n hako-probe -D dmg
+      - run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n hako-probe -D dmg
         env:
           GH_TOKEN: ${{ github.token }}
       - run: |
           mkdir -p "$RUNNER_TEMP/mount"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mount" dmg/*.dmg
           if [[ -n "$STEPS" ]]; then export PROBE_STEPS=1; fi
-          HAKO_APP="$RUNNER_TEMP/mount/Hako.app" swift test --package-path checks -c release --no-parallel --filter Glass
+          HAKO_APP="$RUNNER_TEMP/mount/Hako.app" swift test --package-path checks -c release --no-parallel --filter "Glass|Reopen|LongList"
         env:
           STEPS: ${{ matrix.steps }}
