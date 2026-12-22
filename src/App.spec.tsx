@@ -305,6 +305,24 @@ test("moves the selection one app with ctrl+n and ctrl+p, and stops at the ends"
   expect(moved).toBe(false);
 });
 
+test("moves the selection one app with the down and up arrows, and stops at the ends", async () => {
+  await start();
+  await type("n");
+
+  const moved = press({ key: "ArrowUp" });
+  expect(selected()).toBe("メモ");
+  press({ key: "ArrowDown" });
+  expect(selected()).toBe("Numbers");
+  press({ key: "ArrowDown" });
+  press({ key: "ArrowDown" });
+  expect(selected()).toBe("Nova");
+  press({ key: "ArrowUp" });
+  expect(selected()).toBe("Numbers");
+
+  // The browser would otherwise move the cursor in the input.
+  expect(moved).toBe(false);
+});
+
 test("moves the selection with ctrl+n and ctrl+p while Caps Lock is on", async () => {
   await start();
   await type("n");
@@ -321,13 +339,27 @@ test.each([
   { name: "ctrl+alt+n", init: { key: "n", ctrlKey: true, altKey: true } },
   { name: "cmd+ctrl+n", init: { key: "n", ctrlKey: true, metaKey: true } },
   { name: "a plain n", init: { key: "n" } },
-])("keeps the selection on $name", async ({ init }) => {
+  { name: "shift+down", init: { key: "ArrowDown", shiftKey: true } },
+  { name: "alt+down", init: { key: "ArrowDown", altKey: true } },
+  { name: "cmd+down", init: { key: "ArrowDown", metaKey: true } },
+  { name: "ctrl+down", init: { key: "ArrowDown", ctrlKey: true } },
+  { name: "shift+up", init: { key: "ArrowUp", shiftKey: true } },
+  { name: "alt+up", init: { key: "ArrowUp", altKey: true } },
+  { name: "cmd+up", init: { key: "ArrowUp", metaKey: true } },
+  { name: "ctrl+up", init: { key: "ArrowUp", ctrlKey: true } },
+  { name: "Page Down", init: { key: "PageDown" } },
+  { name: "Page Up", init: { key: "PageUp" } },
+  { name: "End", init: { key: "End" } },
+  { name: "Home", init: { key: "Home" } },
+])("keeps the selection on $name, and leaves the key to the input", async ({ init }) => {
   await start();
   await type("n");
+  // From the middle of the list, so that a move either way shows.
+  press({ key: "n", ctrlKey: true });
 
   expect(press(init)).toBe(true);
 
-  expect(selected()).toBe("メモ");
+  expect(selected()).toBe("Numbers");
 });
 
 test("selects the first app again after more is typed", async () => {
@@ -504,6 +536,9 @@ test.each([
   { name: "Enter while composing", init: { key: "Enter", isComposing: true } },
   { name: "ctrl+n while composing", init: { key: "n", ctrlKey: true, isComposing: true } },
   { name: "ctrl+p while composing", init: { key: "p", ctrlKey: true, isComposing: true } },
+  // As WebKit reports the arrows that move through what an input method offers.
+  { name: "down while composing", init: { key: "ArrowDown", keyCode: 229, isComposing: true } },
+  { name: "up while composing", init: { key: "ArrowUp", keyCode: 229, isComposing: true } },
   // WebKit reports the key that ends a composition with keyCode 229 after
   // isComposing has already gone back to false.
   { name: "the Enter that ends a composition", init: { key: "Enter", keyCode: 229 } },
