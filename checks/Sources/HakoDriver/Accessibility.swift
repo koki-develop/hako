@@ -70,35 +70,6 @@ public enum Accessibility {
         return CGPoint(x: launcher.bounds.minX + 4, y: frame(row).midY)
     }
 
-    /// PROBE: everything macOS says of the input, and what has the focus.
-    public static func dump(_ hako: Hako) -> String {
-        guard let launcher = read(hako) else { return "nothing to read" }
-        var names: CFArray?
-        AXUIElementCopyAttributeNames(launcher.input, &names)
-        var lines: [String] = []
-        for key in (names as? [String] ?? []).sorted() {
-            let value = attribute(launcher.input, key)
-            if let elements = value as? [AXUIElement] {
-                lines.append(
-                    "  \(key) = [\(elements.prefix(4).map(brief).joined(separator: ", "))]")
-            } else if let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
-                lines.append("  \(key) = \(brief(value as! AXUIElement))")
-            } else if let value {
-                lines.append("  \(key) = \(String(describing: value).prefix(120))")
-            }
-        }
-        let focused = attribute(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
-        let app = attribute(
-            AXUIElementCreateApplication(hako.pid), "AXFocusedUIElement")
-        lines.append("  system focus = \(focused.map { brief($0 as! AXUIElement) } ?? "none")")
-        lines.append("  hako focus = \(app.map { brief($0 as! AXUIElement) } ?? "none")")
-        return lines.joined(separator: "\n")
-    }
-
-    private static func brief(_ element: AXUIElement) -> String {
-        "\(attribute(element, "AXRole") as? String ?? "?"):\(name(element))"
-    }
-
     private struct Read {
         let input: AXUIElement
         let rows: [AXUIElement]
@@ -117,7 +88,7 @@ public enum Accessibility {
             let window = children(app).first(where: {
                 attribute($0, "AXIdentifier") as? String == "launcher"
             }),
-            let input = find("AXComboBox", in: window) ?? find("AXTextField", in: window)
+            let input = find("AXTextField", in: window)
         else { return nil }
         return Read(
             input: input,
