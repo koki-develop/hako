@@ -7,7 +7,7 @@
 - The certificate and the key to notarize with are secrets of the repository, and only `release.yml` passes the second. The key that signs updates and the key of the tap's GitHub App are in the `release` environment, which `main` alone can use.
 - `ghasec` checks the workflows. actionlint is not used.
 - The account runs five macOS jobs at once, and one run of CI takes up to five, so another macOS job makes every pull request wait.
-- The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. It is valid for a year, and `sign` warns 30 days before it ends.
+- The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. The certificate is valid for a year, and `sign` warns 30 days before it ends.
 
 ## Releases
 

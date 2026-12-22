@@ -11,13 +11,13 @@ Read the `AGENTS.md` of a folder before changing anything in it. Some agents loa
 - `checks/`: Swift tests that drive the built app on a Mac. `checks/AGENTS.md`
 - `.github/`: CI, signing and releases, with the steps for a release that failed. `.github/AGENTS.md`
 
-Each file says what it is for, at its top or on its main item, and the reason behind a line is in a comment beside it.
+Most files say what they are for, at their top or on their main item, and the reason behind a line is in a comment beside it.
 
 ## What must stay true
 
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
 - A window shows once its page has what to show, and the launcher never shows the text it was hidden with. The settings show after 2 seconds even so, but the launcher waits for its page however long that takes: a page or a source of items that never gets ready keeps it from ever showing.
-- The text Hako shows is short, plain Japanese, in the pages, the menu and the dialogs. Do not add sentences that explain what the screen already shows, and put a 「、」 only where the sentence needs it.
+- The text Hako shows is short, plain Japanese, in the pages, the menu and the dialogs. Do not add sentences that explain, and put a 「、」 only where the sentence needs it.
 - The record never holds what the user typed or the content they work with. The database never holds what the user typed.
 
 ## Commands

@@ -2,7 +2,8 @@
 # source: most jobs of CI install the tools, and make their cache again after each
 # change here. So a crate comes from its GitHub releases (github:), not
 # from cargo:, and lefthook and betterleaks do too: aqua:, which their bare names
-# use, checks the releases with sigstore, which an agent's session cannot reach.
+# use, checks the releases with sigstore, which an agent's session cannot reach,
+# while github: checks the digest GitHub gives and the attestations it can.
 [tools]
 # Its GitHub releases nest the binary by platform, which the aqua registry
 # knows, and have nothing for sigstore to check.
