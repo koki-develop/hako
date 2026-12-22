@@ -60,7 +60,7 @@ Hako keeps what it learns on this Mac in one SQLite database, `~/Library/Applica
 - **Desktop**: Tauri v2 (Rust backend, system webview). macOS only.
 - **Frontend**: React 19 + TypeScript 7 + Vite 8
 - **Package manager**: Bun (not npm / pnpm / yarn). Tool versions managed by `mise`.
-- **Lint / format**: oxlint + react-doctor + oxfmt for the frontend, clippy + rustfmt for Rust, ghasec (with ShellCheck for the `run:` steps) for the GitHub Actions workflows
+- **Lint / format**: oxlint + react-doctor + oxfmt for the frontend, clippy + rustfmt for Rust, ghasec (with ShellCheck for the `run:` steps) for the GitHub Actions workflows, ShellCheck for the shell scripts
 - **Licenses of the libraries**: cargo-about for the crates, Vite for the packages in the page
 
 ## Commands
@@ -134,6 +134,7 @@ pre-commit runs a check only when a staged file matches its `glob`:
 - The clippy for macOS (see the Rust commands), on the same files as clippy, when the commit is made on Linux. On a Mac, clippy is that check already.
 - `ghasec` on the staged workflows and `action.yml` files. Its online rules ask the GitHub API, so the hook runs the others and CI runs them all.
 - `swift format lint --strict` on the Swift checks, when a `.swift` file in `checks/` is staged: the same command as CI, run with the Swift of `mise.toml` on Linux, as CI does, and with the swift of Xcode on a Mac.
+- `shellcheck` on the staged shell scripts.
 - `betterleaks git --pre-commit --staged`, always.
 
 pre-push runs `betterleaks git`.
@@ -156,7 +157,7 @@ The workflows in `.github/workflows/` are of two kinds, kept apart by file. A wo
 
 The jobs of `_verify.yml`:
 
-- `lint` (Ubuntu): `ghasec --online`, which checks the workflows and the actions in the repository with the job's own read-only token, `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
+- `lint` (Ubuntu): `ghasec --online`, which checks the workflows and the actions in the repository with the job's own read-only token, `shellcheck` on every shell script in the repository, `bun run fmt:check`, `cargo fmt --check`, `bun run lint`, `bun run doctor`, `bun run typecheck`, `bun run test`.
 - `swift-format` (Ubuntu): `swift format lint --strict` on the checks in `checks/`, with the Swift of `mise.toml`, as the pre-commit hook on Linux. It has no secrets.
 - `build` (macOS, Apple silicon): `bun run tauri build --no-sign`, then uploads the unsigned dmg as `hako-unsigned`. It has no secrets.
 - `test` (macOS): `swift build -c release --build-tests` on the checks in `checks/`, so that a mistake there shows before there is an app to check, then `cargo clippy --all-targets -- -D warnings` and `cargo test`. It runs beside `build`, which nothing in it waits for. It has no secrets.

@@ -182,6 +182,13 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_page_error_of_the_longest_length_whole() {
+        let longest = "x".repeat(MAX_PAGE_MESSAGE);
+
+        assert_eq!(one_line(&longest), longest);
+    }
+
+    #[test]
     fn cuts_a_long_page_error() {
         let long = "x".repeat(MAX_PAGE_MESSAGE + 500);
 
