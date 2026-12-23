@@ -75,7 +75,7 @@ mod tests {
     use super::*;
     use crate::clipboard::history::key::testing::Memory;
     use crate::clipboard::recorder::Recorder;
-    use crate::clipboard::recorder::tests::{READS, plays};
+    use crate::clipboard::recorder::testing::{READS, plays};
     use crate::clipboard::watch::{Access, Watch};
     use crate::testing::Folder;
     use crate::usage;

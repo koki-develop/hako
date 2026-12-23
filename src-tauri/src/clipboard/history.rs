@@ -38,7 +38,7 @@ const MIGRATIONS: &[M<'static>] = &[
     // What was copied at one time is a row of `clips`, and each format it was
     // copied in a row of `clip_contents`: a text can come with its styles, and
     // several files can be copied at once, each an item. The formats of an
-    // item are in the order they were given in, the best first.
+    // item are in the order they were read in, not the best first.
     //
     // - copied_at: in milliseconds since 1970
     // - source_app: the bundle identifier of the app it was copied from
@@ -124,6 +124,9 @@ impl Digest {
             context.update(part);
         };
         add(kind.name().as_bytes());
+        // The order they were read in differs from time to time.
+        let mut contents: Vec<_> = contents.into_iter().collect();
+        contents.sort_by_key(|content| (content.item, &content.form));
         for content in contents {
             add(&content.item.to_le_bytes());
             add(content.form.as_bytes());
@@ -201,45 +204,60 @@ impl History {
     ) -> Result<i64, Failure> {
         let mut connection = self.store.connection();
         let transaction = connection.transaction()?;
-        let same = transaction
+        let same: Option<(i64, bool)> = transaction
             .query_row(
-                "SELECT id FROM clips WHERE digest = ?1",
+                "SELECT id, whole FROM clips WHERE digest = ?1",
                 [digest.0],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let id = if let Some(id) = same {
-            transaction.execute(
-                "UPDATE clips SET copied_at = ?2, whole = max(whole, ?3) WHERE id = ?1",
-                params![id, clip.copied_at, whole],
-            )?;
-            id
-        } else if whole && let Some(id) = part_of(&transaction, clip, contents)? {
-            transaction.execute(
-                "UPDATE clips SET copied_at = ?2, whole = 1, digest = ?3 WHERE id = ?1",
-                params![id, clip.copied_at, digest.0],
-            )?;
-            transaction.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
-            self.left_over.store(true, Ordering::Relaxed);
-            add_contents(&transaction, id, contents)?;
-            id
+        let parts = if whole {
+            parts_of(&transaction, clip, contents)?
         } else {
-            transaction.execute(
-                "INSERT INTO clips (kind, copied_at, source_app, whole, digest, text)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    clip.kind.name(),
-                    clip.copied_at,
-                    clip.source_app,
-                    whole,
-                    digest.0,
-                    clip.text
-                ],
-            )?;
-            let id = transaction.last_insert_rowid();
-            add_contents(&transaction, id, contents)?;
-            id
+            Vec::new()
         };
+        let id = match same.or_else(|| parts.first().map(|part| (*part, false))) {
+            // Even with the same digest: what does not count in it can be missing.
+            Some((id, false)) if whole => {
+                transaction.execute(
+                    "UPDATE clips SET copied_at = ?2, whole = 1, digest = ?3, text = ?4
+                    WHERE id = ?1",
+                    params![id, clip.copied_at, digest.0, clip.text],
+                )?;
+                transaction.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
+                self.left_over.store(true, Ordering::Relaxed);
+                add_contents(&transaction, id, contents)?;
+                id
+            }
+            Some((id, _)) => {
+                transaction.execute(
+                    "UPDATE clips SET copied_at = ?2 WHERE id = ?1",
+                    params![id, clip.copied_at],
+                )?;
+                id
+            }
+            None => {
+                transaction.execute(
+                    "INSERT INTO clips (kind, copied_at, source_app, whole, digest, text)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        clip.kind.name(),
+                        clip.copied_at,
+                        clip.source_app,
+                        whole,
+                        digest.0,
+                        clip.text
+                    ],
+                )?;
+                let id = transaction.last_insert_rowid();
+                add_contents(&transaction, id, contents)?;
+                id
+            }
+        };
+        for part in parts.into_iter().filter(|part| *part != id) {
+            transaction.execute("DELETE FROM clips WHERE id = ?1", [part])?;
+            self.left_over.store(true, Ordering::Relaxed);
+        }
         transaction.commit()?;
         Ok(id)
     }
@@ -277,7 +295,7 @@ impl History {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Every format of what was copied, in the order they were given in.
+    /// Every format of what was copied, in the order they were read in.
     pub fn contents(&self, id: i64) -> Result<Vec<Content>, Failure> {
         Ok(contents_of(&self.store.connection(), id)?)
     }
@@ -345,28 +363,30 @@ fn contents_of(connection: &Connection, id: i64) -> rusqlite::Result<Vec<Content
         .collect()
 }
 
-/// The clip that did not come whole, all of which is in `contents`.
-fn part_of(
+/// The clips that did not come whole, all of which is in `contents`, oldest first.
+fn parts_of(
     connection: &Connection,
     clip: &Clip,
     contents: &[Content],
-) -> rusqlite::Result<Option<i64>> {
+) -> rusqlite::Result<Vec<i64>> {
+    // Their text rules most out before all they were copied in is read.
     let ids: Vec<i64> = connection
         .prepare(
-            "SELECT id FROM clips WHERE whole = 0 AND kind = ?1 AND text = ?2
-            ORDER BY copied_at DESC",
+            "SELECT id FROM clips WHERE whole = 0 AND kind = ?1 AND instr(?2, text) > 0
+            ORDER BY id",
         )?
         .query_map(params![clip.kind.name(), clip.text], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
+    let mut parts = Vec::new();
     for id in ids {
         if contents_of(connection, id)?
             .iter()
             .all(|content| contents.contains(content))
         {
-            return Ok(Some(id));
+            parts.push(id);
         }
     }
-    Ok(None)
+    Ok(parts)
 }
 
 /// Makes `folder` when it is not there, out of the backups of Time Machine:
@@ -620,17 +640,87 @@ mod tests {
     }
 
     #[test]
-    fn leaves_nothing_of_the_part_a_whole_clip_took_the_place_of() {
+    fn a_whole_clip_takes_the_place_of_every_part_of_it() {
+        let whole = [plain(), html("<b>Hako</b>")];
+        let rtf = content(0, "public.rtf", b"{}");
+        let more = [plain(), rtf.clone(), html("<b>Hako</b>")];
+        // Each time what was copied, and whether it came whole. Nothing but the
+        // last is left.
+        for copies in [
+            vec![(&whole[..1], false), (&more[..2], false), (&more[..], true)],
+            // The whole one was there before.
+            vec![(&whole[..], true), (&whole[..1], false), (&whole[..], true)],
+        ] {
+            let folder = Folder::new();
+            let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+            for (time, (contents, whole)) in (NOW - 9..).zip(&copies) {
+                let clip = Clip {
+                    source_app: Some(format!("app {}", time - (NOW - 9))),
+                    ..text(time, "Hako").0
+                };
+                let digest = Digest::of(Kind::Text, *contents);
+                history.keep(&clip, contents, digest, *whole).unwrap();
+            }
+
+            let list = history.list(NOW).unwrap();
+            assert_eq!(list.len(), 1, "{copies:?}");
+            assert_eq!(list[0].1.source_app.as_deref(), Some("app 0"));
+            assert_eq!(
+                history.contents(list[0].0).unwrap(),
+                copies.last().unwrap().0
+            );
+        }
+    }
+
+    #[test]
+    fn a_whole_clip_of_two_items_takes_the_place_of_the_first_alone() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let second = content(1, "public.utf8-plain-text", b"two");
+        let part = [plain()];
+        let digest = Digest::of(Kind::Text, &part);
+        history
+            .keep(&text(NOW, "Hako").0, &part, digest, false)
+            .unwrap();
+
+        keep(&history, &text(NOW, "Hako\ntwo").0, &[plain(), second]);
+
+        assert_eq!(texts(&history, NOW), ["Hako\ntwo"]);
+    }
+
+    #[test]
+    fn the_same_clip_read_in_another_order_is_the_same() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let clip = text(NOW, "Hako").0;
+
+        let id = keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
+
+        let again = keep(&history, &clip, &[html("<b>Hako</b>"), plain()]);
+        assert_eq!(again, id);
+    }
+
+    /// What does not count for being the same is of the whole one too.
+    #[test]
+    fn a_whole_clip_brings_all_of_its_own_and_leaves_nothing_of_the_part() {
         let folder = Folder::new();
         let path = folder.join(FILE_NAME);
         let history = History::try_open(&path, None, NOW).unwrap();
-        let (clip, part) = copied(vec![plain()], NOW);
-        let digest = Digest::of(Kind::Text, &part);
-        history.keep(&clip, &part, digest, false).unwrap();
+        let clip = text(NOW, "Hako").0;
+        let digest = Digest::of(Kind::Text, &[plain()]);
+        let with = |own: &str| [plain(), content(0, "of a web app", own.as_bytes())];
+        let id = history
+            .keep(&clip, &with("the old blocks"), digest, false)
+            .unwrap();
 
-        keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
+        history
+            .keep(&clip, &with("the new blocks"), digest, true)
+            .unwrap();
+        history.tidy(NOW).unwrap();
 
-        assert!(history.left_over.load(Ordering::Relaxed));
+        assert_eq!(history.contents(id).unwrap(), with("the new blocks"));
+        assert!(holds(&path, "the new blocks"));
+        assert!(!holds(&path, "the old blocks"));
     }
 
     #[test]

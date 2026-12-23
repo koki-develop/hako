@@ -189,36 +189,18 @@ fn trouble(
     Some((level, trouble))
 }
 
+/// A process that plays the one that reads, for the tests of what follows it.
 #[cfg(test)]
-pub mod tests {
-    use std::fs::OpenOptions;
-    use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-
-    use super::*;
-    use crate::clipboard::message::Sender as Messages;
-    use crate::clipboard::platform::end_this_process_after;
-    use crate::testing::Folder;
-
-    /// Longer than any of these takes, unless it hangs.
-    const PATIENCE: Duration = Duration::from_secs(20);
+pub mod testing {
+    use std::process::Command;
 
     /// What a process plays in the place of the one that reads, by the count of
     /// the copy.
-    const PLAYS: &str = "HAKO_TEST_PLAYS_READING";
-    /// Where a process that hangs leaves a file once it has sent its text.
-    const SENT: &str = "HAKO_TEST_SENT";
+    pub const PLAYS: &str = "HAKO_TEST_PLAYS_READING";
+    /// Reads a text.
     pub const READS: i64 = 1;
-    const SENDS_TEXT_AND_HANGS: i64 = 2;
-    const HANGS: i64 = 3;
-    const FINDS_NOTHING_IN_TIME: i64 = 4;
-    const IS_CUT_OFF: i64 = 5;
-    const FAILS: i64 = 6;
-    const FINDS_WHAT_IS_NOT_TEXT: i64 = 7;
-    const FINDS_WHAT_IS_FOR_A_MOMENT: i64 = 8;
-    const IS_FROM_ANOTHER_DEVICE: i64 = 9;
-    const FINDS_EMPTY_TEXT: i64 = 10;
 
-    /// This test starts itself again to have a process that reads: `cargo test`
+    /// The test starts itself again to have a process that reads: `cargo test`
     /// has no other. It prints to standard output on its own, so the pipe is
     /// handed on as another file.
     pub fn plays(count: i64) -> Command {
@@ -230,6 +212,33 @@ pub mod tests {
             .env(PLAYS, count.to_string());
         command
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::OpenOptions;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+
+    use super::testing::{PLAYS, READS, plays};
+    use super::*;
+    use crate::clipboard::message::Sender as Messages;
+    use crate::clipboard::platform::{block_every_signal, end_this_process_after};
+    use crate::testing::Folder;
+
+    /// Longer than any of these takes, unless it hangs.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    /// Where a process that hangs leaves a file once it has sent its text.
+    const SENT: &str = "HAKO_TEST_SENT";
+    const SENDS_TEXT_AND_HANGS: i64 = 2;
+    const HANGS: i64 = 3;
+    const FINDS_NOTHING_IN_TIME: i64 = 4;
+    const IS_CUT_OFF: i64 = 5;
+    const FAILS: i64 = 6;
+    const FINDS_WHAT_IS_NOT_TEXT: i64 = 7;
+    const FINDS_WHAT_IS_FOR_A_MOMENT: i64 = 8;
+    const IS_FROM_ANOTHER_DEVICE: i64 = 9;
+    const FINDS_EMPTY_TEXT: i64 = 10;
 
     #[test]
     fn plays_the_process_that_reads() {
@@ -497,13 +506,7 @@ pub mod tests {
     #[test]
     fn a_process_that_hangs_ends_itself_whichever_thread_starts_it() {
         let starts = thread::spawn(|| {
-            // SAFETY: the set is filled before it is read, and only this thread
-            // blocks its signals.
-            unsafe {
-                let mut all = std::mem::zeroed();
-                libc::sigfillset(&mut all);
-                libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
-            }
+            block_every_signal();
             plays(FINDS_NOTHING_IN_TIME).spawn().unwrap()
         });
         let mut process = starts.join().unwrap();

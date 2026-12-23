@@ -149,8 +149,8 @@ mod tests {
         let stopped = Arc::new(AtomicBool::new(false));
         let mut following = Following {
             stopped: Arc::clone(&stopped),
-            watch: Watch::new(0, None),
-            recorder: Recorder::new(recorder::tests::plays, |_| {}),
+            watch: Watch::new(platform::count(), None),
+            recorder: Recorder::new(recorder::testing::plays, |_| {}),
             access: Access::NoSetting,
         };
         assert!(following.look());
