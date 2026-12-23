@@ -1514,11 +1514,7 @@ mod tests {
         let (sender, kept) = channel();
         thread::spawn(move || {
             for number in 0..u32::MAX {
-                let number = number.to_string();
-                // Long, for it to be writing most of the time.
-                let long = number.repeat(300_000);
-                let contents = [content(0, "public.utf8-plain-text", long.as_bytes())];
-                keep(&history, &text(NOW, &number).0, &contents);
+                add(&history, NOW, &number.to_string());
                 let _ = sender.send(());
             }
         });
@@ -1528,7 +1524,8 @@ mod tests {
 
     #[test]
     fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
-        for _ in 0..20 {
+        // On a Mac, an exit that runs the handlers crashes only some of the times.
+        for _ in 0..80 {
             let folder = Folder::new();
             let ended = Command::new(std::env::current_exe().unwrap())
                 .args([
