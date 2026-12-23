@@ -38,6 +38,8 @@ extension Checks {
 private func withSwitcher(
     _ look: MacLook? = nil, _ body: (Hako) async throws -> Void
 ) async throws {
+    // Has replayd read what it keeps before.
+    try Screen.shootAll(to: FileManager.default.temporaryDirectory.appending(path: "first.png"))
     replayd("before the permission")
     for permission in Permission.allCases { try permission.give() }
     replayd("after the permission")
