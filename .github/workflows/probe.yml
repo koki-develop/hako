@@ -1,0 +1,74 @@
+# A probe, not for merge (DEV-454): the new checks of quitting an app, on one Mac.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-jrdi8c]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quit:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HAKO_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - name: Build the app and the checks
+        run: |
+          cp probe/Look.swift checks/Tests/HakoChecks/
+          swift build --package-path checks -c release --build-tests >"$RUNNER_TEMP/swift.txt" 2>&1 &
+          checks=$!
+          bun run tauri build --no-sign --bundles app
+          codesign --force --deep --sign - src-tauri/target/release/bundle/macos/Hako.app
+          wait "$checks" || { tail -n 60 "$RUNNER_TEMP/swift.txt"; exit 1; }
+      - name: Quit, three times, and pictures of the actions
+        timeout-minutes: 12
+        run: |
+          export HAKO_APP="$PWD/src-tauri/target/release/bundle/macos/Hako.app"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          killall Finder; sleep 5
+          failed=0
+          for round in 1 2 3; do
+            echo "round $round"
+            HAKO_CHECKS_PROGRESS=/dev/stderr swift test --package-path checks -c release --skip-build --no-parallel \
+              --attachments-path "$RUNNER_TEMP/evidence" --filter 'Checks/Quit/' || failed=$((failed + 1))
+          done
+          HAKO_CHECKS_PROGRESS=/dev/stderr LOOKS="$RUNNER_TEMP/evidence" swift test --package-path checks -c release --skip-build --no-parallel --filter 'Checks/ActionsPictures/' || true
+          echo "$failed of 3 rounds failed"
+          ((failed == 0))
+      - name: Which helpers macOS lists, and how long apps take to quit
+        if: always()
+        timeout-minutes: 6
+        run: |
+          brew install --cask visual-studio-code slack google-chrome >/dev/null 2>&1 || true
+          swiftc -O probe/helpers.swift -o "$RUNNER_TEMP/helpers"
+          for app in "Visual Studio Code" Slack "Google Chrome"; do
+            [[ -d "/Applications/$app.app" ]] || { echo "$app is not there"; continue; }
+            sudo xattr -dr com.apple.quarantine "/Applications/$app.app"
+            open -g "/Applications/$app.app"; sleep 12
+            "$RUNNER_TEMP/helpers" "/Applications/$app.app"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: probe-evidence
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 1
