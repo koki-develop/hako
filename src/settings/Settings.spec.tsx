@@ -4,7 +4,9 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import Settings from "./Settings";
 
-type Values = { launcherHotkey: string; launchAtLogin: boolean };
+import "./style.css";
+
+type Values = { hotkeys: { launcher: string }; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -36,7 +38,7 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { launcherHotkey: "⌥ Space", launchAtLogin };
+  return { hotkeys: { launcher: "⌥ Space" }, launchAtLogin };
 }
 
 async function settle() {
@@ -235,6 +237,14 @@ test("GitHub is opened by Rust, and the page goes nowhere", async () => {
   expect(document.querySelector("a")).toBeNull();
 });
 
+test("the pointer turns into a hand over a link that leaves Hako, and over nothing else", async () => {
+  await start();
+  const withHand = [...document.querySelectorAll("button")].filter(
+    (button) => getComputedStyle(button).cursor === "pointer",
+  );
+  expect(withHand.map((button) => button.textContent)).toEqual(["GitHub"]);
+});
+
 test("tells the window in front from one behind another", async () => {
   // As while the window is out of sight.
   vi.spyOn(document, "hasFocus").mockReturnValue(false);
@@ -263,7 +273,7 @@ function startChoosing() {
 }
 
 test("shows the hotkey of the launcher, and says what it is for", async () => {
-  kept = { ...values(false), launcherHotkey: "⌃ ⌥ K" };
+  kept = { ...values(false), hotkeys: { launcher: "⌃ ⌥ K" } };
   await start();
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
   expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/koki-develop/hako/compare/v0.4.0...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* hand on the log from the launcher ([#102](https://github.com/koki-develop/hako/issues/102)) ([efaa93a](https://github.com/koki-develop/hako/commit/efaa93ad943e8ed2e15b0d2575b858433e67a541))
+* say so when the launcher finds nothing ([#99](https://github.com/koki-develop/hako/issues/99)) ([bf4964c](https://github.com/koki-develop/hako/commit/bf4964c47ff288ae60a95b6d3de792047540a9b2))
+
+
+### Bug Fixes
+
+* open no menu on a right click in the settings and the first start ([#94](https://github.com/koki-develop/hako/issues/94)) ([44cf6ed](https://github.com/koki-develop/hako/commit/44cf6edf5b0a263974de5f0fa0a619e6e19f06ab))
+* show the hand over the GitHub link in the settings ([#98](https://github.com/koki-develop/hako/issues/98)) ([b33adfb](https://github.com/koki-develop/hako/commit/b33adfba28acb4f9891a140d4a335e54ba9547fa))
+
 ## [0.4.0](https://github.com/koki-develop/hako/compare/v0.3.0...v0.4.0) (2026-12-23)
 
 

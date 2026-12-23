@@ -77,8 +77,8 @@ mod imp {
     /// other brightness. macOS has the glass follow what is behind it only
     /// while the window is as tall as the input alone, and the glass keeps what
     /// it followed when the window grows: the launcher shows at its full
-    /// height, so its glass follows the desktop only once a search lists
-    /// nothing.
+    /// height, so its glass follows the desktop only once text that an input
+    /// method is composing finds nothing.
     pub fn finish(radius: f64, tint: f64) -> Result<Material, String> {
         let content = panel::content()?;
         let subviews = content.subviews();
