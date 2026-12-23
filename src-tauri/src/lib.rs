@@ -2,7 +2,10 @@ mod apps;
 mod autostart;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "nothing records what is copied yet (DEV-420)")
+    expect(
+        dead_code,
+        reason = "nothing starts the clipboard history yet (DEV-420)"
+    )
 )]
 mod clipboard;
 mod commands;
@@ -59,8 +62,9 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
-    // Before anything of an app: this process is there to read the clipboard.
-    if clipboard::read_if_asked(std::env::args()) {
+    // Before anything of an app: this process is there to read the clipboard, or
+    // to convert an image from it.
+    if clipboard::read_if_asked(std::env::args()) || clipboard::convert_if_asked(std::env::args()) {
         return;
     }
     // Every source of the launcher's items is registered here.
