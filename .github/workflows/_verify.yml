@@ -210,7 +210,7 @@ jobs:
       - run: cargo test
         working-directory: src-tauri
       - if: inputs.claude-code
-        run: cargo test -- --ignored
+        run: cargo test bots::claude_code -- --ignored
         working-directory: src-tauri
 
   # The signing key is used here alone, by Apple's tools and sign.sh. Nothing

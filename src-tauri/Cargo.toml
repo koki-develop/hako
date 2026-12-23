@@ -40,8 +40,8 @@ rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher", "fallible_uin
 rusqlite_migration = "=2.9.0"
 # The limit of the process that reads the clipboard (clipboard/platform.rs).
 libc = "=0.2.191"
-# Getting Claude Code. The updater brings both, with the same features: with
-# others, a second library of ciphers would come along.
+# Getting Claude Code. The updater brings both, and has its ciphers from ring:
+# from another library, that would come along too.
 reqwest = { version = "=0.13.5", default-features = false, features = [
   "blocking",
   "rustls-no-provider",

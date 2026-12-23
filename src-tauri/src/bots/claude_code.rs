@@ -6,7 +6,7 @@
 //! Each version is in a folder of its own, in `claude-code` of Hako's data
 //! folder:
 //!
-//! - `2.1.352/claude`: one that is checked. Nothing changes it, or its
+//! - `<version>/claude`: one that is checked. Nothing changes it, or its
 //!   signature would no longer hold.
 //! - `new/claude`: one that is on its way, or was when Hako quit.
 //! - `lock`: whoever holds it changes the others.
@@ -133,11 +133,14 @@ impl<M: Mac> Copies<'_, M> {
     fn get(&self) -> Result<(), String> {
         let start = Instant::now();
         let new = self.folder.join("new");
-        // One from before is there when Hako quit during a download.
+        let kept = self.folder.join(VERSION);
+        // One from before is there when Hako quit during a download, and what is
+        // left of a version when someone deleted the executable alone.
         remove(&new)?;
+        remove(&kept)?;
         self.get_into(&new)
             .and_then(|()| {
-                fs::rename(&new, self.folder.join(VERSION))
+                fs::rename(&new, &kept)
                     .map_err(|error| format!("could not put it in place: {error}"))
             })
             .inspect_err(|_| {
@@ -307,6 +310,8 @@ mod tests {
 
     const CONTENT: &[u8] = b"a Claude Code of its own";
 
+    const OLDER: &str = "0.0.1";
+
     /// How the server answers when it is asked for Claude Code.
     #[derive(Clone, Copy, PartialEq)]
     enum Sends {
@@ -352,14 +357,13 @@ mod tests {
                     let sends = *sends.lock().unwrap();
                     thread::spawn(move || {
                         // Whoever asked may be gone.
-                        let _ = match path.as_str() {
-                            "/releases/2.1.352/manifest.json" => {
-                                answer(&mut stream, manifest.as_bytes(), Sends::All)
-                            }
-                            "/releases/2.1.352/darwin-arm64/claude" => {
-                                answer(&mut stream, CONTENT, sends)
-                            }
-                            _ => answer(&mut stream, b"", Sends::Nothing),
+                        let release = format!("/releases/{VERSION}");
+                        let _ = if path == format!("{release}/manifest.json") {
+                            answer(&mut stream, manifest.as_bytes(), Sends::All)
+                        } else if path == format!("{release}/darwin-arm64/claude") {
+                            answer(&mut stream, CONTENT, sends)
+                        } else {
+                            answer(&mut stream, b"", Sends::Nothing)
                         };
                     });
                 }
@@ -433,7 +437,7 @@ mod tests {
     fn manifest_of(content: &[u8]) -> String {
         let sum = digest::digest(&digest::SHA256, content);
         format!(
-            r#"{{"version": "2.1.352", "platforms": {{
+            r#"{{"version": "{VERSION}", "platforms": {{
                 "darwin-arm64": {{"binary": "claude", "checksum": "{}", "size": {}}},
                 "linux-x64": {{"binary": "claude", "checksum": "0", "size": 1}}
             }}}}"#,
@@ -457,7 +461,7 @@ mod tests {
         fn default() -> FakeMac {
             FakeMac {
                 signature: Ok(()),
-                version: Ok("2.1.352 (Claude Code)\n".to_owned()),
+                version: Ok(format!("{VERSION} (Claude Code)\n")),
                 running: Ok(Vec::new()),
             }
         }
@@ -499,12 +503,16 @@ mod tests {
         names
     }
 
+    fn path_of(folder: &Folder, version: &str) -> PathBuf {
+        folder.join("claude-code").join(version).join("claude")
+    }
+
     /// Puts an executable there as if Hako had got it.
     fn put(folder: &Folder, version: &str) -> PathBuf {
-        let path = folder.join("claude-code").join(version);
-        fs::create_dir_all(&path).unwrap();
-        fs::write(path.join("claude"), version).unwrap();
-        path.canonicalize().unwrap().join("claude")
+        let path = path_of(folder, version);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, version).unwrap();
+        path.canonicalize().unwrap()
     }
 
     #[test]
@@ -515,9 +523,9 @@ mod tests {
             .executable()
             .unwrap();
 
-        assert_eq!(path, folder.join("claude-code/2.1.352/claude"));
+        assert_eq!(path, path_of(&folder, VERSION));
         assert_eq!(fs::read(path).unwrap(), CONTENT);
-        assert_eq!(names(&folder), ["2.1.352"]);
+        assert_eq!(names(&folder), [VERSION]);
     }
 
     #[test]
@@ -579,6 +587,20 @@ mod tests {
     }
 
     #[test]
+    fn nobody_who_answers_is_an_error() {
+        let (folder, mut server) = (Folder::new(), Server::new());
+        let gone = TcpListener::bind("127.0.0.1:0").unwrap();
+        server.releases = format!("http://{}/releases", gone.local_addr().unwrap());
+        drop(gone);
+
+        copies(&folder, &server, FakeMac::default())
+            .executable()
+            .unwrap_err();
+
+        assert_eq!(names(&folder), [""; 0]);
+    }
+
+    #[test]
     fn a_manifest_that_says_nothing_of_this_mac_is_an_error() {
         for manifest in [
             "",
@@ -621,10 +643,14 @@ mod tests {
             version: Err("it does not run".to_owned()),
             ..FakeMac::default()
         };
-        let other_versions = ["2.1.35 (Claude Code)", "2.1.3520 (Claude Code)", ""];
+        let other_versions = [
+            format!("{OLDER} (Claude Code)"),
+            format!("{VERSION}0 (Claude Code)"),
+            String::new(),
+        ];
         let macs = other_versions
             .map(|version| FakeMac {
-                version: Ok(version.to_owned()),
+                version: Ok(version),
                 ..FakeMac::default()
             })
             .into_iter()
@@ -649,15 +675,29 @@ mod tests {
             .unwrap();
 
         assert_eq!(fs::read(path).unwrap(), CONTENT);
-        assert_eq!(names(&folder), ["2.1.352"]);
-        assert!(!folder.join("claude-code/2.1.352/more").exists());
+        assert_eq!(names(&folder), [VERSION]);
+        assert!(!path_of(&folder, VERSION).with_file_name("more").exists());
+    }
+
+    #[test]
+    fn gets_it_again_when_only_the_executable_was_deleted() {
+        let (folder, server) = (Folder::new(), Server::new());
+        let path = put(&folder, VERSION);
+        fs::write(path.with_file_name(".DS_Store"), "").unwrap();
+        fs::remove_file(&path).unwrap();
+
+        let path = copies(&folder, &server, FakeMac::default())
+            .executable()
+            .unwrap();
+
+        assert_eq!(fs::read(path).unwrap(), CONTENT);
     }
 
     #[test]
     fn removes_the_other_versions_once_nothing_runs_them() {
         let (folder, server) = (Folder::new(), Server::new());
-        let used = put(&folder, "2.1.340");
-        put(&folder, "2.1.339");
+        let used = put(&folder, OLDER);
+        put(&folder, "0.0.0");
         let with = |running| FakeMac {
             running: Ok(running),
             ..FakeMac::default()
@@ -666,18 +706,18 @@ mod tests {
         copies(&folder, &server, with(vec!["/bin/sh".into(), used]))
             .executable()
             .unwrap();
-        assert_eq!(names(&folder), ["2.1.340", "2.1.352"]);
+        assert_eq!(names(&folder), [OLDER, VERSION]);
 
         copies(&folder, &server, with(vec!["/bin/sh".into()]))
             .executable()
             .unwrap();
-        assert_eq!(names(&folder), ["2.1.352"]);
+        assert_eq!(names(&folder), [VERSION]);
     }
 
     #[test]
     fn keeps_the_other_versions_while_it_is_not_known_what_runs() {
         let (folder, server) = (Folder::new(), Server::new());
-        put(&folder, "2.1.340");
+        put(&folder, OLDER);
         let mac = FakeMac {
             running: Err("no list".to_owned()),
             ..FakeMac::default()
@@ -685,7 +725,7 @@ mod tests {
 
         copies(&folder, &server, mac).executable().unwrap();
 
-        assert_eq!(names(&folder), ["2.1.340", "2.1.352"]);
+        assert_eq!(names(&folder), [OLDER, VERSION]);
     }
 
     /// With the versions that people have, a real Claude Code.
@@ -694,6 +734,10 @@ mod tests {
         use std::os::unix::fs::FileExt;
 
         use super::*;
+
+        /// `errSecCSReqFailed` and `errSecCSSignatureFailed`, in an error.
+        const REQUIREMENT_FAILED: &str = "(-67050)";
+        const CHANGED: &str = "(-67061)";
 
         /// It gets 330 MB from Anthropic, so CI runs it only for a change to what
         /// gets it, and every morning (`_verify.yml`).
@@ -721,10 +765,11 @@ mod tests {
 
             // The requirement is one that can fail.
             let other_team = REQUIREMENT.replace("Q6L2SF6YDW", "39PPNBH292");
-            platform::check_signature(&path, &other_team).unwrap_err();
+            let error = platform::check_signature(&path, &other_team).unwrap_err();
+            assert!(error.contains(REQUIREMENT_FAILED), "{error}");
 
             // It waits for a client on its standard input.
-            let other = put(&folder, "2.1.340");
+            let other = put(&folder, OLDER);
             fs::copy(&path, &other).unwrap();
             let mut running = Command::new(&other)
                 .args(["mcp", "serve"])
@@ -735,11 +780,11 @@ mod tests {
                 .spawn()
                 .unwrap();
             executable(folder.path()).unwrap();
-            assert_eq!(names(&folder), ["2.1.340", "2.1.352"]);
+            assert_eq!(names(&folder), [OLDER, VERSION]);
             running.kill().unwrap();
             running.wait().unwrap();
             executable(folder.path()).unwrap();
-            assert_eq!(names(&folder), ["2.1.352"]);
+            assert_eq!(names(&folder), [VERSION]);
 
             // The last test, as it breaks the file.
             let file = File::options().write(true).read(true).open(&path).unwrap();
@@ -747,12 +792,15 @@ mod tests {
             let mut byte = [0];
             file.read_exact_at(&mut byte, middle).unwrap();
             file.write_all_at(&[!byte[0]], middle).unwrap();
-            ThisMac.check_signature(&path).unwrap_err();
+            let error = ThisMac.check_signature(&path).unwrap_err();
+            assert!(error.contains(CHANGED), "{error}");
         }
 
         #[test]
         fn does_not_accept_what_someone_else_signed() {
-            ThisMac.check_signature(Path::new("/bin/ls")).unwrap_err();
+            let error = ThisMac.check_signature(Path::new("/bin/ls")).unwrap_err();
+
+            assert!(error.contains(REQUIREMENT_FAILED), "{error}");
         }
 
         #[test]

@@ -73,6 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       # Whether what gets Claude Code changed, or the version it gets.
       - id: claude-code
+        if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^ HEAD -- src-tauri/src/bots/claude_code.rs src-tauri/src/bots/claude_code; then
             echo "changed=true" >>"$GITHUB_OUTPUT"
