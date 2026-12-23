@@ -1,6 +1,6 @@
 # The pages
 
-Each window has a page: an HTML file at the root of the repository, an entry in `vite.config.ts`, a folder here with a `main.tsx`, the window in `src-tauri/tauri.conf.json` with the HTML file as its `url`, and a file in `src-tauri/capabilities/`. What the pages share is directly in `src/`.
+Each window has a page: an HTML file at the root of the repository, an entry in `vite.config.ts`, a folder here with a `main.tsx` that starts it through `start.tsx`, the window in `src-tauri/tauri.conf.json` with the HTML file as its `url`, and a file in `src-tauri/capabilities/`. What the pages share is directly in `src/`.
 
 ## Rules
 

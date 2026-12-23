@@ -4,6 +4,8 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import Settings from "./Settings";
 
+import "./style.css";
+
 type Values = { hotkeys: { launcher: string }; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
@@ -233,6 +235,14 @@ test("GitHub is opened by Rust, and the page goes nowhere", async () => {
   expect(callsOf("open_repository")).toHaveLength(1);
   expect(location.href).toBe(before);
   expect(document.querySelector("a")).toBeNull();
+});
+
+test("the pointer turns into a hand over a link that leaves Hako, and over nothing else", async () => {
+  await start();
+  const withHand = [...document.querySelectorAll("button")].filter(
+    (button) => getComputedStyle(button).cursor === "pointer",
+  );
+  expect(withHand.map((button) => button.textContent)).toEqual(["GitHub"]);
 });
 
 test("tells the window in front from one behind another", async () => {
