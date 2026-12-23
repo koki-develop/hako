@@ -1,0 +1,32 @@
+# A probe, not for merge: whether a hotkey brings an app to the front (DEV-493).
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-f6jd8y]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        mac: [xcode-27, macos-latest]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 12
+    steps:
+      # The branch is public, so no action is needed to read it.
+      - run: git clone --depth 1 --branch claude/project-thread-f6jd8y https://github.com/koki-develop/hako .
+      - run: probe/run.sh
