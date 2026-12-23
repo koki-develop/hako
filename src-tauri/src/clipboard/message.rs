@@ -1,4 +1,5 @@
-//! What the process that reads the clipboard (`read.rs`) tells Hako, through a
+//! What the process that reads the clipboard (`read.rs`) tells Hako, and what
+//! Hako and the one that looks for files (`files.rs`) tell each other, through a
 //! pipe: each message is a line of JSON, and what was copied follows its line as
 //! it is. The process can be stopped at any byte, so a message that did not
 //! come whole counts as not sent.
@@ -49,6 +50,8 @@ pub enum End {
     NotKept,
     /// What an app gave as an image is none macOS can read.
     NoImage,
+    /// macOS cannot tell where a file that was copied is.
+    NoFile,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -69,7 +72,7 @@ enum Line {
     Ended(End),
 }
 
-/// The end that writes, in the process that reads the clipboard.
+/// The end that writes.
 pub struct Sender<W>(W);
 
 impl<W: Write> Sender<W> {

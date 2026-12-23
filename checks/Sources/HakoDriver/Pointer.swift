@@ -4,7 +4,7 @@ import Foundation
 /// Moves the pointer, clicks and turns the wheel, through the events macOS gets
 /// from a mouse. Every event says which modifier keys are held, none unless
 /// given: an event made without a source takes the keys macOS last saw held, and
-/// ctrl+click opens the page's menu.
+/// macOS takes a ctrl+click for a right click.
 public enum Pointer {
     /// Moves the pointer to the bottom left corner of the main display, away from
     /// the launcher, so that it is over nothing the checks look at.
@@ -17,6 +17,12 @@ public enum Pointer {
         try await move(to: point)
         try await post(mouse(.leftMouseDown, point), flags)
         try await post(mouse(.leftMouseUp, point), flags)
+    }
+
+    public static func rightClick(at point: CGPoint) async throws {
+        try await move(to: point)
+        try await post(mouse(.rightMouseDown, point, .right))
+        try await post(mouse(.rightMouseUp, point, .right))
     }
 
     /// Turns the wheel by as many pixels at the point.
@@ -52,9 +58,11 @@ public enum Pointer {
         try await post(event)
     }
 
-    private static func mouse(_ type: CGEventType, _ point: CGPoint) -> CGEvent? {
+    private static func mouse(
+        _ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left
+    ) -> CGEvent? {
         CGEvent(
-            mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
     }
 
     private static func post(_ event: CGEvent?, _ flags: CGEventFlags = []) async throws {
