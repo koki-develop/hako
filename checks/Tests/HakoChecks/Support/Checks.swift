@@ -117,8 +117,8 @@ func attach(_ files: [URL]) async {
 /// dark desktop, and leaves nothing for macOS to start at login.
 func tidyDesktop() {
     let steps: [() throws -> Void] = [
-        { try Desktop.closeAlerts() }, Desktop.closeFinderWindows, TextEdit.quit,
-        SystemSettings.quit, StartAtLogin.remove,
+        { try Desktop.closeAlerts() }, Desktop.closeDialogs, Desktop.closeFinderWindows,
+        TextEdit.quit, SystemSettings.quit, StartAtLogin.remove,
     ]
     for step in steps {
         do {
