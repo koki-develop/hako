@@ -18,7 +18,7 @@ Then the same with `--filter IconStyle` in the place of the two `--skip`.
 
 ## Run a few of them on one Mac
 
-When a check failed, try the change on that check alone before all of CI runs again, with the branch pushed:
+When a check failed, try the change on that check alone before all of CI runs again. Turn the pull request back into a draft first, as a push to one that is ready runs all of CI, and push the change:
 
 ```sh
 gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
@@ -31,7 +31,7 @@ gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
 
 - `checks` names suites or tests, as in the list the `check` jobs print first. They run in the order they always do, so to see whether one breaks another, name both. `Update` runs in CI alone.
 - `macos` is 26 or 27, and 26 without it. `times` is how many times they run, once without it, within 20 minutes in all.
-- It uses the app CI last signed from the same files, and builds and signs one when there is none, which takes about 5 minutes and three Macs in turn.
+- It uses the app CI last signed from the same files, and builds and signs one when there is none, which takes about 4 minutes more, on two Macs in turn.
 - Started again on a branch, it stops the run before.
 
 ## Rules

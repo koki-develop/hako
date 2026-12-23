@@ -117,7 +117,7 @@ inputs() {
 for macos in 26 27; do
   inputs "Hotkey/besideSpotlight Settings" 3 "$macos" || fail "macOS $macos is refused"
 done
-inputs UpdateSettings 10 26 || fail "a name that begins like Update is refused"
+inputs UpdateSettings 99 26 || fail "a name that begins like Update is refused"
 # usage: expect_stopped <checks> <times> <macos>
 expect_stopped() {
   if inputs "$@"; then fail "\"$1\" $2 times on macOS $3 is not stopped"; fi
@@ -126,7 +126,7 @@ expect_stopped() {
 for names in '' ' ' $'\n' Update "Hotkey Update/byItself" 'HakoChecks.Checks/Update/byItself()'; do
   expect_stopped "$names" 1 26
 done
-for times in '' 0 -1 1.5 three '1 2'; do expect_stopped Hotkey "$times" 26; done
+for times in '' 0 -1 1.5 three '1 2' 100 9999999999999999999; do expect_stopped Hotkey "$times" 26; done
 for macos in '' 15 28 latest; do expect_stopped Hotkey 1 "$macos"; done
 
 echo "ok: check-named.sh runs the checks it is given the names of, and says which runs failed"
