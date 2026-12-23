@@ -133,29 +133,27 @@ public final class TestApps {
         }
     }
 
-    /// Has macOS know the app now, as it does soon after a person installed one.
+    /// Has macOS know the app now, as it does soon after a person installed one: it
+    /// takes its time to see a new one here by itself.
     public func register(_ name: String) throws {
-        let frameworks = "/System/Library/Frameworks/CoreServices.framework/Frameworks"
-        try run(
-            "\(frameworks)/LaunchServices.framework/Support/lsregister",
-            ["-f", place(of: name).path])
+        let status = LSRegisterURL(place(of: name) as CFURL, true)
+        try check(status == noErr, "macOS knows \(name) (\(status))")
     }
 
     /// Puts a copy of the Hako under check among the apps, as if it were
     /// installed there. macOS finds it by its identifier from then on, which it does
-    /// not with the one in the disk image. It takes its time to see a new app here by
-    /// itself, so it is told.
+    /// not with the one in the disk image.
     public func installHako() throws {
         let bundle = place(of: "Hako")
         try FileManager.default.createDirectory(
             at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
         bundles.append(bundle)
         try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
-        let status = LSRegisterURL(bundle as CFURL, true)
-        try check(status == noErr, "macOS knows the Hako that is installed (\(status))")
+        try register("Hako")
     }
 
-    /// Opens an app without Hako, behind the app in front or as that, and waits until it runs.
+    /// Opens an app without Hako, behind the app in front or as that, and waits until it
+    /// runs.
     /// Always as a new one: macOS may take an app that runs with the same identifier
     /// for it otherwise.
     public func start(_ name: String, inFront: Bool = false) async throws {
