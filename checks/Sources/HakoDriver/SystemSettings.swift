@@ -174,6 +174,26 @@ public enum SystemSettings {
         return Accessibility.attribute(window, "AXTitle") as? String
     }
 
+    /// Whether its window has the words in sight.
+    public static func shows(_ words: String) -> Bool {
+        guard let app = process() else { return false }
+        for window in Accessibility.children(AXUIElementCreateApplication(app)) {
+            let bounds = Accessibility.frame(window)
+            let found = find(in: window) { element in
+                ["AXValue", "AXTitle", "AXDescription"].contains {
+                    (Accessibility.attribute(element, $0) as? String)?
+                        .localizedCaseInsensitiveContains(words) == true
+                } && element != window && !Accessibility.frame(element).isEmpty
+                    && bounds.contains(
+                        CGPoint(
+                            x: Accessibility.frame(element).midX,
+                            y: Accessibility.frame(element).midY))
+            }
+            if found != nil { return true }
+        }
+        return false
+    }
+
     public static func quit() throws {
         try Desktop.quit(identifier)
     }

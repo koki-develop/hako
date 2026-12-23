@@ -52,6 +52,60 @@ extension Checks {
                 }
             }
         }
+
+        @Test("settings of different panes open where they are")
+        func places() async throws {
+            let places = [
+                ("壁紙", "システム設定", ["Wallpaper"], "Wallpaper"),
+                ("コンピュータ名", "システム設定 › 情報", ["About"], "Name"),
+                (
+                    "AirPlayレシーバー", "システム設定 › AirDropおよび連係", ["AirDrop & Continuity"],
+                    "AirPlay Receiver"
+                ),
+                ("視差効果を減らす", "システム設定 › アクセシビリティ", ["Motion"], "Reduce motion"),
+                ("音声入力", "システム設定 › キーボード", ["Keyboard"], "Dictation"),
+                ("ログイン時に開く", "システム設定 › ログイン項目", ["Login Items"], "Open at Login"),
+                ("DNSサーバ", "システム設定 › ネットワーク", ["Network", "Ethernet"], "DNS"),
+                (
+                    "アプリケーションにカメラへのアクセスを許可", "システム設定 › プライバシーとセキュリティ", ["Camera"],
+                    "Camera"
+                ),
+                ("サウンド出力", "システム設定 › サウンド", ["Sound"], "Output"),
+                ("通知", "システム設定", ["Notifications"], "Notifications"),
+            ]
+            var wrong: [String] = []
+            try await withHako(japanese) { hako in
+                try await waitRead(hako)
+                _ = try await showAgain(hako)
+                for (name, place, titles, words) in places {
+                    if Launcher.windows(of: hako).isEmpty {
+                        try await Keyboard.optionSpace()
+                        try await Launcher.waitShown(hako, "the launcher shows for \(name)")
+                    }
+                    try await Keyboard.paste(name, into: hako)
+                    try await waitView(hako, "\(name) is listed first") {
+                        $0.input == name && $0.selected == "\(name) \(place)"
+                    }
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "opening \(name) hides the launcher")
+                    let end = ContinuousClock.now + .seconds(8)
+                    var opened = false
+                    while !opened, ContinuousClock.now < end {
+                        opened =
+                            titles.contains(SystemSettings.title() ?? "")
+                            && SystemSettings.shows(words)
+                        try await Task.sleep(for: .milliseconds(200))
+                    }
+                    let front = try Desktop.frontmostApp()
+                    say(
+                        "PLACE \(opened ? "ok" : "WRONG") \(name): the title is"
+                            + " \(SystemSettings.title() ?? "none"), \(words) in sight:"
+                            + " \(SystemSettings.shows(words)), in front: \(front)")
+                    if !opened || front != "System Settings" { wrong.append(name) }
+                }
+                try check(wrong.isEmpty, "not where they are: \(wrong)")
+            }
+        }
     }
 }
 
