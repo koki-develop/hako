@@ -124,9 +124,9 @@ jobs:
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
 
   # What needs macOS but not the app: clippy and the Rust tests, and the Swift
-  # checks of the app, which compile only on macOS, built before there is an
-  # app to check with them. The version of Xcode they are built with is
-  # pinned, as macos-latest moves to new ones.
+  # checks of the app, which compile only on macOS. They are built once, before
+  # there is an app to check with them, for the Macs that check it. The version
+  # of Xcode they are built with is pinned, as macos-latest moves to new ones.
   test:
     if: inputs.macos && (inputs.check-app || inputs.caches)
     permissions:
@@ -140,6 +140,20 @@ jobs:
       - run: swift build --package-path checks -c release --build-tests
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      - if: inputs.check-app
+        run: tar -czf hako-checks.tar.gz -C checks .build
+      - uses: actions/upload-artifact@v7.0.2
+        if: inputs.check-app
+        with:
+          name: hako-checks
+          path: hako-checks.tar.gz
+          # It is compressed already.
+          compression-level: 0
+          if-no-files-found: error
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
+          # As long as the jobs of a run can be run again.
+          retention-days: 30
       - uses: $/.github/actions/setup
       - uses: $/.github/actions/rust-cache
       - run: cargo clippy --all-targets -- -D warnings
@@ -179,10 +193,11 @@ jobs:
 
   # The checks that start the app and drive it, shared among several Macs that
   # run at the same time: each takes its part of the tests (check-app.sh), so
-  # that together they run them all.
+  # that together they run them all. They wait for test only because it
+  # builds these tests, so they go on when its Rust tests failed.
   check:
-    if: inputs.check-app
-    needs: app
+    if: ${{ !cancelled() && inputs.check-app && needs.app.result == 'success' }}
+    needs: [app, test]
     name: check (${{ matrix.shard }}/${{ strategy.job-total }})
     permissions:
       contents: read
@@ -203,10 +218,15 @@ jobs:
         with:
           name: hako-macos-arm64
           path: dmg
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: hako-checks
+          path: built
       - name: Check the app by starting it and pressing its keys
         run: .github/scripts/check-app.sh dmg/*.dmg "$SHARD" "$SHARDS"
         timeout-minutes: 20
         env:
+          HAKO_CHECKS_BUILT: built/hako-checks.tar.gz
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
       # What the screen and Hako looked like when a check failed.
@@ -223,8 +243,9 @@ jobs:
   # Updates an old Hako to the one this run built, from the archive a release
   # would carry, and checks what it does when that fails.
   check-update:
-    if: inputs.check-app
-    needs: app
+    # It waits for test as check does, for what it builds.
+    if: ${{ !cancelled() && inputs.check-app && needs.app.result == 'success' }}
+    needs: [app, test]
     permissions:
       contents: read
     runs-on: macos-latest
@@ -243,10 +264,16 @@ jobs:
         with:
           name: hako-old
           path: old
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: hako-checks
+          path: built
       - uses: $/.github/actions/setup
       - name: Check that an old Hako updates itself to this one
         run: .github/scripts/check-update.sh old/*.dmg old/update.key update/*.app.tar.gz
         timeout-minutes: 20
+        env:
+          HAKO_CHECKS_BUILT: built/hako-checks.tar.gz
       # What the screen and Hako looked like when a check failed.
       - uses: actions/upload-artifact@v7.0.2
         if: failure()

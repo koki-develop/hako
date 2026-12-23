@@ -7,7 +7,8 @@
 # The stand-in for swift lists the tests in $WORKDIR/tests, in another order
 # each time. It runs a test when a filter matches its identifier followed by
 # "/", as Swift Testing does, and writes the tests it ran to $WORKDIR/ran, with
-# a line "run" before those of each run. VERDICT says how its runs end, in
+# a line "run" before those of each run, and a line to $WORKDIR/builds for each
+# build. VERDICT says how its runs end, in
 # order, and the last one goes for those after it too:
 #   passed   the tests pass
 #   failed   a test fails, and leaves a picture
@@ -20,7 +21,7 @@ cat >"$WORKDIR/bin/swift" <<'SWIFT'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$1 $2" in
-"build "*) ;;
+"build "*) echo build >>"$WORKDIR/builds" ;;
 "test list")
   sed '1!G;h;$!d' "$WORKDIR/tests" >"$WORKDIR/turned"
   mv "$WORKDIR/turned" "$WORKDIR/tests"
