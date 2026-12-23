@@ -7,7 +7,7 @@ import Testing
 private let waiting = "キーを押してください"
 
 /// What the record says each time the hotkey is pressed.
-private let hotkeyPressed = "the hotkey of the launcher was pressed"
+let hotkeyPressed = "the hotkey of the launcher was pressed"
 
 /// Keys a person presses to choose the hotkey, and what they read as.
 struct Pressed: CustomTestStringConvertible {
@@ -254,7 +254,7 @@ func waitChoosing(_ hako: Hako) async throws {
 }
 
 /// Waits until the settings show the hotkey as `name`.
-private func waitHotkey(_ name: String, _ hako: Hako) async throws {
+func waitHotkey(_ name: String, _ hako: Hako) async throws {
     try await wait(
         for: "the hotkey says \"\(name)\"", in: hako,
         seen: "\(SettingsWindow.hotkey(in: hako) as Any)"
@@ -263,7 +263,7 @@ private func waitHotkey(_ name: String, _ hako: Hako) async throws {
     }
 }
 
-private func closeSpotlight(_ hako: Hako) async throws {
+func closeSpotlight(_ hako: Hako) async throws {
     try await Keyboard.press(.escape)
     try await wait(for: "Escape closes Spotlight", in: hako) {
         !SystemShortcuts.spotlightShows()
@@ -283,7 +283,7 @@ private func choose(_ pressed: Pressed, hold: Bool = false, _ hako: Hako) async 
     }
 }
 
-private func checkOpens(_ pressed: Pressed, _ hako: Hako) async throws {
+func checkOpens(_ pressed: Pressed, _ hako: Hako) async throws {
     try await pressed.press()
     try await Launcher.waitShown(hako, "\(pressed.name) shows the launcher")
     try await pressed.press()
