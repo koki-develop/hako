@@ -11,6 +11,7 @@
 - `gh-actions-lock` asks the GitHub API about the repository of each action, which an agent's session may refuse. Then run it in CI, in a throwaway workflow on your branch that deletes its own file first, and copy the lock from the log. A workflow that is never merged needs no place in the lock: pin its actions by SHA. The last step of `lint` fails while it is there.
 - The account runs five macOS jobs at once, and one run of CI takes up to five, so another macOS job makes every pull request wait.
 - A pull request runs the macOS jobs only when it is ready for review and changes something other than an `AGENTS.md`, a `CLAUDE.md` or the `README.md` of the root (`scripts/only-docs.sh`). A new kind of document goes in that list only if nothing in the app or its checks reads it.
+- `check-named.yml` runs the checks someone names, on one Mac and for a draft too (`checks/AGENTS.md`). A merge still needs every job of CI.
 - A push to main builds and signs the app, but checks it only if the same files did not pass in the pull request already (`scripts/passed-in-pull-request.sh`): take the results from there. `daily.yml` checks main every morning, for what fails only now and then.
 - A push to main that changes only those documents skips the macOS jobs altogether, and so has no disk image. Take it from the last commit that changed anything else.
 - A skipped job looks as good as one that passed, and nothing on GitHub asks for the macOS jobs before a merge. Merge a pull request that changes anything else only once every job has passed, with none skipped, in the run of its last commit.
@@ -23,7 +24,7 @@ release-please keeps a pull request open with the next version. Merging it makes
 
 When a run fails:
 
-- **Something outside the code (Apple, a key)**: fix it and re-run the failed jobs alone. Re-running all of them runs release-please again, which then releases nothing. The unsigned build is kept one day: later than that, re-run `verify / build`, which runs the jobs after it too.
+- **Something outside the code (Apple, a key)**: fix it and re-run the failed jobs alone. Re-running all of them runs release-please again, which then releases nothing. The unsigned build is kept one day: later than that, re-run `verify / app / build`, which runs the jobs after it too.
 - **`brew-check`, because of Hako**: the release is published but offered to nobody. Release the fix as the next version.
 - **`tap` or `offer-update` alone**: re-run it.
 - **The code needs a change, before `publish`**: delete the draft release and its tag, and release the change as the next version. `Release-As: X.Y.Z` in the footer of its commit sets the version.
