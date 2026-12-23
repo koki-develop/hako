@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import Settings from "./Settings";
 
-type Values = { launcherHotkey: string; launchAtLogin: boolean };
+type Values = { hotkeys: { launcher: string }; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { launcherHotkey: "⌥ Space", launchAtLogin };
+  return { hotkeys: { launcher: "⌥ Space" }, launchAtLogin };
 }
 
 async function settle() {
@@ -48,6 +48,15 @@ async function settle() {
 async function start() {
   render(<Settings />);
   await settle();
+}
+
+function show(category: string) {
+  fireEvent.click(screen.getByRole("button", { name: category }));
+}
+
+async function startAtHotkeys() {
+  await start();
+  show("ホットキー");
 }
 
 function launchAtLogin(): HTMLButtonElement {
@@ -94,8 +103,11 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
 
 test("says which category is shown, in the list and over its settings", async () => {
   await start();
-  expect(screen.getByRole("button", { current: "page" }).textContent).toBe("一般");
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("一般");
+  for (const category of ["一般", "ホットキー", "一般"]) {
+    show(category);
+    expect(screen.getByRole("button", { current: "page" }).textContent).toBe(category);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(category);
+  }
 });
 
 test("asks to be shown once, when it has the settings and the version", async () => {
@@ -210,20 +222,27 @@ test("a press that brings the window to the front is not undone by what was read
   expect(isOn()).toBe(true);
 });
 
-test("the keyboard reaches everything there is to press, in the order it is read", async () => {
-  await start();
-  const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];
-  expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
-    "一般",
-    "GitHub",
-    "⌥ Space",
-    "switch",
-  ]);
-  for (const button of pressed) {
-    expect(button.tagName).toBe("BUTTON");
-    expect(button.tabIndex).toBe(0);
-  }
-});
+test.each([
+  ["一般", ["switch"]],
+  ["ホットキー", ["⌥ Space"]],
+])(
+  "the keyboard reaches everything there is to press, in the order it is read: %s",
+  async (category, onPage) => {
+    await start();
+    show(category);
+    const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];
+    expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
+      "一般",
+      "ホットキー",
+      "GitHub",
+      ...onPage,
+    ]);
+    for (const button of pressed) {
+      expect(button.tagName).toBe("BUTTON");
+      expect(button.tabIndex).toBe(0);
+    }
+  },
+);
 
 test("GitHub is opened by Rust, and the page goes nowhere", async () => {
   await start();
@@ -263,20 +282,20 @@ function startChoosing() {
 }
 
 test("shows the hotkey of the launcher, and says what it is for", async () => {
-  kept = { ...values(false), launcherHotkey: "⌃ ⌥ K" };
-  await start();
+  kept = { ...values(false), hotkeys: { launcher: "⌃ ⌥ K" } };
+  await startAtHotkeys();
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
   expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());
 });
 
 test("a hotkey that cannot be read cannot be pressed", async () => {
   read = () => Promise.reject(new Error("no"));
-  await start();
+  await startAtHotkeys();
   expect(hotkey().disabled).toBe(true);
 });
 
 test("pressed, it waits for keys, and shows the hotkey they became", async () => {
-  await start();
+  await startAtHotkeys();
   const answer = startChoosing();
   expect(hotkey().textContent).toBe("キーを押してください");
   expect(document.activeElement).toBe(hotkey());
@@ -287,7 +306,7 @@ test("pressed, it waits for keys, and shows the hotkey they became", async () =>
 });
 
 test("pressed again once it ended, it waits for keys again", async () => {
-  await start();
+  await startAtHotkeys();
   await startChoosing()("⌃ ⌥ K");
   const answer = startChoosing();
   expect(hotkey().textContent).toBe("キーを押してください");
@@ -298,7 +317,7 @@ test("pressed again once it ended, it waits for keys again", async () => {
 });
 
 test("waiting for keys, a press anywhere else stops it, and one on it does not", async () => {
-  await start();
+  await startAtHotkeys();
   fireEvent.pointerDown(document.body);
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(0);
 
@@ -316,7 +335,7 @@ test("waiting for keys, a press anywhere else stops it, and one on it does not",
 });
 
 test("the hotkey is as it was when none can be chosen", async () => {
-  await start();
+  await startAtHotkeys();
   choose = () => Promise.reject(new Error("no"));
   fireEvent.click(hotkey());
   await settle();
@@ -324,8 +343,19 @@ test("the hotkey is as it was when none can be chosen", async () => {
 });
 
 test("a page that goes away while it waits for keys stops it", async () => {
-  await start();
+  await startAtHotkeys();
   startChoosing();
   cleanup();
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+});
+
+test("going to another category while it waits for keys stops it, and what was chosen still shows", async () => {
+  await startAtHotkeys();
+  await startChoosing()("⌃ ⌥ K");
+  startChoosing();
+  show("一般");
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+
+  show("ホットキー");
+  expect(hotkey().textContent).toBe("⌃ ⌥ K");
 });

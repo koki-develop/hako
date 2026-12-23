@@ -2,7 +2,7 @@
 // component here and one entry in the list, before the hotkey: pressing it ends
 // the flow.
 
-import { type ComponentType, useCallback, useRef } from "react";
+import { type ComponentType, useRef } from "react";
 
 import { useChoosing } from "../useChoosing";
 import type { Settings } from "../useSettings";
@@ -11,7 +11,7 @@ import { keysOf } from "./keys";
 import { Button, Buttons, Words } from "./parts";
 import { useHeld } from "./useHeld";
 
-type ScreenProps = Pick<Settings, "values" | "change" | "changed"> & {
+type ScreenProps = Pick<Settings, "values" | "change" | "hotkeyChosen"> & {
   // Goes on to the next screen.
   next: () => void;
 };
@@ -63,16 +63,15 @@ function Login({ change, next }: ScreenProps) {
   );
 }
 
-function Hotkey({ values, changed }: ScreenProps) {
-  const onChosen = useCallback((launcherHotkey: string) => changed({ launcherHotkey }), [changed]);
-  const { choosing, start, stop } = useChoosing("launcher", onChosen);
+function Hotkey({ values, hotkeyChosen }: ScreenProps) {
+  const { choosing, start, stop } = useChoosing("launcher", hotkeyChosen);
   if (choosing) return <ChooseHotkey stop={stop} />;
   // In one piece, as assistive technology reads each text apart.
-  const line = `${values?.launcherHotkey} を押してください。`;
+  const line = `${values?.hotkeys.launcher} を押してください。`;
   return (
     <>
       <Words heading="ホットキーで Hako を開く">{line}</Words>
-      {values && <Caps {...keysOf(values.launcherHotkey)} />}
+      {values && <Caps {...keysOf(values.hotkeys.launcher)} />}
       <Buttons>
         <Button onPress={start}>ホットキーを変更</Button>
       </Buttons>

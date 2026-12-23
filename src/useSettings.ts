@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Change, changeSettings, readSettings, type Values } from "./backend";
+import { type Action, type Change, changeSettings, readSettings, type Values } from "./backend";
 
 export type Settings = {
   // Whether they were read, or could not be.
@@ -9,8 +9,8 @@ export type Settings = {
   values: Values | null;
   // Says whether it was changed.
   change: (change: Change) => Promise<boolean>;
-  // Shows what Rust has changed already.
-  changed: (now: Partial<Values>) => void;
+  // Shows what the hotkey of the action reads as now, which Rust has kept.
+  hotkeyChosen: (action: Action, hotkey: string) => void;
 };
 
 // The settings as Rust has them. A change shows at once, and what Rust answers
@@ -40,13 +40,13 @@ export function useSettings(): Settings {
     return () => window.removeEventListener("focus", onFocus);
   }, [ask]);
 
-  const changed = useCallback((now: Partial<Values>) => {
-    setValues((shown) => shown && { ...shown, ...now });
+  const hotkeyChosen = useCallback((action: Action, hotkey: string) => {
+    setValues((shown) => shown && { ...shown, hotkeys: { ...shown.hotkeys, [action]: hotkey } });
   }, []);
 
   const change = useCallback(
     async (wanted: Change) => {
-      changed(wanted);
+      setValues((shown) => shown && { ...shown, ...wanted });
       let done = true;
       await ask(() =>
         changeSettings(wanted).catch(() => {
@@ -57,8 +57,8 @@ export function useSettings(): Settings {
       );
       return done;
     },
-    [ask, changed],
+    [ask],
   );
 
-  return { read, values, change, changed };
+  return { read, values, change, hotkeyChosen };
 }

@@ -43,6 +43,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
     case escape
     case tab
     case clickBeside
+    case otherCategory
     case otherApp
     case switchApps
     case close
@@ -53,6 +54,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
         case .escape: "Escape"
         case .tab: "Tab"
         case .clickBeside: "a click beside it"
+        case .otherCategory: "another category"
         case .otherApp: "another app coming forward"
         case .switchApps: "Command+Tab"
         case .close: "closing the window"
@@ -66,8 +68,10 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
         case .tab: try await Keyboard.press(.tab)
         case .clickBeside:
             // The name of the category, which the window is dragged by.
-            let title = try SettingsWindow.textFrame("一般", in: hako)
+            let title = try SettingsWindow.textFrame(
+                SettingsWindow.Category.hotkeys.rawValue, in: hako)
             try await Pointer.click(at: CGPoint(x: title.midX, y: title.midY))
+        case .otherCategory: try await SettingsWindow.show(.general, in: hako)
         case .otherApp: try TextEdit.activate()
         case .switchApps: try await Keyboard.chord(.tab, .maskCommand)
         case .close: try SettingsWindow.close(hako)
@@ -90,6 +94,7 @@ extension Checks {
                     for: "Hako listens again", in: hako, lines: "registered the global hotkeys")
                 try await checkOnly(.controlOptionK, opens: hako, and: .optionSpace)
                 try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.hotkeys, in: hako)
                 try check(
                     SettingsWindow.hotkey(in: hako) == Pressed.controlOptionK.name,
                     "the settings show the hotkey that was chosen")
@@ -154,6 +159,7 @@ extension Checks {
             try await SystemShortcuts.quitSpotlight()
             try await withHako(["--login"] + japanese, remembering: true) { hako in
                 try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.hotkeys, in: hako)
                 try await waitHotkey(pressed.name, hako)
             }
         }
@@ -164,16 +170,20 @@ extension Checks {
                 try await WayIn.launcherShortcut.open(hako)
                 try await startChoosing(hako)
                 try await way.leave(hako)
-                if way == .close {
+                switch way {
+                case .close:
                     try await SettingsWindow.waitClosed(hako, "the settings are closed")
-                } else {
+                case .otherCategory:
+                    try await SettingsWindow.show(.hotkeys, in: hako)
+                    fallthrough
+                default:
                     try await waitHotkey(Pressed.optionSpace.name, hako)
                 }
                 try await holds("the launcher does not open", in: hako, for: .seconds(1)) {
                     Launcher.windows(of: hako).isEmpty
                 }
                 if way == .tab {
-                    try await waitFocused("ログイン時に起動", hako, "Tab is pressed")
+                    try await waitFocused("一般", hako, "Tab is pressed on the last of the page")
                 }
                 try await checkOpens(.optionSpace, hako)
             }
@@ -242,8 +252,10 @@ extension Checks {
     }
 }
 
-/// Clicks the hotkey, and waits until it says that it waits for keys.
+/// Clicks the hotkey in the settings, whichever category they show, and waits
+/// until it says that it waits for keys.
 func startChoosing(_ hako: Hako) async throws {
+    try await SettingsWindow.show(.hotkeys, in: hako)
     try await SettingsWindow.pressHotkey(in: hako)
     try await waitChoosing(hako)
 }

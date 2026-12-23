@@ -10,7 +10,7 @@ import { useInFront } from "./useInFront";
 // Hako under them, and the page of the one chosen on the right. Each of the
 // two scrolls when it is longer than the window.
 function Settings() {
-  const { read, values, change, changed } = useSettings();
+  const { read, values, change, hotkeyChosen } = useSettings();
   const [category, setCategory] = useState(categories[0]);
   const [version, setVersion] = useState<string>();
   const [versionRead, setVersionRead] = useState(false);
@@ -65,7 +65,7 @@ function Settings() {
           {category.name}
         </h1>
         <div className="page-content">
-          <Page values={values} change={change} changed={changed} />
+          <Page values={values} change={change} hotkeyChosen={hotkeyChosen} />
         </div>
       </main>
     </div>
