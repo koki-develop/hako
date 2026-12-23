@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use super::order::Id;
 
-/// How many are taken at once. More are no faster (0.2 to 0.3 seconds for 20).
+/// How many are taken at once. One takes about twice as long for all, and four are
+/// not faster on every Mac. The Macs of CI took 0.4 to 0.8 seconds for 20.
 const AT_ONCE: usize = 2;
 
 /// How long one can take before the next goes ahead of it. Its picture still
