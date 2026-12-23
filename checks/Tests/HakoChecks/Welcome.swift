@@ -117,6 +117,21 @@ extension Checks {
             }
         }
 
+        @Test("probe") func probeFilm() async throws {
+            let name = ProcessInfo.processInfo.environment["PROBE_NAME"] ?? "x"
+            let film = try await ProbeFilm.start()
+            try await withHako(
+                japanese, first: true, look: MacLook(.light, .black, reduceMotion: false),
+                start: .opened, before: film.open
+            ) { hako in
+                try await wait(for: "the window shows", in: hako) {
+                    WelcomeWindow.step(of: hako) == .hello
+                }
+                try await pause(.seconds(1))
+                try await film.stop(name, window: try WelcomeWindow.frame(of: hako))
+            }
+        }
+
         @Test("another hotkey is chosen there, and leaving it as it is keeps the one there was")
         func chooses() async throws {
             try await withFirstStart(look: MacLook(.light, .black)) { hako in
