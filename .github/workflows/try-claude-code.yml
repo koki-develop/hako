@@ -1,0 +1,49 @@
+# Never merged. It gets the real Claude Code on one Mac, and says how long that
+# takes and whether anything of the user changes.
+name: Try Claude Code
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/dev-513-claude-code-install-8juwqf]
+    paths: [.github/workflows/try-claude-code.yml]
+
+jobs:
+  # Named as the one whose cache it takes.
+  test:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: cargo test --no-run
+        working-directory: src-tauri
+      - name: What was there before
+        run: |
+          mkdir -p "$TMPDIR/seen"
+          tmutil isexcluded "$TMPDIR/seen"
+          seen() { find ~/.local ~/.claude ~/.claude.json -exec stat -f '%N %z %m' {} + 2>/dev/null | sort || true; }
+          seen >before.txt
+          wc -l before.txt
+          url=https://downloads.claude.ai/claude-code-releases/2.1.352
+          curl -fsS "$url/manifest.json" | jq '.platforms["darwin-arm64"]'
+          curl -fsS -o real -w 'download: %{size_download} bytes in %{time_total} s\n' "$url/darwin-arm64/claude"
+          time codesign --verify --strict real
+          rm real
+      - run: time cargo test bots::claude_code -- --include-ignored --nocapture
+        working-directory: src-tauri
+      - name: What is there after
+        run: |
+          seen() { find ~/.local ~/.claude ~/.claude.json -exec stat -f '%N %z %m' {} + 2>/dev/null | sort || true; }
+          seen >after.txt
+          diff before.txt after.txt && echo "nothing of the user changed"
