@@ -1514,7 +1514,11 @@ mod tests {
         let (sender, kept) = channel();
         thread::spawn(move || {
             for number in 0..u32::MAX {
-                add(&history, NOW, &number.to_string());
+                let number = number.to_string();
+                // Long, for it to be writing most of the time.
+                let long = number.repeat(300_000);
+                let contents = [content(0, "public.utf8-plain-text", long.as_bytes())];
+                keep(&history, &text(NOW, &number).0, &contents);
                 let _ = sender.send(());
             }
         });
