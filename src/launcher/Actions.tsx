@@ -51,9 +51,6 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
   }, [onClose]);
 
   function handleKeyDown(event: KeyboardEvent) {
-    // The keyboard stays in the list.
-    if (event.key === "Tab") event.preventDefault();
-
     const step = selectionStep(event);
     if (step !== 0) {
       event.preventDefault();

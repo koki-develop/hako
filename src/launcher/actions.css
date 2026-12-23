@@ -18,8 +18,6 @@
   box-shadow:
     0 0 0 0.5px var(--edge),
     0 10px 30px rgb(0 0 0 / 28%);
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 @media (prefers-color-scheme: dark) {

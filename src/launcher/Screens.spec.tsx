@@ -861,6 +861,14 @@ test("types nothing into the input while the actions are open", async () => {
   expect(await press({ key: "Tab" })).toBe(false);
 });
 
+test("keeps the keyboard in the input of the history on Tab", async () => {
+  await openHistory();
+
+  expect(document.activeElement).toBe(input());
+  expect(await press({ key: "Tab" })).toBe(false);
+  expect(await press({ key: "Tab", shiftKey: true })).toBe(false);
+});
+
 test("deletes the clip the actions opened for, whatever the list becomes", async () => {
   await openHistory();
   const release = hold("search_clips");

@@ -16,8 +16,8 @@ export function selectionStep(event: KeyboardEvent): number {
 
 // Whether a key belongs to an input method, which composes with it. WebKit
 // reports the key that ends a composition with keyCode 229 and isComposing false.
-export function isComposing(event: KeyboardEvent): boolean {
-  return event.nativeEvent.isComposing || event.keyCode === 229;
+export function isComposing(event: globalThis.KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
 }
 
 // A key pressed with ⌘ that does something, and how it is shown.
