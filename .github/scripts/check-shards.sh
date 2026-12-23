@@ -156,7 +156,7 @@ hash -r
 # one that skipped the checks of the app, and one from before the times
 # were written. "gone" ran in all but the newest, and "new" in the newest two.
 github="$workdir/github/repos/{owner}/{repo}/actions"
-mkdir -p "$github/runs" "$github/jobs"
+mkdir -p "$github/runs" "$github/jobs" "$github"/workflows/{ci,daily,release}.yml
 add_run() {
   local run="$1" conclusion="$2" shard
   mkdir -p "$github/runs/$run"
@@ -194,8 +194,15 @@ TOOK=40 write_logs 2 Shared/a IconStyle/style Shared/gone
 add_run 1 success
 TOOK=900 write_logs 1 Shared/a IconStyle/style Shared/gone
 
+# The runs are of the three workflows in turn, so the newest five are found only
+# by when each started.
 list_runs() {
-  printf '%s\n' "$@" | jq -n '{workflow_runs: [inputs | {id: .}]}' >"$github/runs.answer"
+  local workflows=(ci daily release) turn
+  for turn in 0 1 2; do
+    printf '%s\n' "$@" | jq -n --argjson turn "$turn" '{workflow_runs: [
+      inputs | select(. % 3 == $turn) | {id: ., created_at: "2026-12-23T0\(.):00:00Z"}
+    ]}' >"$github/workflows/${workflows[turn]}.yml/runs.answer"
+  done
 }
 record_times() {
   "$scripts/record-times.sh" >"$workdir/output" 2>&1
@@ -217,8 +224,13 @@ list_runs 8 7 6 5 4 3
 if record_times; then fail "the times are recorded from four runs"; fi
 cmp -s "$times" "$workdir/good.json" || fail "the times changed without enough runs"
 list_runs 8 7 6 5 4 3 2 1
-rm "$github/jobs/32/logs.answer"
+mv "$github/jobs/32/logs.answer" "$workdir/kept"
 if record_times; then fail "the times are recorded without one of the logs"; fi
 cmp -s "$times" "$workdir/good.json" || fail "the times changed without one of the logs"
+mv "$workdir/kept" "$github/jobs/32/logs.answer"
+# The other two have five runs with times without it.
+rm "$github/workflows/daily.yml/runs.answer"
+if record_times; then fail "the times are recorded without the runs of a workflow"; fi
+cmp -s "$times" "$workdir/good.json" || fail "the times changed without the runs of a workflow"
 
 echo "ok: the Macs that share the checks of the app run each test once, and their times are recorded"

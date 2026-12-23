@@ -1,0 +1,112 @@
+import CoreGraphics
+import HakoDriver
+import Testing
+
+extension Checks {
+    /// Quitting an app from its row, with Command+K.
+    @Suite struct Quit {
+        /// The input and its line, the space above the list, one row, and the list of
+        /// two actions with the space around it.
+        private static let withTwoActions: CGFloat = 203
+
+        @Test("Command+K quits the app in front, which then has nothing more to quit")
+        func quits() async throws {
+            let before = { try await TextEdit.typeInEmptyDocument("1") }
+            try await withHako(japanese, before: before) { hako in
+                _ = try await showAgain(hako)
+                try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
+                try await wait(
+                    for: "the launcher is as tall as the actions need", in: hako,
+                    seen: "\(Launcher.window(of: hako)?.frame ?? .null)"
+                ) {
+                    Launcher.window(of: hako)?.frame.height == Self.withTwoActions
+                }
+                try await Keyboard.press(.enter)
+                try await waitGone(hako, "Enter quits TextEdit")
+                try await Record.wait(
+                    for: "the record says TextEdit was asked to quit", in: hako,
+                    lines: "\\] Quit for 1 processes of .*TextEdit\\.app")
+
+                try await openActions(hako, of: "TextEdit", ["アクションはありません"])
+                try await Keyboard.press(.escape)
+                try await wait(for: "Escape closes the list of actions", in: hako) {
+                    Accessibility.actions(in: hako) == nil
+                }
+                try check(
+                    Accessibility.view(of: hako)?.input == "textedit",
+                    "the text typed is there still")
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape again hides the launcher")
+            }
+        }
+
+        /// As Xcode and its beta have.
+        @Test("of two apps with one identifier, the one chosen stops and the other runs on")
+        func twins() async throws {
+            let twins = {
+                let apps = try TestApps()
+                for name in ["HakoTwin1", "HakoTwin2"] {
+                    try apps.make(name, running: "com.example.HakoTwin")
+                }
+                return apps
+            }
+            try await withTestApps(twins) { apps in
+                try await apps.start("HakoTwin1")
+                try await apps.start("HakoTwin2")
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了"])
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
+                    try await wait(for: "HakoTwin2 stops", in: hako) {
+                        !apps.isRunning("HakoTwin2")
+                    }
+                    try check(apps.isRunning("HakoTwin1"), "HakoTwin1 runs on")
+                    try await Record.wait(
+                        for: "the record says HakoTwin2 was stopped", in: hako,
+                        lines: "\\] ForceQuit for 1 processes of .*HakoTwin2\\.app")
+
+                    try await openActions(hako, of: "HakoTwin2", ["アクションはありません"])
+                    try await Keyboard.press(.escape)
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides the launcher")
+                    try await openActions(hako, of: "HakoTwin1", ["終了", "強制終了"])
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.enter)
+                    try await wait(for: "HakoTwin1 stops", in: hako) {
+                        !apps.isRunning("HakoTwin1")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Shows the launcher, unless it shows, with the app alone in its list, and opens
+/// what can be done with it.
+private func openActions(_ hako: Hako, of app: String, _ actions: [String]) async throws {
+    let typed = app.lowercased()
+    if Launcher.windows(of: hako).isEmpty {
+        try await Keyboard.optionSpace()
+    }
+    try await Launcher.waitShown(hako, "the launcher shows")
+    try await Keyboard.type(typed)
+    try await waitView(hako, "\(app) is the only app listed") {
+        $0.input == typed && $0.drawn == 1
+    }
+    try await Keyboard.press(.k, .maskCommand)
+    try await wait(
+        for: "Command+K lists \(actions)", in: hako,
+        seen: "\(Accessibility.actions(in: hako).map(String.init(describing:)) ?? "no list")"
+    ) {
+        Accessibility.actions(in: hako) == actions
+    }
+}
+
+private func waitGone(_ hako: Hako, _ what: String) async throws {
+    try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
+    try await wait(for: what, in: hako, seen: "TextEdit runs as \(TextEdit.process() ?? 0)") {
+        TextEdit.process() == nil
+    }
+}
