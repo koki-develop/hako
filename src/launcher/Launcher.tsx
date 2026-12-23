@@ -174,14 +174,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     // an input method composes.
     settle();
 
-    if (isComposing(event)) return;
-
-    // Nothing else in the launcher takes the keyboard, and Tab would move it out
-    // of the input all the same.
-    if (event.key === "Tab") {
-      event.preventDefault();
-      return;
-    }
+    if (isComposing(event.nativeEvent)) return;
 
     if (event.key === "Escape") {
       event.preventDefault();
