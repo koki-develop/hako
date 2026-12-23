@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { hotkeys: { launcher: "⌥ Space" }, launchAtLogin };
+  return { hotkeys: { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" }, launchAtLogin };
 }
 
 async function settle() {
@@ -57,8 +57,17 @@ async function start() {
   await settle();
 }
 
+function show(category: string) {
+  fireEvent.click(screen.getByRole("button", { name: category }));
+}
+
 function launchAtLogin(): HTMLButtonElement {
   return screen.getByRole<HTMLButtonElement>("switch", { name: "ログイン時に起動" });
+}
+
+// The names of the settings, from the top.
+function settingsShown(): (string | null)[] {
+  return [...document.querySelectorAll(".row > :first-child")].map((name) => name.textContent);
 }
 
 function isOn(): boolean {
@@ -101,8 +110,31 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
 
 test("says which category is shown, in the list and over its settings", async () => {
   await start();
-  expect(screen.getByRole("button", { current: "page" }).textContent).toBe("一般");
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("一般");
+  for (const category of ["一般", "クリップボード履歴", "一般"]) {
+    show(category);
+    expect(screen.getByRole("button", { current: "page" }).textContent).toBe(category);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(category);
+  }
+});
+
+test("opens with the general settings, and shows those of the category that is pressed", async () => {
+  await start();
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
+  show("クリップボード履歴");
+  expect(settingsShown()).toEqual(["履歴を開く"]);
+  show("一般");
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
+});
+
+test("a setting keeps what was chosen while another category was shown", async () => {
+  await start();
+  fireEvent.click(launchAtLogin());
+  await settle();
+  await startChoosing()("⌃ ⌥ K");
+  show("クリップボード履歴");
+  show("一般");
+  expect(isOn()).toBe(true);
+  expect(hotkey().textContent).toBe("⌃ ⌥ K");
 });
 
 test("asks to be shown once, when it has the settings and the version", async () => {
@@ -222,9 +254,10 @@ test("the keyboard reaches everything there is to press, in the order it is read
   const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];
   expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
     "一般",
+    "クリップボード履歴",
     "GitHub",
-    "⌥ Space",
     "switch",
+    "⌥ Space",
   ]);
   for (const button of pressed) {
     expect(button.tagName).toBe("BUTTON");
@@ -277,14 +310,14 @@ function startChoosing() {
   };
   fireEvent.click(hotkey());
   const end = async (chosen: string) => {
-    answer.resolve({ launcher: chosen });
+    answer.resolve({ ...kept.hotkeys, launcher: chosen });
     await settle();
   };
   return Object.assign(end, { inUse: (inUse: InUse) => act(() => onInUse(inUse)) });
 }
 
 test("shows the hotkey of the launcher, and says what it is for", async () => {
-  kept = { ...values(false), hotkeys: { launcher: "⌃ ⌥ K" } };
+  kept = { ...values(false), hotkeys: { launcher: "⌃ ⌥ K", clipboardHistory: null } };
   await start();
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
   expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());
@@ -350,6 +383,35 @@ test("keys that are in use are said until it ended, and nothing is offered that 
   expect(screen.queryByRole("alert")).toBeNull();
   startChoosing();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("keys of the clipboard history can be taken for the launcher, and its page says so", async () => {
+  await start();
+  const answer = startChoosing();
+  answer.inUse({ hotkey: "⇧ ⌘ V", by: "clipboardHistory", replaceable: true });
+  expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
+  fireEvent.click(screen.getByRole("button", { name: "置き換える" }));
+  expect(callsOf("replace_hotkey")).toHaveLength(1);
+
+  kept = { ...kept, hotkeys: { launcher: "⇧ ⌘ V", clipboardHistory: null } };
+  await answer("⇧ ⌘ V");
+  expect(hotkey().textContent).toBe("⇧ ⌘ V");
+  show("クリップボード履歴");
+  expect(screen.getByRole("button", { name: "履歴を開く なし" })).toBeTruthy();
+});
+
+test("another category stops the waiting for keys, and its hotkey is chosen on its own", async () => {
+  await start();
+  startChoosing();
+  show("クリップボード履歴");
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+  const history = screen.getByRole("button", { name: "履歴を開く ⇧ ⌘ V" });
+  fireEvent.click(history);
+  expect(history.textContent).toBe("キーを押してください");
+  expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual([
+    "launcher",
+    "clipboardHistory",
+  ]);
 });
 
 test("the hotkey is as it was when none can be chosen", async () => {

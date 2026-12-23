@@ -13,6 +13,7 @@ use log::Level;
 
 use super::image::Image;
 use super::message::{self, Content, End, Received};
+use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::watch::Found;
 use crate::usage;
@@ -42,8 +43,9 @@ pub enum What {
 
 pub struct Recorder {
     reading: Arc<Mutex<Reading>>,
+    on_the_way: OnTheWay,
     unread: Arc<Unread>,
-    found: Sender<(Found, i64)>,
+    found: Sender<(Found, i64, Counted)>,
 }
 
 #[derive(Default)]
@@ -80,18 +82,19 @@ impl Unread {
 impl Recorder {
     /// `command` starts the process that reads the copy with a count, and
     /// `keep` gets what was read. It holds up the copies after it, so it is to
-    /// hand on what takes long.
+    /// hand on what takes long. A copy is counted in `on_the_way` until then.
     pub fn new(
         command: impl Fn(i64) -> Command + Send + 'static,
+        on_the_way: OnTheWay,
         mut keep: impl FnMut(Copied) + Send + 'static,
     ) -> Recorder {
         let reading = Arc::new(Mutex::new(Reading::default()));
-        let (sender, copies) = mpsc::channel::<(Found, i64)>();
+        let (sender, copies) = mpsc::channel::<(Found, i64, Counted)>();
         let shared = Arc::clone(&reading);
         let unread = Arc::<Unread>::default();
         let left = Arc::clone(&unread);
         thread::spawn(move || {
-            for (found, at) in copies {
+            for (found, at, _counted) in copies {
                 if let Some(copied) = read_one(&shared, command(found.count), found, at) {
                     keep(copied);
                 }
@@ -100,6 +103,7 @@ impl Recorder {
         });
         Recorder {
             reading,
+            on_the_way,
             unread,
             found: sender,
         }
@@ -118,7 +122,9 @@ impl Recorder {
         }
         self.unread.change(|count| *count += 1);
         // It fails only once the thread panicked, which is in the record.
-        let _ = self.found.send((found, usage::now()));
+        let _ = self
+            .found
+            .send((found, usage::now(), self.on_the_way.count()));
     }
 
     pub fn unread(&self) -> Arc<Unread> {
@@ -428,7 +434,7 @@ mod tests {
         command: impl Fn(i64) -> Command + Send + 'static,
     ) -> (Recorder, Receiver<Copied>) {
         let (keep, kept) = channel();
-        let recorder = Recorder::new(command, move |copied| {
+        let recorder = Recorder::new(command, OnTheWay::default(), move |copied| {
             let _ = keep.send(copied);
         });
         (recorder, kept)

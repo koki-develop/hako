@@ -617,7 +617,40 @@ test("keeps the whole in sight while what is found in it changes", async () => {
 
 test("stays on the selected clip when something is copied", async () => {
   await openHistory();
-  history = [copied(4, "いまコピーした"), ...history];
+  await pass(500);
+  history = [copied(4, "いまコピーした", -500), ...history];
+
+  await tell("clips-changed");
+
+  expect(rows()).toHaveLength(4);
+  expect(selected()).toBe("金曜の定例は 15 時から");
+});
+
+test("selects what was copied just before it was opened, once that is kept", async () => {
+  await openHistory();
+  await pass(500);
+  history = [copied(4, "直前にコピーした", 10), ...history];
+
+  await tell("clips-changed");
+
+  expect(selected()).toBe("直前にコピーした");
+  expect(whole()).toBe("直前にコピーした");
+});
+
+test.each<[string, () => unknown]>([
+  ["a key is pressed", () => press({ key: "Shift" })],
+  ["the list is scrolled", () => fireEvent.scroll(screen.getByRole("listbox").parentElement!)],
+  ["a clip is clicked", () => fireEvent.click(screen.getAllByRole("option")[0])],
+  ["the whole is scrolled", () => fireEvent.wheel(screen.getByRole("region"))],
+  ["the whole is pressed", () => fireEvent.pointerDown(screen.getByRole("region"))],
+  [
+    "the actions are opened",
+    () => fireEvent.click(screen.getByRole("button", { name: /アクション/ })),
+  ],
+])("leaves the selection to the user once %s", async (_what, act) => {
+  await openHistory();
+  await act();
+  history = [copied(4, "直前にコピーした", 10), ...history];
 
   await tell("clips-changed");
 

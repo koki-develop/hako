@@ -3,9 +3,8 @@ import HakoDriver
 import Testing
 
 extension Checks {
-    /// Hako reads what is copied in other apps, whichever way they copy. Nothing
-    /// in Hako follows the clipboard yet, so the process that reads it is started
-    /// here, as Hako would.
+    /// Hako reads what is copied in other apps, whichever way they copy. The process
+    /// that reads it is started here as Hako starts it, to see all it reads.
     @Suite struct Copying {
         @Test("text with styles copied in TextEdit is read whole, and the same each time")
         func textEdit() async throws {

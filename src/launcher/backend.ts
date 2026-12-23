@@ -11,13 +11,16 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 // other item, and the page passes it back as it came, reading nothing in it. Its
 // icon is the address the picture is asked for at, which Rust answers. Its place
 // says where it is when the name alone does not, and an item is inside when it is
-// a part of something that is listed too, as a setting is of its pane.
+// a part of something that is listed too, as a setting is of its pane. One that
+// lacks a permission cannot run: running it has Rust ask the user for what is
+// missing.
 export type Hit = {
   id: string;
   name: string;
   icon: string;
   place: string | null;
   inside: boolean;
+  lacksPermission: boolean;
 };
 
 // The items the text finds, best first, and whether every kind of item had

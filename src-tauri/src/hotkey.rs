@@ -13,7 +13,7 @@ use tauri::async_runtime::{Sender, channel};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::{keyboard, launcher, permissions, preferences, welcome};
+use crate::{clipboard, keyboard, launcher, permissions, preferences, welcome};
 use key::Hotkey;
 use listener::{End, Heard, Kept, Listener, Purpose};
 use platform::{ThisMac, Told};
@@ -25,21 +25,25 @@ use platform::{ThisMac, Told};
 pub enum Action {
     /// Shows the launcher, or hides it when it is showing.
     Launcher,
+    /// The same, with the clipboard history.
+    ClipboardHistory,
 }
 
 impl Action {
-    const ALL: [Action; 1] = [Action::Launcher];
+    const ALL: [Action; 2] = [Action::Launcher, Action::ClipboardHistory];
 
     /// The name its hotkey is kept under.
     fn setting(self) -> &'static str {
         match self {
             Action::Launcher => "launcherHotkey",
+            Action::ClipboardHistory => "clipboardHistoryHotkey",
         }
     }
 
     fn default_hotkey(self) -> Hotkey {
         match self {
             Action::Launcher => Hotkey::OPTION_SPACE,
+            Action::ClipboardHistory => Hotkey::SHIFT_COMMAND_V,
         }
     }
 
@@ -51,6 +55,10 @@ impl Action {
                     launcher::toggle(app, launcher::Screen::Items);
                 }
             }
+            Action::ClipboardHistory => {
+                log::info!("the hotkey of the clipboard history was pressed");
+                clipboard::screen::toggle(app);
+            }
         }
     }
 }
@@ -60,6 +68,7 @@ impl Purpose for Action {
     fn always_has_one(&self) -> bool {
         match self {
             Action::Launcher => true,
+            Action::ClipboardHistory => false,
         }
     }
 }
@@ -115,7 +124,16 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 
 /// Starts listening for the hotkeys, or goes on when it did.
 pub fn listen(app: &AppHandle) {
-    let came = listener(app).listen();
+    listen_for(app, |_| true);
+}
+
+/// The same for the one of the launcher alone.
+pub fn listen_for_the_launcher(app: &AppHandle) {
+    listen_for(app, |action| *action == Action::Launcher);
+}
+
+fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
+    let came = listener(app).listen(wanted);
     if came.iter().any(|(_, registered)| registered.is_ok()) {
         log::info!("registered the global hotkeys");
     }
@@ -293,20 +311,25 @@ mod tests {
     /// update.
     #[test]
     fn a_hotkey_is_kept_under_the_name_it_always_was() {
-        assert_eq!(Action::Launcher.setting(), "launcherHotkey");
+        assert_eq!(
+            Action::ALL.map(Action::setting),
+            ["launcherHotkey", "clipboardHistoryHotkey"]
+        );
     }
 
     #[test]
     fn tells_the_page_what_has_the_keys_by_the_names_it_knows() {
-        let by = Action::Launcher;
-        let in_use = InUse {
+        let told = Action::ALL.map(|by| InUse {
             hotkey: "⌥ Space".to_owned(),
             by,
             replaceable: !by.always_has_one(),
-        };
+        });
         assert_eq!(
-            serde_json::to_value(in_use).expect("JSON"),
-            serde_json::json!({ "hotkey": "⌥ Space", "by": "launcher", "replaceable": false })
+            serde_json::to_value(told).expect("JSON"),
+            serde_json::json!([
+                { "hotkey": "⌥ Space", "by": "launcher", "replaceable": false },
+                { "hotkey": "⌥ Space", "by": "clipboardHistory", "replaceable": true },
+            ])
         );
     }
 

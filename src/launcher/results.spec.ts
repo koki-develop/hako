@@ -7,7 +7,14 @@ import { answered, findsNothing, fresh, type Results, seen, selectedHit } from "
 function items(count: number): Answer {
   const hits = Array.from({ length: count }, (_, index) => {
     const name = String(index + 1);
-    return { id: `app:${name}`, name, icon: "", place: null, inside: false };
+    return {
+      id: `app:${name}`,
+      name,
+      icon: "",
+      place: null,
+      inside: false,
+      lacksPermission: false,
+    };
   });
   return { hits, complete: true };
 }

@@ -40,9 +40,7 @@ const IMAGES: &str = "images";
 /// How long what was copied is kept, in milliseconds: 30 days.
 const KEPT: i64 = 30 * 24 * 60 * 60 * 1000;
 
-/// Every change to the tables, oldest first, as in `store.rs`. Nothing keeps a
-/// history yet, so until something does (DEV-420), a change to the tables is
-/// made in the one that makes them, and `fixtures/history` is made again.
+/// Every change to the tables, oldest first, as in `store.rs`.
 const MIGRATIONS: &[M<'static>] = &[
     // What was copied at one time is a row of `clips`, and each format it was
     // copied in a row of `clip_contents`: a text can come with its styles, and
@@ -431,7 +429,7 @@ impl History {
     }
 
     /// Whether something was deleted that may still be in the file.
-    pub fn has_left_over(&self) -> bool {
+    fn has_left_over(&self) -> bool {
         self.left_over.load(Ordering::Relaxed)
     }
 
