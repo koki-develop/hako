@@ -16,7 +16,8 @@ mod testing;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use tauri::http::Request;
 use tauri::{AppHandle, Manager, UriSchemeResponder};
@@ -31,6 +32,11 @@ use crate::launcher;
 
 /// The kind of the items the apps are listed as. An app's key is its path.
 const KIND: &str = "app";
+
+/// How long an app has to quit before it comes to the front. Most are gone by
+/// then, and the user sees nothing. One that is not may ask about what is not
+/// saved, and macOS leaves that behind the windows of the app in front.
+const TO_QUIT: Duration = Duration::from_secs(1);
 
 /// The apps, as a source of the launcher's items. Clones share one list.
 #[derive(Clone, Default)]
@@ -183,8 +189,8 @@ impl Source for Apps {
     }
 
     /// Hides the launcher and asks macOS to quit the app at `path`. An app asked
-    /// to quit can ask the user about what is not saved and stay: whether it is
-    /// gone is not waited for.
+    /// to quit can ask the user about what is not saved and stay, so the outcome
+    /// does not wait for it to be gone: it comes to the front later.
     fn act(&self, app: &AppHandle, path: &str, action: Action) -> Outcome {
         let path = match listed(&self.0, path) {
             Ok(path) => path,
@@ -199,7 +205,11 @@ impl Source for Apps {
             // The app that had the keyboard has it again first, so that what it
             // asks of the user can be answered.
             launcher::hide(&handle);
-            report.send(quit(&path, action));
+            let asked = quit(&path, action);
+            if let (Ok(processes), Action::Quit) = (&asked, action) {
+                bring_forward_what_stays(&handle, processes.clone());
+            }
+            report.send(asked.map(drop));
         });
         if let Err(error) = asked {
             let error = format!("Hako could not ask to quit an app: {error}");
@@ -220,9 +230,9 @@ fn running_as(path: &Path) -> Vec<i32> {
     )
 }
 
-/// Has every process of the app at `path` quit. One that quit by itself since it
-/// was listed is what the user wanted.
-fn quit(path: &Path, action: Action) -> Result<(), String> {
+/// Has every process of the app at `path` quit, and says which they were. One that
+/// quit by itself since it was listed is what the user wanted.
+fn quit(path: &Path, action: Action) -> Result<Vec<i32>, String> {
     let processes = running_as(path);
     let refused = processes
         .iter()
@@ -235,7 +245,27 @@ fn quit(path: &Path, action: Action) -> Result<(), String> {
         return Err(error);
     }
     log::info!("{action:?} for {} processes of {shown}", processes.len());
-    Ok(())
+    Ok(processes)
+}
+
+/// Brings what still runs of `processes` to the front after `TO_QUIT`, unless the
+/// user is in the launcher again by then, which would lose the keyboard.
+fn bring_forward_what_stays(app: &AppHandle, processes: Vec<i32>) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(TO_QUIT);
+        if launcher::is_shown(&app) {
+            return;
+        }
+        let asked = app.run_on_main_thread(move || {
+            for process in processes {
+                platform::bring_forward(process);
+            }
+        });
+        if let Err(error) = asked {
+            log::error!("failed to look whether an app quit: {error}");
+        }
+    });
 }
 
 /// Records how opening the app at `path` ended. When it failed, no app took

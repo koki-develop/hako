@@ -1,6 +1,6 @@
 //! What only macOS can do for the apps: the name the Finder shows for one,
 //! its icon in an appearance, hearing that the icon style changed, launching
-//! one, telling which run, and quitting one.
+//! one, telling which run, quitting one, and bringing one to the front.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -9,7 +9,10 @@ mod imp {
     use std::sync::Mutex;
 
     use block2::RcBlock;
-    use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+    use objc2_app_kit::{
+        NSApplicationActivationOptions, NSRunningApplication, NSWorkspace,
+        NSWorkspaceOpenConfiguration,
+    };
     use objc2_foundation::{
         NSError, NSFileManager, NSNotification, NSOperationQueue, NSString, NSURL,
     };
@@ -148,6 +151,18 @@ mod imp {
         asked || app.isTerminated()
     }
 
+    /// Asks macOS to bring the app that runs as `process` to the front, if it still
+    /// does. The app is not opened for this, as one that quits just now would start
+    /// again.
+    pub fn bring_forward(process: i32) {
+        let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(process)
+        else {
+            return;
+        };
+        let taken = app.activateWithOptions(NSApplicationActivationOptions::empty());
+        log::info!("an app still runs after it was asked to quit, to the front: {taken}");
+    }
+
     /// The words of `text` on one line, as a line of the record holds them.
     fn one_line(text: &str) -> String {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -194,9 +209,13 @@ mod imp {
     pub fn quit(_process: i32, _by_force: bool) -> bool {
         false
     }
+
+    pub fn bring_forward(_process: i32) {}
 }
 
-pub use imp::{display_name, icon_png, on_icon_style_change, open, places, quit, running};
+pub use imp::{
+    bring_forward, display_name, icon_png, on_icon_style_change, open, places, quit, running,
+};
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
