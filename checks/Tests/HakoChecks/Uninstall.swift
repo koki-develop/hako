@@ -69,7 +69,20 @@ extension Checks {
                     try check(
                         !apps.isRunning("Obsidian") && !apps.isRunning("HakoHelper"),
                         "the app and its helper were quit")
-                    try check(!its.contains(where: library.has), "its files went with it")
+                    // PROBE
+                    for second in 0..<15 {
+                        let there = its.filter(library.has)
+                        for name in there {
+                            let path = library.path(name)
+                            print("PROBE \(second) \(name)")
+                            print((try? run("/bin/ls", ["-laTR", path])) ?? "no ls")
+                            print((try? run("/usr/bin/plutil", ["-p", path])) ?? "no plutil")
+                        }
+                        try await pause(.seconds(1))
+                    }
+                    try check(
+                        !its.contains(where: library.has),
+                        "its files went with it (there still: \(its.filter(library.has)))")
                     let now = try countInTrash()
                     try check(
                         now >= trashed + names.count,
@@ -316,6 +329,8 @@ private final class TestLibrary {
         try (name.hasSuffix(".plist") ? settings : Data(repeating: 1, count: 4096)).write(to: file)
         made.append(place)
     }
+
+    func path(_ name: String) -> String { library.appending(path: name).path }
 
     func has(_ name: String) -> Bool {
         FileManager.default.fileExists(atPath: library.appending(path: name).path)
