@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks that check-app.sh, run once for each Mac, has every test of the app run
 # on one of them and on one alone, and leaves those of the suite Update to
-# check-update.sh. Each Mac only says that the tests it took passed, so a test
-# that none of them takes would go unnoticed.
+# check-update.sh. Each Mac works out the shares by itself and runs only its own,
+# so if these came out different, a test could run twice or not at all and no Mac
+# would notice.
 #
 # The tools of macOS that check-app.sh uses are stand-ins here, so it runs
 # anywhere. The stand-in for swift runs a test when a filter matches its
