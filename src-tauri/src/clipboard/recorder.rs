@@ -1,0 +1,501 @@
+//! Has each copy read by a process of its own (`read.rs`) and hands on what it
+//! read. One is read at a time: the next copy ends the reading of the one
+//! before, as an app that hangs would hold it up. No Tauri types.
+
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+use log::Level;
+
+use super::message::{self, Content, End, Received};
+use super::read;
+use super::watch::Found;
+
+/// Something the user copied.
+#[derive(Debug, PartialEq)]
+pub struct Copied {
+    pub contents: Vec<Content>,
+    /// Whether every form there was is in `contents`.
+    pub whole: bool,
+    /// The identifier of the app it was copied in, unless it is not known, as
+    /// when it was copied on another device.
+    pub source: Option<String>,
+    pub at: SystemTime,
+}
+
+pub struct Recorder {
+    reading: Arc<Mutex<Reading>>,
+    found: Sender<(Found, SystemTime)>,
+}
+
+#[derive(Default)]
+struct Reading {
+    /// The count of the newest copy: an older one is not worth reading.
+    newest: Option<i64>,
+    process: Option<Child>,
+}
+
+impl Recorder {
+    /// `command` starts the process that reads the copy with a count, and
+    /// `keep` gets what was read. It holds up the copies after it, so it is to
+    /// hand on what takes long.
+    pub fn new(
+        command: impl Fn(i64) -> Command + Send + 'static,
+        mut keep: impl FnMut(Copied) + Send + 'static,
+    ) -> Recorder {
+        let reading = Arc::new(Mutex::new(Reading::default()));
+        let (sender, copies) = mpsc::channel::<(Found, SystemTime)>();
+        let shared = Arc::clone(&reading);
+        thread::spawn(move || {
+            for (found, at) in copies {
+                if let Some(copied) = read_one(&shared, command(found.count), found, at) {
+                    keep(copied);
+                }
+            }
+        });
+        Recorder {
+            reading,
+            found: sender,
+        }
+    }
+
+    /// Reads the copy, and does not wait for it.
+    pub fn read(&self, found: Found) {
+        {
+            let mut reading = lock(&self.reading);
+            reading.newest = Some(found.count);
+            if let Some(process) = &mut reading.process
+                && let Err(error) = process.kill()
+            {
+                log::error!("could not stop reading the copy before: {error}");
+            }
+        }
+        // It fails only once the thread panicked, which is in the record.
+        let _ = self.found.send((found, SystemTime::now()));
+    }
+}
+
+/// The command that starts this executable to read the copy with the count.
+pub fn this_executable(path: &std::path::Path, count: i64) -> Command {
+    let mut command = Command::new(path);
+    command.arg(read::ARGUMENT).arg(count.to_string());
+    command
+}
+
+fn lock(reading: &Mutex<Reading>) -> MutexGuard<'_, Reading> {
+    reading.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Reads one copy, and waits until the process that reads it is gone.
+fn read_one(
+    reading: &Mutex<Reading>,
+    mut command: Command,
+    found: Found,
+    at: SystemTime,
+) -> Option<Copied> {
+    let started = Instant::now();
+    let output = {
+        let mut reading = lock(reading);
+        if reading.newest != Some(found.count) {
+            return None;
+        }
+        let spawned = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let mut process = match spawned {
+            Ok(process) => process,
+            Err(error) => {
+                log::error!("could not start reading what was copied: {error}");
+                return None;
+            }
+        };
+        let output = process.stdout.take()?;
+        reading.process = Some(process);
+        output
+    };
+    let received = message::receive(output);
+    let (process, stopped) = {
+        let mut reading = lock(reading);
+        (reading.process.take(), reading.newest != Some(found.count))
+    };
+    let status = process.and_then(|mut process| process.wait().ok());
+    if let Some((level, trouble)) = trouble(&received, status, stopped, started.elapsed()) {
+        log::log!(level, "{trouble}");
+    }
+    copied(received, found.source, at)
+}
+
+/// What was read, if there is text in it.
+fn copied(received: Received, source: Option<String>, at: SystemTime) -> Option<Copied> {
+    if matches!(received.end, Some(End::ForAMoment | End::NotText)) {
+        return None;
+    }
+    if !received
+        .contents
+        .iter()
+        .any(|content| content.form == read::TEXT && !content.data.is_empty())
+    {
+        return None;
+    }
+    Some(Copied {
+        contents: received.contents,
+        whole: received.end == Some(End::Whole),
+        source: source.filter(|_| !received.from_another_device),
+        at,
+    })
+}
+
+/// What went wrong while a copy was read, for the record: why and after how
+/// long, and nothing of what was copied. `stopped` says that Hako stopped it,
+/// for the next copy.
+fn trouble(
+    received: &Received,
+    status: Option<ExitStatus>,
+    stopped: bool,
+    after: Duration,
+) -> Option<(Level, String)> {
+    let mut level = Level::Error;
+    let why = match received.end {
+        Some(End::Partial) => "the app it was copied in did not give all of it".to_owned(),
+        Some(_) => return None,
+        None if stopped => return None,
+        None => match status {
+            Some(status) if status.signal() == Some(libc::SIGALRM) => {
+                if received.began {
+                    "it took too long".to_owned()
+                } else {
+                    // Most likely, an app only cleared the clipboard.
+                    level = Level::Info;
+                    "nothing came".to_owned()
+                }
+            }
+            Some(status) => format!("the process that reads it ended with {status}"),
+            None => "the process that reads it was lost".to_owned(),
+        },
+    };
+    let trouble = format!(
+        "did not read all that was copied: {why} (after {:.1} s, with {} forms read)",
+        after.as_secs_f64(),
+        received.contents.len()
+    );
+    Some((level, trouble))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::OpenOptions;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+
+    use super::*;
+    use crate::clipboard::message::Sender as Messages;
+    use crate::clipboard::platform::end_this_process_after;
+    use crate::testing::Folder;
+
+    /// Longer than any of these takes, unless it hangs.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    /// What a process plays in the place of the one that reads, by the count of
+    /// the copy.
+    const PLAYS: &str = "HAKO_TEST_PLAYS_READING";
+    /// Where a process that hangs leaves a file once it has sent its text.
+    const SENT: &str = "HAKO_TEST_SENT";
+    const READS: i64 = 1;
+    const SENDS_TEXT_AND_HANGS: i64 = 2;
+    const HANGS: i64 = 3;
+    const FINDS_NOTHING_IN_TIME: i64 = 4;
+    const IS_CUT_OFF: i64 = 5;
+    const FAILS: i64 = 6;
+    const FINDS_WHAT_IS_NOT_TEXT: i64 = 7;
+    const FINDS_WHAT_IS_FOR_A_MOMENT: i64 = 8;
+    const IS_FROM_ANOTHER_DEVICE: i64 = 9;
+    const FINDS_EMPTY_TEXT: i64 = 10;
+
+    /// This test starts itself again to have a process that reads: `cargo test`
+    /// has no other. It prints to standard output on its own, so the pipe is
+    /// handed on as another file.
+    fn plays(count: i64) -> Command {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", r#"exec "$0" --exact "$1" 3>&1 1>/dev/null"#])
+            .arg(std::env::current_exe().unwrap())
+            .arg("clipboard::recorder::tests::plays_the_process_that_reads")
+            .env(PLAYS, count.to_string());
+        command
+    }
+
+    #[test]
+    fn plays_the_process_that_reads() {
+        let Ok(plays) = std::env::var(PLAYS) else {
+            return;
+        };
+        let pipe = OpenOptions::new().write(true).open("/dev/fd/3").unwrap();
+        let mut messages = Messages::new(&pipe);
+        let hang = || thread::sleep(PATIENCE * 2);
+        match plays.parse().unwrap() {
+            READS => {
+                messages.began(false).unwrap();
+                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.ended(End::Whole).unwrap();
+            }
+            SENDS_TEXT_AND_HANGS => {
+                end_this_process_after(Duration::from_secs(1));
+                messages.began(false).unwrap();
+                messages.content(0, read::TEXT, b"text").unwrap();
+                hang();
+            }
+            HANGS => {
+                messages.began(false).unwrap();
+                messages.content(0, read::TEXT, b"hangs").unwrap();
+                if let Some(sent) = std::env::var_os(SENT) {
+                    std::fs::write(sent, "").unwrap();
+                }
+                hang();
+            }
+            FINDS_NOTHING_IN_TIME => {
+                end_this_process_after(Duration::from_secs(1));
+                hang();
+            }
+            IS_CUT_OFF => {
+                use std::io::Write;
+                messages.began(false).unwrap();
+                messages.content(0, read::TEXT, b"text").unwrap();
+                (&pipe)
+                    .write_all(
+                        b"{\"content\":{\"item\":0,\"form\":\"public.rtf\",\"length\":9}}\n{",
+                    )
+                    .unwrap();
+                std::process::exit(3);
+            }
+            FAILS => std::process::exit(3),
+            FINDS_WHAT_IS_NOT_TEXT => messages.ended(End::NotText).unwrap(),
+            FINDS_WHAT_IS_FOR_A_MOMENT => {
+                messages.began(false).unwrap();
+                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.ended(End::ForAMoment).unwrap();
+            }
+            IS_FROM_ANOTHER_DEVICE => {
+                messages.began(true).unwrap();
+                messages.content(0, read::TEXT, b"text").unwrap();
+                messages.ended(End::Whole).unwrap();
+            }
+            FINDS_EMPTY_TEXT => {
+                messages.began(false).unwrap();
+                messages.content(0, read::TEXT, b"").unwrap();
+                messages.content(0, "public.html", b"<b>").unwrap();
+                messages.ended(End::Whole).unwrap();
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn recorder() -> (Recorder, Receiver<Copied>) {
+        recorder_that_starts(plays)
+    }
+
+    fn recorder_that_starts(
+        command: impl Fn(i64) -> Command + Send + 'static,
+    ) -> (Recorder, Receiver<Copied>) {
+        let (keep, kept) = channel();
+        let recorder = Recorder::new(command, move |copied| {
+            let _ = keep.send(copied);
+        });
+        (recorder, kept)
+    }
+
+    fn found(count: i64) -> Found {
+        Found {
+            count,
+            source: Some("com.apple.Safari".to_owned()),
+        }
+    }
+
+    /// The text, whether it is whole, and the app it is from.
+    fn next(kept: &Receiver<Copied>) -> (Vec<u8>, bool, Option<String>) {
+        let copied = kept.recv_timeout(PATIENCE).expect("a copy is kept");
+        assert_eq!(copied.contents.len(), 1, "{copied:?}");
+        (copied.contents[0].data.clone(), copied.whole, copied.source)
+    }
+
+    fn safari() -> Option<String> {
+        found(0).source
+    }
+
+    #[test]
+    fn keeps_what_a_process_read() {
+        let (recorder, kept) = recorder();
+        let before = SystemTime::now();
+        recorder.read(found(READS));
+        let copied = kept.recv_timeout(PATIENCE).unwrap();
+        assert!(copied.at >= before && copied.at <= SystemTime::now());
+        assert_eq!(copied.contents[0].data, b"text");
+        assert_eq!((copied.whole, copied.source), (true, safari()));
+    }
+
+    #[test]
+    fn keeps_the_text_of_an_app_that_hangs_once_the_process_ends_itself() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(SENDS_TEXT_AND_HANGS));
+        assert_eq!(next(&kept), (b"text".to_vec(), false, safari()));
+    }
+
+    #[test]
+    fn the_next_copy_ends_the_reading_of_the_one_before() {
+        let folder = Folder::new();
+        let sent = folder.join("sent");
+        let (recorder, kept) = recorder_that_starts({
+            let sent = sent.clone();
+            move |count| {
+                let mut command = plays(count);
+                command.env(SENT, &sent);
+                command
+            }
+        });
+        recorder.read(found(HANGS));
+        let started = Instant::now();
+        while !sent.exists() {
+            assert!(started.elapsed() < PATIENCE, "it sent no text");
+            thread::sleep(Duration::from_millis(10));
+        }
+        recorder.read(found(READS));
+        assert_eq!(next(&kept), (b"hangs".to_vec(), false, safari()));
+        assert_eq!(next(&kept), (b"text".to_vec(), true, safari()));
+    }
+
+    #[test]
+    fn copies_right_after_each_other_do_not_hold_up_the_last() {
+        let (recorder, kept) = recorder();
+        for _ in 0..20 {
+            recorder.read(found(HANGS));
+        }
+        recorder.read(found(READS));
+        while next(&kept).0 != b"text" {}
+    }
+
+    #[test]
+    fn keeps_nothing_where_there_is_no_text_to_keep() {
+        for nothing in [
+            FINDS_NOTHING_IN_TIME,
+            FAILS,
+            FINDS_WHAT_IS_NOT_TEXT,
+            FINDS_WHAT_IS_FOR_A_MOMENT,
+            FINDS_EMPTY_TEXT,
+        ] {
+            let (recorder, kept) = recorder();
+            recorder.read(found(nothing));
+            // The thread that reads ends once it is done and nothing more can
+            // come.
+            drop(recorder);
+            assert_eq!(
+                kept.recv_timeout(PATIENCE),
+                Err(RecvTimeoutError::Disconnected),
+                "{nothing}"
+            );
+        }
+    }
+
+    #[test]
+    fn leaves_out_a_form_that_did_not_come_whole() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(IS_CUT_OFF));
+        assert_eq!(next(&kept), (b"text".to_vec(), false, safari()));
+    }
+
+    #[test]
+    fn does_not_say_which_app_is_in_front_of_what_another_device_copied() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(IS_FROM_ANOTHER_DEVICE));
+        assert_eq!(next(&kept), (b"text".to_vec(), true, None));
+    }
+
+    #[test]
+    fn goes_on_when_a_process_cannot_be_started() {
+        let (recorder, kept) = recorder_that_starts(|count| match count {
+            READS => plays(READS),
+            _ => Command::new("/there/is/no/such/file"),
+        });
+        recorder.read(found(0));
+        thread::sleep(Duration::from_millis(100));
+        recorder.read(found(READS));
+        assert_eq!(next(&kept).0, b"text");
+    }
+
+    #[test]
+    fn records_why_and_when_a_copy_was_not_read_whole_and_nothing_of_it() {
+        let status = |raw| Some(ExitStatus::from_raw(raw));
+        let (timed_out, exited) = (status(libc::SIGALRM), status(3 << 8));
+        let text = Content {
+            item: 0,
+            form: read::TEXT.to_owned(),
+            data: b"secret".to_vec(),
+        };
+        let received = |end| Received {
+            began: true,
+            contents: vec![text.clone()],
+            end,
+            ..Received::default()
+        };
+        let nothing = Received::default();
+        let after = Duration::from_millis(5020);
+        let trouble =
+            |received: &Received, status, stopped| super::trouble(received, status, stopped, after);
+
+        assert_eq!(
+            trouble(&received(None), timed_out, false).unwrap(),
+            (
+                Level::Error,
+                "did not read all that was copied: it took too long (after 5.0 s, with 1 forms read)"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            trouble(&Received::default(), timed_out, false).unwrap(),
+            (
+                Level::Info,
+                "did not read all that was copied: nothing came (after 5.0 s, with 0 forms read)"
+                    .to_owned()
+            )
+        );
+        for (received, status) in [
+            (received(Some(End::Partial)), status(0)),
+            (received(None), exited),
+            (nothing, exited),
+            (Received::default(), None),
+        ] {
+            let (level, trouble) = trouble(&received, status, false).expect("it is recorded");
+            assert_eq!(level, Level::Error, "{trouble}");
+            assert!(!trouble.contains("secret"), "{trouble}");
+        }
+        // Nothing went wrong: it was read, or Hako stopped it.
+        assert_eq!(trouble(&received(Some(End::Whole)), status(0), false), None);
+        assert_eq!(
+            trouble(&received(Some(End::Replaced)), status(0), false),
+            None
+        );
+        assert_eq!(trouble(&received(None), status(libc::SIGKILL), true), None);
+    }
+
+    #[test]
+    fn a_process_that_hangs_ends_itself_when_hako_is_gone() {
+        let mut process = plays(FINDS_NOTHING_IN_TIME)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(process.stdout.take());
+        assert_eq!(process.wait().unwrap().signal(), Some(libc::SIGALRM));
+    }
+
+    #[test]
+    fn starts_hako_itself_to_read() {
+        let command = this_executable("/Applications/Hako.app/Contents/MacOS/hako".as_ref(), 12);
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [read::ARGUMENT, "12"]
+        );
+    }
+}
