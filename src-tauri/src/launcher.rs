@@ -242,6 +242,12 @@ fn is_visible() -> Option<bool> {
         .ok()
 }
 
+/// Whether the user sees the launcher, or it cannot be told: while its page draws
+/// out of sight, its panel is on the screen as well. Called on the main thread.
+pub fn is_seen(app: &AppHandle) -> bool {
+    readiness(app).is_ready() && is_visible().unwrap_or(true)
+}
+
 /// Whether the launcher is showing, or cannot be told. It waits for the main
 /// thread, so it is called on another one, which holds nothing the main thread
 /// waits for.
