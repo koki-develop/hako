@@ -1,10 +1,11 @@
 // What the pages of the categories are made of, as in System Settings: groups
 // of rows, each with the name of a setting and what changes it.
 
-import { type ComponentProps, type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 
 import { usedBy } from "../actions";
 import type { Action, Hotkeys, InUse } from "../backend";
+import { CrossButton } from "../CrossButton";
 import { useChoosing } from "../useChoosing";
 import { useStopElsewhere } from "./useStopElsewhere";
 
@@ -165,17 +166,6 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
 // What a hotkey says in its row.
 export function HotkeyText({ choosing, hotkey }: { choosing: boolean; hotkey?: string | null }) {
   return choosing ? "キーを押してください" : (hotkey ?? "なし");
-}
-
-// A round button that takes away what it is in.
-export function CrossButton(props: ComponentProps<"button">) {
-  return (
-    <button type="button" className="cross" {...props}>
-      <svg viewBox="0 0 12 12" aria-hidden="true">
-        <path d="M3.8 3.8l4.4 4.4M8.2 3.8l-4.4 4.4" />
-      </svg>
-    </button>
-  );
 }
 
 // Says why the keys that were pressed did not become the hotkey, and offers to take

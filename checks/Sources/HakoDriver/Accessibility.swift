@@ -92,10 +92,40 @@ public enum Accessibility {
         return window(of: hako).map(says) ?? false
     }
 
+    /// The texts the launcher draws, each by itself. The title of its page is none.
+    public static func texts(in hako: Hako) -> [String] {
+        func texts(_ element: AXUIElement) -> [String] {
+            if attribute(element, "AXRole") as? String == "AXStaticText" {
+                return [attribute(element, "AXValue") as? String ?? ""]
+            }
+            return children(element).flatMap(texts)
+        }
+        return window(of: hako).map(texts) ?? []
+    }
+
     /// What the list of actions says, one action to an element, or nil while it is
     /// not open.
     public static func actions(in hako: Hako) -> [String]? {
         window(of: hako).flatMap { find("AXMenu", in: $0) }.map { children($0).map(name) }
+    }
+
+    /// What the launcher says while the hotkey of an app is chosen, or nil while
+    /// none is. Its texts are put together without the spaces in them.
+    public static func hotkeyChoice(in hako: Hako) -> String? {
+        window(of: hako).flatMap { find("AXApplicationDialog", as: "AXSubrole", in: $0) }
+            .map { words($0).joined().filter { $0 != " " } }
+    }
+
+    /// The words in the launcher, from the top, whichever screen it shows.
+    public static func words(in hako: Hako) -> [String] {
+        window(of: hako).map(words) ?? []
+    }
+
+    private static func words(_ element: AXUIElement) -> [String] {
+        if attribute(element, "AXRole") as? String == "AXStaticText" {
+            return [attribute(element, "AXValue") as? String ?? ""]
+        }
+        return children(element).flatMap(words)
     }
 
     private struct Read {
@@ -150,13 +180,13 @@ public enum Accessibility {
         return CGRect(origin: position, size: size)
     }
 
-    static func find(_ role: String, in element: AXUIElement, depth: Int = 0)
-        -> AXUIElement?
-    {
-        if attribute(element, "AXRole") as? String == role { return element }
+    static func find(
+        _ role: String, as kind: String = "AXRole", in element: AXUIElement, depth: Int = 0
+    ) -> AXUIElement? {
+        if attribute(element, kind) as? String == role { return element }
         if depth == 20 { return nil }
         for child in children(element) {
-            if let found = find(role, in: child, depth: depth + 1) { return found }
+            if let found = find(role, as: kind, in: child, depth: depth + 1) { return found }
         }
         return nil
     }

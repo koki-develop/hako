@@ -145,6 +145,12 @@ impl Clipboard {
     pub fn put(&self, count: i64) {
         lock(&self.following).watch.put(count);
     }
+
+    /// Keeps text that Hako put on the clipboard and that is not from the history, like
+    /// a copy made in the app `source`, which is Hako. Called on the main thread.
+    pub fn keep(&self, text: &str, source: &str) {
+        lock(&self.following).keep(text, source);
+    }
 }
 
 impl Following {
@@ -165,6 +171,12 @@ impl Following {
             is_allowed_now(&self.is_allowed, &mut self.was_allowed)
         });
         self.read(found);
+    }
+
+    fn keep(&mut self, text: &str, source: &str) {
+        if is_allowed_now(&self.is_allowed, &mut self.was_allowed) {
+            self.recorder.keep(text, source);
+        }
     }
 
     fn read(&self, found: Option<Found>) {
@@ -234,6 +246,29 @@ mod tests {
         assert!(following.look());
         stopped.store(true, Ordering::Relaxed);
         assert!(!following.look());
+    }
+
+    #[test]
+    fn keeps_text_of_hako_only_while_it_may_read_what_is_copied() {
+        let (send, kept) = std::sync::mpsc::channel();
+        let allowed = Arc::new(AtomicBool::new(false));
+        let is_allowed = Arc::clone(&allowed);
+        let mut following = Following {
+            stopped: Arc::default(),
+            watch: Watch::new(platform::count(), None),
+            recorder: Recorder::new(
+                recorder::testing::plays,
+                OnTheWay::default(),
+                move |copied| send.send(copied.source).unwrap(),
+            ),
+            is_allowed: Box::new(move || is_allowed.load(Ordering::Relaxed)),
+            was_allowed: false,
+        };
+        following.keep("25.4 cm", "not allowed");
+        allowed.store(true, Ordering::Relaxed);
+        following.keep("25.4 cm", "allowed");
+        let source = kept.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(source.as_deref(), Some("allowed"));
     }
 
     // The tests are not signed with Hako's profile, and nor is a build made by
