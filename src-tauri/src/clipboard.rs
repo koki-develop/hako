@@ -51,9 +51,11 @@ struct Following {
 #[expect(dead_code, reason = "the clipboard history is to start it")]
 impl Clipboard {
     /// Keeps each copy made from now on in the history that `open` opens, on a
-    /// thread of its own. Called on the main thread.
+    /// thread of its own, and tells `converted` the number of each clip that has
+    /// a new smaller image. Called on the main thread.
     pub fn follow(
         open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
+        converted: impl Fn(i64) + Send + 'static,
     ) -> std::io::Result<Clipboard> {
         let executable = std::env::current_exe()?;
         let stopped = Arc::new(AtomicBool::new(false));
@@ -66,7 +68,12 @@ impl Clipboard {
                 let executable = executable.clone();
                 move |count| recorder::this_executable(&executable, count)
             },
-            keeper::keep_in(open, move || convert::this_executable(&executable), stop),
+            keeper::keep_in(
+                open,
+                move || convert::this_executable(&executable),
+                converted,
+                stop,
+            ),
         );
         let following = Arc::new(Mutex::new(Following {
             stopped,

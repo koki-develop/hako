@@ -7,12 +7,12 @@
 //! done while no other Hako can write to the history, or one could take the
 //! file of the other for such a file.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
 use super::files::{Key, Sealed, unseal};
-use super::{Clip, Digest, History, add_clip, touch};
+use super::{Clip, Digest, History, KEPT, add_clip, touch};
 use crate::clipboard::convert::Converted;
 use crate::clipboard::image::{About, Image, PNG};
 use crate::store::Failure;
@@ -64,17 +64,28 @@ impl History {
             .store
             .connection()
             .prepare("SELECT id, type, width, height FROM clip_images WHERE clip = ?1 ORDER BY id")?
-            .query_map([clip], |row| {
-                Ok(Stored {
-                    id: row.get(0)?,
-                    about: About {
-                        form: row.get(1)?,
-                        width: row.get(2)?,
-                        height: row.get(3)?,
-                    },
-                })
-            })?
+            .query_map([clip], stored)?
             .collect::<Result<_, _>>()?)
+    }
+
+    /// The images of all that [`list`](History::list) gives, by the number of the
+    /// clip.
+    pub fn list_images(&self, now: i64) -> Result<HashMap<i64, Vec<Stored>>, Failure> {
+        let mut images: HashMap<i64, Vec<Stored>> = HashMap::new();
+        for image in self
+            .store
+            .connection()
+            .prepare(
+                "SELECT clip_images.id, type, width, height, clip
+                FROM clip_images JOIN clips ON clips.id = clip
+                WHERE copied_at >= ?1 ORDER BY clip_images.id",
+            )?
+            .query_map([now - KEPT], |row| Ok((row.get(4)?, stored(row)?)))?
+        {
+            let (clip, image) = image?;
+            images.entry(clip).or_default().push(image);
+        }
+        Ok(images)
     }
 
     /// An image as it was copied, or the PNG that took the place of a TIFF.
@@ -151,21 +162,25 @@ impl History {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Keeps what was made of an image, unless that was deleted meanwhile or
-    /// another Hako converted it.
-    pub fn converted(&self, id: i64, converted: Converted) -> Result<(), Failure> {
+    /// Keeps what was made of an image, and gives the number of its clip. None
+    /// when it was deleted meanwhile, or another Hako converted it.
+    pub fn converted(&self, id: i64, converted: Converted) -> Result<Option<i64>, Failure> {
         let small = Sealed::new(converted.small).map_err(Failure::Other)?;
         let png = converted
             .png
             .map(Sealed::new)
             .transpose()
             .map_err(Failure::Other)?;
-        let replaced = self.change_with_files(|transaction| {
-            let waits = transaction
-                .prepare("SELECT 1 FROM clip_images WHERE id = ?1 AND small_file IS NULL")?
-                .exists([id])?;
-            if !waits {
-                return Ok(false);
+        let clip = self.change_with_files(|transaction| {
+            let clip = transaction
+                .query_row(
+                    "SELECT clip FROM clip_images WHERE id = ?1 AND small_file IS NULL",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if clip.is_none() {
+                return Ok(None);
             }
             self.write(&small)?;
             transaction.execute(
@@ -179,14 +194,14 @@ impl History {
                     params![id, PNG, png.name, png.key],
                 )?;
             }
-            Ok(png.is_some())
+            Ok(clip)
         })?;
-        if replaced {
+        if clip.is_some() && png.is_some() {
             // The key of the TIFF is still in the file of the database.
             self.mark_left_over();
             self.clean();
         }
-        Ok(())
+        Ok(clip)
     }
 
     /// Deletes the files that no row is about. A failure is only recorded: what
@@ -241,6 +256,18 @@ impl History {
     }
 }
 
+/// An image of a row that starts with its id, type, width and height.
+fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
+    Ok(Stored {
+        id: row.get(0)?,
+        about: About {
+            form: row.get(1)?,
+            width: row.get(2)?,
+            height: row.get(3)?,
+        },
+    })
+}
+
 /// Begins a change that no other Hako can write during.
 fn begin(connection: &mut Connection) -> Result<Transaction<'_>, Failure> {
     Ok(connection.transaction_with_behavior(TransactionBehavior::Immediate)?)
@@ -256,7 +283,7 @@ mod tests {
     use std::time::Duration;
 
     use super::super::key::testing::Memory;
-    use super::super::{FILE_NAME, IMAGES, KEPT, Kind};
+    use super::super::{FILE_NAME, IMAGES, Kind};
     use super::*;
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
@@ -371,6 +398,21 @@ mod tests {
             .map(|stored| stored.about)
             .collect();
         assert_eq!(about, images.map(|image| image.about));
+    }
+
+    #[test]
+    fn lists_the_images_of_each_clip_with_their_size() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        keep(&history, NOW - KEPT - 1, &[&png("too old")]);
+        let two = keep(&history, NOW, &[&png("one"), &image(TIFF, 5, 6, "two")]);
+        let one = keep(&history, NOW, &[&png("three")]);
+
+        let listed = history.list_images(NOW).unwrap();
+
+        let expected = [two, one].map(|clip| (clip, history.images(clip).unwrap()));
+        assert_eq!(listed, HashMap::from(expected));
+        assert_eq!((listed[&two][1].about.width, listed[&two].len()), (5, 2));
     }
 
     #[test]

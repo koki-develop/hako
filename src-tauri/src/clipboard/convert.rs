@@ -17,7 +17,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::history::History;
-use super::image::{self, Image, Images, PNG, SMALL, TIFF};
+use super::image::{self, Image, Images, PNG, TIFF};
 use super::message::{self, End, Sender};
 use super::platform::end_this_process_after;
 use crate::store::Failure;
@@ -45,13 +45,15 @@ pub struct Converted {
 
 /// Converts the images of the history that wait for it, and those that come
 /// after each call of what this gives. `command` starts the process that
-/// converts one.
+/// converts one, and `converted` is told the number of each clip that has a new
+/// smaller image.
 ///
 /// An image that cannot be converted stays as it is. It is tried again when Hako
 /// starts again, and does not hold up the others until then.
 pub fn convert_all(
     history: Arc<History>,
     command: impl Fn() -> Command + Send + 'static,
+    converted: impl Fn(i64) + Send + 'static,
 ) -> impl Fn() + Send + 'static {
     let (sender, more) = mpsc::channel();
     // For those that were not converted when Hako ended.
@@ -59,7 +61,7 @@ pub fn convert_all(
     thread::spawn(move || {
         let mut failed = HashSet::new();
         for () in more {
-            if let Err(error) = convert_waiting(&history, &command, &mut failed) {
+            if let Err(error) = convert_waiting(&history, &command, &converted, &mut failed) {
                 log::error!(
                     "could not look for images to convert: {}",
                     error.into_message()
@@ -76,6 +78,7 @@ pub fn convert_all(
 fn convert_waiting(
     history: &History,
     command: &impl Fn() -> Command,
+    converted: &impl Fn(i64),
     failed: &mut HashSet<i64>,
 ) -> Result<(), Failure> {
     // Asked again after each, as a newer one can have come.
@@ -84,18 +87,23 @@ fn convert_waiting(
         .into_iter()
         .find(|id| !failed.contains(id))
     {
-        if let Err(error) = convert_one(history, command(), id) {
-            log::error!("could not convert image {id}: {error}");
-            failed.insert(id);
+        match convert_one(history, command(), id) {
+            Ok(Some(clip)) => converted(clip),
+            // It was deleted meanwhile.
+            Ok(None) => {}
+            Err(error) => {
+                log::error!("could not convert image {id}: {error}");
+                failed.insert(id);
+            }
         }
     }
     Ok(())
 }
 
-fn convert_one(history: &History, command: Command, id: i64) -> Result<(), String> {
+/// Converts an image, and gives the number of its clip.
+fn convert_one(history: &History, command: Command, id: i64) -> Result<Option<i64>, String> {
     let Some(image) = history.image(id).map_err(Failure::into_message)? else {
-        // It was deleted meanwhile.
-        return Ok(());
+        return Ok(None);
     };
     let converted = convert(command, &image)?;
     history
@@ -170,7 +178,7 @@ fn answer(images: &impl Images, from: impl Read, to: impl Write) -> io::Result<(
         return Ok(());
     };
     let mut sender = Sender::new(to);
-    let Some(small) = images.small(&image.data, SMALL) else {
+    let Some(small) = images.small(&image.data, image.about.small()) else {
         return sender.ended(End::NoImage);
     };
     sender.content(SMALL_ITEM, PNG, &small)?;
@@ -309,8 +317,16 @@ mod tests {
         let icon = image(PNG, 80, 80, "an icon");
         let (photo_id, icon_id) = (keep(&history, NOW, &photo), keep(&history, NOW, &icon));
 
-        let _more = convert_all(Arc::clone(&history), plays(&folder));
+        let (sender, told) = mpsc::channel();
+        let _more = convert_all(Arc::clone(&history), plays(&folder), move |clip| {
+            sender.send(clip).unwrap();
+        });
 
+        // Of each, once it is there.
+        for (clip, _) in history.list(NOW).unwrap() {
+            assert_eq!(told.recv_timeout(PATIENCE), Ok(clip));
+            assert!(small(&history, history.images(clip).unwrap()[0].id).is_some());
+        }
         assert_eq!(
             wait_for_small(&history, photo_id),
             "public.png 900x600 a cat"
@@ -324,6 +340,17 @@ mod tests {
     }
 
     #[test]
+    fn a_long_image_is_not_made_as_small() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        let id = keep(&history, NOW, &image(PNG, 1200, 9000, "a page"));
+
+        let _more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
+
+        assert_eq!(wait_for_small(&history, id), "public.png 760x5700 a page");
+    }
+
+    #[test]
     fn a_png_takes_the_place_of_a_tiff_unless_it_cannot_show_the_same() {
         let folder = Folder::new();
         let history = open(&folder);
@@ -331,7 +358,7 @@ mod tests {
         let print_id = keep(&history, NOW - 1, &print);
         let id = keep(&history, NOW, &image(TIFF, 3000, 2000, "a cat"));
 
-        let _more = convert_all(Arc::clone(&history), plays(&folder));
+        let _more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
 
         wait_for_small(&history, id);
         assert_eq!(
@@ -350,7 +377,7 @@ mod tests {
         let folder = Folder::new();
         let history = open(&folder);
         let first = keep(&history, NOW - 3, &image(PNG, 3, 2, WAITS));
-        let more = convert_all(Arc::clone(&history), plays(&folder));
+        let more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
         wait("it begins", || !log(&folder).is_empty());
         let mut ids = vec![first];
         for (copied_at, shows) in [(NOW - 2, "2"), (NOW, "4"), (NOW - 1, "3")] {
@@ -382,7 +409,7 @@ mod tests {
             let bad_id = keep(&history, NOW, &bad);
             let tried = || log(&folder).iter().filter(|line| *line == begins).count();
 
-            let more = convert_all(Arc::clone(&history), plays(&folder));
+            let more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
             wait_for_small(&history, next);
             let later = keep(&history, NOW, &image(PNG, 3, 2, "later"));
             more();
@@ -392,7 +419,7 @@ mod tests {
             assert_eq!(small(&history, bad_id), None);
             assert_eq!(history.image(bad_id).unwrap().unwrap(), bad);
 
-            let _more = convert_all(Arc::clone(&history), plays(&folder));
+            let _more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
             wait("it is tried again", || tried() == 2);
         }
     }
@@ -405,7 +432,7 @@ mod tests {
         let id = keep(&open(), NOW, &image(TIFF, 3, 2, "a cat"));
 
         let history = open();
-        let _more = convert_all(Arc::clone(&history), plays(&folder));
+        let _more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
 
         assert_eq!(wait_for_small(&history, id), "public.png 3x2 a cat");
     }
@@ -416,7 +443,7 @@ mod tests {
         let history = open(&folder);
         let next = keep(&history, NOW - 1, &image(PNG, 3, 2, "next"));
         let id = keep(&history, NOW, &image(TIFF, 3, 2, WAITS));
-        let _more = convert_all(Arc::clone(&history), plays(&folder));
+        let _more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
         wait("it begins", || !log(&folder).is_empty());
 
         let (clip, _) = history.list(NOW).unwrap()[0];

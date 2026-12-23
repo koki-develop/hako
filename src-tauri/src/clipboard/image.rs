@@ -29,8 +29,16 @@ const FORMS: [&str; 5] = [
 /// it.
 const EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "heic", "gif", "tif", "tiff"];
 
-/// The longer side of the smaller image, in pixels: twice that of the preview.
-pub const SMALL: u32 = 900;
+/// The longer side of the smaller image, in pixels, which is as sharp as the
+/// preview can show it.
+const SMALL: u32 = 900;
+
+/// An image whose sides differ by more than this many times, such as a
+/// screenshot of a whole page, is shown as wide as the preview and scrolled.
+/// These are its shorter side then, and the most its longer one can be.
+const LONG: u32 = 3;
+const SMALL_ACROSS: u32 = 760;
+const SMALL_ALONG: u32 = 8000;
 
 /// An image as it was copied.
 #[derive(Clone, PartialEq)]
@@ -54,6 +62,22 @@ pub struct About {
     /// In pixels, as it is shown: a photo can be stored on its side.
     pub width: u32,
     pub height: u32,
+}
+
+impl About {
+    /// The longer side its smaller image has, unless it has a shorter one
+    /// itself.
+    pub fn small(&self) -> u32 {
+        let (long, short) = (
+            u64::from(self.width.max(self.height)),
+            u64::from(self.width.min(self.height)),
+        );
+        if long <= short * u64::from(LONG) {
+            return SMALL;
+        }
+        let along = long * u64::from(SMALL_ACROSS) / short.max(1);
+        u32::try_from(along).map_or(SMALL_ALONG, |along| along.min(SMALL_ALONG))
+    }
 }
 
 /// What macOS does with images.
@@ -165,6 +189,22 @@ mod tests {
         }
         for data in ["org.webmproject.webp 3x2 a cat", "public.png", ""] {
             assert_eq!(read(&Fake, data.into()), None, "{data}");
+        }
+    }
+
+    #[test]
+    fn a_long_image_stays_wide_enough_to_be_read() {
+        for (width, height, small) in [
+            (6000, 4000, 900),
+            (900, 2700, 900),
+            (900, 2701, 2280),
+            (1200, 9000, 5700),
+            (9000, 1200, 5700),
+            (1200, 90_000, 8000),
+            (1, u32::MAX, 8000),
+        ] {
+            let about = image(PNG, width, height, "a page").about;
+            assert_eq!(about.small(), small, "{width}x{height}");
         }
     }
 

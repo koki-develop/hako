@@ -18,11 +18,12 @@ use crate::store::Failure;
 pub fn keep_in(
     open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
     convert: impl Fn() -> Command + Send + 'static,
+    converted: impl Fn(i64) + Send + 'static,
     stop: impl FnOnce() + Send + 'static,
 ) -> impl FnMut(Copied) + Send + 'static {
     let (sender, copies) = mpsc::channel();
     thread::spawn(move || {
-        if let Err(error) = write_all(open, convert, copies) {
+        if let Err(error) = write_all(open, convert, converted, copies) {
             log::error!("nothing more is kept in the clipboard history: {error}");
             stop();
         }
@@ -38,10 +39,11 @@ pub fn keep_in(
 fn write_all(
     open: impl FnOnce() -> Result<Arc<History>, String>,
     convert: impl Fn() -> Command + Send + 'static,
+    converted: impl Fn(i64) + Send + 'static,
     copies: impl IntoIterator<Item = Copied>,
 ) -> Result<(), String> {
     let history = open()?;
-    let convert_new = convert::convert_all(Arc::clone(&history), convert);
+    let convert_new = convert::convert_all(Arc::clone(&history), convert, converted);
     for copied in copies {
         let is_images = matches!(copied.what, What::Images(_));
         match write(&history, copied) {
@@ -161,7 +163,7 @@ mod tests {
         let folder = Folder::new();
         let history = open(&folder);
         let opened = Arc::clone(&history);
-        let recorder = Recorder::new(plays, keep_in(move || Ok(opened), nothing, || {}));
+        let recorder = Recorder::new(plays, keep_in(move || Ok(opened), nothing, |_| {}, || {}));
         let mut watch = Watch::new(READS - 1, Some("com.apple.Safari".to_owned()));
 
         let found = watch.look(READS, || Access::AlwaysAllowed).unwrap();
@@ -185,7 +187,7 @@ mod tests {
             command.arg(PATIENCE.as_secs().to_string());
             command
         };
-        let mut keep = keep_in(move || Ok(opened), hangs, || {});
+        let mut keep = keep_in(move || Ok(opened), hangs, |_| {}, || {});
         let images = |shows: &str| Copied {
             what: What::Images(vec![image(TIFF, 3, 2, shows)]),
             ..text("")
@@ -224,6 +226,7 @@ mod tests {
                 Ok(opened)
             },
             nothing,
+            |_| {},
             || {},
         );
         keep(text("first"));
@@ -285,7 +288,7 @@ mod tests {
                 pages(1_000_000);
             }
         });
-        write_all(|| Ok(Arc::clone(&history)), nothing, copies).unwrap();
+        write_all(|| Ok(Arc::clone(&history)), nothing, |_| {}, copies).unwrap();
 
         assert_eq!(texts(&history), ["small"]);
     }
@@ -296,7 +299,7 @@ mod tests {
         let history = open(&folder);
         write(&history, text("before")).unwrap();
         let (stop, stopped) = stopped();
-        let mut keep = keep_in(move || Ok(history), nothing, stop);
+        let mut keep = keep_in(move || Ok(history), nothing, |_| {}, stop);
         let path = folder.join("history.db");
         let size = std::fs::metadata(&path).unwrap().len();
         std::fs::write(&path, vec![b'x'; usize::try_from(size).unwrap()]).unwrap();
@@ -311,7 +314,7 @@ mod tests {
     #[test]
     fn stops_when_the_history_cannot_be_opened() {
         let (stop, stopped) = stopped();
-        let mut keep = keep_in(|| Err("no key".to_owned()), nothing, stop);
+        let mut keep = keep_in(|| Err("no key".to_owned()), nothing, |_| {}, stop);
         stopped.recv_timeout(PATIENCE).unwrap();
         keep(text("lost"));
     }
