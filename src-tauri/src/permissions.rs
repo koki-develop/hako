@@ -332,7 +332,8 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-fn close(app: &AppHandle) {
+/// Closes the window with the permissions.
+pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL)
         && let Err(error) = window.close()
     {

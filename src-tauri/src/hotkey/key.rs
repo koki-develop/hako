@@ -6,13 +6,17 @@ use serde::{Deserialize, Serialize};
 
 /// The V of an American keyboard.
 const V: u16 = 9;
-const RETURN: u16 = 36;
+pub const RETURN: u16 = 36;
 const TAB: u16 = 48;
 const SPACE: u16 = 49;
 const DELETE: u16 = 51;
 const ESCAPE: u16 = 53;
 const ENTER: u16 = 76;
 const FORWARD_DELETE: u16 = 117;
+pub const LEFT: u16 = 123;
+pub const RIGHT: u16 = 124;
+pub const DOWN: u16 = 125;
+pub const UP: u16 = 126;
 
 /// F1 to F20, in order.
 const FUNCTION_KEYS: [u16; 20] = [
@@ -22,10 +26,10 @@ const FUNCTION_KEYS: [u16; 20] = [
 /// The keys that move, with what they read as. macOS marks these as pressed
 /// with fn whether it is held or not, and the function keys too.
 const MOVING_KEYS: [(u16, &str); 10] = [
-    (123, "←"),
-    (124, "→"),
-    (125, "↓"),
-    (126, "↑"),
+    (LEFT, "←"),
+    (RIGHT, "→"),
+    (DOWN, "↓"),
+    (UP, "↑"),
     (115, "↖"),
     (119, "↘"),
     (116, "⇞"),
@@ -92,6 +96,16 @@ impl Hotkey {
         shift: true,
         command: true,
     };
+
+    pub const fn control_option(key: u16) -> Hotkey {
+        Hotkey {
+            key,
+            control: true,
+            option: true,
+            shift: false,
+            command: false,
+        }
+    }
 
     pub fn has_modifiers(&self) -> bool {
         self.control || self.option || self.shift || self.command

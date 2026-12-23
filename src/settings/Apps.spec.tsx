@@ -5,10 +5,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { AppId, Hotkeys, How, InUse } from "../backend";
+import { firstHotkeys } from "../testing";
 import Apps from "./Apps";
 import type { AppRow } from "./backend";
-
-const hotkeys: Hotkeys = { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" };
 
 let calls: { command: string; args: Record<string, unknown> }[];
 // What Rust has for what is typed. A test can hand back a promise to decide when it
@@ -48,7 +47,7 @@ beforeEach(() => {
           await settle();
         };
         end = async (how = "chosen") => {
-          resolve({ how, hotkeys });
+          resolve({ how, hotkeys: firstHotkeys });
           await settle();
         };
       });
@@ -169,7 +168,7 @@ test("a row pressed waits for the keys, and shows the hotkey they became", async
   await end();
   // Where it was, though it comes first once the page opens again.
   expect(listed()).toEqual(["Slack⌥ S", "Safari⌥ F", "Zoomなし"]);
-  expect(hotkeysChosen).toHaveBeenCalledWith(hotkeys);
+  expect(hotkeysChosen).toHaveBeenCalledWith(firstHotkeys);
   expect(document.activeElement).toBe(button("Safari"));
 });
 

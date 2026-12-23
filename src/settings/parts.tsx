@@ -70,6 +70,8 @@ export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
 
 type HotkeyRowProps = {
   name: string;
+  // Shown before the name.
+  icon?: ReactNode;
   action: Action;
   // Nothing when they are not known: it cannot be pressed then.
   hotkeys: Hotkeys | undefined;
@@ -80,7 +82,7 @@ type HotkeyRowProps = {
 
 // Pressed, the hotkey waits for the keys to become, until it has them or
 // something else is pressed. Keys that another action has are said under it.
-export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyRowProps) {
+export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: HotkeyRowProps) {
   const { choosing, inUse, start, stop, replace, remove } = useChoosing(action, onChosen);
   const hotkey = hotkeys?.[action];
   const row = useRef<HTMLDivElement>(null);
@@ -101,7 +103,10 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
 
   return (
     <div className="row" ref={row}>
-      <span id={nameId}>{name}</span>
+      <span id={nameId} className="hotkey-name">
+        {icon}
+        {name}
+      </span>
       <span className="hotkey-field">
         <button
           ref={field}

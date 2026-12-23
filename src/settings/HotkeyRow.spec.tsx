@@ -3,7 +3,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Action, Hotkeys, InUse } from "../backend";
+import type { Hotkeys, InUse } from "../backend";
+import { firstHotkeys } from "../testing";
 import { HotkeyRow } from "./parts";
 
 const taken: InUse = {
@@ -32,19 +33,19 @@ beforeEach(() => {
   });
 });
 
-const names: Record<Action, string> = {
+const names = {
   launcher: "ランチャーを開く",
   clipboardHistory: "履歴を開く",
 };
 
-function show(action: Action, hotkey: string | null, required = false) {
+function show(action: keyof typeof names, hotkey: string | null, required = false) {
   const onChosen = vi.fn();
   render(
     <HotkeyRow
       name={names[action]}
       action={action}
       required={required}
-      hotkeys={{ launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V", [action]: hotkey }}
+      hotkeys={{ ...firstHotkeys, [action]: hotkey }}
       onChosen={onChosen}
     />,
   );
@@ -70,7 +71,7 @@ test("an action without a hotkey says so, and can be given one", async () => {
   expect(screen.getByRole("button", { name: "履歴を開く なし" })).toBe(field());
   press(field());
   expect(field().textContent).toBe("キーを押してください");
-  const chosen = { launcher: "⌥ Space", clipboardHistory: "⌥ H" };
+  const chosen = { ...firstHotkeys, clipboardHistory: "⌥ H" };
   await end(chosen);
   expect(onChosen).toHaveBeenCalledWith(chosen);
 });
@@ -88,7 +89,7 @@ test("the second click of a double click on the button does not choose again", a
   show("clipboardHistory", "⇧ ⌘ V");
   press(field());
   press(button("なしにする")!);
-  await end({ launcher: "⌥ Space", clipboardHistory: null });
+  await end({ ...firstHotkeys, clipboardHistory: null });
   fireEvent.click(field(), { detail: 2 });
   expect(calls).toEqual(["choose_hotkey", "remove_hotkey"]);
 });
@@ -110,7 +111,7 @@ test("keys that are in use can be taken from the action that has them", async ()
   press(button("置き換える")!);
   expect(calls).toEqual(["choose_hotkey", "replace_hotkey"]);
   expect(document.activeElement).toBe(field());
-  await end({ launcher: "⇧ ⌘ V", clipboardHistory: null });
+  await end({ ...firstHotkeys, launcher: "⇧ ⌘ V", clipboardHistory: null });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

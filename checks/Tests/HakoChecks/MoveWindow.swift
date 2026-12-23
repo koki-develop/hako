@@ -1,0 +1,234 @@
+import CoreGraphics
+import Foundation
+import HakoDriver
+import Testing
+
+/// The places a window is moved to, each with its hotkey.
+private enum Place: String, CaseIterable {
+    case leftHalf, rightHalf, topHalf, bottomHalf, maximized
+
+    func press() async throws {
+        let key: Key =
+            switch self {
+            case .leftHalf: .left
+            case .rightHalf: .right
+            case .topHalf: .up
+            case .bottomHalf: .down
+            case .maximized: .enter
+            }
+        try await Keyboard.press(key, [.maskControl, .maskAlternate])
+    }
+
+    /// The part of the area it is.
+    func frame(in area: CGRect) -> CGRect {
+        let left = (area.width / 2).rounded(.down)
+        let top = (area.height / 2).rounded(.down)
+        return switch self {
+        case .leftHalf: area.divided(atDistance: left, from: .minXEdge).slice
+        case .rightHalf: area.divided(atDistance: left, from: .minXEdge).remainder
+        case .topHalf: area.divided(atDistance: top, from: .minYEdge).slice
+        case .bottomHalf: area.divided(atDistance: top, from: .minYEdge).remainder
+        case .maximized: area
+        }
+    }
+}
+
+extension Checks {
+    /// Moving the window of another app with a hotkey.
+    @Suite struct MoveWindow {
+        @Test("each hotkey moves the window in front, also from the launcher, which it closes")
+        func moves() async throws {
+            try await withPermission { hako in
+                let area = try await Desktop.usableArea()
+                try await TextEdit.typeInEmptyDocument("1")
+                // Each after one that shares no side with it, too.
+                let order: [Place] = [
+                    .leftHalf, .rightHalf, .bottomHalf, .topHalf, .maximized, .rightHalf,
+                    .leftHalf, .bottomHalf, .maximized,
+                ]
+                for place in order {
+                    try await place.press()
+                    try await waitTextEdit(at: place.frame(in: area), hako, "\(place)")
+                }
+                try await Place.maximized.press()
+                try await waitRecord(hako, "moved a window: Before")
+                try await waitTextEdit(at: area, hako, "maximized again")
+
+                try await showLauncher(hako)
+                try await Place.leftHalf.press()
+                try await Launcher.waitHidden(hako, "the hotkey hides the launcher")
+                try await waitTextEdit(
+                    at: Place.leftHalf.frame(in: area), hako, "leftHalf over the launcher")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard")
+
+                try hako.openAgain()
+                try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
+                try await Place.topHalf.press()
+                try await Launcher.waitHidden(hako, "the hotkey hides the launcher again")
+                try await waitTextEdit(
+                    at: Place.topHalf.frame(in: area), hako, "topHalf over a Hako in front")
+            }
+        }
+
+        @Test("a window that does not get that small keeps to the side it was sent to")
+        func least() async throws {
+            let area = try await Desktop.usableArea()
+            let least = CGSize(width: (area.width * 0.6).rounded(), height: 300)
+            let app = try OneWindowApp(least: least)
+            defer { app.quit() }
+            try await withPermission { hako in
+                try await app.waitInFront()
+                for (place, x) in [
+                    (Place.rightHalf, area.maxX - least.width), (.leftHalf, area.minX),
+                ] {
+                    let wanted = CGRect(
+                        x: x, y: area.minY, width: least.width, height: area.height)
+                    try await place.press()
+                    try await waitWindow(of: app, at: wanted, hako, "\(place)")
+                    let moved = try Record.count("moved a window: Now")
+                    try await place.press()
+                    try await waitRecord(hako, "moved a window: Before")
+                    try check(
+                        try Record.count("moved a window: Now") == moved,
+                        "the window moved again to where it was")
+                    try await waitWindow(of: app, at: wanted, hako, "\(place) again")
+                }
+            }
+        }
+
+        @Test("a window of one size goes to its side, and is not moved to fill the display")
+        func fixed() async throws {
+            let area = try await Desktop.usableArea()
+            let app = try OneWindowApp(fixed: true)
+            defer { app.quit() }
+            try await withPermission { hako in
+                try await app.waitInFront()
+                let size = try app.frame().size
+                try await Place.rightHalf.press()
+                let wanted = CGRect(
+                    x: area.maxX - size.width,
+                    y: area.minY + ((area.height - size.height) / 2).rounded(.down),
+                    width: size.width, height: size.height)
+                try await waitWindow(of: app, at: wanted, hako, "rightHalf")
+                try await Place.maximized.press()
+                try await waitRecord(hako, "a window was not moved: FixedSize")
+                try await waitWindow(of: app, at: wanted, hako, "maximized")
+            }
+        }
+
+        @Test("full screen, a sheet and the settings of Hako are left as they are")
+        func leaves() async throws {
+            try await withPermission { hako in
+                try await TextEdit.typeInEmptyDocument("1")
+                try await TextEdit.setFullScreen(true, in: hako)
+                try await Place.leftHalf.press()
+                try await waitRecord(hako, "a window was not moved: FullScreen")
+                try await TextEdit.setFullScreen(false, in: hako)
+
+                let app = try OneWindowApp(sheet: true)
+                defer { app.quit() }
+                try await app.waitInFront()
+                let before = try app.frame()
+                try await Place.leftHalf.press()
+                try await waitRecord(hako, "a window was not moved: NotAWindow")
+                try check(try app.frame() == before, "the window under the sheet moved")
+
+                try await WayIn.menuBar.open(hako)
+                let settings = try SettingsWindow.frame(of: hako)
+                try await Place.leftHalf.press()
+                try await holds("the settings stay as they are", in: hako, for: .seconds(1)) {
+                    try SettingsWindow.isInFront(hako)
+                        && SettingsWindow.frame(of: hako) == settings
+                }
+            }
+        }
+
+        @Test("without the permission its window opens, and the first press after only closes it")
+        func permission() async throws {
+            try await withPermission(given: false) { hako in
+                let area = try await Desktop.usableArea()
+                try await TextEdit.typeInEmptyDocument("1")
+                let before = try TextEdit.frame()
+                try await Place.leftHalf.press()
+                try await PermissionsWindow.waitInFront(hako, "the hotkey shows the permissions")
+                try check(PermissionsWindow.switches(of: hako) == [false], "one is asked for")
+                try Permission.give()
+                try await wait(for: "the switch turns on", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [true]
+                }
+                try await Place.leftHalf.press()
+                try await PermissionsWindow.waitClosed(hako, "the hotkey is pressed over them")
+                try await TextEdit.waitInFront(in: hako)
+                try check(try TextEdit.frame() == before, "the window moved unseen")
+                try await Place.leftHalf.press()
+                try await waitTextEdit(at: Place.leftHalf.frame(in: area), hako, "leftHalf")
+            }
+        }
+
+        @Test("another hotkey chosen in the settings moves the window, and the first no longer")
+        func chosen() async throws {
+            let pressed = Pressed.controlOptionK
+            try await withPermission { hako in
+                let area = try await Desktop.usableArea()
+                try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.windows, in: hako)
+                try await startChoosing(hako, of: .rightHalf)
+                try await pressed.press()
+                try await waitHotkey(pressed.name, hako, of: .rightHalf)
+                try await TextEdit.typeInEmptyDocument("1")
+                try await pressed.press()
+                let right = Place.rightHalf.frame(in: area)
+                try await waitTextEdit(at: right, hako, "the hotkey that was chosen")
+                try await Place.maximized.press()
+                try await waitTextEdit(at: area, hako, "maximized")
+                try await Place.rightHalf.press()
+                try await holds("the first hotkey does nothing", in: hako, for: .seconds(1)) {
+                    isNear(try TextEdit.frame(), area)
+                }
+            }
+        }
+    }
+}
+
+/// Starts Hako in the background, opened as it has to be for the permission to count.
+private func withPermission(given: Bool = true, _ body: (Hako) async throws -> Void) async throws {
+    if given { try Permission.give() } else { try Permission.forget() }
+    defer { try? Permission.forget() }
+    try await withHako(japanese + ["--login"], start: .opened) { hako in
+        try await Record.wait(
+            for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")
+        try await body(hako)
+    }
+}
+
+/// macOS and the apps round where a window goes.
+private func isNear(_ frame: CGRect?, _ other: CGRect) -> Bool {
+    guard let frame else { return false }
+    return abs(frame.minX - other.minX) <= 1 && abs(frame.minY - other.minY) <= 1
+        && abs(frame.width - other.width) <= 1 && abs(frame.height - other.height) <= 1
+}
+
+private func waitTextEdit(at wanted: CGRect, _ hako: Hako, _ what: String) async throws {
+    try await wait(
+        for: "\(what) puts TextEdit at \(wanted)", in: hako,
+        seen: "it is at \((try? TextEdit.frame()) ?? .null)"
+    ) {
+        isNear(try? TextEdit.frame(), wanted)
+    }
+}
+
+private func waitWindow(
+    of app: OneWindowApp, at wanted: CGRect, _ hako: Hako, _ what: String
+) async throws {
+    try await wait(
+        for: "\(what) puts the window at \(wanted)", in: hako,
+        seen: "it is at \((try? app.frame()) ?? .null)"
+    ) {
+        isNear(try? app.frame(), wanted)
+    }
+}
+
+private func waitRecord(_ hako: Hako, _ line: String) async throws {
+    try await Record.wait(for: "the record says \"\(line)\"", in: hako, lines: line)
+}

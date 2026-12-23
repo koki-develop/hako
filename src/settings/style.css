@@ -242,6 +242,26 @@ button:focus-visible {
   border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
 }
 
+.hotkey-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.place-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: color-mix(in srgb, CanvasText 78%, transparent);
+  fill: currentColor;
+}
+
+.place-icon rect {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+}
+
 .hotkey-field {
   position: relative;
   flex: none;
