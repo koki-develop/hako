@@ -1,6 +1,7 @@
 mod apps;
 mod autostart;
 mod bundle;
+mod calculation;
 #[cfg_attr(
     not(test),
     expect(
@@ -10,6 +11,7 @@ mod bundle;
 )]
 mod clipboard;
 mod commands;
+mod copying;
 mod dialog;
 mod displays;
 mod hotkey;
@@ -160,6 +162,7 @@ pub fn run() {
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            copying::copy_answer,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,

@@ -12,8 +12,9 @@ mod scan;
 mod testing;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
@@ -27,6 +28,11 @@ use crate::opening::{self, Target};
 
 /// The kind of the items the apps are listed as. An app's key is its path.
 const KIND: &str = "app";
+
+/// How long an app has to quit before it comes to the front. Most are gone by
+/// then, and the user sees nothing. One that is not may ask about what is not
+/// saved, and macOS leaves that behind the windows of the app in front.
+const TO_QUIT: Duration = Duration::from_secs(1);
 
 /// The apps, as a source of the launcher's items. Clones share one list.
 #[derive(Clone)]
@@ -121,8 +127,8 @@ impl Source for Apps {
     }
 
     /// Hides the launcher and asks macOS to quit the app at `path`. An app asked
-    /// to quit can ask the user about what is not saved and stay: whether it is
-    /// gone is not waited for.
+    /// to quit can ask the user about what is not saved and stay, so the outcome
+    /// does not wait for it to be gone: it comes to the front later.
     fn act(&self, app: &AppHandle, path: &str, action: Action) -> Outcome {
         let path = match listed(&self.0, path) {
             Ok(path) => path,
@@ -137,7 +143,11 @@ impl Source for Apps {
             // The app that had the keyboard has it again first, so that what it
             // asks of the user can be answered.
             launcher::hide(&handle);
-            report.send(quit(&path, action));
+            let asked = quit(&path, action);
+            if let (Ok(processes), Action::Quit) = (&asked, action) {
+                bring_forward_what_stays(&handle, processes.clone());
+            }
+            report.send(asked.map(drop));
         });
         if let Err(error) = asked {
             let error = format!("Hako could not ask to quit an app: {error}");
@@ -158,9 +168,9 @@ fn running_as(path: &Path) -> Vec<i32> {
     )
 }
 
-/// Has every process of the app at `path` quit. One that quit by itself since it
-/// was listed is what the user wanted.
-fn quit(path: &Path, action: Action) -> Result<(), String> {
+/// Has every process of the app at `path` quit, and says which they were. One that
+/// quit by itself since it was listed is what the user wanted.
+fn quit(path: &Path, action: Action) -> Result<Vec<i32>, String> {
     let processes = running_as(path);
     let refused = processes
         .iter()
@@ -173,7 +183,38 @@ fn quit(path: &Path, action: Action) -> Result<(), String> {
         return Err(error);
     }
     log::info!("{action:?} for {} processes of {shown}", processes.len());
-    Ok(())
+    Ok(processes)
+}
+
+/// Brings what still runs of `processes` to the front after `TO_QUIT`. Not while
+/// the launcher shows again, which would lose the keyboard, but once it is hidden.
+/// Not at all when the user went to another app than the one in front now.
+fn bring_forward_what_stays(app: &AppHandle, processes: Vec<i32>) {
+    let app = app.clone();
+    let front = platform::in_front();
+    thread::spawn(move || {
+        let mut launcher_shows = true;
+        while launcher_shows {
+            thread::sleep(TO_QUIT);
+            let processes = processes.clone();
+            let (tell, told) = mpsc::channel();
+            // Looked and done in one turn of the main thread, which also shows the
+            // launcher and tells of the app in front.
+            let asked = app.run_on_main_thread(move || {
+                let shows = launcher::is_visible() == Some(true);
+                if !shows && platform::in_front() == front {
+                    processes.into_iter().for_each(platform::bring_forward);
+                }
+                // The one who asked waits for it.
+                let _ = tell.send(shows);
+            });
+            if let Err(error) = asked {
+                log::error!("failed to look whether an app quit: {error}");
+                return;
+            }
+            launcher_shows = told.recv().unwrap_or(false);
+        }
+    });
 }
 
 /// The path of the app at `path`, if it is in the list. Nothing else is

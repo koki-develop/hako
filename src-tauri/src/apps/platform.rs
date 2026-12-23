@@ -1,11 +1,11 @@
 //! What only macOS can do for the apps: the name the Finder shows for one,
-//! telling which run, and quitting one.
+//! telling which run, quitting one, and bringing one to the front.
 
 #[cfg(target_os = "macos")]
 mod imp {
     use std::path::{Path, PathBuf};
 
-    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
     use objc2_foundation::{NSFileManager, NSString, NSURL};
 
     use super::super::running::Process;
@@ -63,6 +63,26 @@ mod imp {
         };
         asked || app.isTerminated()
     }
+
+    /// The process of the app in front. Called on the main thread, as `running` is.
+    pub fn in_front() -> Option<i32> {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|app| app.processIdentifier())
+    }
+
+    /// Asks macOS to bring the app that runs as `process` to the front, if it still
+    /// does. The app is not opened for this, as one that quits just now would start
+    /// again.
+    pub fn bring_forward(process: i32) {
+        let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(process)
+        else {
+            return;
+        };
+        // Whether macOS took the request, not whether it brings the app there.
+        let taken = app.activateWithOptions(NSApplicationActivationOptions::empty());
+        log::info!("process {process} did not quit, asked to be in front: {taken}");
+    }
 }
 
 /// Linux builds are for checking and testing the code, so they name apps by
@@ -90,6 +110,12 @@ mod imp {
     pub fn quit(_process: i32, _by_force: bool) -> bool {
         false
     }
+
+    pub fn in_front() -> Option<i32> {
+        None
+    }
+
+    pub fn bring_forward(_process: i32) {}
 }
 
-pub use imp::{display_name, places, quit, running};
+pub use imp::{bring_forward, display_name, in_front, places, quit, running};
