@@ -74,11 +74,9 @@ mod imp {
         NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowDidResignKeyNotification,
         NSWindowLevel, NSWindowStyleMask,
     };
-    use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect};
+    use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{
-        CGEvent, CGEventField, CGRectContainsPoint, CGRectMakeWithDictionaryRepresentation,
-        CGWindowID, CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID,
-        kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
+        CGEvent, CGEventField, CGRectContainsPoint, CGWindowID, CGWindowListOption, kCGNullWindowID,
     };
     use objc2_foundation::{
         NSNotification, NSNotificationCenter, NSObjectNSDelayedPerforming, NSPoint, ns_string,
@@ -86,6 +84,7 @@ mod imp {
     use tauri::WebviewWindow;
 
     use super::{Left, Owner, keeps_from_the_menu, left_by_click};
+    use crate::system::listed;
 
     /// Over the windows other apps keep in front of the rest, which are on
     /// `NSFloatingWindowLevel`, and under the Dock. No other window of Hako is
@@ -426,50 +425,6 @@ mod imp {
                     && NSRunningApplication::runningApplicationWithProcessIdentifier(window.pid)
                         .is_none()
             })
-    }
-
-    /// A window as the window server lists it, of whichever process.
-    struct Listed {
-        pid: i32,
-        layer: i64,
-        frame: CGRect,
-    }
-
-    fn listed(option: CGWindowListOption, relative_to: CGWindowID) -> Vec<Listed> {
-        let Some(windows) = CGWindowListCopyWindowInfo(option, relative_to) else {
-            return Vec::new();
-        };
-        // SAFETY: this function returns an array of dictionaries, whose keys
-        // are strings.
-        let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFType>>() };
-        windows
-            .iter()
-            .filter_map(|window| {
-                let number = |key: &CFString| window.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
-                // SAFETY: the keys are constants of Core Graphics.
-                let (pid, layer, bounds) = unsafe {
-                    (
-                        number(kCGWindowOwnerPID)?,
-                        number(kCGWindowLayer)?,
-                        window.get(kCGWindowBounds)?,
-                    )
-                };
-                let mut frame = CGRect::default();
-                // SAFETY: the dictionary is read as a rectangle, and the
-                // rectangle it is written to lives until after the call.
-                let read = unsafe {
-                    CGRectMakeWithDictionaryRepresentation(
-                        bounds.downcast_ref::<CFDictionary>(),
-                        &mut frame,
-                    )
-                };
-                read.then_some(Listed {
-                    pid: i32::try_from(pid).ok()?,
-                    layer,
-                    frame,
-                })
-            })
-            .collect()
     }
 }
 

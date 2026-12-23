@@ -9,13 +9,14 @@
 //! by use (usage.rs), so a key never holds what the user typed or the content
 //! they work with (the text on the clipboard, say).
 
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::search::{self, Searchable};
+use crate::launcher;
+use crate::search::{self, Rank, Searchable};
 use crate::usage::{self, Usage};
 
 /// Tells the webview the items of a source have changed, so it searches again
@@ -35,6 +36,14 @@ pub trait Source: Send + Sync {
     /// its items used lately are.
     fn listed_when_empty(&self) -> bool {
         false
+    }
+
+    /// Whether the launcher waits to show at all until this source has listed its
+    /// items. One that takes long and that few people start Hako for says no: its
+    /// items then join the others later, but never among rows the user looks at
+    /// and typed nothing new for, which would move under their hands.
+    fn is_waited_for(&self) -> bool {
+        true
     }
 
     /// Brings its items up to date, which the launcher asks for each time it
@@ -146,8 +155,13 @@ pub struct Item {
     id: String,
     /// The name shown for it.
     name: String,
+    /// Where it is, shown after its name, when the name alone does not say.
+    place: Option<String>,
     /// The names it is found by, made with [`search::key`].
     keys: Vec<String>,
+    /// The words it is found by besides, made the same way.
+    words: Vec<String>,
+    rank: Rank,
     /// The address the page asks for its icon at.
     icon: String,
 }
@@ -168,9 +182,33 @@ impl Item {
         Item {
             id: format!("{kind}:{key}"),
             name,
+            place: None,
             keys,
+            words: Vec::new(),
+            rank: Rank::First,
             icon,
         }
+    }
+
+    /// The same item, shown with where it is.
+    pub fn at(self, place: String) -> Item {
+        Item {
+            place: Some(place),
+            ..self
+        }
+    }
+
+    /// The same item, also found by words it is not called by.
+    pub fn found_by(self, words: &[String]) -> Item {
+        Item {
+            words: words.iter().map(|word| search::key(word)).collect(),
+            ..self
+        }
+    }
+
+    /// The same item, further down the list.
+    pub fn ranked(self, rank: Rank) -> Item {
+        Item { rank, ..self }
     }
 
     #[cfg(test)]
@@ -182,6 +220,11 @@ impl Item {
     pub fn icon(&self) -> &str {
         &self.icon
     }
+
+    #[cfg(test)]
+    pub fn place(&self) -> Option<&str> {
+        self.place.as_deref()
+    }
 }
 
 impl Searchable for Item {
@@ -191,11 +234,18 @@ impl Searchable for Item {
     fn keys(&self) -> &[String] {
         &self.keys
     }
+    fn words(&self) -> &[String] {
+        &self.words
+    }
+    fn rank(&self) -> Rank {
+        self.rank
+    }
 }
 
 /// What the webview gets for a search: the items found, and whether every
 /// source had listed its items, so that the list is the one Hako has and not
-/// the one it has while it starts.
+/// the one it has while it starts. While nothing is typed, the sources that are
+/// not waited for do not count.
 #[derive(Debug, Serialize)]
 pub struct Answer {
     hits: Vec<Hit>,
@@ -207,6 +257,10 @@ pub struct Answer {
 pub struct Hit {
     id: String,
     name: String,
+    place: Option<String>,
+    /// Whether it is inside something that is listed too, which the page draws a
+    /// little smaller.
+    inside: bool,
     icon: String,
 }
 
@@ -215,6 +269,8 @@ impl From<&Item> for Hit {
         Hit {
             id: item.id.clone(),
             name: item.name.clone(),
+            place: item.place.clone(),
+            inside: item.rank != Rank::First,
             icon: item.icon.clone(),
         }
     }
@@ -236,35 +292,83 @@ pub fn parse(id: &str) -> Result<(&str, &str), String> {
 pub struct Items {
     sources: Vec<Box<dyn Source>>,
     usage: Arc<Usage>,
+    joined: Mutex<Joined>,
+}
+
+/// Which of the sources that are not waited for have joined the others, by kind,
+/// and the last search: its text, and whether it found nothing.
+#[derive(Default)]
+struct Joined {
+    kinds: Vec<&'static str>,
+    query: String,
+    found_nothing: bool,
 }
 
 impl Items {
     pub fn new(sources: Vec<Box<dyn Source>>, usage: Arc<Usage>) -> Items {
-        Items { sources, usage }
+        Items {
+            sources,
+            usage,
+            joined: Mutex::default(),
+        }
+    }
+
+    fn joined(&self) -> MutexGuard<'_, Joined> {
+        self.joined.lock().expect("what joined is never poisoned")
+    }
+
+    /// Whether the items of `source`, as `listed` has them, are in the list yet.
+    /// They are from the first time it has them that `can_join`.
+    fn has_joined(&self, source: &dyn Source, listed: &Listed, can_join: bool) -> bool {
+        let mut joined = self.joined();
+        let kind = source.kind();
+        if source.is_waited_for() || joined.kinds.contains(&kind) {
+            return true;
+        }
+        let joins = can_join && listed.complete;
+        if joins {
+            joined.kinds.push(kind);
+        }
+        joins
     }
 
     /// The items of every source that `query` finds at `now`, in one order,
-    /// best first, and whether every source had listed its items.
-    fn search(&self, query: &str, now: i64) -> Answer {
+    /// best first, and whether they were looked for among all there are (see
+    /// [`Answer`]). `seen` says whether the user sees the list.
+    fn search(&self, query: &str, now: i64, seen: bool) -> Answer {
+        let can_join = {
+            let last = self.joined();
+            last.query != query || last.found_nothing || !seen
+        };
         let weights = self.usage.weights(now);
         let weight = |item: &Item| weights.of(&item.id);
         let empty = search::is_blank(query);
-        let lists: Vec<(bool, Listed)> = self
+        let lists: Vec<_> = self
             .sources
             .iter()
-            .map(|source| (!empty || source.listed_when_empty(), source.listed()))
+            .map(|source| (source, source.listed()))
             .collect();
-        let complete = lists.iter().all(|(_, listed)| listed.complete);
-        let candidates = lists.iter().flat_map(|(all, listed)| {
+        let complete = lists
+            .iter()
+            .all(|(source, listed)| listed.complete || (empty && !source.is_waited_for()));
+        let lists: Vec<(bool, Listed)> = lists
+            .into_iter()
+            .filter(|(source, listed)| self.has_joined(source.as_ref(), listed, can_join))
+            .map(|(source, listed)| (!empty || source.listed_when_empty(), listed))
+            .collect();
+        let candidates = lists.iter().map(|(all, listed)| {
             listed
                 .items
                 .iter()
                 .filter(move |item| *all || weight(item) >= search::FREQUENT)
         });
-        let hits = search::search(candidates, query, weight)
+        let hits: Vec<Hit> = search::search(candidates, query, weight)
             .into_iter()
             .map(Hit::from)
             .collect();
+        let mut last = self.joined();
+        query.clone_into(&mut last.query);
+        last.found_nothing = hits.is_empty();
         Answer { hits, complete }
     }
 
@@ -292,11 +396,11 @@ pub fn changed(app: &AppHandle) {
     }
 }
 
-/// The items `query` finds, best first, and whether every source had listed
-/// its items.
+/// The items `query` finds, best first, and whether they were looked for among
+/// all there are.
 #[tauri::command]
-pub fn search_items(items: State<Items>, query: String) -> Answer {
-    items.search(&query, usage::now())
+pub fn search_items(app: AppHandle, items: State<Items>, query: String) -> Answer {
+    items.search(&query, usage::now(), launcher::is_seen(&app))
 }
 
 /// Runs the item with `id`, which has to be one a search returned, and
@@ -360,6 +464,8 @@ fn record_use(usage: &Usage, id: &str, outcome: &Result<(), String>, now: i64) -
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
     use super::*;
 
     /// A source of fixed items, which runs nothing.
@@ -367,7 +473,9 @@ mod tests {
         kind: &'static str,
         items: Arc<[Item]>,
         listed_when_empty: bool,
-        complete: bool,
+        /// How many times it is asked before it has listed its items.
+        starting: AtomicUsize,
+        waited_for: bool,
     }
 
     impl Source for Fixed {
@@ -375,11 +483,17 @@ mod tests {
             self.kind
         }
         fn listed(&self) -> Listed {
-            if self.complete {
-                Listed::complete(Arc::clone(&self.items))
-            } else {
+            let starting = self
+                .starting
+                .try_update(Relaxed, Relaxed, |left| left.checked_sub(1));
+            if starting.is_ok() {
                 Listed::not_yet()
+            } else {
+                Listed::complete(Arc::clone(&self.items))
             }
+        }
+        fn is_waited_for(&self) -> bool {
+            self.waited_for
         }
         fn listed_when_empty(&self) -> bool {
             self.listed_when_empty
@@ -396,7 +510,18 @@ mod tests {
     }
 
     fn source(kind: &'static str, names: &[&str], listed_when_empty: bool) -> Box<dyn Source> {
-        let items = names
+        Box::new(Fixed {
+            kind,
+            items: named(kind, names),
+            listed_when_empty,
+            starting: AtomicUsize::new(0),
+            waited_for: true,
+        })
+    }
+
+    /// Items of `kind`, each keyed by its name.
+    fn named(kind: &str, names: &[&str]) -> Arc<[Item]> {
+        names
             .iter()
             .map(|name| {
                 Item::new(
@@ -407,13 +532,7 @@ mod tests {
                     format!("icon://{name}"),
                 )
             })
-            .collect();
-        Box::new(Fixed {
-            kind,
-            items,
-            listed_when_empty,
-            complete: true,
-        })
+            .collect()
     }
 
     /// A source of `kind` that has not listed its items yet.
@@ -422,7 +541,20 @@ mod tests {
             kind,
             items: Arc::new([]),
             listed_when_empty: true,
-            complete: false,
+            starting: AtomicUsize::new(usize::MAX),
+            waited_for: true,
+        })
+    }
+
+    /// A source of `kind` nobody waits for, which has not listed `names` the
+    /// first `starting` times it is asked.
+    fn joins_later(kind: &'static str, names: &[&str], starting: usize) -> Box<dyn Source> {
+        Box::new(Fixed {
+            kind,
+            items: named(kind, names),
+            listed_when_empty: false,
+            starting: AtomicUsize::new(starting),
+            waited_for: false,
         })
     }
 
@@ -436,7 +568,7 @@ mod tests {
 
     fn ids(items: &Items, query: &str) -> Vec<String> {
         items
-            .search(query, NOW)
+            .search(query, NOW, true)
             .hits
             .into_iter()
             .map(|hit| hit.id)
@@ -488,9 +620,29 @@ mod tests {
             serde_json::json!({
                 "id": "app:/Applications/メモ.app",
                 "name": "メモ",
+                "place": null,
+                "inside": false,
                 "icon": "icon://localhost/1",
             })
         );
+    }
+
+    #[test]
+    fn gives_the_page_where_an_item_is_and_whether_it_is_inside_another() {
+        let item = |rank| {
+            Item::new("setting", "a", "消音".to_owned(), &[], String::new())
+                .at("システム設定 › サウンド".to_owned())
+                .ranked(rank)
+        };
+        for (rank, inside) in [
+            (Rank::First, false),
+            (Rank::Inside, true),
+            (Rank::FarInside, true),
+        ] {
+            let json = serde_json::to_value(Hit::from(&item(rank))).unwrap();
+            assert_eq!(json["place"], "システム設定 › サウンド");
+            assert_eq!(json["inside"], inside);
+        }
     }
 
     #[test]
@@ -502,8 +654,8 @@ mod tests {
             &["Notes".to_owned()],
             String::new(),
         );
-        assert_eq!(search::search([&item], "notes", |_| 0.0).len(), 1);
-        assert_eq!(search::search([&item], "めも", |_| 0.0).len(), 1);
+        assert_eq!(search::search([[&item]], "notes", |_| 0.0).len(), 1);
+        assert_eq!(search::search([[&item]], "めも", |_| 0.0).len(), 1);
     }
 
     #[test]
@@ -610,14 +762,70 @@ mod tests {
     #[test]
     fn answers_complete_once_every_source_has_listed_its_items() {
         let listed = sources(vec![fixed("app", &["Safari"]), fixed("clip", &[])]);
-        assert!(listed.search("", NOW).complete);
-        assert!(listed.search("saf", NOW).complete);
+        assert!(listed.search("", NOW, true).complete);
+        assert!(listed.search("saf", NOW, true).complete);
 
         let starting = sources(vec![fixed("app", &["Safari"]), not_listed_yet("clip")]);
-        let answer = starting.search("", NOW);
+        let answer = starting.search("", NOW, true);
         assert!(!answer.complete);
         // What the others have listed is still found.
         assert_eq!(answer.hits.len(), 1);
+    }
+
+    #[test]
+    fn does_not_wait_for_a_source_that_joins_later() {
+        let items = sources(vec![
+            fixed("app", &["Safari"]),
+            joins_later("setting", &["Sound"], 1),
+        ]);
+        let answer = items.search("", NOW, true);
+        assert!(answer.complete);
+        assert_eq!(answer.hits.len(), 1);
+    }
+
+    #[test]
+    fn has_the_items_of_a_source_join_where_nothing_was_found() {
+        let items = sources(vec![
+            fixed("app", &["Safari"]),
+            joins_later("setting", &["Sound"], 1),
+        ]);
+        // Nothing yet, which is not to say that there is nothing.
+        let answer = items.search("sound", NOW, true);
+        assert!(answer.hits.is_empty());
+        assert!(!answer.complete);
+
+        let answer = items.search("sound", NOW, true);
+        assert_eq!(answer.hits.len(), 1);
+        assert!(answer.complete);
+    }
+
+    #[test]
+    fn has_the_items_of_a_source_join_as_the_text_changes_and_not_before() {
+        let items = sources(vec![
+            fixed("app", &["Safari"]),
+            joins_later("setting", &["Sound"], 1),
+        ]);
+        assert_eq!(ids(&items, "s"), ["app:Safari"]);
+        // It has listed them by now. The apps changed, and the page asks again.
+        assert_eq!(ids(&items, "s"), ["app:Safari"]);
+        assert_eq!(ids(&items, "so"), ["setting:Sound"]);
+        // Joined once, they stay.
+        assert_eq!(ids(&items, "s"), ["app:Safari", "setting:Sound"]);
+        assert_eq!(ids(&items, "s"), ["app:Safari", "setting:Sound"]);
+    }
+
+    #[test]
+    fn has_the_items_of_a_source_join_while_nobody_sees_the_list() {
+        let items = sources(vec![
+            fixed("app", &["Safari"]),
+            joins_later("setting", &["Sound"], 1),
+        ]);
+        items.usage.record("setting:Sound", NOW).unwrap();
+        // Nothing typed since Hako started.
+        assert_eq!(items.search("", NOW, false).hits.len(), 1);
+        assert_eq!(items.search("", NOW, true).hits.len(), 1);
+        assert_eq!(items.search("", NOW, false).hits.len(), 2);
+        assert_eq!(ids(&items, ""), ["setting:Sound", "app:Safari"]);
     }
 
     #[test]

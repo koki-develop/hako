@@ -1,5 +1,5 @@
 //! Where a window is on its way to the screen: it is made when it is asked for,
-//! and shown once its page has what to show. Pure, no Tauri types.
+//! and shown once its page has drawn what it has to show. Pure, no Tauri types.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -29,7 +29,7 @@ enum Stage {
     /// There is no window.
     #[default]
     Closed,
-    /// The window is made, out of sight, and its page is getting ready.
+    /// The window is made, out of sight, and its page gets ready and draws.
     Preparing,
     /// The window was shown, and has not closed since.
     Open,
@@ -40,7 +40,7 @@ enum Stage {
 pub enum Ask {
     /// Make the window, which is known by this number.
     Make(u64),
-    /// Nothing: the window shows as soon as its page is ready.
+    /// Nothing: the window shows as soon as its page has drawn.
     Wait,
     /// Bring the window forward.
     BringForward,
@@ -61,11 +61,17 @@ impl Opening {
         }
     }
 
-    /// The page is ready. Says whether to show the window, which a page that
-    /// says so again, as when it is loaded again, does not.
+    /// The number of the last window that was made.
+    pub fn window(&self) -> u64 {
+        self.made
+    }
+
+    /// The page of a window has drawn what it has to show. Says whether to show
+    /// that window: not when it shows already, as when its page is loaded again,
+    /// and not when it closed meanwhile.
     #[must_use]
-    pub fn page_ready(&mut self) -> bool {
-        self.show()
+    pub fn page_drawn(&mut self, window: u64) -> bool {
+        self.show(window)
     }
 
     /// How long ago the window was asked for, in milliseconds.
@@ -77,7 +83,7 @@ impl Opening {
     /// window as it is.
     #[must_use]
     pub fn ran_out(&mut self, window: u64) -> bool {
-        window == self.made && self.show()
+        self.show(window)
     }
 
     /// The window closed, or could not be made.
@@ -85,8 +91,8 @@ impl Opening {
         self.stage = Stage::Closed;
     }
 
-    fn show(&mut self) -> bool {
-        let show = self.stage == Stage::Preparing;
+    fn show(&mut self, window: u64) -> bool {
+        let show = window == self.made && self.stage == Stage::Preparing;
         if show {
             self.stage = Stage::Open;
         }
@@ -104,33 +110,33 @@ mod tests {
         assert_eq!(opening.ask(), Ask::Make(1));
         assert_eq!(opening.ask(), Ask::Wait);
         assert_eq!(opening.ask(), Ask::Wait);
-        assert!(opening.page_ready());
+        assert!(opening.page_drawn(1));
     }
 
     #[test]
-    fn shows_the_window_once_its_page_is_ready_and_brings_it_forward_after() {
+    fn shows_the_window_once_its_page_has_drawn_and_brings_it_forward_after() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert!(opening.page_ready());
-        assert!(!opening.page_ready());
+        assert!(opening.page_drawn(1));
+        assert!(!opening.page_drawn(1));
         assert_eq!(opening.ask(), Ask::BringForward);
     }
 
     #[test]
-    fn shows_the_window_as_it_is_when_the_page_does_not_get_ready_in_time() {
+    fn shows_the_window_as_it_is_when_the_page_does_not_draw_in_time() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
         assert!(opening.ran_out(1));
-        // The page gets ready later: the window shows already.
-        assert!(!opening.page_ready());
+        // The page draws later: the window shows already.
+        assert!(!opening.page_drawn(1));
         assert_eq!(opening.ask(), Ask::BringForward);
     }
 
     #[test]
-    fn the_wait_changes_nothing_once_the_page_was_ready() {
+    fn the_wait_changes_nothing_once_the_page_has_drawn() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert!(opening.page_ready());
+        assert!(opening.page_drawn(1));
         assert!(!opening.ran_out(1));
     }
 
@@ -138,12 +144,24 @@ mod tests {
     fn makes_a_window_again_after_it_closed() {
         let mut opening = Opening::default();
         assert_eq!(opening.ask(), Ask::Make(1));
-        assert!(opening.page_ready());
+        assert!(opening.page_drawn(1));
         opening.closed();
         assert_eq!(opening.ask(), Ask::Make(2));
         // The wait for the page of the window before runs out now.
         assert!(!opening.ran_out(1));
-        assert!(opening.page_ready());
+        assert!(opening.page_drawn(2));
+    }
+
+    #[test]
+    fn a_window_does_not_show_for_the_page_of_the_one_before_it() {
+        let mut opening = Opening::default();
+        assert_eq!(opening.ask(), Ask::Make(1));
+        opening.closed();
+        assert!(!opening.page_drawn(1));
+        assert_eq!(opening.ask(), Ask::Make(2));
+        assert_eq!(opening.window(), 2);
+        assert!(!opening.page_drawn(1));
+        assert!(opening.page_drawn(2));
     }
 
     #[test]
@@ -159,10 +177,10 @@ mod tests {
         let mut openings = Openings::default();
         assert_eq!(openings.of("welcome").ask(), Ask::Make(1));
         assert_eq!(openings.of("settings").ask(), Ask::Make(1));
-        assert!(openings.of("settings").page_ready());
+        assert!(openings.of("settings").page_drawn(1));
         assert_eq!(openings.of("welcome").ask(), Ask::Wait);
         openings.of("settings").closed();
-        assert!(openings.of("welcome").page_ready());
+        assert!(openings.of("welcome").page_drawn(1));
         assert_eq!(openings.of("settings").ask(), Ask::Make(2));
     }
 }

@@ -59,6 +59,24 @@
         "maximizable": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
+      },
+      {
+        "label": "steps",
+        "create": false,
+        "url": "steps.html",
+        "title": "Hako の許可",
+        "width": 400,
+        "height": 340,
+        "visible": false,
+        "focus": false,
+        "focusable": false,
+        "alwaysOnTop": true,
+        "acceptFirstMouse": true,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {

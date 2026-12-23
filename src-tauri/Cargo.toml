@@ -32,7 +32,8 @@ ring = "=0.17.14"
 # ciphers from macOS, and on Linux from OpenSSL.
 rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher", "fallible_uint"] }
 rusqlite_migration = "=2.9.0"
-# The limit of the process that reads the clipboard (clipboard/platform.rs).
+# The limit of the process that reads the clipboard (clipboard/platform.rs), and
+# the end of Hako (quit/platform.rs).
 libc = "=0.2.191"
 
 # objc2 does not build for targets other than Apple's.
@@ -44,6 +45,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSAppleEventDescriptor",
   "NSAppleEventManager",
   "NSArray",
+  "NSBundle",
   "NSData",
   "NSDate",
   "NSDictionary",
@@ -103,6 +105,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
   "CFDate",
   "CFDictionary",
   "CFNumber",
+  "CFPreferences",
   "CFString",
   "CFURL",
   "CFUserNotification",
@@ -139,6 +142,8 @@ objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false,
   "UTCoreTypes",
   "UTType",
 ] }
+# Whether the Mac has a battery.
+objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["std", "ps"] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CALayer",

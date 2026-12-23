@@ -11,7 +11,7 @@ func waitAlert(_ hako: Hako, _ words: [String], timeout: Duration = patience) as
         for: "a dialog says \(words.joined(separator: " "))", in: hako, timeout: timeout,
         seen: "the dialogs: \((try? Desktop.alerts()) ?? "could not be read")"
     ) {
-        let alerts = try Desktop.alerts().split(separator: "\n")
+        let alerts = ((try? Desktop.alerts()) ?? "").split(separator: "\n")
         return alerts.count == 1 && words.allSatisfy(alerts[0].contains)
     }
 }
@@ -20,6 +20,6 @@ func waitAlert(_ hako: Hako, _ words: [String], timeout: Duration = patience) as
 func press(_ button: String, _ hako: Hako) async throws {
     try Desktop.press(button)
     try await wait(for: "\(button) closes the dialog", in: hako) {
-        try Desktop.alerts().isEmpty
+        Desktop.hasNoAlerts()
     }
 }

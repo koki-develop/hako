@@ -26,9 +26,11 @@ enum HideWay: String, CaseIterable, CustomTestStringConvertible {
         guard self == .anotherApp else { return }
         try TextEdit.openEmptyDocument()
         try await TextEdit.wait(toHold: "", "TextEdit has an empty document")
+        try await TextEdit.waitInFront()
         let area = try await Desktop.usableArea()
         try TextEdit.place(CGRect(x: area.minX, y: area.maxY - 40, width: 300, height: 200))
         try Desktop.activateFinder()
+        try await wait(for: "the Finder is in front") { Desktop.isInFront("Finder") }
     }
 
     func hide() async throws {

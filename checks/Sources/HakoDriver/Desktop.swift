@@ -15,6 +15,33 @@ public enum Desktop {
         )
     }
 
+    /// Whether the app with the name is in front, as `frontmostApp` has it. While
+    /// macOS puts another app there, there may be none to ask for.
+    public static func isInFront(_ name: String) -> Bool {
+        (try? frontmostApp()) == name
+    }
+
+    /// Whether macOS shows no window for itself. One that closes while it is read
+    /// is still there.
+    public static func hasNoAlerts() -> Bool {
+        (try? alerts())?.isEmpty == true
+    }
+
+    /// Whether the process is the one in front, also one without a Dock icon, which
+    /// System Events never names. macOS does not say it of Hako when it was opened
+    /// and shows the launcher alone, though the launcher has the keyboard. AppKit tells this process only what it
+    /// knew when its run loop last turned, so a new process asks.
+    static func isInFront(_ pid: pid_t) throws -> Bool {
+        let front = try run(
+            "/usr/bin/osascript",
+            [
+                "-l", "JavaScript", "-e",
+                "ObjC.import(\"AppKit\");"
+                    + " $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier",
+            ])
+        return front == String(pid)
+    }
+
     /// Gives the Finder the keyboard without opening a window. A click on the
     /// desktop would do the same, but macOS then moves windows aside to show it.
     public static func activateFinder() throws {
@@ -130,6 +157,12 @@ public enum Desktop {
     public static func closeDialogs() {
         // It fails when there are none.
         _ = try? run("/usr/bin/pkill", ["UserNotificationCenter"])
+    }
+
+    /// Whether anything is selected in the Finder.
+    public static func hasSelectionInFinder() throws -> Bool {
+        try osascript("tell application \"Finder\" to (count of (selection as list)) > 0")
+            == "true"
     }
 
     /// The files selected in the Finder.

@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 
 // What a screen says. The heading gets the keyboard as the screen shows, so that
 // VoiceOver reads it, and no button is pressed by a key meant for the one before.
-export function Words({ heading, children }: { heading: string; children: ReactNode }) {
+export function Words({ heading, children }: { heading: string; children?: ReactNode }) {
   const shown = useRef<HTMLHeadingElement>(null);
   useEffect(() => shown.current?.focus(), []);
   return (
@@ -12,7 +12,7 @@ export function Words({ heading, children }: { heading: string; children: ReactN
       <h1 ref={shown} tabIndex={-1}>
         {heading}
       </h1>
-      <p>{children}</p>
+      {children && <p>{children}</p>}
     </div>
   );
 }
