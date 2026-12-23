@@ -1,0 +1,32 @@
+# Thrown away once it ran: the Rust tests on a Mac.
+name: Try the Rust tests
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches:
+      - claude/project-thread-f6jd8y
+
+concurrency:
+  group: try-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: cargo test
+        working-directory: src-tauri
