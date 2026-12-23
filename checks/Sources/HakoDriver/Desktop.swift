@@ -72,8 +72,7 @@ public enum Desktop {
 
     /// Quits the app with the bundle identifier when it runs, and waits until it
     /// is gone: asked to open something while it quits, an app takes it along.
-    /// AppleScript would start an app that does not run, even to ask whether it
-    /// does.
+    /// An AppleScript that quits the app if it is running starts one that is not.
     static func quit(_ identifier: String) throws {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
             .map(\.processIdentifier).filter(isAlive)
@@ -86,8 +85,10 @@ public enum Desktop {
         }
     }
 
+    /// An app without a process has the identifier -1, which stands for every
+    /// process there is when it is given to `kill`.
     private static func isAlive(_ pid: pid_t) -> Bool {
-        kill(pid, 0) == 0
+        pid > 0 && kill(pid, 0) == 0
     }
 
     /// What the windows macOS shows for itself say, such as an alert that an app
