@@ -1,0 +1,31 @@
+# A probe, not for merge: the files that well-known apps leave in the home folder (DEV-454).
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-jrdi8c]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest] # macOS 26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # The branch is public, so no action is needed to read it.
+      - run: git clone --depth 1 --branch claude/project-thread-jrdi8c https://github.com/koki-develop/hako .
+      - run: probe/run.sh
