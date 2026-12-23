@@ -17,6 +17,7 @@ impl Key {
         Ok(Key(bytes))
     }
 
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub fn from_bytes(bytes: &[u8]) -> Result<Key, String> {
         bytes
             .try_into()
@@ -52,6 +53,7 @@ pub trait Keychain {
     fn add(&self, key: &Key) -> Result<Added, String>;
 }
 
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 #[derive(Debug, PartialEq)]
 pub enum Added {
     Kept,

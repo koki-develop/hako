@@ -1,6 +1,5 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
-mod panel;
 mod platform;
 mod readiness;
 mod turns;
@@ -11,16 +10,22 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
 use crate::apps::uninstall;
+use crate::panel::{Left, Panel};
 use crate::placement::{self, Point};
 use crate::{clipboard, displays, items, system, windows};
-use panel::Left;
-use platform::Material;
 use readiness::{Readiness, Show};
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
 
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "launcher";
+
+/// Over the windows other apps keep in front of the rest, and under the Dock. No
+/// other window of Hako is on its level.
+const PANEL: Panel = Panel {
+    label: WINDOW_LABEL,
+    above_floating: 2,
+};
 
 /// Tells the webview the launcher has just been shown, so it focuses the input,
 /// empties it of anything that reached it after the launcher was hidden, and lets
@@ -68,39 +73,13 @@ impl State {
     }
 }
 
-/// How far the glass is tinted toward black in dark mode and toward white in
-/// light mode on the major version of macOS, so that the names on it read over
-/// a page of the other brightness too. On macOS 26 it is as dark as Spotlight;
-/// macOS 27 draws the glass much darker on its own, and the same tint there
-/// leaves it black.
-fn glass_tint(macos: u64) -> f64 {
-    if macos >= 27 { 0.3 } else { 0.85 }
-}
-
-/// Moves the launcher into its panel, finishes the panel to the material
-/// `tauri.conf.json` put behind the page, and records which material that is.
-/// Once, before the launcher is first shown.
+/// Moves the launcher into its panel. Once, before the launcher is first shown.
 pub fn finish(app: &AppHandle) {
     let handle = app.clone();
-    let made = panel::make(&window(app), move |left| match left {
+    PANEL.make(app, move |left| match left {
         Left::ForAnApp => hide_window(&handle),
         Left::ForNoApp => hide(&handle),
     });
-    if let Err(error) = made {
-        log::error!("failed to make the launcher's panel: {error}");
-    }
-    let tint = glass_tint(system::version().major);
-    match platform::finish(corner_radius(app), tint) {
-        Ok(Material::LiquidGlass) => {
-            log::info!(
-                "the launcher shows Liquid Glass, tinted {:.0}%",
-                tint * 100.0
-            );
-        }
-        Ok(Material::Hud) => log::info!("the launcher shows the HUD"),
-        Ok(Material::None) => log::error!("the launcher has no material"),
-        Err(error) => log::error!("failed to finish the launcher's material: {error}"),
-    }
 }
 
 /// Shows the launcher with the screen, on the display under the cursor, and
@@ -146,6 +125,7 @@ fn refresh(app: &AppHandle, screen: Screen) {
 /// Asks the page to turn to a screen. The history is read for as long as the
 /// page is to show it, and no longer.
 fn ask_to_turn(app: &AppHandle, turn: Turn) {
+    clipboard::take::stop(app);
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
@@ -289,7 +269,8 @@ pub fn is_at(app: &AppHandle, screen: Screen) -> Option<bool> {
 /// Whether the launcher is showing, or `None` when that cannot be told, which is
 /// recorded. Called on the main thread.
 pub fn is_visible() -> Option<bool> {
-    panel::is_visible()
+    PANEL
+        .is_visible()
         .inspect_err(|error| {
             log::error!("failed to read whether the launcher is showing: {error}");
         })
@@ -305,7 +286,7 @@ pub fn is_seen(app: &AppHandle) -> bool {
 /// Whether the launcher is showing, or cannot be told. It waits for the main
 /// thread, so it is called on another one (`system::on_main_thread`).
 pub fn is_shown(app: &AppHandle) -> bool {
-    system::on_main_thread(app, || panel::is_visible().unwrap_or(true)).unwrap_or(true)
+    system::on_main_thread(app, || PANEL.is_visible().unwrap_or(true)).unwrap_or(true)
 }
 
 /// Hides the launcher alone, for when another app is about to take the
@@ -368,7 +349,7 @@ pub fn launcher_ready(app: AppHandle) {
     if let Err(error) = place(&app) {
         log::error!("failed to place the launcher: {error}");
     }
-    if let Err(error) = panel::show_unseen() {
+    if let Err(error) = PANEL.show_unseen() {
         log::error!("failed to show the launcher out of sight: {error}");
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, DRAW_EVENT, ()) {
@@ -408,7 +389,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
-    if let Err(error) = panel::hide_unseen() {
+    if let Err(error) = PANEL.hide_unseen() {
         log::error!("failed to put the launcher out of sight: {error}");
     }
     if let Some(screen) = wanted {
@@ -430,6 +411,14 @@ pub fn hide_launcher(app: AppHandle) {
 pub fn resize_launcher(height: f64) {
     if let Err(error) = try_resize(height) {
         log::error!("failed to resize the launcher: {error}");
+    }
+}
+
+/// Has macOS announce a text of the webview through assistive technology.
+#[tauri::command]
+pub fn announce(text: String) {
+    if let Err(error) = platform::announce(&text) {
+        log::error!("failed to announce a text of the launcher: {error}");
     }
 }
 
@@ -465,7 +454,7 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
     if !windows::is_any_open(app) {
         platform::unhide();
     }
-    panel::show()?;
+    PANEL.show()?;
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
         .map_err(|error| error.to_string())
@@ -473,10 +462,10 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
 
 /// Puts the launcher where it shows: on the display under the cursor.
 fn place(app: &AppHandle) -> Result<(), String> {
-    let width = panel::width()?;
+    let width = PANEL.width()?;
     let position = position(app, width).map_err(|error| error.to_string())?;
     match position {
-        Some(point) => panel::place(point.x, point.y),
+        Some(point) => PANEL.place(point.x, point.y),
         None => Ok(()),
     }
 }
@@ -524,7 +513,8 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// twice, which changes nothing. The page turns back to the items, so that none
 /// of the history is left in it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
-    panel::hide()?;
+    PANEL.hide()?;
+    clipboard::take::stop(app);
     let back = turns(app).hide();
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
@@ -537,7 +527,7 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
 }
 
 fn try_resize(height: f64) -> Result<(), String> {
-    panel::set_height(height)?;
+    PANEL.set_height(height)?;
     redraw_shadow();
     Ok(())
 }
@@ -546,21 +536,9 @@ fn try_resize(height: f64) -> Result<(), String> {
 /// the glass leaves square at the corners, so it is drawn again whenever the
 /// window shows or changes size.
 fn redraw_shadow() {
-    if let Err(error) = panel::redraw_shadow() {
+    if let Err(error) = PANEL.redraw_shadow() {
         log::error!("failed to redraw the launcher's shadow: {error}");
     }
-}
-
-/// The radius of the corners `tauri.conf.json` gives the window effect.
-fn corner_radius(app: &AppHandle) -> f64 {
-    app.config()
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == WINDOW_LABEL)
-        .and_then(|window| window.window_effects.as_ref())
-        .and_then(|effects| effects.radius)
-        .unwrap_or(0.0)
 }
 
 /// The window Tauri made for the launcher. It never shows: the launcher is in
@@ -576,20 +554,4 @@ fn position(app: &AppHandle, width: f64) -> tauri::Result<Option<Point>> {
     displays::place(app, |cursor, primary, displays| {
         placement::launcher_position(cursor, primary, displays, width)
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_glass_is_tinted_as_dark_as_spotlight_on_macos_26() {
-        assert_eq!(glass_tint(26), 0.85);
-    }
-
-    #[test]
-    fn the_glass_is_tinted_less_from_macos_27_which_draws_it_darker() {
-        assert_eq!(glass_tint(27), 0.3);
-        assert_eq!(glass_tint(28), 0.3);
-    }
 }

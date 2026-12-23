@@ -224,14 +224,14 @@ extension Checks {
                     try await Launcher.waitHidden(hako, "the launcher hides")
                     try await PermissionsWindow.waitInFront(hako, "the permission shows")
                     try check(
-                        PermissionsWindow.switches(in: hako) == [false], "it is not given yet")
+                        PermissionsWindow.switches(of: hako) == [false], "it is not given yet")
 
                     try FinderPermission.give()
                     try await wait(
                         for: "the switch turns on", in: hako,
-                        seen: "switches: \(PermissionsWindow.switches(in: hako))"
+                        seen: "switches: \(PermissionsWindow.switches(of: hako))"
                     ) {
-                        PermissionsWindow.switches(in: hako) == [true]
+                        PermissionsWindow.switches(of: hako) == [true]
                     }
                     try await PermissionsWindow.press("閉じる", in: hako)
                     try await PermissionsWindow.waitClosed(hako, "its button closes it")

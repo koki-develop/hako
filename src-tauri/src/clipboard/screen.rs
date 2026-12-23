@@ -1,8 +1,8 @@
-//! What the launcher's page shows of the clipboard history, and deletes from it.
-//! What it takes out of it is in `take.rs`.
-//! Nothing gives it the history yet, as nothing keeps one.
+//! The clipboard history in Hako: starts it, and shows the launcher's page what
+//! is in it, and deletes from it. What the page takes out of it is in `take.rs`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -11,47 +11,107 @@ use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder};
 
-use super::NEEDED;
 use super::files::{self, BOOKMARK};
-use super::history::{History, Kind};
+use super::keeper::News;
 use super::pictures::{Asked, asked_at};
 use super::platform;
-use super::shown::{Answer, Read, Shown, What, WholeOf};
-use super::take;
+use super::shown::{Answer, WholeOf};
+use super::tidying::{Tidying, Use};
+use super::view::View;
+use super::{Clipboard, NEEDED};
 use crate::icon::{Appearance, with_pool};
 use crate::launcher::{self, WINDOW_LABEL};
 use crate::permissions;
-use crate::store::Failure;
+use crate::store::{AfterFirst, Failure};
 use crate::usage;
 
 /// Tells the webview that the history it shows has changed, so it searches
 /// again with what is typed.
 const CHANGED_EVENT: &str = "clips-changed";
 
-/// How long the history is left alone before what was deleted is taken out of
-/// its file, which keeps everyone else from it for about a second.
-const TIDY_AFTER: Duration = Duration::from_secs(60);
+/// How often Hako looks whether the history is to be tidied, and how long it is
+/// left alone before that.
+const TIDY_CLOCK: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct State {
-    /// The history, once it is open.
-    pub(super) history: OnceLock<Arc<History>>,
-    shown: Shown,
-    /// Counts the times the history was used, to tell whether it was since.
+    /// Nothing where what is copied cannot be followed.
+    pub(super) clipboard: OnceLock<Clipboard>,
+    pub(super) view: View,
+    /// Counts the times the page used the history, to tell whether it was since.
     used: AtomicU64,
+    /// Whether something was deleted since the history was tidied.
+    deleted: AtomicBool,
+}
+
+/// Opens the history, and keeps in it what is copied from now on, while Hako has
+/// the permissions: here that to read it, and the process that reads each copy asks
+/// for the other, as Hako itself may not know yet that the user changed it. Called
+/// on the main thread.
+pub fn start(app: &AppHandle, _after_first: &AfterFirst) {
+    let told = app.clone();
+    let followed = data_folder(app).and_then(|folder| {
+        Clipboard::follow(
+            move || super::open(&folder, usage::now()).map(Arc::new),
+            || super::access().lets_read(),
+            move |news| hear(&told, news),
+        )
+        .map_err(|error| error.to_string())
+    });
+    match followed {
+        Ok(clipboard) => {
+            // Hako starts it once.
+            let _ = app.state::<State>().clipboard.set(clipboard);
+        }
+        Err(error) => {
+            log::error!("nothing is kept in the clipboard history: {error}");
+            hear(app, News::Broke);
+        }
+    }
+}
+
+fn data_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map_err(|error| format!("could not find Hako's data folder: {error}"))
+}
+
+/// Has the page show what became of the history, if it shows it.
+fn hear(app: &AppHandle, news: News) {
+    let view = &app.state::<State>().view;
+    let shows_another = match news {
+        News::Opened(history) => {
+            log::info!("opened the clipboard history");
+            tidy_from_now_on(app);
+            view.opened(history, usage::now())
+        }
+        News::Kept => view.read(usage::now()),
+        News::Converted(id) => view.converted(id),
+        News::Broke => view.broke(usage::now()),
+    };
+    if shows_another {
+        changed(app);
+    }
+}
+
+/// Whether something that was copied or deleted is yet to be written. What is
+/// deleted would come back if Hako ended before that. An image that waits for its
+/// smaller one does not count: it is made when Hako starts again.
+pub fn is_writing(app: &AppHandle) -> bool {
+    let state = app.state::<State>();
+    state.view.is_deleting() || state.clipboard.get().is_some_and(Clipboard::is_keeping)
 }
 
 /// The user asks for the history: shows it, or hides it when it is showing.
 /// Without the permissions their window opens in its place, and it goes once they
 /// are given: Hako would be the app that what they take is pasted into.
-#[expect(dead_code, reason = "no hotkey asks for it yet (DEV-420)")]
 pub fn toggle(app: &AppHandle) {
     let screen = launcher::Screen::Clipboard;
     if launcher::shows(app, screen) {
         launcher::toggle(app, screen);
         return;
     }
-    permissions::once_read(app, &NEEDED, move |app| {
+    permissions::once_read(app, NEEDED, move |app| {
         if !permissions::are_given(app, &NEEDED) {
             permissions::open(app, &NEEDED);
         } else if permissions::is_open(app) {
@@ -62,9 +122,29 @@ pub fn toggle(app: &AppHandle) {
     });
 }
 
-/// The page turns to the history, as the turn `round`, so it is read.
+/// The user chose the history in the launcher, with the permissions given: the
+/// launcher turns to it. Chosen twice at once, it stays, and nothing shows when the
+/// user has left the launcher since.
+pub fn open_from_launcher(app: &AppHandle) {
+    let screen = launcher::Screen::Clipboard;
+    if !launcher::shows(app, launcher::Screen::Items) {
+        return;
+    }
+    if permissions::is_open(app) {
+        permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
+    } else {
+        launcher::show(app, screen);
+    }
+}
+
+/// The page turns to the history, as the turn `round`, so it is read. What was
+/// copied just before is looked for first, which the page selects once it is
+/// kept.
 pub fn turn_to(app: &AppHandle, round: u64) {
     let state = app.state::<State>();
+    if let Some(clipboard) = state.clipboard.get() {
+        clipboard.look();
+    }
     state.used.fetch_add(1, Ordering::Relaxed);
     let appearance = launcher::theme(app).map_or_else(
         |error| {
@@ -73,85 +153,32 @@ pub fn turn_to(app: &AppHandle, round: u64) {
         },
         Into::into,
     );
-    state.shown.open(round, appearance);
-    let Some(history) = state.history.get().cloned() else {
-        return;
-    };
+    state.view.shown.open(round, appearance);
     let app = app.clone();
-    std::thread::spawn(move || read(&app, round, &history));
-}
-
-fn read(app: &AppHandle, round: u64, history: &History) {
-    let read = match read_all(history, usage::now()) {
-        Ok(read) => Some(read),
-        Err(error) => {
-            let error = error.into_message();
-            log::error!("failed to read the clipboard history: {error}");
-            None
+    std::thread::spawn(move || {
+        if app.state::<State>().view.read(usage::now()) {
+            changed(&app);
         }
-    };
-    let shown = &app.state::<State>().shown;
-    if shown.put(round, read) {
-        changed(app);
-    }
-    shown.prepare();
-}
-
-fn read_all(history: &History, now: i64) -> Result<Vec<Read>, Failure> {
-    let clips = history.list(now)?;
-    let mut images = history.list_images(now)?;
-    let mut places = history.list_places(now)?;
-    let read = clips.into_iter().filter_map(|(id, clip)| {
-        let what = match clip.kind {
-            Kind::Text => What::Text,
-            // It has none when it was deleted meanwhile.
-            Kind::Image => What::Images(images.remove(&id)?),
-            Kind::Files => What::Files(places.remove(&id)?),
-        };
-        Some(Read { id, clip, what })
     });
-    Ok(read.collect())
-}
-
-/// A clip has a new smaller image, which the page shows if it shows the clip.
-#[expect(dead_code, reason = "the clipboard history is to tell it")]
-pub fn converted(app: &AppHandle, id: i64) {
-    let state = app.state::<State>();
-    let Some(history) = state.history.get() else {
-        return;
-    };
-    match history.images(id) {
-        Ok(images) => {
-            if state.shown.put_images(id, images) {
-                changed(app);
-            }
-        }
-        Err(error) => {
-            let error = error.into_message();
-            log::error!("failed to read the images of a clip: {error}");
-        }
-    }
 }
 
 /// The page turns away from the history.
 pub fn turn_away(app: &AppHandle) {
-    take::stop(app);
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
-    state.shown.close();
-    tidy_later(app);
+    state.view.shown.close();
 }
 
 /// What the page shows of the history first, for the turn `round`.
 #[tauri::command]
 pub async fn first_clips(app: AppHandle, round: u64) -> Result<Answer, String> {
-    in_the_background(move || app.state::<State>().shown.first(round)).await
+    in_the_background(move || app.state::<State>().view.shown.first(round)).await
 }
 
 /// What was copied that has every word of the query.
 #[tauri::command]
 pub async fn search_clips(app: AppHandle, query: String) -> Result<Answer, String> {
-    in_the_background(move || app.state::<State>().shown.search(&query)).await
+    in_the_background(move || app.state::<State>().view.shown.search(&query)).await
 }
 
 /// The whole of what was copied, as the page gets it.
@@ -173,9 +200,9 @@ pub async fn read_clip(app: AppHandle, id: i64, query: String) -> Result<Option<
     in_the_background(move || {
         let home = home(&app);
         let state = app.state::<State>();
-        let whole = state.shown.whole(id, &query, home.as_deref())?;
+        let whole = state.view.shown.whole(id, &query, home.as_deref())?;
         Some(Clip {
-            styled: state.history.get().is_some_and(|history| {
+            styled: state.view.history().is_some_and(|history| {
                 history.has_styles(id).unwrap_or_else(|error| {
                     let error = error.into_message();
                     log::error!("failed to read whether a text has styles: {error}");
@@ -201,8 +228,8 @@ pub struct Found {
 #[tauri::command]
 pub async fn find_files(app: AppHandle, id: i64) -> Result<Vec<Option<Found>>, String> {
     in_the_background(move || {
-        let state = app.state::<State>();
-        let history = state.history.get().ok_or("the history is not open")?;
+        let history = app.state::<State>().view.history();
+        let history = history.ok_or("the history is not open")?;
         let mut contents = history.contents(id).map_err(Failure::into_message)?;
         contents.retain(|content| content.form == BOOKMARK);
         contents.sort_by_key(|content| content.item);
@@ -246,10 +273,9 @@ pub fn serve_picture(app: &AppHandle, request: &Request<Vec<u8>>, responder: Uri
 }
 
 fn small_image(app: &AppHandle, id: i64) -> Option<Vec<u8>> {
-    let state = app.state::<State>();
-    state
-        .history
-        .get()?
+    app.state::<State>()
+        .view
+        .history()?
         .small_image(id)
         .unwrap_or_else(|error| {
             let error = error.into_message();
@@ -275,69 +301,57 @@ fn picture_response(png: Option<Vec<u8>>) -> Response<Vec<u8>> {
 /// Deletes one thing that was copied.
 #[tauri::command]
 pub async fn delete_clip(app: AppHandle, id: i64) -> Result<(), String> {
-    delete(app, move |history, shown| {
-        history.delete(id)?;
-        shown.deleted(id);
-        Ok(())
-    })
-    .await
+    delete(app, move |view| view.delete(id)).await
 }
 
 /// Deletes everything that was copied.
 #[tauri::command]
 pub async fn delete_all_clips(app: AppHandle) -> Result<(), String> {
-    delete(app, |history, shown| {
-        history.delete_all()?;
-        shown.deleted_all();
-        Ok(())
-    })
-    .await
+    delete(app, View::delete_all).await
 }
 
 async fn delete(
     app: AppHandle,
-    delete: impl FnOnce(&History, &Shown) -> Result<(), Failure> + Send + 'static,
+    delete: impl FnOnce(&View) -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
     in_the_background(move || {
         let state = app.state::<State>();
-        let history = state.history.get().ok_or("the history is not open")?;
-        delete(history, &state.shown).map_err(|error| {
-            let error = error.into_message();
+        delete(&state.view).inspect_err(|error| {
             log::error!("failed to delete from the clipboard history: {error}");
-            error
         })?;
-        // The page can have turned away before it was deleted.
-        tidy_later(&app);
+        state.deleted.store(true, Ordering::Relaxed);
         Ok(())
     })
     .await?
 }
 
-/// Takes what was deleted out of the file of the history once nobody has used it
-/// for a while.
-fn tidy_later(app: &AppHandle) {
-    let state = app.state::<State>();
-    if !state
-        .history
-        .get()
-        .is_some_and(|history| history.has_left_over())
-    {
-        return;
-    }
-    let used = state.used.load(Ordering::Relaxed);
+/// Takes what is too old and what was deleted out of the file of the history while
+/// nobody uses it.
+fn tidy_from_now_on(app: &AppHandle) {
     let app = app.clone();
+    let mut tidying = Tidying::new(usage::now());
     std::thread::spawn(move || {
-        std::thread::sleep(TIDY_AFTER);
-        let state = app.state::<State>();
-        if state.shown.is_open() || state.used.load(Ordering::Relaxed) != used {
-            return;
-        }
-        let Some(history) = state.history.get() else {
-            return;
-        };
-        if let Err(error) = history.tidy(usage::now()) {
-            let error = error.into_message();
-            log::error!("failed to tidy the clipboard history: {error}");
+        loop {
+            std::thread::sleep(TIDY_CLOCK);
+            let state = app.state::<State>();
+            let page = Use {
+                open: state.view.shown.is_open(),
+                used: state.used.load(Ordering::Relaxed),
+                deleted: state.deleted.load(Ordering::Relaxed),
+            };
+            if !tidying.is_due(page, usage::now()) {
+                continue;
+            }
+            // It is no longer there once it broke.
+            let Some(history) = state.view.history() else {
+                return;
+            };
+            state.deleted.store(false, Ordering::Relaxed);
+            if let Err(error) = state.view.tidy(&history, usage::now()) {
+                let error = error.into_message();
+                // Tried again in a day: the disk may be full until then.
+                log::error!("failed to tidy the clipboard history: {error}");
+            }
         }
     });
 }

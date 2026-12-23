@@ -10,7 +10,7 @@
 //! they work with (the text on the clipboard, say).
 
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -19,6 +19,7 @@ use crate::calculation::{self, Reading};
 use crate::launcher;
 use crate::permissions::{self, Permission};
 use crate::search::{self, Rank, Searchable};
+use crate::system::on_main_thread;
 use crate::usage::{self, Usage, Weights};
 
 /// Tells the webview the items of a source have changed, so it searches again
@@ -187,6 +188,8 @@ pub struct Item {
     rank: Rank,
     /// The address the page asks for its icon at.
     icon: String,
+    /// The permissions it cannot run without.
+    needed: &'static [Permission],
 }
 
 impl Item {
@@ -210,6 +213,7 @@ impl Item {
             words: Vec::new(),
             rank: Rank::First,
             icon,
+            needed: &[],
         }
     }
 
@@ -237,6 +241,12 @@ impl Item {
     /// The same item, further down the list.
     pub fn ranked(self, rank: Rank) -> Item {
         Item { rank, ..self }
+    }
+
+    /// The same item, which cannot run without these permissions. While one is
+    /// missing the list says so, and running it leads to where they are given.
+    pub fn needing(self, needed: &'static [Permission]) -> Item {
+        Item { needed, ..self }
     }
 
     pub fn id(&self) -> &str {
@@ -287,6 +297,7 @@ pub struct Answer {
 
 /// An item as the webview gets it.
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Hit {
     id: String,
     name: String,
@@ -295,16 +306,19 @@ pub struct Hit {
     /// little smaller.
     inside: bool,
     icon: String,
+    /// Whether it needs a permission that is missing.
+    lacks_permission: bool,
 }
 
-impl From<&Item> for Hit {
-    fn from(item: &Item) -> Hit {
+impl Hit {
+    fn of(item: &Item, lacks_permission: bool) -> Hit {
         Hit {
             id: item.id.clone(),
             name: item.name.clone(),
             place: item.place.clone(),
             inside: item.rank != Rank::First,
             icon: item.icon.clone(),
+            lacks_permission,
         }
     }
 }
@@ -331,6 +345,8 @@ pub struct Items {
     sources: Vec<Box<dyn Source>>,
     usage: Arc<Usage>,
     joined: Mutex<Joined>,
+    /// What the items of the last answer need, and whether they had it.
+    answered: Mutex<Vec<(&'static [Permission], bool)>>,
 }
 
 /// Which of the sources that are not waited for have joined the others, by kind,
@@ -348,6 +364,7 @@ impl Items {
             sources,
             usage,
             joined: Mutex::default(),
+            answered: Mutex::default(),
         }
     }
 
@@ -372,8 +389,15 @@ impl Items {
 
     /// The items of every source that `query` finds at `now`, in one order,
     /// best first, and whether they were looked for among all there are (see
-    /// [`Answer`]). `seen` says whether the user sees the list.
-    fn search(&self, query: &str, now: i64, seen: bool) -> Answer {
+    /// [`Answer`]). `seen` says whether the user sees the list, and `are_given`
+    /// whether Hako has the permissions, which is asked only for items that need any.
+    fn search(
+        &self,
+        query: &str,
+        now: i64,
+        seen: bool,
+        are_given: impl Fn(&[Permission]) -> bool,
+    ) -> Answer {
         let can_join = {
             let last = self.joined();
             last.query != query || last.found_nothing || !seen
@@ -400,9 +424,17 @@ impl Items {
                 .iter()
                 .filter(move |item| *all || weight(item) >= search::FREQUENT)
         });
+        let mut answered = self.answered();
+        answered.clear();
         let hits: Vec<Hit> = search::search(candidates, query, weight)
             .into_iter()
-            .map(Hit::from)
+            .map(|item| {
+                let allowed = item.needed.is_empty() || are_given(item.needed);
+                if !item.needed.is_empty() {
+                    answered.push((item.needed, allowed));
+                }
+                Hit::of(item, !allowed)
+            })
             .collect();
         let calculation = calculation::read(query, calculation::LIMIT);
         let mut last = self.joined();
@@ -433,6 +465,38 @@ impl Items {
             .map(AsRef::as_ref)
     }
 
+    /// Whether the last answer says something else of the permissions than
+    /// `are_given` does.
+    fn is_outdated(&self, are_given: impl Fn(&[Permission]) -> bool) -> bool {
+        self.answered()
+            .iter()
+            .any(|&(needed, allowed)| are_given(needed) != allowed)
+    }
+
+    fn answered(&self) -> MutexGuard<'_, Vec<(&'static [Permission], bool)>> {
+        self.answered.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The permissions there are items that need, each once.
+    fn need(&self) -> Vec<Permission> {
+        let mut need = Vec::new();
+        for source in &self.sources {
+            for permission in source.listed().items.iter().flat_map(|item| item.needed) {
+                if !need.contains(permission) {
+                    need.push(*permission);
+                }
+            }
+        }
+        need
+    }
+
+    /// The permissions the item with `id` needs.
+    fn needed(&self, id: &str) -> Result<&'static [Permission], String> {
+        let listed = self.route(id)?.0.listed();
+        let item = listed.items.iter().find(|item| item.id == id);
+        Ok(item.map_or(&[], |item| item.needed))
+    }
+
     /// The source that runs the item with `id`, and its key there.
     fn route<'a>(&self, id: &'a str) -> Result<(&dyn Source, &'a str), String> {
         let (kind, key) = parse(id)?;
@@ -443,10 +507,23 @@ impl Items {
     }
 }
 
-/// Has every source bring its items up to date.
+/// Has every source bring its items up to date. macOS does not tell when the user
+/// gives a permission or takes it back, so it is asked here as well.
 pub fn refresh(app: &AppHandle) {
-    for source in &app.state::<Items>().sources {
+    let items = app.state::<Items>();
+    for source in &items.sources {
         source.refresh(app);
+    }
+    permissions::once_read(app, items.need(), |_| {});
+}
+
+/// The permissions were read. Where one is not as the page has it, the page lists
+/// the items again, also while the launcher is hidden: the right ones show then.
+/// Called on the main thread.
+pub fn permissions_read(app: &AppHandle) {
+    let items = app.state::<Items>();
+    if items.is_outdated(|needed| permissions::are_given(app, needed)) {
+        changed(app);
     }
 }
 
@@ -467,18 +544,25 @@ pub fn changed(app: &AppHandle) {
 /// there are, and what it comes to as a calculation.
 #[tauri::command]
 pub fn search_items(app: AppHandle, items: State<Items>, query: String) -> Answer {
-    items.search(&query, usage::now(), launcher::is_seen(&app))
+    items.search(&query, usage::now(), launcher::is_seen(&app), |needed| {
+        permissions::are_given(&app, needed)
+    })
 }
 
 /// Runs the item with `id`, which has to be one a search returned, and
 /// answers once the run is over. It is async so that waiting holds up neither
 /// the launcher nor the main thread. An item that ran is recorded as used,
-/// and the webview hears the items changed once it is.
+/// and the webview hears the items changed once it is. One that lacks a permission
+/// does not run, and is not used: the window with what it needs opens.
 #[tauri::command]
 pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Result<(), String> {
     let (source, key) = items.route(&id).inspect_err(|error| {
         log::error!("failed to run an item: {error}");
     })?;
+    let needed = items.needed(&id)?;
+    if !needed.is_empty() && !is_allowed(&app, needed).await {
+        return Ok(());
+    }
     let outcome = source.run(&app, key).wait().await;
     let usage = Arc::clone(&items.usage);
     let ran = outcome.clone();
@@ -519,6 +603,26 @@ pub async fn act_on_item(
         log::error!("failed to act on an item: {error}");
     })?;
     source.act(&app, key, action).wait().await
+}
+
+/// Whether Hako has the permissions something needs, which the user is asked for
+/// where it has not.
+async fn is_allowed(app: &AppHandle, needed: &'static [Permission]) -> bool {
+    let app = app.clone();
+    let asked = tauri::async_runtime::spawn_blocking(move || {
+        permissions::look(needed);
+        let handle = app.clone();
+        on_main_thread(&app, move || {
+            let given = permissions::are_given(&handle, needed);
+            // The user may have left the launcher meanwhile.
+            if !given && launcher::shows(&handle, launcher::Screen::Items) {
+                permissions::open(&handle, needed);
+            }
+            given
+        })
+    });
+    // Nothing runs any more when Hako is quitting.
+    asked.await.ok().flatten().unwrap_or(false)
 }
 
 /// Records that the item with `id` was used, when its run went well, and says
@@ -639,7 +743,7 @@ mod tests {
 
     fn ids(items: &Items, query: &str) -> Vec<String> {
         items
-            .search(query, NOW, true)
+            .search(query, NOW, true, |_| true)
             .hits
             .into_iter()
             .map(|hit| hit.id)
@@ -685,7 +789,7 @@ mod tests {
             &["Notes".to_owned()],
             "icon://localhost/1".to_owned(),
         );
-        let json = serde_json::to_value(Hit::from(&item)).unwrap();
+        let json = serde_json::to_value(Hit::of(&item, false)).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
@@ -694,6 +798,7 @@ mod tests {
                 "place": null,
                 "inside": false,
                 "icon": "icon://localhost/1",
+                "lacksPermission": false,
             })
         );
     }
@@ -710,7 +815,7 @@ mod tests {
             (Rank::Inside, true),
             (Rank::FarInside, true),
         ] {
-            let json = serde_json::to_value(Hit::from(&item(rank))).unwrap();
+            let json = serde_json::to_value(Hit::of(&item(rank), false)).unwrap();
             assert_eq!(json["place"], "システム設定 › サウンド");
             assert_eq!(json["inside"], inside);
         }
@@ -849,20 +954,95 @@ mod tests {
     #[test]
     fn answers_complete_once_every_source_has_listed_its_items() {
         let listed = sources(vec![fixed("app", &["Safari"]), fixed("clip", &[])]);
-        assert!(listed.search("", NOW, true).complete);
-        assert!(listed.search("saf", NOW, true).complete);
+        assert!(listed.search("", NOW, true, |_| true).complete);
+        assert!(listed.search("saf", NOW, true, |_| true).complete);
 
         let starting = sources(vec![fixed("app", &["Safari"]), not_listed_yet("clip")]);
-        let answer = starting.search("", NOW, true);
+        let answer = starting.search("", NOW, true, |_| true);
         assert!(!answer.complete);
         // What the others have listed is still found.
         assert_eq!(answer.hits.len(), 1);
     }
 
+    const TO_PASTE: &[Permission] = &[Permission::ControlApps, Permission::ReadClipboard];
+    const TO_MOVE: &[Permission] = &[Permission::ControlApps];
+
+    /// Items that need permissions beside one that needs none.
+    fn needing() -> Items {
+        let item = |name: &str, needed| {
+            Item::new("command", name, name.to_owned(), &[], String::new()).needing(needed)
+        };
+        sources(vec![Box::new(Fixed {
+            kind: "command",
+            items: Arc::new([
+                item("history", TO_PASTE),
+                item("left half", TO_MOVE),
+                item("settings", &[]),
+            ]),
+            listed_when_empty: true,
+            starting: AtomicUsize::new(0),
+            waited_for: true,
+        })])
+    }
+
+    /// Only this permission is given.
+    fn only(given: Permission) -> impl Fn(&[Permission]) -> bool {
+        move |needed| needed.iter().all(|&permission| permission == given)
+    }
+
+    #[test]
+    fn tells_the_permissions_the_items_need_once_each() {
+        assert_eq!(
+            needing().need(),
+            [Permission::ControlApps, Permission::ReadClipboard]
+        );
+    }
+
+    #[test]
+    fn says_which_items_lack_a_permission() {
+        let items = needing();
+        let allowed = |are_given: &dyn Fn(&[Permission]) -> bool| -> Vec<bool> {
+            let hits = items.search("", NOW, true, are_given).hits;
+            hits.iter().map(|hit| !hit.lacks_permission).collect()
+        };
+        assert_eq!(allowed(&|_| false), [false, false, true]);
+        assert_eq!(allowed(&only(Permission::ControlApps)), [false, true, true]);
+        assert_eq!(allowed(&|_| true), [true, true, true]);
+    }
+
+    #[test]
+    fn an_answer_is_outdated_once_what_its_items_need_is_given_or_taken_back() {
+        let items = needing();
+        assert!(!items.is_outdated(|_| true));
+
+        items.search("", NOW, true, |_| false);
+        assert!(!items.is_outdated(|_| false));
+        assert!(items.is_outdated(only(Permission::ControlApps)));
+
+        items.search("history", NOW, true, |_| true);
+        assert!(!items.is_outdated(|_| true));
+        assert!(items.is_outdated(only(Permission::ControlApps)));
+
+        // Nothing in it needs any.
+        items.search("settings", NOW, true, |_| true);
+        assert!(!items.is_outdated(|_| false));
+    }
+
+    #[test]
+    fn knows_what_an_item_needs_by_its_id() {
+        let items = needing();
+        assert_eq!(items.needed("command:history"), Ok(TO_PASTE));
+        assert_eq!(items.needed("command:settings"), Ok(&[][..]));
+        // Its source says that it is gone.
+        assert_eq!(items.needed("command:gone"), Ok(&[][..]));
+        assert!(items.needed("window:left").is_err());
+    }
+
     #[test]
     fn answers_what_a_calculation_comes_to_beside_the_items_it_finds() {
         let items = sources(vec![fixed("app", &["2*3 Studio"])]);
-        let answer = |query| serde_json::to_value(items.search(query, NOW, true)).unwrap();
+        let answer =
+            |query| serde_json::to_value(items.search(query, NOW, true, |_| true)).unwrap();
 
         let calculated = answer("2*3");
         assert_eq!(calculated["hits"][0]["name"], "2*3 Studio");
@@ -884,7 +1064,7 @@ mod tests {
             fixed("app", &["Safari"]),
             joins_later("setting", &["Sound"], 1),
         ]);
-        let answer = items.search("", NOW, true);
+        let answer = items.search("", NOW, true, |_| true);
         assert!(answer.complete);
         assert_eq!(answer.hits.len(), 1);
     }
@@ -896,11 +1076,11 @@ mod tests {
             joins_later("setting", &["Sound"], 1),
         ]);
         // Nothing yet, which is not to say that there is nothing.
-        let answer = items.search("sound", NOW, true);
+        let answer = items.search("sound", NOW, true, |_| true);
         assert!(answer.hits.is_empty());
         assert!(!answer.complete);
 
-        let answer = items.search("sound", NOW, true);
+        let answer = items.search("sound", NOW, true, |_| true);
         assert_eq!(answer.hits.len(), 1);
         assert!(answer.complete);
     }
@@ -928,9 +1108,9 @@ mod tests {
         ]);
         items.usage.record("setting:Sound", NOW).unwrap();
         // Nothing typed since Hako started.
-        assert_eq!(items.search("", NOW, false).hits.len(), 1);
-        assert_eq!(items.search("", NOW, true).hits.len(), 1);
-        assert_eq!(items.search("", NOW, false).hits.len(), 2);
+        assert_eq!(items.search("", NOW, false, |_| true).hits.len(), 1);
+        assert_eq!(items.search("", NOW, true, |_| true).hits.len(), 1);
+        assert_eq!(items.search("", NOW, false, |_| true).hits.len(), 2);
         assert_eq!(ids(&items, ""), ["setting:Sound", "app:Safari"]);
     }
 

@@ -1,16 +1,18 @@
-//! Taking something out of the history: it goes on the clipboard, and into the
-//! app the user came from.
+//! Taking something from the launcher, out of the history or the answer to a
+//! calculation: it goes on the clipboard, and into the app the user came from.
 
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 
+use super::message::Content;
 use super::put::{self, Nothing, Put, Wanted};
 use super::taking::{Taking, Ticket};
 use super::{Clipboard, NEEDED, files, platform, screen};
+use crate::permissions::Permission;
 use crate::system::on_main_thread;
 use crate::{keyboard, launcher, permissions, usage};
 
@@ -23,12 +25,35 @@ const KEY_WAIT: Duration = Duration::from_millis(5);
 
 #[derive(Default)]
 pub struct State {
-    /// What follows the clipboard, once it does.
-    pub(super) followed: OnceLock<Clipboard>,
     taking: Mutex<Taking>,
 }
 
-/// What the user does with something of the history.
+/// What the user takes.
+enum What {
+    /// Of the history, by its number.
+    Clip(i64),
+    /// To a calculation. What was typed or comes of it is never recorded.
+    Answer(String),
+}
+
+impl What {
+    /// What pasting it cannot do without. The history itself needs more.
+    fn needed(&self) -> &'static [Permission] {
+        match self {
+            What::Clip(_) => &NEEDED,
+            What::Answer(_) => &[Permission::ControlApps],
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            What::Clip(_) => "something of the clipboard history",
+            What::Answer(_) => "an answer",
+        }
+    }
+}
+
+/// What the user does with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum How {
@@ -74,9 +99,20 @@ impl From<Nothing> for Stop {
 /// it.
 #[tauri::command]
 pub async fn take_clip(app: AppHandle, id: i64, how: How) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || take(&app, id, how))
+    take_in_the_background(app, What::Clip(id), how).await
+}
+
+/// The user takes the answer the page shows: the text typed may have another by
+/// now.
+#[tauri::command]
+pub async fn take_answer(app: AppHandle, answer: String, how: How) -> Result<(), String> {
+    take_in_the_background(app, What::Answer(answer), how).await
+}
+
+async fn take_in_the_background(app: AppHandle, what: What, how: How) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || take(&app, what, how))
         .await
-        .map_err(|error| format!("nothing could be taken out of the history: {error}"))
+        .map_err(|error| format!("nothing could be taken: {error}"))
 }
 
 /// The user did something else in the page.
@@ -89,11 +125,11 @@ pub fn stop(app: &AppHandle) {
     taking(app).stop();
 }
 
-fn take(app: &AppHandle, id: i64, how: How) {
+fn take(app: &AppHandle, what: What, how: How) {
     let Some(ticket) = taking(app).begin() else {
         return;
     };
-    let taken = try_take(app, id, how, ticket);
+    let taken = try_take(app, what, how, ticket);
     // It is over, unless it was already.
     taking(app).claim(ticket);
     match taken {
@@ -114,15 +150,34 @@ fn take(app: &AppHandle, id: i64, how: How) {
 
 /// Everything that can take long is done while the launcher still shows, so that
 /// the user can leave it.
-fn try_take(app: &AppHandle, id: i64, how: How, ticket: Ticket) -> Result<(), Stop> {
-    if how.pastes() {
+fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(), Stop> {
+    let needed = how.pastes().then(|| what.needed());
+    if let Some(needed) = needed {
+        // The history asks as it opens (`screen::toggle`), and an answer comes
+        // without it.
+        if matches!(what, What::Answer(_)) {
+            permissions::look(needed);
+            if !taking(app).is_wanted(ticket) {
+                return Err(Stop::Left);
+            }
+        }
         let handle = app.clone();
-        on_main_thread(app, move || check_paste(&handle)).ok_or(Stop::Quitting)??;
+        on_main_thread(app, move || check_paste(&handle, needed)).ok_or(Stop::Quitting)??;
     }
 
-    let state = app.state::<screen::State>();
-    let history = state.history.get().ok_or(Stop::Nothing(Nothing::Gone))?;
-    let put = put::read(history, id, how.wanted(), files::find)?;
+    let name = what.name();
+    let (put, clip, answer) = match what {
+        What::Clip(id) => {
+            let history = app.state::<screen::State>().view.history();
+            let history = history.ok_or(Stop::Nothing(Nothing::Gone))?;
+            let put = put::read(&history, id, how.wanted(), files::find)?;
+            (put, Some((history, id)), None)
+        }
+        What::Answer(answer) => {
+            let put = Put::Contents(vec![Content::text(&answer)]);
+            (put, None, Some(answer))
+        }
+    };
     // The app that gets the keyboard would take the rest of a long press for its
     // own.
     while keyboard::is_enter_down() {
@@ -134,56 +189,74 @@ fn try_take(app: &AppHandle, id: i64, how: How, ticket: Ticket) -> Result<(), St
     // Last, as what was copied until here is lost once something takes its place.
     let handle = app.clone();
     let unread = on_main_thread(app, move || {
-        let state = handle.state::<State>();
-        state.followed.get().map(Clipboard::look)
+        let clipboard = &handle.state::<screen::State>().clipboard;
+        clipboard.get().map(Clipboard::look)
     });
     if let Some(unread) = unread.ok_or(Stop::Quitting)? {
         unread.wait(COPY_WAIT);
     }
 
     let handle = app.clone();
-    on_main_thread(app, move || put_and_leave(&handle, &put, how, ticket))
-        .ok_or(Stop::Quitting)??;
-    if let Err(error) = history.used(id, usage::now()) {
+    on_main_thread(app, move || {
+        put_and_leave(&handle, &put, answer.as_deref(), needed, name, ticket)
+    })
+    .ok_or(Stop::Quitting)??;
+    if let Some((history, id)) = clip
+        && let Err(error) = history.used(id, usage::now())
+    {
         let error = error.into_message();
         log::error!("failed to move what was taken to the top of the history: {error}");
     }
     Ok(())
 }
 
-fn put_and_leave(app: &AppHandle, put: &Put, how: How, ticket: Ticket) -> Result<(), Stop> {
+/// With what is `needed` to paste it, it is pasted too. An `answer` is new to the
+/// history.
+fn put_and_leave(
+    app: &AppHandle,
+    put: &Put,
+    answer: Option<&str>,
+    needed: Option<&'static [Permission]>,
+    name: &'static str,
+    ticket: Ticket,
+) -> Result<(), Stop> {
     if !taking(app).claim(ticket) {
         return Err(Stop::Left);
     }
     // Again, as it may have taken seconds until here.
-    if how.pastes() {
-        check_paste(app)?;
+    if let Some(needed) = needed {
+        check_paste(app, needed)?;
     }
+    let state = app.state::<screen::State>();
+    let followed = state.clipboard.get();
     let is_put = platform::put(put, |count| {
-        if let Some(followed) = app.state::<State>().followed.get() {
+        if let Some(followed) = followed {
             followed.put(count);
         }
     });
     if !is_put {
         return Err(Stop::NotPut);
     }
-    if how.pastes() {
-        launcher::leave(app, || match keyboard::press_paste() {
-            Ok(()) => log::info!("pasted from the clipboard history"),
-            Err(error) => log::error!("failed to paste: {error}"),
+    if let (Some(followed), Some(answer)) = (followed, answer) {
+        followed.keep(answer, &app.config().identifier);
+    }
+    if needed.is_some() {
+        launcher::leave(app, move || match keyboard::press_paste() {
+            Ok(()) => log::info!("pasted {name}"),
+            Err(error) => log::error!("failed to paste {name}: {error}"),
         });
     } else {
         launcher::hide(app);
-        log::info!("copied from the clipboard history");
+        log::info!("copied {name}");
     }
     Ok(())
 }
 
 /// Whether what is pasted now reaches another app. Without the permission, its
 /// window opens in the place of the launcher.
-fn check_paste(app: &AppHandle) -> Result<(), Stop> {
-    if !permissions::are_given(app, &NEEDED) {
-        permissions::open(app, &NEEDED);
+fn check_paste(app: &AppHandle, needed: &'static [Permission]) -> Result<(), Stop> {
+    if !permissions::are_given(app, needed) {
+        permissions::open(app, needed);
         return Err(Stop::NotAllowed);
     }
     if launcher::is_over_a_window(app) {

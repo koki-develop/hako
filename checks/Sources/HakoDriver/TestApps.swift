@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 /// Apps in ~/Applications whose only job is to leave a file behind when opened,
@@ -141,13 +142,17 @@ public final class TestApps {
     }
 
     /// Puts a copy of the Hako under check among the apps, as if it were
-    /// installed there.
+    /// installed there. macOS finds it by its identifier from then on, which it does
+    /// not with the one in the disk image. It takes its time to see a new app here by
+    /// itself, so it is told.
     public func installHako() throws {
         let bundle = place(of: "Hako")
         try FileManager.default.createDirectory(
             at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
         bundles.append(bundle)
         try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
+        let status = LSRegisterURL(bundle as CFURL, true)
+        try check(status == noErr, "macOS knows the Hako that is installed (\(status))")
     }
 
     /// Opens an app without Hako, behind the app in front or as that, and waits until it runs.

@@ -26,6 +26,8 @@ public enum FinderPermission {
         try HakoApp.requireCI()
         let record = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Library/Application Support/com.apple.TCC/TCC.db")
-        try run("/usr/bin/sudo", ["/usr/bin/sqlite3", record.path, change])
+        try run(
+            "/usr/bin/sudo",
+            ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record.path, change])
     }
 }

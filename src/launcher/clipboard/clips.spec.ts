@@ -27,6 +27,14 @@ test("stays on the first row's clip when something is copied", () => {
   expect(listed.view.selected).toBe(1);
 });
 
+test("starts over when what was copied before a time is the latest", () => {
+  const listed = fresh("", found(3, 2, 1));
+
+  expect(selectedClip(answered(listed, "", found(5, 3, 2, 1), 5))?.id).toBe(5);
+  expect(selectedClip(answered(listed, "", found(6, 3, 2, 1), 5))?.id).toBe(3);
+  expect(selectedClip(answered(listed, "", found(), 5))).toBeUndefined();
+});
+
 test("keeps the selected clip in sight when rows come in above it", () => {
   const last = select(fresh("", found(...many)), 7);
 

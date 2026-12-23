@@ -188,13 +188,13 @@ extension Checks {
         }
 
         @Test(
-            "the switch, the hotkey and the categories are reached and pressed with the keyboard alone"
+            "the switch, the hotkeys and the categories are reached and pressed with the keyboard alone"
         )
         func keyboardAlone() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                for name in ["一般", "アプリ", "GitHub", "ログイン時に起動"] {
+                for name in ["一般", "アプリ", "クリップボード履歴", "GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -210,12 +210,21 @@ extension Checks {
                 try await Pressed.controlOptionK.press()
                 try await waitHotkey(Pressed.controlOptionK.name, hako)
 
-                for name in ["ログイン時に起動", "GitHub", "アプリ"] {
+                for name in ["ログイン時に起動", "GitHub", "クリップボード履歴"] {
                     try await Keyboard.press(.tab, .maskShift)
                     try await waitFocused(name, hako, "Shift+Tab is pressed")
                 }
                 try await Keyboard.press(.space)
-                try await SettingsWindow.waitShown(.apps, hako, "Space is pressed on it")
+                try await SettingsWindow.waitShown(
+                    .clipboardHistory, hako, "Space is pressed on it")
+                for name in ["GitHub", "履歴を開く ⇧ ⌘ V"] {
+                    try await Keyboard.press(.tab)
+                    try await waitFocused(name, hako, "Tab is pressed")
+                }
+                try await Keyboard.press(.space)
+                try await waitChoosing(hako, of: .clipboardHistory)
+                try await Keyboard.press(.delete)
+                try await waitHotkey("なし", hako, of: .clipboardHistory)
             }
         }
 
@@ -344,6 +353,8 @@ extension Checks {
                 try await WayIn.menuBar.open(hako)
                 try await SettingsWindow.show(.apps, in: hako)
                 try await checkTexts(hako, .apps, "\(look), in front")
+                try await SettingsWindow.show(.clipboardHistory, in: hako)
+                try await checkTexts(hako, .clipboardHistory, "\(look), in front")
                 try await SettingsWindow.show(.general, in: hako)
                 try await startChoosing(hako)
                 try await checkTexts(hako, .general, "\(look), waiting for keys")
@@ -458,6 +469,11 @@ private func firstSetting(
             try SettingsWindow.textFrame("ログイン時に起動", in: hako),
             // Inside its round corners.
             try SettingsWindow.hotkeyFrame(in: hako).insetBy(dx: 8, dy: 5)
+        )
+    case .clipboardHistory:
+        return (
+            try SettingsWindow.textFrame("履歴を開く", in: hako),
+            try SettingsWindow.hotkeyFrame(.clipboardHistory, in: hako).insetBy(dx: 8, dy: 5)
         )
     case .apps:
         // In the first row the name is right of the icon, and the hotkey, which no app

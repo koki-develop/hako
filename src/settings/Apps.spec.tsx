@@ -8,7 +8,7 @@ import type { AppId, Hotkeys, How, InUse } from "../backend";
 import Apps from "./Apps";
 import type { AppRow } from "./backend";
 
-const hotkeys: Hotkeys = { launcher: "⌥ Space" };
+const hotkeys: Hotkeys = { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" };
 
 let calls: { command: string; args: Record<string, unknown> }[];
 // What Rust has for what is typed. A test can hand back a promise to decide when it

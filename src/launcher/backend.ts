@@ -11,13 +11,16 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 // other item, and the page passes it back as it came, reading nothing in it. Its
 // icon is the address the picture is asked for at, which Rust answers. Its place
 // says where it is when the name alone does not, and an item is inside when it is
-// a part of something that is listed too, as a setting is of its pane.
+// a part of something that is listed too, as a setting is of its pane. One that
+// lacks a permission cannot run: running it has Rust ask the user for what is
+// missing.
 export type Hit = {
   id: string;
   name: string;
   icon: string;
   place: string | null;
   inside: boolean;
+  lacksPermission: boolean;
 };
 
 // How the text reads as a calculation or a conversion of units: not as one, as one
@@ -61,9 +64,12 @@ export function actOnItem(id: string, action: ItemAction): Promise<void> {
   return invoke("act_on_item", { id, action });
 }
 
-// Copies the answer to a calculation, and hides the launcher.
-export function copyAnswer(answer: string): Promise<void> {
-  return invoke("copy_answer", { answer });
+// An answer has no styles to leave out.
+export type TakeAnswer = Exclude<How, "pasteTextAlone">;
+
+// Takes the answer to a calculation, as `takeClip` does a clip.
+export function takeAnswer(answer: string, how: TakeAnswer): Promise<void> {
+  return invoke("take_answer", { answer, how });
 }
 
 export function hideLauncher(): Promise<void> {
@@ -73,6 +79,12 @@ export function hideLauncher(): Promise<void> {
 // Makes the window as tall as the page, in points.
 export function resizeLauncher(height: number): Promise<void> {
   return invoke("resize_launcher", { height });
+}
+
+// Has macOS announce the text through assistive technology, which does nothing while
+// none is on.
+export function announce(text: string): Promise<void> {
+  return invoke("announce", { text });
 }
 
 // Says the page has its first full list, sized the window to it and has the
@@ -172,8 +184,8 @@ export function findFiles(id: number): Promise<Found[]> {
   return invoke<Found[]>("find_files", { id });
 }
 
-// What to do with a clip: paste it into the app the user came from, or only leave it
-// on the clipboard.
+// What to do with a clip or an answer: paste it into the app the user came from, or
+// only leave it on the clipboard.
 export type How = "paste" | "pasteTextAlone" | "copy";
 
 // Takes a clip out of the history, which hides the launcher. It answers once that is
@@ -182,7 +194,7 @@ export function takeClip(id: number, how: How): Promise<void> {
   return invoke("take_clip", { id, how });
 }
 
-// The user did something else before the clip was taken: it is not any more.
+// The user did something else before what they chose was taken: it is not any more.
 export function stopTaking(): Promise<void> {
   return invoke("stop_taking");
 }
