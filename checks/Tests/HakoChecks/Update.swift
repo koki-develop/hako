@@ -30,6 +30,45 @@ extension Checks {
             }
         }
 
+        /// A probe, not for merge.
+        @Test("lap", arguments: 1...10)
+        func lap(_ time: Int) async throws {
+            try await withOldHako { hako, server in
+                try await TextEdit.typeInEmptyDocument("1")
+                try await Record.wait(
+                    for: "Hako has downloaded the update by itself", in: hako,
+                    lines: "downloaded Hako")
+                let film = try await IconFilm.start(of: hako)
+                try await busy(time % 2 == 0) {
+                    try await waitFound(hako, server.version)
+                    let items = try await MenuBar.open(hako)
+                    guard let item = items.first(where: { $0.title == updateItem(server.version) })
+                    else { throw CheckFailure("no item") }
+                    let clicked = Recording.now()
+                    try await Pointer.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY))
+                    let after = Recording.now()
+                    try await hako.waitReplaced("the new Hako runs in the place of the old one")
+                    let looks = try await film.stop()
+                    let box = looks[0].box
+                    let shown = looks.filter { $0.time > clicked }
+                    let first = shown.first { $0.box < 0.97 * box }?.time ?? 0
+                    let out = shown.first { $0.box < 0.4 }?.time ?? 0
+                    let back = shown.first { $0.time > out && $0.box > 0.97 * box }?.time ?? 0
+                    let gone = shown.first { $0.h < 0.9 * looks[0].h }?.time ?? 0
+                    say(
+                        String(
+                            format:
+                                "probe-lap: %d busy %@ up %.3f first %.3f out %.3f back %.3f gone %.3f | now measured %.3f, from the press %.3f",
+                            time, "\(time % 2 == 0)", after - clicked - 0.15, first - clicked,
+                            out - clicked, back - clicked, gone - clicked, gone - first,
+                            gone - (after - 0.15)))
+                    for look in shown where look.time < gone + 0.02 && look.time > first - 0.3 {
+                        say("probe-look: \(look)")
+                    }
+                }
+            }
+        }
+
         @Test(
             "the icon moves while Hako updates for the user, also with the menu open",
             arguments: [false, true])
