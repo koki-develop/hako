@@ -2,13 +2,10 @@
 //! records what is copied yet, so nothing opens it.
 
 mod history;
-mod key;
-mod platform;
 
 use std::path::Path;
 
-use history::History;
-use platform::TeamKeychain;
+use history::{History, TeamKeychain};
 
 /// The name of the folder of the history in Hako's data folder.
 const FOLDER: &str = "clipboard";

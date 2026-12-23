@@ -19,7 +19,7 @@ mod imp {
         kSecClassGenericPassword, kSecReturnData, kSecUseDataProtectionKeychain, kSecValueData,
     };
 
-    use crate::clipboard::key::{Added, Key, Keychain};
+    use crate::clipboard::history::key::{Added, Key, Keychain};
 
     /// The keychain that keeps what each app has apart from the others (the
     /// data protection keychain, TN3137). The signature of an app says which
@@ -176,7 +176,7 @@ mod imp {
 mod imp {
     use std::path::Path;
 
-    use crate::clipboard::key::{Added, Key, Keychain};
+    use crate::clipboard::history::key::{Added, Key, Keychain};
 
     pub struct TeamKeychain;
 

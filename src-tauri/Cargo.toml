@@ -52,8 +52,8 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSRunLoop",
   "NSString",
   "NSURL",
-  "NSValue",
   "NSUserDefaults",
+  "NSValue",
   "block2",
   "objc2-core-foundation",
 ] }

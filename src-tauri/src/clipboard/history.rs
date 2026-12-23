@@ -10,14 +10,18 @@
 //!
 //! [`tidy`]: History::tidy
 
+mod key;
+mod platform;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::{Connection, params};
 use rusqlite_migration::{M, Migrations};
 
-use super::key::{self, Key, Keychain};
-use super::platform;
+use key::{Key, Keychain};
+pub use platform::TeamKeychain;
+
 use crate::store::{Failure, Store, open_or_start_again};
 
 const FILE_NAME: &str = "history.db";
@@ -281,7 +285,7 @@ fn configure(connection: &Connection, key: Option<&Key>) -> rusqlite::Result<()>
 mod tests {
     use std::path::PathBuf;
 
-    use super::super::key::testing::Memory;
+    use super::key::testing::Memory;
     use super::*;
     use crate::testing::Folder;
 
