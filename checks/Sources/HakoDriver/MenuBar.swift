@@ -20,7 +20,7 @@ public enum MenuBar {
     /// Where the icon is once it stays there. While Hako starts it is busy, and
     /// macOS moves its icon into place: a click would come late, or miss. The
     /// launcher has drawn at the end of that.
-    static func settledIconFrame(of hako: Hako) async throws -> CGRect {
+    public static func settledIconFrame(of hako: Hako) async throws -> CGRect {
         try await Record.wait(
             for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
         return try await still("the icon of Hako", in: hako) { iconFrame(of: hako) }
@@ -44,7 +44,9 @@ public enum MenuBar {
         _ what: String, in hako: Hako, _ read: () -> Read?
     ) async throws -> Read {
         var last: Read?
-        try await wait(for: "\(what) is there and stays in place", in: hako) {
+        try await wait(
+            for: "\(what) is there and stays in place", in: hako, every: .milliseconds(500)
+        ) {
             let now = read()
             defer { last = now }
             return now != nil && now == last

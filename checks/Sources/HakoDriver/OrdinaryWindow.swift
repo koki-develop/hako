@@ -37,7 +37,7 @@ extension OrdinaryWindow {
             seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")\n"
                 + Evidence.onScreenWindows()
         ) {
-            try isInFront(hako) && isWhole(hako) && Desktop.frontmostApp() == "hako"
+            isInFront(hako) && isWhole(hako) && Desktop.isInFront("hako")
         }
         try check(
             try Record.count("the page of \(label) was not ready") == 0,

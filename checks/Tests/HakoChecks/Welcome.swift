@@ -202,8 +202,13 @@ private func withFirstStart(
         hako in
         try await WelcomeWindow.waitInFront(
             hako, "opened for the first time, Hako shows its window in front")
-        try check(Launcher.windows(of: hako).isEmpty, "the launcher shows with the window")
         try await waitStep(.hello, hako)
+        try await holds(
+            "the launcher does not show with the window", in: hako, for: .milliseconds(500),
+            every: .milliseconds(100)
+        ) {
+            Launcher.windows(of: hako).isEmpty
+        }
         try await body(hako)
     }
 }
@@ -212,8 +217,10 @@ private func withFirstStart(
 private func checkOver() async throws {
     try await withHako(japanese, remembering: true) { hako in
         try await Launcher.waitShown(hako, "started again, Hako shows the launcher")
-        try check(
-            WelcomeWindow.windows(of: hako).isEmpty, "started again, Hako shows its window")
+        try await holds("started again, Hako does not show its window", in: hako, for: .seconds(1))
+        {
+            WelcomeWindow.windows(of: hako).isEmpty
+        }
     }
 }
 

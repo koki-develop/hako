@@ -235,13 +235,15 @@ struct IconShot: CustomStringConvertible {
 }
 
 /// Pictures of the launcher until the icon in the row with the name is drawn,
-/// and two after it, so that a picture that changes after the first is seen.
+/// and two after it, half a second apart, so that a picture that changes after
+/// the first is seen.
 private func iconShots(of name: String, in hako: Hako, _ what: String) async throws
     -> [IconShot]
 {
     var shots: [IconShot] = []
     try await wait(
-        for: what, in: hako, seen: "pictures: \(shots.map(String.init(describing:)))"
+        for: what, in: hako, every: .milliseconds(500),
+        seen: "pictures: \(shots.map(String.init(describing:)))"
     ) {
         if let shot = try iconShot(of: name, in: hako) {
             shots.append(shot)
@@ -263,7 +265,7 @@ private func iconShotsOnceChanged(
 ) async throws -> [IconShot] {
     var shots: [IconShot] = []
     try await wait(
-        for: what, in: hako, timeout: timeout,
+        for: what, in: hako, timeout: timeout, every: .milliseconds(500),
         seen: "pictures: \(shots.map(String.init(describing:)))"
     ) {
         if let shot = try iconShot(of: name, in: hako) {
