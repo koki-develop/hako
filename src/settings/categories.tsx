@@ -7,7 +7,7 @@ import General from "./General";
 import type { Settings } from "./useSettings";
 
 // What the page of a category gets: the settings, and how to change them.
-export type CategoryProps = Pick<Settings, "values" | "change">;
+export type CategoryProps = Pick<Settings, "values" | "change" | "changed">;
 
 export type Category = {
   key: string;
