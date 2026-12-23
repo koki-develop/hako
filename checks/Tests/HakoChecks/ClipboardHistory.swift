@@ -345,8 +345,7 @@ extension Checks {
 
         @Test("the answer to a calculation is pasted, and is in the history once, from Hako")
         func answer() async throws {
-            // macOS does not find the Hako in the disk image by its identifier, which its
-            // name comes from.
+            // The history has the name of the app from the Hako that is installed.
             try await withTestApps(TestApps.init) { apps in
                 try apps.installHako()
                 try await withHistory { hako in
