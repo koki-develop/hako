@@ -96,17 +96,9 @@ extension Checks {
                 let name = Accessibility.view(of: hako)?.first ?? ""
                 let row = try point(
                     Accessibility.middle(ofRow: name, in: hako), "the row of \(name)")
-                func nothing(_ what: String) async throws {
-                    try await holds(
-                        "\(what) on a row opens no menu and no app", in: hako, for: .seconds(2)
-                    ) {
-                        !Launcher.showsMenu(hako) && !Launcher.windows(of: hako).isEmpty
-                    }
+                try await checkRightClicks(on: "a row", at: row, hako) {
+                    !Launcher.windows(of: hako).isEmpty
                 }
-                try await Pointer.rightClick(at: row)
-                try await nothing("a right click")
-                try await Pointer.click(at: row, .maskControl)
-                try await nothing("a ctrl+click")
                 try await Keyboard.type("x")
                 try await waitView(hako, "typing still reaches the input") {
                     $0.input == "finderx"
@@ -118,11 +110,11 @@ extension Checks {
                     "the input")
                 try await Pointer.rightClick(at: input)
                 try await wait(for: "a right click on the input opens its menu", in: hako) {
-                    Launcher.showsMenu(hako)
+                    Menu.isOpen(in: hako)
                 }
                 try await Keyboard.press(.escape)
                 try await wait(for: "Escape closes the menu", in: hako) {
-                    !Launcher.showsMenu(hako)
+                    !Menu.isOpen(in: hako)
                 }
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides the launcher after the menu")

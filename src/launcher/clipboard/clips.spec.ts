@@ -5,7 +5,7 @@ import { moved, ROW_HEIGHT, scrolled } from "../list";
 import { answered, fresh, type Listed, selectedClip } from "./clips";
 
 function found(...ids: number[]): Clips {
-  const clips = ids.map((id) => ({ id, line: `${id}`, copiedAt: id }));
+  const clips = ids.map((id) => ({ id, copiedAt: id, kind: "text" as const, line: `${id}` }));
   return { state: "read", clips, total: ids.length };
 }
 

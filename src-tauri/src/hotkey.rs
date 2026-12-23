@@ -5,19 +5,21 @@ mod key;
 mod listener;
 mod platform;
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::async_runtime::{Sender, channel};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::{launcher, preferences};
+use crate::{launcher, preferences, welcome};
 use key::Hotkey;
 use listener::{End, Heard, Listener};
 use platform::{ThisMac, Told};
 
-/// What a hotkey does. A new one is added here and in [`Action::ALL`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// What a hotkey does. A new one is added here, in [`Action::ALL`] and in the
+/// `Action` of `src/backend.ts`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     /// Shows the launcher, or hides it when it is showing.
@@ -44,7 +46,9 @@ impl Action {
         match self {
             Action::Launcher => {
                 log::info!("the hotkey of the launcher was pressed");
-                launcher::toggle(app, launcher::Screen::Items);
+                if !welcome::hotkey_pressed(app) {
+                    launcher::toggle(app, launcher::Screen::Items);
+                }
             }
         }
     }
@@ -68,19 +72,34 @@ impl State {
     }
 }
 
-/// Starts listening for the hotkeys.
+/// Gets the hotkeys ready, for the user to see and choose. They do nothing until
+/// [`listen`], or until the user has chosen one.
 pub fn start(app: &AppHandle) -> Result<(), String> {
-    let handle = app.clone();
-    platform::start(move |told| hear(&handle, told))?;
     for action in Action::ALL {
         let hotkey = preferences::read(action.setting()).unwrap_or(action.default_hotkey());
-        listener(app).listen(action, hotkey)?;
+        listener(app).keep(action, hotkey);
     }
-    Ok(())
+    let handle = app.clone();
+    platform::start(move |told| hear(&handle, told))
 }
 
-/// What the hotkey of the action reads as. On the main thread.
-pub fn name(app: &AppHandle, action: Action) -> String {
+/// Starts listening for the hotkeys, or goes on when it did.
+pub fn listen(app: &AppHandle) {
+    let registered = listener(app).listen();
+    match registered {
+        Ok(0) => {}
+        Ok(_) => log::info!("registered the global hotkeys"),
+        Err(error) => log::error!("failed to register the global hotkeys: {error}"),
+    }
+}
+
+/// What the hotkey of each action reads as. On the main thread.
+pub fn names(app: &AppHandle) -> BTreeMap<Action, String> {
+    Action::ALL.map(|action| (action, name(app, action))).into()
+}
+
+/// On the main thread.
+fn name(app: &AppHandle, action: Action) -> String {
     let hotkey = listener(app).hotkey(action);
     hotkey
         .unwrap_or(action.default_hotkey())
@@ -184,4 +203,16 @@ fn listener(app: &AppHandle) -> MutexGuard<'_, Listener<ThisMac, Asked>> {
         .listener
         .lock()
         .expect("the hotkeys never get poisoned")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Under another name, the hotkey the user chose would be gone after an
+    /// update.
+    #[test]
+    fn a_hotkey_is_kept_under_the_name_it_always_was() {
+        assert_eq!(Action::Launcher.setting(), "launcherHotkey");
+    }
 }

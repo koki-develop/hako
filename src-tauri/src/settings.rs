@@ -2,15 +2,23 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
-mod opening;
 mod platform;
-pub mod window;
+
+use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::autostart::{self, Status};
 use crate::hotkey::{self, Action};
+use crate::windows;
+
+/// The label `tauri.conf.json` gives the window of the settings.
+const LABEL: &str = "settings";
+
+/// How long the window waits for its page.
+const PAGE_WAIT: Duration = Duration::from_secs(2);
 
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
@@ -20,9 +28,9 @@ const REPOSITORY: &str = "https://github.com/koki-develop/hako";
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    /// What the hotkey of the launcher reads as. `hotkey.rs` changes and keeps
-    /// it.
-    launcher_hotkey: String,
+    /// What the hotkey of each action reads as. `hotkey.rs` changes and keeps
+    /// them.
+    hotkeys: BTreeMap<Action, String>,
     /// Whether macOS starts Hako at login. macOS keeps it.
     launch_at_login: bool,
 }
@@ -36,15 +44,15 @@ pub struct Change {
 
 /// Where the settings are kept.
 trait Kept {
-    fn launcher_hotkey(&self) -> String;
+    fn hotkeys(&self) -> BTreeMap<Action, String>;
     fn launches_at_login(&self) -> bool;
     /// Gives what macOS says of it then, which may not be what was asked.
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String>;
 }
 
 impl Kept for AppHandle {
-    fn launcher_hotkey(&self) -> String {
-        hotkey::name(self, Action::Launcher)
+    fn hotkeys(&self) -> BTreeMap<Action, String> {
+        hotkey::names(self)
     }
 
     fn launches_at_login(&self) -> bool {
@@ -56,9 +64,21 @@ impl Kept for AppHandle {
     }
 }
 
+/// Opens the window of the settings, or brings it forward when it is open. This
+/// is the one way in, whatever the user pressed.
+pub fn open(app: &AppHandle) {
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        windows::open(&handle, LABEL, PAGE_WAIT);
+    });
+    if let Err(error) = asked {
+        log::error!("failed to open the settings: {error}");
+    }
+}
+
 fn read(kept: &impl Kept) -> Settings {
     Settings {
-        launcher_hotkey: kept.launcher_hotkey(),
+        hotkeys: kept.hotkeys(),
         launch_at_login: kept.launches_at_login(),
     }
 }
@@ -112,8 +132,8 @@ mod tests {
     }
 
     impl Kept for Memory {
-        fn launcher_hotkey(&self) -> String {
-            "⌥ Space".to_owned()
+        fn hotkeys(&self) -> BTreeMap<Action, String> {
+            BTreeMap::from([(Action::Launcher, "⌥ Space".to_owned())])
         }
 
         fn launches_at_login(&self) -> bool {
@@ -140,7 +160,7 @@ mod tests {
         let settings = read(&kept);
         assert_eq!(
             serde_json::to_value(settings).expect("JSON"),
-            serde_json::json!({ "launcherHotkey": "⌥ Space", "launchAtLogin": false })
+            serde_json::json!({ "hotkeys": { "launcher": "⌥ Space" }, "launchAtLogin": false })
         );
     }
 

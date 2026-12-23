@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Change, changeSettings, readSettings, type Values } from "./backend";
+import { type Action, type Change, changeSettings, readSettings, type Values } from "./backend";
 
 export type Settings = {
   // Whether they were read, or could not be.
   read: boolean;
   // Nothing until they are read, and when they cannot be.
   values: Values | null;
-  change: (change: Change) => void;
-  // Shows what Rust has changed already.
-  changed: (now: Partial<Values>) => void;
+  // Says whether it was changed.
+  change: (change: Change) => Promise<boolean>;
+  // Shows what the hotkey of the action reads as now, which Rust has kept.
+  hotkeyChosen: (action: Action, hotkey: string) => void;
 };
 
 // The settings as Rust has them. A change shows at once, and what Rust answers
@@ -29,8 +30,9 @@ export function useSettings(): Settings {
     setRead(true);
   }, []);
 
-  // What macOS keeps can change in System Settings, and macOS does not say so:
-  // they are read again each time the window comes to the front.
+  // Another window can change them, and System Settings what macOS keeps, of
+  // which macOS does not say: they are read again each time the window comes to
+  // the front.
   useEffect(() => {
     const onFocus = () => void ask(readSettings);
     onFocus();
@@ -38,18 +40,25 @@ export function useSettings(): Settings {
     return () => window.removeEventListener("focus", onFocus);
   }, [ask]);
 
-  const changed = useCallback((now: Partial<Values>) => {
-    setValues((shown) => shown && { ...shown, ...now });
+  const hotkeyChosen = useCallback((action: Action, hotkey: string) => {
+    setValues((shown) => shown && { ...shown, hotkeys: { ...shown.hotkeys, [action]: hotkey } });
   }, []);
 
   const change = useCallback(
-    (wanted: Change) => {
-      changed(wanted);
-      // When a change fails, the settings are what they were.
-      void ask(() => changeSettings(wanted).catch(readSettings));
+    async (wanted: Change) => {
+      setValues((shown) => shown && { ...shown, ...wanted });
+      let done = true;
+      await ask(() =>
+        changeSettings(wanted).catch(() => {
+          // The settings are what they were.
+          done = false;
+          return readSettings();
+        }),
+      );
+      return done;
     },
-    [ask, changed],
+    [ask],
   );
 
-  return { read, values, change, changed };
+  return { read, values, change, hotkeyChosen };
 }
