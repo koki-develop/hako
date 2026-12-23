@@ -1,5 +1,12 @@
 mod apps;
 mod autostart;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "nothing starts the clipboard history yet (DEV-420)"
+    )
+)]
 mod clipboard;
 mod commands;
 mod displays;

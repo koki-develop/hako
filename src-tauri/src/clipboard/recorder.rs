@@ -7,13 +7,14 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use log::Level;
 
 use super::message::{self, Content, End, Received};
 use super::read;
 use super::watch::Found;
+use crate::usage;
 
 /// Something the user copied.
 #[derive(Debug, PartialEq)]
@@ -24,12 +25,13 @@ pub struct Copied {
     /// The identifier of the app it was copied in, unless it is not known, as
     /// when it was copied on another device.
     pub source: Option<String>,
-    pub at: SystemTime,
+    /// In milliseconds since 1970.
+    pub at: i64,
 }
 
 pub struct Recorder {
     reading: Arc<Mutex<Reading>>,
-    found: Sender<(Found, SystemTime)>,
+    found: Sender<(Found, i64)>,
 }
 
 #[derive(Default)]
@@ -48,7 +50,7 @@ impl Recorder {
         mut keep: impl FnMut(Copied) + Send + 'static,
     ) -> Recorder {
         let reading = Arc::new(Mutex::new(Reading::default()));
-        let (sender, copies) = mpsc::channel::<(Found, SystemTime)>();
+        let (sender, copies) = mpsc::channel::<(Found, i64)>();
         let shared = Arc::clone(&reading);
         thread::spawn(move || {
             for (found, at) in copies {
@@ -75,7 +77,7 @@ impl Recorder {
             }
         }
         // It fails only once the thread panicked, which is in the record.
-        let _ = self.found.send((found, SystemTime::now()));
+        let _ = self.found.send((found, usage::now()));
     }
 }
 
@@ -95,7 +97,7 @@ fn read_one(
     reading: &Mutex<Reading>,
     mut command: Command,
     found: Found,
-    at: SystemTime,
+    at: i64,
 ) -> Option<Copied> {
     let started = Instant::now();
     let output = {
@@ -132,7 +134,7 @@ fn read_one(
 }
 
 /// What was read, if there is text in it.
-fn copied(received: Received, source: Option<String>, at: SystemTime) -> Option<Copied> {
+fn copied(received: Received, source: Option<String>, at: i64) -> Option<Copied> {
     if matches!(received.end, Some(End::ForAMoment | End::NotText)) {
         return None;
     }
@@ -188,7 +190,7 @@ fn trouble(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::fs::OpenOptions;
     use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 
@@ -205,7 +207,7 @@ mod tests {
     const PLAYS: &str = "HAKO_TEST_PLAYS_READING";
     /// Where a process that hangs leaves a file once it has sent its text.
     const SENT: &str = "HAKO_TEST_SENT";
-    const READS: i64 = 1;
+    pub const READS: i64 = 1;
     const SENDS_TEXT_AND_HANGS: i64 = 2;
     const HANGS: i64 = 3;
     const FINDS_NOTHING_IN_TIME: i64 = 4;
@@ -219,7 +221,7 @@ mod tests {
     /// This test starts itself again to have a process that reads: `cargo test`
     /// has no other. It prints to standard output on its own, so the pipe is
     /// handed on as another file.
-    fn plays(count: i64) -> Command {
+    pub fn plays(count: i64) -> Command {
         let mut command = Command::new("sh");
         command
             .args(["-c", r#"exec "$0" --exact "$1" 3>&1 1>/dev/null"#])
@@ -329,10 +331,10 @@ mod tests {
     #[test]
     fn keeps_what_a_process_read() {
         let (recorder, kept) = recorder();
-        let before = SystemTime::now();
+        let before = usage::now();
         recorder.read(found(READS));
         let copied = kept.recv_timeout(PATIENCE).unwrap();
-        assert!(copied.at >= before && copied.at <= SystemTime::now());
+        assert!(copied.at >= before && copied.at <= usage::now());
         assert_eq!(copied.contents[0].data, b"text");
         assert_eq!((copied.whole, copied.source), (true, safari()));
     }

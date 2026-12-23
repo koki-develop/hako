@@ -1,10 +1,12 @@
 //! What Hako remembers from one run to the next: one SQLite file, `hako.db`,
 //! in Hako's data folder. Each part of Hako that remembers something keeps its
 //! own tables there, and the migrations that make and change them are listed
-//! here, in order, one list for the whole of Hako. No Tauri types.
+//! here, in order, one list for the whole of the file. No Tauri types.
 //!
 //! The file holds what Hako learns on this Mac, such as which items were
-//! opened. Settings are kept apart from it.
+//! opened. Settings are kept apart from it, and so is the clipboard history,
+//! which has an encrypted file of its own (`clipboard/history.rs`). Both files
+//! are opened, and started again when they are broken, by what is here.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -56,18 +58,11 @@ impl Store {
             std::fs::create_dir_all(folder)
                 .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
         }
-        let open = || Store::try_open(path).and_then(&start);
-        match open() {
-            Err(Failure::Broken(error)) => {
-                log::error!(
-                    "{} is not a database Hako can read ({error}); setting it aside and starting a new one",
-                    path.display()
-                );
-                set_aside(path)?;
-                open().map_err(Failure::into_message)
-            }
-            opened => opened.map_err(Failure::into_message),
-        }
+        open_or_start_again(
+            path,
+            || Store::try_open(path, &migrations(), configure).and_then(&start),
+            || set_aside(path),
+        )
     }
 
     /// A database in memory, gone when it is dropped.
@@ -82,12 +77,17 @@ impl Store {
         }
     }
 
-    fn try_open(path: &Path) -> Result<Store, Failure> {
-        let mut connection = Connection::open(path).map_err(Failure::from)?;
-        configure(&connection).map_err(Failure::from)?;
-        migrations()
-            .to_latest(&mut connection)
-            .map_err(Failure::from)?;
+    /// Opens the file at `path`, sets the connection up with `configure`, and
+    /// brings its tables up to date with `migrations`.
+    pub fn try_open(
+        path: &Path,
+        migrations: &Migrations<'static>,
+        configure: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+    ) -> Result<Store, Failure> {
+        let mut connection = Connection::open(path)?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
+        configure(&connection)?;
+        migrations.to_latest(&mut connection)?;
         Ok(Store {
             connection: Mutex::new(connection),
         })
@@ -104,6 +104,26 @@ impl Store {
     }
 }
 
+/// Does `open`, which opens the database at `path`. When that is broken,
+/// `clear` takes it out of the way, and `open` is done once more.
+pub fn open_or_start_again<T>(
+    path: &Path,
+    open: impl Fn() -> Result<T, Failure>,
+    clear: impl FnOnce() -> Result<(), String>,
+) -> Result<T, String> {
+    match open() {
+        Err(Failure::Broken(error)) => {
+            log::error!(
+                "{} is not a database Hako can read ({error}); starting a new one",
+                path.display()
+            );
+            clear()?;
+            open().map_err(Failure::into_message)
+        }
+        opened => opened.map_err(Failure::into_message),
+    }
+}
+
 /// The migrations, as rusqlite_migration runs them.
 fn migrations() -> Migrations<'static> {
     Migrations::from_slice(MIGRATIONS)
@@ -113,7 +133,6 @@ fn migrations() -> Migrations<'static> {
 /// level of syncing SQLite recommends with it: a crash loses no data, a power
 /// cut at most the last writes.
 fn configure(connection: &Connection) -> rusqlite::Result<()> {
-    connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     Ok(())
@@ -247,6 +266,27 @@ mod tests {
         let path = folder.join(FILE_NAME);
         add_use(&open(&path).unwrap());
         assert_eq!(count_uses(&open(&path).unwrap()), 1);
+    }
+
+    /// Hako kept this file in SQLite itself, 3.54.1, before it had SQLCipher.
+    #[test]
+    fn reads_the_file_of_a_hako_before_sqlcipher_and_leaves_it_unencrypted() {
+        let folder = Folder::new();
+        let path = folder.join(FILE_NAME);
+        std::fs::copy(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/hako.db"),
+            &path,
+        )
+        .unwrap();
+
+        let store = open(&path).unwrap();
+        assert_eq!(count_uses(&store), 3);
+        add_use(&store);
+        drop(store);
+
+        assert_eq!(count_uses(&open(&path).unwrap()), 4);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"SQLite format 3\0"));
     }
 
     #[test]

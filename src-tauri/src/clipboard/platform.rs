@@ -10,8 +10,9 @@ mod imp {
     use std::time::Duration;
 
     use block2::RcBlock;
+    use objc2::rc::Retained;
     use objc2::rc::autoreleasepool;
-    use objc2::runtime::NSObjectProtocol;
+    use objc2::runtime::{NSObjectProtocol, ProtocolObject};
     use objc2::sel;
     use objc2_app_kit::{
         NSPasteboard, NSPasteboardAccessBehavior, NSRunningApplication, NSWorkspace,
@@ -96,35 +97,53 @@ mod imp {
 
     /// Calls `look` about every `interval`, and `came_to_front` with the
     /// identifier of each app that comes to the front, both on the main thread
-    /// and for as long as Hako runs. Called on the main thread.
+    /// and until `look` says not to go on. Called on the main thread.
     pub fn follow(
         interval: Duration,
-        look: impl Fn() + Send + Sync + 'static,
+        look: impl Fn() -> bool + Send + Sync + 'static,
         came_to_front: impl Fn(Option<String>) + Send + Sync + 'static,
     ) {
         // Without it, macOS puts off the timer of an app that shows nothing for
-        // long (App Nap). The Mac still sleeps when nobody uses it. It lasts
-        // until it is ended, which it never is.
-        std::mem::forget(
-            NSProcessInfo::processInfo().beginActivityWithOptions_reason(
-                NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-                &NSString::from_str("Following what is copied"),
-            ),
+        // long (App Nap). The Mac still sleeps when nobody uses it.
+        let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+            &NSString::from_str("Following what is copied"),
         );
+        let observer = observe(came_to_front);
 
-        let block = RcBlock::new(move |_: NonNull<NSTimer>| look());
+        let block = RcBlock::new(move |timer: NonNull<NSTimer>| {
+            if look() {
+                return;
+            }
+            // SAFETY: the timer lives until the block returns, and the other two
+            // are what began the activity and the observing. All three end on
+            // the main thread, where they began.
+            unsafe {
+                timer.as_ref().invalidate();
+                NSWorkspace::sharedWorkspace()
+                    .notificationCenter()
+                    .removeObserver(observer.as_ref());
+                NSProcessInfo::processInfo().endActivity(&activity);
+            }
+        });
         let interval = interval.as_secs_f64();
-        // SAFETY: the block is Send and Sync, as it captures only `look`, and
-        // the run loop of the main thread runs it there. The mode is a constant
-        // of Foundation; with it, the timer goes on while a menu is open. The
-        // run loop keeps the timer.
+        // SAFETY: the block need not be Send, as it is made on the main thread,
+        // and the run loop of that thread runs it and lets go of it. The mode
+        // is a constant of Foundation; with it, the timer goes on while a menu
+        // is open. The run loop keeps the timer.
         unsafe {
             let timer = NSTimer::timerWithTimeInterval_repeats_block(interval, true, &block);
             // Lets macOS wake up for several timers at once.
             timer.setTolerance(interval / 10.0);
             NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
         }
+    }
 
+    /// Calls `came_to_front` as [`follow`] says, until what this gives is
+    /// removed.
+    fn observe(
+        came_to_front: impl Fn(Option<String>) + Send + Sync + 'static,
+    ) -> Retained<ProtocolObject<dyn NSObjectProtocol>> {
         let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
             // SAFETY: the notification lives until the block returns, and the
             // key is a constant of AppKit.
@@ -141,17 +160,16 @@ mod imp {
         });
         // SAFETY: no object is given, so none has the wrong type; the main
         // queue runs the block on the main thread; and the block is Send and
-        // Sync, as it captures only `came_to_front`. The centre keeps it, so
-        // the token that would stop it is not kept.
+        // Sync, as it captures only `came_to_front`.
         unsafe {
-            let _ = NSWorkspace::sharedWorkspace()
+            NSWorkspace::sharedWorkspace()
                 .notificationCenter()
                 .addObserverForName_object_queue_usingBlock(
                     Some(NSWorkspaceDidActivateApplicationNotification),
                     None,
                     Some(&NSOperationQueue::mainQueue()),
                     &block,
-                );
+                )
         }
     }
 }
@@ -194,7 +212,7 @@ mod imp {
 
     pub fn follow(
         _interval: Duration,
-        _look: impl Fn() + Send + Sync + 'static,
+        _look: impl Fn() -> bool + Send + Sync + 'static,
         _came_to_front: impl Fn(Option<String>) + Send + Sync + 'static,
     ) {
     }

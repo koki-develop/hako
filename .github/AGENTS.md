@@ -11,6 +11,7 @@
 - A push to main that changes only those documents skips the macOS jobs too, and so has no disk image. Take the disk image, and the results of the macOS jobs, from the last commit that changed anything else.
 - A skipped job looks as good as one that passed, and nothing on GitHub asks for the macOS jobs before a merge. Merge a pull request that changes anything else only once every job has passed, with none skipped, in the run of its last commit that started after it was marked ready. Re-running a run of the draft skips them again.
 - The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. The certificate is valid for a year, and `sign` warns 30 days before it ends.
+- The app has a provisioning profile (`src-tauri/signing/Hako.provisionprofile`), which allows its place in the keychain. It is in the repository as it is no secret: it is in every Hako. It names the certificate, so a new certificate needs a new profile: at developer.apple.com, under Profiles, edit "Hako Developer ID", choose the new certificate, generate and download it, and replace the file in the same pull request. `sign` stops when the two do not match, as macOS would not start the app.
 
 ## Releases
 

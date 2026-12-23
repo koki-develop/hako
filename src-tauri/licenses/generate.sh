@@ -9,6 +9,8 @@
 #   that built Hako documents it
 # - javascript.md: the packages in the page, as Vite wrote them when it
 #   bundled the page
+# - sqlcipher.txt: SQLCipher, the C code of a crate that only a build script
+#   uses, which cargo-about therefore leaves out
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -47,3 +49,7 @@ fi
 
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" target/licenses/rust-standard-library.html
 cp ../dist/.vite/license.md target/licenses/javascript.md
+
+manifest="$(cargo metadata --locked --format-version 1 |
+  jq -r '.packages[] | select(.name == "sqlcipher-src") | .manifest_path')"
+cp "$(dirname "$manifest")/sqlcipher/LICENSE-sqlcipher" target/licenses/sqlcipher.txt

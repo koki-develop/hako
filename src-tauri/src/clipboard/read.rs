@@ -30,16 +30,23 @@ const TRIES: u8 = 2;
 
 pub const TEXT: &str = "public.utf8-plain-text";
 
+/// What web apps copy for themselves, under the name each browser engine has
+/// for it.
+pub const OF_WEB_APPS: [&str; 3] = [
+    "org.chromium.web-custom-data",
+    "com.apple.WebKit.custom-pasteboard-data",
+    "org.mozilla.custom-clipdata",
+];
+
 /// The forms that are read of text, in this order, so that the text itself is
-/// there when the rest takes too long. The last three are what web apps copy
-/// for themselves, under the name each browser engine has for it.
+/// there when the rest takes too long.
 const FORMS: [&str; 6] = [
     TEXT,
     "public.rtf",
     "public.html",
-    "org.chromium.web-custom-data",
-    "com.apple.WebKit.custom-pasteboard-data",
-    "org.mozilla.custom-clipdata",
+    OF_WEB_APPS[0],
+    OF_WEB_APPS[1],
+    OF_WEB_APPS[2],
 ];
 
 /// The path of a file. The Finder copies the name of a file as text too.
