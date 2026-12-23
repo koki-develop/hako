@@ -3,7 +3,7 @@
 //! Tauri types.
 //!
 //! What runs Claude Code is a package of its own, `runner/`, which Hako does not
-//! use yet (DEV-515).
+//! use yet.
 
 pub mod claude_code;
 pub mod login_shell;

@@ -4,7 +4,7 @@ mod backup;
 #[cfg(feature = "bots")]
 #[cfg_attr(
     not(all(test, target_os = "macos")),
-    expect(dead_code, reason = "nothing runs a Bot yet (DEV-515)")
+    expect(dead_code, reason = "nothing runs a Bot yet")
 )]
 mod bots;
 mod bundle;
