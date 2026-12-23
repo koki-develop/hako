@@ -128,8 +128,17 @@ fn in_front(id: Id) -> bool {
 fn go(target: &TestApp, title: &str, id: Id, from: App) {
     let window = listed(id).expect("the window is listed");
     target.forget();
+    let started = Instant::now();
     bring(&window, Some(from), || true).unwrap_or_else(|why| panic!("{title}: {why}"));
+    #[expect(clippy::print_stdout, reason = "a probe")]
+    {
+        println!("to {title}: {:?} {window:?}", started.elapsed());
+    }
     target.heard("in", title);
+    #[expect(clippy::print_stdout, reason = "a probe")]
+    {
+        println!("  in {:?}", started.elapsed());
+    }
     once(&format!("{title} is in front"), || in_front(id));
 }
 
@@ -216,6 +225,36 @@ impl Uses {
     }
 }
 
+#[expect(clippy::print_stdout, reason = "a probe")]
+fn times(id: Id) {
+    let started = Instant::now();
+    let from = may_take();
+    println!("takeable {:?}", started.elapsed());
+    for at_once in [1, 2, 4] {
+        let started = Instant::now();
+        let (send, came) = channel();
+        let (mut asked, mut done) = (0, 0);
+        while done < 20 {
+            while asked < 20 && asked - done < at_once {
+                let send = send.clone();
+                from.take(id, (1000, 688), move |picture| {
+                    let _ = send.send(picture.map(|png| png.len()));
+                });
+                asked += 1;
+            }
+            let size = came.recv_timeout(LONG).unwrap();
+            if done == 0 {
+                println!("first of {at_once} {:?} {size:?}", started.elapsed());
+            }
+            done += 1;
+        }
+        println!("20 with {at_once} at once {:?}", started.elapsed());
+    }
+    let started = Instant::now();
+    let all = seen();
+    println!("seen {} {:?}", all.len(), started.elapsed());
+}
+
 #[test]
 fn goes_to_any_window_of_other_apps_and_has_their_pictures() {
     assert!(is_there(), "macOS has all the switcher needs");
@@ -255,6 +294,7 @@ fn goes_to_any_window_of_other_apps_and_has_their_pictures() {
     uses.told_of(first, one.app());
     go(&one, "second", second, one.app());
     uses.told_of(second, one.app());
+    times(first);
     takes_a_picture_of("behind", first);
 
     one.tell("dock", "first");
