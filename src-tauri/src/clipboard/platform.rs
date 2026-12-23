@@ -1,6 +1,6 @@
 //! What only macOS can do for the clipboard: the clipboard itself, looking at
-//! it every now and then, telling which app is in front and what one is
-//! called, and ending the process that reads.
+//! it every now and then, and telling which app is in front and what one is
+//! called.
 
 #[cfg(target_os = "macos")]
 mod imp {
