@@ -1,6 +1,6 @@
 # Hako
 
-Everyday tools in one box for macOS. Hako lives in the menu bar: Option+Space shows a launcher that finds and opens apps, and other windows, such as the settings, are ordinary windows of a Mac app. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows. macOS only.
+Everyday tools in one box for macOS. Hako lives in the menu bar: a hotkey, Option+Space at first, shows a launcher that finds and opens apps, and other windows, such as the settings, are ordinary windows of a Mac app. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows. macOS only.
 
 ## Where things are
 
