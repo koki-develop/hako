@@ -113,7 +113,7 @@ impl Store {
 /// where another thread is still opening the first database of the process.
 ///
 /// The lock can go once SQLCipher is 4.21.0 or later (DEV-531) and is built with
-/// `SQLITE_EXTRA_INIT_MUTEXED`, with which an older one hangs.
+/// `SQLITE_EXTRA_INIT_MUTEXED`, with which 4.20.0 hangs.
 #[expect(clippy::disallowed_methods, reason = "the others go through this")]
 pub fn connect(path: impl AsRef<Path>) -> rusqlite::Result<Connection> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());

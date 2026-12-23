@@ -69,7 +69,8 @@ pub fn make_app(app: &Path, script: &str) {
 /// Has the thread that calls this be the one that initializes SQLite, slowly
 /// enough for another to open a database in the midst of it: SQLite counts as
 /// ready before SQLCipher is. The other may start once `begun` hears of it. Only
-/// for a process that has opened no database.
+/// for a process where nothing has used SQLite, and nothing else does until this
+/// returns.
 pub fn initialize_sqlite_slowly(begun: Sender<()>) {
     use rusqlite::ffi::{
         SQLITE_CONFIG_GETMUTEX, SQLITE_CONFIG_MUTEX, SQLITE_MUTEX_STATIC_MAIN, SQLITE_OK,
@@ -83,30 +84,33 @@ pub fn initialize_sqlite_slowly(begun: Sender<()>) {
     thread_local! {
         /// SQLite's main lock, on the thread that is slow.
         static MAIN: Cell<Option<*mut sqlite3_mutex>> = const { Cell::new(None) };
+        /// How many times it took that.
+        static TAKEN: Cell<u32> = const { Cell::new(0) };
         static BEGUN: Cell<Option<Sender<()>>> = const { Cell::new(None) };
     }
 
     unsafe extern "C" fn enter(mutex: *mut sqlite3_mutex) {
         let enter = ENTER.get().unwrap();
-        let main = MAIN.get();
-        // Between two locks is where another thread can go ahead.
-        if main == Some(mutex) {
+        if MAIN.get() == Some(mutex) {
+            TAKEN.set(TAKEN.get() + 1);
+            // The first time is before it takes the lock of the initialization,
+            // and the second while it has that: nobody else can do it now.
+            if TAKEN.get() == 2
+                && let Some(begun) = BEGUN.take()
+            {
+                begun.send(()).unwrap();
+            }
+            // Between two locks is where another thread can go ahead.
             thread::sleep(Duration::from_millis(5));
         }
         // SAFETY: SQLite calls this with a mutex it made, as it would call that.
         unsafe { enter(mutex) };
-        // The first other lock is the one of the initialization, which now
-        // nobody else can do.
-        if main.is_some_and(|main| main != mutex)
-            && let Some(begun) = BEGUN.take()
-        {
-            begun.send(()).unwrap();
-        }
     }
 
-    // SAFETY: the main lock is there before SQLite is initialized. Until then
-    // its methods may be replaced, and these are its own but for one that calls
-    // its own. A struct of C functions may be zeros.
+    // SAFETY: the main lock is there before SQLite is initialized. Until then,
+    // and while no other thread uses SQLite, its methods may be replaced, and
+    // these are its own but for one that calls its own. A struct of C functions
+    // may be zeros.
     unsafe {
         MAIN.set(Some(sqlite3_mutex_alloc(SQLITE_MUTEX_STATIC_MAIN)));
         let mut methods: sqlite3_mutex_methods = std::mem::zeroed();

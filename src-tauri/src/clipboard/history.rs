@@ -1579,5 +1579,6 @@ mod tests {
             .unwrap();
 
         assert!(ended.status.success(), "{ended:?}");
+        assert!(folder.join("clipboard").join(FILE_NAME).exists());
     }
 }
