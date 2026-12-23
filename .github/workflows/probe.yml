@@ -1,0 +1,69 @@
+# A probe, not for merge (DEV-454): what quitting an app looks like, on one Mac.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-jrdi8c]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Whether a picture gets through the log, before the build that takes minutes.
+  small:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir "$RUNNER_TEMP/small"
+          screencapture -x "$RUNNER_TEMP/small/desktop.png"
+          probe/shots.sh "$RUNNER_TEMP/small"
+  look:
+    needs: small
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HAKO_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - name: Build the app and the checks
+        run: |
+          cp probe/Look.swift checks/Tests/HakoChecks/
+          swift build --package-path checks -c release --build-tests >"$RUNNER_TEMP/swift.txt" 2>&1 &
+          checks=$!
+          bun run tauri build --no-sign --bundles app
+          codesign --force --deep --sign - src-tauri/target/release/bundle/macos/Hako.app
+          wait "$checks" || { tail -n 60 "$RUNNER_TEMP/swift.txt"; exit 1; }
+      - name: Quit once, and pictures of the actions
+        timeout-minutes: 12
+        run: |
+          export HAKO_APP="$PWD/src-tauri/target/release/bundle/macos/Hako.app" LOOKS="$RUNNER_TEMP/looks"
+          export HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/progress.txt"
+          mkdir -p "$LOOKS"
+          killall Finder; sleep 5
+          failed=0
+          for suite in Quit ActionsPictures; do
+            swift test --package-path checks -c release --skip-build --no-parallel --filter "Checks/$suite/" || failed=1
+          done
+          exit "$failed"
+      - if: always()
+        run: probe/shots.sh "$RUNNER_TEMP/looks"
