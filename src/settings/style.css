@@ -116,12 +116,14 @@ button:focus-visible {
   font-size: 12px;
 }
 
-.repository {
+/* Opens a page outside Hako. macOS shows the hand over these alone, and the arrow over buttons. */
+.link {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   border-radius: 3px;
   color: var(--link);
+  cursor: pointer;
 }
 
 .page {
