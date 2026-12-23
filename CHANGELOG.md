@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0](https://github.com/koki-develop/hako/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* open the settings of macOS from the launcher ([#101](https://github.com/koki-develop/hako/issues/101)) ([39ee864](https://github.com/koki-develop/hako/commit/39ee8645080d609719225f4d442aab122c0fd3fd))
+* quit an app from the launcher with Command+K ([#97](https://github.com/koki-develop/hako/issues/97)) ([5cceb92](https://github.com/koki-develop/hako/commit/5cceb92294f2a99dc959a3d5fd2599335c68cf9d))
+
+
+### Bug Fixes
+
+* bring an app that stays after Quit to the front ([#113](https://github.com/koki-develop/hako/issues/113)) ([e882681](https://github.com/koki-develop/hako/commit/e8826811d73620ea0b409e199bcbcecb728fd5cd))
+* show the settings and the welcome once their page has drawn ([#111](https://github.com/koki-develop/hako/issues/111)) ([03292ae](https://github.com/koki-develop/hako/commit/03292aeb0cf4d5fb50017c774811b66e7aae6dce))
+
 ## [0.5.0](https://github.com/koki-develop/hako/compare/v0.4.0...v0.5.0) (2026-12-23)
 
 
