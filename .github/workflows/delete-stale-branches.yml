@@ -1,0 +1,38 @@
+# Deletes, once a week, the branches of agents that are left over: those that
+# start with claude/, with no open pull request and no push for 14 days.
+# Started by hand it lists them, and deletes them only without dry-run.
+name: Delete stale branches
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+      timezone: Asia/Tokyo
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: List the branches to delete, and delete none
+        type: boolean
+        default: true
+
+jobs:
+  delete:
+    permissions:
+      contents: write # to delete the branches
+      pull-requests: read # for the open ones
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/delete-stale-branches.sh claude/ 14 ${DRY_RUN:+--dry-run}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Empty when the schedule starts it, which gives no inputs.
+          DRY_RUN: ${{ inputs.dry-run && 'true' || '' }}
