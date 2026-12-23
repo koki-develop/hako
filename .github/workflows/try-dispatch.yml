@@ -1,0 +1,35 @@
+# A probe, not for merge (DEV-442): whether an agent can start a workflow by
+# hand on its branch. It runs on Linux alone.
+name: Try dispatch
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/run-named-checks-axbdz8]
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: The names of the checks
+        type: string
+        required: true
+      times:
+        description: How often
+        type: number
+        default: 1
+
+jobs:
+  say:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "$GITHUB_EVENT_NAME $GITHUB_REF $GITHUB_SHA checks=[$CHECKS] times=[$TIMES]"
+        env:
+          CHECKS: ${{ inputs.checks }}
+          TIMES: ${{ inputs.times }}
