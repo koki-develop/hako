@@ -1,5 +1,12 @@
 mod apps;
 mod autostart;
+mod backup;
+#[cfg(feature = "bots")]
+#[cfg_attr(
+    not(all(test, target_os = "macos")),
+    expect(dead_code, reason = "nothing runs a Bot yet (DEV-514)")
+)]
+mod bots;
 mod bundle;
 #[cfg_attr(
     not(test),
