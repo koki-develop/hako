@@ -112,6 +112,84 @@ extension Checks {
             }
         }
 
+        /// Each way to show the launcher, by what is in /tmp/hako-probe.
+        @Test("probe", arguments: ["left", "now", "hide", "left", "now", "hide", "left"])
+        func probeEnds(_ way: String) async throws {
+            try Data(way.utf8).write(to: URL(filePath: "/tmp/hako-probe"))
+            try await withFirstStart { hako in
+                try await goToHotkey(hako)
+                try await Pressed.optionSpace.press()
+                let start = ContinuousClock.now
+                var seen = ""
+                while ContinuousClock.now - start < .seconds(3) {
+                    let now =
+                        "welcome \(WelcomeWindow.windows(of: hako).count) launcher"
+                        + " \(Launcher.windows(of: hako).count)"
+                    if now != seen { say("PROBE \(way) \(ContinuousClock.now - start): \(now)") }
+                    seen = now
+                    try await pause(.milliseconds(20))
+                }
+                try await Keyboard.type("textedit")
+                try await pause(.seconds(1))
+                say(
+                    "PROBE \(way) typed: launcher \(Accessibility.view(of: hako)?.input ?? "nothing"),"
+                        + " TextEdit \(TextEdit.text() ?? "nothing"), in front"
+                        + " \((try? Desktop.frontmostApp()) ?? "?")")
+            }
+            try? FileManager.default.removeItem(atPath: "/tmp/hako-probe")
+        }
+
+        @Test(
+            "probe",
+            arguments: [
+                MacLook(.light, .white, reduceMotion: false),
+                MacLook(.dark, .black, reduceMotion: false),
+            ])
+        func probeLooks(_ look: MacLook) async throws {
+            func shoot(_ name: String, _ hako: Hako) throws {
+                guard let id = WelcomeWindow.windows(of: hako).first?.id else {
+                    say("PROBE no window for \(name)")
+                    return
+                }
+                let folder = ProcessInfo.processInfo.environment["HAKO_SHOTS"] ?? "/tmp"
+                try Screen.shoot(
+                    window: id, to: URL(filePath: "\(folder)/\(look.mode.rawValue)-\(name).png"))
+            }
+            try await withFirstStart(look: look) { hako in
+                try await pause(.seconds(1))
+                try shoot("1", hako)
+                try await Keyboard.press(.enter)
+                try await waitStep(.login, hako)
+                try await pause(.seconds(1))
+                try shoot("2", hako)
+                try await Keyboard.press(.enter)
+                try await waitStep(.hotkey, hako)
+                try await pause(.seconds(1))
+                try shoot("3", hako)
+                try await WelcomeWindow.press("ホットキーを変更", in: hako)
+                try await waitStep(.choosing, hako)
+                try await pause(.seconds(1))
+                try shoot("4", hako)
+                try await Keyboard.hold([.maskControl, .maskShift]) {
+                    try await pause(.milliseconds(500))
+                    try shoot("5", hako)
+                }
+                try await Keyboard.chord(
+                    .k, [.maskControl, .maskAlternate, .maskShift, .maskCommand])
+                try await waitStep(.hotkey, hako)
+                try await pause(.seconds(1))
+                try shoot("6", hako)
+                say("PROBE line \(WelcomeWindow.line(in: hako))")
+                try await Keyboard.chord(
+                    .k, [.maskControl, .maskAlternate, .maskShift, .maskCommand])
+                try await pause(.milliseconds(400))
+                try shoot("7", hako)
+                try await Launcher.waitShown(hako, "the launcher shows")
+                let folder = ProcessInfo.processInfo.environment["HAKO_SHOTS"] ?? "/tmp"
+                try Screen.shootAll(to: URL(filePath: "\(folder)/\(look.mode.rawValue)-8.png"))
+            }
+        }
+
         @Test("another hotkey is chosen there, and leaving it as it is keeps the one there was")
         func chooses() async throws {
             try await withFirstStart(look: MacLook(.light, .black)) { hako in
