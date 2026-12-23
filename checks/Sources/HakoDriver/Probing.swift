@@ -46,15 +46,44 @@ public enum Probing {
                     let done = AXUIElementPerformAction(found, kAXPressAction as CFString)
                     say("probe: took a press back (\(done.rawValue))")
                     left -= 1
-                    Thread.sleep(forTimeInterval: 0.5)
+                    // Turned on, macOS starts Hako, which does away with the file.
+                    Thread.sleep(forTimeInterval: 2)
+                    do { try clear() } catch { say("probe: not cleared: \(error)") }
                 }
                 Thread.sleep(forTimeInterval: 0.01)
             }
         }
     }
 
+    public static func end() {
+        OldLoginItem.stop()
+        _ = try? run("/usr/bin/pkill", ["-x", "hako"])
+        try? OldLoginItem.remove()
+    }
+
     public static var oldIsOn: Bool { OldLoginItem.status == .enabled }
     public static var oldStatus: Int { OldLoginItem.status.rawValue }
+
+    /// Stops the Hako macOS started when the switch was turned on, and writes the
+    /// file it did away with again.
+    static func clear() throws {
+        OldLoginItem.stop()
+        _ = try? run("/usr/bin/pkill", ["-x", "hako"])
+        try OldLoginItem.job(["--login"]).write(to: OldLoginItem.file)
+    }
+
+    /// Has the switch on, whatever it was before.
+    public static func turnOn(_ name: String) async throws {
+        try await writeFile()
+        if !oldIsOn {
+            try await SystemSettings.setBackground(name, true) {
+                OldLoginItem.status != .requiresApproval
+            }
+            try await pause(.seconds(2))
+            try clear()
+            try await wait(for: "probe: the switch is on") { oldIsOn }
+        }
+    }
 
     public static func writeFile() async throws {
         try FileManager.default.createDirectory(

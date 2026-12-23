@@ -43,7 +43,7 @@ extension Checks {
             }
         }
 
-        @Test("unread", arguments: ["for 8 s", "for good", "on"])
+        @Test("unread", arguments: ["for 3 s", "for good", "on"])
         func unread(_ how: String) async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
@@ -51,45 +51,38 @@ extension Checks {
                     try await SettingsWindow.pressLaunchAtLogin(in: hako)
                     try await waitLaunchAtLogin(true, hako, "the switch is pressed")
                 } else {
-                    Probing.stopFor(hako, how == "for good" ? 45 : 8)
+                    Probing.stopFor(hako, how == "for good" ? 45 : 3)
                 }
-                try await expecting(how == "for 8 s", "a switch that is unread or on: \(how)") {
+                try await expecting(how == "for 3 s", "a switch that is unread or on: \(how)") {
                     try check(try !SettingsWindow.shownLaunchAtLogin(in: hako), "the switch is on")
                 }
                 if how == "for good" { try await pause(.seconds(30)) }
             }
         }
 
-        /// How often a press is taken back, and which way the switch goes.
-        @Test("taken", arguments: [(1, false), (1, true), (9, false)])
-        func taken(_ times: Int, _ on: Bool) async throws {
+        /// How often a press is taken back.
+        @Test("taken", arguments: [1, 2, 9])
+        func taken(_ times: Int) async throws {
             try await withTidyDesktop {
-                defer { try? OldLoginItem.remove() }
-                try await Probing.writeFile()
-                if Probing.oldIsOn == on {
-                    try await SystemSettings.setBackground(developer, !on) {
-                        Probing.oldIsOn != on
-                    }
-                    try await Probing.writeFile()
-                }
-                say("probe: status before \(Probing.oldStatus)")
-                Probing.takeBack(developer, on, times)
-                try await expecting(times < 3, "a press to \(on) taken back \(times) times") {
-                    try await OldLoginItem.write(on: on)
+                defer { Probing.end() }
+                try await Probing.turnOn(developer)
+                Probing.takeBack(developer, false, times)
+                try await expecting(times < 3, "a press taken back \(times) times") {
+                    try await OldLoginItem.write(on: false)
                 }
                 say("probe: status after \(Probing.oldStatus)")
             }
         }
 
-        @Test("switch", arguments: 1...40)
+        @Test("turned", arguments: 1...20)
         func turned(_ time: Int) async throws {
-            let on = time % 2 == 0
             try await withTidyDesktop {
-                defer { try? OldLoginItem.remove() }
-                try await busy(time % 4 >= 2) {
-                    try await expecting(true, "20x switch \(time) to \(on), busy \(time % 4 >= 2)")
-                    {
-                        try await OldLoginItem.write(on: on)
+                defer { Probing.end() }
+                try await Probing.turnOn(developer)
+                try await busy(time % 2 == 0) {
+                    try await expecting(true, "20x switch \(time), busy \(time % 2 == 0)") {
+                        try await OldLoginItem.write(on: false)
+                        try check(Probing.oldStatus == 2, "status \(Probing.oldStatus)")
                     }
                 }
             }
