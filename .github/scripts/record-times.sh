@@ -17,7 +17,7 @@ times="$(cd "$(dirname "$0")/../../checks" && pwd)/times.json"
 
 actions='repos/{owner}/{repo}/actions'
 runs="$(for workflow in ci daily release; do
-  gh api "$actions/workflows/$workflow.yml/runs?branch=main&status=success&per_page=100" --jq '.workflow_runs[] | [.created_at, .id] | @tsv'
+  gh api "$actions/workflows/$workflow.yml/runs?branch=main&status=success&per_page=100" --jq '.workflow_runs[] | [.created_at, .id] | @tsv' || exit
 done | sort -r | cut -f2)"
 found=0
 took=""
