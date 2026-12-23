@@ -18,7 +18,8 @@ use tauri::{AppHandle, Manager};
 use crate::system;
 use material::Material;
 
-/// A panel, whose page and material are those of a window in `tauri.conf.json`.
+/// A panel, whose page and material are those of a window in `tauri.conf.json`
+/// that Tauri makes at the start.
 #[derive(Clone, Copy)]
 pub struct Panel {
     /// The label of the window.
@@ -92,7 +93,7 @@ impl Panel {
         let label = self.label;
         let window = app
             .get_webview_window(label)
-            .expect("tauri.conf.json declares the window of the panel");
+            .expect("Tauri makes the window of a panel at the start");
         if let Err(error) = self.move_in(&window, left) {
             log::error!("failed to make the panel of the {label}: {error}");
         }

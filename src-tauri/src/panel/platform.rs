@@ -106,6 +106,9 @@ mod imp {
             left: impl Fn(Left) + 'static,
         ) -> Result<(), String> {
             let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+            if MADE.with_borrow(|all| all.contains_key(self.label)) {
+                return Err(format!("the {} has its panel already", self.label));
+            }
             let pointer = window.ns_window().map_err(|error| error.to_string())?;
             // SAFETY: Tauri hands out the NSWindow it made, which stays
             // until Hako quits; retaining it keeps it for as long as it is used here.
