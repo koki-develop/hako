@@ -13,15 +13,9 @@ extension Checks {
         @Test("Hako started shows the launcher whole from its first frame", arguments: 1...2)
         func started(_ time: Int) async throws {
             try await withHako(look: Self.look) { hako in
-                let filming = try await Filming.start()
-                let looks: [ShowLook]
-                do {
+                let looks = try await ShowLook.film {
                     try await Launcher.waitShown(hako, "starting Hako shows the launcher")
-                    try await settle()
-                    looks = try await stop(filming, hako)
-                } catch {
-                    await filming.cancel()
-                    throw error
+                    return try await settled(hako)
                 }
                 try checkDrawn()
                 try await judge(looks, "started (\(time))")
@@ -34,17 +28,11 @@ extension Checks {
                 try await Record.wait(
                     for: "the page draws out of sight after a start at login", in: hako,
                     lines: "the launcher's page has drawn")
-                let filming = try await Filming.start()
-                let looks: [ShowLook]
-                do {
+                let looks = try await ShowLook.film {
                     try await pause(.seconds(1))
                     try await Keyboard.optionSpace()
                     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
-                    try await settle()
-                    looks = try await stop(filming, hako)
-                } catch {
-                    await filming.cancel()
-                    throw error
+                    return try await settled(hako)
                 }
                 try checkDrawn()
                 try await judge(looks, "at login")
@@ -53,17 +41,11 @@ extension Checks {
     }
 }
 
-/// Waits for the launcher to settle: its icons and list are there by then.
-private func settle() async throws {
+/// Waits for the launcher to settle, and returns where it is: its icons and list
+/// are there by then.
+private func settled(_ hako: Hako) async throws -> CGRect {
     try await pause(.seconds(3), while: "the launcher settles")
-}
-
-private func stop(_ filming: Filming, _ hako: Hako) async throws -> [ShowLook] {
-    guard let frame = Launcher.window(of: hako)?.frame else {
-        await filming.cancel()
-        throw CheckFailure("the launcher is not showing to be measured")
-    }
-    return try await filming.stop(measuring: frame)
+    return try Launcher.frame(of: hako)
 }
 
 /// The launcher showed once its page had drawn out of sight, and not because
