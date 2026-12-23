@@ -51,7 +51,7 @@ function Settings() {
         </nav>
         <footer className="about">
           <span>{version ? `Hako ${version}` : "Hako"}</span>
-          {/* Not a link: the window would go to the address itself, as by the menu of a link. */}
+          {/* Not an <a>: the window would go to the address itself. */}
           <button type="button" className="link" onClick={() => void openRepository()}>
             GitHub
             <svg className="outward" viewBox="0 0 9 9" aria-hidden="true">
