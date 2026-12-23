@@ -180,6 +180,9 @@ test("a press beside the question leaves it, and the keyboard where it is", asyn
   // It goes on to take the keyboard away unless the page keeps it from that.
   expect(fireEvent.mouseDown(question()!.parentElement!)).toBe(false);
   expect(question()).not.toBeNull();
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(question()).toBeNull();
 });
 
 test("goes back to what the period is when it cannot be changed", async () => {

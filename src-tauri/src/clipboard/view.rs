@@ -453,6 +453,7 @@ mod tests {
         let (view, history) = with_old_ones(&folder);
         let images = || std::fs::read_dir(folder.join("images")).unwrap().count();
         assert_eq!(images(), 1);
+        shows(&view);
         // While the user was asked.
         copy(&history, "two days ago", NOW);
         let mut is_written = false;
@@ -465,7 +466,8 @@ mod tests {
         assert_eq!(going, Ok(0));
         assert!(is_written);
         assert_eq!(images(), 0);
-        assert_eq!(lines(shows(&view)), ["two days ago", "today"]);
+        assert!(view.read(NOW - DAY));
+        assert_eq!(lines(view.shown.search("")), ["two days ago", "today"]);
     }
 
     #[test]
