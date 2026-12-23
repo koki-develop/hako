@@ -16,9 +16,6 @@ defaults:
 
 on:
   workflow_dispatch:
-  # Throwaway: a run registers the workflow before it is on main.
-  push:
-    branches: [claude/dev-533-mac-cargo-test-0mwcl7]
 
 concurrency:
   group: check-rust-${{ github.ref }}
@@ -28,13 +25,12 @@ jobs:
   # The cache of the crates goes by the id of the job, so this one has the id of
   # the job of _verify.yml whose cache it reads.
   test:
-    if: github.event_name != 'push'
     permissions:
       contents: read
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
