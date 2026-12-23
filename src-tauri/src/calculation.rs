@@ -15,12 +15,15 @@ mod units;
 
 use std::time::Duration;
 
+use serde::Serialize;
+
 use expression::{Calculation, Stop, parse};
 use tokens::Token;
 use units::{Dimension, UNITS, Unit};
 
-/// How what was typed reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// How what was typed reads, as the webview gets it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
 pub enum Reading {
     /// Not as a calculation, or as one that has no answer.
     Other,
@@ -29,7 +32,7 @@ pub enum Reading {
     Answer(Answer),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Answer {
     /// With commas: 3,840
     pub shown: String,
@@ -51,7 +54,18 @@ const LONGEST_ANSWER: usize = 40;
 /// can be calculated so far.
 pub fn read(typed: &str, limit: Duration) -> Reading {
     let text = tokens::tidied(typed);
-    let text = without_latin(&text);
+    let reading = read_tidied(&text, limit);
+    // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
+    let Some(before) = without_latin(&text) else {
+        return reading;
+    };
+    match (reading, read_tidied(before, limit)) {
+        (answer @ Reading::Answer(_), _) | (_, answer @ Reading::Answer(_)) => answer,
+        (Reading::Other, reading) | (reading, _) => reading,
+    }
+}
+
+fn read_tidied(text: &str, limit: Duration) -> Reading {
     if text.is_empty() || text.len() > LONGEST || is_date(text) {
         return Reading::Other;
     }
@@ -60,7 +74,7 @@ pub fn read(typed: &str, limit: Duration) -> Reading {
     };
     let starts_one = matches!(
         tokens.first(),
-        Some(Token::Number(_) | Token::Root | Token::Symbol('(' | '-' | '+'))
+        Some(Token::Number(_) | Token::Half | Token::Root | Token::Symbol('(' | '-' | '+'))
     ) || matches!(&tokens[..], [Token::NumberBegun, ..] if text != ".");
     if !starts_one {
         return Reading::Other;
@@ -68,30 +82,35 @@ pub fn read(typed: &str, limit: Duration) -> Reading {
     calculate(tokens, limit)
 }
 
-/// `text` without the letters a Japanese input method has not made kana of yet:
-/// the s of "10いんちをs".
-fn without_latin(text: &str) -> &str {
+/// `text` without the letters at its end that a Japanese input method may not have
+/// made kana of yet, if it has any: those are one or two, right after kana or kanji.
+fn without_latin(text: &str) -> Option<&str> {
     let kept = text.trim_end_matches(|c: char| c.is_ascii_lowercase());
     let is_after_kana = kept
         .chars()
         .next_back()
         .is_some_and(|c| !c.is_ascii() && c.is_alphabetic());
     let letters = text.len() - kept.len();
-    if is_after_kana && (1..=2).contains(&letters) {
-        kept
-    } else {
-        text
-    }
+    (is_after_kana && (1..=2).contains(&letters)).then_some(kept)
 }
 
 /// Whether `text` is a day: 2026-12-23, 12/23/2026.
 fn is_date(text: &str) -> bool {
-    let text = text.replace(['ー', '−'], "-");
+    let text = text.replace(['ー', '−', '–'], "-").replace('・', "/");
     let is_year = |number: u32| (1900..2100).contains(&number);
     let is_day = |a: u32, b: u32| a.min(b) >= 1 && a.min(b) <= 12 && a.max(b) <= 31;
+    // 26/12/23, but 26-12-23 is more often a calculation.
+    let is_short_date = |parts: &[Option<u32>]| {
+        matches!(parts, [Some(a @ 10..), Some(b @ 10..), Some(c @ 10..)]
+            if *c < 100 && *a < 100 && (is_day(*a, *b) || is_day(*b, *c)))
+    };
     ['-', '/'].into_iter().any(|sign| {
-        let parts: Vec<Option<u32>> = text.split(sign).map(|part| part.parse().ok()).collect();
+        let parts: Vec<Option<u32>> = text
+            .split(sign)
+            .map(|part| part.trim().parse().ok())
+            .collect();
         match parts[..] {
+            _ if sign == '/' && is_short_date(&parts) => true,
             [Some(a), Some(b), Some(c)] => is_year(a) && is_day(b, c) || is_year(c) && is_day(a, b),
             _ => false,
         }
@@ -100,24 +119,71 @@ fn is_date(text: &str) -> bool {
 
 fn calculate(mut tokens: Vec<Token>, limit: Duration) -> Reading {
     finish_unit(&mut tokens);
+    // Once it may go on, it is a calculation, whether or not it has an answer yet.
+    let mut reading = Reading::Other;
+    let mut lost_number = false;
     loop {
-        let stop = match parse(&tokens) {
+        match parsed(&tokens) {
+            // Without the 5 of "10 in + 5" it is another calculation.
+            Ok(_) if lost_number => return reading,
             Ok(calculation) => return answer(&calculation, limit),
-            Err(Stop::Zero) => return Reading::Unfinished,
-            Err(stop) => stop,
-        };
-        if stop == Stop::Units
-            && let Some(calculation) = in_other_units(&tokens)
-        {
-            return answer(&calculation, limit);
+            Err(Stop::Zero | Stop::Unclear) => return Reading::Unfinished,
+            // What only a % would make small enough is too large as it is: 2^150.
+            Err(Stop::Size) if matches!(tokens.last(), Some(Token::Number(_))) => return reading,
+            Err(_) => {}
         }
-        if tokens.is_empty() {
-            return Reading::Unfinished;
+        if !may_go_on(&tokens) {
+            return reading;
         }
-        if !may_go_on(&tokens, stop) {
-            return Reading::Other;
-        }
-        tokens.pop();
+        reading = Reading::Unfinished;
+        lost_number |= matches!(tokens.pop(), Some(Token::Number(_) | Token::NumberBegun));
+    }
+}
+
+/// The calculation `tokens` are, unless they may be another one as well.
+fn parsed(tokens: &[Token]) -> Result<Calculation, Stop> {
+    let has_answer = |read: &Result<Calculation, Stop>| {
+        read.as_ref().is_ok_and(|read| read.question().is_some())
+    };
+    let read = in_fitting_units(tokens);
+    let Some(other) = in_feet_and_inches(tokens).map(|other| parse(&other)) else {
+        return read;
+    };
+    match (has_answer(&read), has_answer(&other)) {
+        (true, true) => Err(Stop::Unclear),
+        (false, true) => other,
+        _ => read,
+    }
+}
+
+/// `tokens` with the ft2 of 5ft2 as 5 ft 2 in, where it may be a height as well as
+/// an area. Nobody is ten feet tall.
+fn in_feet_and_inches(tokens: &[Token]) -> Option<Vec<Token>> {
+    let mut other = tokens.to_vec();
+    let at = tokens.windows(2).position(|pair| {
+        matches!(pair, [Token::Number(feet), Token::Unit(_, typed)]
+            if feet.len() == 1 && typed.eq_ignore_ascii_case("ft2"))
+    })?;
+    let feet = Token::Unit(Unit::shown_as("ft"), "ft".to_owned());
+    other.splice(at + 1..at + 2, [feet, Token::Number("2".to_owned())]);
+    Some(other)
+}
+
+/// The calculation `tokens` are, in the units that give it an answer if any do.
+fn in_fitting_units(tokens: &[Token]) -> Result<Calculation, Stop> {
+    let has_answer = |read: &Calculation| read.question().is_some();
+    let first = parse(tokens);
+    if first.as_ref().is_ok_and(has_answer) {
+        return first;
+    }
+    let mut others: Vec<Calculation> = in_other_units(tokens)
+        .into_iter()
+        .filter_map(|others| parse(&others).ok())
+        .collect();
+    match others.iter().position(has_answer) {
+        Some(other) => Ok(others.swap_remove(other)),
+        None if first.is_err() => others.pop().ok_or_else(|| first.err().unwrap()),
+        None => first,
     }
 }
 
@@ -137,7 +203,13 @@ fn finish_unit(tokens: &mut Vec<Token>) {
     let Some(Token::WordBegun(typed)) = tokens.last() else {
         return;
     };
-    if typed.chars().count() < 2 {
+    // After a number alone, two letters may as well be of a name: 2FA.
+    let enough = if typed.is_ascii() && tokens.len() == 2 {
+        3
+    } else {
+        2
+    };
+    if typed.chars().count() < enough {
         return;
     }
     let mut fitting = tokens::units_begun(typed)
@@ -155,49 +227,75 @@ fn ending_in(tokens: &[Token], ending: &[Token]) -> Vec<Token> {
     [&tokens[..before], ending].concat()
 }
 
-/// The calculation when キロ is kilometres rather than kilograms, and m minutes
-/// where another time is.
-fn in_other_units(tokens: &[Token]) -> Option<Calculation> {
-    let has_time = tokens
-        .iter()
-        .any(|token| matches!(token, Token::Unit(unit, _) if unit.dimension == Dimension::TIME));
-    let others: Vec<Token> = tokens
-        .iter()
-        .map(|token| match token {
+/// `tokens` with キロ as kilometres rather than kilograms and m as minutes, where
+/// that changes them: first only the m of 1m30s, then every one beside another time.
+fn in_other_units(tokens: &[Token]) -> Vec<Vec<Token>> {
+    let is_time =
+        |token: &Token| matches!(token, Token::Unit(unit, _) if unit.dimension == Dimension::TIME);
+    let with_minutes = |is_minutes: &dyn Fn(usize) -> bool| -> Vec<Token> {
+        let other = |(i, token): (usize, &Token)| match token {
             Token::Unit(_, typed) if typed == "キロ" => {
                 Token::Unit(Unit::shown_as("km"), typed.clone())
             }
-            Token::Unit(_, typed) if typed == "m" && has_time => {
+            Token::Unit(_, typed) if typed == "m" && is_minutes(i) => {
                 Token::Unit(Unit::shown_as("分"), typed.clone())
             }
             token => token.clone(),
-        })
-        .collect();
-    (others != tokens).then(|| parse(&others).ok()).flatten()
+        };
+        tokens.iter().enumerate().map(other).collect()
+    };
+    let goes_on_in_seconds =
+        |i: usize| matches!(&tokens[i + 1..], [Token::Number(_), seconds, ..] if is_time(seconds));
+    let has_time = tokens.iter().any(is_time);
+    let mut others = vec![
+        with_minutes(&goes_on_in_seconds),
+        with_minutes(&|_| has_time),
+    ];
+    others.retain(|others| others != tokens);
+    others
 }
 
-/// Whether `tokens`, which `stop` kept from being read, may be read once their
-/// last one is typed to its end or followed by another.
-fn may_go_on(tokens: &[Token], stop: Stop) -> bool {
-    let reads = |ending: &[Token]| parse(&ending_in(tokens, ending)).is_ok();
-    let becomes_unit = |typed: &String| {
-        tokens::units_begun(typed).any(|unit| reads(&[Token::Unit(unit, typed.clone())]))
+/// Whether `tokens`, which are no calculation, may be one once their last one is
+/// typed to its end or followed by others. Only what is one then says so, so that
+/// typing on finds an answer.
+fn may_go_on(tokens: &[Token]) -> bool {
+    let reads = |ending: &[Token]| {
+        matches!(
+            parsed(&ending_in(tokens, ending)),
+            Ok(_) | Err(Stop::Zero | Stop::Unclear)
+        )
     };
-    let becomes_word = |typed: &String| tokens::begins_word(typed) && reads(&[]);
+    let any_unit = |ending: &[Token]| {
+        UNITS
+            .iter()
+            .any(|unit| reads(&[ending, &[Token::Unit(unit, String::new())]].concat()))
+    };
+    // The number the last token is, or one after it, may end so, or be a percentage,
+    // of a unit, or the first part of a fraction of one.
+    let number_goes_on = |number: &[Token]| {
+        let half = [Token::Symbol('/'), Token::Number("2".to_owned())];
+        reads(&[number, &[Token::Percent]].concat())
+            || any_unit(number)
+            || any_unit(&[number, &half].concat())
+    };
+    let one = Token::Number("1".to_owned());
+    let leads_on = |last: &Token| {
+        let next = [last.clone(), one.clone()];
+        let last = std::slice::from_ref(last);
+        reads(last) || reads(&next) || number_goes_on(&next) || any_unit(last)
+    };
     match tokens.last() {
         Some(Token::Unit(_, typed) | Token::WordBegun(typed)) => {
-            becomes_unit(typed) || becomes_word(typed)
+            tokens::units_begun(typed).any(|unit| reads(&[Token::Unit(unit, typed.clone())]))
+                || tokens::words_begun(typed).any(|word| leads_on(&Token::Word(word)))
         }
-        Some(number @ Token::Number(_)) if stop != Stop::Size => {
-            let followed_by = |next: Token| reads(&[number.clone(), next]);
-            followed_by(Token::Percent)
-                || UNITS
-                    .iter()
-                    .any(|unit| followed_by(Token::Unit(unit, String::new())))
+        Some(number @ Token::Number(_)) => number_goes_on(std::slice::from_ref(number)),
+        Some(Token::NumberBegun) => {
+            reads(std::slice::from_ref(&one)) || number_goes_on(std::slice::from_ref(&one))
         }
-        Some(Token::Symbol(')') | Token::Percent | Token::Number(_)) | None => false,
-        Some(Token::Symbol(_) | Token::NumberBegun | Token::Root | Token::Word(_)) => {
-            stop == Stop::Order
+        Some(Token::Symbol(')') | Token::Percent) | None => false,
+        Some(last @ (Token::Symbol(_) | Token::Root | Token::Half | Token::Word(_))) => {
+            leads_on(last)
         }
     }
 }
@@ -266,6 +364,9 @@ mod tests {
             ("√16", "4"),
             ("sqrt(2)*10", "14.14213562"),
             ("0.1+0.2", "0.3"),
+            ("12/23", "0.5217391304"),
+            ("150-8510", "-8,360"),
+            ("8x8", "64"),
             ("1/3", "0.3333333333"),
             ("1.05^10", "1.628894627"),
             ("1234567890.55+1", "1,234,567,891.55"),
@@ -322,7 +423,15 @@ mod tests {
             ("5 1/2 inch to cm", "13.97 cm"),
             ("5'10 to cm", "177.8 cm"),
             ("5’10” to cm", "177.8 cm"),
+            ("5'10'' to cm", "177.8 cm"),
+            ("5ft2in to cm", "157.48 cm"),
+            ("1000 ft2 to m2", "92.90304 m²"),
+            ("100mb/s to mbps", "800 Mbps"),
+            ("500 KB/s to MB/s", "0.5 MB/s"),
             ("1 hour to m", "60 分"),
+            ("1h 30m to min", "90 分"),
+            ("1時間30を分に", "90 分"),
+            ("1000 square feet to m2", "92.90304 m²"),
             ("5キロは何マイル", "3.106855961 mi"),
             ("5キロは何ポンド", "11.02311311 lb"),
         ]);
@@ -333,6 +442,7 @@ mod tests {
     fn converts_foreign_units_without_being_asked_to_what() {
         check(&[
             ("10 inch", "25.4 cm"),
+            ("1/2 inch", "1.27 cm"),
             ("5 lb", "2.26796185 kg"),
             ("60 miles", "96.56064 km"),
             ("5 ft 10 in", "1.778 m"),
@@ -348,10 +458,17 @@ mod tests {
             ("10 kg + 5 g", "10.005 kg"),
             ("45m + 1h", "105 分"),
             ("10 cm * 3 cm", "30 cm²"),
+            ("10 in * 3 in", "193.548 cm²"),
             ("10 m * 5 m", "50 m²"),
             ("100 km / 2 h", "50 km/h"),
             ("100km/h * 2h", "200 km"),
             ("100 km / 50 km/h", "2 時間"),
+            ("100キロ/2時間", "50 km/h"),
+            ("400m / 1m30s", "16 km/h"),
+            ("100 m / 10 m/s", "10 秒"),
+            ("10 m/s * 5 s", "50 m"),
+            ("3mx4m", "12 m²"),
+            ("59 km / (1 h - 1 min)", "60 km/h"),
             ("10 km / 500 m", "20"),
             ("8 GB / 100 Mbps", "10.66666667 分"),
         ]);
@@ -369,6 +486,69 @@ mod tests {
             ("＝1+2", "3"),
             ("1+2=", "3"),
             ("3²*2", "18"),
+            ("３²＋（１＋２）²", "18"),
+            ("10⁶", "1,000,000"),
+        ]);
+    }
+
+    #[test]
+    fn reads_the_ways_people_say_how_long() {
+        check(&[
+            ("1時間半は何分", "90 分"),
+            ("１時間半は何分？", "90 分"),
+            ("1時間半って何分", "90 分"),
+            ("1時間半を分に", "90 分"),
+            ("1時間半 何分ですか", "90 分"),
+            ("1時間30分は何分", "90 分"),
+            ("2時間半は何秒", "9,000 秒"),
+            ("2分半は何秒", "150 秒"),
+            ("半日は何時間", "12 時間"),
+            ("1日半は何時間", "36 時間"),
+            ("1日は何分", "1,440 分"),
+            ("1週間は何日", "7 日"),
+            ("90分は何時間", "1.5 時間"),
+            ("72時間は何日", "3 日"),
+            ("1時間半 + 45分", "2.25 時間"),
+            ("1時間半 * 3", "4.5 時間"),
+            ("2坪半", "8.26446281 m²"),
+        ]);
+        check_typing("1時間半は何分", &[("1", ""), ("1時間半は何分", "90 分")]);
+        check_all(&["1時間半", "半日", "1時間は何"], &Reading::Unfinished);
+        // Its length differs, it is a time of the day, and it asks for two units.
+        check_all(
+            &["1ヶ月は何日", "1時半", "90分は何時間何分"],
+            &Reading::Other,
+        );
+    }
+
+    // An answer to what was not meant is worse than none.
+    #[test]
+    fn has_no_answer_to_what_may_mean_two_things() {
+        check_all(
+            &[
+                "5ft2",
+                "50x40x30cm",
+                "50×40×30 cm",
+                "5x3cm",
+                "6/2(1+2)",
+                "20C + 5F",
+                "10in + 5",
+                "3 in 1",
+                "1 lb + 5",
+            ],
+            &Reading::Unfinished,
+        );
+        check_all(&["12/23/26", "26/12/23"], &Reading::Other);
+        // These mean one.
+        check(&[
+            ("5ft2 to cm", "157.48 cm"),
+            ("5ft2 to m2", "0.4645152 m²"),
+            ("1000ft2", "92.90304 m²"),
+            ("3×10cm", "30 cm"),
+            ("50cm x 40cm x 30cm", "60,000 cm³"),
+            ("2(1+2)/6", "1"),
+            ("20C + 5C", "25 °C"),
+            ("30-10-15", "5"),
         ]);
     }
 
@@ -468,21 +648,131 @@ mod tests {
                 "72f",
                 "1.5時間",
                 "1/0",
+                "5m30s",
+                "2FA",
+                "36 km/hr to m",
             ],
             &Reading::Unfinished,
         );
     }
 
+    /// Checks what shows as `typed` is typed a letter at a time, which is what is
+    /// beside the last of the `steps` typed by then, or nothing as it begins.
+    fn check_typing(typed: &str, steps: &[(&str, &str)]) {
+        for (step, _) in steps {
+            assert!(typed.starts_with(step), "{step} is on the way to {typed}");
+        }
+        for (end, letter) in typed.char_indices() {
+            let so_far = &typed[..end + letter.len_utf8()];
+            let step = steps.iter().rfind(|(step, _)| so_far.starts_with(step));
+            let expected = step.map_or("", |(_, shown)| shown);
+            let shows = match read(so_far, LONG) {
+                Reading::Answer(answer) => answer.shown,
+                Reading::Unfinished => String::new(),
+                Reading::Other => panic!("{so_far} reads as no calculation"),
+            };
+            assert_eq!(shows, expected, "{so_far}");
+        }
+    }
+
     #[test]
-    fn keeps_the_answer_while_it_is_typed_on() {
+    fn keeps_an_answer_while_it_is_typed_on() {
+        check_typing(
+            "(1+2)*30",
+            &[("(1+2", "3"), ("(1+2)*3", "9"), ("(1+2)*30", "90")],
+        );
+        check_typing("10 inch to cm", &[("10 in", "25.4 cm")]);
+        check_typing(
+            "5 ft 10 in",
+            &[
+                ("5 ft", "1.524 m"),
+                ("5 ft 1", "1.5494 m"),
+                ("5 ft 10", "1.778 m"),
+            ],
+        );
+        check_typing("10いんちをせんち", &[("10いん", "25.4 cm")]);
+        check_typing("10いんちはなんせんち", &[("10いん", "25.4 cm")]);
+        check_typing(
+            "3980の30%おふ",
+            &[
+                ("3980の3", ""),
+                ("3980の30%", "1,194"),
+                ("3980の30%おふ", "2,786"),
+            ],
+        );
+        check_typing("100平米は何坪", &[("100平米は何坪", "30.25 坪")]);
+        check_typing(
+            "20% off 80",
+            &[("20%", "0.2"), ("20% off 8", "6.4"), ("20% off 80", "64")],
+        );
+        check_typing("5 1/2 inch", &[("5 1/2 in", "13.97 cm")]);
+        check_typing("5キロは何マイル", &[("5キロは何マイル", "3.106855961 mi")]);
+        check_typing(
+            "100 km / 2 hours",
+            &[("100 km / 2", "50 km"), ("100 km / 2 h", "50 km/h")],
+        );
+        check_typing("36 km/hr to m/s", &[("36 km/hr to m/", "10 m/s")]);
+        check_typing("1000 square feet", &[("1000 square f", "92.90304 m²")]);
+        check_typing("10平米は何坪ですか", &[("10平米は何坪", "3.025 坪")]);
+    }
+
+    // A number is not done, or the name of one unit begins that of another.
+    #[test]
+    fn takes_an_answer_back_where_it_would_be_another() {
+        check_typing(
+            "5000+1,000",
+            &[
+                ("5000+1", "5,001"),
+                ("5000+1,", ""),
+                ("5000+1,000", "6,000"),
+            ],
+        );
+        check_typing(
+            "10 minutes to h",
+            &[
+                ("10 mi", "16.09344 km"),
+                ("10 min", ""),
+                ("10 minutes to h", "0.1666666667 時間"),
+            ],
+        );
+    }
+
+    #[test]
+    fn leaves_out_letters_that_are_no_kana_yet() {
+        check(&[("10いんちw", "25.4 cm"), ("10いんちをs", "25.4 cm")]);
+    }
+
+    #[test]
+    fn keeps_a_unit_that_comes_right_after_kana() {
         check(&[
-            ("10 inch t", "25.4 cm"),
-            ("10 inch to", "25.4 cm"),
-            ("10 inch to c", "25.4 cm"),
-            ("10いんちをs", "25.4 cm"),
-            ("5マイルをキロメ", "8.04672 km"),
-            ("128*3+", "384"),
+            ("10インチは何mm", "254 mm"),
+            ("10インチは何mmですか", "254 mm"),
+            ("1マイルは何m", "1,609.344 m"),
+            ("5ポンドは何g", "2,267.96185 g"),
+            ("1.5リットルは何ml", "1,500 mL"),
+            ("170センチは何ft", "5.577427822 ft"),
+            ("90分は何h", "1.5 時間"),
+            ("30度は何f", "86 °F"),
         ]);
+    }
+
+    // The parts of fend that read a calculation do not ask whether to stop, and
+    // take twice as long for each parenthesis after a + or a -.
+    #[test]
+    fn answers_a_calculation_of_many_parentheses_at_once() {
+        let nested = |part: &str| format!("{}1", part.repeat(12));
+        check(&[
+            (&nested("(1+"), "13"),
+            (&nested("(1-"), "1"),
+            (&nested("(1cm+").replace("+1", "+1cm"), "13 cm"),
+        ]);
+        for part in ["(1+", "(1-", "√(1+", "(", "-", "√", "2^"] {
+            assert_eq!(
+                read(&part.repeat(LONGEST / part.len()), LONG),
+                Reading::Other,
+                "{part}"
+            );
+        }
     }
 
     #[test]
@@ -497,6 +787,15 @@ mod tests {
                 "100 USD to JPY",
                 "10 cm to kg",
                 "1+2 to cm",
+                "2e3",
+                "10%3",
+                "1M*2",
+                "sin(30)",
+                "2*pi",
+                "1年は何日",
+                "1,000円+500円",
+                "s",
+                "sqr",
                 "sqrt(-1)",
                 "0x10",
                 "1.2.3",
@@ -504,6 +803,7 @@ mod tests {
                 "2026-12-23",
                 "2026ー12ー23",
                 "12/23/2026",
+                "2026・12・23",
             ],
             &Reading::Other,
         );
@@ -518,7 +818,8 @@ mod tests {
         );
     }
 
-    // Names of apps that Homebrew has.
+    // Names of apps that Homebrew has. One that begins with a letter is never read, and
+    // the 8x8 of "8x8 Work" is as good a calculation.
     #[test]
     fn has_no_answer_to_a_name_that_begins_with_a_number() {
         let names = [

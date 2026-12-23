@@ -12,10 +12,13 @@ pub enum Token {
     Number(String),
     /// A number not typed to its end: "1,2" of 1,234.
     NumberBegun,
-    /// One of + - * / ^ ( ).
+    /// One of + - * / ^ ( ), or × or x, which people also write between the sides of
+    /// something.
     Symbol(char),
     Root,
     Percent,
+    /// 半, of the unit before it or after it: 1時間半, 半日.
+    Half,
     /// A unit, and what it was typed as.
     Unit(&'static Unit, String),
     Word(Word),
@@ -34,28 +37,35 @@ pub enum Word {
     What,
 }
 
+/// As they are in what was typed once its hiragana is katakana.
 const WORDS: &[(&str, Word)] = &[
     ("to", Word::To),
     ("in", Word::To),
     ("as", Word::To),
     ("->", Word::To),
     ("→", Word::To),
-    ("を", Word::To),
-    ("は", Word::To),
+    ("ヲ", Word::To),
+    ("ハ", Word::To),
+    ("ッテ", Word::To),
     ("of", Word::Of),
-    ("の", Word::Of),
+    ("ノ", Word::Of),
     ("off", Word::Off),
     ("オフ", Word::Off),
-    ("引き", Word::Off),
+    ("引キ", Word::Off),
+    ("ヒキ", Word::Off),
     ("何", Word::What),
+    ("ナン", Word::What),
 ];
 
 /// The digits a number may have.
 const LONGEST: usize = 40;
 
-/// Whether `typed` begins one of the words, and is not all of it.
-pub fn begins_word(typed: &str) -> bool {
-    begins_any(typed, WORDS.iter().map(|(name, _)| *name))
+/// The words that `typed` begins, and is not all of.
+pub fn words_begun(typed: &str) -> impl Iterator<Item = Word> {
+    WORDS
+        .iter()
+        .filter(move |(name, _)| begins_any(typed, std::iter::once(*name)))
+        .map(|(_, word)| *word)
 }
 
 /// The units that `typed` begins a name of, and is not all of it.
@@ -72,14 +82,14 @@ fn begins_any<'a>(typed: &str, mut names: impl Iterator<Item = &'a str>) -> bool
 
 /// What was typed, with one way to write what has several: full-width letters,
 /// the signs a Japanese input method makes of the keys of a calculation, and the
-/// quotes of 5′10″.
+/// quotes of 5′10″. What asks at the end says nothing.
 pub fn tidied(text: &str) -> String {
     let mut marked = String::with_capacity(text.len());
     let mut before = None;
     for c in text.trim().chars() {
         match c {
             // NFKC would make 32 of 3². The one of cm² may become a plain 2.
-            '²' | '³' if before.is_some_and(|c: char| c.is_ascii_digit() || c == ')') => {
+            '⁰' | '¹' | '²' | '³' | '⁴'..='⁹' if before.is_some_and(has_power) => {
                 marked.push('^');
                 marked.push(c);
             }
@@ -89,6 +99,7 @@ pub fn tidied(text: &str) -> String {
         }
         before = Some(c);
     }
+    let marked = marked.replace("''", "\"");
     let letters: Vec<char> = marked.nfkc().collect();
     let is_digit = |i: usize| letters.get(i).is_some_and(char::is_ascii_digit);
     let tidied: String = letters
@@ -105,7 +116,17 @@ pub fn tidied(text: &str) -> String {
         .collect();
     let asked = tidied.strip_prefix('=').unwrap_or(&tidied);
     let asked = asked.trim_end_matches(['?', '=']).trim();
-    degrees_first(asked.strip_suffix("ですか").unwrap_or(asked))
+    let politely = ["ですか", "です", "で"];
+    let asked = politely
+        .iter()
+        .find_map(|end| asked.strip_suffix(end))
+        .unwrap_or(asked);
+    degrees_first(asked)
+}
+
+/// Whether a small digit after `c` is a power.
+fn has_power(c: char) -> bool {
+    matches!(c, '0'..='9' | '０'..='９' | ')' | '）')
 }
 
 /// "華氏100度" as "100°F", as every other unit comes after its number.
@@ -160,10 +181,10 @@ fn next(text: &str, kana: &str, before: &[Token]) -> Option<(Token, usize)> {
     }
     let symbol = match first {
         '+' | '-' | '*' | '/' | '^' | '(' | ')' => Some(first),
-        '×' | '✕' => Some('*'),
+        '×' | '✕' => Some('×'),
         '÷' | '・' => Some('/'),
         '−' | '–' | 'ー' => Some('-'),
-        'x' | 'X' if is_times(text, before) => Some('*'),
+        'x' | 'X' if is_times(text, before) => Some('x'),
         _ => None,
     };
     if let Some(symbol) = symbol {
@@ -171,12 +192,13 @@ fn next(text: &str, kana: &str, before: &[Token]) -> Option<(Token, usize)> {
     }
     match first {
         '%' => return Some((Token::Percent, 1)),
+        '半' => return Some((Token::Half, first.len_utf8())),
         '√' => return Some((Token::Root, first.len_utf8())),
         _ => {}
     }
     let word = WORDS
         .iter()
-        .find(|(name, _)| starts_with(text, name, false))
+        .find(|(name, _)| starts_with(kana, name, false))
         .map(|(name, word)| (Token::Word(*word), name.len()));
     // "in" is inches after a number, and as what to convert to.
     let unit_goes_first = matches!(
@@ -195,7 +217,12 @@ fn next(text: &str, kana: &str, before: &[Token]) -> Option<(Token, usize)> {
     if starts_with(text, root, false) {
         return Some((Token::Root, root.len()));
     }
-    let begun = letters(kana);
+    // "square f" is on its way to one name.
+    let begun = if units_begun(kana).next().is_some() {
+        kana
+    } else {
+        letters(kana)
+    };
     let is_last = begun.len() == kana.len();
     (is_last && !begun.is_empty() && !before.is_empty())
         .then(|| (Token::WordBegun(begun.to_owned()), begun.len()))
@@ -231,11 +258,13 @@ fn unit(kana: &str, before: &[Token]) -> Option<(Token, usize)> {
     // Mb is a megabit and MB a megabyte, but mb is a megabyte too.
     let (mut unit, name) = longest(true).or_else(|| longest(false))?;
     let typed = &kana[..name.len()];
-    // "キロメ" is on its way to キロメートル, though キロ is a name as well.
-    let word = letters(kana);
+    // "キロメ" is on its way to キロメートル, though キロ is a name as well. So is the
+    // "m/" of "to m/" to m/s, but "10 m/" may go on to another number.
+    let is_target = before.contains(&Token::Word(Word::To));
+    let word = if is_target { kana } else { letters(kana) };
     if word.len() > typed.len()
         && word.len() == kana.len()
-        && !word.is_ascii()
+        && (is_target || !word.is_ascii())
         && units_begun(word).next().is_some()
     {
         return Some((Token::WordBegun(word.to_owned()), word.len()));
@@ -249,7 +278,6 @@ fn unit(kana: &str, before: &[Token]) -> Option<(Token, usize)> {
     }
     // The に of "10センチをインチに" says nothing more.
     let rest = &kana[typed.len()..];
-    let is_target = before.contains(&Token::Word(Word::To));
     let length = if is_target && matches!(rest.trim(), "ニ" | "デ") {
         kana.len()
     } else {
@@ -260,7 +288,7 @@ fn unit(kana: &str, before: &[Token]) -> Option<(Token, usize)> {
 
 /// Whether `text` starts with `name` as a whole word, in either case unless
 /// `exact`. A digit may come right after a letter, as in 5ft10in, and so may the
-/// x of 10cmx20cm.
+/// x of 10cmx20cm. The 2 of 5ft2in begins the next number, though ft2 is a unit.
 fn starts_with(text: &str, name: &str, exact: bool) -> bool {
     let Some((found, rest)) = text.split_at_checked(name.len()) else {
         return false;
@@ -270,9 +298,12 @@ fn starts_with(text: &str, name: &str, exact: bool) -> bool {
     }
     let mut after = rest.chars();
     let next = after.next();
-    let is_times = name.len() > 1
-        && matches!(next, Some('x' | 'X'))
-        && after.next().is_none_or(|c| c.is_ascii_digit());
+    let is_times = matches!(next, Some('x' | 'X'))
+        && after.next().map_or(name.len() > 1, |c| c.is_ascii_digit());
+    let ends_in_digit = name.len() > 1 && name.ends_with(|c: char| c.is_ascii_digit());
+    if ends_in_digit && !is_times && next.is_some_and(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
     let goes_on = |is: fn(&char) -> bool| {
         name.chars().next_back().is_some_and(|c| is(&c)) && next.is_some_and(|c| is(&c))
     };

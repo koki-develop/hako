@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::calculation::{self, Reading};
 use crate::launcher;
 use crate::search::{self, Rank, Searchable};
 use crate::usage::{self, Usage};
@@ -245,11 +246,13 @@ impl Searchable for Item {
 /// What the webview gets for a search: the items found, and whether every
 /// source had listed its items, so that the list is the one Hako has and not
 /// the one it has while it starts. While nothing is typed, the sources that are
-/// not waited for do not count.
+/// not waited for do not count. What was typed as a calculation is beside the
+/// items and not one of them: it has no id, as an id is kept and recorded.
 #[derive(Debug, Serialize)]
 pub struct Answer {
     hits: Vec<Hit>,
     complete: bool,
+    calculation: Reading,
 }
 
 /// An item as the webview gets it.
@@ -369,7 +372,11 @@ impl Items {
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();
-        Answer { hits, complete }
+        Answer {
+            hits,
+            complete,
+            calculation: calculation::read(query, calculation::LIMIT),
+        }
     }
 
     /// The source that runs the item with `id`, and its key there.
@@ -396,8 +403,8 @@ pub fn changed(app: &AppHandle) {
     }
 }
 
-/// The items `query` finds, best first, and whether they were looked for among
-/// all there are.
+/// The items `query` finds, best first, whether they were looked for among all
+/// there are, and what it comes to as a calculation.
 #[tauri::command]
 pub fn search_items(app: AppHandle, items: State<Items>, query: String) -> Answer {
     items.search(&query, usage::now(), launcher::is_seen(&app))
@@ -770,6 +777,25 @@ mod tests {
         assert!(!answer.complete);
         // What the others have listed is still found.
         assert_eq!(answer.hits.len(), 1);
+    }
+
+    #[test]
+    fn answers_what_a_calculation_comes_to_beside_the_items_it_finds() {
+        let items = sources(vec![fixed("app", &["2*3 Studio"])]);
+        let answer = |query| serde_json::to_value(items.search(query, NOW, true)).unwrap();
+
+        let calculated = answer("2*3");
+        assert_eq!(calculated["hits"][0]["name"], "2*3 Studio");
+        assert_eq!(
+            calculated["calculation"],
+            serde_json::json!({ "state": "answer", "shown": "6", "copied": "6" })
+        );
+        for (query, state) in [("2*", "unfinished"), ("studio", "other"), ("", "other")] {
+            assert_eq!(
+                answer(query)["calculation"],
+                serde_json::json!({ "state": state })
+            );
+        }
     }
 
     #[test]

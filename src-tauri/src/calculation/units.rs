@@ -200,12 +200,7 @@ pub static UNITS: &[Unit] = &[
             "キログラム",
         ],
     ),
-    Unit::new(
-        "t",
-        "tonne",
-        D::MASS,
-        &["t", "ton", "tons", "tonne", "tonnes", "トン"],
-    ),
+    Unit::new("t", "tonne", D::MASS, &["t", "tonne", "tonnes", "トン"]),
     Unit::new("oz", "ounce", D::MASS, &["oz", "ounce", "ounces", "オンス"]).alone_in("g"),
     Unit::new(
         "lb",
@@ -239,7 +234,7 @@ pub static UNITS: &[Unit] = &[
         "MB",
         "megabyte",
         D::DATA,
-        &["MB", "megabyte", "megabytes", "メガバイト"],
+        &["MB", "megabyte", "megabytes", "メガ", "メガバイト"],
     ),
     Unit::new(
         "GB",
@@ -251,7 +246,7 @@ pub static UNITS: &[Unit] = &[
         "TB",
         "terabyte",
         D::DATA,
-        &["TB", "terabyte", "terabytes", "テラバイト"],
+        &["TB", "terabyte", "terabytes", "テラ", "テラバイト"],
     ),
     Unit::new("KiB", "kibibyte", D::DATA, &["KiB"]),
     Unit::new("MiB", "mebibyte", D::DATA, &["MiB"]),
@@ -262,11 +257,13 @@ pub static UNITS: &[Unit] = &[
     Unit::new("Tbit", "terabit", D::DATA, &["Tbit", "Tb"]),
     Unit::new("Mbit", "megabit", D::DATA, &["Mbit", "Mb"]),
     Unit::new("Gbit", "gigabit", D::DATA, &["Gbit", "Gb"]),
+    // Before those of bits, as mb/s is more often of bytes, like mb.
+    Unit::new("KB/s", "(kilobyte/second)", D::RATE, &["KB/s", "kB/s"]),
+    Unit::new("MB/s", "(megabyte/second)", D::RATE, &["MB/s"]),
+    Unit::new("GB/s", "(gigabyte/second)", D::RATE, &["GB/s"]),
     Unit::new("kbps", "(kilobit/second)", D::RATE, &["kbps", "kb/s"]),
     Unit::new("Mbps", "(megabit/second)", D::RATE, &["Mbps", "Mb/s"]),
     Unit::new("Gbps", "(gigabit/second)", D::RATE, &["Gbps", "Gb/s"]),
-    Unit::new("MB/s", "(megabyte/second)", D::RATE, &["MB/s"]),
-    Unit::new("GB/s", "(gigabyte/second)", D::RATE, &["GB/s"]),
     Unit::new("ミリ秒", "ms", D::TIME, &["ms", "ミリ秒"]),
     Unit::new(
         "秒",
@@ -298,7 +295,16 @@ pub static UNITS: &[Unit] = &[
         "m²",
         "(meter^2)",
         D::AREA,
-        &["m2", "m^2", "sqm", "平米", "平方メートル"],
+        &[
+            "m2",
+            "m^2",
+            "sqm",
+            "sq m",
+            "square meter",
+            "square meters",
+            "平米",
+            "平方メートル",
+        ],
     ),
     Unit::new(
         "km²",
@@ -317,7 +323,7 @@ pub static UNITS: &[Unit] = &[
         "ft²",
         "(foot^2)",
         D::AREA,
-        &["ft2", "ft^2", "sqft", "sq ft", "square feet"],
+        &["ft2", "ft^2", "sqft", "sq ft", "square foot", "square feet"],
     )
     .alone_in("m²"),
     Unit::new("坪", "(meter^2)", D::AREA, &["坪"])

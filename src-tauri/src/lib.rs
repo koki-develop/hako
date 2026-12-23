@@ -1,13 +1,6 @@
 mod apps;
 mod autostart;
 mod bundle;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the launcher does not show an answer yet (DEV-399)"
-    )
-)]
 mod calculation;
 #[cfg_attr(
     not(test),
@@ -18,6 +11,7 @@ mod calculation;
 )]
 mod clipboard;
 mod commands;
+mod copying;
 mod dialog;
 mod displays;
 mod hotkey;
@@ -162,6 +156,7 @@ pub fn run() {
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            copying::copy_answer,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,

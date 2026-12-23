@@ -14,6 +14,8 @@ pub enum Stop {
     Units,
     /// It divides by zero.
     Zero,
+    /// It may mean two things that come to different answers.
+    Unclear,
     /// The answer, or a number on the way to it, is too long.
     Size,
 }
@@ -62,6 +64,14 @@ const ROOT_DIGITS: f64 = 20.0;
 /// The largest power. Compound interest over thirty years of months is 360.
 const LARGEST_POWER: f64 = 4_000.0;
 
+/// How many parentheses, signs, roots and powers may be in each other, each of
+/// which takes some of the stack to read.
+const DEEPEST: usize = 12;
+
+/// The digits a power that is not whole may have: 0.333 takes fend a third of the
+/// time it may take, and each digit more takes it sixty times as long.
+const MOST_ROOT_DIGITS: f64 = 5.0;
+
 /// About the largest number, past what an answer has room for.
 const LARGEST: f64 = 1e45;
 
@@ -88,13 +98,9 @@ impl Expression {
 
     /// This with `percent` of it added, or taken off.
     fn changed_by(self, percent: Expression, adds: bool) -> Result<Self, Stop> {
-        let (sign, by) = if adds {
-            ('+', percent.near)
-        } else {
-            ('-', -percent.near)
-        };
+        let by = if adds { percent.near } else { -percent.near };
         Expression::calculated(
-            format!("({}*(1{sign}{}))", self.text, percent.text),
+            format!("({}*{})", self.text, summed("1", &percent.text, adds)),
             self.counts,
             self.near * (1.0 + by),
             self.digits + percent.digits,
@@ -104,7 +110,7 @@ impl Expression {
     fn times(self, other: Expression) -> Result<Self, Stop> {
         let counts = match (self.counts, other.counts) {
             (counts, Counts::Nothing) | (Counts::Nothing, counts) => counts,
-            (one, two) => named(one.dimension().times(two.dimension()), one),
+            (one, two) => named(one.dimension().times(two.dimension()), one, two),
         };
         Expression::calculated(
             format!("({}*{})", self.text, other.text),
@@ -120,7 +126,7 @@ impl Expression {
         }
         let counts = match (self.counts, other.counts) {
             (counts, Counts::Nothing) => counts,
-            (one, two) => named(one.dimension().over(two.dimension()), one),
+            (one, two) => named(one.dimension().over(two.dimension()), one, two),
         };
         Expression::calculated(
             format!("({}/{})", self.text, other.text),
@@ -131,14 +137,30 @@ impl Expression {
     }
 }
 
+/// `one` with `other` added, or taken off. The longer comes first: fend reads what
+/// follows a + or a - twice, and so sixteen times what is four parentheses deep
+/// there, without asking whether to stop.
+fn summed(one: &str, other: &str, adds: bool) -> String {
+    match (adds, one.len() >= other.len()) {
+        (true, true) => format!("({one}+{other})"),
+        (true, false) => format!("({other}+{one})"),
+        (false, true) => format!("({one}-{other})"),
+        (false, false) => format!("((-{other})+{one})"),
+    }
+}
+
 /// The unit an answer of `dimension` is shown in when what was typed names none,
-/// as in 10 cm * 3 cm. `first` is what the first of the two counted.
-fn named(dimension: Dimension, first: Counts) -> Counts {
+/// as in 10 cm * 3 cm. `first` and `second` are what the two of them counted.
+fn named(dimension: Dimension, first: Counts, second: Counts) -> Counts {
+    let is_by_second = [first, second]
+        .iter()
+        .any(|counts| matches!(counts, Counts::Unit(unit) if unit.shown == "m/s"));
     let is_first = |dimensions: &[Dimension]| dimensions.contains(&first.dimension());
     let is_small = matches!(first, Counts::Unit(unit)
-        if matches!(unit.shown, "mm" | "cm" | "cm²" | "cm³"));
+        if matches!(unit.shown, "mm" | "cm" | "in" | "cm²" | "cm³"));
     let shown = match dimension {
         Dimension::NONE => return Counts::Nothing,
+        Dimension::LENGTH if is_by_second => "m",
         Dimension::LENGTH if is_first(&[Dimension::SPEED, Dimension::TIME]) => "km",
         Dimension::LENGTH if is_small => "cm",
         Dimension::LENGTH => "m",
@@ -146,6 +168,7 @@ fn named(dimension: Dimension, first: Counts) -> Counts {
         Dimension::AREA => "m²",
         Dimension::VOLUME if is_small => "cm³",
         Dimension::VOLUME => "m³",
+        Dimension::TIME if is_by_second => "秒",
         Dimension::TIME if is_first(&[Dimension::DATA]) => "分",
         Dimension::TIME => "時間",
         Dimension::DATA => "GB",
@@ -197,7 +220,10 @@ impl Calculation {
 }
 
 pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
-    let mut parser = Parser { left: tokens };
+    let mut parser = Parser {
+        left: tokens,
+        depth: 0,
+    };
     let expression = parser.sum()?;
     if parser.left.is_empty() {
         return Ok(Calculation {
@@ -226,6 +252,8 @@ pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
 
 struct Parser<'a> {
     left: &'a [Token],
+    /// How many parts of the calculation what is left is in.
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -243,6 +271,20 @@ impl Parser<'_> {
         self.takes(&Token::Symbol(symbol))
     }
 
+    /// Reads a part inside another one.
+    fn inside(
+        &mut self,
+        part: fn(&mut Self) -> Result<Expression, Stop>,
+    ) -> Result<Expression, Stop> {
+        if self.depth == DEEPEST {
+            return Err(Stop::Size);
+        }
+        self.depth += 1;
+        let read = part(self);
+        self.depth -= 1;
+        read
+    }
+
     fn sum(&mut self) -> Result<Expression, Stop> {
         let mut sum = self.product()?;
         loop {
@@ -255,14 +297,21 @@ impl Parser<'_> {
                 sum.changed_by(other, adds)?
             } else if sum.counts.dimension() != other.counts.dimension() {
                 return Err(Stop::Units);
+            } else if sum.counts != other.counts && sum.counts.dimension() == Dimension::TEMPERATURE
+            {
+                // 5 °F may be a temperature or a difference, and -15 °C is only the first.
+                return Err(Stop::Unclear);
             } else {
-                let (sign, near) = if adds {
-                    ('+', sum.near + other.near)
+                let near = if sum.counts != other.counts {
+                    // 1 h - 1 min is not zero.
+                    sum.near.abs() + other.near.abs()
+                } else if adds {
+                    sum.near + other.near
                 } else {
-                    ('-', sum.near - other.near)
+                    sum.near - other.near
                 };
                 Expression::calculated(
-                    format!("({}{sign}{})", sum.text, other.text),
+                    summed(&sum.text, &other.text, adds),
                     sum.counts,
                     near,
                     sum.digits + other.digits,
@@ -273,6 +322,8 @@ impl Parser<'_> {
 
     fn product(&mut self) -> Result<Expression, Stop> {
         let mut product = self.signed()?;
+        let mut is_divided = false;
+        let mut sides = 1;
         loop {
             let of = Token::Word(Word::Of);
             product = if product.is_percent && self.takes(&Token::Word(Word::Off)) {
@@ -288,10 +339,28 @@ impl Parser<'_> {
                     return Err(Stop::Order);
                 }
                 self.share(product, percent)?
-            } else if self.takes_symbol('*') || self.is_before_parenthesis(&product) {
+            } else if self.is_before_parenthesis(&product) {
+                if is_divided {
+                    // 6/2(1+2) is 9 to some and 1 to others.
+                    return Err(Stop::Unclear);
+                }
+                product.times(self.signed()?)?
+            } else if self.takes_symbol('*') {
                 let other = self.signed()?;
                 self.share(product, other)?
+            } else if let Some(Token::Symbol(sign @ ('x' | '×'))) = self.left.first() {
+                let is_letter = *sign == 'x';
+                self.left = &self.left[1..];
+                let other = self.signed()?;
+                let is_length = other.counts.dimension() == Dimension::LENGTH;
+                sides += 1;
+                if product.counts == Counts::Nothing && is_length && (is_letter || sides > 2) {
+                    // 50x40x30cm is a box, and not 60,000 cm.
+                    return Err(Stop::Unclear);
+                }
+                self.share(product, other)?
             } else if self.takes_symbol('/') {
+                is_divided = true;
                 product.over(self.signed()?)?
             } else {
                 return Ok(product);
@@ -315,7 +384,7 @@ impl Parser<'_> {
 
     fn signed(&mut self) -> Result<Expression, Stop> {
         if self.takes_symbol('-') {
-            let positive = self.signed()?;
+            let positive = self.inside(Self::signed)?;
             return Ok(Expression {
                 text: format!("(-{})", positive.text),
                 near: -positive.near,
@@ -323,7 +392,7 @@ impl Parser<'_> {
             });
         }
         if self.takes_symbol('+') {
-            return self.signed();
+            return self.inside(Self::signed);
         }
         self.power()
     }
@@ -333,7 +402,7 @@ impl Parser<'_> {
         if !self.takes_symbol('^') {
             return Ok(base);
         }
-        let power = self.signed()?;
+        let power = self.inside(Self::signed)?;
         if base.counts != Counts::Nothing || power.counts != Counts::Nothing {
             return Err(Stop::Units);
         }
@@ -344,7 +413,7 @@ impl Parser<'_> {
         if base.near < 0.0 && !is_whole {
             return Err(Stop::Units);
         }
-        if power.near.abs() > LARGEST_POWER || !is_whole && power.digits > 6.0 {
+        if power.near.abs() > LARGEST_POWER || !is_whole && power.digits > MOST_ROOT_DIGITS {
             return Err(Stop::Size);
         }
         Expression::calculated(
@@ -379,9 +448,10 @@ impl Parser<'_> {
         self.left = left;
         match first {
             Token::Number(number) => self.number(number),
+            Token::Half if matches!(left.first(), Some(Token::Unit(..))) => self.number("0.5"),
             Token::Symbol('(') => self.parenthesis(),
             Token::Root => {
-                let number = self.value()?;
+                let number = self.inside(Self::value)?;
                 if number.counts != Counts::Nothing || number.near < 0.0 {
                     return Err(Stop::Units);
                 }
@@ -398,7 +468,7 @@ impl Parser<'_> {
 
     /// What is in a parenthesis, which may be left open at the end.
     fn parenthesis(&mut self) -> Result<Expression, Stop> {
-        let mut inside = self.sum()?;
+        let mut inside = self.inside(Self::sum)?;
         if !self.takes_symbol(')') && !self.left.is_empty() {
             return Err(Stop::Order);
         }
@@ -440,6 +510,11 @@ impl Parser<'_> {
             self.left = left;
             last = unit;
             number.add(unit, more);
+        }
+        // 1時間半
+        if self.takes(&Token::Half) {
+            number.add(last, "0.5");
+            return Ok(number);
         }
         // 5'10
         if let [Token::Number(more), left @ ..] = self.left
@@ -483,5 +558,18 @@ impl Parser<'_> {
         number.near = whole.unwrap_or(0.0) + part;
         number.digits += (over.len() + under.len()) as f64;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_the_longer_side_of_a_sum_first() {
+        assert_eq!(summed("(2*3)", "4", true), "((2*3)+4)");
+        assert_eq!(summed("4", "(2*3)", true), "((2*3)+4)");
+        assert_eq!(summed("(2*3)", "4", false), "((2*3)-4)");
+        assert_eq!(summed("4", "(2*3)", false), "((-(2*3))+4)");
     }
 }
