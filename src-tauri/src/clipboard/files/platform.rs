@@ -200,15 +200,15 @@ mod tests {
         assert!(is_at(find_on(&Mac, &bookmark), &file));
     }
 
+    /// macOS then has neither the path nor the number of the one copied.
     #[test]
-    fn never_finds_another_file_for_one_that_was_moved_and_then_saved() {
+    fn does_not_find_a_file_that_was_moved_and_then_saved_as_another() {
         let folder = Folder::new();
         let (file, moved) = (write(folder.join("a.txt")), folder.join("b.txt"));
         let bookmark = copied(&file).bookmark;
         fs::rename(&file, &moved).unwrap();
         fs::rename(write(folder.join("new")), &moved).unwrap();
-        let found = find_on(&Mac, &bookmark);
-        assert!(found.is_none() || is_at(found, &moved), "another file");
+        assert_eq!(find_on(&Mac, &bookmark), None);
     }
 
     #[test]
@@ -330,17 +330,18 @@ mod tests {
     }
 
     #[test]
-    fn finds_a_moved_file_on_another_disk_unless_the_disk_has_no_numbers_for_files() {
-        for format in ["APFS", "ExFAT"] {
+    fn finds_a_moved_file_only_on_a_disk_with_numbers_for_files() {
+        for (format, finds) in [("APFS", true), ("ExFAT", false)] {
             let usb = Usb::new(format);
             let (file, moved) = (write(usb.path().join("a.txt")), usb.path().join("b.txt"));
             let bookmark = copied(&file).bookmark;
             fs::rename(&file, &moved).unwrap();
             let found = find_on(&Mac, &bookmark);
-            assert!(
-                is_at(found.clone(), &moved) || (format == "ExFAT" && found.is_none()),
-                "{format}"
-            );
+            if finds {
+                assert!(is_at(found, &moved), "{format}");
+            } else {
+                assert_eq!(found, None, "{format}");
+            }
         }
     }
 
