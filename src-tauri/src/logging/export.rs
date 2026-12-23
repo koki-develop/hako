@@ -82,14 +82,8 @@ fn make(app: &AppHandle) -> Result<PathBuf, String> {
         .and_then(|folder| {
             read(&folder).map_err(|error| format!("could not read the record: {error}"))
         })?;
-    let text = format!(
-        "Hako {} ({})\n{}\n\n{}",
-        app.package_info().version,
-        crate::commit(),
-        platform::system(),
-        // What an earlier Hako recorded still has the home folder in it.
-        without_home(&record, &home(app)),
-    );
+    let hako = format!("Hako {} ({})", app.package_info().version, crate::commit());
+    let text = text(&hako, &platform::system(), &record, &home(app));
     let now = TimezoneStrategy::UseLocal.get_now();
     let (year, month, day) = now.to_calendar_date();
     let file = downloads.join(file_name((year, month.into(), day), now.to_hms()));
@@ -120,6 +114,13 @@ fn read(folder: &Path) -> io::Result<String> {
         }
     }
     Ok(record)
+}
+
+/// What the file holds: which Hako and which system it is of, and the record.
+fn text(hako: &str, system: &str, record: &str, home: &str) -> String {
+    // What an earlier Hako recorded still has the home folder in it.
+    let record = without_home(record, home);
+    format!("{hako}\n{system}\n\n{record}")
 }
 
 /// The name of a file made then: the date, and the hours, minutes and seconds.
@@ -189,6 +190,22 @@ mod tests {
     }
 
     #[test]
+    fn starts_with_the_versions_and_has_no_home_folder() {
+        let record = "opened /Users/someone/Applications/A.app\nopened ~/Applications/B.app\n";
+
+        assert_eq!(
+            text(
+                "Hako 1.2.3 (abc1234)",
+                "macOS 27.0.1",
+                record,
+                "/Users/someone"
+            ),
+            "Hako 1.2.3 (abc1234)\nmacOS 27.0.1\n\n\
+             opened ~/Applications/A.app\nopened ~/Applications/B.app\n"
+        );
+    }
+
+    #[test]
     fn names_the_file_by_the_time_with_every_number_as_long() {
         assert_eq!(
             file_name((2027, 1, 2), (3, 4, 5)),
@@ -207,10 +224,21 @@ mod tests {
     }
 
     #[test]
-    fn leaves_no_file_that_could_not_be_written() {
+    fn makes_no_file_in_a_folder_that_is_gone() {
         let folder = Folder::new();
 
         assert!(write(&folder.join("gone/a.txt"), "text").is_err());
+    }
+
+    /// Linux has a file that opens and takes nothing, as a full disk does.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn leaves_no_file_that_could_not_be_written_whole() {
+        let folder = Folder::new();
+        let file = folder.join("a.txt");
+        std::os::unix::fs::symlink("/dev/full", &file).unwrap();
+
+        assert!(write(&file, "text").is_err());
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 }
