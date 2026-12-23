@@ -29,6 +29,8 @@ struct Command {
     icon: &'static str,
     /// The permissions it cannot do without.
     needed: &'static [Permission],
+    /// Whether it opens a window or a screen, or does something at once.
+    opens: bool,
     run: fn(&AppHandle) -> Outcome,
 }
 
@@ -40,6 +42,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Clipboard History"],
         icon: "/clipboard-history.svg",
         needed: &clipboard::NEEDED,
+        opens: true,
         run: open_clipboard_history,
     },
     Command {
@@ -52,6 +55,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Hako Settings", "Hako"],
         icon: "/settings.svg",
         needed: &[],
+        opens: true,
         run: |app| {
             settings::open(app);
             Outcome::now(Ok(()))
@@ -66,6 +70,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["ログ", "Log", "Logs", "Hako Logs"],
         icon: "/log.svg",
         needed: &[],
+        opens: false,
         run: logging::show_file,
     },
 ];
@@ -93,7 +98,7 @@ impl Commands {
                 .iter()
                 .map(ToString::to_string)
                 .collect();
-            Item::new(
+            let item = Item::new(
                 KIND,
                 command.key,
                 command.full_name.to_owned(),
@@ -102,7 +107,12 @@ impl Commands {
             )
             .shown_as(command.name.to_owned())
             .at(PLACE.to_owned())
-            .needing(command.needed)
+            .needing(command.needed);
+            if command.opens {
+                item
+            } else {
+                item.done_at_once()
+            }
         });
         Commands {
             items: items.collect(),
@@ -180,6 +190,16 @@ mod tests {
                 ("ログの書き出し", Some("Hako")),
             ]
         );
+    }
+
+    #[test]
+    fn only_writing_out_the_record_opens_nothing_of_hako() {
+        let done_at_once: Vec<_> = COMMANDS
+            .iter()
+            .filter(|command| !command.opens)
+            .map(|command| command.key)
+            .collect();
+        assert_eq!(done_at_once, ["log"]);
     }
 
     #[test]

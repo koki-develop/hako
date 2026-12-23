@@ -14,6 +14,7 @@ import {
   searchClips,
   takeClip,
 } from "../backend";
+import { Footer } from "../Footer";
 import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "../keys";
 import { Listbox } from "../Listbox";
 import { useAnnounce } from "../useAnnounce";
@@ -172,6 +173,10 @@ export function Clipboard({ first, changes, visible }: Props) {
     ];
   }
 
+  function takeSelected(how: How) {
+    if (selected) void take(() => takeClip(selected.id, how));
+  }
+
   function toggleActions() {
     touched.current = true;
     stop();
@@ -187,7 +192,7 @@ export function Clipboard({ first, changes, visible }: Props) {
     const pressed = TAKES.find(({ shortcut }) => isPressed(event, shortcut));
     if (pressed) {
       event.preventDefault();
-      if (!event.repeat && selected) void take(() => takeClip(selected.id, pressed.how));
+      if (!event.repeat) takeSelected(pressed.how);
       return;
     }
     if (event.key !== "Enter" && !isModifier(event)) stop();
@@ -231,7 +236,11 @@ export function Clipboard({ first, changes, visible }: Props) {
   useAnnounce(visible && !composing ? nothing : undefined, query);
 
   return (
-    <div className="launcher clipboard" data-pointer={pointerMoved ? "" : undefined}>
+    <div
+      className="launcher clipboard"
+      data-pointer={pointerMoved ? "" : undefined}
+      data-actions={open && "over"}
+    >
       <input
         ref={inputRef}
         className="search"
@@ -297,22 +306,16 @@ export function Clipboard({ first, changes, visible }: Props) {
                 found={found.get(selected.id)}
                 scrollerRef={wholeRef}
               />
-              <div className="footer">
+              <Footer
+                visible={visible}
+                enter={{ name: TAKES[0].name, run: () => takeSelected(TAKES[0].how) }}
+                actions={{ open: open !== undefined, toggle: toggleActions }}
+              >
                 <span className="copied">
                   {whole?.app && <span className="copied-app">{whole.app}</span>}
                   <span>{copiedAt(selected.copiedAt, Date.now())}</span>
                 </span>
-                <button
-                  type="button"
-                  className="actions-button"
-                  tabIndex={-1}
-                  aria-haspopup="menu"
-                  aria-expanded={open !== undefined}
-                  onClick={toggleActions}
-                >
-                  アクション<span className="action-key">{OPEN_ACTIONS.name}</span>
-                </button>
-              </div>
+              </Footer>
             </div>
           </>
         )}

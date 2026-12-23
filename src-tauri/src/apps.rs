@@ -117,6 +117,11 @@ impl Source for Apps {
         opening::open(app, listed(&self.0, path).map(Target::App))
     }
 
+    /// Every app can have a hotkey.
+    fn has_actions(&self) -> bool {
+        true
+    }
+
     /// An app that runs can be made to quit, and one the user installed can go.
     fn actions(&self, path: &str) -> Vec<Action> {
         match listed(&self.0, path) {

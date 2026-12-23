@@ -9,13 +9,13 @@ public struct LauncherView: CustomStringConvertible {
     public let placeholder: String
     /// The names in the rows the page has drawn.
     public let names: [String]
-    /// How many of them are in the window from top to bottom.
+    /// How many of them are in the list from top to bottom.
     public let whole: Int
     /// The name in the first of those.
     public let first: String
     /// The name in the selected row, or nothing when there is none.
     public let selected: String
-    /// Whether the selected row is in the window from top to bottom.
+    /// Whether the selected row is in the list from top to bottom.
     public let selectedWhole: Bool
     /// Whether the input points at the selected row, and at nothing else. The
     /// keyboard stays in the input, so this is how VoiceOver finds the row.
@@ -128,15 +128,63 @@ public enum Accessibility {
         return children(element).flatMap(words)
     }
 
+    /// Where the launcher itself is, in points from the top left of the screens: the
+    /// window without what shows below the launcher. It ends with the keys at its bottom.
+    public static func body(of hako: Hako) -> CGRect? {
+        guard let window = window(of: hako) else { return nil }
+        var body = frame(window)
+        if let footer = footer(in: window) { body.size.height = footer.maxY - body.minY }
+        return body
+    }
+
+    /// Where the list of actions is.
+    public static func actionsFrame(in hako: Hako) -> CGRect? {
+        window(of: hako).flatMap { find("AXMenu", in: $0) }.map { frame($0) }
+    }
+
+    /// Where an action is.
+    public static func frame(ofAction named: String, in hako: Hako) -> CGRect? {
+        window(of: hako).flatMap { find("AXMenu", in: $0) }
+            .flatMap { children($0).first { name($0).hasPrefix(named) } }.map { frame($0) }
+    }
+
+    /// Where the keys at the bottom are, by what they say, from the left.
+    public static func keys(in hako: Hako) -> [(name: String, frame: CGRect)] {
+        guard let window = window(of: hako) else { return [] }
+        return keys(window).map { (name: words($0).joined(), frame: frame($0)) }
+    }
+
+    /// The buttons at the bottom of the launcher. The one that opens the actions says that
+    /// it does.
+    private static func keys(_ element: AXUIElement) -> [AXUIElement] {
+        switch attribute(element, "AXRole") as? String {
+        case "AXButton", "AXPopUpButton", "AXMenuButton": [element]
+        // What is open has buttons of its own.
+        case "AXMenu": []
+        default:
+            attribute(element, "AXSubrole") as? String == "AXApplicationDialog"
+                ? [] : children(element).flatMap(keys)
+        }
+    }
+
+    /// The bottom of the launcher, by its buttons, which are in the middle of it.
+    private static func footer(in window: AXUIElement) -> CGRect? {
+        guard let key = keys(window).first.map({ frame($0) }) else { return nil }
+        return CGRect(
+            x: key.minX, y: key.midY - Launcher.footerHeight / 2, width: key.width,
+            height: Launcher.footerHeight)
+    }
+
     private struct Read {
         let input: AXUIElement
         let rows: [AXUIElement]
         let bounds: CGRect
         let top: CGFloat
+        let bottom: CGFloat
 
         func isWhole(_ row: AXUIElement) -> Bool {
             let frame = Accessibility.frame(row)
-            return frame.minY >= top - 0.5 && frame.maxY <= bounds.maxY + 0.5
+            return frame.minY >= top - 0.5 && frame.maxY <= bottom + 0.5
         }
     }
 
@@ -155,7 +203,8 @@ public enum Accessibility {
             input: input,
             rows: find("AXList", in: window).map(children) ?? [],
             bounds: frame(window),
-            top: frame(input).maxY)
+            top: frame(input).maxY,
+            bottom: footer(in: window)?.minY ?? frame(window).maxY)
     }
 
     static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {

@@ -19,7 +19,7 @@
 .clipboard-body {
   position: relative;
   display: flex;
-  height: 334px;
+  height: 324px;
   border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
 }
 
@@ -52,7 +52,11 @@
   flex-direction: column;
   box-sizing: border-box;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 6px 8px 0;
+}
+
+.selected > .footer {
+  padding: 0;
 }
 
 /* The text keeps its lines, and breaks where it has to. */
@@ -250,16 +254,6 @@
   font-size: 12px;
 }
 
-.footer {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding-top: 6px;
-  font-size: 12px;
-}
-
 .copied {
   display: flex;
   flex: 1;
@@ -274,25 +268,6 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.actions-button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: CanvasText;
-  font: inherit;
-  white-space: nowrap;
-}
-
-.actions-button:hover,
-.actions-button[aria-expanded="true"] {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
 @media (prefers-contrast: more) {

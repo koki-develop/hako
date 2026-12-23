@@ -8,6 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
+// The pages have no View Transitions for it to skip.
+// react-doctor-disable-next-line react-doctor/no-flush-sync
+import { flushSync } from "react-dom";
 
 import { onItemsChanged } from "../backend";
 import { isComposing, selectionStep } from "../keys";
@@ -20,34 +23,40 @@ import {
   onLauncherDraw,
   onLauncherHidden,
   onLauncherShown,
-  resizeLauncher,
   runItem,
   searchItems,
   type TakeAnswer,
   takeAnswer,
 } from "./backend";
 import { EntryActions } from "./EntryActions";
+import { Footer } from "./Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
+import { placeOfActions } from "./list";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
-import { answered, type Entry, findsNothing, fresh, type Results, selectedEntry } from "./results";
-import { useEntryActions } from "./useEntryActions";
+import {
+  answered,
+  enterOn,
+  type Entry,
+  findsNothing,
+  fresh,
+  type Results,
+  selectedEntry,
+} from "./results";
+import { hasActions, useEntryActions } from "./useEntryActions";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
 import { useScrolled } from "./useScrolled";
 import { useTaking } from "./useTaking";
+import { useWindowSize } from "./useWindowSize";
 
 const NO_ANSWER: Answer = { hits: [], complete: false, calculation: { state: "other" } };
 const NO_RESULTS: Results = fresh("", NO_ANSWER);
-// The height the window has before the page first sizes it: the input alone. It
-// matches the window's height in tauri.conf.json.
-const INPUT_HEIGHT = 60;
-// The window as tauri.conf.json sizes it needs no sizing.
-const SIZED = Promise.resolve();
 const LIST_ID = "hits";
 
-export type LauncherHandle = { empty: () => void; closeActions: () => void };
+// `closeActions` is over once the window has no room for the actions any more.
+export type LauncherHandle = { empty: () => void; closeActions: () => Promise<void> };
 
 // The input and the list under it. It searches as the text changes and as Rust
 // says the items changed, does what the row chosen is for or opens what else can be
@@ -72,7 +81,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
   const selected = selectedEntry(results);
-  const { open, isOpening, openFor, close } = useEntryActions(selected);
+  const { open, isOpening, isLooking, openFor, act, close, leave } = useEntryActions(selected);
   const { take, stop, forget } = useTaking();
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
@@ -83,13 +92,14 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const composing = useRef(false);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
-  const windowHeight = useRef(INPUT_HEIGHT);
-  // Whether the page showed this screen as it was last drawn.
-  const shown = useRef(showing);
-  // The window being sized to what the page shows, which the page waits for
-  // before it says it is ready.
-  const sized = useRef<Promise<void>>(SIZED);
   const { pointerMoved, settle } = usePointerMoved();
+  const count = results.entries.length;
+  // Whether the page says that nothing is found. A kana being typed ends in a letter
+  // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
+  // of text that was done when it was looked for. And VoiceOver would say it over the
+  // app in front while the launcher is hidden.
+  const nothing = visible && findsNothing(results) && !composed;
+  const { fit, sized, shown } = useWindowSize(rootRef, showing, { count, open, nothing });
   useReady(results, listRef, sized);
 
   // Lists the items that match the text: with no text, every item, the ones
@@ -122,7 +132,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     search("");
     settle();
   }, [search, settle, close, forget]);
-  useImperativeHandle(ref, () => ({ empty, closeActions: close }), [empty, close]);
+  const closeActions = useCallback(() => {
+    flushSync(close);
+    return sized.current;
+  }, [close, sized]);
+  useImperativeHandle(ref, () => ({ empty, closeActions }), [empty, closeActions]);
 
   useEffect(() => {
     // macOS shows the window again with what it drew last, so the page empties
@@ -160,33 +174,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       stopped = true;
       void listening.then((stops) => stops.forEach((stop) => stop()));
     };
-  }, [search, empty]);
+  }, [search, empty, shown]);
 
   useKeepFocus(inputRef, showing);
-
-  // The window is only as tall as what it shows, so it grows with the list,
-  // until the list is as tall as it gets and scrolls. When the page turns to this
-  // screen, the window takes its height with the turn (Screens.tsx).
-  const count = results.entries.length;
-  // Whether the page says that nothing is found. A kana being typed ends in a letter
-  // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
-  // of text that was done when it was looked for. And VoiceOver would say it over the
-  // app in front while the launcher is hidden.
-  const nothing = visible && findsNothing(results) && !composed;
-  const fit = useCallback(() => {
-    const root = rootRef.current;
-    if (!root || !showing) return;
-    const height = Math.ceil(root.getBoundingClientRect().height);
-    if (height === windowHeight.current) return;
-
-    windowHeight.current = height;
-    if (shown.current) sized.current = resizeLauncher(height);
-  }, [showing]);
-  useLayoutEffect(fit, [fit, count, open, nothing]);
-
-  useLayoutEffect(() => {
-    shown.current = showing;
-  }, [showing]);
 
   const focusInput = useCallback(() => inputRef.current?.focus(), []);
   // The keyboard is in the input again once the page turned back to this screen, and
@@ -215,9 +205,14 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   }
 
   const leaveActions = useCallback(() => {
-    close();
+    leave();
     stop();
-  }, [close, stop]);
+  }, [leave, stop]);
+
+  function openActions(entry: Entry) {
+    setResults((current) => ({ ...current, picked: true }));
+    void openFor(entry);
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // The keys are in charge now, and only the selected row is lit, even while
@@ -256,9 +251,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     if (opens) {
       event.preventDefault();
-      if (!selected || event.repeat) return;
-      setResults((current) => ({ ...current, picked: true }));
-      void openFor(selected);
+      if (selected && hasActions(selected) && !event.repeat) openActions(selected);
       return;
     }
 
@@ -282,7 +275,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       className="launcher"
       hidden={!showing}
       data-pointer={pointerMoved ? "" : undefined}
-      data-actions={open ? "" : undefined}
+      data-actions={open && placeOfActions(results.view)}
     >
       <input
         ref={inputRef}
@@ -335,9 +328,21 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
       <NothingFound shown={nothing} typed={query} />
+      {(count > 0 || nothing) && (
+        <Keys
+          entry={selected}
+          visible={visible}
+          open={open !== undefined}
+          onEnter={run}
+          onToggle={(entry) => (open ? leaveActions() : openActions(entry))}
+        />
+      )}
       {open && (
         <EntryActions
           open={open}
+          isLooking={isLooking}
+          onEnter={() => run(open)}
+          act={act}
           takeOut={takeOut}
           onClose={leaveActions}
           onChosen={focusInput}
@@ -345,6 +350,29 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
     </div>
+  );
+}
+
+type KeysProps = {
+  // What is selected, if anything is.
+  entry: Entry | undefined;
+  visible: boolean;
+  // Whether its actions are open.
+  open: boolean;
+  onEnter: (entry: Entry) => void;
+  onToggle: (entry: Entry) => void;
+};
+
+// The keys at the bottom. With nothing found there are none, and the launcher stays as tall as with
+// one row.
+function Keys({ entry, visible, open, onEnter, onToggle }: KeysProps) {
+  if (!entry) return <Footer visible={visible} />;
+  return (
+    <Footer
+      visible={visible}
+      enter={{ name: enterOn(entry), run: () => onEnter(entry) }}
+      actions={hasActions(entry) ? { open, toggle: () => onToggle(entry) } : undefined}
+    />
   );
 }
 
