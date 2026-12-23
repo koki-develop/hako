@@ -324,7 +324,7 @@ private func checkNothingFound(_ hako: Hako, _ shown: Placement, _ look: MacLook
     try await Launcher.waitHeight(
         .nothingFound, shown, hako, "the launcher shrinks to the line that says nothing is found")
     let picture = try await settledPicture(hako)
-    let frame = try launcherFrame(hako)
+    let frame = try Launcher.frame(of: hako)
     // In the place of the first row, and it starts where the typed text does.
     let line = frame.minY + Launcher.inputHeight + 27
     let reading = try textOn(

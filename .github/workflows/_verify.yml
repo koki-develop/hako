@@ -33,6 +33,10 @@ on:
         description: Check the app that is built, and not only build and sign it
         type: boolean
         default: true
+      caches:
+        description: Run every job that keeps a cache, even when the app is not checked
+        type: boolean
+        default: true
     # None is required, so that a pull request without the secrets (from a
     # fork or from Dependabot) still runs lint, test and build, and only sign
     # (_app.yml) fails, saying why.
@@ -68,6 +72,7 @@ jobs:
       - run: .github/scripts/check-delete-stale-branches.sh
       - run: .github/scripts/check-passed-in-pull-request.sh
       - run: .github/scripts/check-macos-plan.sh
+      - run: .github/scripts/check-main-ci.sh
       - run: .github/scripts/check-unique-names.sh
       - run: .github/scripts/unique-names.sh
       - run: bun run fmt:check
@@ -111,7 +116,7 @@ jobs:
     uses: $/.github/workflows/_app.yml
     with:
       notarize: ${{ inputs.notarize }}
-      old: true
+      old: ${{ inputs.check-app || inputs.caches }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -123,7 +128,7 @@ jobs:
   # app to check with them. The version of Xcode they are built with is
   # pinned, as macos-latest moves to new ones.
   test:
-    if: inputs.macos
+    if: inputs.macos && (inputs.check-app || inputs.caches)
     permissions:
       contents: read
     runs-on: macos-latest

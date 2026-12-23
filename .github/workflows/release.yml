@@ -73,10 +73,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PULL: ${{ needs.release-please.outputs.pull }}
 
+  # Stops the run of CI on the same commit, as verify checks all that it would.
+  # Only now is it known that verify runs: when release-please fails or makes no
+  # release, CI goes on and checks the commit. verify checks the app once Apple
+  # has notarized it: when that fails, this run fails and nothing is published,
+  # and running it again checks the commit. No job waits for this one, so that no
+  # release stops when it fails.
+  stop-ci:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/stop-ci.sh same "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # The checks of CI, on the commit release-please released, with the app and
-  # the disk image notarized. CI builds that commit too, without notarizing it:
-  # what goes in the release is built here. Every job below runs for a release
-  # alone.
+  # the disk image notarized: what goes in the release is built here. Every job
+  # below runs for a release alone.
   verify:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
