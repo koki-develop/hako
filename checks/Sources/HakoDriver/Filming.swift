@@ -57,43 +57,6 @@ public final class Filming: @unchecked Sendable {
         return lock.withLock { stills }.map { ShowLook.measure($0, in: launcher) }
     }
 
-    /// As the check measures, with the pictures it measured that differ.
-    public func stopKeeping(measuring window: CGRect, name: String, folder: URL) async throws
-        -> [ShowLook]
-    {
-        try await stream?.stop()
-        let stills = lock.withLock { self.stills }
-        var last: [UInt8] = []
-        var looks: [ShowLook] = []
-        for still in stills {
-            let look = ShowLook.measure(still, in: window)
-            looks.append(look)
-            guard look.shown else { continue }
-            let left = Int(window.minX) / Self.scale
-            let top = Int(window.minY) / Self.scale
-            let width = Int(window.width) / Self.scale
-            let height = Int(window.height) / Self.scale
-            var pixels: [UInt8] = []
-            for y in top..<(top + height) {
-                for x in left..<(left + width) {
-                    let grey = still.pixels[y * still.width + x]
-                    pixels += [grey, grey, grey, 255]
-                }
-            }
-            if pixels == last { continue }
-            last = pixels
-            try ProbeFilm.write(
-                ProbeFilm.Shot(
-                    time: still.time, left: left, top: top, width: width, height: height,
-                    pixels: pixels),
-                to: folder.appending(
-                    path: String(
-                        format: "%@-half-%.3f-e%d-g%d.png", name, look.time, look.edges, look.grey)
-                ))
-        }
-        return looks
-    }
-
     /// Stops filming without measuring anything, for a check that failed.
     public func cancel() async {
         try? await stream?.stop()
