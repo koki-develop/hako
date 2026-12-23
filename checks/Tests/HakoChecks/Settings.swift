@@ -476,6 +476,11 @@ private func firstSetting(
             try SettingsWindow.textFrame("履歴を開く", in: hako),
             try SettingsWindow.hotkeyFrame(.clipboardHistory, in: hako).insetBy(dx: 8, dy: 5)
         )
+    case .windows:
+        return (
+            try SettingsWindow.textFrame("左半分", in: hako),
+            try SettingsWindow.hotkeyFrame(.leftHalf, in: hako).insetBy(dx: 8, dy: 5)
+        )
     case .apps:
         // In the first row the name is right of the icon, and the hotkey, which no app
         // has yet, is in the middle of the 68 points at the end.
