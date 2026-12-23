@@ -385,6 +385,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+fn broken(how: &str) -> bool {
+    std::fs::read_to_string("/tmp/hako-broken").is_ok_and(|told| told.trim() == how)
+}
+
 fn try_show(app: &AppHandle) -> Result<(), String> {
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
@@ -394,7 +398,21 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
     if !windows::is_any_open(app) {
         platform::unhide();
     }
-    panel::show()?;
+    if broken("late") {
+        // On the screen, and the keyboard comes 0.6 seconds later.
+        panel::show_without_keyboard()?;
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            let _ = handle.run_on_main_thread(|| {
+                if is_visible() == Some(true) {
+                    let _ = panel::show();
+                }
+            });
+        });
+    } else {
+        panel::show()?;
+    }
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
         .map_err(|error| error.to_string())
@@ -428,6 +446,17 @@ fn turns(app: &AppHandle) -> MutexGuard<'_, Turns> {
 
 fn try_hide(app: &AppHandle) -> Result<(), String> {
     try_hide_window(app)?;
+    if broken("back") {
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || show(&app, Screen::Items));
+        });
+    }
+    if broken("keyboard") {
+        return Ok(());
+    }
     leave_the_front(app)
 }
 
@@ -455,7 +484,9 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     panel::hide()?;
     let back = turns(app).hide();
-    if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
+    if !broken("text")
+        && let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ())
+    {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
     }
     if let Some(turn) = back {
