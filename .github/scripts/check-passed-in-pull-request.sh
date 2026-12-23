@@ -72,7 +72,7 @@ chmod +x bin/gh
 
 # The jobs of a run of CI on a pull request that is ready for review.
 names=(decide "verify / lint" "verify / swift-format" "verify / app / build" "verify / app / build-old" "verify / test"
-  "verify / app / sign" "verify / package" "verify / check (1/3)" "verify / check (2/3)" "verify / check (3/3)" "verify / check-update")
+  "verify / app / sign" "verify / package" "verify / check (1/3)" "verify / check (2/3)" "verify / check (3/3)" "verify / check-update" report)
 
 # usage: attempt <run> <attempt> <conclusion of each job, the last for the rest too>...
 attempt() {
