@@ -18,7 +18,10 @@ extension Checks {
             try await withTestApps(TestApps.init) { apps in
                 try apps.make("HakoLogGone")
                 try await withHako(japanese) { hako in
-                    hako.opensAnAppThatFails = true
+                    hako.expectedErrors = [
+                        "failed to open an app: macOS could not open",
+                        "unhandled rejection: macOS could not open",
+                    ]
                     try await Launcher.waitShown(
                         hako, "starting Hako to open an app that will be gone shows the launcher")
                     try await Record.wait(
@@ -78,6 +81,7 @@ extension Checks {
                 before: putFileWhereTheRecordGoes,
                 record: .standardError
             ) { hako in
+                hako.expectedErrors = ["could not keep the record in a file"]
                 try await Launcher.waitShown(
                     hako, "Hako starts when it cannot keep its record in a file")
                 try await wait(

@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 
 import { ignoreRightClicks } from "../rightClick";
 import { recordUncaught } from "../uncaught";
-import Launcher from "./Launcher";
+import { Screens } from "./Screens";
 
 import "./style.css";
 
@@ -13,6 +13,6 @@ ignoreRightClicks();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Launcher />
+    <Screens />
   </React.StrictMode>,
 );

@@ -94,6 +94,7 @@ extension Checks {
         @Test("an update that fails by itself is told to nobody")
         func failsByItself() async throws {
             try await withOldHako(.newer, .altered) { hako, server in
+                hako.expectedErrors = [updateFailed]
                 try await waitFailure(hako)
                 try await holds("no dialog says so", in: hako, for: .seconds(4)) {
                     try Desktop.alerts().isEmpty
@@ -134,19 +135,25 @@ extension Checks {
                     try await holds(
                         "Hako does not try to update itself", in: hako, for: leftAlone
                     ) {
-                        try Record.count("updating to Hako") == 0
+                        try Record.count(updating) == 0
                     }
                     try checkStillOld(hako)
                 }
             }
         }
 
-        @Test("a Hako started at login goes on running once it has updated itself")
+        @Test(
+            "a Hako started at login goes on running, and being started, once it has updated itself"
+        )
         func startedAtLogin() async throws {
-            defer { LoginItem.remove() }
-            try await withOldHako(start: .launchd) { hako, server in
+            defer { OldLoginItem.stop() }
+            let before = { try await OldLoginItem.write(on: true) }
+            try await withOldHako(start: .launchd, before: before) { hako, server in
                 try await update(hako, to: server.version)
-                LoginItem.remove()
+                try await wait(for: "macOS starts the new Hako at login", in: hako) {
+                    try StartAtLogin.isOn()
+                }
+                OldLoginItem.stop()
                 try await holds(
                     "the new Hako is not stopped with the job that started the old one", in: hako,
                     for: .seconds(4)
@@ -214,6 +221,12 @@ extension Checks {
     }
 }
 
+/// What the record says once Hako starts to update itself.
+private let updating = "updating to Hako"
+
+/// What the record says when that fails.
+private let updateFailed = "failed to update to Hako"
+
 private func updateItem(_ version: String) -> String {
     "アップデート（v\(version)）"
 }
@@ -223,6 +236,7 @@ private func updateItem(_ version: String) -> String {
 private func withOldHako(
     _ offer: UpdateServer.Offer = .newer, _ download: UpdateServer.Download = .whole,
     start: Start = .executable, installed: Bool = true, look: MacLook? = nil,
+    before: () async throws -> Void = {},
     _ body: (Hako, UpdateServer) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
@@ -237,7 +251,7 @@ private func withOldHako(
     let server = try UpdateServer(offer, download)
     try await server.start()
     defer { server.stop() }
-    try await withHako(["--login"], look: look, start: start) { hako in
+    try await withHako(["--login"], look: look, start: start, before: before) { hako in
         try await body(hako, server)
     }
 }
@@ -267,6 +281,8 @@ private func chooseUpdate(_ hako: Hako, _ version: String) async throws {
 private func update(_ hako: Hako, to version: String) async throws {
     try await chooseUpdate(hako, version)
     try await hako.waitReplaced("the new Hako runs in the place of the old one")
+    try check(
+        try Record.count(updating) == 1, "the record does not say once that Hako updates itself")
 }
 
 /// Checks that the new Hako has taken the place of the old one, with "1" typed
@@ -299,6 +315,7 @@ private func checkGoesOn(_ hako: Hako, _ version: String) async throws {
 /// Chooses the update, which fails, and checks that nothing changed but what
 /// the user is told. The icon has the mark before and after, or neither.
 private func failToUpdate(_ hako: Hako, to version: String, marked: Bool = false) async throws {
+    hako.expectedErrors = [updateFailed]
     try await waitFound(hako, version)
     if marked {
         try await Record.wait(
@@ -325,7 +342,7 @@ private func failToUpdate(_ hako: Hako, to version: String, marked: Bool = false
 private func waitFailure(_ hako: Hako) async throws {
     try await Record.wait(
         for: "the record says why the update failed", in: hako,
-        lines: "\\[ERROR\\]\\[hako_lib::updates\\] failed to update to Hako")
+        lines: "\\[ERROR\\]\\[hako_lib::updates\\] \(updateFailed)")
 }
 
 /// Checks that the menu starts with the update, which can be chosen.
