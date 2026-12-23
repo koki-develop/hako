@@ -12,11 +12,11 @@ pub const OF_THE_FINDER: &str = "com.apple.finder.noderef";
 
 /// What the forms of a copy say it is.
 #[derive(Debug, PartialEq)]
-pub enum Kind {
+pub enum LooksLike {
     /// Its images are left out, as those of cells that were copied.
     Text,
-    /// What [`Kind::Text`] is when it says something, and else what is inside.
-    TextUnlessBlank(Box<Kind>),
+    /// What [`LooksLike::Text`] is when it says something, and else what is inside.
+    TextUnlessBlank(Box<LooksLike>),
     /// The form each item is to be read in.
     Images(Vec<String>),
     /// Files on this Mac.
@@ -31,35 +31,35 @@ pub enum Kind {
 
 /// `items` has the forms of each item, the best first, and `all` those of the
 /// clipboard as a whole.
-pub fn of(items: &[Vec<String>], all: &[String]) -> Kind {
+pub fn of(items: &[Vec<String>], all: &[String]) -> LooksLike {
     let any = |form: &str| items.iter().flatten().any(|name| name == form);
     let from_another_device = any(FROM_ANOTHER_DEVICE);
     if !from_another_device && all.iter().any(|name| name == OF_THE_FINDER) {
-        return Kind::Files;
+        return LooksLike::Files;
     }
     if any(FILE) {
         return if from_another_device {
-            Kind::FilesOfAnotherDevice
+            LooksLike::FilesOfAnotherDevice
         } else {
-            images(items).unwrap_or(Kind::Files)
+            images(items).unwrap_or(LooksLike::Files)
         };
     }
     match (any(TEXT), images(items)) {
-        (true, None) => Kind::Text,
-        (true, Some(images)) => Kind::TextUnlessBlank(Box::new(images)),
+        (true, None) => LooksLike::Text,
+        (true, Some(images)) => LooksLike::TextUnlessBlank(Box::new(images)),
         (false, Some(images)) => images,
-        (false, None) => Kind::Other,
+        (false, None) => LooksLike::Other,
     }
 }
 
 /// None when there is no image at all.
-fn images(items: &[Vec<String>]) -> Option<Kind> {
+fn images(items: &[Vec<String>]) -> Option<LooksLike> {
     let forms: Vec<Option<&String>> = items.iter().map(|forms| image::best(forms)).collect();
     if forms.iter().all(Option::is_none) {
         return None;
     }
     let all: Option<Vec<String>> = forms.into_iter().map(Option::<&String>::cloned).collect();
-    Some(all.map_or(Kind::Other, Kind::Images))
+    Some(all.map_or(LooksLike::Other, LooksLike::Images))
 }
 
 /// Whether the text says nothing. An app puts U+FFFC in the place of an image
@@ -83,13 +83,13 @@ mod tests {
         forms.iter().map(|form| (*form).to_owned()).collect()
     }
 
-    fn kind(items: &[&[&str]]) -> Kind {
+    fn kind(items: &[&[&str]]) -> LooksLike {
         let items: Vec<_> = items.iter().map(|forms| owned(forms)).collect();
         of(&items, &items.concat())
     }
 
-    fn images(forms: &[&str]) -> Kind {
-        Kind::Images(owned(forms))
+    fn images(forms: &[&str]) -> LooksLike {
+        LooksLike::Images(owned(forms))
     }
 
     #[test]
@@ -130,14 +130,14 @@ mod tests {
             let forms = [&[FILE, TEXT], icon].concat();
             let items = [owned(&forms)];
             let all = [owned(&forms), owned(&[OF_THE_FINDER])].concat();
-            assert_eq!(of(&items, &all), Kind::Files, "{forms:?}");
+            assert_eq!(of(&items, &all), LooksLike::Files, "{forms:?}");
         }
     }
 
     #[test]
     fn a_file_without_an_image_is_a_file() {
-        assert_eq!(kind(&[&[FILE]]), Kind::Files);
-        assert_eq!(kind(&[&[FILE, TEXT], &[FILE, TEXT]]), Kind::Files);
+        assert_eq!(kind(&[&[FILE]]), LooksLike::Files);
+        assert_eq!(kind(&[&[FILE, TEXT], &[FILE, TEXT]]), LooksLike::Files);
     }
 
     #[test]
@@ -145,7 +145,7 @@ mod tests {
         // Another Mac's Finder sends its mark and the icon along.
         let forms = owned(&[FILE, TIFF, FROM_ANOTHER_DEVICE]);
         let all = [forms.clone(), owned(&[OF_THE_FINDER])].concat();
-        assert_eq!(of(&[forms], &all), Kind::FilesOfAnotherDevice);
+        assert_eq!(of(&[forms], &all), LooksLike::FilesOfAnotherDevice);
     }
 
     #[test]
@@ -158,9 +158,9 @@ mod tests {
         // The cells of a table, with a picture of them.
         assert_eq!(
             kind(&[&[TEXT, HTML, PNG, TIFF]]),
-            Kind::TextUnlessBlank(Box::new(images(&[PNG])))
+            LooksLike::TextUnlessBlank(Box::new(images(&[PNG])))
         );
-        assert_eq!(kind(&[&[TEXT, HTML]]), Kind::Text);
+        assert_eq!(kind(&[&[TEXT, HTML]]), LooksLike::Text);
         for blank in ["", " \n\t", "\u{fffc}", "\u{fffc}\n", "　"] {
             assert!(is_blank(blank.as_bytes()), "{blank:?}");
         }
@@ -171,9 +171,9 @@ mod tests {
 
     #[test]
     fn things_of_different_kinds_are_not_kept() {
-        assert_eq!(kind(&[&[PNG], &[FILE]]), Kind::Other);
-        assert_eq!(kind(&[&[PNG], &[HTML]]), Kind::Other);
-        assert_eq!(kind(&[&[HTML]]), Kind::Other);
-        assert_eq!(kind(&[&["public.url"]]), Kind::Other);
+        assert_eq!(kind(&[&[PNG], &[FILE]]), LooksLike::Other);
+        assert_eq!(kind(&[&[PNG], &[HTML]]), LooksLike::Other);
+        assert_eq!(kind(&[&[HTML]]), LooksLike::Other);
+        assert_eq!(kind(&[&["public.url"]]), LooksLike::Other);
     }
 }

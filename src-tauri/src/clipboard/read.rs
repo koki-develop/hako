@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::image::{self, Image, Images};
-use super::kind::{self, Kind};
+use super::kind::{self, LooksLike};
 use super::message::{End, Sender};
 use super::platform;
 
@@ -168,23 +168,23 @@ impl<B: Board, I: Images, P: Fn(Duration)> Reader<'_, B, I, P> {
             if is_for_a_moment(&items) {
                 return Err(End::ForAMoment.into());
             }
-            let kind = kind::of(&items, &self.board.all_forms());
-            if matches!(kind, Kind::Files | Kind::Other) {
+            let looks_like = kind::of(&items, &self.board.all_forms());
+            if matches!(looks_like, LooksLike::Files | LooksLike::Other) {
                 return Err(End::NotKept.into());
             }
             if !began {
                 sender.began(has(&items, FROM_ANOTHER_DEVICE))?;
                 began = true;
             }
-            let kind = match kind {
-                Kind::TextUnlessBlank(images) if self.is_blank(&items)? => *images,
-                Kind::TextUnlessBlank(_) => Kind::Text,
-                kind => kind,
+            let looks_like = match looks_like {
+                LooksLike::TextUnlessBlank(images) if self.is_blank(&items)? => *images,
+                LooksLike::TextUnlessBlank(_) => LooksLike::Text,
+                other => other,
             };
-            let images = match kind {
-                Kind::Images(forms) => self.read_images(&forms)?,
-                Kind::FilesOfAnotherDevice => self.read_images_in_files(&items)?,
-                Kind::Text => {
+            let images = match looks_like {
+                LooksLike::Images(forms) => self.read_images(&forms)?,
+                LooksLike::FilesOfAnotherDevice => self.read_images_in_files(&items)?,
+                LooksLike::Text => {
                     if self.read_text(&items, &mut text, sender)? && self.board.forms() == items {
                         return if text.missing.is_empty() {
                             Ok(())
@@ -194,7 +194,7 @@ impl<B: Board, I: Images, P: Fn(Duration)> Reader<'_, B, I, P> {
                     }
                     continue;
                 }
-                Kind::Files | Kind::Other | Kind::TextUnlessBlank(_) => {
+                LooksLike::Files | LooksLike::Other | LooksLike::TextUnlessBlank(_) => {
                     return Err(End::NotKept.into());
                 }
             };

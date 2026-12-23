@@ -14,7 +14,9 @@ use super::recorder::{Copied, What};
 use crate::store::Failure;
 
 /// Gives what takes each copy, to be written in the history that `open` opens.
-/// `convert` starts the process that converts an image of it. `stop` is called once nothing can be written until Hako starts again.
+/// `convert` starts the process that converts an image of it, and `converted` is
+/// told of each clip that has a new smaller image. `stop` is called once nothing
+/// can be written until Hako starts again.
 pub fn keep_in(
     open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
     convert: impl Fn() -> Command + Send + 'static,
