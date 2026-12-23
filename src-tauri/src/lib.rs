@@ -20,12 +20,14 @@ mod launcher;
 mod logging;
 mod menu;
 mod opening;
+mod permissions;
 mod placement;
 mod preferences;
 mod search;
 mod settings;
 mod start;
 mod store;
+mod system;
 mod system_settings;
 #[cfg(test)]
 mod testing;
@@ -88,6 +90,10 @@ pub fn run() {
     {
         return;
     }
+    // Or to ask macOS about a permission.
+    if let Some(code) = permissions::answer_if_asked(std::env::args()) {
+        std::process::exit(code);
+    }
     // Every source of the launcher's items is registered here.
     let icons = Arc::new(icons::of_the_mac());
     let apps = apps::Apps::new(Arc::clone(&icons));
@@ -113,6 +119,7 @@ pub fn run() {
         .manage(clipboard::screen::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
+        .manage(permissions::steps::State::default())
         .manage(welcome::State::default())
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
@@ -157,6 +164,12 @@ pub fn run() {
             hotkey::remove_hotkey,
             welcome::welcome_shows,
             welcome::welcome_finished,
+            permissions::read_permissions,
+            permissions::press_permission,
+            permissions::leave_permissions,
+            permissions::steps::read_steps,
+            permissions::steps::steps_drawn,
+            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
@@ -193,6 +206,7 @@ pub fn run() {
                 log::error!("failed to get the global hotkeys ready: {error}");
             }
             clipboard::record_whether_allowed();
+            permissions::record();
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);

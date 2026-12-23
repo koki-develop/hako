@@ -1,0 +1,460 @@
+//! The permissions the user gives Hako in System Settings: whether each is
+//! given, what macOS calls it there, and what pressing its switch does. macOS
+//! keeps them and tells nobody when one changes, so it is asked each time.
+
+mod control;
+mod platform;
+pub mod steps;
+mod waiting;
+
+pub use control::answer_if_asked;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+use crate::clipboard;
+use crate::system::{self, Version, on_main_thread};
+use control::Control;
+use steps::Steps;
+
+/// The macOS that has the user add an app by hand to let it control others, and
+/// lets them allow it for some apps alone.
+const ADDED_BY_HAND: Version = Version::new(27, 3);
+
+/// Something macOS lets an app do only once the user allows it. One is added
+/// here, in what follows and in the page (`src/welcome/Permissions.tsx`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    /// To press keys in other apps, all of them.
+    ControlApps,
+    /// To read what other apps copied without the user being asked each time.
+    ReadClipboard,
+}
+
+impl Permission {
+    const ALL: [Self; 2] = [Self::ControlApps, Self::ReadClipboard];
+
+    /// What System Settings calls it.
+    fn name(self, macos: Version) -> &'static str {
+        match self {
+            Self::ControlApps if macos >= ADDED_BY_HAND => "システムとアプリの保護の上書き",
+            Self::ControlApps if macos >= Version::new(27, 0) => {
+                "デバイスの制御とデータへのアクセス"
+            }
+            Self::ControlApps => "アクセシビリティ",
+            Self::ReadClipboard => "ほかのアプリからペースト",
+        }
+    }
+
+    /// Where it is in System Settings.
+    fn address(self) -> &'static str {
+        match self {
+            Self::ControlApps => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            }
+            Self::ReadClipboard => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard"
+            }
+        }
+    }
+}
+
+/// What the page shows of a permission.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct State {
+    permission: Permission,
+    name_in_settings: &'static str,
+    given: bool,
+}
+
+/// What macOS does with permissions.
+trait Mac {
+    fn version(&self) -> Version;
+    fn control(&self) -> Control;
+    fn access(&self) -> clipboard::Access;
+    /// Has macOS ask the user, which leads them to System Settings before
+    /// [`ADDED_BY_HAND`]. From then on it lists Hako among the apps that asked
+    /// lately, for the user to add from there.
+    fn ask_to_control_apps(&self);
+    /// Has macOS ask the user, and does what is left once they answered.
+    fn ask_to_read_clipboard(&self, then: fn(&Self));
+    fn open_settings(&self, permission: Permission);
+    /// Waits for the user to give it.
+    fn wait_for(&self, permission: Permission);
+
+    fn is_given(&self, permission: Permission) -> bool {
+        match permission {
+            Permission::ControlApps => self.control() == Control::All,
+            Permission::ReadClipboard => self.access().lets_read(),
+        }
+    }
+}
+
+fn read(mac: &impl Mac) -> Vec<State> {
+    Permission::ALL
+        .into_iter()
+        .map(|permission| State {
+            permission,
+            name_in_settings: permission.name(mac.version()),
+            given: mac.is_given(permission),
+        })
+        .collect()
+}
+
+/// Leads the user to where they give the permission, or take it back. Hako
+/// cannot do either.
+fn press(mac: &impl Mac, permission: Permission) {
+    if mac.is_given(permission) {
+        mac.open_settings(permission);
+        return;
+    }
+    match permission {
+        Permission::ControlApps if mac.version() >= ADDED_BY_HAND => {
+            mac.ask_to_control_apps();
+            lead_to_settings(mac, permission);
+        }
+        Permission::ControlApps => {
+            // It asks each time until the permission is given, also a user who
+            // said no.
+            mac.ask_to_control_apps();
+            mac.wait_for(permission);
+        }
+        Permission::ReadClipboard if mac.access() == clipboard::Access::NotAskedYet => {
+            // What they answer is for that one time, so they are led on
+            // whichever it is, and not before: the steps would show beside a
+            // System Settings that is open for something else.
+            mac.ask_to_read_clipboard(|mac| lead_to_settings(mac, Permission::ReadClipboard));
+        }
+        Permission::ReadClipboard => lead_to_settings(mac, permission),
+    }
+}
+
+fn lead_to_settings(mac: &impl Mac, permission: Permission) {
+    mac.open_settings(permission);
+    mac.wait_for(permission);
+}
+
+/// The steps to the permission in System Settings, or nothing where macOS leads
+/// the user by itself.
+fn steps_for(mac: &impl Mac, permission: Permission) -> Option<Steps> {
+    match permission {
+        Permission::ControlApps if mac.version() < ADDED_BY_HAND => None,
+        Permission::ControlApps if mac.version() > ADDED_BY_HAND => Some(Steps::AllowAllApps),
+        Permission::ControlApps if mac.control() == Control::Some => Some(Steps::AddAgain),
+        Permission::ControlApps => Some(Steps::Add),
+        Permission::ReadClipboard => Some(Steps::AllowReading),
+    }
+}
+
+struct Here {
+    app: AppHandle,
+    /// The label of the window with the switches.
+    asker: String,
+}
+
+impl Here {
+    fn new(app: &AppHandle, asker: &str) -> Self {
+        Self {
+            app: app.clone(),
+            asker: asker.to_owned(),
+        }
+    }
+}
+
+impl Mac for Here {
+    fn version(&self) -> Version {
+        system::version()
+    }
+
+    fn control(&self) -> Control {
+        control::known()
+    }
+
+    fn access(&self) -> clipboard::Access {
+        clipboard::access()
+    }
+
+    fn ask_to_control_apps(&self) {
+        control::ask();
+    }
+
+    fn ask_to_read_clipboard(&self, then: fn(&Self)) {
+        let here = Self::new(&self.app, &self.asker);
+        let asked_at = steps::turn(&self.app);
+        std::thread::spawn(move || {
+            clipboard::ask_by_reading();
+            let app = here.app.clone();
+            let asked = app.run_on_main_thread(move || {
+                // The user may have gone on without an answer, or pressed again.
+                if steps::turn(&here.app) == asked_at
+                    && here.app.get_webview_window(&here.asker).is_some()
+                {
+                    then(&here);
+                }
+            });
+            if let Err(error) = asked {
+                log::error!("failed to open System Settings: {error}");
+            }
+        });
+    }
+
+    fn open_settings(&self, permission: Permission) {
+        match system::open_address(permission.address()) {
+            Ok(()) => log::info!("opened System Settings for {permission:?}"),
+            Err(error) => log::error!("failed to open System Settings: {error}"),
+        }
+    }
+
+    fn wait_for(&self, permission: Permission) {
+        steps::wait_for(&self.app, permission, &self.asker);
+    }
+}
+
+/// Every permission as it is.
+#[tauri::command]
+pub async fn read_permissions(app: AppHandle, window: WebviewWindow) -> Result<Vec<State>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        control::look();
+        let here = Here::new(&app, window.label());
+        // The clipboard has to be asked there.
+        on_main_thread(&app, move || read(&here))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "Hako is quitting".to_owned())
+}
+
+/// The user pressed the switch of the permission in the window.
+#[tauri::command]
+pub fn press_permission(app: AppHandle, window: WebviewWindow, permission: Permission) {
+    log::info!("the switch of {permission:?} was pressed");
+    press(&Here::new(&app, window.label()), permission);
+}
+
+/// The window no longer shows the switches: nobody waits for a permission.
+#[tauri::command]
+pub fn leave_permissions(app: AppHandle) {
+    steps::stop_waiting(&app);
+}
+
+/// Records which permissions Hako has, once as it starts.
+pub fn record() {
+    let macos = system::version();
+    log::info!(
+        "on macOS {}.{}, the apps Hako may control: {:?}",
+        macos.major,
+        macos.minor,
+        control::start()
+    );
+    if macos >= ADDED_BY_HAND && !platform::tells_all_apps_from_some() {
+        log::error!("macOS cannot tell whether Hako may control all apps or some alone");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Did {
+        AskToControl,
+        AskToRead,
+        Open(Permission),
+        Wait(Permission),
+    }
+
+    struct Fake {
+        version: Version,
+        control: Control,
+        access: clipboard::Access,
+        did: RefCell<Vec<Did>>,
+    }
+
+    impl Fake {
+        fn on(major: u64, minor: u64) -> Self {
+            Self {
+                version: Version::new(major, minor),
+                control: Control::None,
+                access: clipboard::Access::NotAskedYet,
+                did: RefCell::default(),
+            }
+        }
+
+        /// What pressing the switch did.
+        fn press(&self, permission: Permission) -> Vec<Did> {
+            press(self, permission);
+            self.did.take()
+        }
+
+        fn did(&self, did: Did) {
+            self.did.borrow_mut().push(did);
+        }
+    }
+
+    impl Mac for Fake {
+        fn version(&self) -> Version {
+            self.version
+        }
+
+        fn control(&self) -> Control {
+            self.control
+        }
+
+        fn access(&self) -> clipboard::Access {
+            self.access
+        }
+
+        fn ask_to_control_apps(&self) {
+            self.did(Did::AskToControl);
+        }
+
+        fn ask_to_read_clipboard(&self, then: fn(&Self)) {
+            self.did(Did::AskToRead);
+            then(self);
+        }
+
+        fn open_settings(&self, permission: Permission) {
+            self.did(Did::Open(permission));
+        }
+
+        fn wait_for(&self, permission: Permission) {
+            self.did(Did::Wait(permission));
+        }
+    }
+
+    #[test]
+    fn calls_a_permission_what_that_macos_does() {
+        let name = |major, minor| Permission::ControlApps.name(Version::new(major, minor));
+        assert_eq!(name(15, 7), "アクセシビリティ");
+        assert_eq!(name(26, 7), "アクセシビリティ");
+        assert_eq!(name(27, 0), "デバイスの制御とデータへのアクセス");
+        assert_eq!(name(27, 2), "デバイスの制御とデータへのアクセス");
+        assert_eq!(name(27, 3), "システムとアプリの保護の上書き");
+        assert_eq!(name(28, 0), "システムとアプリの保護の上書き");
+    }
+
+    #[test]
+    fn gives_the_page_every_permission_by_the_names_it_knows() {
+        let mac = Fake {
+            access: clipboard::Access::AlwaysAllowed,
+            ..Fake::on(27, 2)
+        };
+        assert_eq!(
+            serde_json::to_value(read(&mac)).expect("JSON"),
+            serde_json::json!([
+                {
+                    "permission": "controlApps",
+                    "nameInSettings": "デバイスの制御とデータへのアクセス",
+                    "given": false,
+                },
+                {
+                    "permission": "readClipboard",
+                    "nameInSettings": "ほかのアプリからペースト",
+                    "given": true,
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn macos_asks_and_leads_to_system_settings_each_time() {
+        for (major, minor) in [(26, 7), (27, 2)] {
+            let mac = Fake::on(major, minor);
+            for _ in 0..2 {
+                assert_eq!(
+                    mac.press(Permission::ControlApps),
+                    [Did::AskToControl, Did::Wait(Permission::ControlApps)]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn system_settings_opens_at_once_where_an_app_is_added_by_hand() {
+        for (major, minor) in [(27, 3), (27, 4), (28, 0)] {
+            assert_eq!(
+                Fake::on(major, minor).press(Permission::ControlApps),
+                [
+                    Did::AskToControl,
+                    Did::Open(Permission::ControlApps),
+                    Did::Wait(Permission::ControlApps),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn macos_asks_about_the_clipboard_once_and_system_settings_opens_after_the_answer() {
+        let mut mac = Fake::on(27, 2);
+        let led = [
+            Did::Open(Permission::ReadClipboard),
+            Did::Wait(Permission::ReadClipboard),
+        ];
+        assert_eq!(
+            mac.press(Permission::ReadClipboard),
+            [Did::AskToRead, led[0], led[1]]
+        );
+        for access in [clipboard::Access::Asks, clipboard::Access::Denied] {
+            mac.access = access;
+            assert_eq!(mac.press(Permission::ReadClipboard), led);
+        }
+    }
+
+    #[test]
+    fn a_permission_that_is_given_is_taken_back_in_system_settings() {
+        for permission in Permission::ALL {
+            for (major, minor) in [(26, 7), (27, 2), (27, 3)] {
+                let mac = Fake {
+                    control: Control::All,
+                    access: clipboard::Access::AlwaysAllowed,
+                    ..Fake::on(major, minor)
+                };
+                assert_eq!(mac.press(permission), [Did::Open(permission)]);
+            }
+        }
+    }
+
+    #[test]
+    fn controlling_some_apps_alone_is_as_good_as_none() {
+        let mac = Fake {
+            control: Control::Some,
+            ..Fake::on(27, 3)
+        };
+        assert!(!mac.is_given(Permission::ControlApps));
+        assert_eq!(
+            mac.press(Permission::ControlApps),
+            [
+                Did::AskToControl,
+                Did::Open(Permission::ControlApps),
+                Did::Wait(Permission::ControlApps),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_steps_are_those_of_that_macos_and_of_what_is_allowed() {
+        let steps = |major, minor, control| {
+            let mac = Fake {
+                control,
+                ..Fake::on(major, minor)
+            };
+            steps_for(&mac, Permission::ControlApps)
+        };
+        assert_eq!(steps(26, 7, Control::None), None);
+        assert_eq!(steps(27, 2, Control::None), None);
+        assert_eq!(steps(27, 3, Control::None), Some(Steps::Add));
+        assert_eq!(steps(27, 3, Control::Some), Some(Steps::AddAgain));
+        assert_eq!(steps(27, 4, Control::None), Some(Steps::AllowAllApps));
+        assert_eq!(steps(28, 0, Control::Some), Some(Steps::AllowAllApps));
+        for (major, minor) in [(26, 7), (27, 2), (28, 0)] {
+            assert_eq!(
+                steps_for(&Fake::on(major, minor), Permission::ReadClipboard),
+                Some(Steps::AllowReading)
+            );
+        }
+    }
+}
