@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Mark } from "./Mark";
 import Welcome from "./Welcome";
 
-type Values = { launcherHotkey: string; launchAtLogin: boolean };
+type Values = { hotkeys: { launcher: string }; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -20,7 +20,7 @@ let reducesMotion: boolean;
 
 beforeEach(() => {
   calls = [];
-  kept = { launcherHotkey: "⌥ Space", launchAtLogin: false };
+  kept = { hotkeys: { launcher: "⌥ Space" }, launchAtLogin: false };
   read = () => kept;
   change = (wanted) => {
     kept = { ...kept, ...wanted };
@@ -35,11 +35,11 @@ beforeEach(() => {
       if (command === "read_settings") return read();
       if (command === "change_settings")
         return change((args as { change: Partial<Values> }).change);
-      if (command === "stop_choosing_hotkey") chosen(kept.launcherHotkey);
+      if (command === "stop_choosing_hotkey") chosen(kept.hotkeys.launcher);
       if (command === "choose_hotkey") {
         return new Promise<string>((resolve) => {
           chosen = (hotkey) => {
-            kept = { ...kept, launcherHotkey: hotkey };
+            kept = { ...kept, hotkeys: { launcher: hotkey } };
             resolve(hotkey);
           };
         });
@@ -253,7 +253,7 @@ test("while another is chosen, the keys held down show for as long as they are",
 
 test("a hotkey chosen in the settings meanwhile shows once the window has the keyboard", async () => {
   await goToHotkey();
-  kept = { ...kept, launcherHotkey: "⌃ ⌥ K" };
+  kept = { ...kept, hotkeys: { launcher: "⌃ ⌥ K" } };
   fireEvent.focus(window);
   await settle();
   expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();

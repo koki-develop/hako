@@ -97,8 +97,9 @@ const STEPS: u64 = 1024;
 /// The query is split into words at whitespace, and an item has to match
 /// every word. Symbols such as `!`, `^` and `\` are letters like any other,
 /// and case does not matter. Items come by their [`Rank`], then by how well they
-/// match, plus a little for use; then those of an earlier list first, then
-/// shortest name first, then by name, then in the order they were given. One of a
+/// match, plus a little for use; then one with a name typed in full, then those
+/// of an earlier list first, then shortest name shown first, then shortest of the
+/// names that matched, then by name, then in the order they were given. One of a
 /// lower rank that a name finds comes with the first ones while it was used
 /// lately ([`FREQUENT`]).
 ///
@@ -116,26 +117,37 @@ where
     let Some(mut words) = Words::new(query) else {
         return everything(lists.into_iter().flatten(), weight);
     };
-    let mut hits: Vec<(Tier, u64, usize, &T)> = Vec::new();
+    let mut hits: Vec<(Tier, u64, Best, usize, &T)> = Vec::new();
     for (list, items) in lists.into_iter().enumerate() {
         for item in items {
             let weight = weight(item);
-            if let Some((tier, score)) = words.find(item, weight >= FREQUENT) {
-                let points = u64::from(score) * STEPS + added(weight);
-                hits.push((tier, points, list, item));
+            if let Some((tier, best)) = words.find(item, weight >= FREQUENT) {
+                let points = u64::from(best.score) * STEPS + added(weight);
+                hits.push((tier, points, best, list, item));
             }
         }
     }
-    hits.sort_by_cached_key(|&(tier, points, list, item)| {
+    hits.sort_by_cached_key(|(tier, points, best, list, item)| {
         (
-            tier,
-            Reverse(points),
-            list,
+            *tier,
+            Reverse((*points, best.in_full)),
+            *list,
             item.name().chars().count(),
-            NameOrder::of(item),
+            Reverse(best.length),
+            NameOrder::of(*item),
         )
     });
-    hits.into_iter().map(|(_, _, _, item)| item).collect()
+    hits.into_iter().map(|(_, _, _, _, item)| item).collect()
+}
+
+/// How the name of an item that matches best does: the shortest of them when
+/// several match as well. None does when only the words of the item match.
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Best {
+    score: u32,
+    /// Whether the whole name was typed, which adds nothing to the score.
+    in_full: bool,
+    length: Reverse<usize>,
 }
 
 /// Whether `query` has no words to find, as when nothing is typed: then
@@ -189,6 +201,8 @@ impl NameOrder {
 /// The words of a query, each to be found on its own: by its letters in order,
 /// not necessarily next to each other, or as it is.
 struct Words {
+    /// All that was typed, in lower case.
+    typed: String,
     letters: Pattern,
     /// Each word, in lower case. The matcher has a way to find one as it is, but
     /// it misses one that ends a name with other than ASCII letters.
@@ -206,6 +220,7 @@ impl Words {
             return None;
         }
         Some(Words {
+            typed: query.trim().to_lowercase(),
             letters,
             whole: query
                 .split_whitespace()
@@ -218,25 +233,30 @@ impl Words {
 
     /// Where `item` comes and how well it matches, if it does. `used` says
     /// whether it was used lately.
-    fn find(&mut self, item: &impl Searchable, used: bool) -> Option<(Tier, u32)> {
+    fn find(&mut self, item: &impl Searchable, used: bool) -> Option<(Tier, Best)> {
         let (as_it_is, tier, by_word) = match item.rank() {
             Rank::First => (false, Tier::First, Tier::ByWord),
             Rank::Inside => (true, Tier::Inside, Tier::ByWord),
             Rank::FarInside => (true, Tier::FarInside, Tier::FarByWord),
         };
-        let score = item
+        let best = item
             .keys()
             .iter()
             .filter(|key| !as_it_is || self.whole.iter().all(|word| contains(key, word)))
             .filter_map(|key| {
-                let key = Utf32Str::new(key, &mut self.buf);
-                self.letters.score(key, &mut self.matcher)
+                let letters = Utf32Str::new(key, &mut self.buf);
+                Some(Best {
+                    score: self.letters.score(letters, &mut self.matcher)?,
+                    in_full: key.to_lowercase() == self.typed,
+                    length: Reverse(key.chars().count()),
+                })
             })
             .max();
-        if let Some(score) = score {
-            return Some((if used { Tier::First } else { tier }, score));
+        if let Some(best) = best {
+            return Some((if used { Tier::First } else { tier }, best));
         }
-        self.found_by_words(item).then_some((by_word, 0))
+        self.found_by_words(item)
+            .then(|| (by_word, Best::default()))
     }
 
     /// Whether each word is in a name of `item` or starts one of its words. No
@@ -509,6 +529,50 @@ mod tests {
                 "計算機",
             ]
         );
+    }
+
+    #[test]
+    fn puts_a_name_typed_in_full_first() {
+        // Both start with what is typed.
+        let items = vec![
+            item("Login Items", &["ログイン項目"]),
+            item("The Record of Hako", &["ログ", "Log", "Hako Logs"]),
+        ];
+        for query in ["ログ", "ろぐ", "log", "LOG", "ｌｏｇ", "log "] {
+            assert_eq!(
+                names(&items, query),
+                ["The Record of Hako", "Login Items"],
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn puts_a_name_typed_in_full_before_those_of_an_earlier_list() {
+        let panes = [item("ログイン項目と機能拡張", &["Login Items"])];
+        let commands = [item("Hako のログ", &["ログ", "Log"])];
+        for query in ["ログ", "log"] {
+            assert_eq!(
+                listed(&[&panes, &commands], query)[0],
+                "Hako のログ",
+                "{query}"
+            );
+        }
+        // What is inside a pane stays below, even so.
+        let panes = [ranked(Rank::Inside, "ログ", &[])];
+        assert_eq!(
+            listed(&[&panes, &commands], "ログ"),
+            ["Hako のログ", "ログ"]
+        );
+    }
+
+    #[test]
+    fn puts_the_shorter_of_the_names_that_matched_first_when_those_shown_are_as_long() {
+        let items = vec![item("Hako A", &[]), item("Hako B", &["Hako"])];
+        assert_eq!(names(&items, "ha"), ["Hako B", "Hako A"]);
+        // The name shown goes first.
+        let items = vec![item("Hako A", &["Settings"]), item("Mac", &["Settings B"])];
+        assert_eq!(names(&items, "set"), ["Mac", "Hako A"]);
     }
 
     #[test]

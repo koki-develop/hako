@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::AppHandle;
 
 use crate::items::{Item, Listed, Outcome, Source};
-use crate::settings;
+use crate::{logging, settings};
 
 const KIND: &str = "command";
 
@@ -20,16 +20,31 @@ struct Command {
     other_names: &'static [&'static str],
     /// The address of its icon, a file in `public/`.
     icon: &'static str,
-    run: fn(&AppHandle),
+    run: fn(&AppHandle) -> Outcome,
 }
 
-const COMMANDS: &[Command] = &[Command {
-    key: "settings",
-    name: "Hako の設定",
-    other_names: &["Hako Settings"],
-    icon: "/settings.svg",
-    run: settings::open,
-}];
+const COMMANDS: &[Command] = &[
+    Command {
+        key: "settings",
+        name: "Hako の設定",
+        // "Hako" puts the settings first when that is typed.
+        other_names: &["Hako Settings", "Hako"],
+        icon: "/settings.svg",
+        run: |app| {
+            settings::open(app);
+            Outcome::now(Ok(()))
+        },
+    },
+    Command {
+        key: "log",
+        name: "Hako のログ",
+        // "ログ" and "Log" put it before what only starts so, such as the login
+        // items of the Mac.
+        other_names: &["ログ", "Log", "Logs", "Hako Logs"],
+        icon: "/log.svg",
+        run: logging::show_file,
+    },
+];
 
 pub struct Commands {
     items: Arc<[Item]>,
@@ -67,17 +82,14 @@ impl Source for Commands {
     }
 
     fn run(&self, app: &AppHandle, key: &str) -> Outcome {
-        Outcome::now(match find(key) {
-            Some(command) => {
-                (command.run)(app);
-                Ok(())
-            }
+        match find(key) {
+            Some(command) => (command.run)(app),
             None => {
                 let error = format!("Hako has no command {key}");
                 log::error!("{error}");
-                Err(error)
+                Outcome::now(Err(error))
             }
-        })
+        }
     }
 }
 
@@ -90,26 +102,44 @@ mod tests {
     use super::*;
     use crate::search::{self, Searchable};
 
+    /// What is found among the commands, and after an app and a pane of the Mac.
     fn found(query: &str) -> Vec<String> {
-        let system_settings = Item::new(
-            "app",
-            "/System/Applications/System Settings.app",
-            "システム設定".to_owned(),
-            &["System Settings".to_owned()],
-            String::new(),
+        let of_the_mac = |kind, name: &str, english: &str| {
+            [Item::new(
+                kind,
+                name,
+                name.to_owned(),
+                &[english.to_owned()],
+                String::new(),
+            )]
+        };
+        let apps = of_the_mac("app", "システム設定", "System Settings");
+        let panes = of_the_mac(
+            "setting",
+            "ログイン項目と機能拡張",
+            "Login Items & Extensions",
         );
         let commands = Commands::new();
-        let items = std::iter::once(&system_settings).chain(commands.items.iter());
-        search::search([items], query, |_| 0.0)
+        search::search([&apps[..], &panes, &commands.items], query, |_| 0.0)
             .into_iter()
             .map(|item| item.name().to_owned())
             .collect()
     }
 
     #[test]
-    fn finds_the_settings_by_the_name_of_hako() {
-        for query in ["hako", "Hako の設定", "hako settings"] {
+    fn finds_the_settings_first_by_the_name_of_hako() {
+        for query in ["h", "ha", "hako"] {
+            assert_eq!(found(query), ["Hako の設定", "Hako のログ"], "{query}");
+        }
+        for query in ["Hako の設定", "hako settings"] {
             assert_eq!(found(query), ["Hako の設定"], "{query}");
+        }
+    }
+
+    #[test]
+    fn finds_the_record_first_by_the_names_of_a_log() {
+        for query in ["ログ", "ろぐ", "log", "logs", "Hako のログ", "hako logs"] {
+            assert_eq!(found(query)[0], "Hako のログ", "{query}");
         }
     }
 

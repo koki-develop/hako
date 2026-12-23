@@ -15,12 +15,15 @@ export function windowReady(): Promise<void> {
   return invoke("window_ready");
 }
 
+// What a hotkey does.
+export type Action = "launcher";
+
 // Everything the user can choose, as Rust gives it. A hotkey is what it reads
 // as, such as "⌥ Space".
-export type Values = { launcherHotkey: string; launchAtLogin: boolean };
+export type Values = { hotkeys: Record<Action, string>; launchAtLogin: boolean };
 
 // What can be changed by naming it: a hotkey is chosen by pressing it.
-export type Change = Partial<Omit<Values, "launcherHotkey">>;
+export type Change = Partial<Omit<Values, "hotkeys">>;
 
 export function readSettings(): Promise<Values> {
   return invoke<Values>("read_settings");
@@ -30,9 +33,6 @@ export function readSettings(): Promise<Values> {
 export function changeSettings(change: Change): Promise<Values> {
   return invoke<Values>("change_settings", { change });
 }
-
-// What a hotkey does.
-export type Action = "launcher";
 
 // Has the next keys the user presses become the hotkey of the action, and
 // answers with what it is once that ended, changed or not.
