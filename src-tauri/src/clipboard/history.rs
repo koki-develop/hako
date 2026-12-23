@@ -24,6 +24,7 @@ pub use platform::TeamKeychain;
 use ring::digest;
 
 use super::message::Content;
+use super::read;
 use crate::store::{Failure, Store, open_or_start_again};
 
 const FILE_NAME: &str = "history.db";
@@ -111,7 +112,7 @@ pub struct Clip {
 }
 
 /// Tells whether two clips are the same: it is, when all that counts for that
-/// is. What counts is for each kind to say.
+/// is. What counts is for each kind to say, but what is not seen never does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Digest([u8; 32]);
 
@@ -125,7 +126,7 @@ impl Digest {
         };
         add(kind.name().as_bytes());
         // The order they were read in differs from time to time.
-        let mut contents: Vec<_> = contents.into_iter().collect();
+        let mut contents: Vec<_> = contents.into_iter().filter(is_seen).collect();
         contents.sort_by_key(|content| (content.item, &content.form));
         for content in contents {
             add(&content.item.to_le_bytes());
@@ -363,7 +364,14 @@ fn contents_of(connection: &Connection, id: i64) -> rusqlite::Result<Vec<Content
         .collect()
 }
 
-/// The clips that did not come whole, all of which is in `contents`, oldest first.
+/// What a web app copies for itself is not: two copies that differ in nothing
+/// else would look like the same one twice.
+fn is_seen(content: &&Content) -> bool {
+    !read::OF_WEB_APPS.contains(&content.form.as_str())
+}
+
+/// The clips that did not come whole, and have nothing to see that is not in
+/// `contents`, oldest first.
 fn parts_of(
     connection: &Connection,
     clip: &Clip,
@@ -381,6 +389,7 @@ fn parts_of(
     for id in ids {
         if contents_of(connection, id)?
             .iter()
+            .filter(is_seen)
             .all(|content| contents.contains(content))
         {
             parts.push(id);
@@ -670,6 +679,45 @@ mod tests {
                 copies.last().unwrap().0
             );
         }
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_part_that_came_after_the_whole_clip() {
+        let folder = Folder::new();
+        let path = folder.join(FILE_NAME);
+        let history = History::try_open(&path, None, NOW).unwrap();
+        let clip = text(NOW, "Hako").0;
+        let whole = [plain(), html("<b>Hako</b>")];
+        keep(&history, &clip, &whole);
+        history.tidy(NOW).unwrap();
+        let part = Clip {
+            source_app: Some("the app of the part".to_owned()),
+            ..text(NOW, "Hako").0
+        };
+        let digest = Digest::of(Kind::Text, &whole[..1]);
+        history.keep(&part, &whole[..1], digest, false).unwrap();
+        assert!(holds(&path, "the app of the part"));
+
+        keep(&history, &clip, &whole);
+        history.tidy(NOW).unwrap();
+
+        assert!(!holds(&path, "the app of the part"));
+    }
+
+    /// Some web apps copy something else for themselves each time.
+    #[test]
+    fn what_a_web_app_copies_for_itself_does_not_keep_a_part() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let own = |data: &str| content(0, read::OF_WEB_APPS[0], data.as_bytes());
+        let clip = text(NOW, "Hako").0;
+        let part = [plain(), own("1")];
+        let digest = Digest::of(Kind::Text, &part);
+        history.keep(&clip, &part, digest, false).unwrap();
+
+        keep(&history, &clip, &[plain(), html("<b>Hako</b>"), own("2")]);
+
+        assert_eq!(texts(&history, NOW), ["Hako"]);
     }
 
     #[test]

@@ -115,15 +115,16 @@ mod imp {
             if look() {
                 return;
             }
-            // SAFETY: the timer lives until the block returns, and the other two
-            // are what began the activity and the observing. All three end on
-            // the main thread, where they began.
+            // SAFETY: these are what began the observing and the activity, and
+            // the timer lives until the block returns. All three end on the main
+            // thread, where they began. The timer comes last, as it lets go of
+            // this block, which has the other two.
             unsafe {
-                timer.as_ref().invalidate();
                 NSWorkspace::sharedWorkspace()
                     .notificationCenter()
                     .removeObserver(observer.as_ref());
                 NSProcessInfo::processInfo().endActivity(&activity);
+                timer.as_ref().invalidate();
             }
         });
         let interval = interval.as_secs_f64();

@@ -6,7 +6,6 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::history::{Clip, Digest, History, Kind};
-use super::message::Content;
 use super::read;
 use super::recorder::Copied;
 use crate::store::Failure;
@@ -38,7 +37,7 @@ fn write_all(
 ) -> Result<(), String> {
     let history = open()?;
     for copied in copies {
-        match write(&history, &copied) {
+        match write(&history, copied) {
             Ok(_) => {}
             Err(Failure::Broken(error)) => return Err(error),
             Err(Failure::Other(error)) => log::error!("could not keep what was copied: {error}"),
@@ -47,7 +46,9 @@ fn write_all(
     Ok(())
 }
 
-fn write(history: &History, copied: &Copied) -> Result<i64, Failure> {
+fn write(history: &History, mut copied: Copied) -> Result<i64, Failure> {
+    // One that was late was read after the ones behind it.
+    copied.contents.sort_by_key(|content| content.item);
     let texts: Vec<_> = copied
         .contents
         .iter()
@@ -57,13 +58,10 @@ fn write(history: &History, copied: &Copied) -> Result<i64, Failure> {
     let clip = Clip {
         kind: Kind::Text,
         copied_at: copied.at,
-        source_app: copied.source.clone(),
+        source_app: copied.source,
         text: texts.join("\n"),
     };
-    // What a web app copies for itself is not seen, so two copies that differ
-    // in nothing else would look like the same one twice.
-    let seen = |content: &&Content| !read::OF_WEB_APPS.contains(&content.form.as_str());
-    let digest = Digest::of(Kind::Text, copied.contents.iter().filter(seen));
+    let digest = Digest::of(Kind::Text, &copied.contents);
     history.keep(&clip, &copied.contents, digest, copied.whole)
 }
 
@@ -74,6 +72,7 @@ mod tests {
 
     use super::*;
     use crate::clipboard::history::key::testing::Memory;
+    use crate::clipboard::message::Content;
     use crate::clipboard::recorder::Recorder;
     use crate::clipboard::recorder::testing::{READS, plays};
     use crate::clipboard::watch::{Access, Watch};
@@ -174,13 +173,13 @@ mod tests {
         for own in read::OF_WEB_APPS {
             for data in ["1", "2"] {
                 let contents = vec![content(read::TEXT, "page"), content(own, data)];
-                write(&history, &copied(contents)).unwrap();
+                write(&history, copied(contents)).unwrap();
             }
         }
         assert_eq!(texts(&history), ["page"]);
 
         let styled = vec![content(read::TEXT, "page"), content("public.html", "<b>")];
-        write(&history, &copied(styled)).unwrap();
+        write(&history, copied(styled)).unwrap();
         assert_eq!(texts(&history), ["page", "page"]);
     }
 
@@ -192,7 +191,26 @@ mod tests {
             item: 1,
             ..content(read::TEXT, "two")
         };
-        write(&history, &copied(vec![content(read::TEXT, "one"), second])).unwrap();
+        write(&history, copied(vec![content(read::TEXT, "one"), second])).unwrap();
+        assert_eq!(texts(&history), ["one\ntwo"]);
+    }
+
+    /// A text that is late is read after the ones behind it.
+    #[test]
+    fn a_text_of_several_items_is_in_their_order_whichever_was_read_first() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        let second = Content {
+            item: 1,
+            ..content(read::TEXT, "two")
+        };
+
+        write_all(
+            || Ok(Arc::clone(&history)),
+            [copied(vec![second, content(read::TEXT, "one")])],
+        )
+        .unwrap();
+
         assert_eq!(texts(&history), ["one\ntwo"]);
     }
 
@@ -225,7 +243,7 @@ mod tests {
         for listed_first in [false, true] {
             let folder = Folder::new();
             let history = open(&folder);
-            write(&history, &text("before")).unwrap();
+            write(&history, text("before")).unwrap();
             let path = folder.join("history.db");
             let size = std::fs::metadata(&path).unwrap().len();
             std::fs::write(&path, vec![b'x'; usize::try_from(size).unwrap()]).unwrap();
