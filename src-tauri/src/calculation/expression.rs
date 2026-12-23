@@ -357,8 +357,10 @@ impl Parser<'_> {
                 self.share(product, other)?
             } else if self.takes_symbol('x') {
                 let other = self.signed()?;
-                let is_length = other.counts.dimension() == Dimension::LENGTH;
-                if product.counts == Counts::Nothing && is_length {
+                let counted = [product.counts.dimension(), other.counts.dimension()];
+                if counted == [Dimension::NONE, Dimension::LENGTH]
+                    || counted == [Dimension::LENGTH, Dimension::NONE]
+                {
                     // 180×90cm is the size of a desk, and not 16,200 cm.
                     return Err(Stop::Unclear);
                 }

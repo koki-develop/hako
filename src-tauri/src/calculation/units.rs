@@ -368,6 +368,13 @@ pub static UNITS: &[Unit] = &[
         &["m3", "m^3", "立方メートル", "立米"],
     ),
     Unit::new(
+        "ft³",
+        "(foot^3)",
+        D::VOLUME,
+        &["ft3", "ft^3", "cubic foot", "cubic feet"],
+    )
+    .alone_in("m³"),
+    Unit::new(
         "gal",
         "gallon",
         D::VOLUME,

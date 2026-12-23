@@ -52,6 +52,7 @@ const WORDS: &[(&str, Word)] = &[
     ("off", Word::Off),
     ("オフ", Word::Off),
     ("引キ", Word::Off),
+    ("引", Word::Off),
     ("ヒキ", Word::Off),
     ("ビキ", Word::Off),
     ("割引キ", Word::Off),
@@ -302,8 +303,8 @@ fn starts_with(text: &str, name: &str, exact: bool) -> bool {
     }
     let mut after = rest.chars();
     let next = after.next();
-    let is_times = matches!(next, Some('x' | 'X'))
-        && after.next().map_or(name.len() > 1, |c| c.is_ascii_digit());
+    let is_times =
+        matches!(next, Some('x' | 'X')) && after.next().is_none_or(|c| c.is_ascii_digit());
     let ends_in_digit = name.len() > 1 && name.ends_with(|c: char| c.is_ascii_digit());
     if ends_in_digit && !is_times && next.is_some_and(|c| c.is_ascii_alphabetic()) {
         return false;

@@ -85,15 +85,20 @@ fn read_tidied(text: &str, limit: Duration) -> Reading {
 }
 
 /// `text` without the letters at its end that a Japanese input method may not have
-/// made kana of yet, if it has any: those are one or two, right after kana or kanji.
+/// made kana of yet, if it has any: those are one or two, right after kana or kanji,
+/// such as the s of せ and the ts of つ. The ml of "8オンスは何ml" are what it asks for.
 fn without_latin(text: &str) -> Option<&str> {
     let kept = text.trim_end_matches(|c: char| c.is_ascii_lowercase());
     let is_after_kana = kept
         .chars()
         .next_back()
         .is_some_and(|c| !c.is_ascii() && c.is_alphabetic());
-    let letters = text.len() - kept.len();
-    (is_after_kana && (1..=2).contains(&letters)).then_some(kept)
+    let begins_kana = match &text.as_bytes()[kept.len()..] {
+        [one] => !b"aiueo".contains(one),
+        [_, second] => b"hsy".contains(second),
+        _ => false,
+    };
+    (is_after_kana && begins_kana).then_some(kept)
 }
 
 /// Whether `text` is a day: 2026-12-23, 12/23/2026.
@@ -156,15 +161,18 @@ fn parsed(tokens: &[Token]) -> Result<Calculation, Stop> {
 }
 
 /// `tokens` with the ft2 of 5ft2 as 5 ft 2 in, where it may be a height as well as
-/// an area. Nobody is ten feet tall.
+/// an area, and the ft3 of 5ft3. Nobody is ten feet tall.
 fn in_feet_and_inches(tokens: &[Token]) -> Option<Vec<Token>> {
     let mut other = tokens.to_vec();
-    let at = tokens.windows(2).position(|pair| {
-        matches!(pair, [Token::Number(feet), Token::Unit(_, typed)]
-            if feet.len() == 1 && typed.eq_ignore_ascii_case("ft2"))
+    let (at, inches) = tokens.windows(2).enumerate().find_map(|(at, pair)| {
+        let [Token::Number(feet), Token::Unit(_, typed)] = pair else {
+            return None;
+        };
+        let inches = typed.to_lowercase().strip_prefix("ft")?.to_owned();
+        (feet.len() == 1 && matches!(&*inches, "2" | "3")).then_some((at, inches))
     })?;
     let feet = Token::Unit(Unit::shown_as("ft"), "ft".to_owned());
-    other.splice(at + 1..at + 2, [feet, Token::Number("2".to_owned())]);
+    other.splice(at + 1..at + 2, [feet, Token::Number(inches)]);
     Some(other)
 }
 
@@ -535,6 +543,9 @@ mod tests {
                 "50x40x30cm",
                 "50×40×30 cm",
                 "180×90cm",
+                "180cm×90",
+                "50cm×40×30",
+                "5ft3",
                 "30C - 20C to F",
                 "8 l / 100 km",
                 "5x3cm",
@@ -564,6 +575,10 @@ mod tests {
             ("1000ft2", "92.90304 m²"),
             ("3*10cm", "30 cm"),
             ("5ft²", "0.4645152 m²"),
+            ("5ft3 to cm", "160.02 cm"),
+            ("100ft3", "2.8316846592 m³"),
+            ("5kg×3", "15 kg"),
+            ("1980の10%引", "1,782"),
             ("60/12/2", "2.5"),
             ("10⁻³", "0.001"),
             ("5×10⁻³", "0.005"),
@@ -577,6 +592,16 @@ mod tests {
             ("20C + 5C", "25 °C"),
             ("30-10-15", "5"),
         ]);
+    }
+
+    #[test]
+    fn has_no_answer_in_another_unit_than_it_is_asked_for() {
+        check_all(
+            &["8オンスは何ml", "10ガロンは何oz", "10インチは何px"],
+            &Reading::Other,
+        );
+        // On the way to センチ.
+        check(&[("10インチは何s", "25.4 cm")]);
     }
 
     // The definition of each unit, by the one it is defined with.
@@ -625,6 +650,7 @@ mod tests {
             ("1 L to mL", "1000"),
             ("1 m3 to L", "1000"),
             ("1 gal to L", "3.785411784"),
+            ("1 ft3 to L", "28.316846592"),
             ("1 m/s to km/h", "3.6"),
             ("1 mph to km/h", "1.609344"),
         ];
