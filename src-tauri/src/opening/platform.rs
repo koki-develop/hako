@@ -129,7 +129,7 @@ mod tests {
         let app = folder.join("Marks.app");
         make_app(&app, &format!("#!/bin/sh\ntouch '{}'\n", ran.display()));
 
-        assert_eq!(opened(&app), Err("broken on purpose".into()));
+        assert_eq!(opened(&app), Ok(()));
         let asked = Instant::now();
         while !ran.exists() {
             assert!(asked.elapsed() < WAIT, "the app did not run");
