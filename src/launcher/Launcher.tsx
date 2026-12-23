@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   type KeyboardEvent,
   type Ref,
   useCallback,
@@ -73,7 +72,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
   const selected = selectedEntry(results);
-  const { open, actionCount, isOpening, openFor, close } = useEntryActions(selected);
+  const { open, isOpening, openFor, close } = useEntryActions(selected);
   const { take, stop, forget } = useTaking();
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
@@ -174,7 +173,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // of text that was done when it was looked for. And VoiceOver would say it over the
   // app in front while the launcher is hidden.
   const nothing = visible && findsNothing(results) && !composed;
-  useLayoutEffect(() => {
+  const fit = useCallback(() => {
     const root = rootRef.current;
     if (!root || !showing) return;
     const height = Math.ceil(root.getBoundingClientRect().height);
@@ -182,18 +181,20 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     windowHeight.current = height;
     if (shown.current) sized.current = resizeLauncher(height);
-  }, [count, actionCount, nothing, showing]);
+  }, [showing]);
+  useLayoutEffect(fit, [fit, count, open, nothing]);
 
   useLayoutEffect(() => {
     shown.current = showing;
   }, [showing]);
 
+  const focusInput = useCallback(() => inputRef.current?.focus(), []);
   // The keyboard is in the input again once the page turned back to this screen, and
   // once the actions closed.
   const hasKeyboard = showing && !open;
   useLayoutEffect(() => {
-    if (hasKeyboard) inputRef.current?.focus();
-  }, [hasKeyboard]);
+    if (hasKeyboard) focusInput();
+  }, [hasKeyboard, focusInput]);
 
   // Does what a row is for, the selected one on Enter or the one clicked: opens the
   // item, or copies the answer.
@@ -213,10 +214,10 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     if (await take(() => takeAnswer(copied, how), { surely: how === "copy" })) close();
   }
 
-  function leaveActions() {
+  const leaveActions = useCallback(() => {
     close();
     stop();
-  }
+  }, [close, stop]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // The keys are in charge now, and only the selected row is lit, even while
@@ -282,7 +283,6 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       hidden={!showing}
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open ? "" : undefined}
-      style={{ "--actions": actionCount } as CSSProperties}
     >
       <input
         ref={inputRef}
@@ -335,7 +335,15 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
       <NothingFound shown={nothing} typed={query} />
-      {open && <EntryActions open={open} takeOut={takeOut} onClose={leaveActions} />}
+      {open && (
+        <EntryActions
+          open={open}
+          takeOut={takeOut}
+          onClose={leaveActions}
+          onChosen={focusInput}
+          onResize={fit}
+        />
+      )}
     </div>
   );
 }

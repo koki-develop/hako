@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEve
 use crate::apps::uninstall;
 use crate::panel::{Left, Panel};
 use crate::placement::{self, Point};
-use crate::{clipboard, displays, items, system, windows};
+use crate::{clipboard, displays, hotkey, items, system, windows};
 use readiness::{Readiness, Show};
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
@@ -289,6 +289,17 @@ pub fn is_shown(app: &AppHandle) -> bool {
     system::on_main_thread(app, || PANEL.is_visible().unwrap_or(true)).unwrap_or(true)
 }
 
+/// Whether the keys pressed go to the launcher. Tauri's window for it never has the
+/// keyboard, so it cannot be asked. Called on the main thread.
+pub fn has_keyboard() -> bool {
+    PANEL
+        .has_keyboard()
+        .inspect_err(|error| {
+            log::error!("failed to read whether the launcher has the keyboard: {error}");
+        })
+        .unwrap_or(false)
+}
+
 /// Hides the launcher alone, for when another app is about to take the
 /// keyboard, or has it.
 pub fn hide_window(app: &AppHandle) {
@@ -514,6 +525,7 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// of the history is left in it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     PANEL.hide()?;
+    hotkey::on_launcher_hidden(app);
     clipboard::take::stop(app);
     let back = turns(app).hide();
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {

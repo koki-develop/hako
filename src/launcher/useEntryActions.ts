@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 // react-doctor-disable-next-line react-doctor/no-flush-sync
 import { flushSync } from "react-dom";
 
-import { itemActions, type Offer, type TakeAnswer } from "./backend";
+import { hotkeyOfItem, itemActions, type ItemHotkey, type Offer, type TakeAnswer } from "./backend";
 import { ENTER, type Shortcut, WITH_COMMAND } from "./keys";
 import type { Entry } from "./results";
 
@@ -18,7 +18,7 @@ export const ANSWER_ACTIONS: { how: TakeAnswer; name: string; shortcut: Shortcut
 
 // The actions that are open, and the row they are for. It is the selected one for
 // as long as they are open, whatever the list does under them.
-export type OpenActions = (Item & { actions: Offer[] }) | Answer;
+export type OpenActions = (Item & { actions: Offer[]; hotkey: ItemHotkey | null }) | Answer;
 
 // What can be done with the selected row besides what Enter does. For an item, Rust
 // is asked for it as it is opened.
@@ -37,11 +37,12 @@ export function useEntryActions(selected: Entry | undefined) {
       return;
     }
     asking.current = entry;
-    const actions = await itemActions(entry.hit.id);
+    const { id } = entry.hit;
+    const [actions, hotkey] = await Promise.all([itemActions(id), hotkeyOfItem(id)]);
     if (asking.current !== entry) return;
     asking.current = undefined;
     // At once: a key pressed before the list has the keyboard would open the app.
-    flushSync(() => setOpen({ ...entry, actions }));
+    flushSync(() => setOpen({ ...entry, actions, hotkey }));
   }
 
   // Closes them, and those that were about to open.
@@ -50,9 +51,5 @@ export function useEntryActions(selected: Entry | undefined) {
     setOpen(undefined);
   }, []);
 
-  // How many rows they take: with nothing to do, they say so in one.
-  const actionCount =
-    open && (open.kind === "item" ? Math.max(open.actions.length, 1) : ANSWER_ACTIONS.length);
-
-  return { open, actionCount, isOpening: () => asking.current !== undefined, openFor, close };
+  return { open, isOpening: () => asking.current !== undefined, openFor, close };
 }

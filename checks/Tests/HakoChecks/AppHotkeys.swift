@@ -171,6 +171,87 @@ extension Checks {
                 }
             }
         }
+
+        @Test("from the launcher, Command+K gives an app its hotkey, also from another app")
+        func fromTheLauncher() async throws {
+            let two = {
+                let apps = try TestApps()
+                for name in ["HakoKey1", "HakoKey2"] { try apps.make(name) }
+                return apps
+            }
+            let pressed = Pressed.controlOptionK
+            try await withTestApps(two) { apps in
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    let announcements = try await Announcements.start(hako)
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try await Keyboard.press(.escape)
+                    try await wait(for: "Escape goes back to the actions", in: hako) {
+                        Accessibility.actions(in: hako) == [setHotkey, uninstall]
+                    }
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try await Keyboard.press(.k, .maskCommand)
+                    try await waitChoice(nil, hako)
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides the launcher")
+
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try TextEdit.openEmptyDocument()
+                    try await Launcher.waitHidden(hako, "another app in front hides the launcher")
+                    try await TextEdit.waitInFront(in: hako)
+                    try await pressed.press()
+
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try await pressed.press()
+                    // It is shown for a second, which is too short to look for.
+                    try await waitChoice(nil, hako)
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides the launcher after it")
+                    try await openActions(hako, of: "HakoKey1", [changeHotkey, uninstall])
+                    try await Keyboard.press(.escape)
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape twice hides the launcher")
+
+                    try await openActions(hako, of: "HakoKey2", [setHotkey, uninstall])
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey2 のホットキー\(waiting)", hako)
+                    try await pressed.press()
+                    try await waitChoice(
+                        "HakoKey2 のホットキー\(waiting)\(pressed.name) は HakoKey1 で使用中", hako)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice(nil, hako)
+                    try check(apps.opened().isEmpty, "choosing the hotkeys opens no app")
+                    try check(
+                        announcements.texts == [
+                            "HakoKey1 のホットキー \(pressed.name)",
+                            "\(pressed.name) は HakoKey1 で使用中",
+                            "HakoKey2 のホットキー \(pressed.name)",
+                        ], "macOS is told of each (heard: \(announcements.texts))")
+
+                    try await pressed.press()
+                    try await apps.waitOpened("HakoKey2", "the keys open the app they are of now")
+                    try await Launcher.waitHidden(hako, "the launcher makes way for it")
+                }
+            }
+        }
+    }
+}
+
+/// Waits until the launcher says this of the hotkey being chosen, or nothing once it
+/// is not chosen any more.
+func waitChoice(_ says: String?, _ hako: Hako) async throws {
+    try await wait(
+        for: "choosing the hotkey says \(says ?? "nothing")", in: hako,
+        seen: "\(Accessibility.hotkeyChoice(in: hako) as Any)"
+    ) {
+        Accessibility.hotkeyChoice(in: hako) == says?.filter { $0 != " " }
     }
 }
 

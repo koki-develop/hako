@@ -26,22 +26,29 @@ body,
   flex-direction: column;
 }
 
-/* The actions of an item are over the list, 8px below its first row and above the edge. The
-   window is as tall as they need, however short the list is: the input (60) with its line (1), the
-   space above the list (6), a row (40), and each action (34) in the menu with its padding (12). */
+/* The actions of an item are over the list, 8px below its first row at least, and above the
+   edge. They share the space of the list, so that the window is as tall as the taller of the two
+   needs. Above them are the line of the input (1), the space above the list (6) and a row (40). */
 .launcher[data-actions] {
-  min-height: calc(
-    60px + 1px + 6px + 40px + 8px + 12px + 34px * var(--actions) + var(--apart, 0px) + 8px
-  );
+  display: grid;
+  grid-template: auto 1fr / 100%;
 }
 
-/* The space around the line above an action (actions.css). */
-.launcher:has(.action[data-apart]) {
-  --apart: 11px;
+.launcher[data-actions] > :not(.search) {
+  grid-area: 2 / 1;
 }
 
 .launcher > .actions {
-  bottom: 8px;
+  position: relative;
+  right: auto;
+  bottom: auto;
+  align-self: end;
+  justify-self: end;
+  margin: calc(1px + 6px + 40px + 8px) 8px 8px;
+}
+
+.launcher[data-actions] > .hits {
+  align-self: start;
 }
 
 /* Another screen is in its place. */

@@ -130,6 +130,33 @@ extension Checks {
             }
         }
 
+        /// The settings go on listing an app that is gone while it has a hotkey.
+        @Test("the hotkey of an app goes with it")
+        func takesTheHotkey() async throws {
+            try FinderPermission.give()
+            try await withTestApps(TestApps.init) { apps in
+                try apps.make("Obsidian", identifier: Self.identifier)
+                try await withHako(japanese, start: Self.start) { hako in
+                    _ = try await showAgain(hako)
+                    try await giveHotkey(hako)
+                    _ = try await openFilesOfOneThatRests(hako, hotkey: changeHotkey)
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.enter)
+                    try await wait(for: "the app goes", in: hako) { !apps.isThere("Obsidian") }
+                    try await Launcher.waitHidden(hako, "the launcher hides")
+
+                    try await WayIn.menuBar.open(hako)
+                    try await SettingsWindow.show(.apps, in: hako)
+                    let listed = { SettingsWindow.apps(in: hako) }
+                    try await wait(
+                        for: "the settings list other apps alone", in: hako, seen: "\(listed())"
+                    ) {
+                        !listed().isEmpty && !listed().contains { $0.hasPrefix("Obsidian") }
+                    }
+                }
+            }
+        }
+
         /// macOS leaves its question behind the windows of the app in front.
         @Test("an app that asks before it quits comes to the front, and nothing goes until then")
         func waitsForTheAnswer() async throws {
@@ -214,7 +241,7 @@ extension Checks {
             }
         }
 
-        @Test("an app that came in the place of the one shown stays, with all the files")
+        @Test("an app that came in the place of the one shown keeps all the files and its hotkey")
         func leavesAnotherInItsPlace() async throws {
             let library = try TestLibrary()
             defer { library.removeAll() }
@@ -227,7 +254,8 @@ extension Checks {
                 try apps.register("Obsidian")
                 try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
-                    _ = try await openFilesOfOneThatRests(hako)
+                    try await giveHotkey(hako)
+                    _ = try await openFilesOfOneThatRests(hako, hotkey: changeHotkey)
                     hako.expectedErrors = ["it is not the one that was shown"]
                     try apps.remove("Obsidian")
                     try apps.make("Obsidian", identifier: Self.identifier)
@@ -247,6 +275,16 @@ extension Checks {
                         apps.isThere("Obsidian") && all.allSatisfy(library.has),
                         "the new app and all the files are there")
                     try check(try countInTrash() == trashed, "nothing came into the Trash")
+
+                    try await WayIn.menuBar.open(hako)
+                    try await SettingsWindow.show(.apps, in: hako)
+                    try await wait(
+                        for: "the settings say that it has its hotkey", in: hako,
+                        seen: "\(SettingsWindow.apps(in: hako))"
+                    ) {
+                        SettingsWindow.hotkey(ofApp: "Obsidian", in: hako)
+                            == Pressed.controlOptionK.name
+                    }
                 }
             }
         }
@@ -259,8 +297,9 @@ extension Checks {
                 try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
                     try await openActions(hako, of: "Obsidian") {
-                        $0.count == 1 && $0[0].hasPrefix(uninstall) && $0[0].hasSuffix("許可が必要")
+                        $0.count == 2 && $0[1].hasPrefix(uninstall) && $0[1].hasSuffix("許可が必要")
                     }
+                    try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "the launcher hides")
                     try await PermissionsWindow.waitInFront(hako, "the permission shows")
@@ -277,7 +316,8 @@ extension Checks {
                     try await PermissionsWindow.press("閉じる", in: hako)
                     try await PermissionsWindow.waitClosed(hako, "its button closes it")
 
-                    try await openActions(hako, of: "Obsidian") { $0 == [uninstall] }
+                    try await openActions(hako, of: "Obsidian") { $0 == [setHotkey, uninstall] }
+                    try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await wait(
                         for: "the launcher asks before it uninstalls", in: hako,
@@ -304,10 +344,9 @@ private func openFiles(_ hako: Hako) async throws {
             Accessibility.actions(in: hako) != nil
         }
     } else {
-        try await openActions(hako, of: "Obsidian", ["終了", "強制終了", uninstall])
+        try await openActions(hako, of: "Obsidian", ["終了", "強制終了", setHotkey, uninstall])
     }
-    try await Keyboard.press(.down)
-    try await Keyboard.press(.down)
+    for _ in 1...3 { try await Keyboard.press(.down) }
     try await Keyboard.press(.enter)
     try await wait(
         for: "the launcher asks before it uninstalls", in: hako,
@@ -317,9 +356,23 @@ private func openFiles(_ hako: Hako) async throws {
     }
 }
 
+/// Gives an Obsidian that does not run a hotkey from the launcher, and hides that.
+private func giveHotkey(_ hako: Hako) async throws {
+    try await openActions(hako, of: "Obsidian", [setHotkey, uninstall])
+    try await Keyboard.press(.enter)
+    try await waitChoice("Obsidian のホットキー\(waiting)", hako)
+    try await Pressed.controlOptionK.press()
+    try await waitChoice(nil, hako)
+    try await Keyboard.press(.escape)
+    try await Launcher.waitHidden(hako, "Escape hides the launcher")
+}
+
 /// Opens what goes with an Obsidian that does not run, and gives the words shown.
-private func openFilesOfOneThatRests(_ hako: Hako, others: Int = 0) async throws -> [String] {
-    try await openActions(hako, of: "Obsidian", others: others, [uninstall])
+private func openFilesOfOneThatRests(
+    _ hako: Hako, others: Int = 0, hotkey: String = setHotkey
+) async throws -> [String] {
+    try await openActions(hako, of: "Obsidian", others: others, [hotkey, uninstall])
+    try await Keyboard.press(.down)
     try await Keyboard.press(.enter)
     try await wait(
         for: "the launcher asks before it uninstalls", in: hako,
