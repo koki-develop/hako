@@ -33,8 +33,8 @@ extension Checks {
                 try apps.makeOneThatQuits("Obsidian", identifier: Self.identifier)
                 try apps.makeOneThatQuits(
                     "HakoHelper", identifier: "\(Self.identifier).helper", helping: "Obsidian")
-                try await apps.start("Obsidian")
                 try await apps.start("HakoHelper")
+                try await apps.start("Obsidian", inFront: true)
                 for name in its + others { try library.make(name) }
                 try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)

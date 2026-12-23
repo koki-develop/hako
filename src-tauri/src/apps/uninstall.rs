@@ -468,21 +468,36 @@ impl Mac for Real<'_> {
         }
     }
 
-    fn bring_forward(&self, processes: &[i32]) {
-        let (front, stay) = (self.front.get(), processes.to_vec());
-        self.on_main_thread(move |_| {
-            if super::platform::in_front() == front {
-                // The app itself last, which its helpers come after.
-                stay.into_iter()
-                    .rev()
-                    .for_each(super::platform::bring_forward);
+    fn bring_forward(&self, processes: &[i32]) -> bool {
+        let (front, stay, number) = (self.front.get(), processes.to_vec(), self.number);
+        let (is_over, asked) = self.on_main_thread(move |app| {
+            if launcher::is_visible() == Some(true) && !is_watched(app, number) {
+                return (false, Vec::new());
             }
+            if super::platform::in_front() != front {
+                return (true, Vec::new());
+            }
+            // Those of the menu bar and helpers have no window to answer, so the launcher
+            // goes on and says that they did not quit.
+            let asked: Vec<i32> = stay
+                .into_iter()
+                .filter(|&process| super::platform::is_in_dock(process))
+                .collect();
+            // The app itself last, which its helpers come after.
+            asked
+                .iter()
+                .rev()
+                .for_each(|&process| super::platform::bring_forward(process));
+            (true, asked)
         });
+        if asked.is_empty() {
+            return is_over;
+        }
         for _ in 0..LOOKS_IN_FRONT {
             thread::sleep(removing::LOOK_EVERY);
-            let (stay, number) = (processes.to_vec(), self.number);
+            let asked = asked.clone();
             let is_there = self.on_main_thread(move |app| {
-                let is_there = super::platform::in_front().is_some_and(|one| stay.contains(&one));
+                let is_there = super::platform::in_front().is_some_and(|one| asked.contains(&one));
                 // It may have been in front all along, with the launcher over it.
                 if is_there && is_watched(app, number) {
                     launcher::hide(app);
@@ -493,6 +508,7 @@ impl Mac for Real<'_> {
                 break;
             }
         }
+        true
     }
 
     fn is_watched(&self) -> bool {

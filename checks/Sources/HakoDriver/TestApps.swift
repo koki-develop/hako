@@ -150,11 +150,11 @@ public final class TestApps {
         try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
     }
 
-    /// Opens an app without Hako, behind the app in front, and waits until it runs.
+    /// Opens an app without Hako, behind the app in front or as that, and waits until it runs.
     /// Always as a new one: macOS may take an app that runs with the same identifier
     /// for it otherwise.
-    public func start(_ name: String) async throws {
-        try run("/usr/bin/open", ["-n", "-g", place(of: name).path])
+    public func start(_ name: String, inFront: Bool = false) async throws {
+        try run("/usr/bin/open", (inFront ? ["-n"] : ["-n", "-g"]) + [place(of: name).path])
         try await wait(for: "\(name) runs") { isRunning(name) }
     }
 
