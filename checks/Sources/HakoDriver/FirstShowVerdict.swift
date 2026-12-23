@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 
 /// One frame of the whole screen in grey, at half its size.
 struct Still {
@@ -25,23 +26,78 @@ struct Still {
     }
 }
 
+/// What a window looks like in one frame of the film, in grey.
+public struct GreyPicture: Sendable {
+    /// How far a pixel is from that of another picture to be unlike it. The
+    /// side of the settings gets lighter by less once they have the keyboard.
+    static let shade = 20
+    /// What macOS draws anew once a window has the keyboard, in pixels: its
+    /// edge, and the box in its corner that has the buttons to close it.
+    static let edge = 3
+    static let buttons = (width: 48, height: 18)
+
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
+
+    public init(width: Int, height: Int, pixels: [UInt8]) {
+        self.width = width
+        self.height = height
+        self.pixels = pixels
+    }
+
+    /// How many pixels are unlike those of the other picture of the window, apart
+    /// from what macOS draws anew.
+    func unlike(_ other: GreyPicture) -> Int {
+        guard width == other.width, height == other.height else { return width * height }
+        var unlike = 0
+        for y in Self.edge..<max(height - Self.edge, Self.edge) {
+            for x in Self.edge..<max(width - Self.edge, Self.edge)
+            where x >= Self.buttons.width || y >= Self.buttons.height {
+                let at = y * width + x
+                if abs(Int(pixels[at]) - Int(other.pixels[at])) > Self.shade { unlike += 1 }
+            }
+        }
+        return unlike
+    }
+
+    /// Writes it as a PNG.
+    public func write(to url: URL) throws {
+        guard let data = CGDataProvider(data: Data(pixels) as CFData),
+            let image = CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
+                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+            let destination = CGImageDestinationCreateWithURL(
+                url as CFURL, "public.png" as CFString, 1, nil)
+        else { throw CheckFailure("cannot write \(url.lastPathComponent)") }
+        CGImageDestinationAddImage(destination, image, nil)
+        try check(CGImageDestinationFinalize(destination), "cannot write \(url.lastPathComponent)")
+    }
+}
+
 /// How the place of the launcher looks in one frame of the film: whether the
 /// top of it (the input) and the bottom of it (the last rows) stand out from
 /// the white desktop behind it, how many edges of letters and icons it has,
-/// and its average grey.
+/// its average grey, and the picture of it.
 public struct ShowLook: Sendable, CustomStringConvertible {
     public let time: Double
     public let top: Bool
     public let bottom: Bool
     public let edges: Int
     public let grey: Int
+    public let picture: GreyPicture
 
-    public init(time: Double, top: Bool, bottom: Bool, edges: Int, grey: Int) {
+    public init(
+        time: Double, top: Bool, bottom: Bool, edges: Int, grey: Int, picture: GreyPicture
+    ) {
         self.time = time
         self.top = top
         self.bottom = bottom
         self.edges = edges
         self.grey = grey
+        self.picture = picture
     }
 
     /// Some of the launcher is on the screen.
@@ -89,7 +145,9 @@ public struct ShowLook: Sendable, CustomStringConvertible {
             return count > 0 && sum / count < darker
         }
         guard right > left + 1, bottom > top + 30 else {
-            return ShowLook(time: still.time, top: false, bottom: false, edges: 0, grey: 255)
+            return ShowLook(
+                time: still.time, top: false, bottom: false, edges: 0, grey: 255,
+                picture: GreyPicture(width: 0, height: 0, pixels: []))
         }
         var edges = 0
         var sum = 0
@@ -102,9 +160,13 @@ public struct ShowLook: Sendable, CustomStringConvertible {
                 count += 1
             }
         }
+        let columns = Int(launcher.minX) / scale..<Int(launcher.maxX) / scale
+        let picture = GreyPicture(
+            width: columns.count, height: bottom - top,
+            pixels: (top..<bottom).flatMap { y in columns.map { x in UInt8(grey(x, y)) } })
         return ShowLook(
             time: still.time, top: band(top + 4, top + 26), bottom: band(bottom - 26, bottom - 4),
-            edges: edges, grey: sum / max(count, 1))
+            edges: edges, grey: sum / max(count, 1), picture: picture)
     }
 }
 
@@ -124,15 +186,35 @@ public struct FirstShowVerdict {
     /// has: all of it, at less contrast. An empty window fading in has almost
     /// none.
     static let fadingContent = 0.3
+    /// The pixels a frame of a window that does not change may have unlike the
+    /// settled one. On a Mac of CI, whole settings had none, and settings that
+    /// lacked their version alone had 58.
+    static let unlike = 10
 
     public let looks: [ShowLook]
+    /// Whether the window shows nothing that comes later or changes by itself,
+    /// so that each frame is like the settled one.
+    let still: Bool
 
-    public init(_ looks: [ShowLook]) {
+    public init(_ looks: [ShowLook], still: Bool = false) {
         self.looks = looks.sorted { $0.time < $1.time }
+        self.still = still
     }
 
     /// The frames of the launcher on the screen.
     public var shown: [ShowLook] { looks.filter(\.shown) }
+
+    /// The frames that show it without all of it.
+    public var partial: [ShowLook] {
+        guard let settled = looks.last else { return [] }
+        return shown.filter { look in
+            let share = Double(look.edges) / Double(settled.edges)
+            if !look.top || !look.bottom { return true }
+            if look.grey >= settled.grey + Self.fading { return share < Self.fadingContent }
+            return share < Self.content
+                || (still && look.picture.unlike(settled.picture) > Self.unlike)
+        }
+    }
 
     /// What is wrong, or nothing.
     public func problems(of window: String = "the launcher") -> [String] {
@@ -142,17 +224,12 @@ public struct FirstShowVerdict {
                     + " so the film does not measure it"
             ]
         }
-        let partial = shown.filter { look in
-            let share = Double(look.edges) / Double(settled.edges)
-            let fadingIn = look.grey >= settled.grey + Self.fading
-            return !look.top || !look.bottom
-                || share < (fadingIn ? Self.fadingContent : Self.content)
-        }
-        guard !partial.isEmpty else { return [] }
-        let first = partial[0]
+        let partial = partial
+        guard let first = partial.first else { return [] }
         return [
             "\(window) showed without all of it in \(partial.count) of \(shown.count) frames,"
-                + " first at \(first) where it settled with \(settled.edges) edges"
+                + " first at \(first), \(first.picture.unlike(settled.picture)) pixels unlike"
+                + " how it settled with \(settled.edges) edges"
         ]
     }
 
