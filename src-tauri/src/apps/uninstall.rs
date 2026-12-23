@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::scan;
+use crate::hotkey;
 use crate::items::{self, Action, Item};
 use crate::launcher::{self, Screen, WINDOW_LABEL};
 use crate::permissions;
@@ -388,6 +389,9 @@ fn remove(handle: &AppHandle, going: &Going, by_force: bool) -> Ended {
 
 /// Shows how it ended. Called on the main thread.
 fn end(handle: &AppHandle, going: Going, ended: Ended) {
+    if let (Ended::Moved { .. }, Some(path)) = (&ended, going.app.known.path.to_str()) {
+        hotkey::on_uninstalled(handle, path);
+    }
     let launcher = match launcher::is_at(handle, Screen::Uninstall) {
         None => Launcher::Hidden,
         Some(true) => Launcher::AtIt,

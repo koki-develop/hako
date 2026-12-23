@@ -6,20 +6,20 @@ extension Checks {
     /// Quitting an app from its row, with Command+K.
     @Suite struct Quit {
         /// The input and its line, the space above the list, one row, and the list of
-        /// two actions with the space around it.
-        private static let withTwoActions: CGFloat = 203
+        /// three actions with the line in it and the space around it.
+        private static let withThreeActions: CGFloat = 248
 
         @Test("Command+K quits the app in front, which then has nothing more to quit")
         func quits() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, before: before) { hako in
                 _ = try await showAgain(hako)
-                try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
+                try await openActions(hako, of: "TextEdit", ["終了", "強制終了", setHotkey])
                 try await wait(
                     for: "the launcher is as tall as the actions need", in: hako,
                     seen: "\(Launcher.window(of: hako)?.frame ?? .null)"
                 ) {
-                    Launcher.window(of: hako)?.frame.height == Self.withTwoActions
+                    Launcher.window(of: hako)?.frame.height == Self.withThreeActions
                 }
                 try await Keyboard.press(.enter)
                 try await waitGone(hako, "Enter quits TextEdit")
@@ -27,7 +27,7 @@ extension Checks {
                     for: "the record says TextEdit was asked to quit", in: hako,
                     lines: "\\] Quit for 1 processes of .*TextEdit\\.app")
 
-                try await openActions(hako, of: "TextEdit", ["アクションはありません"])
+                try await openActions(hako, of: "TextEdit", [setHotkey])
                 try await Keyboard.press(.escape)
                 try await wait(for: "Escape closes the list of actions", in: hako) {
                     Accessibility.actions(in: hako) == nil
@@ -58,7 +58,7 @@ extension Checks {
                 try await discardingOnFailure(hako) {
                     _ = try await showAgain(hako)
                     try check(try Desktop.frontmostApp() == "Finder", "the Finder is in front")
-                    try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
+                    try await openActions(hako, of: "TextEdit", ["終了", "強制終了", setHotkey])
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
                     try await TextEdit.waitToAskInFront(in: hako)
@@ -83,7 +83,8 @@ extension Checks {
                 try await apps.start("HakoTwin2")
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
-                    try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了", uninstall])
+                    try await openActions(
+                        hako, of: "HakoTwin2", ["終了", "強制終了", setHotkey, uninstall])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
@@ -95,11 +96,12 @@ extension Checks {
                         for: "the record says HakoTwin2 was stopped", in: hako,
                         lines: "\\] ForceQuit for 1 processes of .*HakoTwin2\\.app")
 
-                    try await openActions(hako, of: "HakoTwin2", [uninstall])
+                    try await openActions(hako, of: "HakoTwin2", [setHotkey, uninstall])
                     try await Keyboard.press(.escape)
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher")
-                    try await openActions(hako, of: "HakoTwin1", ["終了", "強制終了", uninstall])
+                    try await openActions(
+                        hako, of: "HakoTwin1", ["終了", "強制終了", setHotkey, uninstall])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await wait(for: "HakoTwin1 stops", in: hako) {
@@ -113,6 +115,9 @@ extension Checks {
 
 /// The action that TextEdit lacks, as it comes with macOS.
 let uninstall = "アンインストール…"
+let setHotkey = "ホットキーを設定…"
+/// Of an app that has one.
+let changeHotkey = "ホットキーを変更…"
 
 /// Runs what leaves a document in no file unsaved, and discards that document when it
 /// fails: TextEdit would ask about it at every quit, and hold up the checks that follow.

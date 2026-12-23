@@ -21,11 +21,11 @@ export function useTaking() {
   }
 
   // The user did something else, which what is taken `surely` goes through.
-  function stop() {
+  const stop = useCallback(() => {
     if (!taking.current || taking.current.surely) return;
     taking.current = undefined;
     void stopTaking();
-  }
+  }, []);
 
   // The launcher was hidden, which Rust stops it by.
   const forget = useCallback(() => {

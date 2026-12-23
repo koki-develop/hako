@@ -173,6 +173,7 @@ pub fn run() {
             hotkey::replace_hotkey,
             hotkey::remove_hotkey,
             hotkey::remove_app_hotkey,
+            hotkey::hotkey_of_item,
             hotkey::search_app_hotkeys,
             welcome::welcome_shows,
             welcome::welcome_finished,
