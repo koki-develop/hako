@@ -36,10 +36,15 @@ export function Page({ name, beside, children }: PageProps) {
 export function Group({ heading, children }: { heading?: string; children: ReactNode }) {
   return (
     <>
-      {heading && <h2 className="group-heading">{heading}</h2>}
+      {heading && <Heading>{heading}</Heading>}
       <div className="group">{children}</div>
     </>
   );
+}
+
+// Over more than one group.
+export function Heading({ children }: { children: string }) {
+  return <h2 className="group-heading">{children}</h2>;
 }
 
 type SwitchRowProps = {

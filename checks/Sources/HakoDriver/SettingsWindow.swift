@@ -19,6 +19,7 @@ public enum SettingsWindow: OrdinaryWindow {
     public enum Hotkey: String, Sendable {
         case launcher = "ランチャーを開く"
         case clipboardHistory = "履歴を開く"
+        case switcher = "ウィンドウを切り替える"
         case leftHalf = "左半分"
         case rightHalf = "右半分"
     }

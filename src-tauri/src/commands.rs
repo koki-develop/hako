@@ -9,7 +9,7 @@ use tauri::AppHandle;
 use crate::clipboard;
 use crate::items::{Item, Listed, Outcome, Source};
 use crate::permissions::Permission;
-use crate::{logging, settings};
+use crate::{logging, settings, switcher};
 
 const KIND: &str = "command";
 
@@ -29,6 +29,8 @@ struct Command {
     icon: &'static str,
     /// The permissions it cannot do without.
     needed: &'static [Permission],
+    /// Whether this macOS has what it takes.
+    is_there: fn() -> bool,
     run: fn(&AppHandle) -> Outcome,
 }
 
@@ -40,7 +42,19 @@ const COMMANDS: &[Command] = &[
         other_names: &["Clipboard History"],
         icon: "/clipboard-history.svg",
         needed: &clipboard::NEEDED,
-        run: open_clipboard_history,
+        is_there: || true,
+        // The launcher, which the user is in, turns to it.
+        run: |app| on_main_thread(app, clipboard::screen::open_from_launcher),
+    },
+    Command {
+        key: "switch-windows",
+        name: "ウィンドウを切り替える",
+        full_name: "ウィンドウを切り替える",
+        other_names: &["Switch Windows"],
+        icon: "/switch-windows.svg",
+        needed: &switcher::NEEDED,
+        is_there: switcher::is_there,
+        run: |app| on_main_thread(app, switcher::open_from_launcher),
     },
     Command {
         key: "settings",
@@ -52,6 +66,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Hako Settings", "Hako"],
         icon: "/settings.svg",
         needed: &[],
+        is_there: || true,
         run: |app| {
             settings::open(app);
             Outcome::now(Ok(()))
@@ -66,16 +81,16 @@ const COMMANDS: &[Command] = &[
         other_names: &["ログ", "Log", "Logs", "Hako Logs"],
         icon: "/log.svg",
         needed: &[],
+        is_there: || true,
         run: logging::show_file,
     },
 ];
 
-/// The launcher, which the user is in, turns to it.
-fn open_clipboard_history(app: &AppHandle) -> Outcome {
+fn on_main_thread(app: &AppHandle, open: fn(&AppHandle)) -> Outcome {
     let handle = app.clone();
-    let asked = app.run_on_main_thread(move || clipboard::screen::open_from_launcher(&handle));
+    let asked = app.run_on_main_thread(move || open(&handle));
     Outcome::now(asked.map_err(|error| {
-        let error = format!("failed to open the clipboard history: {error}");
+        let error = format!("failed to run a command of Hako: {error}");
         log::error!("{error}");
         error
     }))
@@ -87,7 +102,11 @@ pub struct Commands {
 
 impl Commands {
     pub fn new() -> Commands {
-        let items = COMMANDS.iter().map(|command| {
+        Commands::of(COMMANDS.iter().filter(|command| (command.is_there)()))
+    }
+
+    fn of(commands: impl Iterator<Item = &'static Command>) -> Commands {
+        let items = commands.map(|command| {
             let other_names: Vec<String> = command
                 .other_names
                 .iter()
@@ -132,7 +151,9 @@ impl Source for Commands {
 }
 
 fn find(key: &str) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| command.key == key)
+    COMMANDS
+        .iter()
+        .find(|command| command.key == key && (command.is_there)())
 }
 
 #[cfg(test)]
@@ -140,7 +161,8 @@ mod tests {
     use super::*;
     use crate::search::{self, Searchable};
 
-    /// What is found among the commands, and after an app and a pane of the Mac.
+    /// What is found among the commands, those of the newest macOS too, and after an app
+    /// and a pane of the Mac.
     fn found(query: &str) -> Vec<String> {
         let of_the_mac = |kind, name: &str, english: &str| {
             [Item::new(
@@ -157,7 +179,7 @@ mod tests {
             "ログイン項目と機能拡張",
             "Login Items & Extensions",
         );
-        let commands = Commands::new();
+        let commands = Commands::of(COMMANDS.iter());
         search::search([&apps[..], &panes, &commands.items], query, |_| 0.0)
             .into_iter()
             .map(|item| item.name().to_owned())
@@ -166,7 +188,7 @@ mod tests {
 
     #[test]
     fn shows_each_command_with_the_name_of_hako_beside_it() {
-        let commands = Commands::new();
+        let commands = Commands::of(COMMANDS.iter());
         let shown: Vec<_> = commands
             .items
             .iter()
@@ -176,6 +198,7 @@ mod tests {
             shown,
             [
                 ("クリップボード履歴", Some("Hako")),
+                ("ウィンドウを切り替える", Some("Hako")),
                 ("設定", Some("Hako")),
                 ("ログの書き出し", Some("Hako")),
             ]
@@ -187,8 +210,14 @@ mod tests {
         for query in ["ha", "hako"] {
             assert_eq!(found(query), ["設定", "ログの書き出し"], "{query}");
         }
-        // Also the history of the clipboard, by its name in English.
-        assert_eq!(found("h"), ["設定", "ログの書き出し", "クリップボード履歴"]);
+        // Also those with the letter in their names in English.
+        let all = [
+            "設定",
+            "ログの書き出し",
+            "クリップボード履歴",
+            "ウィンドウを切り替える",
+        ];
+        assert_eq!(found("h"), all);
         for query in ["Hako の設定", "hako settings", "設定 hako"] {
             assert_eq!(found(query), ["設定"], "{query}");
         }
@@ -215,6 +244,19 @@ mod tests {
     fn finds_the_clipboard_history_by_what_it_is_called() {
         for query in ["クリップ", "くりっぷ", "clip", "履歴", "clipboard history"] {
             assert_eq!(found(query), ["クリップボード履歴"], "{query}");
+        }
+    }
+
+    #[test]
+    fn finds_the_switcher_by_what_it_is_called() {
+        for query in [
+            "ウィンドウ",
+            "うぃんどう",
+            "切り替え",
+            "window",
+            "switch windows",
+        ] {
+            assert_eq!(found(query), ["ウィンドウを切り替える"], "{query}");
         }
     }
 

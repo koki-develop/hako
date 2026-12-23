@@ -4,6 +4,7 @@ import type { Action, InUse } from "./backend";
 const names: Record<Action, string> = {
   launcher: "ランチャー",
   clipboardHistory: "クリップボード履歴",
+  switcher: "ウィンドウの切り替え",
   leftHalf: "左半分",
   rightHalf: "右半分",
   topHalf: "上半分",

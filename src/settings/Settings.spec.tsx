@@ -464,3 +464,19 @@ test("the hotkeys that move a window are on a page of their own, and each can be
     "maximized",
   ]);
 });
+
+test("the hotkey to switch between windows is there only where macOS lets Hako do so", async () => {
+  kept = { ...kept, hotkeys: { ...kept.hotkeys, switcher: "⌥ ⇥" } };
+  await start();
+  await show("ウィンドウ");
+  expect(settingsShown()).toEqual([
+    "ウィンドウを切り替える",
+    "左半分",
+    "右半分",
+    "上半分",
+    "下半分",
+    "最大化",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える ⌥ ⇥" }));
+  expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
+});

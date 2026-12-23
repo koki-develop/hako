@@ -36,6 +36,7 @@ beforeEach(() => {
 const names = {
   launcher: "ランチャーを開く",
   clipboardHistory: "履歴を開く",
+  switcher: "ウィンドウを切り替える",
 };
 
 function show(action: keyof typeof names, hotkey: string | null, required = false) {

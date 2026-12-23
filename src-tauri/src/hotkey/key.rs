@@ -10,8 +10,8 @@ pub const RETURN: u16 = 36;
 const TAB: u16 = 48;
 const SPACE: u16 = 49;
 const DELETE: u16 = 51;
-const ESCAPE: u16 = 53;
-const ENTER: u16 = 76;
+pub const ESCAPE: u16 = 53;
+pub const ENTER: u16 = 76;
 const FORWARD_DELETE: u16 = 117;
 pub const LEFT: u16 = 123;
 pub const RIGHT: u16 = 124;
@@ -97,6 +97,10 @@ impl Hotkey {
         command: true,
     };
 
+    pub const OPTION_TAB: Hotkey = Hotkey {
+        key: TAB,
+        ..Hotkey::OPTION_SPACE
+    };
     pub const fn control_option(key: u16) -> Hotkey {
         Hotkey {
             key,

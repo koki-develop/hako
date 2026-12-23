@@ -26,6 +26,7 @@ export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
 export type Action =
   | "launcher"
   | "clipboardHistory"
+  | "switcher"
   | "leftHalf"
   | "rightHalf"
   | "topHalf"
@@ -36,7 +37,10 @@ export type Action =
 export type AppId = `app:${string}`;
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
-export type Hotkeys = Record<Action, string | null>;
+// macOS before 26 has no way to switch between windows, so its action is not there.
+export type Hotkeys = Record<Exclude<Action, "switcher">, string | null> & {
+  switcher?: string | null;
+};
 
 // Everything the user can choose, as Rust gives it.
 export type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
@@ -95,7 +99,7 @@ export function removeHotkey(): Promise<void> {
 }
 
 // Something macOS lets Hako do only once the user allows it.
-export type Permission = "controlApps" | "readClipboard" | "controlFinder";
+export type Permission = "controlApps" | "readClipboard" | "controlFinder" | "seeScreen";
 
 export type PermissionState = {
   permission: Permission;

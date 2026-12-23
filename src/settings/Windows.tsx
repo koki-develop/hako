@@ -1,6 +1,6 @@
 import type { Action } from "../backend";
 import type { CategoryProps } from "./categories";
-import { Group, HotkeyRow, Page } from "./parts";
+import { Group, Heading, HotkeyRow, Page } from "./parts";
 
 type Row = {
   action: Action;
@@ -40,7 +40,20 @@ const rows: Row[] = [
 export default function Windows({ name, values, hotkeysChosen }: CategoryProps) {
   return (
     <Page name={name}>
-      <Group heading="ホットキー">
+      <Heading>ホットキー</Heading>
+      {/* Not there on a macOS that has no way to switch. */}
+      {values?.hotkeys.switcher !== undefined && (
+        <Group>
+          <HotkeyRow
+            name="ウィンドウを切り替える"
+            icon={<SwitcherIcon />}
+            action="switcher"
+            hotkeys={values.hotkeys}
+            onChosen={hotkeysChosen}
+          />
+        </Group>
+      )}
+      <Group>
         {rows.map((row) => (
           <HotkeyRow
             key={row.action}
@@ -53,6 +66,16 @@ export default function Windows({ name, values, hotkeysChosen }: CategoryProps) 
         ))}
       </Group>
     </Page>
+  );
+}
+
+// Two windows, one behind the other.
+function SwitcherIcon() {
+  return (
+    <svg className="windows-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="5" y="2.6" width="9.5" height="7.4" rx="1.7" />
+      <path d="M3 6h-.1a1.4 1.4 0 0 0-1.4 1.4V12a1.4 1.4 0 0 0 1.4 1.4h7.2a1.4 1.4 0 0 0 1.4-1.4" />
+    </svg>
   );
 }
 

@@ -326,7 +326,7 @@ pub fn give_way(app: &AppHandle) {
 
 /// Hands the keyboard back to the app that had it before the launcher was
 /// shown, unless the launcher is showing again: for when the launcher was
-/// hidden for an app that then did not take the keyboard.
+/// hidden for an app that then did not take the keyboard, or for the switcher.
 pub fn return_keyboard(app: &AppHandle) {
     let handle = app.clone();
     // On the main thread, which also shows the launcher, so that it cannot be
@@ -400,7 +400,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
-    if let Err(error) = PANEL.hide_unseen() {
+    if let Err(error) = PANEL.hide() {
         log::error!("failed to put the launcher out of sight: {error}");
     }
     if let Some(screen) = wanted {
@@ -455,16 +455,20 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+/// For a panel that shows, whose app macOS would tell assistive technology nothing of.
+/// Taking Hako out of hiding would bring its other windows back too, which the user hid.
+pub fn unhide(app: &AppHandle) {
+    if !windows::is_any_open(app) {
+        platform::unhide();
+    }
+}
+
 fn try_show(app: &AppHandle) -> Result<(), String> {
     platform::stay();
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;
-    // Taking Hako out of hiding would bring its other windows back too, which
-    // the user hid.
-    if !windows::is_any_open(app) {
-        platform::unhide();
-    }
+    unhide(app);
     PANEL.show()?;
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())

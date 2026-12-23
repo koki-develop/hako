@@ -210,6 +210,10 @@ button:focus-visible {
   background: light-dark(#f6f6f6, #282828);
 }
 
+.group + .group {
+  margin-top: 12px;
+}
+
 /* In line with the names of the rows under it. */
 .group-heading {
   margin: 14px 12px 10px;
@@ -254,6 +258,16 @@ button:focus-visible {
   height: 17px;
   color: color-mix(in srgb, CanvasText 78%, transparent);
   fill: currentColor;
+}
+
+.windows-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: color-mix(in srgb, CanvasText 78%, transparent);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
 }
 
 .place-icon rect {

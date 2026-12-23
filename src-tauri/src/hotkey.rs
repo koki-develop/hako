@@ -2,7 +2,7 @@
 //! by pressing it, which any page can ask for.
 
 mod apps;
-mod key;
+pub mod key;
 mod listener;
 mod platform;
 
@@ -19,7 +19,7 @@ use crate::beep::beep;
 use crate::items::Items;
 use crate::search::Searchable;
 use crate::window_management::{self, Place};
-use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, welcome};
+use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, switcher, welcome};
 use apps::{App, AppHotkeys};
 use key::{Hotkey, Keys};
 use listener::{End, Heard, Kept, Listener, Purpose};
@@ -34,6 +34,8 @@ pub enum Action {
     Launcher,
     /// The same, with the clipboard history.
     ClipboardHistory,
+    /// Lists the windows to go to one, for as long as its modifiers are held.
+    Switcher,
     /// Moves the window the user works in there.
     #[serde(untagged)]
     MoveWindow(Place),
@@ -45,9 +47,10 @@ pub enum Action {
 
 impl Action {
     /// All but the apps, which are as many as the user gave a hotkey.
-    const ALL: [Action; 7] = [
+    const ALL: [Action; 8] = [
         Action::Launcher,
         Action::ClipboardHistory,
+        Action::Switcher,
         Action::MoveWindow(Place::LeftHalf),
         Action::MoveWindow(Place::RightHalf),
         Action::MoveWindow(Place::TopHalf),
@@ -55,11 +58,18 @@ impl Action {
         Action::MoveWindow(Place::Maximized),
     ];
 
+    /// Those that this macOS has what they need for.
+    fn all_there() -> impl Iterator<Item = Action> {
+        let is_there = |action: &Action| *action != Action::Switcher || switcher::is_there();
+        Action::ALL.into_iter().filter(is_there)
+    }
+
     /// The name its hotkey is kept under.
     fn setting(&self) -> &'static str {
         match self {
             Action::Launcher => "launcherHotkey",
             Action::ClipboardHistory => "clipboardHistoryHotkey",
+            Action::Switcher => "switcherHotkey",
             Action::MoveWindow(Place::LeftHalf) => "leftHalfHotkey",
             Action::MoveWindow(Place::RightHalf) => "rightHalfHotkey",
             Action::MoveWindow(Place::TopHalf) => "topHalfHotkey",
@@ -73,6 +83,7 @@ impl Action {
         match self {
             Action::Launcher => Some(Hotkey::OPTION_SPACE),
             Action::ClipboardHistory => Some(Hotkey::SHIFT_COMMAND_V),
+            Action::Switcher => Some(Hotkey::OPTION_TAB),
             Action::MoveWindow(place) => Some(Hotkey::control_option(match place {
                 Place::LeftHalf => key::LEFT,
                 Place::RightHalf => key::RIGHT,
@@ -96,6 +107,12 @@ impl Action {
                 log::info!("the hotkey of the clipboard history was pressed");
                 clipboard::screen::toggle(app);
             }
+            Action::Switcher => {
+                let hotkey = listener(app).hotkey(self);
+                if let Some(hotkey) = hotkey {
+                    switcher::press(app, hotkey);
+                }
+            }
             Action::MoveWindow(place) => {
                 log::info!("the hotkey to move a window was pressed: {place:?}");
                 window_management::move_by_hotkey(app, *place);
@@ -114,6 +131,7 @@ impl Purpose for Action {
         match self {
             Action::Launcher => true,
             Action::ClipboardHistory => false,
+            Action::Switcher => false,
             Action::MoveWindow(_) => false,
             Action::App(_) => false,
         }
@@ -221,7 +239,7 @@ impl State {
 /// Gets the hotkeys ready, for the user to see and choose. They do nothing until
 /// [`listen`], or until the user has chosen one.
 pub fn start(app: &AppHandle) -> Result<(), String> {
-    let kept = Action::ALL.map(|action| {
+    let kept = Action::all_there().map(|action| {
         let kept = match (preferences::read(action.setting()), action.default_hotkey()) {
             (None, Some(first)) => Kept::First(first),
             (chosen, _) => Kept::Chosen(chosen.flatten()),
@@ -263,15 +281,26 @@ fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
     }
 }
 
+/// Leaves the keys to the list of the switcher, which has some that can be the hotkey of
+/// something else, until [`give_back`]. `extra` is one that is its own alone.
+pub fn give_to_switcher(app: &AppHandle, extra: Option<Hotkey>) {
+    let stay = |action: &Action| matches!(action, Action::Launcher | Action::Switcher);
+    listener(app).pause(stay, extra);
+}
+
+pub fn give_back(app: &AppHandle) {
+    listener(app).resume();
+}
+
 /// On the main thread.
 pub fn names(app: &AppHandle) -> Names {
     let listener = listener(app);
-    Action::ALL
+    Action::all_there()
         .map(|action| {
             let hotkey = listener.hotkey(&action);
             (action, hotkey.map(name))
         })
-        .into()
+        .collect()
 }
 
 /// On the main thread.
@@ -454,6 +483,11 @@ fn hear(app: &AppHandle, told: Told) -> bool {
     let heard = {
         let mut listener = listener(app);
         match told {
+            Told::HotkeyPressed(id) if listener.is_extra(id) => {
+                drop(listener);
+                switcher::press_back(app);
+                return true;
+            }
             Told::HotkeyPressed(id) => listener.hotkey_pressed(id),
             Told::KeyPressed {
                 keys,
@@ -588,6 +622,7 @@ mod tests {
             [
                 "launcherHotkey",
                 "clipboardHistoryHotkey",
+                "switcherHotkey",
                 "leftHalfHotkey",
                 "rightHalfHotkey",
                 "topHalfHotkey",
@@ -618,6 +653,7 @@ mod tests {
             [
                 "⌥ Space",
                 "⇧ ⌘ V",
+                "⌥ ⇥",
                 "⌃ ⌥ ←",
                 "⌃ ⌥ →",
                 "⌃ ⌥ ↑",
@@ -641,6 +677,7 @@ mod tests {
         let names = [
             "launcher",
             "clipboardHistory",
+            "switcher",
             "leftHalf",
             "rightHalf",
             "topHalf",

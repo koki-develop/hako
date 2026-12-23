@@ -27,6 +27,20 @@
         }
       },
       {
+        "label": "switcher",
+        "url": "switcher.html",
+        "title": "ウィンドウを切り替える",
+        "width": 750,
+        "height": 330,
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "windowEffects": {
+          "effects": ["liquidGlassRegular"],
+          "radius": 22
+        }
+      },
+      {
         "label": "settings",
         "create": false,
         "url": "settings.html",
@@ -99,7 +113,7 @@
         "default-src": "'none'",
         "script-src": "'self'",
         "style-src": "'self'",
-        "img-src": "'self' icon: clipboard:",
+        "img-src": "'self' icon: clipboard: window:",
         "connect-src": "ipc:",
         "base-uri": "'none'",
         "form-action": "'none'"
