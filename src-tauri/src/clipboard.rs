@@ -1,12 +1,14 @@
 //! The clipboard history: the place that keeps it (`history.rs`), and what the
-//! launcher's page shows of it and deletes from it.
+//! launcher's page shows of it and deletes from it. Nothing records what is
+//! copied yet, so nothing opens it.
 
 mod history;
 mod platform;
 mod search;
 mod shown;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -14,10 +16,14 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::launcher::WINDOW_LABEL;
+use crate::store::Failure;
 use crate::usage;
-use history::History;
+use history::{History, TeamKeychain};
 use search::Mark;
 use shown::{Answer, Shown};
+
+/// The name of the folder of the history in Hako's data folder.
+const FOLDER: &str = "clipboard";
 
 /// Tells the webview that the history it shows has changed, so it searches
 /// again with what is typed.
@@ -32,14 +38,18 @@ pub struct State {
     /// The history, once it is open.
     history: OnceLock<Arc<History>>,
     shown: Shown,
-    /// Whether something was deleted that may still be in the file.
-    left_over: AtomicBool,
     /// Counts the times the history was used, to tell whether it was since.
     used: AtomicU64,
 }
 
+/// Opens the history in Hako's data folder. It reads the whole file, which
+/// takes a second or two when much was copied, so not on the main thread.
+pub fn open(data_folder: &Path, now: i64) -> Result<History, String> {
+    History::open(&data_folder.join(FOLDER), &TeamKeychain::HISTORY, now)
+}
+
 /// The page turns to the history, as the turn `round`, so it is read.
-pub fn open(app: &AppHandle, round: u64) {
+pub fn turn_to(app: &AppHandle, round: u64) {
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.shown.open(round);
@@ -51,18 +61,23 @@ pub fn open(app: &AppHandle, round: u64) {
 }
 
 fn read(app: &AppHandle, round: u64, history: &History) {
-    let read = history.list(usage::now()).inspect_err(|error| {
-        log::error!("failed to read the clipboard history: {error}");
-    });
+    let read = match history.list(usage::now()) {
+        Ok(read) => Some(read),
+        Err(error) => {
+            let error = error.into_message();
+            log::error!("failed to read the clipboard history: {error}");
+            None
+        }
+    };
     let shown = &app.state::<State>().shown;
-    if shown.put(round, read.ok()) {
+    if shown.put(round, read) {
         changed(app);
     }
     shown.prepare();
 }
 
 /// The page turns away from the history.
-pub fn close(app: &AppHandle) {
+pub fn turn_away(app: &AppHandle) {
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.shown.close();
@@ -130,15 +145,16 @@ pub async fn delete_all_clips(app: AppHandle) -> Result<(), String> {
 
 async fn delete(
     app: AppHandle,
-    delete: impl FnOnce(&History, &Shown) -> Result<(), String> + Send + 'static,
+    delete: impl FnOnce(&History, &Shown) -> Result<(), Failure> + Send + 'static,
 ) -> Result<(), String> {
     in_the_background(move || {
         let state = app.state::<State>();
         let history = state.history.get().ok_or("the history is not open")?;
-        delete(history, &state.shown).inspect_err(|error| {
+        delete(history, &state.shown).map_err(|error| {
+            let error = error.into_message();
             log::error!("failed to delete from the clipboard history: {error}");
+            error
         })?;
-        state.left_over.store(true, Ordering::Relaxed);
         // The page can have turned away before it was deleted.
         tidy_later(&app);
         Ok(())
@@ -150,7 +166,11 @@ async fn delete(
 /// for a while.
 fn tidy_later(app: &AppHandle) {
     let state = app.state::<State>();
-    if !state.left_over.load(Ordering::Relaxed) {
+    if !state
+        .history
+        .get()
+        .is_some_and(|history| history.has_left_over())
+    {
         return;
     }
     let used = state.used.load(Ordering::Relaxed);
@@ -164,10 +184,8 @@ fn tidy_later(app: &AppHandle) {
         let Some(history) = state.history.get() else {
             return;
         };
-        // First, so that what is deleted meanwhile counts.
-        state.left_over.store(false, Ordering::Relaxed);
         if let Err(error) = history.tidy(usage::now()) {
-            state.left_over.store(true, Ordering::Relaxed);
+            let error = error.into_message();
             log::error!("failed to tidy the clipboard history: {error}");
         }
     });
@@ -188,4 +206,26 @@ async fn in_the_background<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|error| format!("the clipboard history could not be asked: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Folder;
+
+    // The tests are not signed with Hako's profile, and nor is a build made by
+    // hand. It is also all that can be seen of the real keychain here.
+    #[test]
+    fn makes_nothing_in_a_build_that_may_not_keep_a_key() {
+        let folder = Folder::new();
+
+        let error = open(folder.path(), 0).err().expect("it is not opened");
+
+        assert!(error.contains("keychain"), "{error}");
+        // `errSecMissingEntitlement`: not the older keychain, which would have
+        // taken the key.
+        #[cfg(target_os = "macos")]
+        assert!(error.contains("-34018"), "{error}");
+        assert!(!folder.join(FOLDER).exists());
+    }
 }
