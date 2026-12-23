@@ -65,49 +65,6 @@ mod imp {
         })
     }
 
-    /// TRY: what the layers of the page are, which tells how WebKit draws it.
-    pub fn layers(window: &WebviewWindow) {
-        fn walk(layer: &NSObject, into: &mut Vec<String>) {
-            let name = layer.class().name().to_string_lossy().into_owned();
-            if !into.contains(&name) {
-                into.push(name);
-            }
-            // SAFETY: each is a CALayer, whose sublayers are CALayers or nothing.
-            let below: Option<Retained<NSArray<NSObject>>> = unsafe { msg_send![layer, sublayers] };
-            for layer in below.iter().flat_map(|below| below.iter()) {
-                walk(&layer, into);
-            }
-        }
-        let asked = window.with_webview(|webview| {
-            // SAFETY: Tauri hands out its WKWebView, on the main thread.
-            let view: &NSObject = unsafe { &*webview.inner().cast() };
-            // SAFETY: the layer of a view, or nothing.
-            let layer: Option<Retained<NSObject>> = unsafe { msg_send![view, layer] };
-            let mut names = Vec::new();
-            if let Some(layer) = layer {
-                walk(&layer, &mut names);
-            }
-            log::info!("TRY: layers {names:?}");
-        });
-        if let Err(error) = asked {
-            log::error!("TRY: {error}");
-        }
-    }
-
-    /// TRY: puts the window on the screen clear, or gives it back.
-    pub fn clear(window: &WebviewWindow, clear: bool) {
-        let Ok(pointer) = window.ns_window() else {
-            return;
-        };
-        // SAFETY: Tauri hands out its NSWindow, on the main thread.
-        let window: &objc2_app_kit::NSWindow = unsafe { &*pointer.cast() };
-        window.setAlphaValue(if clear { 0.0 } else { 1.0 });
-        window.setIgnoresMouseEvents(clear);
-        if clear {
-            window.orderFrontRegardless();
-        }
-    }
-
     /// Tells which material is behind the page. With Liquid Glass, it clips
     /// the panel to its rounded corners, which the glass leaves square for
     /// the shadow, and tints the glass by `tint` toward black in dark mode and
@@ -217,10 +174,6 @@ mod imp {
         Ok(())
     }
 
-    pub fn clear(_window: &WebviewWindow, _clear: bool) {}
-
-    pub fn layers(_window: &WebviewWindow) {}
-
     pub fn finish(_radius: f64, _tint: f64) -> Result<Material, String> {
         Ok(Material::None)
     }
@@ -237,4 +190,4 @@ mod imp {
     }
 }
 
-pub use imp::{clear, finish, is_in_front, layers, macos_version, once_drawn, unhide};
+pub use imp::{finish, is_in_front, macos_version, once_drawn, unhide};
