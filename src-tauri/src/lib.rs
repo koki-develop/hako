@@ -11,6 +11,7 @@ mod clipboard;
 mod commands;
 mod displays;
 mod hotkey;
+mod icon;
 mod items;
 mod launcher;
 mod logging;
