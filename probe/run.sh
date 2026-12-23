@@ -14,28 +14,22 @@ at_most() { perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"; }
 
 measure() {
   defaults write com.apple.systempreferences AppleLanguages -array ja
-  part "where the things of Desktop & Dock are"
-  desktop=/System/Library/ExtensionKit/Extensions/DesktopSettings.appex
-  find "$desktop" -type f -size +0 | grep -v -E 'lproj|scripting' | head -20
-  plutil -extract ja json -o - "$desktop/Contents/Resources/Localizable.loctable" | tr ',' '\n' | grep -i -E 'corner|stage|search' | head -12
-  strings - "$desktop/Contents/MacOS/DesktopSettings" | grep -i -E 'search|anchor|corner' | sort -u | head -40
-  strings - "/System/Applications/System Settings.app/Contents/MacOS/System Settings" | grep -i -E 'searchTerm|searchIndex|anchor|\.searchTerms|index' | sort -u | head -60
-  part "the search of System Settings"
-  touch mark
-  # shellcheck disable=SC2024 # this user may write there
-  sudo -n fs_usage -w -f pathname -t 32 >fs.txt 2>/dev/null &
-  sleep 1
-  at_most 45 "$p" search 40
-  sleep 1
-  sudo -n pkill fs_usage
-  grep -i 'System Set\|systemsettin' fs.txt | grep -o '/[^ ].*' | sed -E 's/ {3,}.*//' | grep -i -E 'search|index|\.db|sqlite|terms|Caches|Metadata' | sort | uniq -c | sort -rn | head -40
-  sudo -n find "$HOME/Library" "$TMPDIR/.." /private/var/db -newer mark -type f 2>/dev/null | grep -i -E 'setting|preferen|search' | head -30
-  echo "files with ホットコーナー:"
-  at_most 15 sudo -n grep -rlI -e 'ホットコーナー' "$HOME/Library/Caches" "$HOME/Library/Containers" "$HOME/Library/Group Containers" 2>/dev/null | head
-  part "each thing but those of Accessibility"
-  at_most 215 "$p" rest 205
-  part "each thing of Accessibility"
-  at_most 290 "$p" accessibility 280
+  part "the names in the tables"
+  at="/System/Library/ExtensionKit/Extensions/PowerPreferences.appex/Contents/Resources"
+  for key in BATTERY_PREF_TITLE ENERGY_SAVER_PREF_TITLE; do
+    for language in ja en; do
+      echo "NAME $key $language $(plutil -extract "$language.$key" raw "$at/Localizable.loctable" 2>&1 | head -1)"
+    done
+  done
+  grep -rl BATTERY_PREF_TITLE "$at" | head -5
+  part "the tint"
+  at_most 40 "$p" tint 40
+  part "things that undo"
+  at_most 75 "$p" undo 75
+  part "each thing left but those of Accessibility"
+  at_most 60 "$p" rest 55
+  part "each thing left of Accessibility"
+  at_most 370 "$p" accessibility 360
   part "end"
 }
 

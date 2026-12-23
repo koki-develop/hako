@@ -91,7 +91,7 @@ func title(_ wanted: String, _ seconds: Double) -> (String, Int) {
 }
 var pictures = 0
 func picture(_ name: String) {
-  guard pictures < 45, let w = window() else { return }
+  guard pictures < 14, let w = window() else { return }
   pictures += 1
   let f = frame(w)
   let file = NSTemporaryDirectory() + "s.jpg"
@@ -138,13 +138,19 @@ func shell(_ line: String) -> String {
   p.waitUntilExit()
   return String(decoding: data, as: UTF8.self)
 }
+/// The changes that are not of the clocks and counts apps keep by themselves.
+func telling(_ lines: Set<String>) -> [String] {
+  let noise = #/[Tt]imestamp|Time"? = |Date"? = |erialNumber|2026-|bytes = |UUID|Age = |ookmark|Count"? = |etrics|ollout|eployment|moji|^\s*\d+,?$|^\s*"[^"]*",?$/#
+  return lines.filter { $0.firstMatch(of: noise) == nil }.sorted().prefix(60).map { String($0.trimmingCharacters(in: .whitespaces).prefix(120)) }
+}
 /// Every setting there is, a line for each, but what changes by itself.
 func settings() -> Set<String> {
   let own =
     "/usr/bin/defaults read | grep -v -E 'NSWindow Frame|LastUsed|lastSeen|Timestamp|Date|NSNav|Recent'"
+  let host = "/usr/bin/defaults -currentHost read | sed 's|^|host |'"
   let hidden =
     "for d in com.apple.universalaccess com.apple.Accessibility com.apple.speech.recognition.AppleSpeechRecognition.prefs com.apple.HearingAids com.apple.VoiceOver4/default; do /usr/bin/defaults read $d | sed \"s|^|$d|\"; done"
-  return Set((shell(own) + shell(hidden)).split(separator: "\n").map(String.init))
+  return Set((shell(own) + shell(host) + shell(hidden)).split(separator: "\n").map(String.init))
 }
 /// What else is on the screen or runs: another app, a dialog of macOS.
 func others() -> Set<String> {
@@ -213,50 +219,11 @@ _ = NSApplication.shared
 let start = now()
 let limit = Double(CommandLine.arguments[2])!
 
-func search() {
-  let title = ready("com.apple.Displays-Settings.extension")
-  print("window '\(title)'")
-  for query in [
-    "ホットコーナー", "ステージマネージャ", "スクリーンセーバ", "軌跡の速さ", "タップでクリック", "通知のプレビュー", "ストレージ", "Night Shift",
-    "容量",
-  ] {
-    guard let w = window() else {
-      print("no window")
-      return
-    }
-    var field: AXUIElement?
-    walk(w) {
-      if text($0, "AXSubrole") == "AXSearchField" || text($0, "AXRole") == "AXTextField",
-        field == nil
-      {
-        field = $0
-      }
-    }
-    guard let field else {
-      print("no search field")
-      return
-    }
-    AXUIElementSetAttributeValue(field, "AXFocused" as CFString, true as CFTypeRef)
-    let set = AXUIElementSetAttributeValue(field, "AXValue" as CFString, query as CFTypeRef)
-    AXUIElementPerformAction(field, "AXConfirm" as CFString)
-    usleep(1_500_000)
-    let bounds = frame(w)
-    var rows: [String] = []
-    walk(w) { e in
-      let f = frame(e)
-      guard f.minX < bounds.minX + 215, f.width > 0 else { return }
-      let t =
-        [text(e, "AXValue"), text(e, "AXTitle"), text(e, "AXDescription")].first { !$0.isEmpty }
-        ?? ""
-      if !t.isEmpty, !rows.contains(t) { rows.append(t) }
-    }
-    print("SEARCH \(query) (\(set.rawValue)): \(rows.prefix(24).joined(separator: " | "))")
-  }
-  picture("search")
-}
-
 func openAll(_ part: String) {
-  let mine = things.filter { ($0.pane.contains("Accessibility")) == (part == "accessibility") }
+  let half = things.filter { ($0.pane.contains("Accessibility")) == (part == "accessibility") }
+  // What the last run did not get to.
+  let first = part == "accessibility" ? "AX_SOUND.WhiteNoise" : "Services_BluetoothSharing"
+  let mine = Array(half.drop { $0.key != first })
   print("\(mine.count) of \(things.count) things")
   var last = ""
   var before = settings()
@@ -268,7 +235,7 @@ func openAll(_ part: String) {
     let gone = before.subtracting(after)
     if !new.isEmpty || !gone.isEmpty {
       print(
-        "CHANGED \(reason) [\(batch.joined(separator: ", "))]: now \(new.sorted().prefix(12).map { String($0.prefix(140)) }) before \(gone.sorted().prefix(12).map { String($0.prefix(140)) })"
+        "CHANGED \(reason) [\(batch.joined(separator: ", "))]: now \(telling(new)) before \(telling(gone))"
       )
     }
     before = after
@@ -321,45 +288,79 @@ func openAll(_ part: String) {
   print("took \(Int(now() - start)) s")
 }
 
-/// The icons of some apps, to draw the design with.
-func appIcons() {
-  let paths = [
-    "System Settings", "Utilities/Screenshot", "Utilities/Screen Sharing",
-    "Utilities/VoiceOver Utility",
-    "Music", "Utilities/Audio MIDI Setup", "Shortcuts", "Photos", "VoiceMemos", "Notes",
-    "Utilities/Terminal",
-    "Utilities/Bluetooth File Exchange",
-  ].map { "/System/Applications/\($0).app" }
-  let kinds =
-    ["battery", "energy"].map { "com.apple.graphic-icon.\($0)" } + [
-      "com.apple.application-icon.siri-gen2", "com.apple.application-icon.icloud",
-      "com.apple.Touch-ID-Settings.Sidebar-touch-id",
-    ]
-  let icons =
-    paths.map { NSWorkspace.shared.icon(forFile: $0) }
-    + kinds.map { kind in
-      guard let type = UTType(kind) else {
-        print("no type \(kind)")
-        return NSImage(size: NSSize(width: 56, height: 56))
-      }
-      return NSWorkspace.shared.icon(for: type)
-    }
-  let sheet = NSImage(size: NSSize(width: 64 * icons.count, height: 64))
-  sheet.lockFocus()
-  for (i, icon) in icons.enumerated() {
-    icon.draw(in: NSRect(x: i * 64 + 4, y: 4, width: 56, height: 56))
+/// Which pane sets NSGlassTintAmount, and whether it does without a thing named.
+func tint() {
+  func value() -> String {
+    shell("/usr/bin/defaults read -g NSGlassTintAmount").trimmingCharacters(in: .whitespacesAndNewlines)
   }
-  sheet.unlockFocus()
-  if let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-    let png = rep.representation(using: .png, properties: [:])
-  {
-    print("=== picture apps \(png.base64EncodedString())")
+  print("TINT at first '\(value())'")
+  for pane in [
+    "com.apple.SystemProfiler.AboutExtension", "com.apple.AirDrop-Handoff-Settings.extension",
+    "com.apple.systempreferences.AppleIDSettings", "com.apple.Appearance-Settings.extension",
+    "com.apple.Appearance-Settings.extension?Main",
+  ] {
+    stop()
+    shell("/usr/bin/defaults write -g NSGlassTintAmount -float 0.5")
+    let title = ready(pane)
+    usleep(1_500_000)
+    print("TINT \(pane) '\(title)': '\(value())'")
   }
+  stop()
+}
+
+/// The things named like an act that undoes: whether what is not as it was at
+/// first is still so once they are opened.
+func undo() {
+  let listed = shell("/usr/bin/hidutil list | awk '/Keyboard/{print $1, $2}' | sort -u")
+  let keyboards = listed.split(separator: "\n").compactMap { line -> String? in
+    let ids = line.split(separator: " ").compactMap { Int($0.dropFirst(2), radix: 16) }
+    return ids.count == 2 ? "\(ids[0])-\(ids[1])-0" : nil
+  }
+  print("UNDO keyboards \(keyboards)")
+  let map = "'<dict><key>HIDKeyboardModifierMappingSrc</key><integer>30064771129</integer><key>HIDKeyboardModifierMappingDst</key><integer>30064771300</integer></dict>'"
+  for id in keyboards + ["0-0-0"] {
+    shell("/usr/bin/defaults -currentHost write -g com.apple.keyboard.modifiermapping.\(id) -array \(map)")
+  }
+  for set in [
+    "cursorIsCustomized -bool true", "cursorFill -dict alpha 1 red 1 green 0 blue 0",
+    "cursorOutline -dict alpha 1 red 0 green 0 blue 1", "closeViewScrollWheelModifiersInt -int 1048576",
+    "closeViewScrollWheelToggle -bool true",
+  ] {
+    shell("/usr/bin/defaults write com.apple.universalaccess \(set)")
+  }
+  let commands = "com.apple.speech.recognition.AppleSpeechRecognition.CustomCommands"
+  shell("/usr/bin/defaults write \(commands) Custom.1 -dict CustomModifyDate -float 700000000 CustomScope com.apple.speech.SystemWideScope CustomType PasteText CustomTextToPaste probe")
+  func kept() -> String {
+    let mapped = shell("/usr/bin/defaults -currentHost read -g | grep -c HIDKeyboardModifierMappingDst")
+    let rest = shell("for k in cursorIsCustomized cursorFill cursorOutline closeViewScrollWheelModifiersInt closeViewScrollWheelToggle; do echo $k $(/usr/bin/defaults read com.apple.universalaccess $k); done; /usr/bin/defaults read \(commands) | grep -c Custom.1")
+    return (mapped + rest).split(whereSeparator: \.isNewline).joined(separator: " | ")
+  }
+  print("UNDO at first \(kept())")
+  let accessibility = "com.apple.Accessibility-Settings.extension"
+  for (pane, key) in [
+    ("com.apple.Keyboard-Settings.extension", "ModifierKeys"), (accessibility, "AX_POINTER_RESET_COLOR"),
+    (accessibility, "AX_ZOOM_RESTORE_SHORTCUT"), (accessibility, "AX_VOICE_OPTION_COMMANDS_DELETE_ALL"),
+    (accessibility, "AX_VOICE_OPTION_VOCAB_DELETE_ALL"), (accessibility, "AX_FKA_COMMANDS_RESTORE_DEFAULTS"),
+    ("com.apple.Transfer-Reset-Settings.extension", "primary"),
+  ] {
+    stop()
+    let was = kept()
+    _ = ready(pane)
+    let shown = kept()
+    _ = open(scheme + pane + "?" + key)
+    usleep(2_000_000)
+    let after = kept()
+    let title = window().map { text($0, "AXTitle") } ?? ""
+    let sheet = sheets() > 0 ? "SHEET " + saysOfSheet() : ""
+    print("UNDO \(key): pane alone \(was == shown ? "keeps" : "CHANGES"), the thing \(shown == after ? "keeps" : "CHANGES"), '\(title)' \(sheet)")
+    if was != shown || shown != after { print("UNDO   \(was) >> \(shown) >> \(after)") }
+    picture("u-" + key)
+  }
+  stop()
 }
 
 switch CommandLine.arguments[1] {
-case "search":
-  appIcons()
-  search()
+case "tint": tint()
+case "undo": undo()
 case let part: openAll(part)
 }
