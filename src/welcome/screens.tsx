@@ -5,11 +5,11 @@
 import { type ComponentType, useRef } from "react";
 
 import { usedBy } from "../actions";
+import { Button, Buttons, Words } from "../parts";
 import { type Choosing, useChoosing } from "../useChoosing";
 import type { Settings } from "../useSettings";
 import { Caps, EmptyCaps } from "./Caps";
 import { keysOf } from "./keys";
-import { Button, Buttons, Words } from "./parts";
 import { useHeld } from "./useHeld";
 
 type ScreenProps = Pick<Settings, "values" | "change" | "hotkeysChosen"> & {

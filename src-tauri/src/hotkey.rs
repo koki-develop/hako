@@ -13,7 +13,7 @@ use tauri::async_runtime::{Sender, channel};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::{launcher, permissions, preferences, welcome};
+use crate::{keyboard, launcher, permissions, preferences, welcome};
 use key::Hotkey;
 use listener::{End, Heard, Kept, Listener, Purpose};
 use platform::{ThisMac, Told};
@@ -136,7 +136,7 @@ pub fn names(app: &AppHandle) -> Names {
 
 /// On the main thread.
 fn name(hotkey: Hotkey) -> String {
-    hotkey.name(platform::printed)
+    hotkey.name(keyboard::printed)
 }
 
 /// Has the next key the user presses in the window become the hotkey of the

@@ -250,6 +250,7 @@ mod tests {
     fn a_window_is_open_until_the_last_one_closes() {
         assert!(open(&["launcher", "settings", "welcome"]));
         assert!(open(&["launcher", "welcome"]));
+        assert!(open(&["launcher", "permissions", "steps"]));
         assert!(!open(&["launcher"]));
     }
 }
