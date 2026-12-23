@@ -14,7 +14,7 @@ func settledPicture(
 ) async throws -> Picture {
     var last: Double?
     var picture: Picture?
-    try await wait(for: "the window stops changing", in: hako) {
+    try await wait(for: "the window stops changing", in: hako, every: .milliseconds(500)) {
         let frame = try window(hako)
         let shot = try Picture.screen()
         let mean = try shot.meanLuminance(in: frame)

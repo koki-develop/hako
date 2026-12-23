@@ -66,6 +66,16 @@ public enum Launcher {
         }
     }
 
+    /// Waits until the launcher is showing once Hako was opened, and checks that it
+    /// stays. macOS puts the app it opened in front meanwhile, and does not say when
+    /// it is done.
+    public static func waitShownOnceOpened(_ hako: Hako, _ what: String) async throws {
+        try await waitShown(hako, what)
+        try await holds("the launcher stays", in: hako, for: .seconds(1)) {
+            windows(of: hako).count == 1
+        }
+    }
+
     /// Waits until the launcher is hidden.
     public static func waitHidden(_ hako: Hako, _ what: String) async throws {
         try await wait(for: what, in: hako, seen: "\(windows(of: hako).count) windows") {

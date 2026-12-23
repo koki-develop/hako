@@ -64,10 +64,12 @@ extension Checks {
                     ) {
                         try Desktop.closeAlerts() > 0
                     }
-                    try await Keyboard.type("2")
-                    try await TextEdit.wait(
-                        toHold: "12", in: hako,
-                        "an app that could not be opened gives the keyboard back to TextEdit")
+                    try await wait(for: "the alert is gone", in: hako) {
+                        if Desktop.hasNoAlerts() { return true }
+                        _ = try? Desktop.closeAlerts()
+                        return false
+                    }
+                    try await typeInTextEdit("2", hako)
                 }
             }
         }
