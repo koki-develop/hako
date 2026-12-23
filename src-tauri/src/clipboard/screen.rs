@@ -111,7 +111,7 @@ pub fn toggle(app: &AppHandle) {
         launcher::toggle(app, screen);
         return;
     }
-    permissions::once_read(app, move |app| {
+    permissions::once_read(app, NEEDED, move |app| {
         if !permissions::are_given(app, &NEEDED) {
             permissions::open(app, &NEEDED);
         } else if permissions::is_open(app) {

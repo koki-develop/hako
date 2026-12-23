@@ -30,7 +30,14 @@ body,
    window is as tall as they need, however short the list is: the input (60) with its line (1), the
    space above the list (6), a row (40), and each action (34) in the menu with its padding (12). */
 .launcher[data-actions] {
-  min-height: calc(60px + 1px + 6px + 40px + 8px + 12px + 34px * var(--actions) + 8px);
+  min-height: calc(
+    60px + 1px + 6px + 40px + 8px + 12px + 34px * var(--actions) + var(--apart, 0px) + 8px
+  );
+}
+
+/* The space around the line above an action (actions.css). */
+.launcher:has(.action[data-apart]) {
+  --apart: 11px;
 }
 
 .launcher > .actions {

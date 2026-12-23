@@ -7,7 +7,7 @@ import { isComposing } from "../keys";
 // a press anywhere else leaves the keyboard alone, and still ends in a click. Tab
 // would take it too, even with nothing else to go to, unless an input method uses
 // it. Only while the screen of the input is `showing`: the page has one for each.
-export function useKeepFocus(input: RefObject<HTMLInputElement | null>, showing: boolean) {
+export function useKeepFocus(input: RefObject<HTMLElement | null>, showing: boolean) {
   useEffect(() => {
     if (!showing) return;
 

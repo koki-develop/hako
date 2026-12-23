@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
+use crate::apps::uninstall;
 use crate::panel::{Left, Panel};
 use crate::placement::{self, Point};
 use crate::{clipboard, displays, items, system, windows};
@@ -128,6 +129,10 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
+        Screen::Uninstall => clipboard::screen::turn_away(app),
+    }
+    if turn.to != Screen::Uninstall {
+        uninstall::turn_away(app);
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, TURN_EVENT, turn) {
         log::error!("failed to ask the webview to turn: {error}");
@@ -253,6 +258,12 @@ pub fn toggle(app: &AppHandle, screen: Screen) {
             refresh(app, screen);
         }
     }
+}
+
+/// Whether the launcher is showing the screen, or `None` when it is hidden. Called on
+/// the main thread.
+pub fn is_at(app: &AppHandle, screen: Screen) -> Option<bool> {
+    (is_visible() == Some(true)).then(|| turns(app).is_at(screen))
 }
 
 /// Whether the launcher is showing, or `None` when that cannot be told, which is
@@ -511,6 +522,7 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     if let Some(turn) = back {
         ask_to_turn(app, turn);
     }
+    uninstall::launcher_hidden(app);
     Ok(())
 }
 

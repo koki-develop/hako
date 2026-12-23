@@ -7,7 +7,7 @@
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "bun run build",
-    "beforeBundleCommand": "bun run licenses",
+    "beforeBundleCommand": "bun run licenses && bun run casks",
     "frontendDist": "../dist"
   },
   "app": {
@@ -121,6 +121,7 @@
       "minimumSystemVersion": "13.0",
       "signingIdentity": "-",
       "files": {
+        "Resources/casks": "target/casks",
         "Resources/licenses": "target/licenses"
       }
     }

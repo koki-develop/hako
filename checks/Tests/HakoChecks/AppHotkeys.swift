@@ -103,7 +103,7 @@ extension Checks {
             let twins = {
                 let apps = try TestApps()
                 for name in ["HakoTwin1", "HakoTwin2"] {
-                    try apps.make(name, running: "com.example.HakoTwin")
+                    try apps.make(name, identifier: "com.example.HakoTwin", stays: true)
                 }
                 return apps
             }

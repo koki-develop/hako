@@ -109,6 +109,18 @@ public enum Accessibility {
         window(of: hako).flatMap { find("AXMenu", in: $0) }.map { children($0).map(name) }
     }
 
+    /// The words in the launcher, from the top, whichever screen it shows.
+    public static func words(in hako: Hako) -> [String] {
+        window(of: hako).map(words) ?? []
+    }
+
+    private static func words(_ element: AXUIElement) -> [String] {
+        if attribute(element, "AXRole") as? String == "AXStaticText" {
+            return [attribute(element, "AXValue") as? String ?? ""]
+        }
+        return children(element).flatMap(words)
+    }
+
     private struct Read {
         let input: AXUIElement
         let rows: [AXUIElement]

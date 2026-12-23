@@ -22,6 +22,7 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude,glob).github/scripts/swift-*.sh' \
   ':(exclude).github/scripts/caches-changed.sh' \
   ':(exclude).github/scripts/cask.sh' \
+  ':(exclude).github/scripts/compare-casks.sh' \
   ':(exclude).github/scripts/delete-stale-branches.sh' \
   ':(exclude).github/scripts/find-app.sh' \
   ':(exclude).github/scripts/macos-plan.sh' \
