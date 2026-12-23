@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Answer } from "./backend";
-import { answered, fresh, type Results, seen, selectedHit } from "./results";
+import { answered, findsNothing, fresh, type Results, seen, selectedHit } from "./results";
 
 // Items called 1 to `count`.
 function items(count: number): Answer {
@@ -34,6 +34,12 @@ test("selects nothing when nothing is listed", () => {
   expect(selectedHit(fresh("a", items(0)))).toBeUndefined();
 });
 
+test("finds nothing only when something is typed and no item is listed", () => {
+  expect(findsNothing(fresh("a", items(0)))).toBe(true);
+  expect(findsNothing(fresh("a", items(1)))).toBe(false);
+  expect(findsNothing(fresh("", items(0)))).toBe(false);
+});
+
 test("keeps the selected item, wherever it is in the new answer to the same search", () => {
   const current = movedDown(items(30), 12);
 
@@ -59,6 +65,14 @@ test("starts over for another search, whatever was selected or scrolled to", () 
   const current = seen(movedDown(items(30), 12), 400);
 
   expect(answered(current, "b", items(30))).toEqual(fresh("b", items(30)));
+});
+
+test("stays on a first item that was picked, unless the text is new", () => {
+  const current = { ...fresh("a", items(3)), picked: true };
+  const reordered = { ...items(3), hits: [...items(3).hits].reverse() };
+
+  expect(selectedHit(answered(current, "a", reordered))?.name).toBe("1");
+  expect(selectedHit(answered(current, "b", reordered))?.name).toBe("3");
 });
 
 test("stays at the top, with its first item selected, when nobody touched the list", () => {

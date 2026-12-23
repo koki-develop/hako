@@ -1,6 +1,6 @@
 # The checks of the built app
 
-Swift Testing tests that start the built Hako on a Mac and drive it as a person would. They need macOS and take over its keyboard, pointer and screen, so they run in CI, for a pull request that is ready for review: push, and read the `check` jobs. `Sources/HakoDriver/` drives the app and the desktop, and `Tests/HakoChecks/` holds a suite for each part of the app.
+Swift Testing tests that start the built Hako on a Mac and drive it as a person would. They need macOS and take over its keyboard, pointer and screen, so they run in CI, for a pull request that is ready for review: push, and read the `check` jobs. To try a few of them before that, see below. `Sources/HakoDriver/` drives the app and the desktop, and `Tests/HakoChecks/` holds a suite for each part of the app.
 
 Format on Linux with the Swift of `mise.toml` (`mise install swift`), from the root of the repository:
 
@@ -8,13 +8,31 @@ Format on Linux with the Swift of `mise.toml` (`mise install swift`), from the r
 swift format format --in-place --recursive checks/Sources checks/Tests checks/Package.swift
 ```
 
-To run them on a Mac, use one that nobody works on. They delete the record, the database and the settings of the Hako there and its start at login, quit apps such as TextEdit and the browser, and leave the icon style at Default. Without `CI=true` they refuse to run:
+To run them on a Mac, use one that nobody works on. They delete the record, the database, the settings and the log files of the Hako there and its start at login, quit apps such as TextEdit and the browser, and leave the icon style at Default. Without `CI=true` they refuse to run:
 
 ```sh
 CI=true HAKO_APP=<path to Hako.app> swift test --package-path checks --no-parallel --skip IconStyle --skip Update
 ```
 
 Then the same with `--filter IconStyle` in the place of the two `--skip`.
+
+## Run a few of them on one Mac
+
+When a check failed, try the change on that check alone before all of CI runs again. Turn the pull request back into a draft first, as a push to one that is ready runs all of CI, and push the change:
+
+```sh
+gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
+  -f ref=<branch> \
+  -f 'inputs[checks]=Hotkey/besideSpotlight Settings' \
+  -f 'inputs[macos]=26' \
+  -f 'inputs[times]=3' \
+  -F return_run_details=true
+```
+
+- `checks` names suites or tests, as in the list the `check` jobs print first. They run in the order they always do, so to see whether one breaks another, name both. `Update` runs in CI alone.
+- `macos` is 26 or 27, and 26 without it. `times` is how many times they run, once without it, within 20 minutes in all.
+- It uses the app CI last signed from the same files, and builds and signs one when there is none, which takes about 4 minutes more, on two Macs in turn.
+- Started again on a branch, it stops the run before.
 
 ## Rules
 

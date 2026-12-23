@@ -18,8 +18,23 @@ body,
 }
 
 .launcher {
+  /* Text beside what the user looks for. */
+  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
+
+  position: relative;
   display: flex;
   flex-direction: column;
+}
+
+/* The actions of an item are over the list, 8px below its first row and above the edge. The
+   window is as tall as they need, however short the list is: the input (60) with its line (1), the
+   space above the list (6), a row (40), and each action (34) in the menu with its padding (12). */
+.launcher[data-actions] {
+  min-height: calc(60px + 1px + 6px + 40px + 8px + 12px + 34px * var(--actions) + 8px);
+}
+
+.launcher > .actions {
+  bottom: 8px;
 }
 
 /* Another screen is in its place. */
@@ -60,6 +75,18 @@ body,
   margin: 0;
   padding: var(--list-padding-top) 8px 0;
   list-style: none;
+}
+
+/* The text is where the name of an only row would be from the top, and under the text typed
+   from the side: no row starts there. */
+.nothing-found {
+  height: var(--row-height);
+  margin: 0;
+  padding: var(--list-padding-top) 20px var(--list-padding-bottom);
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  color: var(--quiet);
+  font-size: 15px;
+  line-height: var(--row-height);
 }
 
 .hit {
@@ -119,7 +146,8 @@ body,
    selected row stand out at 3:1 from what is next to them. macOS then makes
    the glass opaque as well. */
 @media (prefers-contrast: more) {
-  .hits {
+  .hits,
+  .nothing-found {
     border-top-color: color-mix(in srgb, CanvasText 55%, transparent);
   }
 

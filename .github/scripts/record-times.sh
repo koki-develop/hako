@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Makes checks/times.json anew: the seconds each test of the app takes, which
 # check-app.sh shares the tests out by. Each is the median of the last five runs
-# of CI on main that ran the tests, as the Macs of CI are not equally fast. A test
-# that the newest of these runs did not have is left out.
+# on main that ran the tests, as the Macs are not equally fast. These are runs of
+# any workflow: CI does not check on main what passed in its pull request, while
+# the daily run and a release always do. A test that the newest of these runs did
+# not have is left out.
 #
 # It is run by hand, and what it changes is committed. The times being old only
 # makes the Macs end further apart.
@@ -14,7 +16,9 @@ wanted=5
 times="$(cd "$(dirname "$0")/../../checks" && pwd)/times.json"
 
 actions='repos/{owner}/{repo}/actions'
-runs="$(gh api "$actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=50" --jq '.workflow_runs[].id')"
+runs="$(for workflow in ci daily release; do
+  gh api "$actions/workflows/$workflow.yml/runs?branch=main&status=success&per_page=100" --jq '.workflow_runs[] | [.created_at, .id] | @tsv' || exit
+done | sort -r | cut -f2)"
 found=0
 took=""
 for run in $runs; do
@@ -24,7 +28,7 @@ for run in $runs; do
     log="$(gh api "$actions/jobs/$job/logs")"
     lines+="$(sed -nE "s/^[^ ]+ took ([0-9.]+ [^ ]+)\$/$found \\1/p" <<<"$log")"$'\n'
   done
-  # Without any, the run skipped the Macs, or is from before the times.
+  # Without any, the run did not check the app, or is from before the times.
   if [[ "$lines" == *[![:space:]]* ]]; then
     took+="$lines"
     found=$((found + 1))

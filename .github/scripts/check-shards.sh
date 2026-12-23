@@ -5,10 +5,8 @@
 # so if these came out different, a test could run twice or not at all and no Mac
 # would notice.
 #
-# The tools of macOS that check-app.sh uses are stand-ins here, so it runs
-# anywhere. The stand-in for swift runs a test when a filter matches its
-# identifier followed by "/", as Swift Testing does, and lists the tests in
-# another order each time.
+# The tools of macOS that check-app.sh uses are stand-ins here
+# (swift-stand-ins.sh), so it runs anywhere.
 #
 # Then it checks that record-times.sh reads the times of the tests from what
 # check-app.sh wrote.
@@ -33,58 +31,17 @@ fail() {
   exit 1
 }
 
-mkdir "$workdir/bin"
-cat >"$workdir/bin/swift" <<'SWIFT'
-#!/usr/bin/env bash
-set -euo pipefail
-case "$1 $2" in
-"build "*) ;;
-"test list")
-  sed '1!G;h;$!d' "$WORKDIR/tests" >"$WORKDIR/turned"
-  mv "$WORKDIR/turned" "$WORKDIR/tests"
-  cat "$WORKDIR/tests"
-  ;;
-"test "*)
-  ran=0
-  results=/dev/null
-  for ((i = 1; i < $#; i++)); do
-    value=$((i + 1))
-    if [[ "${!i}" == --xunit-output ]]; then results="${!value%.xml}-swift-testing.xml"; fi
-  done
-  echo '<testsuites>' >"$results"
-  while IFS= read -r id; do
-    for ((i = 1; i < $#; i++)); do
-      value=$((i + 1))
-      if [[ "${!i}" == --filter && "$id/" =~ ${!value} ]]; then
-        echo "$id" >>"$WORKDIR/ran"
-        suite="${id%/*}"
-        echo "    <testcase classname=\"${suite//\//.}\" name=\"${id##*/}\" time=\"${TOOK:-1.25}\" />" >>"$results"
-        ran=$((ran + 1))
-        break
-      fi
-    done
-  done <"$WORKDIR/tests"
-  echo '</testsuites>' >>"$results"
-  echo "Test run with $((ran - ${MISSED:-0})) tests in 1 suite ${VERDICT:-passed} after 1.000 seconds."
-  ;;
-esac
-SWIFT
-# The Finder is another process each time it is asked for.
-cat >"$workdir/bin/pgrep" <<'PGREP'
-#!/usr/bin/env bash
-echo $$
-PGREP
-for tool in diskutil killall osascript; do
-  printf '#!/usr/bin/env bash\n' >"$workdir/bin/$tool"
-done
-# What GitHub answers is in a file for each path, with its query left out.
+# shellcheck source=.github/scripts/swift-stand-ins.sh
+source "$root/.github/scripts/swift-stand-ins.sh"
+# What GitHub answers is in a file for each path, with its query left out. It ends
+# in .answer, as a path can go on from another one.
 cat >"$workdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-answer="$WORKDIR/github/${2%%\?*}"
+answer="$WORKDIR/github/${2%%\?*}.answer"
 if [[ "${3:-}" == --jq ]]; then jq -r "$4" "$answer"; else cat "$answer"; fi
 GH
-chmod +x "$workdir"/bin/*
+chmod +x "$workdir/bin/gh"
 
 check_app() {
   "$scripts/check-app.sh" Hako.dmg "$@" >"$workdir/output" 2>&1
@@ -99,7 +56,7 @@ expect_each_once() {
     for ((shard = 1; shard <= count; shard++)); do
       check_app "$shard" "$count" || fail "shard $shard of $count fails with $what"
     done
-    ran="$(LC_ALL=C sort "$workdir/ran")"
+    ran="$(grep -v '^run$' "$workdir/ran" | LC_ALL=C sort)"
     diff <(echo "$expected") <(echo "$ran") >"$workdir/output" ||
       fail "$count Macs do not run each test once with $what (< is to run, > ran)"
   done
@@ -112,7 +69,7 @@ expect_first_of_two() {
   expected="$(printf 'HakoChecks.Checks/Shared/%s()\n' "$@")"
   : >"$workdir/ran"
   check_app 1 2 || fail "shard 1 of 2 fails"
-  ran="$(LC_ALL=C sort "$workdir/ran")"
+  ran="$(grep -v '^run$' "$workdir/ran" | LC_ALL=C sort)"
   diff <(echo "$expected") <(echo "$ran") >"$workdir/output" ||
     fail "the first of two Macs does not take the tests it is to (< is to, > does)"
 }
@@ -196,20 +153,20 @@ rm "$workdir/bin/jq"
 hash -r
 
 # Six runs of main, the newest first, each checked by two Macs, and between them
-# one of documents alone, which skipped the Macs, and one from before the times
+# one that skipped the checks of the app, and one from before the times
 # were written. "gone" ran in all but the newest, and "new" in the newest two.
 github="$workdir/github/repos/{owner}/{repo}/actions"
-mkdir -p "$github/workflows/ci.yml" "$github/runs" "$github/jobs"
+mkdir -p "$github/runs" "$github/jobs" "$github"/workflows/{ci,daily,release}.yml
 add_run() {
   local run="$1" conclusion="$2" shard
   mkdir -p "$github/runs/$run"
   jq -n --argjson run "$run" --arg conclusion "$conclusion" '{jobs: [
     {id: ($run * 10), name: "verify / check-update", conclusion: "success"},
     ({id: ($run * 10 + 1), name: "verify / check (1/2)"}, {id: ($run * 10 + 2), name: "verify / check (2/2)"} | .conclusion = $conclusion)
-  ]}' >"$github/runs/$run/jobs"
+  ]}' >"$github/runs/$run/jobs.answer"
   for shard in 0 1 2; do
     mkdir -p "$github/jobs/$run$shard"
-    echo "2026-12-23T01:45:16.1162150Z took 999.0 HakoChecks.Checks/Update/byItself()" >"$github/jobs/$run$shard/logs"
+    echo "2026-12-23T01:45:16.1162150Z took 999.0 HakoChecks.Checks/Update/byItself()" >"$github/jobs/$run$shard/logs.answer"
   done
 }
 write_logs() {
@@ -218,7 +175,7 @@ write_logs() {
   printf 'HakoChecks.Checks/%s()\n' "$@" >"$workdir/tests"
   for shard in 1 2; do
     check_app "$shard" 2 || fail "shard $shard of 2 fails"
-    sed 's/^/2026-12-23T01:45:16.1162150Z /' "$workdir/output" >"$github/jobs/$run$shard/logs"
+    sed 's/^/2026-12-23T01:45:16.1162150Z /' "$workdir/output" >"$github/jobs/$run$shard/logs.answer"
   done
 }
 add_run 8 success
@@ -229,7 +186,7 @@ TOOK=10 write_logs 6 Shared/a IconStyle/style Shared/gone Shared/new
 add_run 5 success
 TOOK=0.000118 write_logs 5 Shared/a IconStyle/style Shared/gone
 add_run 4 success
-echo "2026-12-23T01:45:16.1162150Z ok: the log of a run before the times" | tee "$github/jobs/41/logs" >"$github/jobs/42/logs"
+echo "2026-12-23T01:45:16.1162150Z ok: the log of a run before the times" | tee "$github/jobs/41/logs.answer" >"$github/jobs/42/logs.answer"
 add_run 3 success
 TOOK=50 write_logs 3 Shared/a IconStyle/style Shared/gone
 add_run 2 success
@@ -237,8 +194,15 @@ TOOK=40 write_logs 2 Shared/a IconStyle/style Shared/gone
 add_run 1 success
 TOOK=900 write_logs 1 Shared/a IconStyle/style Shared/gone
 
+# The runs are of the three workflows in turn, so the newest five are found only
+# by when each started.
 list_runs() {
-  printf '%s\n' "$@" | jq -n '{workflow_runs: [inputs | {id: .}]}' >"$github/workflows/ci.yml/runs"
+  local workflows=(ci daily release) turn
+  for turn in 0 1 2; do
+    printf '%s\n' "$@" | jq -n --argjson turn "$turn" '{workflow_runs: [
+      inputs | select(. % 3 == $turn) | {id: ., created_at: "2026-12-23T0\(.):00:00Z"}
+    ]}' >"$github/workflows/${workflows[turn]}.yml/runs.answer"
+  done
 }
 record_times() {
   "$scripts/record-times.sh" >"$workdir/output" 2>&1
@@ -260,8 +224,13 @@ list_runs 8 7 6 5 4 3
 if record_times; then fail "the times are recorded from four runs"; fi
 cmp -s "$times" "$workdir/good.json" || fail "the times changed without enough runs"
 list_runs 8 7 6 5 4 3 2 1
-rm "$github/jobs/32/logs"
+mv "$github/jobs/32/logs.answer" "$workdir/kept"
 if record_times; then fail "the times are recorded without one of the logs"; fi
 cmp -s "$times" "$workdir/good.json" || fail "the times changed without one of the logs"
+mv "$workdir/kept" "$github/jobs/32/logs.answer"
+# The other two have five runs with times without it.
+rm "$github/workflows/daily.yml/runs.answer"
+if record_times; then fail "the times are recorded without the runs of a workflow"; fi
+cmp -s "$times" "$workdir/good.json" || fail "the times changed without the runs of a workflow"
 
 echo "ok: the Macs that share the checks of the app run each test once, and their times are recorded"

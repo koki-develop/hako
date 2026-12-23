@@ -117,8 +117,8 @@ func attach(_ files: [URL]) async {
 /// dark desktop, and leaves nothing for macOS to start at login.
 func tidyDesktop() {
     let steps: [() throws -> Void] = [
-        { try Desktop.closeAlerts() }, Desktop.closeFinderWindows, TextEdit.quit,
-        SystemSettings.quit, StartAtLogin.remove,
+        { try Desktop.closeAlerts() }, Desktop.closeDialogs, Desktop.closeFinderWindows,
+        TextEdit.quit, SystemSettings.quit, StartAtLogin.remove,
     ]
     for step in steps {
         do {
@@ -145,9 +145,9 @@ func withHakoOverTextEdit(
 
 /// Hides the launcher Hako showed at its start and shows it again, as a person
 /// does before typing, and returns where it is. It shows every app, as nothing
-/// is typed. The launcher Hako shows when
-/// the checks start it does not always have the keyboard: macOS may leave it
-/// with the app that was in front. Option+Space gives it the keyboard.
+/// is typed. The launcher Hako shows when the checks start it does not always
+/// have the keyboard: macOS may leave it with the app that was in front.
+/// Option+Space gives it the keyboard.
 func showAgain(_ hako: Hako) async throws -> Placement {
     try await Launcher.waitShown(hako, "starting Hako shows the launcher")
     try await Keyboard.optionSpace()

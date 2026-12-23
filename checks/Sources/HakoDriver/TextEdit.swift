@@ -37,6 +37,12 @@ public enum TextEdit {
         try osascript("tell application \"TextEdit\" to activate")
     }
 
+    /// The process of TextEdit, or nil while it does not run.
+    public static func process() -> pid_t? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .map(\.processIdentifier).first(where: Desktop.isAlive)
+    }
+
     public static func quit() throws {
         try Desktop.quit(identifier)
     }

@@ -1,12 +1,14 @@
+import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import type { Hotkeys, InUse } from "../backend";
 import { Mark } from "./Mark";
 import Welcome from "./Welcome";
 
-type Values = { launcherHotkey: string; launchAtLogin: boolean };
+type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -16,11 +18,13 @@ let read: () => Values | Promise<Values>;
 let change: (change: Partial<Values>) => Values | Promise<Values>;
 // Ends choosing with the hotkey, as Rust does when the keys are pressed.
 let chosen: (hotkey: string) => void;
+// Says that the keys that were pressed are in use.
+let refused: (inUse: InUse) => void;
 let reducesMotion: boolean;
 
 beforeEach(() => {
   calls = [];
-  kept = { launcherHotkey: "⌥ Space", launchAtLogin: false };
+  kept = { hotkeys: { launcher: "⌥ Space" }, launchAtLogin: false };
   read = () => kept;
   change = (wanted) => {
     kept = { ...kept, ...wanted };
@@ -35,12 +39,15 @@ beforeEach(() => {
       if (command === "read_settings") return read();
       if (command === "change_settings")
         return change((args as { change: Partial<Values> }).change);
-      if (command === "stop_choosing_hotkey") chosen(kept.launcherHotkey);
+      if (command === "stop_choosing_hotkey") chosen(kept.hotkeys.launcher!);
+      if (command === "replace_hotkey") chosen("⇧ ⌘ V");
       if (command === "choose_hotkey") {
-        return new Promise<string>((resolve) => {
+        const { inUse } = args as { inUse: Channel<InUse> };
+        refused = (told) => act(() => inUse.onmessage(told));
+        return new Promise<Hotkeys>((resolve) => {
           chosen = (hotkey) => {
-            kept = { ...kept, launcherHotkey: hotkey };
-            resolve(hotkey);
+            kept = { ...kept, hotkeys: { launcher: hotkey } };
+            resolve(kept.hotkeys);
           };
         });
       }
@@ -215,7 +222,7 @@ test("another hotkey takes the place of the one there was", async () => {
   await goToHotkey();
   await press("ホットキーを変更");
   expect(heading()).toBe("ホットキーを変更");
-  expect(callsOf("choose_hotkey")).toEqual([{ action: "launcher" }]);
+  expect(callsOf("choose_hotkey").map((args) => args.action)).toEqual(["launcher"]);
   chosen("⌃ ⇧ K");
   await settle();
   expect(heading()).toBe("ホットキーで Hako を開く");
@@ -238,6 +245,27 @@ test("Cancel leaves the hotkey as it is", async () => {
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
 });
 
+test("keys that are in use can be taken, and another can be pressed instead", async () => {
+  await goToHotkey();
+  await press("ホットキーを変更");
+  expect(screen.queryByRole("alert")).toBeNull();
+  refused({ hotkey: "⇧ ⌘ V", by: "launcher", replaceable: true });
+  expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はランチャーで使用中");
+  expect(heading()).toBe("ホットキーを変更");
+  await press("置き換える");
+  expect(callsOf("replace_hotkey")).toHaveLength(1);
+  expect(heading()).toBe("ホットキーで Hako を開く");
+  expect(screen.getByText("⇧ ⌘ V を押してください。")).toBeTruthy();
+
+  await press("ホットキーを変更");
+  expect(screen.queryByRole("alert")).toBeNull();
+  refused({ hotkey: "⌃ K", by: "launcher", replaceable: false });
+  expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
+  chosen("⌃ ⌥ K");
+  await settle();
+  expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();
+});
+
 test("while another is chosen, the keys held down show for as long as they are", async () => {
   await goToHotkey();
   await press("ホットキーを変更");
@@ -253,7 +281,7 @@ test("while another is chosen, the keys held down show for as long as they are",
 
 test("a hotkey chosen in the settings meanwhile shows once the window has the keyboard", async () => {
   await goToHotkey();
-  kept = { ...kept, launcherHotkey: "⌃ ⌥ K" };
+  kept = { ...kept, hotkeys: { launcher: "⌃ ⌥ K" } };
   fireEvent.focus(window);
   await settle();
   expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();

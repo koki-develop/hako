@@ -1,0 +1,112 @@
+# Runs the checks of the app that are named, on one Mac, for a change that is
+# not ready for all of CI: a check that failed, or one that fails now and then.
+# How to start it is in checks/AGENTS.md. A pull request still needs all of CI
+# before it is merged.
+name: Check named
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: The checks to run, as in Hotkey/besideSpotlight Settings
+        type: string
+        required: true
+      macos:
+        description: The macOS to run them on, 26 or 27
+        type: string
+        default: "26"
+      times:
+        description: How many times to run them
+        type: string
+        default: "1"
+
+# Started again on a branch, it stops the run before, so that it does not hold
+# a Mac.
+concurrency:
+  group: check-named-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # An app that CI already made from the same files saves building it again.
+  find:
+    permissions:
+      contents: read
+      actions: read # for the artifacts of other runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      name: ${{ steps.app.outputs.name }}
+      run: ${{ steps.app.outputs.run }}
+      commit: ${{ steps.app.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/check-named-inputs.sh "$CHECKS" "$TIMES" "$MACOS"
+        env:
+          CHECKS: ${{ inputs.checks }}
+          TIMES: ${{ inputs.times }}
+          MACOS: ${{ inputs.macos }}
+      - id: app
+        run: .github/scripts/find-app.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  app:
+    needs: find
+    if: needs.find.outputs.run == ''
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_app.yml
+    # Not the key to notarize with: that is for release.yml alone.
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+  check:
+    needs: [find, app]
+    # With an app to use, the job before is skipped, and this one is not.
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: read
+      actions: read # for the app of another run
+    # The Mac with macOS 27 has no Xcode 26, so the checks are built there with
+    # the Xcode it comes with. The app is the same one, built on macOS 26.
+    runs-on: ${{ inputs.macos == '27' && 'xcode-27' || 'macos-latest' }}
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/${{ inputs.macos == '27' && 'Xcode' || 'Xcode_26.6' }}.app/Contents/Developer
+      # The commit the app says it was built from, which the checks expect in
+      # its record.
+      HAKO_COMMIT: ${{ needs.find.outputs.commit || github.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ needs.find.outputs.name }}
+          path: dmg
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: .github/scripts/check-named.sh dmg/*.dmg "$CHECKS" "$TIMES"
+        timeout-minutes: 20
+        env:
+          CHECKS: ${{ inputs.checks }}
+          TIMES: ${{ inputs.times }}
+      # What the screen and Hako looked like in each round that failed.
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: check-evidence-named
+          path: ${{ runner.temp }}/check-evidence
+          if-no-files-found: ignore
+          # A job run again replaces what its earlier run uploaded.
+          overwrite: true
+          retention-days: 7
