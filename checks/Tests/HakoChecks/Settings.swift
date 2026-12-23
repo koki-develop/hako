@@ -14,7 +14,7 @@ enum WayIn: String, CaseIterable, CustomTestStringConvertible {
         switch self {
         case .menuBar: "設定… in the menu bar"
         case .menuBarOverLauncher: "設定… in the menu bar while the launcher shows"
-        case .launcherItem: "Hako の設定 in the launcher"
+        case .launcherItem: "設定 in the launcher"
         case .launcherShortcut: "Command+comma in the launcher"
         }
     }
@@ -32,7 +32,7 @@ enum WayIn: String, CaseIterable, CustomTestStringConvertible {
             try await Keyboard.type("hako")
             if readable {
                 try await waitView(hako, "the launcher finds the settings") {
-                    $0.input == "hako" && $0.selected == "Hako の設定"
+                    $0.input == "hako" && $0.selected == "設定 Hako"
                 }
             } else {
                 try await pause(.seconds(1), while: "the launcher finds the settings")
@@ -194,7 +194,7 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                for name in ["一般", "クリップボード履歴", "GitHub", "ログイン時に起動"] {
+                for name in ["一般", "アプリ", "クリップボード履歴", "GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -351,6 +351,8 @@ extension Checks {
         func readable(_ look: MacLook) async throws {
             try await withHako(["--login"] + japanese, look: look) { hako in
                 try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.apps, in: hako)
+                try await checkTexts(hako, .apps, "\(look), in front")
                 try await SettingsWindow.show(.clipboardHistory, in: hako)
                 try await checkTexts(hako, .clipboardHistory, "\(look), in front")
                 try await SettingsWindow.show(.general, in: hako)
@@ -429,11 +431,7 @@ private func checkTexts(
 ) async throws {
     let picture = try await settledPicture(hako, of: SettingsWindow.frame)
     let selected = try SettingsWindow.buttonFrame(category.rawValue, in: hako)
-    let (setting, hotkey): (String, SettingsWindow.Hotkey) =
-        switch category {
-        case .general: ("ログイン時に起動", .launcher)
-        case .clipboardHistory: ("履歴を開く", .clipboardHistory)
-        }
+    let (setting, hotkey) = try firstSetting(of: category, hako)
     let texts: [(String, CGRect)] = [
         // The name of the category, right of its icon and inside the round
         // corners of what marks it.
@@ -444,10 +442,9 @@ private func checkTexts(
         ("the version", try SettingsWindow.textFrame("Hako \(HakoApp.version())", in: hako)),
         ("GitHub", try SettingsWindow.buttonFrame("GitHub", in: hako)),
         ("the title", try SettingsWindow.textFrame(category.rawValue, in: hako)),
-        ("the heading of the hotkey", try SettingsWindow.textFrame("ホットキー", in: hako)),
-        ("the setting", try SettingsWindow.textFrame(setting, in: hako)),
-        // Inside its round corners.
-        ("the hotkey", try SettingsWindow.hotkeyFrame(hotkey, in: hako).insetBy(dx: 8, dy: 5)),
+        ("the heading of the hotkeys", try SettingsWindow.textFrame("ホットキー", in: hako)),
+        ("the setting", setting),
+        ("the hotkey", hotkey),
     ]
     // Each is measured before any fails the check, for the log to say how all of
     // them read.
@@ -460,4 +457,33 @@ private func checkTexts(
         if !reads { unread.append("\(what) reads, \(look) (\(reading))") }
     }
     try check(unread.isEmpty, unread.joined(separator: "; "))
+}
+
+/// Where a name and a hotkey of the category are.
+private func firstSetting(
+    of category: SettingsWindow.Category, _ hako: Hako
+) throws -> (name: CGRect, hotkey: CGRect) {
+    switch category {
+    case .general:
+        return (
+            try SettingsWindow.textFrame("ログイン時に起動", in: hako),
+            // Inside its round corners.
+            try SettingsWindow.hotkeyFrame(in: hako).insetBy(dx: 8, dy: 5)
+        )
+    case .clipboardHistory:
+        return (
+            try SettingsWindow.textFrame("履歴を開く", in: hako),
+            try SettingsWindow.hotkeyFrame(.clipboardHistory, in: hako).insetBy(dx: 8, dy: 5)
+        )
+    case .apps:
+        // In the first row the name is right of the icon, and the hotkey, which no app
+        // has yet, is in the middle of the 68 points at the end.
+        guard let row = SettingsWindow.firstAppFrame(in: hako) else {
+            throw CheckFailure("the settings list no app")
+        }
+        return (
+            CGRect(x: row.minX + 41, y: row.midY - 8, width: 40, height: 16),
+            CGRect(x: row.maxX - 66, y: row.midY - 8, width: 40, height: 16)
+        )
+    }
 }

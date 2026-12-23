@@ -1,6 +1,6 @@
-//! Opening something outside Hako from the launcher: an app, or an address that an
-//! app of the Mac opens. That app takes the keyboard from the launcher, which
-//! hides.
+//! Opening something outside Hako, from the launcher or by a hotkey: an app, or an
+//! address that an app of the Mac opens. That app takes the keyboard from the
+//! launcher, which hides.
 
 mod platform;
 
@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use tauri::AppHandle;
 
+use crate::beep::beep;
 use crate::items::Outcome;
 use crate::launcher;
 
@@ -35,19 +36,7 @@ pub fn open(app: &AppHandle, found: Result<Target, String>) -> Outcome {
     // the launcher has the keyboard. macOS brings the app to the front
     // then, though Hako is not there itself.
     let asked = app.run_on_main_thread(move || {
-        let app = handle.clone();
-        let shown = match &target {
-            Target::App(path) => path.display().to_string(),
-            Target::Address(address) => address.clone(),
-        };
-        let done = move |result| {
-            record(&app, &shown, &result);
-            report.send(result);
-        };
-        match target {
-            Target::App(path) => platform::open_app(&path, done),
-            Target::Address(address) => platform::open_address(&address, done),
-        }
+        ask(&handle, target, move |result| report.send(result));
         // The opened app takes the keyboard, so this hides the window
         // alone.
         launcher::hide_window(&handle);
@@ -58,6 +47,38 @@ pub fn open(app: &AppHandle, found: Result<Target, String>) -> Outcome {
         return Outcome::now(Err(error));
     }
     outcome
+}
+
+/// Brings the app at `path` to the front, whatever is there now: its hotkey was
+/// pressed. The alert sounds when it cannot be opened, as nothing else says so.
+/// Called on the main thread.
+pub fn open_by_hotkey(app: &AppHandle, path: PathBuf) {
+    ask(app, Target::App(path), |result| {
+        if result.is_err() {
+            beep();
+        }
+    });
+    // Only now, so that what macOS brings forward is the app and not what was
+    // behind the launcher.
+    launcher::give_way(app);
+}
+
+/// Asks macOS to open the target, and hands `done` how that ended once it is
+/// recorded.
+fn ask(app: &AppHandle, target: Target, done: impl FnOnce(Result<(), String>) + Send + 'static) {
+    let app = app.clone();
+    let shown = match &target {
+        Target::App(path) => path.display().to_string(),
+        Target::Address(address) => address.clone(),
+    };
+    let done = move |result| {
+        record(&app, &shown, &result);
+        done(result);
+    };
+    match target {
+        Target::App(path) => platform::open_app(&path, done),
+        Target::Address(address) => platform::open_address(&address, done),
+    }
 }
 
 /// Records how opening ended. When it failed, no app took the keyboard the

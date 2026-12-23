@@ -396,7 +396,12 @@ mod tests {
         let history = open(&folder);
         let now = usage::now();
         let first = write(&history, files(&[REPORT, FOLDER], now - 4)).unwrap();
-        write(&history, text("another")).unwrap();
+        // Not at the time it is by now, which can be after the times below.
+        let another = Copied {
+            at: now,
+            ..text("another")
+        };
+        write(&history, another).unwrap();
         for (nth, places) in [
             [REPORT, FOLDER],
             // In another order, and as another app writes a folder.
