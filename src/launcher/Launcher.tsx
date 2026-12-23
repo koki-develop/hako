@@ -24,7 +24,8 @@ import {
 } from "./backend";
 import { isComposing, selectionStep } from "./keys";
 import { Listbox } from "./Listbox";
-import { answered, fresh, type Results, selectedHit } from "./results";
+import { NothingFound } from "./NothingFound";
+import { answered, findsNothing, fresh, type Results, selectedHit } from "./results";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
@@ -58,6 +59,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const [visible, setVisible] = useState(false);
   // Whether the input says that its list is open.
   const [expanded, setExpanded] = useState(false);
+  // Whether an input method is composing what is typed.
+  const [composing, setComposing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
@@ -98,6 +101,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // input it had last, until the new one comes.
   const empty = useCallback(() => {
     setQuery("");
+    setComposing(false);
     setResults(fresh("", emptyAnswer.current));
     search("");
     settle();
@@ -148,6 +152,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // until the list is as tall as it gets and scrolls. When the page turns to this
   // screen, the window takes its height with the turn (Screens.tsx).
   const count = results.hits.length;
+  // A kana being typed ends in a letter for a moment ("めm" on the way to "めも"),
+  // which finds nothing, so the page says so only of text that is done.
+  const nothing = findsNothing(results) && !composing;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !showing) return;
@@ -156,7 +163,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     windowHeight.current = height;
     if (shown.current) sized.current = resizeLauncher(height);
-  }, [count, showing]);
+  }, [count, nothing, showing]);
 
   // The keyboard is in the input again once the page turned back to this screen.
   useLayoutEffect(() => {
@@ -227,6 +234,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           setQuery(event.target.value);
           search(event.target.value);
         }}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
         onKeyDown={handleKeyDown}
         // The launcher exists to type into this input.
         // react-doctor-disable-next-line react-doctor/no-autofocus
@@ -250,6 +259,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           }}
         />
       )}
+      <NothingFound shown={nothing} />
     </div>
   );
 }
