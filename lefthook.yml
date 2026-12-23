@@ -53,6 +53,8 @@ pre-commit:
     # On every commit, as a glob does not see a file that is deleted.
     agents:
       run: .github/scripts/check-agents.sh
+    unique-names:
+      run: .github/scripts/unique-names.sh
     betterleaks:
       run: betterleaks git --pre-commit --staged
 
