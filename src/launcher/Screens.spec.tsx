@@ -120,7 +120,13 @@ function answerOf(command: string, { query, id }: { query: string; id: number })
       return {
         hits: apps
           .filter((name) => name.includes(query))
-          .map((name) => ({ id: `app:/${name}`, name, icon: `icon://localhost/${name}` })),
+          .map((name) => ({
+            id: `app:/${name}`,
+            name,
+            icon: `icon://localhost/${name}`,
+            place: null,
+            inside: false,
+          })),
         complete: true,
       };
     case "first_clips":

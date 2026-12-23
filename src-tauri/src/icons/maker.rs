@@ -1,10 +1,12 @@
-//! The icons of the apps: the address the page asks for one at, the look they
-//! are drawn in, and the pictures already made. Making one takes long the
-//! first time macOS is asked for it, so one thread makes them all, one at a
+//! Making the icons and keeping them: the address the page asks for one at, the
+//! look they are drawn in, and the pictures already made. Making one takes long
+//! the first time macOS is asked for it, so one thread makes them all, one at a
 //! time, and keeps them. No Tauri types.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -20,6 +22,24 @@ pub const SCHEME: &str = "icon";
 /// The picture of an icon, as a PNG.
 pub type Png = Arc<[u8]>;
 
+/// What macOS has an icon for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Subject {
+    /// An app, or anything else with a path.
+    File(PathBuf),
+    /// A type of the system (`UTType`), by its identifier.
+    Type(String),
+}
+
+impl Subject {
+    fn text(&self) -> Cow<'_, str> {
+        match self {
+            Subject::File(path) => path.to_string_lossy(),
+            Subject::Type(identifier) => identifier.into(),
+        }
+    }
+}
+
 /// When an app last changed in the two ways that tell its icon may have: its
 /// folder, which macOS goes by to read the icon again, and its Info.plist,
 /// which names the icon. A time that cannot be read is the start of 1970.
@@ -27,6 +47,15 @@ pub type Png = Arc<[u8]>;
 pub struct Changed {
     pub folder: SystemTime,
     pub info_plist: SystemTime,
+}
+
+impl Changed {
+    /// For what does not change while Hako runs, as macOS restarts the Mac to
+    /// change its own files.
+    pub const NEVER: Changed = Changed {
+        folder: SystemTime::UNIX_EPOCH,
+        info_plist: SystemTime::UNIX_EPOCH,
+    };
 }
 
 /// The look macOS draws the icons in: the appearance, and how many times
@@ -41,31 +70,62 @@ pub struct Look {
     pub style_changes: u64,
 }
 
-/// The address of the icon of the app at `path`, which last changed as
-/// `changed` says, in the look the list numbers `look`. The path is one part
-/// of it, with every character an address gives a meaning to written as a
-/// code. The times and the number are there for the page: it may keep the
-/// picture it got at an address, and an app that changed, or a new look, has
-/// another address.
-pub fn address(path: &Path, changed: Changed, look: u64) -> String {
-    let path = path.to_string_lossy();
-    let path = utf8_percent_encode(&path, NON_ALPHANUMERIC);
+/// Numbers the looks a list is made in, for the addresses of its icons. Each new
+/// look has a number of its own, so that going back to an earlier look does not
+/// give the page an address it may have kept the earlier picture of.
+#[derive(Default)]
+pub struct Numbers(Option<(Look, u64)>);
+
+impl Numbers {
+    pub fn number(&mut self, look: Look) -> u64 {
+        let number = match self.0 {
+            Some((last, number)) if last == look => number,
+            Some((_, number)) => number + 1,
+            None => 0,
+        };
+        self.0 = Some((look, number));
+        number
+    }
+}
+
+/// The address of the icon of `subject`, which last changed as `changed` says, in
+/// the look its list numbers `look`. The path is one part of it, with every
+/// character an address gives a meaning to written as a code. The times and the
+/// number are there for the page: it may keep the picture it got at an address,
+/// and an app that changed, or a new look, has another address.
+pub fn address(subject: &Subject, changed: Changed, look: u64) -> String {
+    let text = subject.text();
+    let text = utf8_percent_encode(&text, NON_ALPHANUMERIC);
     let nanos = |time: SystemTime| {
         time.duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos())
     };
     format!(
-        "{SCHEME}://localhost/{path}?v={}.{}.{look}",
+        "{SCHEME}://localhost/{text}?v={}.{}.{look}",
         nanos(changed.folder),
         nanos(changed.info_plist)
     )
 }
 
-/// The path of the app an address asks about, given the part of the address
-/// that follows the host, up to the `?`.
-pub fn path_in(address_path: &str) -> Option<String> {
-    let path = percent_decode_str(address_path.strip_prefix('/')?);
-    Some(path.decode_utf8().ok()?.into_owned())
+/// What an address asks for the icon of, given the part of the address that
+/// follows the host, up to the `?`. A path starts with a slash, and the
+/// identifier of a type has none.
+pub fn subject_in(address_path: &str) -> Option<Subject> {
+    let text = percent_decode_str(address_path.strip_prefix('/')?);
+    let text = text.decode_utf8().ok()?.into_owned();
+    Some(if text.starts_with('/') {
+        Subject::File(text.into())
+    } else {
+        Subject::Type(text)
+    })
+}
+
+/// An icon a list has: of what, when that last changed, and the look of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    pub subject: Subject,
+    pub changed: Changed,
+    pub look: Look,
 }
 
 /// What was made of the icon of an app that last changed as `changed` says,
@@ -76,41 +136,39 @@ struct Made {
     png: Option<Png>,
 }
 
-/// What was made so far, by the path of the app.
+/// What was made so far.
 #[derive(Default)]
-struct Kept(Mutex<HashMap<PathBuf, Made>>);
+struct Kept(Mutex<HashMap<Subject, Made>>);
 
 impl Kept {
-    /// What was made for the app at `path`, if that was in `look` and after
-    /// it last changed, as `changed` says.
-    fn find(&self, path: &Path, changed: Changed, look: Look) -> Option<Option<Png>> {
+    /// What was made for what is wanted, if that was in its look and after it last
+    /// changed.
+    fn find(&self, wanted: &Wanted) -> Option<Option<Png>> {
         let kept = self.0.lock().expect("the icons kept are never poisoned");
         let made = kept
-            .get(path)
-            .filter(|made| made.changed == changed && made.look == look)?;
+            .get(&wanted.subject)
+            .filter(|made| made.changed == wanted.changed && made.look == wanted.look)?;
         Some(made.png.clone())
     }
 
-    fn keep(&self, path: PathBuf, made: Made) {
+    fn keep(&self, subject: Subject, made: Made) {
         self.0
             .lock()
             .expect("the icons kept are never poisoned")
-            .insert(path, made);
+            .insert(subject, made);
     }
 }
 
 /// What the thread that makes the icons is told.
 enum Job {
-    /// The page asks for the icon of an app in `look`, and `reply` takes it.
+    /// The page asks for an icon, and `reply` takes it.
     Asked {
-        path: PathBuf,
-        changed: Changed,
-        look: Look,
+        wanted: Wanted,
         reply: Box<dyn FnOnce(Option<Png>) + Send>,
     },
-    /// These are the apps there are now, and the look they are listed in.
-    /// Their icons are made while the page asks for nothing.
-    Listed(Vec<(PathBuf, Changed)>, Look),
+    /// These are what a kind of item lists now. Their icons are made while the
+    /// page asks for nothing.
+    Listed(&'static str, Vec<Wanted>),
 }
 
 /// How long making an icon takes before the record says so.
@@ -120,12 +178,16 @@ const SLOW: Duration = Duration::from_secs(1);
 pub struct Icons {
     kept: Arc<Kept>,
     jobs: Sender<Job>,
+    /// The appearance last read, for when it cannot be.
+    pub(super) appearance: Mutex<Appearance>,
+    /// How many times macOS said the icon style changed.
+    pub(super) style_changes: AtomicU64,
 }
 
 impl Icons {
-    /// Icons that `render` makes from the path of an app, drawn in an
-    /// appearance, on a thread that runs until these are dropped.
-    pub fn new(render: impl Fn(&Path, Appearance) -> Option<Vec<u8>> + Send + 'static) -> Icons {
+    /// Icons that `render` makes, drawn in an appearance, on a thread that runs
+    /// until these are dropped.
+    pub fn new(render: impl Fn(&Subject, Appearance) -> Option<Vec<u8>> + Send + 'static) -> Icons {
         let kept = Arc::<Kept>::default();
         let (jobs, queue) = mpsc::channel();
         let maker = Maker {
@@ -133,34 +195,30 @@ impl Icons {
             render,
         };
         thread::spawn(move || maker.run(&queue));
-        Icons { kept, jobs }
+        Icons {
+            kept,
+            jobs,
+            appearance: Mutex::default(),
+            style_changes: AtomicU64::default(),
+        }
     }
 
-    /// Hands `reply` the icon of the app at `path`, which last changed as
-    /// `changed` says, drawn in `look`: at once when it is made already, and
-    /// from the thread that makes it otherwise.
-    pub fn get(
-        &self,
-        path: &Path,
-        changed: Changed,
-        look: Look,
-        reply: impl FnOnce(Option<Png>) + Send + 'static,
-    ) {
-        if let Some(png) = self.kept.find(path, changed, look) {
+    /// Hands `reply` the icon: at once when it is made already, and from the
+    /// thread that makes it otherwise.
+    pub fn get(&self, wanted: Wanted, reply: impl FnOnce(Option<Png>) + Send + 'static) {
+        if let Some(png) = self.kept.find(&wanted) {
             return reply(png);
         }
         self.tell(Job::Asked {
-            path: path.to_owned(),
-            changed,
-            look,
+            wanted,
             reply: Box::new(reply),
         });
     }
 
-    /// Makes the icons of `apps` in `look` that are not made yet, each given
-    /// with how it last changed, while nothing is asked for.
-    pub fn make_ahead(&self, apps: Vec<(PathBuf, Changed)>, look: Look) {
-        self.tell(Job::Listed(apps, look));
+    /// Makes the icons that are not made yet of what items of `kind` list, in the
+    /// place of what that kind listed before, while nothing is asked for.
+    pub fn make_ahead(&self, kind: &'static str, listed: Vec<Wanted>) {
+        self.tell(Job::Listed(kind, listed));
     }
 
     fn tell(&self, job: Job) {
@@ -176,34 +234,31 @@ struct Maker<R> {
     render: R,
 }
 
-impl<R: Fn(&Path, Appearance) -> Option<Vec<u8>>> Maker<R> {
+impl<R: Fn(&Subject, Appearance) -> Option<Vec<u8>>> Maker<R> {
     /// Does what it is told until nobody is left to tell it.
     fn run(self, queue: &Receiver<Job>) {
-        // The apps whose icons are still to be made ahead, and the look.
-        let mut ahead = VecDeque::new();
-        let mut look = Look::default();
+        // What is still to be made ahead for each kind of item, by the kind that
+        // listed first.
+        let mut ahead: Vec<(&'static str, VecDeque<Wanted>)> = Vec::new();
         loop {
             // What the page asks for goes before what is made ahead, so the
             // thread waits to be told only when nothing is left to make.
-            let job = if ahead.is_empty() {
+            let job = if ahead.iter().all(|(_, left)| left.is_empty()) {
                 queue.recv().map_err(|_| TryRecvError::Disconnected)
             } else {
                 queue.try_recv()
             };
             match job {
-                Ok(Job::Asked {
-                    path,
-                    changed,
-                    look,
-                    reply,
-                }) => reply(self.make(path, changed, look)),
-                Ok(Job::Listed(apps, listed)) => {
-                    ahead = apps.into();
-                    look = listed;
+                Ok(Job::Asked { wanted, reply }) => reply(self.make(wanted)),
+                Ok(Job::Listed(kind, listed)) => {
+                    match ahead.iter_mut().find(|(known, _)| *known == kind) {
+                        Some((_, left)) => *left = listed.into(),
+                        None => ahead.push((kind, listed.into())),
+                    }
                 }
                 Err(TryRecvError::Empty) => {
-                    if let Some((path, changed)) = ahead.pop_front() {
-                        self.make(path, changed, look);
+                    if let Some(wanted) = ahead.iter_mut().find_map(|(_, left)| left.pop_front()) {
+                        self.make(wanted);
                     }
                 }
                 Err(TryRecvError::Disconnected) => return,
@@ -211,26 +266,30 @@ impl<R: Fn(&Path, Appearance) -> Option<Vec<u8>>> Maker<R> {
         }
     }
 
-    /// The icon of the app in `look`, made unless it was made in that look
-    /// since the app changed.
-    fn make(&self, path: PathBuf, changed: Changed, look: Look) -> Option<Png> {
-        if let Some(png) = self.kept.find(&path, changed, look) {
+    /// The icon, made unless it was made in that look since its subject changed.
+    fn make(&self, wanted: Wanted) -> Option<Png> {
+        if let Some(png) = self.kept.find(&wanted) {
             return png;
         }
+        let Wanted {
+            subject,
+            changed,
+            look,
+        } = wanted;
         let started = Instant::now();
-        let png = (self.render)(&path, look.appearance).map(Png::from);
+        let png = (self.render)(&subject, look.appearance).map(Png::from);
         // macOS can take seconds to make the icons of a new style, and the
         // page waits for them.
         let took = started.elapsed();
         if took >= SLOW {
             log::info!(
                 "made the icon of {} in {} ms",
-                path.display(),
+                subject.text(),
                 took.as_millis()
             );
         }
         self.kept.keep(
-            path,
+            subject,
             Made {
                 changed,
                 look,
@@ -252,13 +311,13 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(10);
 
-    /// Icons whose picture is the path of the app, and the paths they were
-    /// made for, in order.
-    fn recording_icons() -> (Icons, Receiver<PathBuf>) {
+    /// Icons whose picture is what they are of, and what they were made for, in
+    /// order.
+    fn recording_icons() -> (Icons, Receiver<Subject>) {
         let (made, log) = mpsc::channel();
-        let icons = Icons::new(move |path, _| {
-            let _ = made.send(path.to_owned());
-            Some(path.to_string_lossy().into_owned().into_bytes())
+        let icons = Icons::new(move |subject, _| {
+            let _ = made.send(subject.clone());
+            Some(subject.text().into_owned().into_bytes())
         });
         (icons, log)
     }
@@ -272,10 +331,22 @@ mod tests {
     /// The icon `icons` hands back in `look`, waiting for it to be made.
     fn get_in(icons: &Icons, path: &str, changed: Changed, look: Look) -> Option<Png> {
         let (reply, answer) = mpsc::channel();
-        icons.get(Path::new(path), changed, look, move |png| {
+        icons.get(wanted(path, changed, look), move |png| {
             let _ = reply.send(png);
         });
         answer.recv_timeout(WAIT).expect("an answer")
+    }
+
+    fn file(path: &str) -> Subject {
+        Subject::File(path.into())
+    }
+
+    fn wanted(path: &str, changed: Changed, look: Look) -> Wanted {
+        Wanted {
+            subject: file(path),
+            changed,
+            look,
+        }
     }
 
     /// An app whose folder and Info.plist both last changed `seconds` after
@@ -290,10 +361,10 @@ mod tests {
 
     #[test]
     fn gives_each_look_another_address_that_still_names_the_app() {
-        let path = Path::new("/Applications/Visual Studio Code.app");
+        let app = file("/Applications/Visual Studio Code.app");
 
-        let first = address(path, at(1), 0);
-        let second = address(path, at(1), 1);
+        let first = address(&app, at(1), 0);
+        let second = address(&app, at(1), 1);
 
         assert_eq!(
             first,
@@ -302,11 +373,66 @@ mod tests {
         assert_ne!(second, first);
         for address in [first, second] {
             let address: tauri::http::Uri = address.parse().unwrap();
-            assert_eq!(
-                path_in(address.path()).as_deref(),
-                Some("/Applications/Visual Studio Code.app")
-            );
+            assert_eq!(subject_in(address.path()).as_ref(), Some(&app));
         }
+    }
+
+    #[test]
+    fn gives_a_type_an_address_that_names_it() {
+        let battery = Subject::Type("com.apple.graphic-icon.battery".to_owned());
+        let address = address(&battery, Changed::NEVER, 2);
+        assert!(address.ends_with("?v=0.0.2"), "{address}");
+        let address: tauri::http::Uri = address.parse().unwrap();
+        assert_eq!(subject_in(address.path()), Some(battery));
+    }
+
+    #[test]
+    fn numbers_each_new_look_and_never_goes_back_to_an_earlier_number() {
+        let light = Look::default();
+        let dark = Look {
+            appearance: Appearance::Dark,
+            ..light
+        };
+        let restyled = Look {
+            style_changes: 1,
+            ..light
+        };
+        let mut numbers = Numbers::default();
+        assert_eq!(
+            [light, light, dark, light, restyled, restyled].map(|look| numbers.number(look)),
+            [0, 0, 1, 2, 3, 3]
+        );
+    }
+
+    #[test]
+    fn makes_ahead_what_each_kind_lists() {
+        let (icons, log) = recording_icons();
+        let (go, gate) = mpsc::channel::<()>();
+        // The thread is held until both kinds have listed.
+        icons.get(
+            wanted("/Applications/A.app", at(1), Look::default()),
+            move |_| {
+                let _ = gate.recv_timeout(WAIT);
+            },
+        );
+        let listed = |path| vec![wanted(path, at(1), Look::default())];
+        icons.make_ahead("app", listed("/Applications/Gone.app"));
+        icons.make_ahead("setting", listed("/System/Sound.appex"));
+        // What a kind lists takes the place of what it listed before alone.
+        icons.make_ahead("app", listed("/Applications/B.app"));
+        go.send(()).unwrap();
+
+        let made: Vec<Subject> = (0..3)
+            .map(|_| log.recv_timeout(WAIT).expect("an icon made"))
+            .collect();
+        assert_eq!(
+            made,
+            [
+                file("/Applications/A.app"),
+                file("/Applications/B.app"),
+                file("/System/Sound.appex")
+            ]
+        );
     }
 
     #[test]
@@ -343,8 +469,8 @@ mod tests {
     #[test]
     fn makes_ahead_in_the_look_listed() {
         let (drawn, log) = mpsc::channel();
-        let icons = Icons::new(move |path, appearance| {
-            let _ = drawn.send((path.to_owned(), appearance));
+        let icons = Icons::new(move |subject, appearance| {
+            let _ = drawn.send((subject.clone(), appearance));
             Some(Vec::new())
         });
         let dark = Look {
@@ -352,11 +478,11 @@ mod tests {
             style_changes: 0,
         };
 
-        icons.make_ahead(vec![("/Applications/Notes.app".into(), at(1))], dark);
+        icons.make_ahead("app", vec![wanted("/Applications/Notes.app", at(1), dark)]);
 
         assert_eq!(
             log.recv_timeout(WAIT),
-            Ok((PathBuf::from("/Applications/Notes.app"), Appearance::Dark))
+            Ok((file("/Applications/Notes.app"), Appearance::Dark))
         );
         // Asked for in that look, it is not made again.
         assert!(get_in(&icons, "/Applications/Notes.app", at(1), dark).is_some());
@@ -374,7 +500,7 @@ mod tests {
         assert_eq!(second, first);
         assert_eq!(
             log.try_iter().collect::<Vec<_>>(),
-            [PathBuf::from("/Applications/Slack.app")]
+            [file("/Applications/Slack.app")]
         );
     }
 
@@ -427,8 +553,8 @@ mod tests {
         let (made, log) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
         let gate = Mutex::new(gate);
-        let icons = Icons::new(move |path, _| {
-            let _ = made.send(path.to_owned());
+        let icons = Icons::new(move |subject, _| {
+            let _ = made.send(subject.clone());
             // Each icon waits to be let through, so that the test decides
             // what is waiting when one is done.
             let _ = gate.lock().unwrap().recv_timeout(WAIT);
@@ -436,22 +562,17 @@ mod tests {
         });
 
         icons.make_ahead(
+            "app",
             vec![
-                ("/Applications/A.app".into(), at(1)),
-                ("/Applications/B.app".into(), at(1)),
+                wanted("/Applications/A.app", at(1), Look::default()),
+                wanted("/Applications/B.app", at(1), Look::default()),
             ],
-            Look::default(),
         );
         // A is being made. The page asks for C while B still waits its turn.
-        assert_eq!(
-            log.recv_timeout(WAIT),
-            Ok(PathBuf::from("/Applications/A.app"))
-        );
+        assert_eq!(log.recv_timeout(WAIT), Ok(file("/Applications/A.app")));
         let (reply, answer) = mpsc::channel();
         icons.get(
-            Path::new("/Applications/C.app"),
-            at(1),
-            Look::default(),
+            wanted("/Applications/C.app", at(1), Look::default()),
             move |png| {
                 let _ = reply.send(png);
             },
@@ -461,13 +582,7 @@ mod tests {
         }
 
         assert!(answer.recv_timeout(WAIT).expect("an answer").is_some());
-        assert_eq!(
-            log.recv_timeout(WAIT),
-            Ok(PathBuf::from("/Applications/C.app"))
-        );
-        assert_eq!(
-            log.recv_timeout(WAIT),
-            Ok(PathBuf::from("/Applications/B.app"))
-        );
+        assert_eq!(log.recv_timeout(WAIT), Ok(file("/Applications/C.app")));
+        assert_eq!(log.recv_timeout(WAIT), Ok(file("/Applications/B.app")));
     }
 }

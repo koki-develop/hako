@@ -1,12 +1,10 @@
 //! The apps the launcher can open, as one source of its items: having the list
 //! of them rebuilt in the look macOS draws their icons in, opening one and
 //! quitting one. The list is in `catalog`, looking for the apps on disk is in
-//! `scan`, making and keeping their icons is in `icons`, which of the running
-//! apps is one of the list is in `running`, and what only macOS can do is in
-//! `platform`.
+//! `scan`, which of the running apps is one of the list is in `running`, and what
+//! only macOS can do is in `platform`.
 
 mod catalog;
-mod icons;
 mod platform;
 mod running;
 mod scan;
@@ -15,63 +13,33 @@ mod testing;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use tauri::http::Request;
-use tauri::{AppHandle, Manager, UriSchemeResponder};
+use tauri::{AppHandle, Manager};
 
 use catalog::Catalog;
-use icons::Look;
-pub use icons::SCHEME as ICON_SCHEME;
 
 use crate::icon::with_pool;
+use crate::icons::{Icons, Subject, Wanted};
 use crate::items::{self, Action, Listed, Outcome, Source};
 use crate::launcher;
+use crate::opening::{self, Target};
 
 /// The kind of the items the apps are listed as. An app's key is its path.
 const KIND: &str = "app";
 
 /// The apps, as a source of the launcher's items. Clones share one list.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Apps(Arc<Catalog>);
 
 impl Apps {
-    /// Rebuilds the list in the new look each time macOS says the icon style
-    /// changed. Called once, on the main thread.
-    pub fn watch_icon_style(&self, app: &AppHandle) {
-        let catalog = Arc::clone(&self.0);
-        let app = app.clone();
-        platform::on_icon_style_change(move || {
-            log::info!("macOS says the icon style changed");
-            catalog.style_changes.fetch_add(1, Ordering::Relaxed);
-            items::refresh(&app);
-        });
+    pub fn new(icons: Arc<Icons>) -> Apps {
+        Apps(Arc::new(Catalog::new(icons)))
     }
 
-    /// The look macOS draws the icons in now: the appearance of the launcher,
-    /// and the icon style. When the appearance cannot be read, the one of
-    /// the list stays.
-    fn look(&self, app: &AppHandle) -> Look {
-        let appearance = match launcher::theme(app) {
-            Ok(theme) => theme.into(),
-            Err(error) => {
-                log::error!("failed to read the appearance: {error}");
-                self.0.listing().look.appearance
-            }
-        };
-        Look {
-            appearance,
-            style_changes: self.0.style_changes.load(Ordering::Relaxed),
-        }
-    }
-
-    /// Answers the page asking for an icon at an address a search returned.
-    pub fn serve_icon(&self, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
-        self.0.answer_icon(request.uri().path(), move |response| {
-            // The answer may go out from the thread that makes the icons.
-            with_pool(|| responder.respond(response));
-        });
+    /// The icon of an app in the list, if `subject` is one.
+    pub fn icon(&self, subject: &Subject) -> Option<Wanted> {
+        self.0.icon(subject)
     }
 }
 
@@ -103,7 +71,7 @@ impl Source for Apps {
     /// asked for, unless it ends in that look. Called on the main thread,
     /// where the appearance is read.
     fn refresh(&self, app: &AppHandle) {
-        let mut look = self.look(app);
+        let mut look = self.0.icons.look(app);
         let Some(mut number) = self.0.start(look) else {
             return;
         };
@@ -136,39 +104,9 @@ impl Source for Apps {
         });
     }
 
-    /// Opens the app at `path`, which has to be one the launcher listed, and
-    /// hides the launcher. macOS says later whether the app opened: that is
-    /// the outcome, and what the record keeps.
+    /// Opens the app at `path`, which has to be one the launcher listed.
     fn run(&self, app: &AppHandle, path: &str) -> Outcome {
-        let path = match listed(&self.0, path) {
-            Ok(path) => path,
-            Err(error) => {
-                log::error!("failed to open an app: {error}");
-                return Outcome::now(Err(error));
-            }
-        };
-        let (outcome, report) = Outcome::later();
-        let handle = app.clone();
-        // On the main thread, which shows and hides the launcher, and while
-        // the launcher has the keyboard. macOS brings the app to the front
-        // then, though Hako is not there itself.
-        let asked = app.run_on_main_thread(move || {
-            let app = handle.clone();
-            let opened = path.clone();
-            platform::open(&path, move |result| {
-                record_opening(&app, &opened, &result);
-                report.send(result);
-            });
-            // The opened app takes the keyboard, so this hides the window
-            // alone.
-            launcher::hide_window(&handle);
-        });
-        if let Err(error) = asked {
-            let error = format!("Hako could not ask to open an app: {error}");
-            log::error!("failed to open an app: {error}");
-            return Outcome::now(Err(error));
-        }
-        outcome
+        opening::open(app, listed(&self.0, path).map(Target::App))
     }
 
     /// An app that runs can be made to quit.
@@ -238,18 +176,6 @@ fn quit(path: &Path, action: Action) -> Result<(), String> {
     Ok(())
 }
 
-/// Records how opening the app at `path` ended. When it failed, no app took
-/// the keyboard the launcher gave up, so it goes back to the app that had it.
-fn record_opening(app: &AppHandle, path: &Path, result: &Result<(), String>) {
-    match result {
-        Ok(()) => log::info!("opened {}", path.display()),
-        Err(error) => {
-            log::error!("failed to open an app: {error}");
-            launcher::return_keyboard(app);
-        }
-    }
-}
-
 /// The path of the app at `path`, if it is in the list. Nothing else is
 /// opened.
 fn listed(catalog: &Catalog, path: &str) -> Result<PathBuf, String> {
@@ -261,12 +187,12 @@ fn listed(catalog: &Catalog, path: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::app;
+    use super::testing::{app, no_icons};
     use super::*;
 
     #[test]
     fn has_listed_the_apps_once_the_first_rebuild_has_finished() {
-        let apps = Apps(Arc::new(Catalog::new(|_, _| None)));
+        let apps = Apps(Arc::new(Catalog::new(no_icons())));
         let before = apps.listed();
         assert!(!before.complete);
         assert!(before.items.is_empty());
@@ -279,14 +205,14 @@ mod tests {
 
     #[test]
     fn has_listed_the_apps_when_a_rebuild_finds_none() {
-        let apps = Apps(Arc::new(Catalog::new(|_, _| None)));
+        let apps = Apps(Arc::new(Catalog::new(no_icons())));
         apps.0.list(vec![]);
         assert!(apps.listed().complete);
     }
 
     #[test]
     fn opens_only_apps_in_the_list() {
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         catalog.list(vec![app("/Applications/Slack.app", 0)]);
 
         assert_eq!(
@@ -300,7 +226,7 @@ mod tests {
     fn opens_an_app_by_the_key_in_the_id_a_search_returned() {
         // A name whose voiced mark is kept apart, as macOS writes file names.
         let path = "/Applications/ク\u{3099}ラフ.app";
-        let apps = Apps(Arc::new(Catalog::new(|_, _| None)));
+        let apps = Apps(Arc::new(Catalog::new(no_icons())));
         apps.0.list(vec![app(path, 0)]);
         let found = apps.0.search("グラフ");
         let (kind, key) = items::parse(found[0].id()).unwrap();

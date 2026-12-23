@@ -44,6 +44,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSAppleEventDescriptor",
   "NSAppleEventManager",
   "NSArray",
+  "NSBundle",
   "NSData",
   "NSDate",
   "NSDictionary",
@@ -103,6 +104,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
   "CFDate",
   "CFDictionary",
   "CFNumber",
+  "CFPreferences",
   "CFString",
   "CFURL",
   "CFUserNotification",
@@ -139,6 +141,8 @@ objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false,
   "UTCoreTypes",
   "UTType",
 ] }
+# Whether the Mac has a battery.
+objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["std", "ps"] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CALayer",

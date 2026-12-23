@@ -80,19 +80,44 @@ public enum SystemSettings {
     }
 
     /// Turns the switch with the name under App Background Activity, in the Login
-    /// Items pane, on or off, and quits System Settings. macOS keeps what the
-    /// switch was even when what it is for is gone.
-    public static func setBackground(_ name: String, _ on: Bool) async throws {
+    /// Items pane, on or off, until `isSet` says that macOS has it so, and quits
+    /// System Settings. macOS keeps what the switch was even when what it is for
+    /// is gone.
+    ///
+    /// Now and then macOS takes a press back: the switch shows it for a second,
+    /// and nothing was set. So what the switch shows is not enough, and a switch
+    /// that is not turned five seconds after a press is pressed again, up to three
+    /// presses in all. One that turns does so in about a second.
+    public static func setBackground(
+        _ name: String, _ on: Bool, until isSet: () -> Bool
+    ) async throws {
         try run(
             "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
         try await wait(for: "System Settings shows a switch for \(name)") {
-            backgroundSwitch(name) != nil
+            isOn(backgroundSwitch(name)) != nil
         }
-        if isOn(backgroundSwitch(name)) != on, let found = backgroundSwitch(name) {
+        let clock = ContinuousClock()
+        var presses = 0
+        var pressed = clock.now
+        var shown: Bool?
+        try await wait(
+            for: "the switch for \(name) is \(on ? "on" : "off")",
+            seen:
+                "it shows \(shown.map { $0 ? "on" : "off" } ?? "nothing"), pressed \(presses) times"
+        ) {
+            let found = backgroundSwitch(name)
+            shown = isOn(found)
+            guard let found, let shown else { return false }
+            if shown == on { return isSet() }
+            if presses > 0, clock.now - pressed < .seconds(5) { return false }
+            try check(presses < 3, "\(presses) presses did not turn the switch for \(name)")
             try press(found, name)
+            presses += 1
+            pressed = clock.now
+            return false
         }
-        try await wait(for: "the switch for \(name) is \(on ? "on" : "off")") {
-            isOn(backgroundSwitch(name)) == on
+        for press in 1..<max(presses, 1) {
+            sayAllowed("macOS did not keep press \(press) on the switch for \(name)")
         }
         try quit()
     }
@@ -136,6 +161,17 @@ public enum SystemSettings {
         } catch {
             say("could not quit System Settings: \(error)")
         }
+    }
+
+    /// What the title of its window says, which is the name of the pane it
+    /// shows, or nothing while it has no window.
+    public static func title() -> String? {
+        guard let app = process(),
+            let window = Accessibility.children(AXUIElementCreateApplication(app)).first(where: {
+                Accessibility.attribute($0, "AXRole") as? String == "AXWindow"
+            })
+        else { return nil }
+        return Accessibility.attribute(window, "AXTitle") as? String
     }
 
     public static func quit() throws {
