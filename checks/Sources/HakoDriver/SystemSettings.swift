@@ -238,10 +238,10 @@ extension SystemSettings {
         try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
         try await pause(.seconds(1), while: "the row is chosen")
         guard
-            let button = found({
-                Accessibility.attribute($0, "AXRole") as? String == "AXButton"
+            let button = found({ element in
+                Accessibility.attribute(element, "AXRole") as? String == "AXButton"
                     && ["AXTitle", "AXDescription"].contains { name in
-                        Accessibility.attribute($0, name) as? String == "Remove"
+                        Accessibility.attribute(element, name) as? String == "Remove"
                     }
             })
         else { throw CheckFailure("no button that removes") }
