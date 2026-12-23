@@ -9,6 +9,11 @@ export function openRepository(): Promise<void> {
   return invoke("open_repository");
 }
 
+// Makes a file of the log and shows it in the Finder. Rust tells the user when it cannot.
+export function showLogFile(): Promise<void> {
+  return invoke("show_log_file");
+}
+
 // The version of Hako.
 export { getVersion } from "@tauri-apps/api/app";
 

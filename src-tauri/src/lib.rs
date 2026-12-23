@@ -161,6 +161,7 @@ pub fn run() {
             items::refresh_items,
             copying::copy_answer,
             logging::record_page_error,
+            logging::export::show_log_file,
             windows::window_ready,
             settings::read_settings,
             settings::change_settings,

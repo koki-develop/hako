@@ -30,8 +30,7 @@ export function Page({ name, beside, children }: PageProps) {
   );
 }
 
-// Only rows whose names leave open what they are have a heading, and their group
-// comes after the ones without.
+// Only rows whose names leave open what they are have a heading.
 export function Group({ heading, children }: { heading?: string; children: ReactNode }) {
   return (
     <>
@@ -63,6 +62,32 @@ export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
         onClick={() => onChange(!on)}
       >
         <span className="knob" />
+      </button>
+    </div>
+  );
+}
+
+type ButtonRowProps = {
+  name: string;
+  // What the button says it does with it.
+  button: string;
+  onPress: () => void;
+};
+
+export function ButtonRow({ name, button, onPress }: ButtonRowProps) {
+  const nameId = useId();
+  const buttonId = useId();
+  return (
+    <div className="row">
+      <span id={nameId}>{name}</span>
+      <button
+        type="button"
+        id={buttonId}
+        className="push"
+        aria-labelledby={`${nameId} ${buttonId}`}
+        onClick={onPress}
+      >
+        {button}
       </button>
     </div>
   );

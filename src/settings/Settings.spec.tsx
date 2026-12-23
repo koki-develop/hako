@@ -126,11 +126,11 @@ test("says which category is shown, in the list and over its settings", async ()
 
 test("opens with the general settings, and shows those of the category that is pressed", async () => {
   await start();
-  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
   await show("クリップボード履歴");
   expect(settingsShown()).toEqual(["履歴を開く"]);
   await show("一般");
-  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
 });
 
 test("a setting keeps what was chosen while another category was shown", async () => {
@@ -266,6 +266,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
     "GitHub",
     "switch",
     "⌥ Space",
+    "Finder に表示",
   ]);
   for (const button of pressed) {
     expect(button.tagName).toBe("BUTTON");
@@ -281,6 +282,18 @@ test("GitHub is opened by Rust, and the page goes nowhere", async () => {
   expect(callsOf("open_repository")).toHaveLength(1);
   expect(location.href).toBe(before);
   expect(document.querySelector("a")).toBeNull();
+});
+
+test("each press on the button of the log has Rust make a file of it", async () => {
+  await start();
+  const button = screen.getByRole("button", { name: "ログ Finder に表示" });
+  expect(callsOf("show_log_file")).toHaveLength(0);
+  fireEvent.click(button);
+  await settle();
+  expect(callsOf("show_log_file")).toHaveLength(1);
+  fireEvent.click(button);
+  await settle();
+  expect(callsOf("show_log_file")).toHaveLength(2);
 });
 
 test("the pointer turns into a hand over a link that leaves Hako, and over nothing else", async () => {

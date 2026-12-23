@@ -210,6 +210,10 @@ button:focus-visible {
   background: light-dark(#f6f6f6, #282828);
 }
 
+.group + .group {
+  margin-top: 24px;
+}
+
 /* In line with the names of the rows under it. */
 .group-heading {
   margin: 14px 12px 10px;
@@ -296,6 +300,15 @@ button:focus-visible {
   stroke: currentColor;
   stroke-width: 1.4;
   stroke-linecap: round;
+}
+
+/* Rounder than a hotkey, as it does something at once. */
+.push {
+  flex: none;
+  height: 24px;
+  padding: 0 13px;
+  border-radius: 12px;
+  background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
 /* A line of its own under the name and the hotkey. */
@@ -509,6 +522,7 @@ svg.app-icon rect {
   .group,
   .hotkey,
   .cross,
+  .push,
   .replace,
   .search,
   .switch {
