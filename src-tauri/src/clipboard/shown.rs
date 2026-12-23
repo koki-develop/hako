@@ -7,8 +7,12 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::files;
 use super::history::Clip;
+use super::history::images::Stored;
+use super::pictures::{Icon, address_of_image};
 use super::search::{Mark, Words, fold};
+use crate::icon::Appearance;
 
 /// How long the page waits for the history before it shows without it. Someone
 /// who waits longer goes on typing in the app they are in, and the launcher
@@ -32,16 +36,92 @@ pub enum Answer {
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub id: i64,
-    pub line: String,
     pub copied_at: i64,
+    #[serde(flatten)]
+    pub shows: RowOf,
+}
+
+/// Of images or files copied at once a row shows one, and how many others there
+/// are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum RowOf {
+    Text {
+        line: String,
+    },
+    Images {
+        picture: Picture,
+        others: usize,
+    },
+    Files {
+        name: String,
+        /// The address of its icon.
+        icon: String,
+        others: usize,
+    },
+}
+
+/// An image that was copied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Picture {
+    /// Where the page gets it, once the smaller image is made.
+    pub address: Option<String>,
+    /// In pixels, as it was copied.
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Picture {
+    fn of(image: &Stored) -> Picture {
+        Picture {
+            address: image.has_small.then(|| address_of_image(image.id)),
+            width: image.about.width,
+            height: image.about.height,
+        }
+    }
 }
 
 /// The whole of what was copied, with where the words searched for are in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Whole {
-    pub text: String,
-    pub marks: Vec<Mark>,
+    pub shows: WholeOf,
     pub source_app: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum WholeOf {
+    Text { text: String, marks: Vec<Mark> },
+    Images { pictures: Vec<Picture> },
+    Files { files: Vec<File> },
+}
+
+/// A file that was copied, as it was then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct File {
+    pub name: String,
+    pub marks: Vec<Mark>,
+    /// The address of its icon.
+    pub icon: String,
+    /// The one it was in.
+    pub folder: String,
+}
+
+/// One thing that was copied, as it is read of the history.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Read {
+    pub id: i64,
+    pub clip: Clip,
+    pub what: What,
+}
+
+/// What a clip has besides its text. Of images and files there is one at least.
+#[derive(Debug, Clone, PartialEq)]
+pub enum What {
+    Text,
+    Images(Vec<Stored>),
+    /// Where each was when it was copied.
+    Files(Vec<String>),
 }
 
 #[derive(Default)]
@@ -57,6 +137,8 @@ enum Now {
     Closed,
     Open {
         round: u64,
+        /// What the icons of files are drawn in.
+        appearance: Appearance,
         clips: Clips,
         /// Whether the page shows without the history, as it took long to read.
         late: bool,
@@ -70,24 +152,97 @@ enum Clips {
 }
 
 struct Entry {
-    id: i64,
-    clip: Clip,
+    read: Read,
     /// The text to search in, made the first time it is.
     folded: OnceLock<String>,
 }
 
 impl Entry {
+    fn new(read: Read) -> Arc<Entry> {
+        Arc::new(Entry {
+            read,
+            folded: OnceLock::new(),
+        })
+    }
+
     fn folded(&self) -> &str {
-        self.folded.get_or_init(|| fold(&self.clip.text))
+        self.folded.get_or_init(|| fold(&self.read.clip.text))
+    }
+
+    fn row(&self, words: &Words, appearance: Appearance) -> Row {
+        let Read { id, clip, what } = &self.read;
+        Row {
+            id: *id,
+            copied_at: clip.copied_at,
+            shows: match what {
+                What::Text => {
+                    let folded = if words.is_empty() { "" } else { self.folded() };
+                    RowOf::Text {
+                        line: words.line(&clip.text, folded),
+                    }
+                }
+                What::Images(images) => RowOf::Images {
+                    picture: Picture::of(&images[0]),
+                    others: images.len() - 1,
+                },
+                What::Files(places) => {
+                    // The first of those that have the most of the words.
+                    let (place, name) = places
+                        .iter()
+                        .map(|place| (place, files::name(place)))
+                        .rev()
+                        .max_by_key(|(_, name)| words.how_many_are_in(&fold(name)))
+                        .expect("there is a file at least");
+                    RowOf::Files {
+                        icon: Icon::of(place, &name, appearance).address(),
+                        name,
+                        others: places.len() - 1,
+                    }
+                }
+            },
+        }
+    }
+
+    fn whole(&self, words: &Words, appearance: Appearance, home: Option<&str>) -> Whole {
+        let Read { clip, what, .. } = &self.read;
+        Whole {
+            source_app: clip.source_app.clone(),
+            shows: match what {
+                What::Text => WholeOf::Text {
+                    marks: words.marks(&clip.text),
+                    text: clip.text.clone(),
+                },
+                What::Images(images) => WholeOf::Images {
+                    pictures: images.iter().map(Picture::of).collect(),
+                },
+                What::Files(places) => {
+                    let alone = places.len() == 1;
+                    let file = |place: &String| {
+                        let name = files::name(place);
+                        let icon = Icon::of(place, &name, appearance);
+                        File {
+                            marks: words.marks(&name),
+                            icon: if alone { icon.alone() } else { icon }.address(),
+                            folder: files::folder(place, home),
+                            name,
+                        }
+                    };
+                    WholeOf::Files {
+                        files: places.iter().map(file).collect(),
+                    }
+                }
+            },
+        }
     }
 }
 
 impl Shown {
     /// The page turns to the history, as the turn `round`. What it shows is to
     /// be read then, and given to [`put`](Shown::put).
-    pub fn open(&self, round: u64) {
+    pub fn open(&self, round: u64, appearance: Appearance) {
         *self.now() = Now::Open {
             round,
+            appearance,
             clips: Clips::Reading,
             late: false,
         };
@@ -106,22 +261,16 @@ impl Shown {
     /// Takes what was read of the history for the turn `round`, None when it
     /// could not be read, unless the page turned away meanwhile. Gives whether
     /// the page shows without it already.
-    pub fn put(&self, round: u64, read: Option<Vec<(i64, Clip)>>) -> bool {
+    pub fn put(&self, round: u64, read: Option<Vec<Read>>) -> bool {
         let shows_already = match &mut *self.now() {
             Now::Open {
                 round: at,
                 clips,
                 late,
+                ..
             } if *at == round => {
                 *clips = read.map_or(Clips::Failed, |read| {
-                    let entry = |(id, clip)| {
-                        Arc::new(Entry {
-                            id,
-                            clip,
-                            folded: OnceLock::new(),
-                        })
-                    };
-                    Clips::Read(read.into_iter().map(entry).collect())
+                    Clips::Read(read.into_iter().map(Entry::new).collect())
                 });
                 *late
             }
@@ -158,6 +307,7 @@ impl Shown {
             round: at,
             clips: Clips::Reading,
             late,
+            ..
         } = &mut *now
             && *at == round
         {
@@ -180,11 +330,12 @@ impl Shown {
     pub fn search(&self, query: &str) -> Answer {
         // The lock is let go before the search, which takes a while when the
         // texts are yet to be folded.
-        let entries = match &*self.now() {
+        let (entries, appearance) = match &*self.now() {
             Now::Open {
                 clips: Clips::Read(entries),
+                appearance,
                 ..
-            } => entries.clone(),
+            } => (entries.clone(), *appearance),
             Now::Open {
                 clips: Clips::Failed,
                 ..
@@ -195,14 +346,7 @@ impl Shown {
         let clips = entries
             .iter()
             .filter(|entry| words.is_empty() || words.are_in(entry.folded()))
-            .map(|entry| {
-                let folded = if words.is_empty() { "" } else { entry.folded() };
-                Row {
-                    id: entry.id,
-                    line: words.line(&entry.clip.text, folded),
-                    copied_at: entry.clip.copied_at,
-                }
-            })
+            .map(|entry| entry.row(&words, appearance))
             .collect();
         Answer::Read {
             clips,
@@ -210,25 +354,63 @@ impl Shown {
         }
     }
 
-    /// The whole of what was copied, or None when it is not there any more.
-    pub fn whole(&self, id: i64, query: &str) -> Option<Whole> {
-        let entry = match &*self.now() {
+    /// The whole of what was copied, or None when it is not there any more. `home`
+    /// is the user's own folder.
+    pub fn whole(&self, id: i64, query: &str, home: Option<&str>) -> Option<Whole> {
+        let (entry, appearance) = match &*self.now() {
             Now::Open {
                 clips: Clips::Read(entries),
+                appearance,
                 ..
-            } => entries.iter().find(|entry| entry.id == id).cloned()?,
+            } => {
+                let entry = entries.iter().find(|entry| entry.read.id == id)?;
+                (Arc::clone(entry), *appearance)
+            }
             _ => return None,
         };
-        Some(Whole {
-            marks: Words::new(query).marks(&entry.clip.text),
-            text: entry.clip.text.clone(),
-            source_app: entry.clip.source_app.clone(),
-        })
+        Some(entry.whole(&Words::new(query), appearance, home))
+    }
+
+    /// The images of a clip are now as given. Gives whether the page may show
+    /// them. While the history is being read it waits, as what is read can be from
+    /// before.
+    pub fn put_images(&self, id: i64, images: Vec<Stored>) -> bool {
+        let mut now = self
+            .changed
+            .wait_while(self.now(), |now| {
+                matches!(
+                    now,
+                    Now::Open {
+                        clips: Clips::Reading,
+                        ..
+                    }
+                )
+            })
+            .expect("what the page shows is never poisoned");
+        let Now::Open {
+            clips: Clips::Read(entries),
+            ..
+        } = &mut *now
+        else {
+            return false;
+        };
+        // One that was deleted has none.
+        let Some(entry) = entries
+            .iter_mut()
+            .find(|entry| entry.read.id == id && !images.is_empty())
+        else {
+            return false;
+        };
+        *entry = Entry::new(Read {
+            what: What::Images(images),
+            ..entry.read.clone()
+        });
+        true
     }
 
     /// What was copied was deleted from the history.
     pub fn deleted(&self, id: i64) {
-        self.keep(|entry| entry.id != id);
+        self.keep(|entry| entry.read.id != id);
     }
 
     pub fn deleted_all(&self) {
@@ -255,35 +437,95 @@ impl Shown {
 #[cfg(test)]
 mod tests {
     use super::super::history::Kind;
+    use super::super::image::About;
     use super::*;
 
     const NOW: i64 = 1_797_000_000_000;
 
-    fn copied(texts: &[&str]) -> Option<Vec<(i64, Clip)>> {
-        let clip = |(text, id): (&&str, i64)| {
-            let clip = Clip {
-                kind: Kind::Text,
-                copied_at: NOW - id,
-                source_app: Some("com.apple.TextEdit".to_owned()),
-                text: (*text).to_owned(),
-            };
-            (id, clip)
+    const HOME: Option<&str> = Some("/Users/koki");
+
+    fn read(id: i64, kind: Kind, text: &str, what: What) -> Read {
+        let clip = Clip {
+            kind,
+            copied_at: NOW - id,
+            source_app: Some("com.apple.TextEdit".to_owned()),
+            text: text.to_owned(),
         };
-        Some(texts.iter().zip(1..).map(clip).collect())
+        Read { id, clip, what }
     }
 
-    fn open(texts: &[&str]) -> Shown {
+    fn copied(texts: &[&str]) -> Option<Vec<Read>> {
+        let read = |(text, id): (&&str, i64)| read(id, Kind::Text, text, What::Text);
+        Some(texts.iter().zip(1..).map(read).collect())
+    }
+
+    fn image(id: i64, has_small: bool) -> Stored {
+        let about = About {
+            form: "public.png".to_owned(),
+            width: 1512,
+            height: 982,
+        };
+        Stored {
+            id,
+            about,
+            has_small,
+        }
+    }
+
+    fn images(id: i64, images: Vec<Stored>) -> Read {
+        read(id, Kind::Image, "", What::Images(images))
+    }
+
+    /// Files on the desktop, a folder where the name ends with "/".
+    fn files(id: i64, names: &[&str]) -> Read {
+        let places: Vec<_> = names
+            .iter()
+            .map(|name| format!("file:///Users/koki/Desktop/{name}"))
+            .collect();
+        let names: Vec<_> = places.iter().map(|place| files::name(place)).collect();
+        read(id, Kind::Files, &names.join("\n"), What::Files(places))
+    }
+
+    fn open_with(read: Vec<Read>) -> Shown {
         let shown = Shown::default();
-        shown.open(1);
-        assert!(!shown.put(1, copied(texts)));
+        shown.open(1, Appearance::Light);
+        assert!(!shown.put(1, Some(read)));
         shown
     }
 
-    fn lines(answer: Answer) -> Vec<String> {
+    fn rows(answer: Answer) -> Vec<RowOf> {
         match answer {
-            Answer::Read { clips, .. } => clips.into_iter().map(|row| row.line).collect(),
+            Answer::Read { clips, .. } => clips.into_iter().map(|row| row.shows).collect(),
             answer => panic!("not read: {answer:?}"),
         }
+    }
+
+    fn picture(address: Option<&str>) -> Picture {
+        Picture {
+            address: address.map(ToOwned::to_owned),
+            width: 1512,
+            height: 982,
+        }
+    }
+
+    /// The name, the icon and how many others there are.
+    fn file_row(answer: Answer) -> (String, String, usize) {
+        match rows(answer).remove(0) {
+            RowOf::Files { name, icon, others } => (name, icon, others),
+            row => panic!("no files: {row:?}"),
+        }
+    }
+
+    fn open(texts: &[&str]) -> Shown {
+        open_with(copied(texts).unwrap())
+    }
+
+    fn lines(answer: Answer) -> Vec<String> {
+        let line = |row| match row {
+            RowOf::Text { line } => line,
+            row => panic!("no text: {row:?}"),
+        };
+        rows(answer).into_iter().map(line).collect()
     }
 
     fn total(answer: Answer) -> usize {
@@ -303,18 +545,24 @@ mod tests {
                 clips: vec![
                     Row {
                         id: 1,
-                        line: "third".to_owned(),
-                        copied_at: NOW - 1
+                        copied_at: NOW - 1,
+                        shows: RowOf::Text {
+                            line: "third".to_owned()
+                        }
                     },
                     Row {
                         id: 2,
-                        line: "second".to_owned(),
-                        copied_at: NOW - 2
+                        copied_at: NOW - 2,
+                        shows: RowOf::Text {
+                            line: "second".to_owned()
+                        }
                     },
                     Row {
                         id: 3,
-                        line: "first".to_owned(),
-                        copied_at: NOW - 3
+                        copied_at: NOW - 3,
+                        shows: RowOf::Text {
+                            line: "first".to_owned()
+                        }
                     },
                 ],
                 total: 3
@@ -340,14 +588,173 @@ mod tests {
         let shown = open(&["一つ目\nメモ"]);
 
         assert_eq!(
-            shown.whole(1, "めも"),
+            shown.whole(1, "めも", HOME),
             Some(Whole {
-                text: "一つ目\nメモ".to_owned(),
-                marks: vec![Mark { start: 4, end: 6 }],
+                shows: WholeOf::Text {
+                    text: "一つ目\nメモ".to_owned(),
+                    marks: vec![Mark { start: 4, end: 6 }],
+                },
                 source_app: Some("com.apple.TextEdit".to_owned()),
             })
         );
-        assert_eq!(shown.whole(2, ""), None);
+        assert_eq!(shown.whole(2, "", HOME), None);
+    }
+
+    #[test]
+    fn says_what_a_row_shows_as_the_page_reads_it() {
+        let shown = open_with(vec![
+            read(1, Kind::Text, "text", What::Text),
+            images(2, vec![image(7, false)]),
+            files(3, &["a.pdf"]),
+        ]);
+
+        assert_eq!(
+            serde_json::to_value(shown.first(1)).unwrap(),
+            serde_json::json!({
+                "state": "read",
+                "total": 3,
+                "clips": [
+                    { "id": 1, "copiedAt": NOW - 1, "kind": "text", "line": "text" },
+                    {
+                        "id": 2,
+                        "copiedAt": NOW - 2,
+                        "kind": "images",
+                        "picture": { "address": null, "width": 1512, "height": 982 },
+                        "others": 0,
+                    },
+                    {
+                        "id": 3,
+                        "copiedAt": NOW - 3,
+                        "kind": "files",
+                        "name": "a.pdf",
+                        "icon": "clipboard://localhost/file/light/56/pdf",
+                        "others": 0,
+                    },
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn shows_one_of_the_images_copied_at_once_and_all_of_them_in_the_whole() {
+        let shown = open_with(vec![images(1, vec![image(7, true), image(8, false)])]);
+
+        let first = picture(Some("clipboard://localhost/image/7"));
+        assert_eq!(
+            rows(shown.first(1)),
+            [RowOf::Images {
+                picture: first.clone(),
+                others: 1
+            }]
+        );
+        assert_eq!(
+            shown.whole(1, "", HOME).unwrap().shows,
+            WholeOf::Images {
+                pictures: vec![first, picture(None)]
+            }
+        );
+        // Nothing in an image is searched.
+        assert!(rows(shown.search("1512")).is_empty());
+    }
+
+    #[test]
+    fn has_the_picture_of_an_image_once_it_is_made() {
+        let shown = open_with(vec![images(1, vec![image(7, false)]), files(2, &["a"])]);
+
+        assert!(shown.put_images(1, vec![image(7, true)]));
+
+        let RowOf::Images { picture, .. } = rows(shown.search("")).remove(0) else {
+            panic!("no images");
+        };
+        assert!(picture.address.is_some());
+
+        // One that was deleted meanwhile, and one the page does not have.
+        assert!(!shown.put_images(1, Vec::new()));
+        assert!(!shown.put_images(3, vec![image(9, true)]));
+        shown.close();
+        assert!(!shown.put_images(1, vec![image(7, true)]));
+    }
+
+    #[test]
+    fn has_the_picture_of_an_image_that_was_made_while_the_history_was_read() {
+        let shown = Arc::new(Shown::default());
+        shown.open(1, Appearance::Light);
+        let made = {
+            let shown = Arc::clone(&shown);
+            std::thread::spawn(move || shown.put_images(1, vec![image(7, true)]))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+
+        // As it was before that.
+        shown.put(1, Some(vec![images(1, vec![image(7, false)])]));
+
+        assert!(made.join().unwrap());
+        let RowOf::Images { picture, .. } = rows(shown.search("")).remove(0) else {
+            panic!("no images");
+        };
+        assert!(picture.address.is_some());
+    }
+
+    #[test]
+    fn shows_the_file_that_was_found_with_the_icon_of_its_kind() {
+        let shown = open_with(vec![files(
+            1,
+            &["bills/", "%E8%A6%8B%E7%A9%8D.pdf", "a.PNG"],
+        )]);
+
+        for (query, name, icon) in [
+            ("", "bills", "folder/light/56/"),
+            ("bill", "bills", "folder/light/56/"),
+            ("見積", "見積.pdf", "file/light/56/pdf"),
+            ("png", "a.PNG", "file/light/56/png"),
+        ] {
+            assert_eq!(
+                file_row(shown.search(query)),
+                (name.to_owned(), format!("clipboard://localhost/{icon}"), 2),
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn shows_the_file_that_has_the_most_of_the_words() {
+        let shown = open_with(vec![files(1, &["a.pdf", "b.pdf", "b2.pdf"])]);
+
+        for (query, name) in [("pdf", "a.pdf"), ("b pdf", "b.pdf"), ("a b", "a.pdf")] {
+            assert_eq!(file_row(shown.search(query)).0, name, "{query}");
+        }
+    }
+
+    #[test]
+    fn gives_each_file_with_the_folder_it_was_in() {
+        let shown = open_with(vec![files(1, &["bills/", "a.pdf"]), files(2, &["a.pdf"])]);
+        let file = |name: &str, marks: Vec<Mark>, icon: &str| File {
+            name: name.to_owned(),
+            marks,
+            icon: format!("clipboard://localhost/{icon}"),
+            folder: "~/Desktop".to_owned(),
+        };
+
+        assert_eq!(
+            shown.whole(1, "pdf", HOME).unwrap().shows,
+            WholeOf::Files {
+                files: vec![
+                    file("bills", Vec::new(), "folder/light/56/"),
+                    file(
+                        "a.pdf",
+                        vec![Mark { start: 2, end: 5 }],
+                        "file/light/56/pdf"
+                    ),
+                ]
+            }
+        );
+        // One alone is drawn larger.
+        assert_eq!(
+            shown.whole(2, "", HOME).unwrap().shows,
+            WholeOf::Files {
+                files: vec![file("a.pdf", Vec::new(), "file/light/128/pdf")]
+            }
+        );
     }
 
     #[test]
@@ -357,7 +764,7 @@ mod tests {
         shown.deleted(2);
         assert_eq!(lines(shown.search("")), ["one", "three"]);
         assert!(lines(shown.search("two")).is_empty());
-        assert_eq!(shown.whole(2, ""), None);
+        assert_eq!(shown.whole(2, "", HOME), None);
         assert_eq!(total(shown.search("one")), 2);
 
         shown.deleted_all();
@@ -373,18 +780,18 @@ mod tests {
 
         assert!(!shown.is_open());
         assert_eq!(shown.search(""), Answer::Reading);
-        assert_eq!(shown.whole(1, ""), None);
+        assert_eq!(shown.whole(1, "", HOME), None);
     }
 
     #[test]
     fn drops_what_is_read_after_the_page_turned_away_or_turned_again() {
         let shown = Shown::default();
-        shown.open(1);
+        shown.open(1, Appearance::Light);
         shown.close();
         assert!(!shown.put(1, copied(&["old"])));
         assert_eq!(shown.search(""), Answer::Reading);
 
-        shown.open(3);
+        shown.open(3, Appearance::Light);
         assert!(!shown.put(1, copied(&["old"])));
         assert_eq!(shown.search(""), Answer::Reading);
         assert!(!shown.put(3, copied(&["new"])));
@@ -394,7 +801,7 @@ mod tests {
     #[test]
     fn waits_for_the_history_to_be_read() {
         let shown = Shown::default();
-        shown.open(1);
+        shown.open(1, Appearance::Light);
 
         std::thread::scope(|scope| {
             let first = scope.spawn(|| shown.first(1));
@@ -407,7 +814,7 @@ mod tests {
     #[test]
     fn does_not_wait_long_for_the_history() {
         let shown = Shown::default();
-        shown.open(1);
+        shown.open(1, Appearance::Light);
 
         let started = Instant::now();
         assert_eq!(shown.first(1), Answer::Reading);
@@ -421,7 +828,7 @@ mod tests {
     #[test]
     fn says_when_the_history_could_not_be_read() {
         let shown = Shown::default();
-        shown.open(1);
+        shown.open(1, Appearance::Light);
         assert!(!shown.put(1, None));
         assert_eq!(shown.first(1), Answer::Failed);
         assert_eq!(shown.search("one"), Answer::Failed);
@@ -442,7 +849,7 @@ mod tests {
     #[test]
     fn stops_waiting_when_the_page_turns_away() {
         let shown = Shown::default();
-        shown.open(1);
+        shown.open(1, Appearance::Light);
 
         std::thread::scope(|scope| {
             let started = Instant::now();
