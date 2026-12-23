@@ -44,6 +44,21 @@
         "windowEffects": {
           "effects": ["sidebar"]
         }
+      },
+      {
+        "label": "welcome",
+        "create": false,
+        "url": "welcome.html",
+        "title": "Hako へようこそ",
+        "width": 800,
+        "height": 408,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {
@@ -51,7 +66,7 @@
         "default-src": "'none'",
         "script-src": "'self'",
         "style-src": "'self'",
-        "img-src": "'self' icon:",
+        "img-src": "'self' icon: clipboard:",
         "connect-src": "ipc:",
         "base-uri": "'none'",
         "form-action": "'none'"

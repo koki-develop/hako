@@ -29,7 +29,7 @@ pub fn quit_item(app: &AppHandle, shortcut: Option<&str>) -> tauri::Result<MenuI
 /// Does what the item chosen says, in whichever menu it is.
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
     if event.id() == SETTINGS_ID {
-        settings::window::open(app);
+        settings::open(app);
     } else if event.id() == QUIT_ID {
         log::info!("quitting from the menu");
         app.exit(0);

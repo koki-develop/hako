@@ -3,8 +3,8 @@
 
 import type { ComponentType } from "react";
 
+import type { Settings } from "../useSettings";
 import General from "./General";
-import type { Settings } from "./useSettings";
 
 // What the page of a category gets: the settings, and how to change them.
 export type CategoryProps = Pick<Settings, "values" | "change" | "changed">;

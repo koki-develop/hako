@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 
+import { useChoosing } from "../useChoosing";
 import type { CategoryProps } from "./categories";
 import { Group, HotkeyRow, SwitchRow } from "./parts";
-import { useChoosing } from "./useChoosing";
 
 export default function General({ values, change, changed }: CategoryProps) {
   const onChosen = useCallback((launcherHotkey: string) => changed({ launcherHotkey }), [changed]);
@@ -13,7 +13,7 @@ export default function General({ values, change, changed }: CategoryProps) {
       <SwitchRow
         name="ログイン時に起動"
         on={values?.launchAtLogin}
-        onChange={(launchAtLogin) => change({ launchAtLogin })}
+        onChange={(launchAtLogin) => void change({ launchAtLogin })}
       />
     </Group>
   );

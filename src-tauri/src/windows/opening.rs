@@ -1,13 +1,27 @@
-//! Where the window of the settings is on its way to the screen: it is made
-//! when the user asks for the settings, and shown once its page has what to
-//! show. Pure, no Tauri types.
+//! Where a window is on its way to the screen: it is made when it is asked for,
+//! and shown once its page has what to show. Pure, no Tauri types.
 
-/// The window of the settings, from the first ask for it until it closes.
+use std::collections::HashMap;
+use std::time::Instant;
+
+/// Where each window is, by its label.
+#[derive(Debug, Default)]
+pub struct Openings(HashMap<String, Opening>);
+
+impl Openings {
+    pub fn of(&mut self, label: &str) -> &mut Opening {
+        self.0.entry(label.to_owned()).or_default()
+    }
+}
+
+/// A window, from the first ask for it until it closes.
 #[derive(Debug, Default)]
 pub struct Opening {
     stage: Stage,
     /// How many windows were made, which tells one from the one before it.
     made: u64,
+    /// When the last one was asked for.
+    asked: Option<Instant>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -21,7 +35,7 @@ enum Stage {
     Open,
 }
 
-/// What to do when the user asks for the settings.
+/// What to do when the window is asked for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Ask {
     /// Make the window, which is known by this number.
@@ -33,12 +47,13 @@ pub enum Ask {
 }
 
 impl Opening {
-    /// The user asks for the settings.
+    /// The window is asked for.
     pub fn ask(&mut self) -> Ask {
         match self.stage {
             Stage::Closed => {
                 self.stage = Stage::Preparing;
                 self.made += 1;
+                self.asked = Some(Instant::now());
                 Ask::Make(self.made)
             }
             Stage::Preparing => Ask::Wait,
@@ -51,6 +66,11 @@ impl Opening {
     #[must_use]
     pub fn page_ready(&mut self) -> bool {
         self.show()
+    }
+
+    /// How long ago the window was asked for, in milliseconds.
+    pub fn since_asked(&self) -> Option<u128> {
+        self.asked.map(|asked| asked.elapsed().as_millis())
     }
 
     /// The wait for the page of a window ran out. Says whether to show that
@@ -132,5 +152,17 @@ mod tests {
         assert_eq!(opening.ask(), Ask::Make(1));
         opening.closed();
         assert_eq!(opening.ask(), Ask::Make(2));
+    }
+
+    #[test]
+    fn a_window_waits_for_its_own_page() {
+        let mut openings = Openings::default();
+        assert_eq!(openings.of("welcome").ask(), Ask::Make(1));
+        assert_eq!(openings.of("settings").ask(), Ask::Make(1));
+        assert!(openings.of("settings").page_ready());
+        assert_eq!(openings.of("welcome").ask(), Ask::Wait);
+        openings.of("settings").closed();
+        assert!(openings.of("welcome").page_ready());
+        assert_eq!(openings.of("settings").ask(), Ask::Make(2));
     }
 }
