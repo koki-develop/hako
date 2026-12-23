@@ -190,6 +190,11 @@ impl Item {
         }
     }
 
+    /// The same item, shown as `name`, which it is not found by.
+    pub fn shown_as(self, name: String) -> Item {
+        Item { name, ..self }
+    }
+
     /// The same item, shown with where it is.
     pub fn at(self, place: String) -> Item {
         Item {
