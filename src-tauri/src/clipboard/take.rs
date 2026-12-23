@@ -1,7 +1,7 @@
 //! Taking something from the launcher, out of the history or the answer to a
 //! calculation: it goes on the clipboard, and into the app the user came from.
 
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -25,8 +25,6 @@ const KEY_WAIT: Duration = Duration::from_millis(5);
 
 #[derive(Default)]
 pub struct State {
-    /// What follows the clipboard, once it does.
-    pub(super) followed: OnceLock<Clipboard>,
     taking: Mutex<Taking>,
 }
 
@@ -168,11 +166,11 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
     }
 
     let name = what.name();
-    let state = app.state::<screen::State>();
     let (put, clip, answer) = match what {
         What::Clip(id) => {
-            let history = state.history.get().ok_or(Stop::Nothing(Nothing::Gone))?;
-            let put = put::read(history, id, how.wanted(), files::find)?;
+            let history = app.state::<screen::State>().view.history();
+            let history = history.ok_or(Stop::Nothing(Nothing::Gone))?;
+            let put = put::read(&history, id, how.wanted(), files::find)?;
             (put, Some((history, id)), None)
         }
         What::Answer(answer) => {
@@ -191,8 +189,8 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
     // Last, as what was copied until here is lost once something takes its place.
     let handle = app.clone();
     let unread = on_main_thread(app, move || {
-        let state = handle.state::<State>();
-        state.followed.get().map(Clipboard::look)
+        let clipboard = &handle.state::<screen::State>().clipboard;
+        clipboard.get().map(Clipboard::look)
     });
     if let Some(unread) = unread.ok_or(Stop::Quitting)? {
         unread.wait(COPY_WAIT);
@@ -229,8 +227,8 @@ fn put_and_leave(
     if let Some(needed) = needed {
         check_paste(app, needed)?;
     }
-    let state = app.state::<State>();
-    let followed = state.followed.get();
+    let state = app.state::<screen::State>();
+    let followed = state.clipboard.get();
     let is_put = platform::put(put, |count| {
         if let Some(followed) = followed {
             followed.put(count);

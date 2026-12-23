@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 
-import { windowReady } from "../backend";
+import { readPermissions, windowReady } from "../backend";
 import { Mark } from "../Mark";
 import { useSettings } from "../useSettings";
 import { onWelcomeFinish, welcomeFinished, welcomeShows } from "./backend";
-import { screens } from "./screens";
+import { screensFor } from "./screens";
 
 // How long the end shows once the hotkey was pressed: the square turns and gets
 // its check mark (0.54 s, in screen.css), which stays for a moment.
@@ -17,7 +17,18 @@ function Welcome() {
   const { read, values, change, hotkeysChosen } = useSettings();
   const [at, setAt] = useState(0);
   const [finishing, setFinishing] = useState(false);
+  // Nothing until it is known.
+  const [lacksPermission, setLacksPermission] = useState<boolean>();
+  const screens = screensFor(lacksPermission ?? false);
   const { key, asksForHotkey, Page } = screens[at];
+
+  useEffect(() => {
+    void readPermissions()
+      .then((permissions) => permissions.some(({ given }) => !given))
+      // Rust says why. What needs one asks for it later.
+      .catch(() => false)
+      .then(setLacksPermission);
+  }, []);
 
   useEffect(() => {
     void welcomeShows(asksForHotkey);
@@ -40,8 +51,8 @@ function Welcome() {
 
   // The window is out of sight until then, so it never shows half filled.
   useEffect(() => {
-    if (read) void windowReady();
-  }, [read]);
+    if (read && lacksPermission !== undefined) void windowReady();
+  }, [read, lacksPermission]);
 
   // Until it is asked for, the hotkey is not taken from the page, and WebKit
   // presses the button that has the keyboard with Space whatever is held too.

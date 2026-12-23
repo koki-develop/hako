@@ -42,9 +42,13 @@ fail() {
   exit 1
 }
 
-# The process of the app installed in /Applications, not of any other copy.
+# The process of the app installed in /Applications, not of any other copy, nor one
+# that Hako starts for a moment to read the clipboard, convert an image, look for
+# files or ask for a permission.
 running() {
-  pgrep -f "^$app/Contents/MacOS/" || true
+  pgrep -lf "^$app/Contents/MacOS/" |
+    grep -vE ' --(read-clipboard|convert-image|find-copied-files|tell-control|ask-for-control)( |$)' |
+    cut -d ' ' -f 1 || true
 }
 
 # Waits up to 10 seconds for a check, a function named after what it checks.

@@ -58,7 +58,7 @@ pub enum End {
     Replaced,
     /// An app put it there for a moment, for itself.
     ForAMoment,
-    /// It is nothing Hako keeps.
+    /// It is nothing Hako keeps, or Hako may not keep anything.
     NotKept,
     /// What an app gave as an image is none macOS can read.
     NoImage,

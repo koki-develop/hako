@@ -21,10 +21,19 @@ pub struct Signs {
     /// Whether the display is on and shows the desktop of the user. A Hako
     /// started while it is off or locked cannot draw the launcher beforehand.
     pub desktop_on_screen: bool,
+    /// Whether something that was copied or deleted is on its way to the file of
+    /// the clipboard history. It takes some seconds at most, so only an app that
+    /// copies without a pause could hold up an update, and the icon in the menu bar
+    /// is marked once one has waited for a day.
+    pub writing: bool,
 }
 
 pub fn in_use(signs: &Signs) -> bool {
-    signs.launcher_shown || signs.window_open || signs.untouched < REST || !signs.desktop_on_screen
+    signs.launcher_shown
+        || signs.window_open
+        || signs.untouched < REST
+        || !signs.desktop_on_screen
+        || signs.writing
 }
 
 #[cfg(test)]
@@ -36,6 +45,7 @@ mod tests {
         window_open: false,
         untouched: REST,
         desktop_on_screen: true,
+        writing: false,
     };
 
     #[test]
@@ -60,6 +70,10 @@ mod tests {
             },
             Signs {
                 desktop_on_screen: false,
+                ..LEFT_ALONE
+            },
+            Signs {
+                writing: true,
                 ..LEFT_ALONE
             },
         ] {

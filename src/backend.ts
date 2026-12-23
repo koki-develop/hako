@@ -16,7 +16,7 @@ export function windowReady(): Promise<void> {
 }
 
 // What a hotkey does.
-export type Action = "launcher";
+export type Action = "launcher" | "clipboardHistory";
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
 export type Hotkeys = Record<Action, string | null>;

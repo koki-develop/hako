@@ -15,7 +15,14 @@ import style from "./style.css?raw";
 // hidden, as it is from the start. A test looks at the list all the same.
 configure({ defaultHidden: true });
 
-type Hit = { id: string; name: string; icon: string; place: string | null; inside: boolean };
+type Hit = {
+  id: string;
+  name: string;
+  icon: string;
+  place: string | null;
+  inside: boolean;
+  lacksPermission?: boolean;
+};
 type Call = { command: string; args: Record<string, unknown> };
 
 // An app says nothing of where it is.
@@ -609,6 +616,28 @@ test("keeps the selected item by its id when two items share a name", async () =
   press({ key: "Enter" });
 
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: second.id } }]);
+});
+
+test("an item that lacks a permission says so, and running it is left to Rust", async () => {
+  const history = {
+    id: "command:clipboard-history",
+    name: "クリップボード履歴",
+    icon: "/a.svg",
+    ...alone,
+  };
+  answer = () => [{ ...history, lacksPermission: true }, notes];
+  await start();
+  expect(listed()).toEqual(["クリップボード履歴 許可が必要", "メモ"]);
+
+  press({ key: "Enter" });
+  expect(calls.filter(({ command }) => command === "run_item")).toEqual([
+    { command: "run_item", args: { id: history.id } },
+  ]);
+
+  // The user gave it, and Rust says that the items changed.
+  answer = () => [{ ...history, lacksPermission: false }, notes];
+  await act(() => emit("items-changed"));
+  expect(listed()).toEqual(["クリップボード履歴", "メモ"]);
 });
 
 test("names the list of items for assistive technology", async () => {

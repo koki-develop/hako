@@ -13,6 +13,7 @@ use log::Level;
 
 use super::image::Image;
 use super::message::{self, Content, End, Received};
+use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::watch::Found;
 use crate::usage;
@@ -42,6 +43,7 @@ pub enum What {
 
 pub struct Recorder {
     reading: Arc<Mutex<Reading>>,
+    on_the_way: OnTheWay,
     unread: Arc<Unread>,
     next: Sender<Next>,
 }
@@ -49,9 +51,9 @@ pub struct Recorder {
 /// What gets into the history next, in the order it came.
 enum Next {
     /// A copy to read, found at that time.
-    Read(Found, i64),
+    Read(Found, i64, Counted),
     /// What is known already.
-    Keep(Copied),
+    Keep(Copied, Counted),
 }
 
 #[derive(Default)]
@@ -88,9 +90,10 @@ impl Unread {
 impl Recorder {
     /// `command` starts the process that reads the copy with a count, and
     /// `keep` gets what was read. It holds up the copies after it, so it is to
-    /// hand on what takes long.
+    /// hand on what takes long. A copy is counted in `on_the_way` until then.
     pub fn new(
         command: impl Fn(i64) -> Command + Send + 'static,
+        on_the_way: OnTheWay,
         mut keep: impl FnMut(Copied) + Send + 'static,
     ) -> Recorder {
         let reading = Arc::new(Mutex::new(Reading::default()));
@@ -100,9 +103,9 @@ impl Recorder {
         let left = Arc::clone(&unread);
         thread::spawn(move || {
             for next in copies {
-                let (found, at) = match next {
-                    Next::Read(found, at) => (found, at),
-                    Next::Keep(copied) => {
+                let (found, at, _counted) = match next {
+                    Next::Read(found, at, counted) => (found, at, counted),
+                    Next::Keep(copied, _counted) => {
                         keep(copied);
                         continue;
                     }
@@ -115,6 +118,7 @@ impl Recorder {
         });
         Recorder {
             reading,
+            on_the_way,
             unread,
             next: sender,
         }
@@ -133,7 +137,8 @@ impl Recorder {
         }
         self.unread.change(|count| *count += 1);
         // It fails only once the thread panicked, which is in the record.
-        let _ = self.next.send(Next::Read(found, usage::now()));
+        let counted = self.on_the_way.count();
+        let _ = self.next.send(Next::Read(found, usage::now(), counted));
     }
 
     /// Keeps text that needs no reading, after every copy made before it.
@@ -146,8 +151,9 @@ impl Recorder {
             source: Some(source.to_owned()),
             at: usage::now(),
         };
+        let counted = self.on_the_way.count();
         // As above.
-        let _ = self.next.send(Next::Keep(copied));
+        let _ = self.next.send(Next::Keep(copied, counted));
     }
 
     pub fn unread(&self) -> Arc<Unread> {
@@ -457,7 +463,7 @@ mod tests {
         command: impl Fn(i64) -> Command + Send + 'static,
     ) -> (Recorder, Receiver<Copied>) {
         let (keep, kept) = channel();
-        let recorder = Recorder::new(command, move |copied| {
+        let recorder = Recorder::new(command, OnTheWay::default(), move |copied| {
             let _ = keep.send(copied);
         });
         (recorder, kept)

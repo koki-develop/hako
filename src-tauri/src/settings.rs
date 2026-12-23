@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::autostart::{self, Status};
-use crate::{hotkey, system, windows};
+use crate::hotkey;
+use crate::{system, windows};
 
 /// The label `tauri.conf.json` gives the window of the settings.
 const LABEL: &str = "settings";
@@ -124,7 +125,11 @@ mod tests {
 
     impl Kept for Memory {
         fn hotkeys(&self) -> hotkey::Names {
-            [(Action::Launcher, Some("⌥ Space".to_owned()))].into()
+            [
+                (Action::Launcher, Some("⌥ Space".to_owned())),
+                (Action::ClipboardHistory, None),
+            ]
+            .into()
         }
 
         fn launches_at_login(&self) -> bool {
@@ -151,7 +156,10 @@ mod tests {
         let settings = read(&kept);
         assert_eq!(
             serde_json::to_value(settings).expect("JSON"),
-            serde_json::json!({ "hotkeys": { "launcher": "⌥ Space" }, "launchAtLogin": false })
+            serde_json::json!({
+                "hotkeys": { "launcher": "⌥ Space", "clipboardHistory": null },
+                "launchAtLogin": false,
+            })
         );
     }
 

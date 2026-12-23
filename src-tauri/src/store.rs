@@ -37,6 +37,19 @@ const MIGRATIONS: &[M<'static>] = &[
 /// when Hako is started twice.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Says that the first database of this process was opened, or could not be. What
+/// opens another one on a thread of its own asks for it, as SQLCipher now and then
+/// refuses the key where two threads open the first at once (DEV-532).
+pub struct AfterFirst(());
+
+impl AfterFirst {
+    /// `open` opens the first one, and returns once it is done.
+    pub fn opening(open: impl FnOnce()) -> AfterFirst {
+        open();
+        AfterFirst(())
+    }
+}
+
 /// The open database. One connection, shared.
 pub struct Store {
     connection: Mutex<Connection>,

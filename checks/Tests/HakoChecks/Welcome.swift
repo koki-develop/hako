@@ -7,7 +7,8 @@ extension Checks {
     /// The window of the first start: from opening Hako on a Mac new to it to the
     /// launcher, and the ways out of it.
     @Suite struct Welcome {
-        /// With motion, as most Macs have it, and with the keyboard alone.
+        /// With motion, as most Macs have it, and with the keyboard alone but for
+        /// the permissions, which no key leaves without giving them.
         @Test(
             "opened for the first time, Hako asks for the settings and ends with the launcher",
             arguments: [
@@ -25,6 +26,8 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await checkReads(.login, hako)
                 try await Keyboard.press(.enter)
+                try await waitStep(.permissions, hako)
+                try await WelcomeWindow.press("あとで", in: hako)
                 try await checkReads(.hotkey, hako)
                 try await waitStartsAtLogin(true, hako)
                 try checkLine("⌥ Space を押してください。", hako)
@@ -74,6 +77,10 @@ extension Checks {
                     Launcher.windows(of: hako).isEmpty
                         && WelcomeWindow.step(of: hako) == .hello
                 }
+                try await Pressed.shiftCommandV.press()
+                try await holds("nor does Shift+Command+V", in: hako, for: .seconds(2)) {
+                    PermissionsWindow.windows(of: hako).isEmpty
+                }
 
                 try await MenuBar.choose("設定…", in: hako)
                 try await SettingsWindow.waitInFront(hako, "the settings open over the window")
@@ -105,6 +112,8 @@ extension Checks {
                     WelcomeWindow.step(of: hako) == .login
                 }
                 try await WelcomeWindow.press("起動しない", in: hako)
+                try await waitStep(.permissions, hako)
+                try await WelcomeWindow.press("あとで", in: hako)
                 try await waitStep(.hotkey, hako)
                 try await waitStartsAtLogin(false, hako)
                 try checkLine("⌃ ⌥ K を押してください。", hako)
@@ -113,6 +122,16 @@ extension Checks {
                 try await checkEnds(hako)
                 try check(
                     SettingsWindow.windows(of: hako).count == 1, "the settings are still open")
+                try await Pressed.shiftCommandV.press()
+                try await PermissionsWindow.waitInFront(
+                    hako, "Shift+Command+V asks for the permissions once the window is gone")
+                defer { try? Permission.forget() }
+                try Permission.give()
+                try await wait(for: "the switch turns on", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [true]
+                }
+                try await Pressed.shiftCommandV.press()
+                try await waitListed(hako) { $0.names.isEmpty }
             }
         }
 
@@ -271,6 +290,8 @@ private func goToHotkey(_ hako: Hako) async throws {
     try await Keyboard.press(.enter)
     try await waitStep(.login, hako)
     try await Keyboard.press(.enter)
+    try await waitStep(.permissions, hako)
+    try await WelcomeWindow.press("あとで", in: hako)
     try await waitStep(.hotkey, hako)
 }
 
