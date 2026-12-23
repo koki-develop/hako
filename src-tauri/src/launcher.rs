@@ -158,7 +158,12 @@ pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
     if !turns(&app).is_turning(round) {
         return;
     }
+    trial(&format!("the page says {round}"));
     resize_launcher(height);
+    if std::fs::read_to_string("/tmp/hako-trial-mode").is_ok_and(|mode| mode == "now") {
+        turned(&app, round);
+        return;
+    }
     let handle = app.clone();
     let asked = platform::once_drawn(&window(&app), move || turned(&handle, round));
     if let Err(error) = asked {
@@ -168,6 +173,7 @@ pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
 
 fn turned(app: &AppHandle, round: u64) {
     let wanted = turns(app).turned(round);
+    trial(&format!("turned {round}, {wanted:?}"));
     if wanted == Some(true)
         && let Err(error) = try_show(app)
     {
@@ -190,9 +196,21 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
+static TRIAL: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn trial(what: &str) {
+    if let Some(at) = *TRIAL.lock().expect("trial") {
+        log::info!(
+            "TRIAL {what}: {:.1} ms",
+            at.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+}
+
 /// Shows the launcher with the screen, or hides it when it is showing that
 /// screen. Until it is ready, nothing is on the screen to hide, so it is shown.
 pub fn toggle(app: &AppHandle, screen: Screen) {
+    *TRIAL.lock().expect("trial") = Some(Instant::now());
     let ready = readiness(app).is_ready();
     if !ready {
         show(app, screen);
@@ -370,6 +388,7 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
         platform::unhide();
     }
     panel::show()?;
+    trial("shown");
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
         .map_err(|error| error.to_string())
