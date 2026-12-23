@@ -220,8 +220,21 @@ extension Checks {
             } catch {
                 failure = error
             }
-            await attach(taken)
-            throw failure ?? CheckFailure("it went well, and fails to keep the pictures")
+            for file in taken {
+                let small = file.deletingPathExtension().appendingPathExtension("jpg")
+                try run(
+                    "/usr/bin/sips",
+                    [
+                        "-s", "format", "jpeg", "-s", "formatOptions", "85", file.path, "--out",
+                        small.path,
+                    ])
+                var rest = Substring(try Data(contentsOf: small).base64EncodedString())
+                while !rest.isEmpty {
+                    say("SHOT \(small.lastPathComponent) \(rest.prefix(4000))")
+                    rest = rest.dropFirst(4000)
+                }
+            }
+            if let failure { throw failure }
         }
 
         @Test("another hotkey opens it, also after Hako starts again, and none leaves the row")
