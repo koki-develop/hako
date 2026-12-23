@@ -164,6 +164,8 @@ fn named(dimension: Dimension, first: Counts, second: Counts) -> Counts {
         Dimension::LENGTH if is_first(&[Dimension::SPEED, Dimension::TIME]) => "km",
         Dimension::LENGTH if is_small => "cm",
         Dimension::LENGTH => "m",
+        // 8 L / 100 km is what a car uses, and nothing is that small an area.
+        Dimension::AREA if is_first(&[Dimension::VOLUME]) => return Counts::Unnamed(dimension),
         Dimension::AREA if is_small => "cm²",
         Dimension::AREA => "m²",
         Dimension::VOLUME if is_small => "cm³",
@@ -242,6 +244,12 @@ pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
         Err(Stop::Order)
     } else if expression.counts.dimension() != target.dimension {
         Err(Stop::Units)
+    } else if target.dimension == Dimension::TEMPERATURE
+        && expression.is_calculated
+        && expression.counts != Counts::Unit(target)
+    {
+        // The 10 °C of 30C - 20C are 50 °F as a temperature, and 18 as a difference.
+        Err(Stop::Unclear)
     } else {
         Ok(Calculation {
             expression,
@@ -323,7 +331,6 @@ impl Parser<'_> {
     fn product(&mut self) -> Result<Expression, Stop> {
         let mut product = self.signed()?;
         let mut is_divided = false;
-        let mut sides = 1;
         loop {
             let of = Token::Word(Word::Of);
             product = if product.is_percent && self.takes(&Token::Word(Word::Off)) {
@@ -348,14 +355,11 @@ impl Parser<'_> {
             } else if self.takes_symbol('*') {
                 let other = self.signed()?;
                 self.share(product, other)?
-            } else if let Some(Token::Symbol(sign @ ('x' | '×'))) = self.left.first() {
-                let is_letter = *sign == 'x';
-                self.left = &self.left[1..];
+            } else if self.takes_symbol('x') {
                 let other = self.signed()?;
                 let is_length = other.counts.dimension() == Dimension::LENGTH;
-                sides += 1;
-                if product.counts == Counts::Nothing && is_length && (is_letter || sides > 2) {
-                    // 50x40x30cm is a box, and not 60,000 cm.
+                if product.counts == Counts::Nothing && is_length {
+                    // 180×90cm is the size of a desk, and not 16,200 cm.
                     return Err(Stop::Unclear);
                 }
                 self.share(product, other)?
@@ -504,7 +508,7 @@ impl Parser<'_> {
         // 5 ft 10 in
         let mut last = *unit;
         while let [Token::Number(more), Token::Unit(unit, _), left @ ..] = self.left {
-            if unit.dimension != last.dimension {
+            if !unit.is_part_of(last) {
                 return Err(Stop::Units);
             }
             self.left = left;

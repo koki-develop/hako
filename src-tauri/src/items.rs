@@ -369,13 +369,14 @@ impl Items {
             .into_iter()
             .map(Hit::from)
             .collect();
+        let calculation = calculation::read(query, calculation::LIMIT);
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();
         Answer {
             hits,
             complete,
-            calculation: calculation::read(query, calculation::LIMIT),
+            calculation,
         }
     }
 

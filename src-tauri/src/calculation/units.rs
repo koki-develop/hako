@@ -99,6 +99,13 @@ impl Unit {
         }
     }
 
+    /// Whether a measurement goes on in this unit after one in `larger`: 5 ft 10 in.
+    /// The smaller units of a kind come first in the table.
+    pub fn is_part_of(&self, larger: &Unit) -> bool {
+        let place = |of: &Unit| UNITS.iter().position(|unit| unit == of);
+        self.dimension == larger.dimension && place(self) < place(larger)
+    }
+
     /// The unit shown as `shown`, which is in the table.
     pub fn shown_as(shown: &str) -> &'static Unit {
         UNITS
@@ -269,13 +276,13 @@ pub static UNITS: &[Unit] = &[
         "秒",
         "second",
         D::TIME,
-        &["s", "sec", "secs", "second", "seconds", "秒"],
+        &["s", "sec", "secs", "second", "seconds", "秒", "秒間"],
     ),
     Unit::new(
         "分",
         "minute",
         D::TIME,
-        &["min", "mins", "minute", "minutes", "分"],
+        &["min", "mins", "minute", "minutes", "分", "分間"],
     ),
     Unit::new(
         "時間",
@@ -283,7 +290,7 @@ pub static UNITS: &[Unit] = &[
         D::TIME,
         &["h", "hr", "hrs", "hour", "hours", "時間"],
     ),
-    Unit::new("日", "day", D::TIME, &["day", "days", "日"]),
+    Unit::new("日", "day", D::TIME, &["day", "days", "日", "日間"]),
     Unit::new("週間", "week", D::TIME, &["week", "weeks", "週", "週間"]),
     Unit::new(
         "cm²",

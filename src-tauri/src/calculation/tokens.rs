@@ -12,8 +12,8 @@ pub enum Token {
     Number(String),
     /// A number not typed to its end: "1,2" of 1,234.
     NumberBegun,
-    /// One of + - * / ^ ( ), or × or x, which people also write between the sides of
-    /// something.
+    /// One of + - * / ^ ( ), or x for a × or an x, which people also write between the
+    /// sides of something.
     Symbol(char),
     Root,
     Percent,
@@ -53,6 +53,9 @@ const WORDS: &[(&str, Word)] = &[
     ("オフ", Word::Off),
     ("引キ", Word::Off),
     ("ヒキ", Word::Off),
+    ("ビキ", Word::Off),
+    ("割引キ", Word::Off),
+    ("割引", Word::Off),
     ("何", Word::What),
     ("ナン", Word::What),
 ];
@@ -88,8 +91,9 @@ pub fn tidied(text: &str) -> String {
     let mut before = None;
     for c in text.trim().chars() {
         match c {
-            // NFKC would make 32 of 3². The one of cm² may become a plain 2.
-            '⁰' | '¹' | '²' | '³' | '⁴'..='⁹' if before.is_some_and(has_power) => {
+            // NFKC would make 32 of 3², and 10-3 of 10⁻³.
+            '⁰' | '¹' | '²' | '³' | '⁴'..='⁹' | '⁺' | '⁻' if before.is_some_and(has_power) =>
+            {
                 marked.push('^');
                 marked.push(c);
             }
@@ -124,9 +128,9 @@ pub fn tidied(text: &str) -> String {
     degrees_first(asked)
 }
 
-/// Whether a small digit after `c` is a power.
+/// Whether a small digit after `c` is a power, or a part of a unit, as in cm².
 fn has_power(c: char) -> bool {
-    matches!(c, '0'..='9' | '０'..='９' | ')' | '）')
+    matches!(c, '0'..='9' | '０'..='９' | ')' | '）' | 'a'..='z' | 'A'..='Z' | 'ａ'..='ｚ' | 'Ａ'..='Ｚ')
 }
 
 /// "華氏100度" as "100°F", as every other unit comes after its number.
@@ -181,7 +185,7 @@ fn next(text: &str, kana: &str, before: &[Token]) -> Option<(Token, usize)> {
     }
     let symbol = match first {
         '+' | '-' | '*' | '/' | '^' | '(' | ')' => Some(first),
-        '×' | '✕' => Some('×'),
+        '×' | '✕' => Some('x'),
         '÷' | '・' => Some('/'),
         '−' | '–' | 'ー' => Some('-'),
         'x' | 'X' if is_times(text, before) => Some('x'),

@@ -13,12 +13,12 @@ mod number;
 mod tokens;
 mod units;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
 use expression::{Calculation, Stop, parse};
-use tokens::Token;
+use tokens::{Token, Word};
 use units::{Dimension, UNITS, Unit};
 
 /// How what was typed reads, as the webview gets it.
@@ -40,8 +40,8 @@ pub struct Answer {
     pub copied: String,
 }
 
-/// How long one calculation may take. The search it is part of is on the main
-/// thread, which has everything else of Hako wait.
+/// How long the calculation of what was typed may take. The search it is part of is
+/// on the main thread, which has everything else of Hako wait.
 pub const LIMIT: Duration = Duration::from_millis(20);
 
 /// The bytes of the longest text read.
@@ -53,13 +53,15 @@ const LONGEST_ANSWER: usize = 40;
 /// How `typed` reads. While it goes on being typed, the answer is the one of what
 /// can be calculated so far.
 pub fn read(typed: &str, limit: Duration) -> Reading {
+    let started = Instant::now();
     let text = tokens::tidied(typed);
     let reading = read_tidied(&text, limit);
     // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
     let Some(before) = without_latin(&text) else {
         return reading;
     };
-    match (reading, read_tidied(before, limit)) {
+    let left = limit.saturating_sub(started.elapsed());
+    match (reading, read_tidied(before, left)) {
         (answer @ Reading::Answer(_), _) | (_, answer @ Reading::Answer(_)) => answer,
         (Reading::Other, reading) | (reading, _) => reading,
     }
@@ -99,18 +101,15 @@ fn is_date(text: &str) -> bool {
     let text = text.replace(['ー', '−', '–'], "-").replace('・', "/");
     let is_year = |number: u32| (1900..2100).contains(&number);
     let is_day = |a: u32, b: u32| a.min(b) >= 1 && a.min(b) <= 12 && a.max(b) <= 31;
-    // 26/12/23, but 26-12-23 is more often a calculation.
-    let is_short_date = |parts: &[Option<u32>]| {
-        matches!(parts, [Some(a @ 10..), Some(b @ 10..), Some(c @ 10..)]
-            if *c < 100 && *a < 100 && (is_day(*a, *b) || is_day(*b, *c)))
-    };
+    // 26/1/5, but 60/12/2 is a calculation, and 26-1-5 more often is one.
+    let is_short_year = |number: u32| (20..40).contains(&number);
     ['-', '/'].into_iter().any(|sign| {
+        let is_year = |number| is_year(number) || sign == '/' && is_short_year(number);
         let parts: Vec<Option<u32>> = text
             .split(sign)
             .map(|part| part.trim().parse().ok())
             .collect();
         match parts[..] {
-            _ if sign == '/' && is_short_date(&parts) => true,
             [Some(a), Some(b), Some(c)] => is_year(a) && is_day(b, c) || is_year(c) && is_day(a, b),
             _ => false,
         }
@@ -284,6 +283,10 @@ fn may_go_on(tokens: &[Token]) -> bool {
         let last = std::slice::from_ref(last);
         reads(last) || reads(&next) || number_goes_on(&next) || any_unit(last)
     };
+    let asks = |token: &Token| matches!(token, Token::Word(Word::To | Word::What));
+    let asked = tokens.iter().rposition(|token| !asks(token));
+    let before = &tokens[..asked.map_or(0, |last| last + 1)];
+    let has_answer = |tokens: &[Token]| parsed(tokens).is_ok_and(|read| read.question().is_some());
     match tokens.last() {
         Some(Token::Unit(_, typed) | Token::WordBegun(typed)) => {
             tokens::units_begun(typed).any(|unit| reads(&[Token::Unit(unit, typed.clone())]))
@@ -294,6 +297,8 @@ fn may_go_on(tokens: &[Token]) -> bool {
             reads(std::slice::from_ref(&one)) || number_goes_on(std::slice::from_ref(&one))
         }
         Some(Token::Symbol(')') | Token::Percent) | None => false,
+        // 1+2は asks for no unit.
+        Some(last @ Token::Word(Word::To | Word::What)) => leads_on(last) || has_answer(before),
         Some(last @ (Token::Symbol(_) | Token::Root | Token::Half | Token::Word(_))) => {
             leads_on(last)
         }
@@ -529,6 +534,9 @@ mod tests {
                 "5ft2",
                 "50x40x30cm",
                 "50×40×30 cm",
+                "180×90cm",
+                "30C - 20C to F",
+                "8 l / 100 km",
                 "5x3cm",
                 "6/2(1+2)",
                 "20C + 5F",
@@ -538,13 +546,32 @@ mod tests {
             ],
             &Reading::Unfinished,
         );
-        check_all(&["12/23/26", "26/12/23"], &Reading::Other);
+        check_all(
+            &[
+                "12/23/26",
+                "26/12/23",
+                "26/1/5",
+                "1/5/26",
+                "10 in 20 in",
+                "3 in 1 ft",
+            ],
+            &Reading::Other,
+        );
         // These mean one.
         check(&[
             ("5ft2 to cm", "157.48 cm"),
             ("5ft2 to m2", "0.4645152 m²"),
             ("1000ft2", "92.90304 m²"),
-            ("3×10cm", "30 cm"),
+            ("3*10cm", "30 cm"),
+            ("5ft²", "0.4645152 m²"),
+            ("60/12/2", "2.5"),
+            ("10⁻³", "0.001"),
+            ("5×10⁻³", "0.005"),
+            ("5000の30%割引", "3,500"),
+            ("5000の30%びき", "3,500"),
+            ("1+2は", "3"),
+            ("128×30は何", "3,840"),
+            ("2時間は何分間", "120 分"),
             ("50cm x 40cm x 30cm", "60,000 cm³"),
             ("2(1+2)/6", "1"),
             ("20C + 5C", "25 °C"),
@@ -818,7 +845,7 @@ mod tests {
         );
     }
 
-    // Names of apps that Homebrew has. One that begins with a letter is never read, and
+    // Names of apps that Homebrew has. None that begins with a letter is read, and
     // the 8x8 of "8x8 Work" is as good a calculation.
     #[test]
     fn has_no_answer_to_a_name_that_begins_with_a_number() {
