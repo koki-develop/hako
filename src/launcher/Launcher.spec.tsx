@@ -102,9 +102,10 @@ beforeEach(() => {
   );
 
   // jsdom lays nothing out, so the launcher measures as the input, 60 high,
-  // and 40 more for each app listed, up to the eight the list shows at once.
+  // and 40 more for each app listed, up to the eight the list shows at once, or
+  // for the line that says nothing is found.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const rows = this.querySelectorAll('[role="option"]').length;
+    const rows = this.querySelectorAll('[role="option"], [role="status"] > *').length;
     return DOMRect.fromRect({ width: 720, height: 60 + 40 * Math.min(rows, 8) });
   });
 });
@@ -151,6 +152,11 @@ function pointedAt(): string | undefined {
   const row = document.getElementById(id);
   expect(screen.queryAllByRole("option", { hidden: false })).toContain(row);
   return row?.textContent;
+}
+
+// What the page says of its list to the eye and to assistive technology.
+function told(): string | null {
+  return screen.getByRole("status", { hidden: false }).textContent;
 }
 
 function callsOf(command: string): Call[] {
@@ -605,6 +611,7 @@ test("names the list of items for assistive technology", async () => {
 test("shows no list, and opens nothing on Enter, when no app matches", async () => {
   answer = (query) => (query === "zzz" ? [] : everyApp);
   await start();
+  await show();
   await type("zzz");
 
   // Even with no row in it, the list would draw the line above it.
@@ -612,8 +619,122 @@ test("shows no list, and opens nothing on Enter, when no app matches", async () 
   expect(document.querySelector(".hits")).toBeNull();
 
   press({ key: "Enter" });
+  press({ key: "ArrowDown" });
+  press({ key: "ArrowUp" });
+  press({ key: "Enter" });
 
   expect(callsOf("run_item")).toEqual([]);
+  expect(told()).toBe("見つかりません");
+});
+
+test("says so when nothing is found, until something is", async () => {
+  answer = (query) => (query === "zzz" ? [] : everyApp);
+  await start();
+  await show();
+  expect(told()).toBe("");
+  // Assistive technology hears what comes into a status that is there already.
+  const status = screen.getByRole("status");
+
+  await type("zz");
+  expect(told()).toBe("");
+
+  await type("zzz");
+  expect(told()).toBe("見つかりません");
+  expect(screen.getByRole("status")).toBe(status);
+
+  await type("zz");
+  expect(told()).toBe("");
+  expect(listed()).toEqual(everyName);
+});
+
+test("does not say that nothing is found when nothing is typed", async () => {
+  answer = () => [];
+  await start();
+  await show();
+
+  expect(told()).toBe("");
+});
+
+test("says that nothing is found only once the input method is done composing", async () => {
+  answer = (query) => (query === "めm" || query === "メモリ" ? [] : [notes]);
+  await start();
+  await show();
+
+  fireEvent.compositionStart(searchInput());
+  await type("め");
+  await type("めm");
+  expect(told()).toBe("");
+  expect(listed()).toEqual([]);
+
+  await type("メモリ");
+  expect(told()).toBe("");
+
+  await act(async () => void fireEvent.compositionEnd(searchInput()));
+  expect(told()).toBe("見つかりません");
+});
+
+// Escape clears what is composed, and the composition ends before the list for the text left
+// has come.
+test.each(["", "メモ"])(
+  "does not say that nothing is found once composing is given up, back to %o",
+  async (left) => {
+    let give: (hits: Hit[]) => void = () => {};
+    answer = (query) => (query.endsWith("ぬ") ? [] : [notes]);
+    await start();
+    await show();
+    await type(left);
+    fireEvent.compositionStart(searchInput());
+    await type(`${left}ぬ`);
+    const sizes = callsOf("resize_launcher").length;
+
+    answer = () => new Promise((resolve) => (give = resolve));
+    await type(left);
+    await act(async () => void fireEvent.compositionEnd(searchInput()));
+    expect(told()).toBe("");
+    expect(callsOf("resize_launcher")).toHaveLength(sizes);
+
+    await act(async () => give([notes]));
+    expect(told()).toBe("");
+    expect(listed()).toEqual(["メモ"]);
+  },
+);
+
+test("keeps the window as it is when the next composition starts as one ends", async () => {
+  answer = (query) => (query === "" ? everyApp : []);
+  await start();
+  await show();
+  fireEvent.compositionStart(searchInput());
+  await type("メモリ");
+  const sizes = callsOf("resize_launcher").length;
+
+  fireEvent.compositionEnd(searchInput());
+  fireEvent.compositionStart(searchInput());
+  await type("メモリの");
+  expect(told()).toBe("");
+  expect(callsOf("resize_launcher")).toHaveLength(sizes);
+});
+
+test("tells assistive technology nothing of text that comes while the launcher is hidden", async () => {
+  answer = (query) => (query === "" ? everyApp : []);
+  await start();
+  await type("zzz");
+  expect(told()).toBe("");
+});
+
+test("says nothing of the text the launcher was hidden with, even while it was composed", async () => {
+  answer = (query) => (query === "" ? everyApp : []);
+  await start();
+  await show();
+  fireEvent.compositionStart(searchInput());
+  await type("zzz");
+
+  await hide();
+  await show();
+  expect(told()).toBe("");
+  expect(listed()).toEqual(everyName);
+
+  await type("zzz");
+  expect(told()).toBe("見つかりません");
 });
 
 test.each([
@@ -827,6 +948,18 @@ test("fits the window to the apps listed", async () => {
   await type("");
 
   expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 180, 220]);
+});
+
+test("fits the window to the line that says nothing is found, as it comes and goes", async () => {
+  answer = (query) => (query === "" ? everyApp : []);
+  await start();
+  await show();
+  fireEvent.compositionStart(searchInput());
+  await type("zzz");
+  await act(async () => void fireEvent.compositionEnd(searchInput()));
+  await type("");
+
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 60, 100, 220]);
 });
 
 test("fits the window as it was left when the launcher is shown again", async () => {

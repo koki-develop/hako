@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Answer } from "./backend";
-import { answered, fresh, type Results, seen, selectedHit } from "./results";
+import { answered, findsNothing, fresh, type Results, seen, selectedHit } from "./results";
 
 // Items called 1 to `count`.
 function items(count: number): Answer {
@@ -32,6 +32,12 @@ test("lists an answer from the top, with its first item selected", () => {
 
 test("selects nothing when nothing is listed", () => {
   expect(selectedHit(fresh("a", items(0)))).toBeUndefined();
+});
+
+test("finds nothing only when something is typed and no item is listed", () => {
+  expect(findsNothing(fresh("a", items(0)))).toBe(true);
+  expect(findsNothing(fresh("a", items(1)))).toBe(false);
+  expect(findsNothing(fresh("", items(0)))).toBe(false);
 });
 
 test("keeps the selected item, wherever it is in the new answer to the same search", () => {

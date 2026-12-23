@@ -24,7 +24,8 @@ import {
 } from "./backend";
 import { isComposing, selectionStep } from "./keys";
 import { Listbox } from "./Listbox";
-import { answered, fresh, type Results, selectedHit } from "./results";
+import { NothingFound } from "./NothingFound";
+import { answered, findsNothing, fresh, type Results, selectedHit } from "./results";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
@@ -58,6 +59,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const [visible, setVisible] = useState(false);
   // Whether the input says that its list is open.
   const [expanded, setExpanded] = useState(false);
+  // Whether the text the results are for was still being composed.
+  const [composed, setComposed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
@@ -66,6 +69,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // The latest answer for an empty input, put back at once each time the
   // launcher is hidden, so that no row of the text it was hidden with is left.
   const emptyAnswer = useRef(NO_ANSWER);
+  // Whether an input method is composing what is typed.
+  const composing = useRef(false);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
@@ -83,12 +88,14 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     (text: string) => {
       queryRef.current = text;
       const asked = ++searchCount.current;
+      const unfinished = composing.current;
 
       void searchItems(text).then((answer) => {
         if (asked !== searchCount.current) return;
         if (text === "") emptyAnswer.current = answer;
         see();
         setResults((current) => answered(current, text, answer));
+        setComposed(unfinished);
       });
     },
     [see],
@@ -98,6 +105,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // input it had last, until the new one comes.
   const empty = useCallback(() => {
     setQuery("");
+    composing.current = false;
     setResults(fresh("", emptyAnswer.current));
     search("");
     settle();
@@ -148,6 +156,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // until the list is as tall as it gets and scrolls. When the page turns to this
   // screen, the window takes its height with the turn (Screens.tsx).
   const count = results.hits.length;
+  // Whether the page says that nothing is found. A kana being typed ends in a letter
+  // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
+  // of text that was done when it was looked for. And VoiceOver would say it over the
+  // app in front while the launcher is hidden.
+  const nothing = visible && findsNothing(results) && !composed;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !showing) return;
@@ -156,7 +169,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     windowHeight.current = height;
     if (shown.current) sized.current = resizeLauncher(height);
-  }, [count, showing]);
+  }, [count, nothing, showing]);
 
   // The keyboard is in the input again once the page turned back to this screen.
   useLayoutEffect(() => {
@@ -227,6 +240,14 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           setQuery(event.target.value);
           search(event.target.value);
         }}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        // The text is done now, and is looked for again as such.
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          search(event.currentTarget.value);
+        }}
         onKeyDown={handleKeyDown}
         // The launcher exists to type into this input.
         // react-doctor-disable-next-line react-doctor/no-autofocus
@@ -250,6 +271,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           }}
         />
       )}
+      <NothingFound shown={nothing} />
     </div>
   );
 }

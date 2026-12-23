@@ -18,6 +18,9 @@ body,
 }
 
 .launcher {
+  /* Text beside what the user looks for. */
+  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
+
   display: flex;
   flex-direction: column;
 }
@@ -60,6 +63,18 @@ body,
   margin: 0;
   padding: var(--list-padding-top) 8px 0;
   list-style: none;
+}
+
+/* The text is where the name of an only row would be from the top, and under the text typed
+   from the side: no row starts there. */
+.nothing-found {
+  height: var(--row-height);
+  margin: 0;
+  padding: var(--list-padding-top) 20px var(--list-padding-bottom);
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  color: var(--quiet);
+  font-size: 15px;
+  line-height: var(--row-height);
 }
 
 .hit {
@@ -135,7 +150,8 @@ body,
    selected row stand out at 3:1 from what is next to them. macOS then makes
    the glass opaque as well. */
 @media (prefers-contrast: more) {
-  .hits {
+  .hits,
+  .nothing-found {
     border-top-color: color-mix(in srgb, CanvasText 55%, transparent);
   }
 
