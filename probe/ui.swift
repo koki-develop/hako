@@ -54,7 +54,7 @@ func dump() {
   }
 }
 func isSwitch(_ e: AXUIElement) -> Bool {
-  ["AXCheckBox", "AXSwitch"].contains(text(e, "AXRole"))
+  text(e, "AXSubrole") == "AXSwitch"
 }
 /// The switch whose own words, or a text on the same line, are the name.
 func switchOf(_ name: String) -> AXUIElement? {
@@ -93,7 +93,7 @@ case "open":
   process.arguments = ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"]
   try process.run()
   process.waitUntilExit()
-  let there = wait(30) { pane().contains { text($0.0, "AXValue").hasPrefix("Open at Login") } }
+  let there = wait(12) { pane().contains { text($0.0, "AXDescription") == "Open at Login" } }
   usleep(1_500_000)
   print("the pane shows: \(there)")
 case "dump": dump()
