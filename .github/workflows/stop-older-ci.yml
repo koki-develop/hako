@@ -26,6 +26,7 @@ jobs:
           persist-credentials: false
           # All the commits, to tell which is older.
           fetch-depth: 0
-      - run: .github/scripts/stop-ci.sh older "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: .github/scripts/stop-ci.sh older "$GITHUB_SHA" "$BEFORE" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}

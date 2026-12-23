@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 use crate::beep::beep;
 use crate::items::Items;
 use crate::search::Searchable;
-use crate::{launcher, opening, preferences, welcome};
+use crate::{launcher, opening, permissions, preferences, welcome};
 use apps::{App, AppHotkeys};
 use key::Hotkey;
 use listener::{End, Heard, Kept, Listener, Purpose};
@@ -327,8 +327,12 @@ pub fn search_app_hotkeys(app: AppHandle, items: tauri::State<Items>, query: Str
     }
 }
 
-/// A window that loses the keyboard hears no more keys.
+/// A window that loses the keyboard hears no more keys. The steps to a permission
+/// never have it, and may close while a hotkey is chosen in another window.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == permissions::steps::WINDOW_LABEL {
+        return;
+    }
     if matches!(event, WindowEvent::Focused(false) | WindowEvent::Destroyed) {
         stop(window.app_handle());
     }

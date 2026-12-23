@@ -27,15 +27,17 @@ extension Checks {
 
                 try TextEdit.openEmptyDocument()
                 try await TextEdit.wait(toHold: "", in: hako, "TextEdit has an empty document")
+                try await TextEdit.waitInFront(in: hako)
                 try await pressed.press()
                 try await holds("TextEdit stays in front, as it is", in: hako, for: .seconds(2)) {
-                    try Desktop.frontmostApp() == "TextEdit" && TextEdit.isOnScreen()
+                    Desktop.isInFront("TextEdit") && TextEdit.isOnScreen()
                 }
 
                 try Desktop.activateFinder()
                 try await waitFrontmost("Finder", hako, "it is asked to the front")
                 try await pressed.press()
                 try await waitFrontmost("TextEdit", hako, "its hotkey is pressed over the Finder")
+                try await TextEdit.waitInFront(in: hako)
                 try await Keyboard.type("1")
                 try await TextEdit.wait(toHold: "1", in: hako, "TextEdit has the keyboard")
 
@@ -52,6 +54,7 @@ extension Checks {
                 try await pressed.press()
                 try await Launcher.waitHidden(hako, "the hotkey of an app hides the launcher")
                 try await waitFrontmost("TextEdit", hako, "its hotkey is pressed over the launcher")
+                try await TextEdit.waitInFront(in: hako)
                 try await Keyboard.type("2")
                 try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard again")
             }
@@ -196,7 +199,7 @@ private func waitFrontmost(_ app: String, _ hako: Hako, _ when: String) async th
         for: "\(app) is in front once \(when)", in: hako,
         seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
     ) {
-        try Desktop.frontmostApp() == app
+        Desktop.isInFront(app)
     }
 }
 

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
 use crate::placement::{self, Point};
-use crate::{clipboard, displays, items, windows};
+use crate::{clipboard, displays, items, system, windows};
 use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
@@ -84,7 +84,7 @@ pub fn finish(app: &AppHandle) {
     if let Err(error) = made {
         log::error!("failed to make the launcher's panel: {error}");
     }
-    let tint = glass_tint(platform::macos_version());
+    let tint = glass_tint(system::version().major);
     match platform::finish(corner_radius(app), tint) {
         Ok(Material::LiquidGlass) => {
             log::info!(
@@ -160,7 +160,7 @@ pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
     }
     resize_launcher(height);
     let handle = app.clone();
-    let asked = platform::once_drawn(&window(&app), move || turned(&handle, round));
+    let asked = windows::once_drawn(&window(&app), move || turned(&handle, round));
     if let Err(error) = asked {
         log::error!("failed to wait for the page to draw: {error}");
     }
@@ -202,7 +202,7 @@ pub fn show_after_a_window(app: &AppHandle) {
 
 /// Hides the launcher and hands the keyboard back to the app that had it.
 /// Until the launcher is ready its panel is left alone: nothing of it is seen,
-/// and its page cannot draw off the screen.
+/// and its page, which waits for frames of the screen, has none off it.
 pub fn hide(app: &AppHandle) {
     let ready = readiness(app).hide();
     let hidden = if ready {

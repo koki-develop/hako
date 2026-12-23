@@ -293,12 +293,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn finds_the_name_of_each_pane_in_japanese_and_in_english() {
-        // As the runner is in English, the language of Hako there is too.
-        let prefer = |available: &[String], language| match language {
-            read::Language::Own => available.iter().find(|name| *name == "ja").cloned(),
-            read::Language::English => platform::preferred(available, language),
-        };
-        let panes = with_pool(|| read::panes(Path::new(PANES), &prefer));
+        let panes = with_pool(|| read::panes(Path::new(PANES), &platform::preferred_in_japanese));
         assert!(!panes.is_empty());
         for pane in &panes {
             let named = pane.faces.iter().filter_map(|face| face.name.as_ref());

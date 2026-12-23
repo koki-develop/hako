@@ -336,7 +336,7 @@ fn is_true(dictionary: &Dictionary, key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system_settings::platform::preferred;
+    use crate::system_settings::platform::preferred_in_japanese;
     use crate::testing::Folder;
 
     /// Writes a plist whose body is `body`.
@@ -419,7 +419,7 @@ mod tests {
     }
 
     fn read(folder: &Folder) -> Vec<Pane> {
-        panes(folder.path(), &preferred)
+        panes(folder.path(), &preferred_in_japanese)
     }
 
     #[test]
@@ -641,6 +641,6 @@ mod tests {
 
     #[test]
     fn finds_no_pane_in_a_folder_that_is_not_there() {
-        assert!(panes(Path::new("/no/such/folder"), &preferred).is_empty());
+        assert!(panes(Path::new("/no/such/folder"), &preferred_in_japanese).is_empty());
     }
 }
