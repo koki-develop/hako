@@ -26,12 +26,10 @@ extension Checks {
                     try await Launcher.waitHidden(hako, "opening the app hides the launcher")
 
                     try TextEdit.activate()
-                    try await wait(for: "TextEdit is in front", in: hako) {
-                        try Desktop.frontmostApp() == "TextEdit"
-                    }
+                    try await TextEdit.waitInFront(in: hako)
                     try await chooseLog(hako)
                     try await wait(for: "the Finder comes to the front", in: hako) {
-                        try Desktop.frontmostApp() == "Finder"
+                        Desktop.isInFront("Finder")
                     }
                     try await Launcher.waitHidden(hako, "the Finder takes the launcher's place")
                     try await wait(for: "the Finder has one file selected", in: hako) {
@@ -77,9 +75,7 @@ extension Checks {
                         hako, "ログのファイルを作れませんでした", "~/Library/Logs/me.koki.hako")
                     try await Launcher.waitHidden(hako, "the dialog takes the launcher's place")
                     try await press("OK", hako)
-                    try await Keyboard.type("2")
-                    try await TextEdit.wait(
-                        toHold: "12", in: hako, "the keyboard goes back to TextEdit")
+                    try await typeInTextEdit("2", hako)
                 }
             }
         }

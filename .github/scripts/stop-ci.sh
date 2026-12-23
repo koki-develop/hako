@@ -20,7 +20,9 @@
 # A run that cannot be stopped goes on, which only costs its Macs.
 #
 # usage, at the root of the repository with <commit> checked out, and for older
-# with all that came before it: stop-ci.sh <older|same> <commit>
+# with all that came before it:
+#   stop-ci.sh older <commit> <what main was before the push of it>
+#   stop-ci.sh same <commit>
 set -euo pipefail
 
 which="$1"
@@ -28,32 +30,41 @@ commit="$2"
 scripts="$(dirname "$0")"
 repo="repos/$GITHUB_REPOSITORY"
 
+# usage: made_caches <commit of a run>
+# A push has a run for its last commit alone, so what the push brought starts
+# after the commit before it that has a run. Without one, the caches count as
+# changed.
+made_caches() {
+  local before
+  before="$(grep -m1 -xFf <(cut -f3 <<<"$runs") < <(git rev-list --max-count=50 "$1^"))" || true
+  "$scripts/caches-changed.sh" "$before" "$1" 2>/dev/null
+}
+
 # usage: is_done_with <commit of a run>
 is_done_with() {
   case "$which" in
   older)
     # The runs are not in the order of the commits when two were pushed at once.
-    [[ "$1" != "$commit" ]] && git merge-base --is-ancestor "$1" "$commit" 2>/dev/null &&
-      ! "$scripts/caches-changed.sh" "$1"
+    [[ "$1" != "$commit" ]] && git merge-base --is-ancestor "$1" "$commit" 2>/dev/null && ! made_caches "$1"
     ;;
   same) [[ "$1" == "$commit" ]] ;;
   *) echo "FAILED: $which is neither older nor same" >&2 && exit 1 ;;
   esac
 }
 
-if [[ "$which" == older ]] && "$scripts/only-docs.sh"; then
+if [[ "$which" == older ]] && "$scripts/only-docs.sh" "$3"; then
   echo "Nothing is stopped: $commit changes only documents."
   exit 0
 fi
 
 if ! runs="$(gh api -X GET "$repo/actions/workflows/ci.yml/runs" -f event=push -f branch=main -F per_page=50 \
-  --jq '.workflow_runs[] | select(.status != "completed") | [.id, .head_sha] | @tsv')"; then
+  --jq '.workflow_runs[] | [.id, .status, .head_sha] | @tsv')"; then
   echo "Nothing is stopped: GitHub does not say what runs."
   exit 0
 fi
 
-while IFS=$'\t' read -r run sha; do
-  if [[ -z "$run" ]] || ! is_done_with "$sha"; then continue; fi
+while IFS=$'\t' read -r run status sha; do
+  if [[ -z "$run" || "$status" == completed ]] || ! is_done_with "$sha"; then continue; fi
   if gh api -X POST "$repo/actions/runs/$run/cancel" --silent; then
     echo "Stopped the run $run of $sha."
   else
