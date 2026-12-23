@@ -7,14 +7,21 @@ import { Group, HotkeyRow } from "./parts";
 export default function Hotkeys(settings: CategoryProps) {
   return (
     <Group>
-      <ActionRow action="launcher" name="ランチャーを開く" {...settings} />
+      <ActionRow action="launcher" name="ランチャーを開く" required {...settings} />
     </Group>
   );
 }
 
-type ActionRowProps = CategoryProps & { action: Action; name: string };
+type ActionRowProps = CategoryProps & { action: Action; name: string; required?: boolean };
 
-function ActionRow({ action, name, values, hotkeyChosen }: ActionRowProps) {
-  const choosing = useChoosing(action, hotkeyChosen);
-  return <HotkeyRow name={name} hotkey={values?.hotkeys[action]} choosing={choosing} />;
+function ActionRow({ action, name, required, values, hotkeysChosen }: ActionRowProps) {
+  const choosing = useChoosing(action, hotkeysChosen);
+  return (
+    <HotkeyRow
+      name={name}
+      hotkey={values?.hotkeys[action]}
+      required={required}
+      choosing={choosing}
+    />
+  );
 }

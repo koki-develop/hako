@@ -8,7 +8,7 @@ import General from "./General";
 import Hotkeys from "./Hotkeys";
 
 // What the page of a category gets: the settings, and how to change them.
-export type CategoryProps = Pick<Settings, "values" | "change" | "hotkeyChosen">;
+export type CategoryProps = Pick<Settings, "values" | "change" | "hotkeysChosen">;
 
 export type Category = {
   key: string;
