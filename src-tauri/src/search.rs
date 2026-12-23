@@ -61,7 +61,8 @@ const STEPS: u64 = 1024;
 /// The query is split into words at whitespace, and an item has to match
 /// every word. Symbols such as `!`, `^` and `\` are letters like any other,
 /// and case does not matter. Items come by how well they match, plus a little
-/// for use; then shortest name first, then by name, then in the order they
+/// for use; then one with a name typed in full, then shortest name shown first,
+/// then shortest of the names that matched, then by name, then in the order they
 /// were given.
 ///
 /// With no words, every item comes: the ones used lately ([`FREQUENT`]) first,
@@ -71,32 +72,53 @@ pub fn search<'a, T: Searchable + 'a>(
     query: &str,
     weight: impl Fn(&T) -> f64,
 ) -> Vec<&'a T> {
-    let pattern = words(&key(query));
+    let typed = key(query);
+    let pattern = words(&typed);
     if pattern.atoms.is_empty() {
         return everything(items, weight);
     }
+    let typed = typed.trim().to_lowercase();
     let mut matcher = Matcher::new(Config::DEFAULT);
     let mut buf = Vec::new();
 
-    let mut hits: Vec<(u64, &T)> = items
+    let mut hits: Vec<(u64, Best, &T)> = items
         .into_iter()
         .filter_map(|item| {
-            let score = item
+            let best = item
                 .keys()
                 .iter()
-                .filter_map(|key| pattern.score(Utf32Str::new(key, &mut buf), &mut matcher))
+                .filter_map(|key| {
+                    let score = pattern.score(Utf32Str::new(key, &mut buf), &mut matcher)?;
+                    Some(Best {
+                        score,
+                        in_full: key.to_lowercase() == typed,
+                        length: Reverse(key.chars().count()),
+                    })
+                })
                 .max()?;
-            Some((u64::from(score) * STEPS + added(weight(item)), item))
+            let points = u64::from(best.score) * STEPS + added(weight(item));
+            Some((points, best, item))
         })
         .collect();
-    hits.sort_by_cached_key(|&(points, item)| {
+    hits.sort_by_cached_key(|(points, best, item)| {
         (
-            Reverse(points),
+            Reverse((*points, best.in_full)),
             item.name().chars().count(),
-            NameOrder::of(item),
+            Reverse(best.length),
+            NameOrder::of(*item),
         )
     });
-    hits.into_iter().map(|(_, item)| item).collect()
+    hits.into_iter().map(|(_, _, item)| item).collect()
+}
+
+/// How the name of an item that matches best does: the shortest of them when
+/// several match as well.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Best {
+    score: u32,
+    /// Whether the whole name was typed, which adds nothing to the score.
+    in_full: bool,
+    length: Reverse<usize>,
 }
 
 /// Whether `query` has no words to find, as when nothing is typed: then
@@ -370,6 +392,31 @@ mod tests {
                 "計算機",
             ]
         );
+    }
+
+    #[test]
+    fn puts_a_name_typed_in_full_first() {
+        // Both start with what is typed.
+        let items = vec![
+            item("Login Items", &["ログイン項目"]),
+            item("The Record of Hako", &["ログ", "Log", "Hako Logs"]),
+        ];
+        for query in ["ログ", "ろぐ", "log", "LOG", "ｌｏｇ", "log "] {
+            assert_eq!(
+                names(&items, query),
+                ["The Record of Hako", "Login Items"],
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn puts_the_shorter_of_the_names_that_matched_first_when_those_shown_are_as_long() {
+        let items = vec![item("Hako A", &[]), item("Hako B", &["Hako"])];
+        assert_eq!(names(&items, "ha"), ["Hako B", "Hako A"]);
+        // The name shown goes first.
+        let items = vec![item("Hako A", &["Settings"]), item("Mac", &["Settings B"])];
+        assert_eq!(names(&items, "set"), ["Mac", "Hako A"]);
     }
 
     #[test]

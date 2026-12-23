@@ -1,7 +1,7 @@
 # The checks of every build: lint and test the code, have _app.yml build and
 # sign the app, and check it. It runs only when another workflow calls it:
-# ci.yml on every pull request and push to main, and release.yml for a release,
-# which has it notarize the app too.
+# ci.yml on every pull request and push to main, daily.yml every morning on
+# main, and release.yml for a release, which has it notarize the app too.
 name: Verify
 
 permissions: {}
@@ -27,6 +27,10 @@ on:
       # The jobs that need the app are skipped along with it.
       macos:
         description: Run the jobs on macOS, and not only those on Linux
+        type: boolean
+        default: true
+      check-app:
+        description: Check the app that is built, and not only build and sign it
         type: boolean
         default: true
     # None is required, so that a pull request without the secrets (from a
@@ -62,6 +66,7 @@ jobs:
       - run: .github/scripts/check-update-settings.sh
       - run: .github/scripts/check-agents.sh
       - run: .github/scripts/check-delete-stale-branches.sh
+      - run: .github/scripts/check-passed-in-pull-request.sh
       - run: bun run fmt:check
       - run: cargo fmt --check
         working-directory: src-tauri
@@ -137,6 +142,7 @@ jobs:
   # What the app and the disk image are: how they are signed (and notarized,
   # when they were), what the app holds, and the cask that installs it.
   package:
+    if: inputs.check-app
     needs: app
     permissions:
       contents: read
@@ -167,6 +173,7 @@ jobs:
   # run at the same time: each takes its part of the tests (check-app.sh), so
   # that together they run them all.
   check:
+    if: inputs.check-app
     needs: app
     name: check (${{ matrix.shard }}/${{ strategy.job-total }})
     permissions:
@@ -208,6 +215,7 @@ jobs:
   # Updates an old Hako to the one this run built, from the archive a release
   # would carry, and checks what it does when that fails.
   check-update:
+    if: inputs.check-app
     needs: app
     permissions:
       contents: read

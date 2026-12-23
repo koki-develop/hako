@@ -24,12 +24,14 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude).github/scripts/delete-stale-branches.sh' \
   ':(exclude).github/scripts/find-app.sh' \
   ':(exclude).github/scripts/only-docs.sh' \
+  ':(exclude).github/scripts/passed-in-pull-request.sh' \
   ':(exclude).github/scripts/record-times.sh' \
   ':(exclude).github/scripts/sign-update.sh' \
   ':(exclude).github/scripts/verify-update.sh' \
   ':(exclude).github/workflows/_verify.yml' \
   ':(exclude).github/workflows/check-named.yml' \
   ':(exclude).github/workflows/ci.yml' \
+  ':(exclude).github/workflows/daily.yml' \
   ':(exclude).github/workflows/delete-stale-branches.yml' \
   ':(exclude).github/workflows/release.yml')"
 git hash-object --stdin <<<"$files"
