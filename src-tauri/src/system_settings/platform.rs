@@ -12,30 +12,34 @@ mod imp {
         IOPSCopyPowerSourcesInfo, IOPSCopyPowerSourcesList, IOPSGetPowerSourceDescription,
     };
 
-    use crate::system_settings::read::{Language, is_same};
-
-    /// Which of `available` macOS takes for the language.
-    pub fn preferred(available: &[String], language: Language) -> Option<String> {
+    /// The languages Hako is in, the one it shows first.
+    pub fn own() -> Vec<String> {
         autoreleasepool(|_| {
-            let wanted = match language {
-                Language::Own => NSBundle::mainBundle().preferredLocalizations(),
-                Language::English => NSArray::from_retained_slice(&[NSString::from_str("en")]),
+            NSBundle::mainBundle()
+                .preferredLocalizations()
+                .iter()
+                .map(|language| language.to_string())
+                .collect()
+        })
+    }
+
+    /// The one macOS takes of `available` for someone who reads `wanted`. When none
+    /// will do it gives any, and of an empty list one that is `wanted`.
+    pub fn choose(available: &[String], wanted: &[String]) -> Option<String> {
+        autoreleasepool(|_| {
+            let array = |languages: &[String]| {
+                let languages: Vec<_> = languages
+                    .iter()
+                    .map(|language| NSString::from_str(language))
+                    .collect();
+                NSArray::from_retained_slice(&languages)
             };
-            let available: Vec<_> = available
-                .iter()
-                .map(|language| NSString::from_str(language))
-                .collect();
-            let chosen = NSBundle::preferredLocalizationsFromArray_forPreferences(
-                &NSArray::from_retained_slice(&available),
-                Some(&wanted),
+            NSBundle::preferredLocalizationsFromArray_forPreferences(
+                &array(available),
+                Some(&array(wanted)),
             )
-            .firstObject()?
-            .to_string();
-            // With none that will do, macOS gives any.
-            wanted
-                .iter()
-                .any(|wanted| is_same(&wanted.to_string(), &chosen))
-                .then_some(chosen)
+            .firstObject()
+            .map(|chosen| chosen.to_string())
         })
     }
 
@@ -86,16 +90,16 @@ mod imp {
 /// Hako is, and know nothing of the machine.
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use crate::system_settings::read::{Language, is_same};
+    use crate::system_settings::read::is_same;
 
-    pub fn preferred(available: &[String], language: Language) -> Option<String> {
-        let wanted = match language {
-            Language::Own => "ja",
-            Language::English => "en",
-        };
+    pub fn own() -> Vec<String> {
+        vec!["ja".to_owned()]
+    }
+
+    pub fn choose(available: &[String], wanted: &[String]) -> Option<String> {
         available
             .iter()
-            .filter(|language| is_same(language, wanted))
+            .filter(|language| wanted.iter().any(|wanted| is_same(language, wanted)))
             .min()
             .cloned()
     }
@@ -109,12 +113,38 @@ mod imp {
     }
 }
 
-pub use imp::{has_battery, preference, preferred};
+use super::read::{Language, is_same};
+pub use imp::{has_battery, preference};
 
-#[cfg(all(test, target_os = "macos"))]
+/// Which of `available` to take for the language, if one will do.
+pub fn preferred(available: &[String], language: Language) -> Option<String> {
+    match language {
+        Language::Own => one_of(available, &imp::own()),
+        Language::English => one_of(available, &["en".to_owned()]),
+    }
+}
+
+/// The same for a Hako in Japanese, as the app is. A test runs outside the app, where
+/// macOS has it in the language of the Mac.
+#[cfg(test)]
+pub fn preferred_in_japanese(available: &[String], language: Language) -> Option<String> {
+    match language {
+        Language::Own => one_of(available, &["ja".to_owned()]),
+        Language::English => preferred(available, language),
+    }
+}
+
+/// The one of `available` that is best for someone who reads `wanted`, unless they
+/// read none of them.
+fn one_of(available: &[String], wanted: &[String]) -> Option<String> {
+    imp::choose(available, wanted).filter(|chosen| {
+        available.contains(chosen) && wanted.iter().any(|wanted| is_same(wanted, chosen))
+    })
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system_settings::read::Language;
 
     fn chosen(available: &[&str]) -> Option<String> {
         let available: Vec<String> = available.iter().map(ToString::to_string).collect();
@@ -129,6 +159,7 @@ mod tests {
         assert_eq!(chosen(&[]), None);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn tells_a_setting_that_is_on_from_one_nobody_set() {
         let domain = format!("me.koki.hako.tests.{}", std::process::id());
@@ -147,6 +178,7 @@ mod tests {
         assert!(on);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn tells_whether_there_is_a_battery_as_macos_does() {
         let said = std::process::Command::new("/usr/bin/pmset")
