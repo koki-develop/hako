@@ -204,6 +204,7 @@ extension Checks {
                 ) {
                     SystemShortcuts.missionControlShows()
                 }
+                try await waitMissionControl()
                 try await Keyboard.chord(.up, .maskControl)
                 try await wait(
                     for: "Control+Up hides Mission Control", in: hako,
@@ -211,6 +212,7 @@ extension Checks {
                 ) {
                     !SystemShortcuts.missionControlShows()
                 }
+                try await waitMissionControl()
                 say("after Mission Control: \(SettingsWindow.hotkey(in: hako) ?? "none")")
                 // Mission Control may have taken the keyboard, which ends it too.
                 // Escape ends it otherwise.
@@ -267,7 +269,15 @@ func waitHotkey(_ name: String, _ hako: Hako) async throws {
     }
 }
 
+/// Mission Control moves every window as it shows and hides, and macOS does not
+/// say when it is done.
+private func waitMissionControl() async throws {
+    try await pause(.seconds(1), while: "Mission Control moves the windows")
+}
+
 func closeSpotlight(_ hako: Hako) async throws {
+    // Nothing says when Spotlight, which shows, has the keyboard as well.
+    try await pause(.seconds(1), while: "Spotlight takes the keyboard")
     try await Keyboard.press(.escape)
     try await wait(for: "Escape closes Spotlight", in: hako) {
         !SystemShortcuts.spotlightShows()

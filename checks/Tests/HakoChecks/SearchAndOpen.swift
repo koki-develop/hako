@@ -12,7 +12,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.paste("テキスト", into: hako)
                 try await waitView(hako, "the Japanese name of TextEdit lists it") {
-                    $0.input == "テキスト" && $0.drawn > 0
+                    $0.input == "テキスト" && $0.selected == "テキストエディット"
                 }
                 try check(
                     Desktop.frontmostApp() != "TextEdit",
@@ -40,7 +40,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.type("finder")
                 try await waitView(hako, "the Finder is listed") {
-                    $0.input == "finder" && $0.drawn > 0
+                    $0.input == "finder" && $0.selected == "Finder"
                 }
                 // The Finder always runs, and opening it with no window of its
                 // own shows one.

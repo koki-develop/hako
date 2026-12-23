@@ -66,6 +66,18 @@ public enum Launcher {
         }
     }
 
+    /// Waits until the launcher is showing and Hako is the app in front, where
+    /// macOS brings it when it is opened, a moment after the launcher shows.
+    public static func waitShownInFront(_ hako: Hako, _ what: String) async throws {
+        try await waitShown(hako, what)
+        try await wait(
+            for: "macOS brings Hako to the front", in: hako,
+            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+        ) {
+            try Desktop.isInFront(hako.pid)
+        }
+    }
+
     /// Waits until the launcher is hidden.
     public static func waitHidden(_ hako: Hako, _ what: String) async throws {
         try await wait(for: what, in: hako, seen: "\(windows(of: hako).count) windows") {

@@ -77,9 +77,7 @@ extension Checks {
                         hako, "ログのファイルを作れませんでした", "~/Library/Logs/me.koki.hako")
                     try await Launcher.waitHidden(hako, "the dialog takes the launcher's place")
                     try await press("OK", hako)
-                    try await Keyboard.type("2")
-                    try await TextEdit.wait(
-                        toHold: "12", in: hako, "the keyboard goes back to TextEdit")
+                    try await typeInTextEdit("2", hako)
                 }
             }
         }

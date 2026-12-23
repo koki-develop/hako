@@ -15,10 +15,16 @@ public enum TextEdit {
         try run("/usr/bin/open", ["-b", identifier, file.path])
     }
 
-    /// Opens an empty document, and waits until it is there to type in.
+    /// Opens an empty document, and types in it once it is there and in front.
     public static func typeInEmptyDocument(_ text: String) async throws {
         try openEmptyDocument()
         try await wait(toHold: "", "TextEdit has an empty document")
+        try await HakoDriver.wait(
+            for: "TextEdit is in front",
+            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+        ) {
+            try isOnScreen() && Desktop.frontmostApp() == "TextEdit"
+        }
         try await Keyboard.type(text)
         try await wait(toHold: text, "TextEdit has the keyboard")
     }

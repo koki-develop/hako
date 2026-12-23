@@ -15,6 +15,20 @@ public enum Desktop {
         )
     }
 
+    /// Whether the process is the one in front, with a Dock icon or without one,
+    /// which System Events never names. AppKit tells this process only what it
+    /// knew when its run loop last turned, so a new process asks.
+    static func isInFront(_ pid: pid_t) throws -> Bool {
+        let front = try run(
+            "/usr/bin/osascript",
+            [
+                "-l", "JavaScript", "-e",
+                "ObjC.import(\"AppKit\");"
+                    + " $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier",
+            ])
+        return front == String(pid)
+    }
+
     /// Gives the Finder the keyboard without opening a window. A click on the
     /// desktop would do the same, but macOS then moves windows aside to show it.
     public static func activateFinder() throws {
@@ -130,6 +144,12 @@ public enum Desktop {
     public static func closeDialogs() {
         // It fails when there are none.
         _ = try? run("/usr/bin/pkill", ["UserNotificationCenter"])
+    }
+
+    /// Whether anything is selected in the Finder.
+    public static func hasSelectionInFinder() throws -> Bool {
+        try osascript("tell application \"Finder\" to (count of (selection as list)) > 0")
+            == "true"
     }
 
     /// The files selected in the Finder.

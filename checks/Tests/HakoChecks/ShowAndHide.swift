@@ -26,6 +26,7 @@ extension Checks {
                 try await Launcher.waitShown(hako, "starting Hako shows the launcher")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
+                try await staysHidden(hako)
                 try await Record.wait(
                     for: "the record says Option+Space was pressed", in: hako,
                     lines: "the hotkey of the launcher was pressed")
@@ -40,6 +41,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides the launcher")
+                try await staysHidden(hako)
             }
         }
 
@@ -49,6 +51,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try TextEdit.openEmptyDocument()
                 try await Launcher.waitHidden(hako, "switching to another app hides the launcher")
+                try await staysHidden(hako)
             }
         }
 
@@ -72,5 +75,13 @@ extension Checks {
                     hako, "Option+Space shows the launcher after a start at login")
             }
         }
+    }
+}
+
+/// The other checks press the next key at once, so these see that the launcher
+/// does not come back by itself.
+private func staysHidden(_ hako: Hako) async throws {
+    try await holds("the launcher stays hidden", in: hako, for: .seconds(2)) {
+        Launcher.windows(of: hako).isEmpty
     }
 }
