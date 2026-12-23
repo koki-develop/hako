@@ -1,8 +1,9 @@
 //! The files that were copied on this Mac, for the clipboard history: how each
 //! is remembered, and where it is now. No Tauri types.
 //!
-//! What is in a file is never read. macOS asks the user before an app reads one
-//! on the desktop or in the documents, and does not for what is done here.
+//! What is in a file is never read, as macOS asks the user before an app reads
+//! one on the desktop or in the documents. What is done here works even where
+//! reading is denied.
 //!
 //! A disk that does not answer, as one of a server that is gone, holds up
 //! whoever asks it anything. So the files are touched only in a process of its
@@ -80,8 +81,9 @@ pub fn remember<'a>(
 
 /// The name of the file at the place, as it is shown and searched for.
 pub fn name(place: &str) -> String {
-    let place = place.trim_end_matches('/');
-    readable(place.rsplit('/').next().unwrap_or(place))
+    let name = place.trim_end_matches('/').rsplit_once('/');
+    // The disk macOS is on has no name in its URL.
+    name.map_or_else(|| "/".to_owned(), |(_, name)| readable(name))
 }
 
 /// What is the same for the same files copied again, in any order. Apps write
@@ -271,6 +273,8 @@ mod tests {
         for (place, expected) in [
             (REPORT, "report.pdf"),
             (FOLDER, "bills"),
+            ("file:///Volumes/USB/", "USB"),
+            ("file:///", "/"),
             ("file:///Applications/TextEdit.app/", "TextEdit.app"),
             ("file:///a/100%25%20off.txt", "100% off.txt"),
             // "が" as two characters, as macOS writes it in a URL it makes of a

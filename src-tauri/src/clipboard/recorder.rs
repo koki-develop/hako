@@ -484,6 +484,19 @@ mod tests {
     }
 
     #[test]
+    fn keeps_no_files_when_not_all_came() {
+        for end in [None, Some(End::Replaced), Some(End::NoFile)] {
+            let received = Received {
+                began: true,
+                contents: files()[..2].to_vec(),
+                end,
+                ..Received::default()
+            };
+            assert_eq!(super::copied(received, safari(), 0), None, "{end:?}");
+        }
+    }
+
+    #[test]
     fn the_next_copy_ends_the_reading_of_the_one_before() {
         let folder = Folder::new();
         let sent = folder.join("sent");
@@ -602,7 +615,13 @@ mod tests {
         );
         for (received, status) in [
             (received(Some(End::Partial)), status(0)),
-            (received(Some(End::NoFile)), status(0)),
+            (
+                Received {
+                    contents: files(),
+                    ..received(Some(End::NoFile))
+                },
+                status(0),
+            ),
             (received(None), exited),
             (nothing, exited),
             (Received::default(), None),
@@ -610,6 +629,7 @@ mod tests {
             let (level, trouble) = trouble(&received, status, false).expect("it is recorded");
             assert_eq!(level, Level::Error, "{trouble}");
             assert!(!trouble.contains("secret"), "{trouble}");
+            assert!(!trouble.contains("report"), "{trouble}");
         }
         // Nothing went wrong: it was read, or Hako stopped it.
         assert_eq!(trouble(&received(Some(End::Whole)), status(0), false), None);
