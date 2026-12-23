@@ -125,11 +125,11 @@ test("is not shown before it has the version, with the settings there already", 
   expect(callsOf("settings_ready")).toHaveLength(1);
 });
 
-test("asks to be shown with a switch that cannot be pressed when the settings cannot be read", async () => {
+test("asks to be shown with a switch that is off and cannot be pressed when the settings cannot be read", async () => {
   read = () => Promise.reject(new Error("no"));
   await start();
   expect(launchAtLogin().disabled).toBe(true);
-  expect(isOn()).toBe(false);
+  expect(launchAtLogin().getAttribute("aria-checked")).toBe("false");
   expect(callsOf("settings_ready")).toHaveLength(1);
 });
 
