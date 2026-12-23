@@ -1,4 +1,27 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>koki-develop/renovate-config"]
+  "extends": ["github>koki-develop/renovate-config"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The commits of Homebrew that the table of the folders of apps is made of (src-tauri/casks)",
+      "managerFilePatterns": ["/^src-tauri/casks/commits\\.txt$/"],
+      "matchStrings": ["(?<depName>Homebrew/homebrew-\\w+) (?<currentDigest>[0-9a-f]{40})"],
+      "currentValueTemplate": "main",
+      "packageNameTemplate": "https://github.com/{{{depName}}}",
+      "datasourceTemplate": "git-refs"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A commit has no date here, so it would never be old enough. What changed in the table is read before each merge",
+      "groupName": "the folders of apps",
+      "matchDepNames": ["Homebrew/homebrew-cask", "Homebrew/homebrew-core"],
+      "matchDatasources": ["git-refs"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "schedule": ["* 0-6 1 * *"],
+      "updateNotScheduled": false,
+      "automerge": false
+    }
+  ]
 }

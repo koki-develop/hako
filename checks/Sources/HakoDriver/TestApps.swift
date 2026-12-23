@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 /// Apps in ~/Applications whose only job is to leave a file behind when opened,
@@ -8,6 +9,8 @@ public final class TestApps {
     private var bundles: [URL] = []
     /// The apps that run until they are stopped.
     private var staying: [String] = []
+    /// The app that each helper is inside.
+    private var helped: [String: String] = [:]
 
     public init() throws {
         markers = FileManager.default.temporaryDirectory
@@ -15,9 +18,12 @@ public final class TestApps {
         try FileManager.default.createDirectory(at: markers, withIntermediateDirectories: true)
     }
 
-    /// Where the app with the name goes.
-    private static func place(of name: String) -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
+    /// Where the app with the name goes: into the one it helps, if it is a helper.
+    private func place(of name: String) -> URL {
+        if let helped = helped[name] {
+            return place(of: helped).appending(path: "Contents/Library/LoginItems/\(name).app")
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Applications/\(name).app")
     }
 
@@ -34,10 +40,12 @@ public final class TestApps {
     }
 
     /// Makes an app. With `icon`, its icon is a square of the test colour, and
-    /// without it the app has no icon of its own. With `running`, it runs until it is
-    /// stopped, under the identifier it is given.
-    public func make(_ name: String, icon: Bool = false, running identifier: String? = nil) throws {
-        let bundle = Self.place(of: name)
+    /// without it the app has no icon of its own. One that `stays` runs until it is
+    /// stopped.
+    public func make(
+        _ name: String, icon: Bool = false, identifier: String? = nil, stays: Bool = false
+    ) throws {
+        let bundle = place(of: name)
         bundles.append(bundle)
         let contents = bundle.appending(path: "Contents")
         try FileManager.default.createDirectory(
@@ -83,29 +91,73 @@ public final class TestApps {
             to: contents.appending(path: "Info.plist"), atomically: true, encoding: .utf8)
         let executable = contents.appending(path: "MacOS/run")
         let marker = markers.appending(path: "opened-\(name)")
-        let stay = identifier == nil ? "" : "exec sleep 600\n"
-        if identifier != nil { staying.append(name) }
-        try "#!/bin/sh\necho $$ >\"\(marker.path)\"\n\(stay)".write(
+        if stays { staying.append(name) }
+        try "#!/bin/sh\necho $$ >\"\(marker.path)\"\n\(stays ? "exec sleep 600\n" : "")".write(
             to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755], ofItemAtPath: executable.path)
     }
 
+    /// Makes an app that runs until it is asked to quit, as the apps of people do. One that
+    /// `asks` has a question first, as an app with something unsaved has, and Enter
+    /// answers it. A helper goes inside an app that was made before.
+    public func makeOneThatQuits(
+        _ name: String, identifier: String, asks: Bool = false, helping app: String? = nil
+    ) throws {
+        helped[name] = app
+        let bundle = place(of: name)
+        bundles.append(bundle)
+        staying.append(name)
+        try FileManager.default.createDirectory(
+            at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let marker = markers.appending(path: "opened-\(name)")
+        try run(
+            "/usr/bin/osacompile",
+            [
+                "-s", "-o", bundle.path, "-e",
+                "do shell script \"echo $PPID >'\(marker.path)'\"",
+            ]
+                + (asks
+                    ? [
+                        "-e", "on quit",
+                        "-e", "display dialog \"Save?\" buttons {\"Quit\"} default button 1",
+                        "-e", "continue quit",
+                        "-e", "end quit",
+                    ] : []))
+        let plist = bundle.appending(path: "Contents/Info.plist").path
+        for (key, value) in ["CFBundleIdentifier": identifier, "CFBundleName": name] {
+            try run("/usr/bin/plutil", ["-replace", key, "-string", value, plist])
+        }
+        for signed in [bundle] + (app.map { [place(of: $0)] } ?? []) {
+            try run("/usr/bin/codesign", ["--force", "--sign", "-", signed.path])
+        }
+    }
+
+    /// Has macOS know the app now, as it does soon after a person installed one: it
+    /// takes its time to see a new one here by itself.
+    public func register(_ name: String) throws {
+        let status = LSRegisterURL(place(of: name) as CFURL, true)
+        try check(status == noErr, "macOS knows \(name) (\(status))")
+    }
+
     /// Puts a copy of the Hako under check among the apps, as if it were
-    /// installed there.
+    /// installed there. macOS finds it by its identifier from then on, which it does
+    /// not with the one in the disk image.
     public func installHako() throws {
-        let bundle = Self.place(of: "Hako")
+        let bundle = place(of: "Hako")
         try FileManager.default.createDirectory(
             at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
         bundles.append(bundle)
         try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
+        try register("Hako")
     }
 
-    /// Opens an app without Hako, behind the app in front, and waits until it runs.
+    /// Opens an app without Hako, behind the app in front or as that, and waits until it
+    /// runs.
     /// Always as a new one: macOS may take an app that runs with the same identifier
     /// for it otherwise.
-    public func start(_ name: String) async throws {
-        try run("/usr/bin/open", ["-n", "-g", Self.place(of: name).path])
+    public func start(_ name: String, inFront: Bool = false) async throws {
+        try run("/usr/bin/open", (inFront ? ["-n"] : ["-n", "-g"]) + [place(of: name).path])
         try await wait(for: "\(name) runs") { isRunning(name) }
     }
 
@@ -120,9 +172,14 @@ public final class TestApps {
         return text.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
+    /// Whether the app is where it was made.
+    public func isThere(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: place(of: name).path)
+    }
+
     /// Removes one app, as if it were deleted while Hako listed it.
     public func remove(_ name: String) throws {
-        try FileManager.default.removeItem(at: Self.place(of: name))
+        try FileManager.default.removeItem(at: place(of: name))
     }
 
     /// The names of the apps that were opened, in order, as "HakoCheck02 HakoCheck30".

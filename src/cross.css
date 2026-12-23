@@ -1,0 +1,28 @@
+.cross {
+  display: block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, CanvasText 14%, transparent);
+  color: CanvasText;
+}
+
+.cross svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+@media (prefers-contrast: more) {
+  .cross {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
+  }
+}

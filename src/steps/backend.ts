@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 // Which steps the user is to take in System Settings.
-export type StepsTo = "add" | "addAgain" | "allowAllApps" | "allowReading";
+export type StepsTo = "add" | "addAgain" | "allowAllApps" | "allowReading" | "allowFinder";
 
 // Nothing once nobody waits for a permission.
 export function readSteps(): Promise<StepsTo | null> {

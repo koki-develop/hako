@@ -1,6 +1,6 @@
 import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
 
-import { CrossButton } from "./parts";
+import { CrossButton } from "../CrossButton";
 
 type SearchFieldProps = {
   ref: RefObject<HTMLInputElement | null>;

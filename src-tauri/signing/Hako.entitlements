@@ -6,6 +6,8 @@
 	<string>39PPNBH292.me.koki.hako</string>
 	<key>com.apple.developer.team-identifier</key>
 	<string>39PPNBH292</string>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>39PPNBH292.me.koki.hako</string>
