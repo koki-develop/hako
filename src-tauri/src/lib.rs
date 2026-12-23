@@ -5,6 +5,14 @@ mod bundle;
     not(test),
     expect(
         dead_code,
+        reason = "the launcher does not show an answer yet (DEV-399)"
+    )
+)]
+mod calculation;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
         reason = "nothing starts the clipboard history yet (DEV-420)"
     )
 )]

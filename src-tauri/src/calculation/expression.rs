@@ -1,0 +1,487 @@
+//! Reads the parts of a calculation as one expression, written again for fend
+//! with every parenthesis and in the words fend has. What is no calculation, or
+//! one too large to try, never gets to fend.
+
+use super::tokens::{Token, Word};
+use super::units::{Dimension, Unit};
+
+/// Why there is nothing to calculate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stop {
+    /// The parts do not come in an order that means something, or end too soon.
+    Order,
+    /// The units do not go together, or a unit is where none can be.
+    Units,
+    /// It divides by zero.
+    Zero,
+    /// The answer, or a number on the way to it, is too long.
+    Size,
+}
+
+/// What a number counts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Counts {
+    Nothing,
+    Unit(&'static Unit),
+    /// Something no unit is known for on its own, such as a data over a speed.
+    Unnamed(Dimension),
+}
+
+impl Counts {
+    fn dimension(self) -> Dimension {
+        match self {
+            Counts::Nothing => Dimension::NONE,
+            Counts::Unit(unit) => unit.dimension,
+            Counts::Unnamed(dimension) => dimension,
+        }
+    }
+}
+
+struct Expression {
+    /// As fend reads it.
+    text: String,
+    counts: Counts,
+    /// About what it comes to, without its units.
+    near: f64,
+    /// About how many digits fend has to work with.
+    digits: f64,
+    is_percent: bool,
+    /// Whether it is more than a number or a measurement on its own.
+    is_calculated: bool,
+}
+
+/// The digits an expression may work with, which keeps fend from what it takes
+/// long over: it asks whether to stop only between the steps of its work, and
+/// one with numbers this long takes a few milliseconds.
+const MOST_DIGITS: f64 = 20_000.0;
+
+/// About how many more digits a root has than what it is of, which fend works
+/// out as far as a computer's own numbers go.
+const ROOT_DIGITS: f64 = 20.0;
+
+/// The largest power. Compound interest over thirty years of months is 360.
+const LARGEST_POWER: f64 = 4_000.0;
+
+/// About the largest number, past what an answer has room for.
+const LARGEST: f64 = 1e45;
+
+impl Expression {
+    fn calculated(text: String, counts: Counts, near: f64, digits: f64) -> Result<Self, Stop> {
+        if digits > MOST_DIGITS || !near.is_finite() || near.abs() > LARGEST {
+            return Err(Stop::Size);
+        }
+        Ok(Expression {
+            text,
+            counts,
+            near,
+            digits,
+            is_percent: false,
+            is_calculated: true,
+        })
+    }
+
+    /// Adds `more` of `unit`, which is the smaller part of the same measurement.
+    fn add(&mut self, unit: &Unit, more: &str) {
+        self.text = format!("({}+{})", self.text, unit.of(more));
+        self.digits += more.len() as f64;
+    }
+
+    /// This with `percent` of it added, or taken off.
+    fn changed_by(self, percent: Expression, adds: bool) -> Result<Self, Stop> {
+        let (sign, by) = if adds {
+            ('+', percent.near)
+        } else {
+            ('-', -percent.near)
+        };
+        Expression::calculated(
+            format!("({}*(1{sign}{}))", self.text, percent.text),
+            self.counts,
+            self.near * (1.0 + by),
+            self.digits + percent.digits,
+        )
+    }
+
+    fn times(self, other: Expression) -> Result<Self, Stop> {
+        let counts = match (self.counts, other.counts) {
+            (counts, Counts::Nothing) | (Counts::Nothing, counts) => counts,
+            (one, two) => named(one.dimension().times(two.dimension()), one),
+        };
+        Expression::calculated(
+            format!("({}*{})", self.text, other.text),
+            counts,
+            self.near * other.near,
+            self.digits + other.digits,
+        )
+    }
+
+    fn over(self, other: Expression) -> Result<Self, Stop> {
+        if other.near == 0.0 {
+            return Err(Stop::Zero);
+        }
+        let counts = match (self.counts, other.counts) {
+            (counts, Counts::Nothing) => counts,
+            (one, two) => named(one.dimension().over(two.dimension()), one),
+        };
+        Expression::calculated(
+            format!("({}/{})", self.text, other.text),
+            counts,
+            self.near / other.near,
+            self.digits + other.digits,
+        )
+    }
+}
+
+/// The unit an answer of `dimension` is shown in when what was typed names none,
+/// as in 10 cm * 3 cm. `first` is what the first of the two counted.
+fn named(dimension: Dimension, first: Counts) -> Counts {
+    let is_first = |dimensions: &[Dimension]| dimensions.contains(&first.dimension());
+    let is_small = matches!(first, Counts::Unit(unit)
+        if matches!(unit.shown, "mm" | "cm" | "cm²" | "cm³"));
+    let shown = match dimension {
+        Dimension::NONE => return Counts::Nothing,
+        Dimension::LENGTH if is_first(&[Dimension::SPEED, Dimension::TIME]) => "km",
+        Dimension::LENGTH if is_small => "cm",
+        Dimension::LENGTH => "m",
+        Dimension::AREA if is_small => "cm²",
+        Dimension::AREA => "m²",
+        Dimension::VOLUME if is_small => "cm³",
+        Dimension::VOLUME => "m³",
+        Dimension::TIME if is_first(&[Dimension::DATA]) => "分",
+        Dimension::TIME => "時間",
+        Dimension::DATA => "GB",
+        Dimension::SPEED => "km/h",
+        Dimension::RATE => "MB/s",
+        _ => return Counts::Unnamed(dimension),
+    };
+    Counts::Unit(Unit::shown_as(shown))
+}
+
+/// The unit of a number typed without one after a measurement in `unit`: the 10
+/// of 5'10 is in inches.
+fn below(unit: &Unit) -> Option<&'static Unit> {
+    let shown = match unit.shown {
+        "ft" => "in",
+        "lb" => "oz",
+        "時間" => "分",
+        "分" => "秒",
+        _ => return None,
+    };
+    Some(Unit::shown_as(shown))
+}
+
+/// A calculation read to its end.
+pub struct Calculation {
+    expression: Expression,
+    target: Option<&'static Unit>,
+}
+
+impl Calculation {
+    /// What to ask fend, and the unit its answer is in. Nothing where there is
+    /// nothing to calculate: a number, or a measurement in a unit people use.
+    pub fn question(&self) -> Option<(String, Option<&'static Unit>)> {
+        let Expression {
+            text,
+            counts,
+            is_calculated,
+            ..
+        } = &self.expression;
+        let unit = match (self.target, counts) {
+            (Some(target), _) => target,
+            (None, Counts::Nothing) => return is_calculated.then(|| (text.clone(), None)),
+            (None, Counts::Unit(unit)) if *is_calculated => unit,
+            (None, Counts::Unit(unit)) => Unit::shown_as(unit.alone?),
+            (None, Counts::Unnamed(_)) => return None,
+        };
+        Some((unit.convert(text), Some(unit)))
+    }
+}
+
+pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
+    let mut parser = Parser { left: tokens };
+    let expression = parser.sum()?;
+    if parser.left.is_empty() {
+        return Ok(Calculation {
+            expression,
+            target: None,
+        });
+    }
+    let says_to = parser.takes(&Token::Word(Word::To));
+    parser.takes(&Token::Word(Word::What));
+    let [Token::Unit(target, typed)] = parser.left else {
+        return Err(Stop::Order);
+    };
+    // "10 inch cm" converts too. A t may be the first letter of "to".
+    let is_target = says_to || expression.counts != Counts::Nothing && typed != "t";
+    if !is_target {
+        Err(Stop::Order)
+    } else if expression.counts.dimension() != target.dimension {
+        Err(Stop::Units)
+    } else {
+        Ok(Calculation {
+            expression,
+            target: Some(target),
+        })
+    }
+}
+
+struct Parser<'a> {
+    left: &'a [Token],
+}
+
+impl Parser<'_> {
+    fn takes(&mut self, token: &Token) -> bool {
+        match self.left.split_first() {
+            Some((first, left)) if first == token => {
+                self.left = left;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn takes_symbol(&mut self, symbol: char) -> bool {
+        self.takes(&Token::Symbol(symbol))
+    }
+
+    fn sum(&mut self) -> Result<Expression, Stop> {
+        let mut sum = self.product()?;
+        loop {
+            let adds = self.takes_symbol('+');
+            if !adds && !self.takes_symbol('-') {
+                return Ok(sum);
+            }
+            let other = self.product()?;
+            sum = if other.is_percent && !sum.is_percent {
+                sum.changed_by(other, adds)?
+            } else if sum.counts.dimension() != other.counts.dimension() {
+                return Err(Stop::Units);
+            } else {
+                let (sign, near) = if adds {
+                    ('+', sum.near + other.near)
+                } else {
+                    ('-', sum.near - other.near)
+                };
+                Expression::calculated(
+                    format!("({}{sign}{})", sum.text, other.text),
+                    sum.counts,
+                    near,
+                    sum.digits + other.digits,
+                )?
+            };
+        }
+    }
+
+    fn product(&mut self) -> Result<Expression, Stop> {
+        let mut product = self.signed()?;
+        loop {
+            let of = Token::Word(Word::Of);
+            product = if product.is_percent && self.takes(&Token::Word(Word::Off)) {
+                // 20% off 80
+                self.signed()?.changed_by(product, false)?
+            } else if product.is_percent && self.takes(&of) {
+                // 20% of 80
+                self.signed()?.times(product)?
+            } else if self.takes(&of) {
+                // 80の20%
+                let percent = self.signed()?;
+                if !percent.is_percent {
+                    return Err(Stop::Order);
+                }
+                self.share(product, percent)?
+            } else if self.takes_symbol('*') || self.is_before_parenthesis(&product) {
+                let other = self.signed()?;
+                self.share(product, other)?
+            } else if self.takes_symbol('/') {
+                product.over(self.signed()?)?
+            } else {
+                return Ok(product);
+            };
+        }
+    }
+
+    /// 2(3+4)
+    fn is_before_parenthesis(&self, product: &Expression) -> bool {
+        product.counts == Counts::Nothing && self.left.first() == Some(&Token::Symbol('('))
+    }
+
+    /// `part` of `whole`, or what is left of it without that part: 80の20%オフ.
+    fn share(&mut self, whole: Expression, part: Expression) -> Result<Expression, Stop> {
+        if part.is_percent && !whole.is_percent && self.takes(&Token::Word(Word::Off)) {
+            whole.changed_by(part, false)
+        } else {
+            whole.times(part)
+        }
+    }
+
+    fn signed(&mut self) -> Result<Expression, Stop> {
+        if self.takes_symbol('-') {
+            let positive = self.signed()?;
+            return Ok(Expression {
+                text: format!("(-{})", positive.text),
+                near: -positive.near,
+                ..positive
+            });
+        }
+        if self.takes_symbol('+') {
+            return self.signed();
+        }
+        self.power()
+    }
+
+    fn power(&mut self) -> Result<Expression, Stop> {
+        let base = self.percent()?;
+        if !self.takes_symbol('^') {
+            return Ok(base);
+        }
+        let power = self.signed()?;
+        if base.counts != Counts::Nothing || power.counts != Counts::Nothing {
+            return Err(Stop::Units);
+        }
+        if base.near == 0.0 && power.near < 0.0 {
+            return Err(Stop::Zero);
+        }
+        let is_whole = power.near.fract() == 0.0;
+        if base.near < 0.0 && !is_whole {
+            return Err(Stop::Units);
+        }
+        if power.near.abs() > LARGEST_POWER || !is_whole && power.digits > 6.0 {
+            return Err(Stop::Size);
+        }
+        Expression::calculated(
+            format!("({}^{})", base.text, power.text),
+            Counts::Nothing,
+            base.near.powf(power.near),
+            // A root is found by trying, over and over.
+            base.digits * power.near.abs().max(1.0) * if is_whole { 1.0 } else { 10.0 },
+        )
+    }
+
+    fn percent(&mut self) -> Result<Expression, Stop> {
+        let number = self.value()?;
+        if !self.takes(&Token::Percent) {
+            return Ok(number);
+        }
+        if number.counts != Counts::Nothing {
+            return Err(Stop::Units);
+        }
+        Ok(Expression {
+            text: format!("({}/100)", number.text),
+            near: number.near / 100.0,
+            digits: number.digits + 2.0,
+            is_percent: true,
+            is_calculated: true,
+            ..number
+        })
+    }
+
+    fn value(&mut self) -> Result<Expression, Stop> {
+        let (first, left) = self.left.split_first().ok_or(Stop::Order)?;
+        self.left = left;
+        match first {
+            Token::Number(number) => self.number(number),
+            Token::Symbol('(') => self.parenthesis(),
+            Token::Root => {
+                let number = self.value()?;
+                if number.counts != Counts::Nothing || number.near < 0.0 {
+                    return Err(Stop::Units);
+                }
+                Expression::calculated(
+                    format!("(sqrt({}))", number.text),
+                    Counts::Nothing,
+                    number.near.sqrt(),
+                    number.digits + ROOT_DIGITS,
+                )
+            }
+            _ => Err(Stop::Order),
+        }
+    }
+
+    /// What is in a parenthesis, which may be left open at the end.
+    fn parenthesis(&mut self) -> Result<Expression, Stop> {
+        let mut inside = self.sum()?;
+        if !self.takes_symbol(')') && !self.left.is_empty() {
+            return Err(Stop::Order);
+        }
+        inside.is_percent = false;
+        // (3+4) cm
+        if inside.counts == Counts::Nothing
+            && let [Token::Unit(unit, _), left @ ..] = self.left
+        {
+            self.left = left;
+            inside.text = unit.of(&inside.text);
+            inside.counts = Counts::Unit(unit);
+        }
+        Ok(inside)
+    }
+
+    /// A number and its unit, if it has one, after its first digits.
+    fn number(&mut self, first: &str) -> Result<Expression, Stop> {
+        let mut number = Expression {
+            text: first.to_owned(),
+            counts: Counts::Nothing,
+            near: first.parse().map_err(|_| Stop::Size)?,
+            digits: first.len() as f64,
+            is_percent: false,
+            is_calculated: false,
+        };
+        self.fraction(&mut number)?;
+        let [Token::Unit(unit, _), left @ ..] = self.left else {
+            return Ok(number);
+        };
+        self.left = left;
+        number.text = unit.of(&number.text);
+        number.counts = Counts::Unit(unit);
+        // 5 ft 10 in
+        let mut last = *unit;
+        while let [Token::Number(more), Token::Unit(unit, _), left @ ..] = self.left {
+            if unit.dimension != last.dimension {
+                return Err(Stop::Units);
+            }
+            self.left = left;
+            last = unit;
+            number.add(unit, more);
+        }
+        // 5'10
+        if let [Token::Number(more), left @ ..] = self.left
+            && let Some(unit) = below(last)
+        {
+            self.left = left;
+            number.add(unit, more);
+        }
+        Ok(number)
+    }
+
+    /// Makes `number` the whole fraction where it begins one of a unit: 1/2 inch
+    /// and 5 1/2 inch, but not 100 km / 2 h.
+    fn fraction(&mut self, number: &mut Expression) -> Result<(), Stop> {
+        let (whole, over, under, left) = match self.left {
+            [Token::Symbol('/'), Token::Number(under), left @ ..] => {
+                (None, number.text.clone(), under, left)
+            }
+            [
+                Token::Number(over),
+                Token::Symbol('/'),
+                Token::Number(under),
+                left @ ..,
+            ] => (Some(number.near), over.clone(), under, left),
+            _ => return Ok(()),
+        };
+        let is_of_unit = matches!(left.first(), Some(Token::Unit(..)));
+        if !is_of_unit || over.contains('.') || under.contains('.') {
+            return Ok(());
+        }
+        let near = |digits: &str| digits.parse::<f64>().map_err(|_| Stop::Size);
+        let part = near(&over)? / near(under)?;
+        if !part.is_finite() {
+            return Err(Stop::Zero);
+        }
+        self.left = left;
+        number.text = match whole {
+            Some(_) => format!("({}+{over}/{under})", number.text),
+            None => format!("({over}/{under})"),
+        };
+        number.near = whole.unwrap_or(0.0) + part;
+        number.digits += (over.len() + under.len()) as f64;
+        Ok(())
+    }
+}
