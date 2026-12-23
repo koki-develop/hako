@@ -87,12 +87,25 @@ private func defaults(_ arguments: String...) {
     do { try run("/usr/bin/defaults", arguments) } catch { say("TRIAL defaults: \(error)") }
 }
 
-private func area() async -> CGRect { (try? await Desktop.usableArea()) ?? .null }
+private func area() async -> CGRect { (try? Desktop.usableArea()) ?? .null }
 
-private func shoot(_ name: String) async {
+private func shoot(_ name: String, window: CGWindowID? = nil) async {
     let file = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
-    try? Screen.shootAll(to: file)
-    await attach([file])
+    let small = file.deletingPathExtension().appendingPathExtension("jpg")
+    do {
+        if let window {
+            try Screen.shoot(window: window, to: file)
+        } else {
+            try Screen.shootAll(to: file)
+        }
+        try run(
+            "/usr/bin/sips",
+            ["-s", "format", "jpeg", "-s", "formatOptions", "80", file.path, "--out", small.path])
+        let text = Array(try Data(contentsOf: small).base64EncodedString())
+        for (part, start) in stride(from: 0, to: text.count, by: 8000).enumerated() {
+            say("SHOT \(name) \(part) \(String(text[start..<min(start + 8000, text.count)]))")
+        }
+    } catch { say("TRIAL no picture: \(error)") }
 }
 
 extension Checks {
@@ -171,47 +184,6 @@ extension Checks {
             }
         }
 
-        @Test func stageManager() async throws {
-            try await over { hako in
-                let set = { (on: Bool, hides: Bool) in
-                    defaults(
-                        "write", "com.apple.WindowManager", "GloballyEnabled", "-bool",
-                        on ? "true" : "false")
-                    defaults(
-                        "write", "com.apple.WindowManager", "AutoHide", "-bool",
-                        hides ? "true" : "false")
-                }
-                defer {
-                    defaults("delete", "com.apple.WindowManager", "GloballyEnabled")
-                    defaults("delete", "com.apple.WindowManager", "AutoHide")
-                }
-                defaults("read", "com.apple.WindowManager")
-                for (hides, others) in [(false, false), (false, true), (true, true)] {
-                    if others {
-                        try Desktop.activateFinder()
-                        try osascript("tell application \"Finder\" to make new Finder window")
-                        try TextEdit.activate()
-                    }
-                    set(true, hides)
-                    try await pause(.seconds(3))
-                    try TextEdit.activate()
-                    try await pause(.seconds(2))
-                    say(
-                        "TRIAL stage, hides the list: \(hides), another app: \(others), usable \(await area())"
-                    )
-                    say("TRIAL fill: \(try menu(fill))")
-                    try await pause(.seconds(2))
-                    say("TRIAL stage fill of macOS: \(try TextEdit.frame())")
-                    try await timed(.left, "stage left")
-                    try await timed(.enter, "stage max")
-                    await shoot("stage-\(hides)-\(others)")
-                }
-                set(false, false)
-                try await pause(.seconds(2))
-                try await timed(.enter, "max after stage")
-            }
-        }
-
         /// A process that has the same keys.
         private func other() throws -> (Process, URL) {
             let folder = FileManager.default.temporaryDirectory.appending(
@@ -249,6 +221,12 @@ extension Checks {
             let (first, heardFirst) = try other()
             defer { first.terminate() }
             try await pause(.seconds(1))
+            try await TextEdit.typeInEmptyDocument("1")
+            try await Keyboard.press(.left, held)
+            try await pause(.seconds(1))
+            say(
+                "TRIAL without Hako the other heard: \((try? String(contentsOf: heardFirst, encoding: .utf8)) ?? "nothing")"
+            )
             try await over { hako in
                 try TextEdit.place(CGRect(x: 300, y: 150, width: 700, height: 500))
                 try await timed(.left, "left, another app had the keys first")
@@ -277,8 +255,58 @@ extension Checks {
                     try await WayIn.menuBar.open(hako)
                     try await SettingsWindow.show(.windows, in: hako)
                     try await pause(.seconds(1))
-                    await shoot("page-\(look)")
+                    await shoot(
+                        "page-\("\(look)".contains("dark") ? "dark" : "light")",
+                        window: SettingsWindow.windows(of: hako).first?.id)
+                    await shoot(
+                        "page-screen-\("\(look)".contains("dark") ? "dark" : "light")")
                 }
+            }
+        }
+
+        @Test func stageManager() async throws {
+            try await over { hako in
+                let set = { (on: Bool, hides: Bool) in
+                    defaults(
+                        "write", "com.apple.WindowManager", "GloballyEnabled", "-bool",
+                        on ? "true" : "false")
+                    defaults(
+                        "write", "com.apple.WindowManager", "AutoHide", "-bool",
+                        hides ? "true" : "false")
+                }
+                defer {
+                    defaults("delete", "com.apple.WindowManager", "GloballyEnabled")
+                    defaults("delete", "com.apple.WindowManager", "AutoHide")
+                }
+                defaults("read", "com.apple.WindowManager")
+                for (hides, others) in [(false, false), (false, true), (true, true)] {
+                    if others {
+                        try Desktop.activateFinder()
+                        try osascript("tell application \"Finder\" to make new Finder window")
+                        try TextEdit.activate()
+                    }
+                    set(true, hides)
+                    try await pause(.seconds(3))
+                    try TextEdit.activate()
+                    try await pause(.seconds(2))
+                    say(
+                        "TRIAL stage, hides the list: \(hides), another app: \(others), usable \(await area())"
+                    )
+                    say("TRIAL fill: \(try menu(fill))")
+                    try await pause(.seconds(2))
+                    say("TRIAL stage fill of macOS: \(try TextEdit.frame())")
+                    try await timed(.left, "stage left")
+                    try await timed(.enter, "stage max")
+                    say("TRIAL windows: \(Evidence.onScreenWindows())")
+                    await shoot("stage-\(hides)-\(others)")
+                    try TextEdit.place(CGRect(x: 300, y: 150, width: 500, height: 400))
+                    try await pause(.seconds(2))
+                    say("TRIAL windows with a small one: \(Evidence.onScreenWindows())")
+                    await shoot("stage-small-\(hides)-\(others)")
+                }
+                set(false, false)
+                try await pause(.seconds(2))
+                try await timed(.enter, "max after stage")
             }
         }
     }
