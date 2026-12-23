@@ -35,6 +35,14 @@
   font-weight: 600;
 }
 
+.no-actions {
+  margin: 0;
+  padding: 0 10px;
+  color: color-mix(in srgb, CanvasText 74%, transparent);
+  font-size: 14px;
+  line-height: 34px;
+}
+
 .action {
   display: flex;
   align-items: center;

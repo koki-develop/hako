@@ -79,6 +79,14 @@ public enum Accessibility {
         return CGPoint(x: launcher.bounds.minX + 4, y: frame(row).midY)
     }
 
+    /// What the list of actions says, one action to an element, or nil while it is
+    /// not open.
+    public static func actions(in hako: Hako) -> [String]? {
+        find("AXMenu", in: AXUIElementCreateApplication(hako.pid)).map {
+            children($0).map(name)
+        }
+    }
+
     private struct Read {
         let input: AXUIElement
         let rows: [AXUIElement]

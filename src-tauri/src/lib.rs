@@ -127,6 +127,8 @@ pub fn run() {
             clipboard::screen::delete_all_clips,
             items::search_items,
             items::run_item,
+            items::item_actions,
+            items::act_on_item,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,

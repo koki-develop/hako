@@ -26,7 +26,7 @@ type Props = {
 
 // The list of what can be done with what is selected, over the screen that opened
 // it. It knows nothing of what the actions do. It has the keyboard while it is
-// open, so what is typed goes nowhere. With a question no action is selected at
+// open, so what is typed goes nowhere. With nothing to do it says so. With a question no action is selected at
 // first, so that a key pressed once too often answers nothing.
 export function Actions({ actions, question, onBack, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -88,6 +88,7 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
       onKeyDown={handleKeyDown}
     >
       {question !== undefined && <p className="actions-question">{question}</p>}
+      {actions.length === 0 && <p className="no-actions">アクションはありません</p>}
       {actions.map((action, index) => (
         <div
           key={action.name}

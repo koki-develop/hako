@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type Ref,
   useCallback,
@@ -9,10 +10,14 @@ import {
   useState,
 } from "react";
 
+import { type Action, Actions } from "./Actions";
 import {
+  actOnItem,
   type Answer,
   type Hit,
   hideLauncher,
+  type ItemAction,
+  itemActions,
   launcherDrawn,
   onItemsChanged,
   onLauncherDraw,
@@ -22,7 +27,7 @@ import {
   runItem,
   searchItems,
 } from "./backend";
-import { isComposing, selectionStep } from "./keys";
+import { isComposing, isPressed, OPEN_ACTIONS, selectionStep } from "./keys";
 import { Listbox } from "./Listbox";
 import { answered, fresh, type Results, selectedHit } from "./results";
 import { useKeepFocus } from "./useKeepFocus";
@@ -40,12 +45,22 @@ const INPUT_HEIGHT = 60;
 const SIZED = Promise.resolve();
 const LIST_ID = "hits";
 
+const ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger">> = {
+  quit: { name: "終了" },
+  forceQuit: { name: "強制終了", danger: true },
+};
+
+// The actions that are open: what can be done with an item, which stays the one that
+// was selected as they opened, whatever the list does under them.
+type Open = { hit: Hit; actions: ItemAction[] };
+
 export type LauncherHandle = { empty: () => void };
 
 // The input and the list under it. It searches as the text changes and as Rust
-// says the items changed, runs the item chosen, sizes the window to what it
-// shows, and keeps the keyboard in the input. The input is a combobox to
-// assistive technology, which hears of the selected row through it:
+// says the items changed, runs the item chosen or opens what else can be done with
+// it, sizes the window to what it shows, and keeps the keyboard in the input. The
+// input is a combobox to assistive technology, which hears of the selected row
+// through it:
 // https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
 //
 // While the page shows another screen (`showing` is false), this one stays in it
@@ -58,6 +73,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const [visible, setVisible] = useState(false);
   // Whether the input says that its list is open.
   const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState<Open>();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
@@ -68,6 +84,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const emptyAnswer = useRef(NO_ANSWER);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
+  // Counts what the actions were asked for and closed by, so that a late answer
+  // opens nothing.
+  const openCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
   // Whether the page showed this screen as it was last drawn.
   const shown = useRef(showing);
@@ -97,6 +116,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // Empties the input, and lists every item at once with the list for an empty
   // input it had last, until the new one comes.
   const empty = useCallback(() => {
+    openCount.current++;
+    setOpen(undefined);
     setQuery("");
     setResults(fresh("", emptyAnswer.current));
     search("");
@@ -148,6 +169,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // until the list is as tall as it gets and scrolls. When the page turns to this
   // screen, the window takes its height with the turn (Screens.tsx).
   const count = results.hits.length;
+  const actionCount = open && Math.max(open.actions.length, 1);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !showing) return;
@@ -156,7 +178,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     windowHeight.current = height;
     if (shown.current) sized.current = resizeLauncher(height);
-  }, [count, showing]);
+  }, [count, actionCount, showing]);
 
   // The keyboard is in the input again once the page turned back to this screen.
   useLayoutEffect(() => {
@@ -167,6 +189,23 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // Opens an item: the selected one on Enter, the one in a row clicked.
   function run(hit: Hit) {
     void runItem(hit.id);
+  }
+
+  async function openActions(hit: Hit) {
+    const asked = ++openCount.current;
+    const actions = await itemActions(hit.id);
+    if (asked === openCount.current) setOpen({ hit, actions });
+  }
+
+  const close = useCallback(() => {
+    openCount.current++;
+    setOpen(undefined);
+    inputRef.current?.focus();
+  }, []);
+
+  // Rust hides the launcher, which closes the actions.
+  function act(action: ItemAction) {
+    if (open) void actOnItem(open.hit.id, action);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -187,6 +226,13 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       if (!hit) return;
       event.preventDefault();
       run(hit);
+      return;
+    }
+
+    if (isPressed(event, OPEN_ACTIONS)) {
+      event.preventDefault();
+      const hit = selectedHit(results);
+      if (hit && !event.repeat) void openActions(hit);
       return;
     }
 
@@ -211,6 +257,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       className="launcher"
       hidden={!showing}
       data-pointer={pointerMoved ? "" : undefined}
+      data-actions={open ? "" : undefined}
+      style={{ "--actions": actionCount } as CSSProperties}
     >
       <input
         ref={inputRef}
@@ -248,6 +296,13 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
             const hit = results.hits[index];
             return { id: rowId(hit), onClick: () => run(hit), content: <Item hit={hit} /> };
           }}
+        />
+      )}
+      {open && (
+        <Actions
+          actions={open.actions.map((action) => ({ ...ACTIONS[action], run: () => act(action) }))}
+          onBack={close}
+          onClose={close}
         />
       )}
     </div>

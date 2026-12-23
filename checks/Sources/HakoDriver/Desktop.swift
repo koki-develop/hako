@@ -87,7 +87,7 @@ public enum Desktop {
 
     /// An app without a process has the identifier -1, which stands for every
     /// process there is when it is given to `kill`.
-    private static func isAlive(_ pid: pid_t) -> Bool {
+    static func isAlive(_ pid: pid_t) -> Bool {
         pid > 0 && kill(pid, 0) == 0
     }
 
