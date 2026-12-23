@@ -86,6 +86,22 @@ pub fn name(place: &str) -> String {
     name.map_or_else(|| "/".to_owned(), |(_, name)| readable(name))
 }
 
+/// The folder the file at the place is in, as someone writes it who is at home in
+/// the folder `home`.
+pub fn folder(place: &str, home: Option<&str>) -> String {
+    let path = readable(place.strip_prefix("file://").unwrap_or(place));
+    let path = path.trim_end_matches('/');
+    let folder = match path.rsplit_once('/') {
+        Some(("", _)) | None => "/",
+        Some((folder, _)) => folder,
+    };
+    let at_home = home.and_then(|home| folder.strip_prefix(home));
+    match at_home {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
+        _ => folder.to_owned(),
+    }
+}
+
 /// What is the same for the same files copied again, in any order. Apps write
 /// the URL of a file differently: with or without the "/" of a folder, and with
 /// "が" as one character or as two.
@@ -105,7 +121,6 @@ fn readable(url: &str) -> String {
 /// Where each file is now, by its bookmark, or None for one that is gone or in
 /// the trash. When a disk does not answer in time, that is None for all of them:
 /// they are pasted together or not at all.
-#[expect(dead_code, reason = "pasting from the history is to use it")]
 pub fn find(bookmarks: Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>> {
     let executable = std::env::current_exe()?;
     find_with(this_executable(&executable), bookmarks, LIMIT)
@@ -255,6 +270,22 @@ mod tests {
             .iter()
             .map(|place| place.as_bytes().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn says_which_folder_a_file_is_in() {
+        for (place, folder_of_it) in [
+            (REPORT, "~/Desktop"),
+            (FOLDER, "~/Desktop"),
+            ("file:///Users/koki/a.txt", "~"),
+            ("file:///Users/koki/%E8%A6%8B%E7%A9%8D/a%20b.pdf", "~/見積"),
+            ("file:///Users/kokichi/a.txt", "/Users/kokichi"),
+            ("file:///Volumes/USB/", "/Volumes"),
+            ("file:///Applications", "/"),
+        ] {
+            assert_eq!(folder(place, Some("/Users/koki")), folder_of_it, "{place}");
+        }
+        assert_eq!(folder(REPORT, None), "/Users/koki/Desktop");
     }
 
     #[test]

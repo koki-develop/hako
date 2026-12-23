@@ -126,6 +126,12 @@ impl Words {
         self.0.iter().all(|word| folded.contains(word.as_str()))
     }
 
+    /// How many of the words a text, made with [`fold`], has.
+    pub fn how_many_are_in(&self, folded: &str) -> usize {
+        let is_in = |word: &&String| folded.contains(word.as_str());
+        self.0.iter().filter(is_in).count()
+    }
+
     /// Where the words are in a text, in order and apart from each other.
     pub fn marks(&self, text: &str) -> Vec<Mark> {
         if self.is_empty() {

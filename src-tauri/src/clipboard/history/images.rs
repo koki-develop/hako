@@ -22,6 +22,8 @@ use crate::store::Failure;
 pub struct Stored {
     pub id: i64,
     pub about: About,
+    /// Whether the smaller one is made.
+    pub has_small: bool,
 }
 
 impl History {
@@ -65,7 +67,10 @@ impl History {
         Ok(self
             .store
             .connection()
-            .prepare("SELECT id, type, width, height FROM clip_images WHERE clip = ?1 ORDER BY id")?
+            .prepare(
+                "SELECT id, type, width, height, small_file IS NOT NULL FROM clip_images
+                WHERE clip = ?1 ORDER BY id",
+            )?
             .query_map([clip], stored)?
             .collect::<Result<_, _>>()?)
     }
@@ -78,11 +83,11 @@ impl History {
             .store
             .connection()
             .prepare(
-                "SELECT clip_images.id, type, width, height, clip
+                "SELECT clip_images.id, type, width, height, small_file IS NOT NULL, clip
                 FROM clip_images JOIN clips ON clips.id = clip
                 WHERE copied_at >= ?1 ORDER BY clip_images.id",
             )?
-            .query_map([now - KEPT], |row| Ok((row.get(4)?, stored(row)?)))?
+            .query_map([now - KEPT], |row| Ok((row.get(5)?, stored(row)?)))?
         {
             let (clip, image) = image?;
             images.entry(clip).or_default().push(image);
@@ -258,7 +263,8 @@ impl History {
     }
 }
 
-/// An image of a row that starts with its id, type, width and height.
+/// An image of a row that starts with its id, type, width and height, and whether the
+/// smaller one is made.
 fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
     Ok(Stored {
         id: row.get(0)?,
@@ -267,6 +273,7 @@ fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
             width: row.get(2)?,
             height: row.get(3)?,
         },
+        has_small: row.get(4)?,
     })
 }
 
@@ -410,6 +417,13 @@ mod tests {
         let expected = [two, one].map(|clip| (clip, history.images(clip).unwrap()));
         assert_eq!(listed, HashMap::from(expected));
         assert_eq!((listed[&two][1].about.width, listed[&two].len()), (5, 2));
+        assert!(!listed[&one][0].has_small);
+
+        history
+            .converted(listed[&one][0].id, converted("small", None))
+            .unwrap();
+        assert!(history.list_images(NOW).unwrap()[&one][0].has_small);
+        assert!(history.images(one).unwrap()[0].has_small);
     }
 
     #[test]
