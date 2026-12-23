@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks what the app in the disk image holds: that it hides its Dock icon,
-# says it is in Japanese, has its icon, and comes with the licenses of its
-# libraries.
+# says it is in Japanese, has its icon, needs nothing that macOS does not come
+# with, and comes with the licenses of its libraries.
 #
 # usage: check-bundle.sh <path to the .dmg>
 set -euo pipefail
@@ -43,6 +43,14 @@ icns="$(plutil -extract CFBundleIconFile raw "$plist")"
 [[ "$icns" == "icon.icns" ]] || fail "the icon for macOS 15 and earlier is $icns, not icon.icns"
 cmp "$repo/src-tauri/icons/icon.icns" "$app/Contents/Resources/icon.icns" || fail "icon.icns in the app is not the one in the repository"
 echo "ok: the app has its icon for macOS 15 and earlier"
+
+# SQLCipher takes its ciphers from the OpenSSL of Homebrew, which a runner has
+# and most Macs do not, when a variable of its build says where that is.
+libraries="$(otool -L "$app/Contents/MacOS/hako" | tail -n +2)"
+if grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)' <<<"$libraries"; then
+  fail "the app needs these libraries, which macOS does not come with"
+fi
+echo "ok: the app needs no library that macOS does not come with"
 
 # The licenses of the libraries Hako is built with come with the app.
 "$repo/.github/scripts/check-licenses.sh" "$app/Contents/Resources/licenses"

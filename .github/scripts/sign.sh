@@ -5,6 +5,12 @@
 # tools touch the keys here: the build, and the code of its dependencies, ran
 # in a job of its own without them.
 #
+# The app gets the entitlements in src-tauri/signing, which give it a place of
+# its own in the keychain, and the profile there, with which Apple allows them.
+# macOS does not start an app whose profile has expired or does not name its
+# certificate, so the profile is checked first. Nor does it start one whose
+# profile does not allow its entitlements, which the checks that start it see.
+#
 # Beside the disk image it leaves the signed app as an archive, <name of the
 # .dmg>.app.tar.gz, which an installed Hako updates itself from.
 #
@@ -20,6 +26,9 @@ set -euo pipefail
 
 dmg="$1"
 notarizing="${NOTARIZE:-}"
+signing="$(cd "$(dirname "$0")/../.." && pwd)/src-tauri/signing"
+profile="$signing/Hako.provisionprofile"
+entitlements="$signing/Hako.entitlements"
 
 if [[ -z "${APPLE_CERTIFICATE:-}" || -z "${APPLE_CERTIFICATE_PASSWORD:-}" ]]; then
   echo "FAILED: APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD are not set. Secrets are not passed to a pull request from a fork or from Dependabot." >&2
@@ -98,13 +107,34 @@ fi
 expires="$(openssl x509 -noout -enddate <<<"$certificate")"
 expires="${expires#notAfter=}"
 if ! openssl x509 -noout -checkend 0 <<<"$certificate" >/dev/null; then
-  echo "FAILED: the Developer ID certificate expired on $expires. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD." >&2
+  echo "FAILED: the Developer ID certificate expired on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (.github/AGENTS.md)." >&2
   exit 1
 fi
 echo "The Developer ID certificate expires on $expires"
 if ! openssl x509 -noout -checkend $((30 * 24 * 60 * 60)) <<<"$certificate" >/dev/null; then
-  echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD."
+  echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (.github/AGENTS.md)."
 fi
+
+# What the profile says, which is a property list that Apple signed.
+allowed="$workdir/profile.plist"
+security cms -D -i "$profile" -o "$allowed"
+profile_expires="$(plutil -extract ExpirationDate raw -o - "$allowed")"
+# Both are in UTC and written alike, so the earlier one sorts first.
+if [[ ! "$profile_expires" > "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ]]; then
+  echo "FAILED: the profile expired on $profile_expires. Make a new one and replace $profile." >&2
+  exit 1
+fi
+named=false
+for ((i = 0; i < $(plutil -extract DeveloperCertificates raw -o - "$allowed"); i++)); do
+  fingerprint="$(plutil -extract "DeveloperCertificates.$i" raw -o - "$allowed" |
+    base64 --decode | shasum | awk '{ print toupper($1) }')"
+  if [[ "$fingerprint" == "$identity" ]]; then named=true; fi
+done
+if [[ "$named" != true ]]; then
+  echo "FAILED: the profile does not name the certificate of APPLE_CERTIFICATE ($identity). Edit the profile at Apple to have it, and replace $profile." >&2
+  exit 1
+fi
+echo "The profile names the certificate, and expires on $profile_expires"
 
 # Has Apple notarize a ZIP archive or a disk image and waits for the answer.
 # The log is printed whatever the answer, as Apple asks: it can hold warnings
@@ -144,7 +174,9 @@ fi
 # that can, which then becomes the disk image again.
 diskutil image create from --format RAW "$dmg" "$readwrite" >/dev/null
 diskutil image attach --nobrowse --mountPoint "$mountpoint" "$readwrite" >/dev/null
-codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app"
+cp "$profile" "$mountpoint/Hako.app/Contents/embedded.provisionprofile"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" \
+  --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app"
 # The app gets a ticket of its own, so that it opens without a network once it
 # is out of the disk image. Apple takes an app in a ZIP archive.
 if [[ "$notarizing" == true ]]; then
