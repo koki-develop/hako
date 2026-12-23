@@ -30,6 +30,7 @@ jobs:
       release_created: ${{ steps.commit.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
+      pull: ${{ steps.release.outputs.prs_created == 'true' && fromJSON(steps.release.outputs.pr).number || '' }}
     steps:
       - uses: googleapis/release-please-action@v5.0.2
         id: release
@@ -47,6 +48,30 @@ jobs:
         env:
           TAG_NAME: ${{ steps.release.outputs.tag_name }}
           RELEASED_SHA: ${{ steps.release.outputs.sha }}
+
+  # Puts the status "mac" on the pull request of the next release, as report in
+  # ci.yml does on others. CI does not run on that one unless someone approves
+  # it, as the token of a workflow opens it. It changes the version and the
+  # changelog alone, and the jobs below check the release in full. It is done
+  # only when release-please has just made the commit, so that none added to it
+  # later gets the status, and in a job of its own, so that no release stops when
+  # it fails.
+  mac-status:
+    needs: release-please
+    if: needs.release-please.outputs.pull != ''
+    permissions:
+      pull-requests: read
+      statuses: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq .head.sha)"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$head" -f state=success -f context=mac \
+            -f description="Checked when it is released" --jq '"\(.context): \(.state)"'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ needs.release-please.outputs.pull }}
 
   # The checks of CI, on the commit release-please released, with the app and
   # the disk image notarized. CI builds that commit too, without notarizing it:
