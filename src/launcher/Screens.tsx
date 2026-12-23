@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   firstClips,
   launcherTurned,
+  onClipsChanged,
   onLauncherHidden,
   onLauncherShown,
   onLauncherTurn,
@@ -31,6 +32,10 @@ export function Screens() {
   const itemsRef = useRef<LauncherHandle>(null);
   // The latest turn asked for. An earlier one that comes to its end is dropped.
   const latest = useRef(0);
+  // How often the history has changed. It is counted here, so that no change is missed
+  // while the page turns.
+  const [changes, setChanges] = useState(0);
+  const changed = useRef(0);
 
   useEffect(() => {
     async function turn({ to, round }: Turn) {
@@ -39,7 +44,7 @@ export function Screens() {
         setScreen({ of: "items", round });
         return;
       }
-      const first = await readFirst(round);
+      const first = await readFirst(round, changed.current);
       if (latest.current !== round) return;
       itemsRef.current?.empty();
       setScreen({ of: "clipboard", round, first });
@@ -49,6 +54,7 @@ export function Screens() {
       onLauncherTurn((asked) => void turn(asked)),
       onLauncherShown(() => setVisible(true)),
       onLauncherHidden(() => setVisible(false)),
+      onClipsChanged(() => setChanges(++changed.current)),
     ]);
     return () => void listening.then((stops) => stops.forEach((stop) => stop()));
   }, []);
@@ -68,16 +74,17 @@ export function Screens() {
     <div ref={rootRef}>
       <Launcher ref={itemsRef} showing={screen.of === "items"} />
       {screen.of === "clipboard" && (
-        <Clipboard key={screen.round} first={screen.first} visible={visible} />
+        <Clipboard key={screen.round} first={screen.first} changes={changes} visible={visible} />
       )}
     </div>
   );
 }
 
-async function readFirst(round: number): Promise<First> {
+async function readFirst(round: number, changes: number): Promise<First> {
   const clips = await firstClips(round);
   const latest = clips.state === "read" ? clips.clips[0] : undefined;
   return {
+    changes,
     clips,
     read: latest && { id: latest.id, clip: await readClip(latest.id, "") },
   };

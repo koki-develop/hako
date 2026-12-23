@@ -8,6 +8,7 @@ use std::time::Duration;
 mod imp {
     use std::path::PathBuf;
     use std::ptr::NonNull;
+    use std::sync::{Mutex, PoisonError};
     use std::time::Duration;
 
     use block2::RcBlock;
@@ -114,6 +115,11 @@ mod imp {
 
     /// The icon macOS has for a kind of file, as a PNG.
     pub fn icon_png(icon: &Icon) -> Option<Vec<u8>> {
+        // The page asks for several at once, and only one thread at a time may draw
+        // an image, which can be the same for each.
+        static DRAWING: Mutex<()> = Mutex::new(());
+        let _drawing = DRAWING.lock().unwrap_or_else(PoisonError::into_inner);
+
         // SAFETY: these are constants of the framework.
         let (any, conforms_to) = unsafe {
             if icon.is_folder {

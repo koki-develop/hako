@@ -186,15 +186,13 @@ impl Entry {
                     others: images.len() - 1,
                 },
                 What::Files(places) => {
-                    let names = places.iter().map(|place| files::name(place));
-                    let mut named = places.iter().zip(names);
-                    let first = named.next().expect("there is a file at least");
-                    let found = |(_, name): &(&String, String)| words.any_is_in(&fold(name));
-                    let (place, name) = if words.is_empty() || found(&first) {
-                        first
-                    } else {
-                        named.find(found).unwrap_or(first)
-                    };
+                    // The first of those that have the most of the words.
+                    let (place, name) = places
+                        .iter()
+                        .map(|place| (place, files::name(place)))
+                        .rev()
+                        .max_by_key(|(_, name)| words.how_many_are_in(&fold(name)))
+                        .expect("there is a file at least");
                     RowOf::Files {
                         icon: Icon::of(place, &name, appearance).address(),
                         name,
@@ -715,6 +713,15 @@ mod tests {
                 (name.to_owned(), format!("clipboard://localhost/{icon}"), 2),
                 "{query}"
             );
+        }
+    }
+
+    #[test]
+    fn shows_the_file_that_has_the_most_of_the_words() {
+        let shown = open_with(vec![files(1, &["a.pdf", "b.pdf", "b2.pdf"])]);
+
+        for (query, name) in [("pdf", "a.pdf"), ("b pdf", "b.pdf"), ("a b", "a.pdf")] {
+            assert_eq!(file_row(shown.search(query)).0, name, "{query}");
         }
     }
 

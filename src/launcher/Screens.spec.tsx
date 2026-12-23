@@ -390,12 +390,13 @@ test("shows without the history when it takes long to read, and lists it once it
   expect(whole()).toBe(texts[0]);
 });
 
-test("lists a history that was read before the page could hear of it", async () => {
+test("lists a history that was read while the page turned", async () => {
   state = "reading";
   await start();
   const release = hold("first_clips");
   await turn("clipboard", 1);
   state = "read";
+  await tell("clips-changed");
   await release();
 
   await tell("launcher-shown");
@@ -637,6 +638,20 @@ test("has a frame in the place of an image until its picture is made", async () 
   expect(frame()?.style.cssText).toBe(size);
 });
 
+test("has the picture of an image that was made while the page turned", async () => {
+  history = [images(5, picture(null))];
+  await start();
+  const release = hold("read_clip");
+  await turn("clipboard", 1);
+
+  history = [images(5, picture(7))];
+  await tell("clips-changed");
+  await release();
+
+  expect(inRow()).toBe("clipboard://localhost/image/7");
+  expect(inWhole()).toEqual(["clipboard://localhost/image/7"]);
+});
+
 test("has the frame again when the picture cannot be shown", async () => {
   history = [images(5, picture(7))];
   await openHistory();
@@ -721,9 +736,9 @@ test("lists the files copied at once, and makes the ones that are gone faint", a
   expect(rows()).toEqual(["a.pdf ほか 2 件"]);
   expect(whole()).toBe("a.pdfb.pdfc.pdf");
   await pass(REST);
-  expect(whole()).toBe("a.pdfb.pdfd.pdf");
-  const gone = Array.from(document.querySelectorAll(".file.gone"));
-  expect(gone.map((file) => file.textContent)).toEqual(["b.pdf"]);
+  expect(whole()).toBe("a.pdfb.pdfファイルがありませんd.pdf");
+  expect(rows()).toEqual(["a.pdf ほか 2 件ないファイルがあります"]);
+  expect(document.querySelectorAll(".file.gone")).toHaveLength(1);
 });
 
 test("looks for the files of a clip the selection rests on, and of no other", async () => {

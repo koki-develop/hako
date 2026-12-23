@@ -19,11 +19,12 @@ test("fits a long page by its width, and is scrolled down", () => {
 
 test("fits a long strip by its height, and is scrolled to the side", () => {
   expect(sizeOf(image(2400, 72), 2)).toEqual({ width: 1200, height: 36 });
-  expect(sizeOf(image(9000, 1200), 2)).toEqual({ width: 1965, height: ROOM.height });
+  expect(sizeOf(image(9000, 1200), 2)).toEqual({ width: 1845, height: 246 });
 });
 
 test("leaves some of the room to the next of several images", () => {
   expect(sizeOf(image(1200, 900), 2, false)).toEqual({ width: 296, height: 222 });
+  expect(sizeOf(image(1000, 2900), 2, false)).toEqual({ width: 77, height: 222 });
 });
 
 test("shows a thin image that is small as large as it is", () => {

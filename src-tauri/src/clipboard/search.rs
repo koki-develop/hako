@@ -126,9 +126,10 @@ impl Words {
         self.0.iter().all(|word| folded.contains(word.as_str()))
     }
 
-    /// Whether a text, made with [`fold`], has one of the words.
-    pub fn any_is_in(&self, folded: &str) -> bool {
-        self.0.iter().any(|word| folded.contains(word.as_str()))
+    /// How many of the words a text, made with [`fold`], has.
+    pub fn how_many_are_in(&self, folded: &str) -> usize {
+        let is_in = |word: &&String| folded.contains(word.as_str());
+        self.0.iter().filter(is_in).count()
     }
 
     /// Where the words are in a text, in order and apart from each other.

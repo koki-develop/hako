@@ -7,8 +7,9 @@ import { type Listed, selectedClip } from "./clips";
 type Read = { id: number; clip: WholeClip | null };
 
 // What the page has of the history before it turns to it: the list, and the whole
-// of the latest.
-export type First = { clips: Clips; read: Read | undefined };
+// of the latest. The history can have changed since, when there were more `changes` of
+// it than before these were asked for.
+export type First = { clips: Clips; read: Read | undefined; changes: number };
 
 // The whole of the selected clip, with what the text finds in it marked. It is read
 // again when the history changes, as an image can have its picture then.

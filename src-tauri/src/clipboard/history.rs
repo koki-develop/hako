@@ -385,8 +385,10 @@ impl History {
             .store
             .connection()
             .prepare(
+                // The clips first, which CROSS JOIN is for: SQLite would read every
+                // format of every clip.
                 "SELECT clip, data
-                FROM clip_contents JOIN clips ON clips.id = clip
+                FROM clips CROSS JOIN clip_contents ON clip = clips.id
                 WHERE kind = 'files' AND copied_at >= ?1 AND type = ?2 ORDER BY item",
             )?
             .query_map(params![now - KEPT, read::FILE], |row| {

@@ -21,6 +21,11 @@ export function Line({ clip, isGone }: { clip: Clip; isGone: boolean }) {
       <img className="hit-icon" src={clip.icon} alt="" draggable={false} />
       <span className="hit-name">{clip.name}</span>
       {clip.others > 0 && <span className="hit-others">{others(clip.others)}</span>}
+      {isGone && (
+        <span className="unseen">
+          {clip.others > 0 ? "ないファイルがあります" : "ファイルがありません"}
+        </span>
+      )}
     </span>
   );
 }

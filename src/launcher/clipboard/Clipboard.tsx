@@ -7,7 +7,6 @@ import {
   deleteAllClips,
   deleteClip,
   hideLauncher,
-  onClipsChanged,
   onLauncherShown,
   searchClips,
 } from "../backend";
@@ -36,10 +35,13 @@ const PAGE = 0.9;
 // that was then.
 type Open = { of: "clip"; clip: Clip } | { of: "all"; clip: Clip; total: number };
 
+type Props = { first: First; changes: number; visible: boolean };
+
 // The clipboard history: what was copied on the left, the whole of the selected
 // one on the right. Nothing of it stays in the page once the page turns away, as
 // this is then taken out of it. The input is a combobox, as the launcher's is.
-export function Clipboard({ first, visible }: { first: First; visible: boolean }) {
+// `changes` counts how often the history has changed.
+export function Clipboard({ first, changes, visible }: Props) {
   const [query, setQuery] = useState("");
   const [listed, setListed] = useState<Listed>(() => fresh("", first.clips));
   const [open, setOpen] = useState<Open>();
@@ -67,21 +69,13 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
   );
 
   useEffect(() => {
-    const stopShown = onLauncherShown(() => inputRef.current?.focus());
-    const stopChanged = onClipsChanged(() => void search(queryRef.current));
+    const listening = onLauncherShown(() => inputRef.current?.focus());
+    return () => void listening.then((stop) => stop());
+  }, []);
 
-    // The history can have been read between the first answer and now.
-    let stopped = false;
-    const listening = Promise.all([stopShown, stopChanged]);
-    void listening.then(() => {
-      if (!stopped && first.clips.state === "reading") void search(queryRef.current);
-    });
-
-    return () => {
-      stopped = true;
-      void listening.then((stops) => stops.forEach((stop) => stop()));
-    };
-  }, [first, search]);
+  useEffect(() => {
+    if (changes !== first.changes) void search(queryRef.current);
+  }, [changes, first, search]);
 
   useKeepFocus(inputRef, true);
 

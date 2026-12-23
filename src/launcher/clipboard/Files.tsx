@@ -13,6 +13,7 @@ export function Files({ files, found }: { files: File[]; found: Found[] | undefi
         <li key={index} className={found?.[index] === null ? "file gone" : "file"}>
           <img className="hit-icon" src={file.icon} alt="" draggable={false} />
           <Name file={file} found={found?.[index]} />
+          {found?.[index] === null && <span className="unseen">ファイルがありません</span>}
         </li>
       ))}
     </ul>
