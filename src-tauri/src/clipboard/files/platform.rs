@@ -89,11 +89,12 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::time::Instant;
 
     use objc2_foundation::{NSFileManager, NSString, NSURL};
 
     use super::Mac;
-    use crate::clipboard::files::{Disk, File, find_on, identity};
+    use crate::clipboard::files::{Disk, File, LIMIT, find_on, identity};
     use crate::testing::Folder;
 
     fn url(path: &Path) -> String {
@@ -207,7 +208,7 @@ mod tests {
         fs::rename(&file, &moved).unwrap();
         fs::rename(write(folder.join("new")), &moved).unwrap();
         let found = find_on(&Mac, &bookmark);
-        assert!(found.is_none() || is_at(found, &moved));
+        assert!(found.is_none() || is_at(found, &moved), "another file");
     }
 
     #[test]
@@ -232,6 +233,115 @@ mod tests {
         fs::remove_file(thrown).unwrap();
         assert!(found.0.is_some(), "macOS finds it in the trash");
         assert_eq!(found.1, None);
+    }
+
+    #[test]
+    fn remembers_and_finds_a_thousand_files_in_time() {
+        let folder = Folder::new();
+        let files: Vec<PathBuf> = (0..1000)
+            .map(|number| write(folder.join(format!("{number}.txt"))))
+            .collect();
+        let started = Instant::now();
+        let bookmarks: Vec<Vec<u8>> = files.iter().map(|file| copied(file).bookmark).collect();
+        let remembered = started.elapsed();
+        assert!(remembered < LIMIT, "{remembered:?}");
+        assert!(
+            bookmarks
+                .iter()
+                .all(|bookmark| find_on(&Mac, bookmark).is_some())
+        );
+        let found = started.elapsed() - remembered;
+        assert!(found < LIMIT, "{found:?}");
+    }
+
+    /// A disk of its own, in a file.
+    struct Usb {
+        folder: Folder,
+    }
+
+    impl Usb {
+        fn new(format: &str) -> Usb {
+            let usb = Usb {
+                folder: Folder::new(),
+            };
+            let made = ["image", "create", "blank", "--fs", format, "--size", "50m"];
+            diskutil(&made, &[&usb.image()]);
+            fs::create_dir(usb.path()).unwrap();
+            usb.plug_in();
+            usb
+        }
+
+        fn image(&self) -> PathBuf {
+            self.folder.join("usb.dmg")
+        }
+
+        fn path(&self) -> PathBuf {
+            self.folder.join("usb")
+        }
+
+        fn plug_in(&self) {
+            diskutil(
+                &["image", "attach", "--nobrowse", "--mountPoint"],
+                &[&self.path(), &self.image()],
+            );
+        }
+
+        fn pull_out(&self) {
+            diskutil(&["eject"], &[&self.path()]);
+        }
+    }
+
+    impl Drop for Usb {
+        fn drop(&mut self) {
+            // It fails when it is out already.
+            let _ = Command::new("diskutil")
+                .arg("eject")
+                .arg(self.path())
+                .output();
+        }
+    }
+
+    fn diskutil(arguments: &[&str], paths: &[&Path]) {
+        let output = Command::new("diskutil")
+            .args(arguments)
+            .args(paths)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+    }
+
+    #[test]
+    fn a_file_is_gone_while_its_disk_is() {
+        for format in ["APFS", "ExFAT"] {
+            let usb = Usb::new(format);
+            let file = write(usb.path().join("a.txt"));
+            let bookmark = copied(&file).bookmark;
+            usb.pull_out();
+            let started = Instant::now();
+            assert_eq!(find_on(&Mac, &bookmark), None, "{format}");
+            assert!(
+                started.elapsed() < LIMIT,
+                "{format}: {:?}",
+                started.elapsed()
+            );
+            usb.plug_in();
+            assert!(is_at(find_on(&Mac, &bookmark), &file), "{format}");
+        }
+    }
+
+    #[test]
+    fn finds_a_moved_file_on_another_disk_unless_the_disk_has_no_numbers_for_files() {
+        for format in ["APFS", "ExFAT"] {
+            let usb = Usb::new(format);
+            let (file, moved) = (write(usb.path().join("a.txt")), usb.path().join("b.txt"));
+            let bookmark = copied(&file).bookmark;
+            fs::rename(&file, &moved).unwrap();
+            let found = find_on(&Mac, &bookmark);
+            assert!(
+                is_at(found.clone(), &moved) || (format == "ExFAT" && found.is_none()),
+                "{format}"
+            );
+        }
     }
 
     /// The folder whose files a process may not read, which is what macOS does
