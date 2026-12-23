@@ -97,10 +97,10 @@ body,
   white-space: nowrap;
 }
 
-/* It gives way before the name does, and is dark enough to read at 4.5:1 on the glass and on
-   the selected row. */
+/* It has only the room the name leaves, so that the name is cut last. It is dark enough to read
+   at 4.5:1 on the glass and on the selected row. */
 .hit-place {
-  flex: 0 1000 auto;
+  flex: 1 1 0;
   color: color-mix(in srgb, CanvasText 68%, transparent);
   font-size: 13px;
 }
