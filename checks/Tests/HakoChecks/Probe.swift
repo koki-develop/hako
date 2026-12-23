@@ -32,13 +32,29 @@ struct Probe {
             ])
     }
 
+    private func terminate() throws {
+        for app in NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.apple.TextEdit")
+        {
+            let pid = app.processIdentifier
+            let sent = app.terminate()
+            let start = Date()
+            while kill(pid, 0) == 0, Date().timeIntervalSince(start) < 5 {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            say(
+                "PROBE terminate: sent \(sent), gone \(kill(pid, 0) != 0)"
+                    + " after \(Date().timeIntervalSince(start))")
+        }
+    }
+
     private func killTextEdit() async throws {
         _ = try? run("/usr/bin/pkill", ["-9", "-x", "TextEdit"])
         try await Task.sleep(for: .seconds(1))
     }
 
     /// Whether a document opened right after `quit` is there to type in, and
-    /// still is 3 seconds later.
+    /// still is 2 seconds later.
     private func opens(after quit: () throws -> Void) async throws -> String {
         try quit()
         try TextEdit.openEmptyDocument()
@@ -46,22 +62,27 @@ struct Probe {
             try await Task.sleep(for: .milliseconds(250))
         }
         let first = TextEdit.text() != nil
-        try await Task.sleep(for: .seconds(3))
+        try await Task.sleep(for: .seconds(2))
         return "opened \(first), still there \(TextEdit.text() != nil)"
     }
 
     @Test func quitting() async throws {
-        let ways: [(String, () throws -> Void)] = [("old", old), ("new", TextEdit.quit)]
-        for round in 1...6 {
+        let ways: [(String, () throws -> Void)] = [
+            ("old", old), ("new", TextEdit.quit), ("terminate", terminate),
+        ]
+        for round in 1...4 {
             for (name, quit) in ways {
                 try await killTextEdit()
                 let started = try await seen(quit)
                 try await killTextEdit()
                 let idle = try await opens(after: quit)
                 let busy = try await opens(after: quit)
+                try quit()
+                let twice = try await seen(quit)
                 say(
                     "PROBE \(round) \(name): started \(started.count) when not running;"
-                        + " after not running: \(idle); after running: \(busy)")
+                        + " after not running: \(idle); after running: \(busy);"
+                        + " quit twice started \(twice.count)")
             }
         }
         try await killTextEdit()

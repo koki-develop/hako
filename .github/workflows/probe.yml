@@ -22,9 +22,11 @@ jobs:
       - run: swift build --package-path checks -c release --build-tests
       - run: swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/quitting'
         timeout-minutes: 8
-      - run: swift test --package-path checks -c release --skip-build --no-parallel --filter 'VerdictTests'
+      - if: "!cancelled()"
+        run: swift test --package-path checks -c release --skip-build --no-parallel --filter 'VerdictTests'
         timeout-minutes: 2
       - name: Fail before Hako starts
+        if: "!cancelled()"
         run: |
           mkdir -p "$RUNNER_TEMP/evidence"
           swift test --package-path checks -c release --skip-build --no-parallel --attachments-path "$RUNNER_TEMP/evidence" --filter 'Probe/failsBeforeHakoStarts' || true
