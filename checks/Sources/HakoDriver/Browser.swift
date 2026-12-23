@@ -33,6 +33,8 @@ public enum Browser {
         }
         if let frame = window?.frame {
             try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+            // Nothing says when the image can be copied.
+            try await pause(.seconds(1), while: "the browser takes the click")
         }
     }
 

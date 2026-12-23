@@ -1,11 +1,17 @@
 //! What the tests of the apps share.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::catalog::App;
-use super::icons::Changed;
+use crate::icons::{Changed, Icons};
 use crate::items::Item;
+
+/// Icons macOS gives no picture for.
+pub fn no_icons() -> Arc<Icons> {
+    Arc::new(Icons::new(|_, _| None))
+}
 
 /// An app named as its file is, whose folder and Info.plist last changed
 /// `seconds` after 1970, and its item, in the look Hako starts in.

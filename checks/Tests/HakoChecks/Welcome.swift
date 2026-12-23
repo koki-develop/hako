@@ -63,11 +63,7 @@ extension Checks {
                 }
                 return frame
             }.filter { (from..<to).contains($0.time) }
-            let problems = FirstShowVerdict(looks).problems(of: "the window")
-            try check(
-                problems.isEmpty,
-                "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
-            say("ok: the window showed with all of it from the first frame")
+            try await judge(FirstShowVerdict(looks), of: "the welcome")
         }
 
         @Test("the hotkey does nothing before it is asked for, but one chosen in the settings does")
@@ -202,8 +198,13 @@ private func withFirstStart(
         hako in
         try await WelcomeWindow.waitInFront(
             hako, "opened for the first time, Hako shows its window in front")
-        try check(Launcher.windows(of: hako).isEmpty, "the launcher shows with the window")
         try await waitStep(.hello, hako)
+        try await holds(
+            "the launcher does not show with the window", in: hako, for: .milliseconds(500),
+            every: .milliseconds(100)
+        ) {
+            Launcher.windows(of: hako).isEmpty
+        }
         try await body(hako)
     }
 }
@@ -212,8 +213,10 @@ private func withFirstStart(
 private func checkOver() async throws {
     try await withHako(japanese, remembering: true) { hako in
         try await Launcher.waitShown(hako, "started again, Hako shows the launcher")
-        try check(
-            WelcomeWindow.windows(of: hako).isEmpty, "started again, Hako shows its window")
+        try await holds("started again, Hako does not show its window", in: hako, for: .seconds(1))
+        {
+            WelcomeWindow.windows(of: hako).isEmpty
+        }
     }
 }
 

@@ -32,7 +32,7 @@ echo '# Hako' | tee README.md AGENTS.md checks/AGENTS.md docs/README.md >/dev/nu
 echo '@AGENTS.md' | tee CLAUDE.md checks/CLAUDE.md >/dev/null
 echo 'code' | tee .github/ci.yml checks/Checks.swift src/main.ts src/old.ts src-tauri/main.rs >/dev/null
 commit
-if "$script" 2>/dev/null; then fail "a commit without a parent to compare with counts as documents alone"; fi
+if "$script" HEAD^ 2>/dev/null; then fail "a commit without a parent to compare with counts as documents alone"; fi
 base="$(git rev-parse HEAD)"
 
 # usage: expect <documents|more> <what the commit does> <command that does it>
@@ -41,7 +41,7 @@ expect() {
   git reset --quiet --hard "$base"
   bash -c "$3" >/dev/null
   commit
-  if "$script"; then seen=documents; fi
+  if "$script" HEAD^; then seen=documents; fi
   [[ "$seen" == "$expected" ]] || fail "$what counts as $seen, not $expected"
 }
 
@@ -67,6 +67,20 @@ git checkout --quiet --detach "$base"
 echo more >>src/main.ts
 commit
 git merge --quiet --no-edit documents
-"$script" || fail "a pull request of documents alone counts as more once its branch has moved on"
+"$script" HEAD^ || fail "a pull request of documents alone counts as more once its branch has moved on"
+
+# A push that brings the commits of a stack.
+git reset --quiet --hard "$base"
+echo more >>src/main.ts
+commit
+echo more >>AGENTS.md
+commit
+if "$script" "$base"; then fail "a push of code and then of documents counts as documents"; fi
+git reset --quiet --hard "$base"
+echo more >>README.md
+commit
+echo more >>AGENTS.md
+commit
+"$script" "$base" || fail "a push of two commits of documents counts as more"
 
 echo "ok: only-docs.sh takes documents alone for what they are, and nothing else"

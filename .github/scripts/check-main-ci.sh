@@ -74,11 +74,14 @@ commit() {
   made="$(git rev-parse HEAD)"
 }
 
-# usage: stops <older|same> <commit> <runs that stop, or -> <what happens>
+# usage: stops <older|same> <commit> <runs that stop, or -> <what happens> [<before>]
+# <before> is what main was before the push, the commit before when it is left out.
+# The first commit of all has a run that is done.
 stops() {
   : >../stopped
+  echo "0 completed push main $root" >>../runs
   git checkout --quiet "$2"
-  "$scripts/stop-ci.sh" "$1" "$2" >../output 2>&1 || fail "$4: it fails, saying $(cat ../output)"
+  "$scripts/stop-ci.sh" "$1" "$2" "${5:-$2^}" >../output 2>&1 || fail "$4: it fails, saying $(cat ../output)"
   local stopped
   stopped="$(paste -sd ' ' ../stopped)"
   [[ "${stopped:--}" == "$3" ]] || fail "$4: it stops ${stopped:-nothing}, and not $3"
@@ -159,6 +162,38 @@ RUNS
 }
 in_between README.md "1 2" "a commit of code comes after one of documents"
 in_between src-tauri/Cargo.lock 1 "a commit comes after one that has the caches made"
+
+# A push that brings a commit for each pull request of a stack has one run, of
+# the last commit.
+# usage: stack <file of the first> <file of the second>
+stack() {
+  git checkout --quiet "$checked"
+  commit "$1"
+  commit "$2"
+}
+stack src/main.ts README.md
+cat >../runs <<RUNS
+1 in_progress push main $checked
+2 queued push main $made
+RUNS
+stops older "$made" 1 "a stack of code and then of documents comes" "$checked"
+# usage: after_stack <file of the first> <runs that stop> <what happens>
+after_stack() {
+  stack "$1" src/main.ts
+  local top="$made"
+  commit src/main.ts
+  cat >../runs <<RUNS
+1 completed push main $checked
+2 in_progress push main $top
+3 queued push main $made
+RUNS
+  stops older "$made" "$2" "$3"
+}
+after_stack src/main.ts 2 "a commit comes after a stack"
+after_stack src-tauri/Cargo.lock - "a commit comes after a stack whose first has the caches made"
+cat >../runs <<RUNS
+2 in_progress push main $checked
+RUNS
 git checkout --quiet "$newer"
 if "$scripts/stop-ci.sh" newer "$newer" >/dev/null 2>&1; then fail "it takes a word it does not know"; fi
 
@@ -167,7 +202,7 @@ caches() {
   local seen=kept
   git checkout --quiet "$newer"
   commit "$2"
-  if "$scripts/caches-changed.sh" "$made"; then seen=changed; fi
+  if "$scripts/caches-changed.sh" "$newer" "$made"; then seen=changed; fi
   [[ "$seen" == "$1" ]] || fail "the caches count as $seen, not $1, after a change to $2"
 }
 for file in src-tauri/Cargo.toml src-tauri/Cargo.lock mise.toml .github/actions/setup/action.yml; do
@@ -176,6 +211,6 @@ done
 for file in src-tauri/src/main.rs src/main.ts checks/Checks.swift .github/workflows/ci.yml; do
   caches kept "$file"
 done
-"$scripts/caches-changed.sh" "$root" 2>/dev/null || fail "the caches count as kept without a commit to compare with"
+"$scripts/caches-changed.sh" "$root^" "$root" 2>/dev/null || fail "the caches count as kept without a commit to compare with"
 
 echo "ok: only what is checked elsewhere is stopped on main, and the caches are made when they change"
