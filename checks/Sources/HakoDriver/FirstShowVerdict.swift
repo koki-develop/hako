@@ -178,8 +178,8 @@ public struct ShowLook: Sendable, CustomStringConvertible {
 public struct FirstShowVerdict {
     /// The share of the edges of the settled launcher a frame of it needs to
     /// count as having its content: icons of other apps can come and go. On the
-    /// Macs of CI, the launcher whole had 98% and more, and without its icons 77%
-    /// to 82%.
+    /// Macs of CI, its first frame had 98% and more when it was whole, and 77% to
+    /// 82% without its icons.
     static let content = 0.9
     /// How much lighter than the settled launcher a frame is, on average, when
     /// it is fading in over the white desktop.

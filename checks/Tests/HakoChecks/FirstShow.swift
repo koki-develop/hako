@@ -12,56 +12,55 @@ extension Checks {
 
         @Test("Hako started shows the launcher whole from its first frame", arguments: 1...2)
         func started(_ time: Int) async throws {
-            try await startingHako { hako in
-                let looks = try await ShowLook.film {
+            try await filming("the launcher started (\(time))") { hako in
+                try await ShowLook.film {
                     try await Launcher.waitShown(hako, "starting Hako shows the launcher")
                     return try await settled(hako)
                 }
-                try checkDrawn()
-                try await judge(FirstShowVerdict(looks), of: "the launcher started (\(time))")
             }
         }
 
         @Test("Option+Space shows the launcher whole the first time after a start at login")
         func atLogin() async throws {
-            try await startingHako(["--login"]) { hako in
+            try await filming("the launcher at login", ["--login"]) { hako in
                 try await Record.wait(
                     for: "the page draws out of sight after a start at login", in: hako,
                     lines: "the launcher's page has drawn")
-                let looks = try await ShowLook.film {
+                return try await ShowLook.film {
                     try await pause(.seconds(1))
                     try await Keyboard.optionSpace()
                     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
                     return try await settled(hako)
                 }
-                try checkDrawn()
-                try await judge(FirstShowVerdict(looks), of: "the launcher at login")
             }
         }
     }
 }
 
-/// Starts Hako and runs the check, and again when it failed because macOS was
-/// slow to make the icons.
-private func startingHako(
-    _ arguments: [String] = [], _ body: (Hako) async throws -> Void
+/// Starts Hako and judges the film of the launcher. Starts over when Hako showed
+/// it without all of its icons once it had waited for them as long as it should
+/// (`ICON_WAIT_MS` in `src/launcher/useReady.ts`): macOS can take many seconds to
+/// make one the first time in a look, and the film may then never show them. A
+/// Hako that waits less is judged.
+private func filming(
+    _ window: String, _ arguments: [String] = [], _ film: (Hako) async throws -> [ShowLook]
 ) async throws {
-    try await allowing("macOS was slow to make the icons", when: gaveUpOnIcons) {
-        try await withHako(arguments, look: Checks.FirstShow.look, body)
+    try await startingOver(when: "macOS was slow to make the icons") {
+        var waited: Int?
+        try await withHako(arguments, look: Checks.FirstShow.look) { hako in
+            let looks = try await film(hako)
+            try checkDrawn()
+            waited = try Record.waitForIcons().flatMap { $0 >= 3000 ? $0 : nil }
+            if waited == nil {
+                try await judge(FirstShowVerdict(looks), of: window)
+            }
+        }
+        return waited.map { "\(window) showed without all of its icons after \($0) ms" }
     }
 }
 
-/// Whether Hako showed the launcher without all of its icons once it had waited
-/// for them as long as it should (`ICON_WAIT_MS` in `src/launcher/useReady.ts`),
-/// as macOS can take many seconds to make one the first time in a look. A Hako
-/// that waits less is at fault itself.
-private func gaveUpOnIcons() throws -> Bool {
-    guard let waited = try Record.waitForIcons() else { return false }
-    return waited >= 3000
-}
-
-/// Waits for the launcher to settle, and returns where it is: its icons and list
-/// are there by then.
+/// Waits for the launcher to settle, and returns where it is: its list is there by
+/// then, and its icons unless macOS is slow to make them.
 private func settled(_ hako: Hako) async throws -> CGRect {
     try await pause(.seconds(3), while: "the launcher settles")
     return try Launcher.frame(of: hako)

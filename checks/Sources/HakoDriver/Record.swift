@@ -47,8 +47,8 @@ public enum Record {
         }.max() ?? -1
     }
 
-    /// How many milliseconds the launcher waited for its icons when it showed
-    /// without them all, or nil when it had them.
+    /// How many milliseconds the launcher waited for its icons, when it stopped
+    /// before macOS had given an answer for each.
     public static func waitForIcons() throws -> Int? {
         let regex = /stopped waiting for its icons after ([0-9]+) ms/
         return try (text() ?? "").firstMatch(of: regex).flatMap { Int($0.1) }

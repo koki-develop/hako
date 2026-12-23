@@ -25,28 +25,21 @@ public func allowing<Result>(_ what: String, _ attempt: () throws -> Result) thr
     }
 }
 
-/// The same for what tells only from the record or the like, asked with `excused`
-/// after a failure, whether macOS was the cause. A failure it was not the cause
-/// of is that of the check at once.
-public func allowing(
-    _ what: String, when excused: () throws -> Bool, _ attempt: () async throws -> Void
+/// Runs `attempt` again a second later when it gives what macOS did that left
+/// nothing to check, two times at most like `allowing`. A failure of `attempt` is
+/// that of the check at once.
+public func startingOver(
+    when what: String, _ attempt: () async throws -> String?
 ) async throws {
-    var failures: [any Error] = []
-    while true {
-        do {
-            try await attempt()
-            for failure in failures {
-                sayAllowed("\(what): \(failure)")
-            }
-            return
-        } catch {
-            guard try excused() else { throw error }
-            failures.append(error)
-            guard failures.count <= allowedFailures else {
-                throw CheckFailure("\(what), \(failures.count) times in a row: \(error)")
-            }
-            try await pause(.seconds(1), while: what)
-        }
+    var excuses: [String] = []
+    while let excuse = try await attempt() {
+        excuses.append(excuse)
+        try check(
+            excuses.count <= allowedFailures, "\(what), \(excuses.count) times in a row: \(excuse)")
+        try await pause(.seconds(1), while: what)
+    }
+    for excuse in excuses {
+        sayAllowed("\(what): \(excuse)")
     }
 }
 
