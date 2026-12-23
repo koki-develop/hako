@@ -37,7 +37,7 @@ public enum Permission {
 
     private static func change(_ statement: String) throws {
         try HakoApp.requireCI()
-        try run("/usr/bin/sudo", ["/usr/bin/sqlite3", record, statement])
+        try run("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record, statement])
     }
 }
 

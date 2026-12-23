@@ -172,6 +172,7 @@ extension Checks {
                 try await waitAsked(hako, "Shift+Command+V")
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
+                try await TextEdit.waitInFront(in: hako)
                 try await findHistory(hako)
                 try check(
                     Accessibility.launcher(of: hako, says: "許可が必要"),

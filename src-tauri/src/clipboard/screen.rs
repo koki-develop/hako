@@ -351,9 +351,8 @@ fn tidy_from_now_on(app: &AppHandle) {
             state.deleted.store(false, Ordering::Relaxed);
             if let Err(error) = state.view.tidy(&history, usage::now()) {
                 let error = error.into_message();
+                // Tried again in a day: the disk may be full until then.
                 log::error!("failed to tidy the clipboard history: {error}");
-                // What was deleted may still be there.
-                state.deleted.store(true, Ordering::Relaxed);
             }
         }
     });
