@@ -9,12 +9,9 @@ public enum Screen {
         try run("/usr/sbin/screencapture", ["-x", "-o", "-l", "\(window)", url.path])
     }
 
-    /// A picture of the whole screen. macOS fails to take one now and then
-    /// ("could not create image from display") on a Mac that takes the next.
+    /// A picture of the whole screen.
     public static func shootAll(to url: URL) throws {
-        try allowing("macOS took no picture of the screen") {
-            _ = try run("/usr/sbin/screencapture", ["-x", url.path])
-        }
+        try run("/usr/sbin/screencapture", ["-x", url.path])
     }
 
     /// Writes a square PNG of the test icon's colour, magenta: nothing else on

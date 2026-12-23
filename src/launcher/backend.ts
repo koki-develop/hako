@@ -27,6 +27,20 @@ export function runItem(id: string): Promise<void> {
   return invoke("run_item", { id });
 }
 
+// What can be done with an item besides running it.
+export type ItemAction = "quit" | "forceQuit";
+
+// What can be done with the item now, in the order to list it: an app that does
+// not run cannot be quit.
+export function itemActions(id: string): Promise<ItemAction[]> {
+  return invoke<ItemAction[]>("item_actions", { id });
+}
+
+// Does it, which also hides the launcher.
+export function actOnItem(id: string, action: ItemAction): Promise<void> {
+  return invoke("act_on_item", { id, action });
+}
+
 export function hideLauncher(): Promise<void> {
   return invoke("hide_launcher");
 }

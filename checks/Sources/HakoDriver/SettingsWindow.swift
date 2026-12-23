@@ -15,27 +15,10 @@ public enum SettingsWindow: OrdinaryWindow {
     /// Whether the switch for starting Hako at login is on, or nil while there is
     /// none to press.
     public static func launchAtLogin(in hako: Hako) -> Bool? {
-        try? readSwitch(in: hako)
-    }
-
-    /// Whether the switch for starting Hako at login is on, once the settings show
-    /// it. macOS does not always answer what is in the window of an app.
-    public static func shownLaunchAtLogin(in hako: Hako) throws -> Bool {
-        try allowing("the switch in the settings could not be read") {
-            try readSwitch(in: hako)
-        }
-    }
-
-    private static func readSwitch(in hako: Hako) throws -> Bool {
-        guard let control = control(in: hako) else {
-            throw CheckFailure("there is none")
-        }
-        let enabled = Accessibility.attribute(control, "AXEnabled") as? Bool
-        let value = Accessibility.attribute(control, "AXValue") as? NSNumber
-        guard enabled == true, let value else {
-            throw CheckFailure(
-                "it is enabled: \(enabled as Any), and its value: \(value as Any)")
-        }
+        guard let control = control(in: hako),
+            Accessibility.attribute(control, "AXEnabled") as? Bool == true,
+            let value = Accessibility.attribute(control, "AXValue") as? NSNumber
+        else { return nil }
         return value.boolValue
     }
 

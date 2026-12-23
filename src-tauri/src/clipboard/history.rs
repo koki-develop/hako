@@ -235,6 +235,46 @@ impl History {
         )
     }
 
+    /// PROBE
+    pub fn probe_open(folder: &Path) -> Result<History, String> {
+        make_folder(folder)?;
+        let key = Key::from_bytes(&[7; 32])?;
+        History::try_open(&folder.join(FILE_NAME), Some(&key), 1_797_000_000_000)
+            .map_err(Failure::into_message)
+    }
+    /// PROBE
+    pub fn probe_keep(&self, number: usize) {
+        let text = number.to_string();
+        let contents = [Content {
+            item: 0,
+            form: "public.utf8-plain-text".to_owned(),
+            data: text.as_bytes().to_vec(),
+        }];
+        let clip = Clip {
+            kind: Kind::Text,
+            copied_at: 1_797_000_000_000,
+            source_app: None,
+            text,
+        };
+        self.keep(&clip, &contents, Digest::of(Kind::Text, &contents), true)
+            .unwrap();
+    }
+    /// PROBE
+    pub fn probe_look(&self) -> String {
+        let texts: Vec<String> = self
+            .list(1_797_000_000_000)
+            .unwrap()
+            .into_iter()
+            .map(|(_, clip)| clip.text)
+            .collect();
+        let kept = texts.len();
+        if texts.into_iter().eq((0..kept).rev().map(|n| n.to_string())) {
+            format!("fine {kept}")
+        } else {
+            format!("GAPS {kept}")
+        }
+    }
+
     /// Without a key the file is not encrypted, which only the tests that look
     /// for what is left in it want.
     fn try_open(path: &Path, key: Option<&Key>, now: i64) -> Result<History, Failure> {
@@ -596,6 +636,9 @@ fn configure(connection: &Connection, key: Option<&Key>) -> rusqlite::Result<()>
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::mpsc::channel;
+    use std::thread;
 
     use super::key::testing::Memory;
     use super::*;
@@ -1449,5 +1492,60 @@ mod tests {
             .query_row("SELECT count(*) FROM clip_contents", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    /// Has [`plays_a_hako_that_quits_while_it_keeps`] do so, in this folder.
+    const QUITS_IN: &str = "HAKO_TEST_QUITS_IN";
+
+    /// How many clips that Hako has kept before it quits, and goes on keeping.
+    const KEPT_FIRST: usize = 5;
+
+    /// What it ends with, which the tests do not end with on their own.
+    const QUIT: i32 = 42;
+
+    /// Not a test: the test below starts this one again as another process.
+    #[test]
+    fn plays_a_hako_that_quits_while_it_keeps() {
+        let Some(folder) = std::env::var_os(QUITS_IN) else {
+            return;
+        };
+        let path = PathBuf::from(folder).join(FILE_NAME);
+        let history = History::try_open(&path, Some(&key(1)), NOW).unwrap();
+        let (sender, kept) = channel();
+        thread::spawn(move || {
+            for number in 0..u32::MAX {
+                add(&history, NOW, &number.to_string());
+                let _ = sender.send(());
+            }
+        });
+        assert_eq!(kept.iter().take(KEPT_FIRST).count(), KEPT_FIRST);
+        crate::quit::end_at_once(QUIT);
+    }
+
+    #[test]
+    fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
+        for _ in 0..20 {
+            let folder = Folder::new();
+            let ended = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
+                ])
+                .env(QUITS_IN, folder.path())
+                .output()
+                .unwrap();
+
+            assert_eq!(ended.status.code(), Some(QUIT), "{ended:?}");
+            // Unlike `open`, this does not start a broken one again.
+            let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
+            let texts = texts(&history, NOW);
+            let kept = texts.len();
+            assert!(kept >= KEPT_FIRST);
+            assert!(
+                texts
+                    .into_iter()
+                    .eq((0..kept).rev().map(|number| number.to_string()))
+            );
+        }
     }
 }

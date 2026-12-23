@@ -67,16 +67,14 @@ public enum MenuBar {
         return items
     }
 
-    /// Opens the menu and clicks the item with the title. It returns when, as
-    /// `Pointer.click` does.
-    @discardableResult
-    public static func choose(_ title: String, in hako: Hako) async throws -> Double {
+    /// Opens the menu and clicks the item with the title.
+    public static func choose(_ title: String, in hako: Hako) async throws {
         let items = try await open(hako)
         guard let item = items.first(where: { $0.title == title && $0.isEnabled }) else {
             try await Keyboard.press(.escape)
             throw CheckFailure("the menu of Hako has no \"\(title)\" to press: \(items)")
         }
-        return try await Pointer.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY))
+        try await Pointer.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY))
     }
 
     private static func icon(of hako: Hako) -> AXUIElement? {

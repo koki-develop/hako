@@ -158,8 +158,8 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.menuBar.open(hako)
                 try check(
-                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
-                    "Hako is started at login before the switch is pressed")
+                    SettingsWindow.launchAtLogin(in: hako) == false,
+                    "Hako is not started at login before the switch is pressed")
                 for on in [true, false] {
                     try await SettingsWindow.pressLaunchAtLogin(in: hako)
                     try await waitLaunchAtLogin(on, hako, "the switch is pressed")
@@ -282,8 +282,8 @@ extension Checks {
                     Browser.isInFront()
                 }
                 try check(
-                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
-                    "the settings no longer show what they did: the switch is on")
+                    SettingsWindow.launchAtLogin(in: hako) == false,
+                    "the settings no longer show what they did")
             }
         }
 

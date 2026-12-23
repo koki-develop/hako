@@ -54,7 +54,7 @@ public enum StartAtLogin {
 public enum OldLoginItem {
     private static let developer = "Koki Sato"
     private static let label = "Hako"
-    static let file = FileManager.default.homeDirectoryForCurrentUser
+    private static let file = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/LaunchAgents/Hako.plist")
 
     public static var isThere: Bool {
@@ -73,12 +73,14 @@ public enum OldLoginItem {
         }
         let wanted: SMAppService.Status = on ? .enabled : .requiresApproval
         if status != wanted {
-            try await SystemSettings.setBackground(developer, on) { status == wanted }
+            try await SystemSettings.setBackground(developer, on)
         }
-        say("ok: macOS says the file of an older Hako is \(on ? "on" : "off")")
+        try await wait(for: "macOS says the file of an older Hako is \(on ? "on" : "off")") {
+            status == wanted
+        }
     }
 
-    static var status: SMAppService.Status {
+    private static var status: SMAppService.Status {
         SMAppService.statusForLegacyPlist(at: file)
     }
 
@@ -101,7 +103,7 @@ public enum OldLoginItem {
         _ = try? run("/bin/launchctl", ["bootout", "gui/\(getuid())/\(label)"])
     }
 
-    static func job(_ arguments: [String]) throws -> Data {
+    private static func job(_ arguments: [String]) throws -> Data {
         let job: [String: Any] = [
             "Label": label,
             "ProgramArguments": [try HakoApp.executable().path] + arguments,

@@ -23,9 +23,6 @@ shard="$2"
 count="$3"
 # shellcheck source=.github/scripts/swift-checks.sh
 source "$(dirname "$0")/swift-checks.sh"
-mountpoint="$workdir/mount"
-mkdir "$mountpoint"
-trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
 
 [[ "$shard" =~ ^[1-9][0-9]*$ && "$count" =~ ^[1-9][0-9]*$ && "$shard" -le "$count" ]] ||
   fail "the shard is to be from 1 to the count, not $shard of $count"
@@ -51,9 +48,7 @@ share() {
 
 build_checks
 all=()
-while IFS= read -r id; do
-  if ! updates_hako "$id"; then all+=("$id"); fi
-done < <(list_tests)
+while IFS= read -r id; do all+=("$id"); done < <(list_app_tests)
 (("${#all[@]}" > 0)) || fail "swift test list lists no tests of the app"
 shares="$(share "$count" "${all[@]}")"
 shared=0
@@ -67,25 +62,12 @@ done <<<"$shares"
 echo "shard $shard of $count takes ${#mine[@]} of the ${#all[@]} tests:"
 printf '  %s\n' "${mine[@]}"
 
-# The checks of the icon style change System Settings, so they run apart,
-# after the others of the shard: a check of another suite never sees the Mac
-# in their look.
-others=()
-style=()
-for id in "${mine[@]}"; do
-  if [[ "$id" == *"/IconStyle/"* ]]; then style+=("$id"); else others+=("$id"); fi
-done
+run_timed() {
+  run_tests "$@"
+  print_times
+}
 
-diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg"
-export HAKO_APP="$mountpoint/Hako.app"
-
+use_app "$dmg"
 restart_finder
-if (("${#others[@]}" > 0)); then
-  run_tests "${others[@]}"
-  print_times
-fi
-if (("${#style[@]}" > 0)); then
-  run_tests "${style[@]}"
-  print_times
-fi
+icon_style_last run_timed "${mine[@]}"
 echo "ok: shard $shard of $count ran its ${#mine[@]} tests"

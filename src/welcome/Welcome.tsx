@@ -14,7 +14,7 @@ const STAYS_MS = 600;
 // The window of the first start: one screen after another on the left, and on
 // the right a mark that says how far the user is.
 function Welcome() {
-  const { read, values, change, hotkeyChosen } = useSettings();
+  const { read, values, change, hotkeysChosen } = useSettings();
   const [at, setAt] = useState(0);
   const [finishing, setFinishing] = useState(false);
   const { key, asksForHotkey, Page } = screens[at];
@@ -62,7 +62,7 @@ function Welcome() {
           key={key}
           values={values}
           change={change}
-          hotkeyChosen={hotkeyChosen}
+          hotkeysChosen={hotkeysChosen}
           next={() => setAt((now) => now + 1)}
         />
       </div>

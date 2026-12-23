@@ -1,4 +1,4 @@
-# A probe, not for merge: what an exit leaves of an encrypted database in use (DEV-529).
+# A probe, not for merge: ends the built Hako while it keeps clips (DEV-529).
 name: Probe
 
 permissions: {}
@@ -20,13 +20,30 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-latest
-    timeout-minutes: 8
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: bun run tauri build --debug --no-sign --bundles app
       - run: |
-          (cd probe/exit-old && cargo build --locked) &
-          (cd probe/exit-new && cargo build --locked) &
-          wait
-          python3 probe/run.py 75 probe/exit-old/target/debug/exitp probe/exit-new/target/debug/exitp44
+          defaults write com.apple.CrashReporter DialogType none
+          codesign --force --sign - src-tauri/target/debug/bundle/macos/Hako.app
+          swiftc -o /tmp/defaults probe/defaults.swift
+          python3 probe/defaults.py /tmp/defaults
+          python3 probe/run.py src-tauri/target/debug/bundle/macos/Hako.app 35
+      - run: |
+          cargo test --lib --no-run
+          for plain in "" 1; do
+            failed=0
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if [ -n "$plain" ]; then export PROBE_PLAIN=1; fi
+              cargo test --lib history::tests::quitting >/tmp/out.txt 2>&1 || failed=$((failed + 1))
+            done
+            echo "probe: the Rust test, plain exit '$plain': failed $failed of 10"
+          done
+          grep -m3 'status:\|panicked' /tmp/out.txt | cut -c1-300
+        working-directory: src-tauri
