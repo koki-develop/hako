@@ -102,17 +102,25 @@ mod tests {
     use super::*;
     use crate::search::{self, Searchable};
 
+    /// What is found among the commands, and after an app and a pane of the Mac.
     fn found(query: &str) -> Vec<String> {
-        let system_settings = Item::new(
-            "app",
-            "/System/Applications/System Settings.app",
-            "システム設定".to_owned(),
-            &["System Settings".to_owned()],
-            String::new(),
+        let of_the_mac = |kind, name: &str, english: &str| {
+            [Item::new(
+                kind,
+                name,
+                name.to_owned(),
+                &[english.to_owned()],
+                String::new(),
+            )]
+        };
+        let apps = of_the_mac("app", "システム設定", "System Settings");
+        let panes = of_the_mac(
+            "setting",
+            "ログイン項目と機能拡張",
+            "Login Items & Extensions",
         );
         let commands = Commands::new();
-        let items = std::iter::once(&system_settings).chain(commands.items.iter());
-        search::search(items, query, |_| 0.0)
+        search::search([&apps[..], &panes, &commands.items], query, |_| 0.0)
             .into_iter()
             .map(|item| item.name().to_owned())
             .collect()
@@ -129,9 +137,9 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_record_by_the_names_of_a_log() {
+    fn finds_the_record_first_by_the_names_of_a_log() {
         for query in ["ログ", "ろぐ", "log", "logs", "Hako のログ", "hako logs"] {
-            assert_eq!(found(query), ["Hako のログ"], "{query}");
+            assert_eq!(found(query)[0], "Hako のログ", "{query}");
         }
     }
 

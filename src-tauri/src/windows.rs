@@ -20,6 +20,7 @@ use tauri::{
     AppHandle, Manager, Webview, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
 };
 
+use crate::permissions::steps;
 use crate::{displays, launcher, placement};
 use opening::{Ask, Opening, Openings};
 pub use platform::once_drawn;
@@ -128,6 +129,13 @@ fn try_make(app: &AppHandle, label: &str) -> tauri::Result<()> {
     AsRef::<Webview>::as_ref(&window).set_focus()
 }
 
+/// Brings the window forward when it is open.
+pub fn bring_forward(app: &AppHandle, label: &str) {
+    if app.get_webview_window(label).is_some() {
+        show(app, label);
+    }
+}
+
 /// Shows the window in front with the keyboard, also when Hako was hidden:
 /// macOS shows no window of a hidden app, and Tauri gives none the keyboard.
 fn show(app: &AppHandle, label: &str) {
@@ -147,7 +155,8 @@ fn try_show(app: &AppHandle, label: &str) -> tauri::Result<()> {
     window.set_focus()
 }
 
-fn config<'a>(app: &'a AppHandle, label: &str) -> &'a WindowConfig {
+/// What `tauri.conf.json` says of the window.
+pub fn config<'a>(app: &'a AppHandle, label: &str) -> &'a WindowConfig {
     app.config()
         .app
         .windows
@@ -190,7 +199,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-/// Whether any window besides the launcher is open: on the screen, behind other
+/// Whether an ordinary window is open: on the screen, behind other
 /// apps or hidden with Hako.
 pub fn is_any_open(app: &AppHandle) -> bool {
     any_ordinary(app.webview_windows().keys())
@@ -231,8 +240,9 @@ fn any_ordinary<'a>(labels: impl IntoIterator<Item = &'a String>) -> bool {
     labels.into_iter().any(|label| is_ordinary(label))
 }
 
+/// Neither the launcher nor the steps beside System Settings are.
 fn is_ordinary(label: &str) -> bool {
-    label != launcher::WINDOW_LABEL
+    label != launcher::WINDOW_LABEL && label != steps::WINDOW_LABEL
 }
 
 #[cfg(test)]
@@ -246,6 +256,7 @@ mod tests {
     #[test]
     fn the_launcher_alone_is_no_open_window() {
         assert!(!open(&["launcher"]));
+        assert!(!open(&["launcher", "steps"]));
     }
 
     #[test]

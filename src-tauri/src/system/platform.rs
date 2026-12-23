@@ -1,0 +1,101 @@
+#[cfg(target_os = "macos")]
+mod imp {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGRect};
+    use objc2_core_graphics::{
+        CGRectMakeWithDictionaryRepresentation, CGWindowID, CGWindowListCopyWindowInfo,
+        CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
+    };
+    use objc2_foundation::{NSProcessInfo, NSString, NSURL};
+
+    use crate::system::Version;
+
+    /// The version of macOS Hako runs on.
+    pub fn version() -> Version {
+        let version = NSProcessInfo::processInfo().operatingSystemVersion();
+        Version::new(
+            u64::try_from(version.majorVersion).unwrap_or(0),
+            u64::try_from(version.minorVersion).unwrap_or(0),
+        )
+    }
+
+    /// Opens a web page in the user's browser, or a place in System Settings.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the address is of a page or of a place in System Settings, and not of an app"
+    )]
+    pub fn open_address(address: &str) -> Result<(), String> {
+        let url = NSURL::URLWithString(&NSString::from_str(address))
+            .ok_or_else(|| format!("{address} is not an address"))?;
+        if NSWorkspace::sharedWorkspace().openURL(&url) {
+            Ok(())
+        } else {
+            Err(format!("macOS could not open {address}"))
+        }
+    }
+
+    /// A window as the window server lists it, of whichever process.
+    pub struct Listed {
+        pub pid: i32,
+        pub layer: i64,
+        /// In points from the top left corner of the primary display.
+        pub frame: CGRect,
+    }
+
+    /// The windows of every process, from the one in front to the last.
+    pub fn listed(option: CGWindowListOption, relative_to: CGWindowID) -> Vec<Listed> {
+        let Some(windows) = CGWindowListCopyWindowInfo(option, relative_to) else {
+            return Vec::new();
+        };
+        // SAFETY: this function returns an array of dictionaries, whose keys
+        // are strings.
+        let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+        windows
+            .iter()
+            .filter_map(|window| {
+                let number = |key: &CFString| window.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
+                // SAFETY: the keys are constants of Core Graphics.
+                let (pid, layer, bounds) = unsafe {
+                    (
+                        number(kCGWindowOwnerPID)?,
+                        number(kCGWindowLayer)?,
+                        window.get(kCGWindowBounds)?,
+                    )
+                };
+                let mut frame = CGRect::default();
+                // SAFETY: the dictionary is read as a rectangle, and the
+                // rectangle it is written to lives until after the call.
+                let read = unsafe {
+                    CGRectMakeWithDictionaryRepresentation(
+                        bounds.downcast_ref::<CFDictionary>(),
+                        &mut frame,
+                    )
+                };
+                read.then_some(Listed {
+                    pid: i32::try_from(pid).ok()?,
+                    layer,
+                    frame,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Linux builds are for checking and testing the code. They run on no version of
+/// macOS, and have nothing to open an address with.
+#[cfg(not(target_os = "macos"))]
+mod imp {
+    use crate::system::Version;
+
+    pub fn version() -> Version {
+        Version::new(0, 0)
+    }
+
+    pub fn open_address(_address: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use imp::listed;
+pub use imp::{open_address, version};

@@ -1,7 +1,7 @@
 //! What only macOS can do for the launcher, besides its panel (`panel.rs`):
 //! tell which material the window effect put behind the page, finish the panel
-//! to it, tell whether Hako is in front and when it no longer is, take it out of
-//! hiding, and tell which version of macOS it runs on.
+//! to it, tell whether Hako is in front and when it no longer is, and take it out
+//! of hiding.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
 /// puts there before `setup` runs. Linux has none.
@@ -28,7 +28,7 @@ mod imp {
         NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
         NSApplicationDidResignActiveNotification, NSColor, NSGlassEffectView, NSView,
     };
-    use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSProcessInfo};
+    use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter};
 
     use super::Material;
     use crate::launcher::panel;
@@ -120,14 +120,6 @@ mod imp {
         }
     }
 
-    /// The major version of macOS Hako runs on.
-    pub fn macos_version() -> u64 {
-        let major = NSProcessInfo::processInfo()
-            .operatingSystemVersion()
-            .majorVersion;
-        u64::try_from(major).unwrap_or(0)
-    }
-
     fn clip(content: &NSView, radius: f64) -> Result<(), String> {
         content.setWantsLayer(true);
         let layer = content
@@ -184,11 +176,6 @@ mod imp {
     }
 
     pub fn unhide() {}
-
-    /// Linux is no version of macOS.
-    pub fn macos_version() -> u64 {
-        0
-    }
 }
 
-pub use imp::{finish, is_in_front, macos_version, once_not_in_front, unhide};
+pub use imp::{finish, is_in_front, once_not_in_front, unhide};

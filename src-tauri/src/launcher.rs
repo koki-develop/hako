@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
 use crate::placement::{self, Point};
-use crate::{clipboard, displays, items, windows};
+use crate::{clipboard, displays, items, system, windows};
 use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
@@ -84,7 +84,7 @@ pub fn finish(app: &AppHandle) {
     if let Err(error) = made {
         log::error!("failed to make the launcher's panel: {error}");
     }
-    let tint = glass_tint(platform::macos_version());
+    let tint = glass_tint(system::version().major);
     match platform::finish(corner_radius(app), tint) {
         Ok(Material::LiquidGlass) => {
             log::info!(
@@ -240,6 +240,12 @@ fn is_visible() -> Option<bool> {
             log::error!("failed to read whether the launcher is showing: {error}");
         })
         .ok()
+}
+
+/// Whether the user sees the launcher, or it cannot be told: while its page draws
+/// out of sight, its panel is on the screen as well. Called on the main thread.
+pub fn is_seen(app: &AppHandle) -> bool {
+    readiness(app).is_ready() && is_visible().unwrap_or(true)
 }
 
 /// Whether the launcher is showing, or cannot be told. It waits for the main
