@@ -194,6 +194,13 @@ function Launcher() {
     // the key that ends a composition with keyCode 229 and isComposing false.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
 
+    // Nothing else in the launcher takes the keyboard, and Tab would move it out
+    // of the input all the same.
+    if (event.key === "Tab") {
+      event.preventDefault();
+      return;
+    }
+
     if (event.key === "Escape") {
       event.preventDefault();
       void hideLauncher();
