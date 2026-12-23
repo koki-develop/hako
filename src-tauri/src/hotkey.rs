@@ -271,7 +271,7 @@ fn keep(app: &AppHandle, actions: &[Action]) {
     for action in actions {
         let hotkey = listener(app).hotkey(action);
         match preferences::write(action.setting(), &hotkey) {
-            Ok(()) => log::info!("changed the hotkey: {}", action.setting()),
+            Ok(()) => log::info!("kept what the hotkey is now: {}", action.setting()),
             Err(error) => log::error!("failed to keep the hotkey that was chosen: {error}"),
         }
     }

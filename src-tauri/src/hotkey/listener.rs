@@ -1004,6 +1004,13 @@ mod tests {
         ]);
         assert_eq!(without, [Action::History]);
         assert_eq!(hotkeys(&listener), [Some(taken), None]);
+        // Two that come with the same one.
+        let mut listener: Listening = Listener::new(Rc::new(mac()));
+        let without = listener.start([
+            (Action::Launcher, Kept::First(taken)),
+            (Action::History, Kept::First(taken)),
+        ]);
+        assert_eq!(without, [Action::History]);
     }
 
     #[test]

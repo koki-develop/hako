@@ -164,6 +164,12 @@ button:focus-visible {
   padding: 8px 12px;
 }
 
+/* The name gives way to what changes the setting, which stays beside it. */
+.row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .row + .row {
   border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
 }
@@ -288,6 +294,7 @@ button:focus-visible {
 
   .group,
   .hotkey,
+  .remove,
   .replace,
   .switch {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
