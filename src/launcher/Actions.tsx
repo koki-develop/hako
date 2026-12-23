@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isPressed, OPEN_ACTIONS, selectionStep, type Shortcut } from "./keys";
 
@@ -26,24 +26,30 @@ type Props = {
 
 // The list of what can be done with what is selected, over the screen that opened
 // it. It knows nothing of what the actions do. It has the keyboard while it is
-// open, so what is typed goes nowhere. With a question no action is selected at
-// first, so that a key pressed once too often answers nothing.
+// open, so what is typed goes nowhere. With nothing to do it says so. With a question
+// no action is selected at first, so that a key pressed once too often answers
+// nothing.
 export function Actions({ actions, question, onBack, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(question === undefined ? 0 : -1);
 
-  // Assistive technology says what has the keyboard, so the selected action does.
-  useEffect(() => {
+  // Assistive technology says what has the keyboard, so the selected action does, from
+  // the moment the list is there.
+  useLayoutEffect(() => {
     const menu = menuRef.current;
     const items = menu?.querySelectorAll<HTMLElement>('[role="menuitem"]');
     (items?.[selected] ?? menu)?.focus();
   }, [selected]);
 
-  // The button that opens the list closes it by itself.
+  // A press elsewhere only closes the list, as with the menus of macOS, and does
+  // nothing to what it lands on. The button that opens the list closes it by
+  // itself.
   useEffect(() => {
     function closeFromElsewhere({ target }: MouseEvent) {
       if (!(target instanceof Element) || menuRef.current?.contains(target)) return;
-      if (!target.closest('[aria-haspopup="menu"]')) onClose();
+      if (target.closest('[aria-haspopup="menu"]')) return;
+      dropClick();
+      onClose();
     }
 
     document.addEventListener("mousedown", closeFromElsewhere);
@@ -55,7 +61,7 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
     if (step !== 0) {
       event.preventDefault();
       const from = selected < 0 && step < 0 ? actions.length : selected;
-      setSelected(Math.min(Math.max(from + step, 0), actions.length - 1));
+      setSelected(Math.max(Math.min(from + step, actions.length - 1), 0));
       return;
     }
 
@@ -88,6 +94,11 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
       onKeyDown={handleKeyDown}
     >
       {question !== undefined && <p className="actions-question">{question}</p>}
+      {actions.length === 0 && (
+        <div className="no-actions" role="menuitem" aria-disabled tabIndex={-1}>
+          アクションはありません
+        </div>
+      )}
       {actions.map((action, index) => (
         <div
           key={action.name}
@@ -104,4 +115,16 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
       ))}
     </div>
   );
+}
+
+// Keeps the click that ends the current press from the page. A press can end in
+// none, as one of the right button does, so the next press is let through again.
+function dropClick() {
+  const press = new AbortController();
+  const options = { capture: true, signal: press.signal };
+  document.addEventListener("click", (event) => event.stopPropagation(), {
+    ...options,
+    once: true,
+  });
+  document.addEventListener("mousedown", () => press.abort(), options);
 }
