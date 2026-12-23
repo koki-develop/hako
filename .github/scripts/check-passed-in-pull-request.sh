@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Checks for which commits of main passed-in-pull-request.sh says that CI
+# passed in the pull request, with a gh that answers from the files below. A
+# commit it says so of by mistake reaches main without the app being checked.
+#
+# usage: check-passed-in-pull-request.sh
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")" && pwd)/passed-in-pull-request.sh"
+workdir="$(mktemp -d)"
+trap 'rm -rf "$workdir"' EXIT
+cd "$workdir"
+export PATH="$workdir/bin:$PATH" GITHUB_REPOSITORY=koki-develop/hako
+
+fail() {
+  echo "FAILED: $1" >&2
+  sed 's/^/  /' output >&2
+  exit 1
+}
+
+mkdir bin
+cat >bin/gh <<'GH'
+#!/usr/bin/env bash
+# Answers `gh api` with the file of the request, through the --jq it was given.
+# As GitHub does, it gives the runs of the branch and of the event asked for,
+# the jobs of the last attempt unless asked for all, and 30 of them or as many
+# as asked for: the rest only with --paginate.
+set -euo pipefail
+size=30
+while (($# > 0)); do
+  case "$1" in
+  --jq) filter="$2" && shift ;;
+  --paginate) paginate=true ;;
+  -X) shift ;;
+  -f | -F)
+    case "$2" in
+    branch=*) branch="${2#*=}" ;;
+    event=*) event="${2#*=}" ;;
+    per_page=*) size="${2#*=}" ;;
+    esac
+    shift
+    ;;
+  repos/*) path="$1" ;;
+  esac
+  shift
+done
+if [[ "$path" =~ per_page=([0-9]+) ]]; then size="${BASH_REMATCH[1]}"; fi
+if [[ "${paginate:-}" == true ]]; then size=1000; fi
+path="${path#repos/koki-develop/hako/}"
+case "$path" in
+commits/*/pulls) file=pulls.json ;;
+git/commits/*) file="tree-${path##*/}.json" ;;
+actions/workflows/ci.yml/runs) file=runs.json ;;
+actions/runs/*/jobs*) file="jobs-$(cut -d/ -f3 <<<"$path").json" ;;
+*) echo "gh: no answer for $path" >&2 && exit 1 ;;
+esac
+if [[ ! -e "$file" ]]; then echo "gh: no answer for $path" >&2 && exit 1; fi
+case "$file" in
+runs.json)
+  jq --arg branch "${branch:-}" --arg event "${event:-}" --argjson size "$size" \
+    '.workflow_runs |= ([.[] | select(.head_branch == $branch and .event == $event)] | .[:$size])' "$file"
+  ;;
+jobs-*)
+  if [[ "$path" == *filter=all* ]]; then all=true; else all=false; fi
+  jq --argjson all "$all" --argjson size "$size" \
+    '(.jobs | map(.run_attempt) | max) as $last | .jobs |= ([.[] | select($all or .run_attempt == $last)] | .[:$size])' "$file"
+  ;;
+*) cat "$file" ;;
+esac | jq -r "$filter"
+GH
+chmod +x bin/gh
+
+# The jobs of a run of CI on a pull request that is ready for review.
+names=(docs "verify / lint" "verify / swift-format" "verify / build" "verify / build-old" "verify / test"
+  "verify / sign" "verify / package" "verify / check (1/3)" "verify / check (2/3)" "verify / check (3/3)" "verify / check-update")
+
+# usage: attempt <run> <attempt> <conclusion of each job, the last for the rest too>...
+attempt() {
+  local run="$1" number="$2" name conclusion
+  shift 2
+  for name in "${names[@]}"; do
+    conclusion="$1"
+    if (($# > 1)); then shift; fi
+    jq -n --arg name "$name" --arg conclusion "$conclusion" --argjson attempt "$number" \
+      '{$name, run_attempt: $attempt, conclusion: (if $conclusion == "none" then null else $conclusion end)}'
+  done >>"jobs-$run"
+  jq -s '{jobs: .}' "jobs-$run" >"jobs-$run.json"
+}
+
+# usage: run <id> <what it checked> <its conclusion> [<pull request> [<event>]]
+run() {
+  jq -n --argjson id "$1" --arg checked "$2" --arg conclusion "$3" --arg pull "${4:-7}" --arg event "${5:-pull_request}" '{
+    $id, $event, head_branch: "claude/feature", html_url: "https://github.com/run/\($id)",
+    conclusion: (if $conclusion == "none" then null else $conclusion end),
+    referenced_workflows: [{path: "koki-develop/hako/.github/workflows/_verify.yml", sha: $checked, ref: "refs/pull/\($pull)/merge"}]
+  }' >>runs
+  jq -s '{workflow_runs: .}' runs >runs.json
+}
+
+tree() { jq -n --arg sha "$2" '{tree: {$sha}}' >"tree-$1.json"; }
+
+# Every case starts from a pull request merged as the commit "merged", whose
+# files are those of the commits "same" and "same-too", but not of "other".
+start() {
+  rm -f runs ./*.json jobs-*
+  jq -n '[{number: 7, merged_at: "2026-12-23T00:00:00Z", merge_commit_sha: "merged", head: {ref: "claude/feature"}}]' >pulls.json
+  jq -n '{workflow_runs: []}' >runs.json
+  tree merged files
+  tree same files
+  tree same-too files
+  tree other other-files
+}
+
+expect_passed() {
+  "$script" merged >output 2>&1 || fail "$1 does not count as passed"
+  grep -qF "https://github.com/run/$2." output || fail "$1 does not name run $2, which passed"
+}
+# usage: expect_not <what> <a part of the reason>
+expect_not() {
+  if "$script" merged >output 2>&1; then fail "$1 counts as passed"; fi
+  grep -qF "$2" output || fail "$1 is not said to be the reason"
+}
+
+start
+run 1 same success
+attempt 1 1 success
+expect_passed "a run in which every job passed" 1
+
+start
+run 5 other failure
+attempt 5 1 failure
+run 4 same none
+attempt 4 1 success none
+run 3 same success
+attempt 3 1 success
+run 2 same cancelled
+attempt 2 1 success cancelled
+run 1 same-too success
+attempt 1 1 success success success skipped
+expect_passed "a run that passed, with a draft, a stopped run, one still going and one that failed on other files" 3
+
+start
+run 1 other success
+attempt 1 1 success
+expect_not "a run on other files, as main moved on" "no run of #7 passed"
+
+start
+run 1 same success
+attempt 1 1 success success success success success success success success failure success
+attempt 1 2 success
+expect_not "a run that passed when it was run again" "a job failed on the same files"
+
+start
+run 2 same success
+attempt 2 1 success
+run 1 same-too cancelled
+attempt 1 1 success success success success success success success success timed_out cancelled
+expect_not "a run that passed after another was stopped with a failed job" "a job failed on the same files"
+
+start
+run 1 same success
+attempt 1 1 success success success skipped
+expect_not "a run of a draft, which skipped the jobs on macOS" "no run of #7 passed"
+
+start
+run 1 same none
+attempt 1 1 success none
+expect_not "a run still going" "no run of #7 passed"
+
+# As for a pull request of release-please.
+start
+expect_not "a pull request without a run" "no run of #7 passed"
+run 1 same success
+jq -n '{jobs: []}' >jobs-1.json
+expect_not "a run without a job" "no run of #7 passed"
+
+start
+run 1 same success 6
+attempt 1 1 success
+expect_not "a run of another pull request from the same branch" "no run of #7 passed"
+
+# The one that failed is the oldest of more than GitHub gives at once.
+start
+for ((id = 120; id > 1; id--)); do run "$id" other success; done
+run 1 same failure
+attempt 1 1 failure
+run 0 same success
+attempt 0 1 success
+expect_not "a failed run behind 119 others" "a job failed on the same files"
+
+start
+jq '.[0].merge_commit_sha = "another"' pulls.json >changed && mv changed pulls.json
+run 1 same success
+attempt 1 1 success
+expect_not "a commit that only belongs to a pull request" "no pull request was merged as merged"
+echo '[]' >pulls.json
+expect_not "a commit without a pull request" "no pull request was merged as merged"
+
+# GitHub gives no answer to one of the requests.
+for missing in pulls.json tree-merged.json tree-same-too.json runs.json jobs-1.json; do
+  start
+  run 2 same success
+  attempt 2 1 success
+  run 1 same-too failure
+  attempt 1 1 failure
+  rm "$missing"
+  expect_not "a pull request GitHub gives no $missing for" "gh: no answer"
+done
+
+echo "ok: only what passed in a pull request, on the same files, counts as passed"
