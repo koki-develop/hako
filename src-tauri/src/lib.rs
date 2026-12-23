@@ -1,5 +1,6 @@
 mod apps;
 mod autostart;
+mod bundle;
 #[cfg_attr(
     not(test),
     expect(
@@ -9,6 +10,7 @@ mod autostart;
 )]
 mod clipboard;
 mod commands;
+mod dialog;
 mod displays;
 mod hotkey;
 mod icon;
