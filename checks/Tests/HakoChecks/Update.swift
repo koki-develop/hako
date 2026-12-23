@@ -141,12 +141,18 @@ extension Checks {
             }
         }
 
-        @Test("a Hako started at login goes on running once it has updated itself")
+        @Test(
+            "a Hako started at login goes on running, and being started, once it has updated itself"
+        )
         func startedAtLogin() async throws {
-            defer { LoginItem.remove() }
-            try await withOldHako(start: .launchd) { hako, server in
+            defer { OldLoginItem.stop() }
+            let before = { try await OldLoginItem.write(on: true) }
+            try await withOldHako(start: .launchd, before: before) { hako, server in
                 try await update(hako, to: server.version)
-                LoginItem.remove()
+                try await wait(for: "macOS starts the new Hako at login", in: hako) {
+                    try StartAtLogin.isOn()
+                }
+                OldLoginItem.stop()
                 try await holds(
                     "the new Hako is not stopped with the job that started the old one", in: hako,
                     for: .seconds(4)
@@ -223,6 +229,7 @@ private func updateItem(_ version: String) -> String {
 private func withOldHako(
     _ offer: UpdateServer.Offer = .newer, _ download: UpdateServer.Download = .whole,
     start: Start = .executable, installed: Bool = true, look: MacLook? = nil,
+    before: () async throws -> Void = {},
     _ body: (Hako, UpdateServer) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
@@ -237,7 +244,7 @@ private func withOldHako(
     let server = try UpdateServer(offer, download)
     try await server.start()
     defer { server.stop() }
-    try await withHako(["--login"], look: look, start: start) { hako in
+    try await withHako(["--login"], look: look, start: start, before: before) { hako in
         try await body(hako, server)
     }
 }
