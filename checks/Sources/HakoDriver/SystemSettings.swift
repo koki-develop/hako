@@ -138,6 +138,17 @@ public enum SystemSettings {
         }
     }
 
+    /// What the title of its window says, which is the name of the pane it
+    /// shows, or nothing while it has no window.
+    public static func title() -> String? {
+        guard let app = process(),
+            let window = Accessibility.children(AXUIElementCreateApplication(app)).first(where: {
+                Accessibility.attribute($0, "AXRole") as? String == "AXWindow"
+            })
+        else { return nil }
+        return Accessibility.attribute(window, "AXTitle") as? String
+    }
+
     public static func quit() throws {
         try Desktop.quit(identifier)
     }

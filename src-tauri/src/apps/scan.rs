@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::catalog::App;
-use super::icons::Changed;
+use crate::icons::Changed;
 use crate::items::Item;
 
 /// A place apps are looked for.
@@ -174,6 +174,7 @@ mod tests {
 
     use super::*;
     use crate::apps::catalog::Catalog;
+    use crate::apps::testing::no_icons;
     use crate::search::Searchable;
     use crate::testing::Folder;
 
@@ -353,7 +354,7 @@ mod tests {
             |_| "メモ".to_owned(),
             0,
         );
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         catalog.list(apps);
         for query in ["メモ", "notes", "display", "めも"] {
             let names: Vec<String> = catalog
@@ -379,7 +380,7 @@ mod tests {
             |_| "Code".to_owned(),
             0,
         );
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         catalog.list(apps);
         let names: Vec<String> = catalog
             .search("visual")
@@ -391,7 +392,7 @@ mod tests {
 
     /// The address of the icon of the one app in `folder`.
     fn icon_address(folder: &Folder) -> String {
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         catalog.list(collect(
             &[Location::Folder(folder.path().to_owned())],
             OWN,
