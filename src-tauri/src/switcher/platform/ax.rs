@@ -3,10 +3,13 @@
 //! who asks for as long as [`WAIT`].
 
 use std::ptr::NonNull;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use objc2_application_services::{AXError, AXUIElement};
-use objc2_core_foundation::{CFArray, CFBoolean, CFRetained, CFString, CFType, kCFBooleanFalse};
+use objc2_core_foundation::{
+    CFArray, CFBoolean, CFRetained, CFString, CFType, Type, kCFBooleanFalse,
+};
 
 use super::private::Functions;
 use crate::switcher::order::{App, Id};
@@ -73,15 +76,53 @@ pub fn listed_window(functions: &Functions, app: &AXUIElement, id: Id) -> Option
         .map(in_time)
 }
 
-/// The window, also on a desktop that does not show. An app does not list it then, and
-/// macOS has no way to ask for it but by the number the app has for it, which only trying
-/// one after the other finds. AltTab and yabai do the same.
+/// The windows apps have told of, with their apps. An app that has long been running has its
+/// windows under numbers too high to find again.
+static TOLD: Mutex<Vec<Told>> = Mutex::new(Vec::new());
+
+struct Told {
+    id: Id,
+    app: App,
+    window: Element,
+}
+
+// SAFETY: an element says which window it is of and never changes, and accessibility can be
+// asked on any thread.
+unsafe impl Send for Told {}
+
+fn told() -> MutexGuard<'static, Vec<Told>> {
+    TOLD.lock().expect("the windows are never poisoned")
+}
+
+pub fn remember(id: Id, app: App, window: &AXUIElement) {
+    let mut told = told();
+    told.retain(|other| other.id != id);
+    let window = in_time(window.retain());
+    told.push(Told { id, app, window });
+}
+
+/// Forgets the windows of an app that is gone.
+pub fn forget(app: App) {
+    told().retain(|told| told.app != app);
+}
+
+/// The window, also on a desktop that does not show. An app does not list it then. Unless the
+/// app told of it before, macOS has no way to ask for it but by the number the app has for it,
+/// which only trying one after the other finds. AltTab does the same.
 pub fn window_anywhere(
     functions: &Functions,
     app: App,
     id: Id,
     goes_on: impl Fn() -> bool,
 ) -> Option<Element> {
+    let before = told()
+        .iter()
+        .find(|told| told.id == id)
+        .map(|told| told.window.clone());
+    // macOS can have given its number to another window.
+    if let Some(window) = before.filter(|window| functions.window_of(window) == Some(id)) {
+        return Some(window);
+    }
     let until = Instant::now() + LOOKS_FOR;
     (0..)
         .take_while(|_| goes_on() && Instant::now() < until)

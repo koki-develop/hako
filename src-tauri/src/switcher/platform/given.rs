@@ -66,12 +66,13 @@ fn pressed(event: &NSEvent) -> Hotkey {
 
 /// How the user has macOS repeat a key.
 pub fn repeat() -> Repeat {
-    // It can be set to never.
+    // It can be set to never, and to no time at all.
     const NEVER: Duration = Duration::from_secs(3600);
+    const AT_LEAST: Duration = Duration::from_millis(15);
     let of =
         |seconds: f64| Duration::try_from_secs_f64(seconds).map_or(NEVER, |wait| wait.min(NEVER));
     Repeat {
         after: of(NSEvent::keyRepeatDelay()),
-        every: of(NSEvent::keyRepeatInterval()),
+        every: of(NSEvent::keyRepeatInterval()).max(AT_LEAST),
     }
 }

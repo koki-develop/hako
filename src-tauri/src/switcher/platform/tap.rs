@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 
-use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopDefaultMode};
+use objc2_core_foundation::{
+    CFMachPort, CFRetained, CFRunLoop, CFRunLoopRunResult, kCFRunLoopDefaultMode,
+};
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
@@ -70,7 +72,11 @@ impl Tap {
                 while !is_over.load(Ordering::Relaxed) {
                     const LONG: f64 = 3600.0;
                     // SAFETY: the mode is a constant of Core Foundation.
-                    CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, LONG, false);
+                    let mode = unsafe { kCFRunLoopDefaultMode };
+                    // macOS took the tap away.
+                    if CFRunLoop::run_in_mode(mode, LONG, false) == CFRunLoopRunResult::Finished {
+                        break;
+                    }
                 }
                 port.invalidate();
             });

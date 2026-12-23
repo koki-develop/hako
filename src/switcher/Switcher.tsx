@@ -14,9 +14,6 @@ export function Switcher() {
   const [list, hear] = useReducer(next, null);
   const box = useRef<HTMLDivElement>(null);
 
-  // Assistive technology follows the choice from there, and the window has nothing else.
-  useEffect(() => box.current?.focus(), []);
-
   useEffect(() => {
     const listening = onSwitcher(hear);
     void listening.then(() => switcherReady());
@@ -26,6 +23,8 @@ export function Switcher() {
   const round = list?.round;
   useEffect(() => {
     if (round === undefined) return;
+    // Assistive technology follows the choice from there. A click beside the windows takes it away.
+    box.current?.focus();
     let over = false;
     const images = Array.from(box.current?.querySelectorAll("img") ?? []);
     void loaded(images, PICTURE_WAIT_MS).then(() => {
@@ -48,6 +47,7 @@ export function Switcher() {
         className="rows"
         role="listbox"
         aria-label="ウィンドウ"
+        aria-orientation="horizontal"
         aria-activedescendant={list ? tileId(list.chosen) : undefined}
         tabIndex={0}
         style={list ? { transform: `translateY(${-list.scrolled}px)` } : undefined}
@@ -75,6 +75,7 @@ function Window({ tile, roomHeight, chosen }: { tile: Tile; roomHeight: number; 
       id={tileId(tile.id)}
       className="tile"
       role="option"
+      aria-label={tile.title === tile.app ? tile.title : `${tile.title}、${tile.app}`}
       aria-selected={chosen}
       style={{ left: tile.left, top: tile.top, width: tile.width }}
       onClick={() => void switchTo(tile.id)}

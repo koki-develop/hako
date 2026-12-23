@@ -68,13 +68,20 @@ pub fn bring(
         ax::raise(&element);
         once_used(functions, &app, window.id, &goes_on).map(|_| ())
     } else if elsewhere {
-        // Without raising it, it has the keyboard but its desktop does not show, and Hako
-        // has no element of it before its app uses it.
-        once_used(functions, &app, window.id, &goes_on).and_then(|element| {
-            ax::raise(&element)
-                .then_some(())
-                .ok_or("its app does not raise it")
-        })
+        // Without raising it, it has the keyboard but its desktop does not show.
+        once_used(functions, &app, window.id, &goes_on)
+            .or_else(|why| {
+                // As when a dialog in it has the keyboard.
+                goes_on()
+                    .then(|| ax::window_anywhere(functions, window.app, window.id, &goes_on))
+                    .flatten()
+                    .ok_or(why)
+            })
+            .and_then(|element| {
+                ax::raise(&element)
+                    .then_some(())
+                    .ok_or("its app does not raise it")
+            })
     } else {
         let listed = ax::listed_window(functions, &app, window.id);
         if let Some(element) = &listed {

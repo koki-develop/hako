@@ -38,6 +38,7 @@ pub enum Told {
 pub struct Tile {
     id: Id,
     title: String,
+    app: String,
     icon: String,
     picture: Option<String>,
     left: f64,
@@ -88,6 +89,7 @@ impl Page {
         let tiles = tiles.map(|(window, tile)| Tile {
             id: window.id,
             title: window.title.clone(),
+            app: window.app_name.clone(),
             icon: icon(window),
             picture: picture(window.id),
             left: tile.x,
@@ -142,6 +144,7 @@ mod tests {
         let window = |id| Window {
             id,
             app: 10,
+            app_name: "Notes".into(),
             title: format!("Plan {id}"),
             size: Size {
                 width: 1200.0,
@@ -180,6 +183,7 @@ mod tests {
             json!({
                 "id": id,
                 "title": format!("Plan {id}"),
+                "app": "Notes",
                 "icon": "icon of 10",
                 "picture": picture,
                 "left": left,

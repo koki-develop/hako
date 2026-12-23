@@ -15,18 +15,23 @@ public enum Switcher {
 
     /// The titles in the list, in order.
     public static func titles(in hako: Hako) -> [String] {
-        tiles(in: hako).map(Accessibility.name)
+        tiles(in: hako).map(title)
     }
 
     /// The titles that are chosen: one while the list shows.
     public static func chosen(in hako: Hako) -> [String] {
-        tiles(in: hako).filter(Accessibility.isSelected).map(Accessibility.name)
+        tiles(in: hako).filter(Accessibility.isSelected).map(title)
+    }
+
+    /// The name of a tile is the title and the app of the window.
+    private static func title(_ tile: AXUIElement) -> String {
+        Accessibility.name(tile).split(separator: "、").first.map(String.init) ?? ""
     }
 
     /// Where the window is in the list, in points from the top left of the screens.
     public static func frame(of window: WindowsApp.Colour, in hako: Hako) throws -> CGRect {
         guard
-            let tile = tiles(in: hako).first(where: { Accessibility.name($0) == window.title })
+            let tile = tiles(in: hako).first(where: { title($0) == window.title })
         else { throw CheckFailure("the list has no \(window), only \(titles(in: hako))") }
         return Accessibility.frame(tile)
     }

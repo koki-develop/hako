@@ -35,6 +35,9 @@ use crate::switcher::order::{App, Id, Known};
 const ASKS_AGAIN_AFTER: Duration = Duration::from_millis(100);
 const ASKS_AGAIN_AT_MOST_AFTER: Duration = Duration::from_millis(1600);
 
+/// How long after an app told of its window macOS can say that the app came to the front.
+const COMES_WITHIN: Duration = Duration::from_millis(500);
+
 /// What an app tells of. The second is for those that keep the keyboard in a window
 /// while another becomes the main one.
 const TOLD_OF: [&str; 2] = ["AXFocusedWindowChanged", "AXMainWindowChanged"];
@@ -204,11 +207,18 @@ fn follow(
 ) {
     let mut told_by: HashMap<App, CFRetained<AXObserver>> = HashMap::new();
     let mut in_front: Option<InFront> = None;
+    let mut before: Option<(App, Id, Instant)> = None;
     let mut first = None;
     loop {
         for heard in first.take().into_iter().chain(hears.try_iter()) {
             match heard {
                 Heard::InFront(app, at) => {
+                    // It comes to the front with the window the user clicked.
+                    if let Some((_, window, told)) = before.take().filter(|told| told.0 == app)
+                        && at.saturating_duration_since(told) < COMES_WITHIN
+                    {
+                        used(window, app, Known::Told, at);
+                    }
                     let mut now = InFront { app, again: None };
                     ask(
                         functions,
@@ -223,12 +233,15 @@ fn follow(
                 Heard::Window(app, window, at) => {
                     if in_front.as_ref().is_some_and(|front| front.app == app) {
                         used(window, app, Known::Told, at);
+                    } else {
+                        before = Some((app, window, at));
                     }
                 }
                 Heard::Gone(app) => {
                     if let Some(observer) = told_by.remove(&app) {
                         stop_hearing(&observer);
                     }
+                    ax::forget(app);
                 }
                 Heard::Over => {
                     for observer in told_by.values() {
@@ -278,7 +291,10 @@ fn ask(
     }
     if !unanswered {
         match ax::focused_window(functions, &element) {
-            Focused::Window(window, _) => used(window, front.app, Known::Answered, at),
+            Focused::Window(window, element) => {
+                ax::remember(window, front.app, &element);
+                used(window, front.app, Known::Answered, at);
+            }
             Focused::Nothing => {}
             Focused::NoAnswer => unanswered = true,
         }
@@ -352,9 +368,11 @@ unsafe extern "C-unwind" fn told(
 ) {
     let at = Instant::now();
     // SAFETY: the element is there until this returns.
-    let window = functions().and_then(|functions| functions.window_of(unsafe { window.as_ref() }));
+    let element = unsafe { window.as_ref() };
+    let window = functions().and_then(|functions| functions.window_of(element));
     let app = u32::try_from(app.addr()).map(u32::cast_signed);
     if let (Some(window), Ok(app)) = (window, app) {
+        ax::remember(window, app, element);
         TO_ITSELF.with(|to| {
             if let Some(to) = to.get() {
                 let _ = to.send(Heard::Window(app, window, at));

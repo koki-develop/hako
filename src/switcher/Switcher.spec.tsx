@@ -24,6 +24,7 @@ function tile(id: number, more: Partial<Tile> = {}): Tile {
   return {
     id,
     title: `窓 ${id}`,
+    app: "メモ",
     icon: `icon:${id}`,
     picture: `window:${id}`,
     left: id * 100,
@@ -78,6 +79,27 @@ test("moves the choice, and scrolls to it", async () => {
   expect(chosen().textContent).toBe("窓 3");
   expect(screen.getByRole("listbox").getAttribute("aria-activedescendant")).toBe(chosen().id);
   expect(chosen().parentElement?.style.transform).toBe("translateY(-140px)");
+});
+
+test("says the app of each window, once where that is all its name", async () => {
+  await open();
+  await draw(1, [tile(1), tile(2, { title: "メモ" })]);
+
+  expect(screen.getAllByRole("option").map((option) => option.ariaLabel)).toEqual([
+    "窓 1、メモ",
+    "メモ",
+  ]);
+});
+
+test("has the focus in each list, also after a click took it away", async () => {
+  await open();
+  await draw(1, [tile(1), tile(2)]);
+  const list = screen.getByRole("listbox");
+  expect(document.activeElement).toBe(list);
+  list.blur();
+  await draw(2, [tile(1), tile(2)]);
+
+  expect(document.activeElement).toBe(list);
 });
 
 test("a choice in a list that is over changes nothing in the next", async () => {

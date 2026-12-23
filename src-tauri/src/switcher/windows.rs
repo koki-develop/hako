@@ -29,6 +29,7 @@ pub struct Seen {
 pub struct Window {
     pub id: Id,
     pub app: App,
+    pub app_name: String,
     pub title: String,
     pub size: Size,
     pub in_the_dock: bool,
@@ -77,7 +78,8 @@ pub fn windows(seen: Vec<Seen>) -> Vec<Window> {
             title: seen
                 .title
                 .filter(|title| !title.trim().is_empty())
-                .unwrap_or(seen.app_name),
+                .unwrap_or_else(|| seen.app_name.clone()),
+            app_name: seen.app_name,
             size: seen.size,
             in_the_dock: seen.tags & bits::IN_THE_DOCK != 0,
             desktops: seen.desktops,

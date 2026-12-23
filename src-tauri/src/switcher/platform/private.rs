@@ -9,6 +9,7 @@ use objc2_application_services::AXUIElement;
 use objc2_core_foundation::{
     CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType,
 };
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton};
 
 use crate::switcher::order::{App, Id};
 use crate::system::{self, Version};
@@ -222,8 +223,10 @@ impl Functions {
     pub fn give_keyboard(&self, app: Serial, window: Id) {
         const PRESSED: u8 = 1;
         const LET_GO: u8 = 2;
+        let state = CGEventSourceStateID::CombinedSessionState;
+        let drags = CGEventSource::button_state(state, CGMouseButton::Left);
         for kind in [PRESSED, LET_GO] {
-            let record = click(window, kind);
+            let record = click(window, kind, drags);
             // SAFETY: it reads as many bytes as the record says at its start.
             unsafe { (self.post)(&app, record.as_ptr()) };
         }
@@ -238,13 +241,17 @@ impl Functions {
 
 /// An event as the window server passes it on. What is where in it was read from
 /// AltTab's source.
-fn click(window: Id, kind: u8) -> [u8; 0x100] {
+///
+/// `drags` is whether the left button of the mouse is down. An app ends the drag of a file at
+/// a click that says it is not.
+fn click(window: Id, kind: u8, drags: bool) -> [u8; 0x100] {
     const FAR_OUTSIDE: f64 = 300_000.0;
     let mut record = [0; 0x100];
     // How long it is.
     record[0x04] = 0xf8;
     record[0x08] = kind;
     record[0x3a] = 0x10;
+    record[0xc4] = drags.into();
     for at in [0x10, 0x18, 0x20, 0x28] {
         record[at..at + 8].copy_from_slice(&FAR_OUTSIDE.to_ne_bytes());
     }

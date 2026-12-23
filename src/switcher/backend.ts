@@ -9,6 +9,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export type Tile = {
   id: number;
   title: string;
+  app: string;
   icon: string;
   picture: string | null;
   left: number;

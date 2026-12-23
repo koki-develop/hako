@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::keys::{Did, Heard, Key, Keys};
 use super::layout::{Layout, Size};
-use super::order::{App, Id, Order};
+use super::order::{App, Id, Known, Order};
 use super::session::{self, Do, Input, Session};
 use super::windows::Window;
 
@@ -96,10 +96,13 @@ impl Flow {
         self.order.keep_only(&open);
         self.order
             .sort(&mut windows, |window| window.id, in_front, now);
-        // Some apps never say which of their windows has the keyboard.
+        // Some apps never say which of their windows has the keyboard. It counts as used, to be
+        // gone back to.
         if windows.first().map(|window| window.app) != in_front
             && let Some(place) = windows.iter().position(|window| Some(window.id) == on_top)
         {
+            let left = &windows[place];
+            self.order.used(left.id, left.app, Known::Answered, now);
             windows[..=place].rotate_right(1);
         }
         let in_none = !windows.iter().any(|window| Some(window.app) == in_front);
@@ -345,6 +348,7 @@ mod tests {
         Window {
             id,
             app: app(id),
+            app_name: String::new(),
             title: String::new(),
             size: Size {
                 width: 1200.0,
@@ -559,6 +563,26 @@ mod tests {
         let list = flow.list().unwrap();
         let ids: Vec<Id> = list.windows.iter().map(|window| window.id).collect();
         assert_eq!((ids, list.chosen), (vec![3, 1, 2], 1));
+    }
+
+    #[test]
+    fn goes_back_to_the_window_whose_app_never_says_so() {
+        let start = Instant::now();
+        let mut flow = flow(2, start);
+        let from_third = || Begin {
+            on_top: Some(3),
+            ..begin(3, 30)
+        };
+        let _ = flow.press(TAB, from_third, start);
+        let _ = flow.heard(Heard::Opened, start + ms(10));
+        let _ = flow.heard(LET_GO, start + ms(60));
+        assert_eq!(flow.switch().map(|switch| switch.window.id), Some(1));
+        flow.order.done(1, true, start + ms(80));
+
+        let _ = flow.press(TAB, || begin(3, 10), start + ms(3000));
+        let _ = flow.heard(Heard::Opened, start + ms(3010));
+        let _ = flow.heard(LET_GO, start + ms(3060));
+        assert_eq!(flow.switch().map(|switch| switch.window.id), Some(3));
     }
 
     /// Hako was busy as the user let go and pressed again. The tap heard both, and Hako
