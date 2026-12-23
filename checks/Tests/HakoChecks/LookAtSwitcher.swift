@@ -7,7 +7,7 @@ import Testing
 extension Checks {
     /// Looks at the switcher from outside, over the windows of real apps. It fails so that
     /// it is read. Not for main.
-    @Suite struct SwitcherPictures {
+    @Suite struct LookAtSwitcher {
         @Test func tree() async throws {
             try await withSwitcher { hako in
                 let app = try WindowsApp([.red, .green, .blue])
@@ -23,10 +23,10 @@ extension Checks {
             }
         }
 
-        @Test(arguments: [MacLook(.light, .white), MacLook(.dark, .black)])
+        @Test(arguments: [MacLook(.light, .black)])
         func shoot(_ look: MacLook) async throws {
             try await withSwitcher(look) { hako in
-                for count in [3, 20] {
+                for count in [3] {
                     try await openWindows(count)
                     try await HakoChecks.look(hako, "\(look.mode.rawValue)-\(count)")
                 }
@@ -38,15 +38,42 @@ extension Checks {
 private func withSwitcher(
     _ look: MacLook? = nil, _ body: (Hako) async throws -> Void
 ) async throws {
+    replayd("before the permission")
     for permission in Permission.allCases { try permission.give() }
+    replayd("after the permission")
     defer { for permission in Permission.allCases { try? permission.forget() } }
     try await withHako(japanese + ["--login"], look: look, start: .opened) { hako in
         try await Record.wait(
             for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")
         try await pause(.seconds(5))
+        let start = Date()
         try await body(hako)
+        replayd("after the list")
+        let seconds = Int(-start.timeIntervalSinceNow) + 20
+        let told = try run(
+            "/usr/bin/log",
+            [
+                "show", "--last", "\(seconds)s", "--info", "--debug", "--style", "compact",
+                "--predicate", "process == \"replayd\"",
+            ])
+        let lines = told.split(separator: "\n").filter {
+            $0.contains("Alert") || $0.contains("Approval") || $0.contains("alert")
+        }
+        for line in lines.prefix(60) { say("replayd: \(line.prefix(400))") }
         throw CheckFailure("looked at")
     }
+}
+
+private func replayd(_ when: String) {
+    let folder = FileManager.default.homeDirectoryForCurrentUser.appending(
+        path: "Library/Group Containers/group.com.apple.replayd")
+    let list = (try? run("/bin/ls", ["-laR", folder.path])) ?? "no folder"
+    let kept =
+        (try? run(
+            "/usr/bin/plutil",
+            ["-p", folder.appending(path: "ScreenCaptureApprovals.plist").path])) ?? "no file"
+    let runs = (try? run("/usr/bin/pgrep", ["-l", "replayd"])) ?? "not running"
+    say("approvals \(when): \(runs)\n\(list)\n\(kept)")
 }
 
 /// Holds the list open, and says what there is of it.
