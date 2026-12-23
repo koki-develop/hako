@@ -1,0 +1,39 @@
+# Throwaway: runs the Rust tests once on one Mac.
+name: Probe Rust
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/dev-532-db-init-tb7p6x]
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: cargo test
+        working-directory: src-tauri
+      # Without the lock the new test has to fail.
+      - working-directory: src-tauri
+        run: |
+          perl -0pi -e 's/    let _alone = ONE_AT_A_TIME.*?;\n//s' src/store.rs
+          git diff --stat
+          cargo test --lib --no-run
+          failed=0
+          for _ in $(seq 20); do
+            cargo test --lib -- keeps_what_was_copied_while > out.txt 2>&1 || failed=$((failed + 1))
+          done
+          grep -m2 "PRAGMA key" out.txt | cut -c1-200 || true
+          echo "without the lock: failed $failed / 20"
