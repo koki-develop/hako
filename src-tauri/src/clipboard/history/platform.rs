@@ -23,10 +23,10 @@ mod imp {
 
     /// The keychain that keeps what each app has apart from the others (the
     /// data protection keychain, TN3137). The signature of an app says which
-    /// of it the app reaches, and the profile in the app that it may: no other
-    /// app reads the key, and macOS asks the user nothing. To an app signed
-    /// without them, as a build made by hand is, macOS says that there is no
-    /// key, and refuses to keep one.
+    /// of it the app reaches, and the profile in the app that it may: no app of
+    /// anyone else reads the key, and macOS asks the user nothing. To an app
+    /// signed without them, as a build made by hand is, macOS says that there
+    /// is no key, and refuses to keep one.
     pub struct TeamKeychain {
         /// What the item is called.
         service: &'static str,
@@ -142,33 +142,6 @@ mod imp {
                 )
             })
         })
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use std::process::Command;
-
-        use super::*;
-        use crate::testing::Folder;
-
-        #[test]
-        fn keeps_the_folder_and_what_is_in_it_out_of_the_backups() {
-            let folder = Folder::new();
-            let file = folder.join("history.db");
-            std::fs::write(&file, b"").unwrap();
-
-            exclude_from_backup(folder.path()).unwrap();
-
-            for path in [folder.path(), &file] {
-                let answer = Command::new("/usr/bin/tmutil")
-                    .arg("isexcluded")
-                    .arg(path)
-                    .output()
-                    .unwrap();
-                let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
-                assert!(answer.starts_with("[Excluded]"), "{answer}");
-            }
-        }
     }
 }
 

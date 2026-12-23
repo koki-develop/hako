@@ -747,6 +747,42 @@ mod tests {
         assert!(!holds(&path, "SQLite format 3"));
     }
 
+    #[test]
+    fn waits_until_the_disk_has_written_a_change() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let connection = history.store.connection();
+        let setting = |name: &str| {
+            connection
+                .pragma_query_value(None, name, |row| row.get::<_, rusqlite::types::Value>(0))
+                .unwrap()
+        };
+
+        assert_eq!(setting("journal_mode"), "delete".to_owned().into());
+        assert_eq!(setting("synchronous"), 2.into());
+        assert_eq!(setting("fullfsync"), 1.into());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn is_out_of_the_backups_also_once_it_was_started_again() {
+        let folder = Folder::new();
+        let path = folder.join("clipboard");
+        for keychain in [keychain_with(1), keychain_with(2)] {
+            History::open(&path, &keychain, NOW).unwrap();
+
+            for excluded in [&path, &path.join(FILE_NAME)] {
+                let answer = std::process::Command::new("/usr/bin/tmutil")
+                    .arg("isexcluded")
+                    .arg(excluded)
+                    .output()
+                    .unwrap();
+                let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
+                assert!(answer.starts_with("[Excluded]"), "{answer}");
+            }
+        }
+    }
+
     /// Not from an OpenSSL that the Mac it was built on has.
     #[cfg(target_os = "macos")]
     #[test]
