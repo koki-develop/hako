@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 
-import { getVersion, openRepository, settingsReady } from "./backend";
+import { windowReady } from "../backend";
+import { useSettings } from "../useSettings";
+import { getVersion, openRepository } from "./backend";
 import { categories } from "./categories";
 import { useInFront } from "./useInFront";
-import { useSettings } from "./useSettings";
 
 // The window of the settings: the categories on the left, with the version of
 // Hako under them, and the page of the one chosen on the right. Each of the
 // two scrolls when it is longer than the window.
 function Settings() {
-  const { read, values, change, changed } = useSettings();
+  const { read, values, change, hotkeysChosen } = useSettings();
   const [category, setCategory] = useState(categories[0]);
   const [version, setVersion] = useState<string>();
   const [versionRead, setVersionRead] = useState(false);
@@ -24,7 +25,7 @@ function Settings() {
   // The window is out of sight until then, so it never shows half filled.
   const ready = read && versionRead;
   useEffect(() => {
-    if (ready) void settingsReady();
+    if (ready) void windowReady();
   }, [ready]);
 
   const { Page } = category;
@@ -50,8 +51,8 @@ function Settings() {
         </nav>
         <footer className="about">
           <span>{version ? `Hako ${version}` : "Hako"}</span>
-          {/* Not a link: the window would go to the address itself, as by the menu of a link. */}
-          <button type="button" className="repository" onClick={() => void openRepository()}>
+          {/* Not an <a>: the window would go to the address itself. */}
+          <button type="button" className="link" onClick={() => void openRepository()}>
             GitHub
             <svg className="outward" viewBox="0 0 9 9" aria-hidden="true">
               <path d="M2 7l5-5M3 2h4v4" />
@@ -64,7 +65,7 @@ function Settings() {
           {category.name}
         </h1>
         <div className="page-content">
-          <Page values={values} change={change} changed={changed} />
+          <Page values={values} change={change} hotkeysChosen={hotkeysChosen} />
         </div>
       </main>
     </div>

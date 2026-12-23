@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import HakoDriver
-import ImageIO
 import Testing
 
 extension Checks {
@@ -236,13 +235,15 @@ struct IconShot: CustomStringConvertible {
 }
 
 /// Pictures of the launcher until the icon in the row with the name is drawn,
-/// and two after it, so that a picture that changes after the first is seen.
+/// and two after it, half a second apart, so that a picture that changes after
+/// the first is seen.
 private func iconShots(of name: String, in hako: Hako, _ what: String) async throws
     -> [IconShot]
 {
     var shots: [IconShot] = []
     try await wait(
-        for: what, in: hako, seen: "pictures: \(shots.map(String.init(describing:)))"
+        for: what, in: hako, every: .milliseconds(500),
+        seen: "pictures: \(shots.map(String.init(describing:)))"
     ) {
         if let shot = try iconShot(of: name, in: hako) {
             shots.append(shot)
@@ -264,7 +265,7 @@ private func iconShotsOnceChanged(
 ) async throws -> [IconShot] {
     var shots: [IconShot] = []
     try await wait(
-        for: what, in: hako, timeout: timeout,
+        for: what, in: hako, timeout: timeout, every: .milliseconds(500),
         seen: "pictures: \(shots.map(String.init(describing:)))"
     ) {
         if let shot = try iconShot(of: name, in: hako) {
@@ -282,9 +283,8 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
     guard let window = Launcher.window(of: hako),
         let row = Accessibility.frame(ofRow: name, in: hako), row.height > 0
     else { return nil }
-    let picture = FileManager.default.temporaryDirectory.appending(path: "icon-style.png")
-    try Screen.shoot(window: window.id, to: picture)
-    let scale = try Double(pictureWidth(picture)) / window.frame.width
+    let picture = try Picture.window(window)
+    let scale = picture.scale
     // A row is 12 points of padding, the icon of 28, and the name; the icon is
     // in the middle of the row's height. The glass is sampled at the other end
     // of the row, past the name.
@@ -294,9 +294,9 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
             y: (row.midY - side / 2 - window.frame.minY) * scale,
             width: side * scale, height: side * scale)
     }
-    let icon = try Screen.colours(in: picture, box: box(x: row.minX + 12))
-    let middle = try Screen.colours(in: picture, box: box(x: row.minX + 12 + 7, side: 14))
-    let glass = try Screen.colours(in: picture, box: box(x: row.maxX - 12 - 28))
+    let icon = picture.colours(in: box(x: row.minX + 12))
+    let middle = picture.colours(in: box(x: row.minX + 12 + 7, side: 14))
+    let glass = picture.colours(in: box(x: row.maxX - 12 - 28))
     guard !icon.isEmpty, !middle.isEmpty, !glass.isEmpty else { return nil }
     let mean = { (pixels: [(Double, Double, Double)]) -> (Double, Double, Double) in
         let count = Double(pixels.count)
@@ -314,16 +314,9 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
             }.count) / Double(icon.count)
     return IconShot(
         drawn: unlike > 0.2,
-        magenta: try Screen.magenta(in: picture).count,
+        magenta: picture.magenta().count,
         middle: middle,
         unlike: unlike)
-}
-
-private func pictureWidth(_ url: URL) throws -> Int {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-        let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-    else { throw CheckFailure("cannot read \(url.path)") }
-    return image.width
 }
 
 /// The last picture that shows the icon drawn.

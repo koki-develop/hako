@@ -5,23 +5,16 @@ import HakoDriver
 /// The contrast WCAG asks of text.
 let textContrast = 4.5
 
-func launcherFrame(_ hako: Hako) throws -> CGRect {
-    guard let frame = Launcher.window(of: hako)?.frame else {
-        throw CheckFailure("the launcher is not showing to be measured")
-    }
-    return frame
-}
-
 /// A picture of the screen once a window of Hako, the launcher unless given,
 /// has stopped changing: the glass and the page take a moment to follow a
 /// change. Two pictures half a second apart agree on the window's mean
 /// luminance to within 0.01.
 func settledPicture(
-    _ hako: Hako, of window: (Hako) throws -> CGRect = launcherFrame
+    _ hako: Hako, of window: (Hako) throws -> CGRect = Launcher.frame
 ) async throws -> Picture {
     var last: Double?
     var picture: Picture?
-    try await wait(for: "the window stops changing", in: hako) {
+    try await wait(for: "the window stops changing", in: hako, every: .milliseconds(500)) {
         let frame = try window(hako)
         let shot = try Picture.screen()
         let mean = try shot.meanLuminance(in: frame)

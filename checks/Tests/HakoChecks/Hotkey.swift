@@ -7,7 +7,7 @@ import Testing
 private let waiting = "キーを押してください"
 
 /// What the record says each time the hotkey is pressed.
-private let hotkeyPressed = "the hotkey of the launcher was pressed"
+let hotkeyPressed = "the hotkey of the launcher was pressed"
 
 /// Keys a person presses to choose the hotkey, and what they read as.
 struct Pressed: CustomTestStringConvertible {
@@ -188,6 +188,10 @@ extension Checks {
                 try await startChoosing(hako)
                 try await Keyboard.press(.n)
                 try await Keyboard.chord(.n, .maskShift)
+                // They remove a hotkey and take one, but not here: the launcher
+                // always has one, and nothing else has any.
+                try await Keyboard.press(.delete)
+                try await Keyboard.press(.enter)
                 try await Keyboard.chord(.k, [.maskControl, .maskAlternate, .maskCommand])
                 try await holds("the hotkey still waits for keys", in: hako, for: .seconds(2)) {
                     SettingsWindow.hotkey(in: hako) == waiting
@@ -200,6 +204,7 @@ extension Checks {
                 ) {
                     SystemShortcuts.missionControlShows()
                 }
+                try await waitMissionControl()
                 try await Keyboard.chord(.up, .maskControl)
                 try await wait(
                     for: "Control+Up hides Mission Control", in: hako,
@@ -207,6 +212,7 @@ extension Checks {
                 ) {
                     !SystemShortcuts.missionControlShows()
                 }
+                try await waitMissionControl()
                 say("after Mission Control: \(SettingsWindow.hotkey(in: hako) ?? "none")")
                 // Mission Control may have taken the keyboard, which ends it too.
                 // Escape ends it otherwise.
@@ -254,7 +260,7 @@ func waitChoosing(_ hako: Hako) async throws {
 }
 
 /// Waits until the settings show the hotkey as `name`.
-private func waitHotkey(_ name: String, _ hako: Hako) async throws {
+func waitHotkey(_ name: String, _ hako: Hako) async throws {
     try await wait(
         for: "the hotkey says \"\(name)\"", in: hako,
         seen: "\(SettingsWindow.hotkey(in: hako) as Any)"
@@ -263,7 +269,15 @@ private func waitHotkey(_ name: String, _ hako: Hako) async throws {
     }
 }
 
-private func closeSpotlight(_ hako: Hako) async throws {
+/// Mission Control moves every window as it shows and hides, and macOS does not
+/// say when it is done.
+private func waitMissionControl() async throws {
+    try await pause(.seconds(1), while: "Mission Control moves the windows")
+}
+
+func closeSpotlight(_ hako: Hako) async throws {
+    // Nothing says when Spotlight, which shows, has the keyboard as well.
+    try await pause(.seconds(1), while: "Spotlight takes the keyboard")
     try await Keyboard.press(.escape)
     try await wait(for: "Escape closes Spotlight", in: hako) {
         !SystemShortcuts.spotlightShows()
@@ -283,7 +297,7 @@ private func choose(_ pressed: Pressed, hold: Bool = false, _ hako: Hako) async 
     }
 }
 
-private func checkOpens(_ pressed: Pressed, _ hako: Hako) async throws {
+func checkOpens(_ pressed: Pressed, _ hako: Hako) async throws {
     try await pressed.press()
     try await Launcher.waitShown(hako, "\(pressed.name) shows the launcher")
     try await pressed.press()

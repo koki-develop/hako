@@ -1,12 +1,12 @@
 # Hako
 
-Everyday tools in one box for macOS. Hako lives in the menu bar: a hotkey, Option+Space at first, shows a launcher that finds and opens apps, and other windows, such as the settings, are ordinary windows of a Mac app. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows. macOS only.
+Everyday tools in one box for macOS. Hako lives in the menu bar: a hotkey, Option+Space at first, shows a launcher that finds and opens apps and the panes of System Settings, and other windows, such as the settings, are ordinary windows of a Mac app. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows. macOS only.
 
 ## Where things are
 
 Read the `AGENTS.md` of a folder before changing anything in it. Some agents load it by themselves and some do not.
 
-- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`
+- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`, for the icon `src-tauri/icons/AGENTS.md` and for signing `src-tauri/signing/AGENTS.md`
 - `src/`: the pages, one folder for each window. `src/AGENTS.md`
 - `checks/`: Swift tests that drive the built app on a Mac. `checks/AGENTS.md`
 - `.github/`: CI, signing and releases, with the steps for a release that failed. `.github/AGENTS.md`
@@ -16,13 +16,14 @@ Most files say what they are for, at their top or on their main item, and the re
 ## What must stay true
 
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
-- A window shows once its page has what to show, and the launcher never shows the text it was hidden with. The settings show after 2 seconds even so, but the launcher waits for its page however long that takes: a page or a source of items that never gets ready keeps it from ever showing.
+- A window shows once its page has drawn what it has to show, and the launcher never shows the text it was hidden with. A window besides the launcher shows after some seconds even so (`PAGE_WAIT`), but the launcher, and the steps to a permission, wait for their page however long that takes: a page or a source of items it waits for that never gets ready keeps the launcher from ever showing.
+- On the first start the welcome shows in the place of the launcher, and the hotkey does nothing until it asks for it or closes, unless the user chooses one in the settings.
 - The text Hako shows is short, plain Japanese, in the pages, the menu and the dialogs. Do not add sentences that explain, and put a 「、」 only where the sentence needs it.
-- The record never holds what the user typed or the content they work with. The database never holds what the user typed.
+- The record never holds what the user typed or the content they work with. `hako.db` never holds what the user typed. The clipboard history holds what was copied, passwords too, so it is encrypted, and what was deleted does not stay in its file for long.
 
 ## Commands
 
-Development happens on Linux, and only CI has a Mac. Use Bun, not npm, pnpm or yarn.
+Development happens on Linux, and only CI has a Mac. Use Bun, not npm, pnpm or yarn. On Linux, SQLCipher needs OpenSSL to build (`libssl-dev`).
 
 | Command             | What it does                                 |
 | ------------------- | -------------------------------------------- |

@@ -6,9 +6,12 @@
 
 - **What only macOS can do** goes in a `platform.rs` (or `launcher/panel.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, and each use says why it is sound.
 - **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests, as `placement.rs`, `search.rs` and `updates/status.rs` do.
+- **A class or method macOS may not have** is looked up before it is used, or Hako stops there. One is not public, as nothing public does it: WebKit's word that the page has drawn (`once_drawn` in `windows/platform.rs`).
 - **The launcher's window is the panel** (`launcher/panel.rs`). Tauri's window for it never shows, so its position, size, visibility and focus say nothing.
-- **A window besides the launcher** is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and made through `windows::make`, which has Hako in the Dock first. What its page may ask of Tauri is in `capabilities/`, a file for each window. Hako's own commands are not limited by it: any page can call them.
-- **An app is launched, never opened as a location** (`openURL`): macOS takes that for Hako changing the app and stops it. clippy forbids it.
+- **A window besides the launcher and the steps to a permission** (`permissions/steps.rs`) is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and opened through `windows::open`, which has Hako in the Dock first and shows the window once its page has drawn. What its page may ask of Tauri is in `capabilities/`, a file for each window. Hako's own commands are not limited by it: any page can call them.
+- **An app is launched, never opened as a location** (`openURL`): macOS takes that for Hako changing the app and stops it. clippy forbids it. The address of a pane of System Settings is no app, and is opened so.
+- **What is on the clipboard** is read in a process of its own (`clipboard/read.rs`), never in Hako: the app it was copied in can hang, and would take Hako with it for minutes. The one exception has macOS ask the user, off the main thread (`clipboard::ask_by_reading`).
+- **A file copied on this Mac** is never opened, as macOS would ask the user first. Its disk is asked only in a process of its own too (`clipboard/files.rs`).
 - **Hako quits and reopens itself** to update while nobody uses it. Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`.
 - **Settings** are read from where they are kept each time. One that macOS keeps itself, such as the start at login, is asked of macOS, and any other goes in the user defaults through `preferences.rs`, not in `hako.db`.
 - **A hotkey** is an `Action` in `hotkey.rs`. While one is chosen, Hako registers the shortcuts of macOS to hear of them, and macOS acts on them too (`hotkey/listener.rs`). macOS does not say which keys other apps have.
@@ -18,14 +21,21 @@
 
 `log::error!` for a failure, `log::info!` for an event worth knowing about later. The file is `~/Library/Logs/me.koki.hako/hako.log`, and it is how a problem on someone's Mac is found.
 
-- Paths, counts, times and the text of errors go in. What the user typed and the content they work with never do, and Hako's own errors do not put them in their text.
+- Paths, counts, times and the text of errors go in. What the user typed, the content they work with and the path of a file they copied never do, and Hako's own errors do not put them in their text.
+- The home folder is written as `~`, as it has the name of the user (`src/logging/home.rs`).
 - The keys of items are recorded and stored, so a key never holds that content (`src/items.rs`).
 - Printing is denied by clippy, as nothing keeps it. A build script that has to print allows it there alone.
 - Before adding a dependency, look at what it logs at Info and above: it goes in the record too.
 
-## The database
+## The databases
 
-`~/Library/Application Support/me.koki.hako/hako.db`, opened in `src/store.rs` alone. A migration that has shipped is never edited: a change is a new one at the end of the list. What a part of Hako needs when it starts is read inside `Store::open`, so that damage found there makes a new file.
+`hako.db` and the clipboard history, `clipboard/history.db`, in `~/Library/Application Support/me.koki.hako/`. Both are opened by `src/store.rs`. A migration that has shipped is never edited: a change is a new one at the end of the list. What a part of Hako needs when it starts is read as the file is opened, so that damage found there makes a new file.
+
+The images of the history are files in `clipboard/images/`, each encrypted with a key that only its row has. A file there without a row is deleted.
+
+`fixtures/` has what an earlier Hako made of each. When a new version of SQLCipher cannot read one, do not make it again: that version would delete the history of everyone who updates.
+
+The key of the history is in the data protection keychain, with no way around it when that refuses: there is no history then.
 
 ## Tests
 
@@ -40,14 +50,6 @@ The licenses of the libraries are written each time the app is built (`licenses/
 
 To check them on Linux before CI does: `bun run build`, `bun run licenses`, then `.github/scripts/check-licenses.sh src-tauri/target/licenses aarch64-apple-darwin`, from the root of the repository.
 
-## The icon
-
-`icons/Hako.icon` is the icon, in Icon Composer's format. Xcode makes `Assets.car` of it with the app, for macOS 26 and later. After a change to it, make the pictures again on a Mac, such as a runner of CI:
-
-- `icon.icns`, for macOS 15 and earlier, the dialogs and the disk image: `actool` with `--app-icon` and a `--minimum-deployment-target` before 26 writes one up to 256 px. Add the 512 px picture that `NSWorkspace` gives for the built app.
-- `icon.png`: the 256 px picture of it. Tauri cannot be built without a PNG, and shows it nowhere.
-- `tray.png` and `tray-update.png`, the H in the menu bar without and with the mark of an update, are drawn apart: 22 pt at 2x, of which macOS uses the alpha channel alone.
-
 ## Builds made by hand
 
-A build made on a Mac by hand is ad-hoc signed (`signingIdentity` is `-`). macOS takes it for another app than the builds of CI, so permissions given to one do not carry over to the other.
+A build made on a Mac by hand is ad-hoc signed (`signingIdentity` is `-`). macOS takes it for another app than the builds of CI, so permissions given to one do not carry over to the other. It has neither the entitlements nor the profile that CI adds (`signing/`), so it starts, but has no key and no clipboard history.

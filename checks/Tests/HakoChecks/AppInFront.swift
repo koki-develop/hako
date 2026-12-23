@@ -85,10 +85,11 @@ extension Checks {
         func opened() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(start: .opened, before: before) { hako in
-                try await Launcher.waitShown(hako, "opening Hako shows the launcher")
+                try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
                 try await escapeAndType("2", hako, holding: "12")
                 try hako.openAgain()
-                try await Launcher.waitShown(hako, "opening Hako again shows the launcher")
+                try await Launcher.waitShownOnceOpened(
+                    hako, "opening Hako again shows the launcher")
                 try await escapeAndType("3", hako, holding: "123")
                 try await showAndType(hako)
                 try await escapeAndType("4", hako, holding: "1234")
@@ -105,16 +106,18 @@ extension Checks {
                 try TextEdit.place(try await Desktop.usableArea())
             }
             try await withHako(start: .opened, before: before) { hako in
-                try await Launcher.waitShown(hako, "opening Hako shows the launcher")
+                try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
                 switch click {
                 case .menuBar: try await Pointer.click(at: Desktop.emptyMenuBar())
                 case .command: try await Pointer.click(at: besideTheLauncher(hako), .maskCommand)
                 }
                 try await Launcher.waitHidden(hako, "\(click.testDescription) hides the launcher")
+                try await TextEdit.waitInFront(in: hako)
                 try await Keyboard.type("2")
                 try await TextEdit.wait(
                     toHold: "12", in: hako,
                     "TextEdit has the keyboard back after \(click.testDescription)")
+                try await waitStaysHidden(hako)
             }
         }
 
@@ -130,6 +133,7 @@ extension Checks {
                 try await TextEdit.wait(
                     toHold: "12", in: hako,
                     "TextEdit has the keyboard after a click on \(away.testDescription)")
+                try await waitStaysHidden(hako)
             }
         }
 
@@ -140,9 +144,7 @@ extension Checks {
             try await withHakoOverTextEdit { hako in
                 try await showAndType(hako)
                 let area = try await Desktop.usableArea()
-                guard let launcher = Launcher.window(of: hako)?.frame else {
-                    throw CheckFailure("the launcher is not showing to click beside it")
-                }
+                let launcher = try Launcher.frame(of: hako)
                 let frame = CGRect(
                     x: area.midX - 100, y: launcher.maxY + 20, width: 200,
                     height: area.maxY - launcher.maxY - 40)
@@ -199,8 +201,11 @@ extension Checks {
             try await withHakoOverTextEdit { hako in
                 try await TextEdit.setFullScreen(true, in: hako)
                 try await showAndType(hako)
-                try check(
-                    TextEdit.isOnScreen(), "the launcher shows over TextEdit in full screen")
+                try await holds(
+                    "the launcher shows over TextEdit in full screen", in: hako, for: .seconds(2)
+                ) {
+                    TextEdit.isOnScreen()
+                }
                 try await escapeAndType("2", hako, holding: "12")
                 try await TextEdit.setFullScreen(false, in: hako)
             }
@@ -242,6 +247,7 @@ private func showAndType(_ hako: Hako) async throws {
 private func escapeAndType(_ text: String, _ hako: Hako, holding: String) async throws {
     try await Keyboard.press(.escape)
     try await Launcher.waitHidden(hako, "Escape hides the launcher")
+    try await TextEdit.waitInFront(in: hako)
     try await Keyboard.type(text)
     try await TextEdit.wait(toHold: holding, in: hako, "TextEdit has the keyboard back")
 }
@@ -249,9 +255,7 @@ private func escapeAndType(_ text: String, _ hako: Hako, holding: String) async 
 /// A point below the launcher, in the window of TextEdit, which fills what the
 /// menu bar and the Dock leave of the display.
 private func besideTheLauncher(_ hako: Hako) throws -> CGPoint {
-    guard let launcher = Launcher.window(of: hako)?.frame else {
-        throw CheckFailure("the launcher is not showing to click beside it")
-    }
+    let launcher = try Launcher.frame(of: hako)
     let window = try TextEdit.frame()
     let point = CGPoint(x: launcher.midX, y: (launcher.maxY + window.maxY) / 2)
     try check(

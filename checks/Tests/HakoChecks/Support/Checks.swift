@@ -7,18 +7,21 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(3)))
 struct Checks {}
 
-/// Starts Hako from nothing on a tidy desktop, runs the check, then checks the record and stops
-/// Hako, whether the check failed or not. A check that failed leaves what the
-/// screen and Hako looked like as attachments.
+/// Starts Hako from nothing on a tidy desktop, runs the check, then checks the
+/// record, stops Hako and tidies up, whether the check failed or not. A check
+/// that failed, or never got to start Hako, leaves what the screen and Hako
+/// looked like as attachments.
 ///
 /// With `look`, the Mac looks like that while Hako runs, and as it did before
 /// once the check is done (see `Appearance`). `before` runs once the record is
 /// cleared and before Hako starts, the way `start` says. With
 /// `remembering`, Hako starts with what it remembered when it last stopped,
-/// such as the apps opened from it; otherwise it starts remembering nothing.
+/// such as the apps opened from it; otherwise it starts remembering nothing, and
+/// with `first`, not even that it was started before, as on a Mac new to it.
 func withHako(
     _ arguments: [String] = [],
     remembering: Bool = false,
+    first: Bool = false,
     look: MacLook? = nil,
     start: Start = .executable,
     before: () async throws -> Void = {},
@@ -26,32 +29,39 @@ func withHako(
     _ body: (Hako) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
-    try await Appearance.restore()
-    tidyDesktop()
     try Record.clear()
-    if !remembering {
-        try Remembered.clear()
-    }
-    if let look {
-        say("--- the Mac is \(look)")
-        try await Appearance.set(look)
-    }
-    try await before()
-    try await Pointer.park()
-    say("--- starting Hako \(arguments.joined(separator: " "))")
-    let hako = try await Hako.start(arguments, start)
+    var started: Hako?
     var failure: (any Error)?
     do {
+        try await Appearance.restore()
+        tidyDesktop()
+        if !remembering {
+            try Remembered.clear()
+            if !first {
+                try Remembered.startBefore()
+            }
+        }
+        if let look {
+            say("--- the Mac is \(look)")
+            try await Appearance.set(look)
+        }
+        try await before()
+        try await Pointer.park()
+        say("--- starting Hako \(arguments.joined(separator: " "))")
+        let hako = try await Hako.start(arguments, start)
+        started = hako
         try await body(hako)
         try hako.checkRecord(from: record)
     } catch {
         failure = error
         say("FAILED: \(error)")
-        await attach(Evidence.collect(hako))
+        await attach(Evidence.collect(started))
     }
-    hako.printRecord(from: record)
-    say("--- stopping Hako")
-    hako.stop()
+    if let started {
+        started.printRecord(from: record)
+        say("--- stopping Hako")
+        started.stop()
+    }
     say("--- tidying the desktop")
     tidyDesktop()
     do {
@@ -77,6 +87,21 @@ func withTestApps(_ make: () throws -> TestApps, _ body: (TestApps) async throws
     try await body(apps)
 }
 
+/// Runs a check of what Hako does without its windows, on a desktop that is tidy
+/// before and after. A check that failed leaves what the screen looked like.
+func withTidyDesktop(_ body: () async throws -> Void) async throws {
+    try HakoApp.requireCI()
+    tidyDesktop()
+    defer { tidyDesktop() }
+    do {
+        try await body()
+    } catch {
+        say("FAILED: \(error)")
+        await attach(Evidence.collect(nil))
+        throw error
+    }
+}
+
 /// Attaches files to the check that is running.
 func attach(_ files: [URL]) async {
     for file in files {
@@ -91,26 +116,18 @@ func attach(_ files: [URL]) async {
 /// Closes what a check may have opened, so that the next check starts with the
 /// dark desktop, and leaves nothing for macOS to start at login.
 func tidyDesktop() {
-    do {
-        try Desktop.closeAlerts()
-        try Desktop.closeFinderWindows()
-        try Desktop.quit("TextEdit")
-    } catch {
-        say("could not tidy the desktop: \(error)")
-    }
-    // Apart, so that it quits whatever else failed: the checks of the icon
-    // style open it, which it does not do while it quits.
-    do {
-        try SystemSettings.quit()
-    } catch {
-        say("could not quit System Settings: \(error)")
+    let steps: [() throws -> Void] = [
+        { try Desktop.closeAlerts() }, Desktop.closeDialogs, Desktop.closeFinderWindows,
+        TextEdit.quit, SystemSettings.quit, StartAtLogin.remove,
+    ]
+    for step in steps {
+        do {
+            try step()
+        } catch {
+            say("could not tidy the desktop: \(error)")
+        }
     }
     Browser.quit()
-    do {
-        try StartAtLogin.remove()
-    } catch {
-        say("could not keep Hako from starting at login: \(error)")
-    }
 }
 
 /// Starts Hako as at login, without the launcher, and once it listens for
@@ -128,9 +145,9 @@ func withHakoOverTextEdit(
 
 /// Hides the launcher Hako showed at its start and shows it again, as a person
 /// does before typing, and returns where it is. It shows every app, as nothing
-/// is typed. The launcher Hako shows when
-/// the checks start it does not always have the keyboard: macOS may leave it
-/// with the app that was in front. Option+Space gives it the keyboard.
+/// is typed. The launcher Hako shows when the checks start it does not always
+/// have the keyboard: macOS may leave it with the app that was in front.
+/// Option+Space gives it the keyboard.
 func showAgain(_ hako: Hako) async throws -> Placement {
     try await Launcher.waitShown(hako, "starting Hako shows the launcher")
     try await Keyboard.optionSpace()
@@ -138,6 +155,14 @@ func showAgain(_ hako: Hako) async throws -> Placement {
     try await Keyboard.optionSpace()
     try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
     return try Launcher.placement(of: hako)
+}
+
+/// Checks that the launcher does not come back by itself, which a check that
+/// presses its next key at once would not see.
+func waitStaysHidden(_ hako: Hako) async throws {
+    try await holds("the launcher stays hidden", in: hako, for: .seconds(1)) {
+        Launcher.windows(of: hako).isEmpty
+    }
 }
 
 /// Starts Hako in Japanese, as the apps are listed by their Japanese names.

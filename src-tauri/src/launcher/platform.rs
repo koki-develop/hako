@@ -1,7 +1,7 @@
 //! What only macOS can do for the launcher, besides its panel (`panel.rs`):
 //! tell which material the window effect put behind the page, finish the panel
-//! to it, tell whether Hako is in front, take it out of hiding, and tell which
-//! version of macOS it runs on.
+//! to it, tell whether Hako is in front and when it no longer is, and take it out
+//! of hiding.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
 /// puts there before `setup` runs. Linux has none.
@@ -16,20 +16,25 @@ pub enum Material {
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use std::cell::{Cell, RefCell};
     use std::ptr::NonNull;
+    use std::rc::Rc;
 
     use block2::RcBlock;
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, NSObjectProtocol};
+    use objc2::runtime::{AnyClass, NSObjectProtocol, ProtocolObject};
     use objc2_app_kit::{
-        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSColor,
-        NSGlassEffectView, NSView,
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
+        NSApplicationDidResignActiveNotification, NSColor, NSGlassEffectView, NSView,
     };
-    use objc2_foundation::{NSArray, NSProcessInfo};
+    use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter};
 
     use super::Material;
     use crate::launcher::panel;
+
+    /// What adding an observer returns.
+    type Observer = Retained<ProtocolObject<dyn NSObjectProtocol>>;
 
     /// Tells which material is behind the page. With Liquid Glass, it clips
     /// the panel to its rounded corners, which the glass leaves square for
@@ -39,8 +44,8 @@ mod imp {
     /// other brightness. macOS has the glass follow what is behind it only
     /// while the window is as tall as the input alone, and the glass keeps what
     /// it followed when the window grows: the launcher shows at its full
-    /// height, so its glass follows the desktop only once a search lists
-    /// nothing.
+    /// height, so its glass follows the desktop only once text that an input
+    /// method is composing finds nothing.
     pub fn finish(radius: f64, tint: f64) -> Result<Material, String> {
         let content = panel::content()?;
         let subviews = content.subviews();
@@ -67,6 +72,42 @@ mod imp {
         MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
     }
 
+    /// Calls `then` once Hako is not the app in front, which may be now.
+    pub fn once_not_in_front(then: impl FnOnce() + 'static) {
+        if !is_in_front() {
+            then();
+            return;
+        }
+        let then = Cell::new(Some(then));
+        let observer: Rc<RefCell<Option<Observer>>> = Rc::default();
+        let added = Rc::clone(&observer);
+        let left = RcBlock::new(move |_: NonNull<NSNotification>| {
+            // Both first, as the block may go with the observer.
+            let (observer, then) = (observer.take(), then.take());
+            if let Some(observer) = observer {
+                // SAFETY: it is what adding the observer returned.
+                unsafe {
+                    NSNotificationCenter::defaultCenter().removeObserver((*observer).as_ref());
+                }
+            }
+            if let Some(then) = then {
+                then();
+            }
+        });
+        // SAFETY: AppKit posts this notification on the main thread, which the
+        // block runs on, as no queue is given; and the name is a constant of
+        // AppKit.
+        let token = unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(NSApplicationDidResignActiveNotification),
+                None,
+                None,
+                &left,
+            )
+        };
+        added.replace(Some(token));
+    }
+
     /// Has macOS take Hako as an app that is not hidden, without bringing it to
     /// the front. The panel shows either way, but macOS tells assistive
     /// technology of no window of an app that is hidden.
@@ -77,14 +118,6 @@ mod imp {
                 app.unhideWithoutActivation();
             }
         }
-    }
-
-    /// The major version of macOS Hako runs on.
-    pub fn macos_version() -> u64 {
-        let major = NSProcessInfo::processInfo()
-            .operatingSystemVersion()
-            .majorVersion;
-        u64::try_from(major).unwrap_or(0)
     }
 
     fn clip(content: &NSView, radius: f64) -> Result<(), String> {
@@ -138,12 +171,11 @@ mod imp {
         false
     }
 
-    pub fn unhide() {}
-
-    /// Linux is no version of macOS.
-    pub fn macos_version() -> u64 {
-        0
+    pub fn once_not_in_front(then: impl FnOnce() + 'static) {
+        then();
     }
+
+    pub fn unhide() {}
 }
 
-pub use imp::{finish, is_in_front, macos_version, unhide};
+pub use imp::{finish, is_in_front, once_not_in_front, unhide};

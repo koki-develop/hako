@@ -1,20 +1,28 @@
 // What the launcher's page asks of Rust and hears from it, besides what every
 // page does. The names of these commands and events are written here and nowhere
-// else in the page. Rust sends launcher-draw, launcher-shown and launcher-hidden
-// to this window, but Tauri also gives them to a listen without a target in any
-// other page: do not listen for these names there.
+// else in the page. Rust sends launcher-draw, launcher-shown, launcher-hidden,
+// launcher-turn and clips-changed to this window, but Tauri also gives them to a
+// listen without a target in any other page: do not listen for these names there.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-// An item as Rust lists it: an app, for now. Its id tells it apart from every
-// other item, whatever its kind, and the page passes it back as it came,
-// reading nothing in it. Its icon is the address the picture is asked for at,
-// which Rust answers.
-export type Hit = { id: string; name: string; icon: string };
+// An item as Rust lists it, whatever its kind. Its id tells it apart from every
+// other item, and the page passes it back as it came, reading nothing in it. Its
+// icon is the address the picture is asked for at, which Rust answers. Its place
+// says where it is when the name alone does not, and an item is inside when it is
+// a part of something that is listed too, as a setting is of its pane.
+export type Hit = {
+  id: string;
+  name: string;
+  icon: string;
+  place: string | null;
+  inside: boolean;
+};
 
 // The items the text finds, best first, and whether every kind of item had
-// been listed: while Hako starts, some may not be yet.
+// been listed: while Hako starts, some may not be yet. With no text, the kinds
+// the launcher shows without do not count.
 export type Answer = { hits: Hit[]; complete: boolean };
 
 export function searchItems(query: string): Promise<Answer> {
@@ -25,6 +33,20 @@ export function searchItems(query: string): Promise<Answer> {
 // launcher.
 export function runItem(id: string): Promise<void> {
   return invoke("run_item", { id });
+}
+
+// What can be done with an item besides running it.
+export type ItemAction = "quit" | "forceQuit";
+
+// What can be done with the item now, in the order to list it: an app that does
+// not run cannot be quit.
+export function itemActions(id: string): Promise<ItemAction[]> {
+  return invoke<ItemAction[]>("item_actions", { id });
+}
+
+// Does it, which also hides the launcher.
+export function actOnItem(id: string, action: ItemAction): Promise<void> {
+  return invoke("act_on_item", { id, action });
 }
 
 export function hideLauncher(): Promise<void> {
@@ -47,6 +69,20 @@ export function launcherDrawn(): Promise<void> {
   return invoke("launcher_drawn");
 }
 
+// The screen the page is to show, and the number to say back once it does.
+export type Turn = { to: "items" | "clipboard"; round: number };
+
+// Rust asks the page to turn to a screen.
+export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
+  return listen<Turn>("launcher-turn", (event) => handler(event.payload));
+}
+
+// Says the page has turned, and how tall it is now, in points: the window takes
+// that height, and once this is drawn it shows, if it was waiting for the page.
+export function launcherTurned(round: number, height: number): Promise<void> {
+  return invoke("launcher_turned", { round, height });
+}
+
 // Rust asks the page to draw once while the launcher is out of sight.
 export function onLauncherDraw(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-draw", handler);
@@ -66,4 +102,74 @@ export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
 // rebuilt the list of apps.
 export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("items-changed", handler);
+}
+
+// An image that was copied: where the page gets it, once there is one it can show,
+// and its size in pixels.
+export type Picture = { address: string | null; width: number; height: number };
+
+// Something that was copied, as the list shows it. It was copied at a time in
+// milliseconds since 1970. Of images or files copied at once it shows one, and how
+// many others there are.
+export type Clip = { id: number; copiedAt: number } & (
+  | { kind: "text"; line: string }
+  | { kind: "images"; picture: Picture; others: number }
+  | { kind: "files"; name: string; icon: string; others: number }
+);
+
+// What was copied that a search found, the latest first, and how many there are
+// in all; or that the history is still being read, or could not be.
+export type Clips =
+  | { state: "read"; clips: Clip[]; total: number }
+  | { state: "reading" }
+  | { state: "failed" };
+
+// Where in a text the words searched for are.
+export type Mark = { start: number; end: number };
+
+// The whole of what was copied, and the name of the app it was copied from, unless
+// that is gone.
+export type WholeClip = { app: string | null } & (
+  | { kind: "text"; text: string; marks: Mark[] }
+  | { kind: "images"; pictures: Picture[] }
+  | { kind: "files"; files: File[] }
+);
+
+// A file as it was when it was copied, with the address of its icon.
+export type File = { name: string; marks: Mark[]; icon: string; folder: string };
+
+// Where a file is now, or null when it is gone.
+export type Found = { name: string; folder: string } | null;
+
+// What to show of the history first, for the turn with this number. It comes
+// within a moment, even when the history takes longer to read.
+export function firstClips(round: number): Promise<Clips> {
+  return invoke<Clips>("first_clips", { round });
+}
+
+export function searchClips(query: string): Promise<Clips> {
+  return invoke<Clips>("search_clips", { query });
+}
+
+// Gives null when it is not there any more.
+export function readClip(id: number, query: string): Promise<WholeClip | null> {
+  return invoke<WholeClip | null>("read_clip", { id, query });
+}
+
+// Where each file of a clip is now. It can take a few seconds.
+export function findFiles(id: number): Promise<Found[]> {
+  return invoke<Found[]>("find_files", { id });
+}
+
+export function deleteClip(id: number): Promise<void> {
+  return invoke("delete_clip", { id });
+}
+
+export function deleteAllClips(): Promise<void> {
+  return invoke("delete_all_clips");
+}
+
+// Rust says so when the history has changed, such as when it has been read.
+export function onClipsChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("clips-changed", handler);
 }

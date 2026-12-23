@@ -16,22 +16,27 @@ public func check(_ condition: Bool, _ message: @autoclosure () -> String) throw
     }
 }
 
-/// How long a check waits for what it expects. The script these checks replace
-/// waited 30 times for half a second, and each look took a moment more.
+/// How long a check waits for what it expects.
 public let patience: Duration = .seconds(30)
 
-/// Waits until `done` holds, looking every half second. Fails when it does not
-/// hold in time, or at once when Hako is no longer running. `seen` says what
-/// was there instead.
+/// Waits until `done` holds. Fails when it does not hold in time, or at once when
+/// Hako is no longer running. `seen` says what was there instead.
+///
+/// It looks again soon at first and less and less often after that, up to every
+/// half second: most of what the checks wait for is there at once, and looking
+/// takes the time of the Mac that Hako runs on. Where `done` compares what it
+/// sees with what it saw before, `interval` has it look that often instead.
 public func wait(
     for what: String,
     in hako: Hako? = nil,
     timeout: Duration = patience,
+    every interval: Duration? = nil,
     seen: @autoclosure () -> String = "",
     until done: () throws -> Bool
 ) async throws {
     let clock = ContinuousClock()
     let end = clock.now + timeout
+    var next: Duration = .milliseconds(50)
     while true {
         if let hako, !hako.isRunning {
             throw CheckFailure("\(what): Hako is no longer running")
@@ -45,11 +50,13 @@ public func wait(
             throw CheckFailure(
                 "\(what) (not within \(timeout)\(instead.isEmpty ? "" : "; \(instead)"))")
         }
-        try await pause(.milliseconds(500), while: what)
+        try await pause(interval ?? next, while: what)
+        next = min(next * 1.5, .milliseconds(500))
     }
 }
 
-/// Checks that `condition` holds every `interval` for as long as `duration`.
+/// Checks that `condition` holds every `interval` for as long as `duration`, and
+/// at the end of it.
 public func holds(
     _ what: String,
     in hako: Hako,
@@ -59,10 +66,12 @@ public func holds(
 ) async throws {
     let clock = ContinuousClock()
     let end = clock.now + duration
-    while clock.now < end {
+    while true {
         try check(hako.isRunning, "\(what): Hako is no longer running")
         try check(try condition(), what)
-        try await pause(interval, while: what)
+        let left = end - clock.now
+        if left <= .zero { break }
+        try await pause(min(interval, left), while: what)
     }
     say("ok: \(what)")
 }

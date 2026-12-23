@@ -1,0 +1,306 @@
+/* The clipboard history: the list on the left and the whole of the selected clip on the right,
+   as tall as the launcher's list at its tallest, however few there are. */
+.clipboard {
+  --panel: rgb(255 255 255 / 50%);
+  --found: rgb(255 204 0 / 50%);
+  --edge: rgb(0 0 0 / 25%);
+
+  position: relative;
+}
+
+@media (prefers-color-scheme: dark) {
+  .clipboard {
+    --panel: rgb(255 255 255 / 7%);
+    --found: rgb(255 204 0 / 38%);
+    --edge: rgb(255 255 255 / 28%);
+  }
+}
+
+.clipboard-body {
+  position: relative;
+  display: flex;
+  height: 334px;
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+}
+
+.clipboard .hits {
+  flex: none;
+  box-sizing: border-box;
+  width: 308px;
+  border-top: 0;
+}
+
+.clipboard .rows {
+  padding-right: 0;
+}
+
+.nothing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--quiet);
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.selected {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+/* The text keeps its lines, and breaks where it has to. */
+.whole {
+  flex: 1;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--panel);
+  color: CanvasText;
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Out of sight a part is as tall as its lines are without a break in them, until it has been laid
+   out once. */
+.part {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--lines) * 1.65em);
+}
+
+.whole mark {
+  border-radius: 3px;
+  background: var(--found);
+  color: inherit;
+}
+
+/* As wide as the row of an icon and as high, whatever shape the image has. Its top left is
+   what tells a screenshot from another. */
+.hit-picture {
+  flex: none;
+  width: 43px;
+  height: 28px;
+  border-radius: 3px;
+}
+
+.hit-picture img {
+  object-fit: cover;
+  object-position: left top;
+}
+
+.hit-picture,
+.picture {
+  overflow: hidden;
+  background: color-mix(in srgb, CanvasText 8%, transparent);
+  box-shadow: 0 0 0 0.5px var(--edge);
+}
+
+.hit-picture img,
+.picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.without-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+}
+
+.without-picture svg {
+  width: 18px;
+  fill: none;
+  stroke: color-mix(in srgb, CanvasText 45%, transparent);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.picture.without-picture svg {
+  width: min(44px, 60%);
+}
+
+.hit-size,
+.hit-others {
+  color: var(--quiet);
+}
+
+.hit-others {
+  flex: none;
+  white-space: pre;
+}
+
+.hit-file {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* In the middle of where the pictures are, so that every name starts at the same place. */
+.hit-file .hit-icon {
+  margin: 0 17.5px 0 7.5px;
+}
+
+.gone {
+  opacity: 0.5;
+}
+
+/* Says to VoiceOver what is only faint to the eye. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pictures {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+}
+
+/* One that is wider than the window begins at its start. */
+.pictures.wide {
+  width: max-content;
+  min-width: 100%;
+}
+
+.picture {
+  flex: none;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: 5px;
+}
+
+.picture:only-child {
+  margin: auto;
+}
+
+/* Where the window begins, and not in the middle of the widest. */
+.pictures.wide .picture {
+  margin-inline: 0;
+}
+
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  content-visibility: auto;
+}
+
+.file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-alone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  text-align: center;
+}
+
+.file-alone img {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 10px;
+}
+
+.file-alone.gone {
+  opacity: 1;
+}
+
+.file-alone.gone img {
+  opacity: 0.5;
+}
+
+.file-alone .file-name {
+  overflow: visible;
+  white-space: normal;
+}
+
+.file-folder {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding-top: 6px;
+  font-size: 12px;
+}
+
+.copied {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 6px;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+.copied-app {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: CanvasText;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.actions-button:hover,
+.actions-button[aria-expanded="true"] {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+}
+
+@media (prefers-contrast: more) {
+  .clipboard-body {
+    border-top-color: color-mix(in srgb, CanvasText 55%, transparent);
+  }
+
+  .whole {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 55%, transparent);
+  }
+}

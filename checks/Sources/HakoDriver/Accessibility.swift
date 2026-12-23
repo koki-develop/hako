@@ -79,6 +79,12 @@ public enum Accessibility {
         return CGPoint(x: launcher.bounds.minX + 4, y: frame(row).midY)
     }
 
+    /// What the list of actions says, one action to an element, or nil while it is
+    /// not open.
+    public static func actions(in hako: Hako) -> [String]? {
+        window(of: hako).flatMap { find("AXMenu", in: $0) }.map { children($0).map(name) }
+    }
+
     private struct Read {
         let input: AXUIElement
         let rows: [AXUIElement]
@@ -91,12 +97,15 @@ public enum Accessibility {
         }
     }
 
+    private static func window(of hako: Hako) -> AXUIElement? {
+        children(AXUIElementCreateApplication(hako.pid)).first {
+            attribute($0, "AXIdentifier") as? String == "launcher"
+        }
+    }
+
     private static func read(_ hako: Hako) -> Read? {
-        let app = AXUIElementCreateApplication(hako.pid)
         guard
-            let window = children(app).first(where: {
-                attribute($0, "AXIdentifier") as? String == "launcher"
-            }),
+            let window = window(of: hako),
             let input = find("AXComboBox", in: window)
         else { return nil }
         return Read(

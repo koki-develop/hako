@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.6.0](https://github.com/koki-develop/hako/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* open the settings of macOS from the launcher ([#101](https://github.com/koki-develop/hako/issues/101)) ([39ee864](https://github.com/koki-develop/hako/commit/39ee8645080d609719225f4d442aab122c0fd3fd))
+* quit an app from the launcher with Command+K ([#97](https://github.com/koki-develop/hako/issues/97)) ([5cceb92](https://github.com/koki-develop/hako/commit/5cceb92294f2a99dc959a3d5fd2599335c68cf9d))
+
+
+### Bug Fixes
+
+* bring an app that stays after Quit to the front ([#113](https://github.com/koki-develop/hako/issues/113)) ([e882681](https://github.com/koki-develop/hako/commit/e8826811d73620ea0b409e199bcbcecb728fd5cd))
+* show the settings and the welcome once their page has drawn ([#111](https://github.com/koki-develop/hako/issues/111)) ([03292ae](https://github.com/koki-develop/hako/commit/03292aeb0cf4d5fb50017c774811b66e7aae6dce))
+
+## [0.5.0](https://github.com/koki-develop/hako/compare/v0.4.0...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* hand on the log from the launcher ([#102](https://github.com/koki-develop/hako/issues/102)) ([efaa93a](https://github.com/koki-develop/hako/commit/efaa93ad943e8ed2e15b0d2575b858433e67a541))
+* say so when the launcher finds nothing ([#99](https://github.com/koki-develop/hako/issues/99)) ([bf4964c](https://github.com/koki-develop/hako/commit/bf4964c47ff288ae60a95b6d3de792047540a9b2))
+
+
+### Bug Fixes
+
+* open no menu on a right click in the settings and the first start ([#94](https://github.com/koki-develop/hako/issues/94)) ([44cf6ed](https://github.com/koki-develop/hako/commit/44cf6edf5b0a263974de5f0fa0a619e6e19f06ab))
+* show the hand over the GitHub link in the settings ([#98](https://github.com/koki-develop/hako/issues/98)) ([b33adfb](https://github.com/koki-develop/hako/commit/b33adfba28acb4f9891a140d4a335e54ba9547fa))
+
+## [0.4.0](https://github.com/koki-develop/hako/compare/v0.3.0...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* add an encrypted place for the clipboard history ([#82](https://github.com/koki-develop/hako/issues/82)) ([e4c22be](https://github.com/koki-develop/hako/commit/e4c22be6c9774cf665f1019f71155dacceb64180))
+* choose the hotkey of the launcher in the settings ([#65](https://github.com/koki-develop/hako/issues/65)) ([c2de8d0](https://github.com/koki-develop/hako/commit/c2de8d029a8b22b37bf1d1c4bbdeab71549eb3a2))
+* tell VoiceOver which item the launcher has selected ([#64](https://github.com/koki-develop/hako/issues/64)) ([563553d](https://github.com/koki-develop/hako/commit/563553d546c1811004e39a109bd676231441fc8f))
+* welcome the user on the first start ([#86](https://github.com/koki-develop/hako/issues/86)) ([93b36a6](https://github.com/koki-develop/hako/commit/93b36a67ffee1cbe6584817f6b0d4ebad6330552))
+
+
+### Bug Fixes
+
+* **deps:** update tauri monorepo ([#40](https://github.com/koki-develop/hako/issues/40)) ([3f9d0ef](https://github.com/koki-develop/hako/commit/3f9d0ef187c811c65570eeebc92ba7b8b818f7d8))
+* keep the keyboard in the launcher on Tab and ignore right clicks ([#85](https://github.com/koki-develop/hako/issues/85)) ([b238bb2](https://github.com/koki-develop/hako/commit/b238bb25c6eaf02d63b9d0009d47e85c5b9c9431))
+* show whether macOS starts Hako at login as macOS has it ([#83](https://github.com/koki-develop/hako/issues/83)) ([c33c1f6](https://github.com/koki-develop/hako/commit/c33c1f6be6889724a6468134af3317667b32c0bd))
+
 ## [0.3.0](https://github.com/koki-develop/hako/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 

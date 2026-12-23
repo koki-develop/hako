@@ -4,7 +4,7 @@ import Foundation
 /// Moves the pointer, clicks and turns the wheel, through the events macOS gets
 /// from a mouse. Every event says which modifier keys are held, none unless
 /// given: an event made without a source takes the keys macOS last saw held, and
-/// ctrl+click opens the page's menu.
+/// macOS takes a ctrl+click for a right click.
 public enum Pointer {
     /// Moves the pointer to the bottom left corner of the main display, away from
     /// the launcher, so that it is over nothing the checks look at.
@@ -13,10 +13,37 @@ public enum Pointer {
         try await move(to: CGPoint(x: display.minX + 2, y: display.maxY - 2))
     }
 
-    public static func click(at point: CGPoint, _ flags: CGEventFlags = []) async throws {
+    /// Clicks, and returns when it let go of the button, in the seconds frames
+    /// are timed by: what letting go does, such as choosing in a menu, comes after
+    /// that.
+    @discardableResult
+    public static func click(at point: CGPoint, _ flags: CGEventFlags = []) async throws
+        -> Double
+    {
         try await move(to: point)
         try await post(mouse(.leftMouseDown, point), flags)
+        let released = ScreenStream.now()
         try await post(mouse(.leftMouseUp, point), flags)
+        return released
+    }
+
+    /// Clicks twice, and says of the second click that it is one, as macOS does
+    /// for a mouse.
+    public static func doubleClick(at point: CGPoint) async throws {
+        try await move(to: point)
+        for click in 1...2 {
+            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                let event = mouse(type, point)
+                event?.setIntegerValueField(.mouseEventClickState, value: Int64(click))
+                try await post(event)
+            }
+        }
+    }
+
+    public static func rightClick(at point: CGPoint) async throws {
+        try await move(to: point)
+        try await post(mouse(.rightMouseDown, point, .right))
+        try await post(mouse(.rightMouseUp, point, .right))
     }
 
     /// Turns the wheel by as many pixels at the point.
@@ -52,9 +79,11 @@ public enum Pointer {
         try await post(event)
     }
 
-    private static func mouse(_ type: CGEventType, _ point: CGPoint) -> CGEvent? {
+    private static func mouse(
+        _ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left
+    ) -> CGEvent? {
         CGEvent(
-            mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
     }
 
     private static func post(_ event: CGEvent?, _ flags: CGEventFlags = []) async throws {

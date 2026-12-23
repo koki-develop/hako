@@ -26,11 +26,15 @@ extension Checks {
                 try await Launcher.waitShown(hako, "starting Hako shows the launcher")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
+                try await waitStaysHidden(hako)
                 try await Record.wait(
                     for: "the record says Option+Space was pressed", in: hako,
                     lines: "the hotkey of the launcher was pressed")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await holds("the launcher stays", in: hako, for: .seconds(2)) {
+                    Launcher.windows(of: hako).count == 1
+                }
             }
         }
 
@@ -40,6 +44,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides the launcher")
+                try await waitStaysHidden(hako)
             }
         }
 
@@ -49,12 +54,17 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try TextEdit.openEmptyDocument()
                 try await Launcher.waitHidden(hako, "switching to another app hides the launcher")
+                try await waitStaysHidden(hako)
             }
         }
 
-        @Test("a start at login does not show the launcher until Option+Space")
-        func login() async throws {
-            try await withHako(["--login"]) { hako in
+        @Test(
+            "a start at login does not show the launcher until Option+Space",
+            arguments: [Start.atLogin, .launchd])
+        func login(_ start: Start) async throws {
+            defer { OldLoginItem.stop() }
+            let arguments = start == .launchd ? ["--login"] : []
+            try await withHako(arguments, start: start) { hako in
                 try await holds(
                     "a start at login does not show the launcher", in: hako, for: .seconds(5)
                 ) {

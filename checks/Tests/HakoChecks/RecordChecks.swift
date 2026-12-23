@@ -18,7 +18,10 @@ extension Checks {
             try await withTestApps(TestApps.init) { apps in
                 try apps.make("HakoLogGone")
                 try await withHako(japanese) { hako in
-                    hako.opensAnAppThatFails = true
+                    hako.expectedErrors = [
+                        "failed to open an item: macOS could not open",
+                        "unhandled rejection: macOS could not open",
+                    ]
                     try await Launcher.waitShown(
                         hako, "starting Hako to open an app that will be gone shows the launcher")
                     try await Record.wait(
@@ -43,7 +46,7 @@ extension Checks {
                     try await Record.wait(
                         for: "the record says the app could not be opened", in: hako,
                         lines:
-                            "\\[ERROR\\]\\[hako_lib::apps\\] failed to open an app:"
+                            "\\[ERROR\\]\\[hako_lib::opening\\] failed to open an item:"
                             + " macOS could not open .*HakoLogGone\\.app"
                     )
                     try await Record.wait(
@@ -61,10 +64,12 @@ extension Checks {
                     ) {
                         try Desktop.closeAlerts() > 0
                     }
-                    try await Keyboard.type("2")
-                    try await TextEdit.wait(
-                        toHold: "12", in: hako,
-                        "an app that could not be opened gives the keyboard back to TextEdit")
+                    try await wait(for: "the alert is gone", in: hako) {
+                        if Desktop.hasNoAlerts() { return true }
+                        _ = try? Desktop.closeAlerts()
+                        return false
+                    }
+                    try await typeInTextEdit("2", hako)
                 }
             }
         }
@@ -78,6 +83,7 @@ extension Checks {
                 before: putFileWhereTheRecordGoes,
                 record: .standardError
             ) { hako in
+                hako.expectedErrors = ["could not keep the record in a file"]
                 try await Launcher.waitShown(
                     hako, "Hako starts when it cannot keep its record in a file")
                 try await wait(

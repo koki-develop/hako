@@ -1,0 +1,5 @@
+# Signing the app
+
+- The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. The certificate is valid for a year, and `sign` warns 30 days before it ends.
+- `Hako.provisionprofile` allows Hako its place in the keychain. It is in the repository as it is no secret: it is in every Hako. It names the certificate, so a new certificate needs a new profile: at developer.apple.com, under Profiles, edit "Hako Developer ID", choose the new certificate, generate and download it, and open a pull request that replaces the file. `sign` stops when the two do not match, as macOS would not start the app: replace the secrets only then, and merge it first.
+- The installed Hako take only updates signed with the private half of `plugins.updater.pubkey` (`tauri.conf.json`). Without that key and its password no release reaches them, and each has to be installed again by hand. To change it, first release a version that has the new public key and is signed with the old key.

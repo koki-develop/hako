@@ -31,7 +31,7 @@ pub fn launcher_position(
     displays: &[Display],
     window_width: f64,
 ) -> Point {
-    let screen = Screen::under(cursor, primary, displays);
+    let screen = Frame::under(cursor, primary, displays);
     Point {
         x: (screen.x + (screen.width - window_width) / 2.0).round(),
         y: (screen.y + screen.height / 4.0).round(),
@@ -47,22 +47,62 @@ pub fn centre(
     window_width: f64,
     window_height: f64,
 ) -> Point {
-    let screen = Screen::under(cursor, primary, displays);
+    let screen = Frame::under(cursor, primary, displays);
     Point {
         x: (screen.x + (screen.width - window_width) / 2.0).round(),
         y: (screen.y + (screen.height - window_height) / 2.0).round(),
     }
 }
 
-/// A display's frame in points.
-struct Screen {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+/// How far a window is from what it is beside.
+const GAP: f64 = 16.0;
+
+/// The top-left corner for a window of that size in points, beside another: on
+/// its right, else on its left, and at the right edge of its display when
+/// neither has room. Without another, at the right edge of the display under
+/// the cursor, which is found as for the launcher.
+pub fn beside(
+    other: Option<Frame>,
+    cursor: Point,
+    primary: Display,
+    displays: &[Display],
+    window_width: f64,
+    window_height: f64,
+) -> Point {
+    let screen = other
+        .and_then(|other| Frame::of_the_one_with(other.middle(), displays))
+        .unwrap_or_else(|| Frame::under(cursor, primary, displays));
+    let edge = screen.x + screen.width - window_width - GAP;
+    let around = other.unwrap_or(screen);
+    let x = other
+        .and_then(|other| {
+            let right = other.x + other.width + GAP;
+            let left = other.x - GAP - window_width;
+            [right, left]
+                .into_iter()
+                .find(|x| (screen.x..=edge + GAP).contains(x))
+        })
+        .unwrap_or(edge);
+    let highest = screen.y + GAP;
+    let lowest = (screen.y + screen.height - window_height - GAP).max(highest);
+    Point {
+        x: x.round(),
+        y: (around.middle().y - window_height / 2.0)
+            .clamp(highest, lowest)
+            .round(),
+    }
 }
 
-impl Screen {
+/// The frame of a window or a display, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Frame {
     /// The display under the cursor, or `primary` when it is on none. The
     /// cursor is in the units of [`launcher_position`].
     fn under(cursor: Point, primary: Display, displays: &[Display]) -> Self {
@@ -70,11 +110,21 @@ impl Screen {
             x: cursor.x / primary.scale_factor,
             y: cursor.y / primary.scale_factor,
         };
+        Self::of_the_one_with(cursor, displays).unwrap_or_else(|| Self::of(primary))
+    }
+
+    fn of_the_one_with(point: Point, displays: &[Display]) -> Option<Self> {
         displays
             .iter()
             .map(|display| Self::of(*display))
-            .find(|screen| screen.contains(cursor))
-            .unwrap_or_else(|| Self::of(primary))
+            .find(|screen| screen.contains(point))
+    }
+
+    fn middle(&self) -> Point {
+        Point {
+            x: self.x + self.width / 2.0,
+            y: self.y + self.height / 2.0,
+        }
     }
 
     fn of(display: Display) -> Self {
@@ -354,5 +404,85 @@ mod tests {
         let position = launcher_position(cursor, display, &[display], 751.0);
 
         assert_eq!(position, Point { x: 360.0, y: 239.0 });
+    }
+
+    const DISPLAY: Display = Display {
+        x: 0,
+        y: 0,
+        width: 1440,
+        height: 900,
+        scale_factor: 1.0,
+    };
+
+    fn beside_at(other: Option<Frame>, displays: &[Display]) -> Point {
+        let cursor = Point { x: 10.0, y: 10.0 };
+        beside(other, cursor, displays[0], displays, 400.0, 340.0)
+    }
+
+    fn settings_at(x: f64, y: f64) -> Option<Frame> {
+        Some(Frame {
+            x,
+            y,
+            width: 720.0,
+            height: 600.0,
+        })
+    }
+
+    #[test]
+    fn goes_to_the_right_of_the_other_window_and_as_high() {
+        let position = beside_at(settings_at(100.0, 80.0), &[DISPLAY]);
+        assert_eq!(position, Point { x: 836.0, y: 210.0 });
+    }
+
+    #[test]
+    fn goes_to_the_left_when_there_is_no_room_on_the_right() {
+        let position = beside_at(settings_at(600.0, 80.0), &[DISPLAY]);
+        assert_eq!(position, Point { x: 184.0, y: 210.0 });
+    }
+
+    #[test]
+    fn goes_to_the_edge_of_the_display_when_neither_side_has_room() {
+        let position = beside_at(settings_at(360.0, 80.0), &[DISPLAY]);
+        assert_eq!(
+            position,
+            Point {
+                x: 1024.0,
+                y: 210.0
+            }
+        );
+    }
+
+    #[test]
+    fn goes_to_the_edge_of_the_display_without_another_window() {
+        let position = beside_at(None, &[DISPLAY]);
+        assert_eq!(
+            position,
+            Point {
+                x: 1024.0,
+                y: 280.0
+            }
+        );
+    }
+
+    #[test]
+    fn stays_on_the_display_of_the_other_window() {
+        let second = Display { x: 1440, ..DISPLAY };
+        let position = beside_at(settings_at(1500.0, 80.0), &[DISPLAY, second]);
+        assert_eq!(
+            position,
+            Point {
+                x: 2236.0,
+                y: 210.0
+            }
+        );
+        // The room on its right is on the other display.
+        let position = beside_at(settings_at(700.0, 80.0), &[DISPLAY, second]);
+        assert_eq!(position, Point { x: 284.0, y: 210.0 });
+    }
+
+    #[test]
+    fn does_not_leave_the_display_when_the_other_window_is_low() {
+        let position = beside_at(settings_at(100.0, 600.0), &[DISPLAY]);
+        assert_eq!(position, Point { x: 836.0, y: 544.0 });
     }
 }

@@ -2,8 +2,9 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-/// The look of the Mac in System Settings: light or dark, and the style of the
-/// icons. The checks run on a runner in English, whose words these are.
+/// The look of the Mac in System Settings (light or dark, and the style of the
+/// icons), and what may run in the background. The checks run on a runner in
+/// English, whose words these are.
 public enum SystemSettings {
     private static let identifier = "com.apple.systempreferences"
 
@@ -78,6 +79,64 @@ public enum SystemSettings {
         say("ok: chose the icon style \(name), \(variant)")
     }
 
+    /// Turns the switch with the name under App Background Activity, in the Login
+    /// Items pane, on or off, until `isSet` says that macOS has it so, and quits
+    /// System Settings. macOS keeps what the switch was even when what it is for
+    /// is gone.
+    ///
+    /// Now and then macOS takes a press back: the switch shows it for a second,
+    /// and nothing was set. So what the switch shows is not enough, and a switch
+    /// that is not turned five seconds after a press is pressed again, up to three
+    /// presses in all. One that turns does so in about a second.
+    public static func setBackground(
+        _ name: String, _ on: Bool, until isSet: () -> Bool
+    ) async throws {
+        try run(
+            "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
+        try await wait(for: "System Settings shows a switch for \(name)") {
+            isOn(backgroundSwitch(name)) != nil
+        }
+        let clock = ContinuousClock()
+        var presses = 0
+        var pressed = clock.now
+        var shown: Bool?
+        try await wait(
+            for: "the switch for \(name) is \(on ? "on" : "off")",
+            seen:
+                "it shows \(shown.map { $0 ? "on" : "off" } ?? "nothing"), pressed \(presses) times"
+        ) {
+            let found = backgroundSwitch(name)
+            shown = isOn(found)
+            guard let found, let shown else { return false }
+            if shown == on { return isSet() }
+            if presses > 0, clock.now - pressed < .seconds(5) { return false }
+            try check(presses < 3, "\(presses) presses did not turn the switch for \(name)")
+            try press(found, name)
+            presses += 1
+            pressed = clock.now
+            return false
+        }
+        for press in 1..<max(presses, 1) {
+            sayAllowed("macOS did not keep press \(press) on the switch for \(name)")
+        }
+        try quit()
+    }
+
+    private static func isOn(_ element: AXUIElement?) -> Bool? {
+        guard let element else { return nil }
+        return (Accessibility.attribute(element, "AXValue") as? NSNumber)?.boolValue
+    }
+
+    private static func backgroundSwitch(_ name: String) -> AXUIElement? {
+        guard let app = process() else { return nil }
+        // The button that shows the file in the Finder has the same identifier.
+        return find(in: AXUIElementCreateApplication(app)) { element in
+            Accessibility.attribute(element, "AXIdentifier") as? String
+                == "background-switch-\(name)"
+                && Accessibility.attribute(element, "AXSubrole") as? String == "AXSwitch"
+        }
+    }
+
     /// Puts the Mac back in the Default icon style, which a runner starts in,
     /// and in light or dark as `dark` says, and quits System Settings. It does
     /// not throw and does not wait for anything to be scheduled, so that it runs
@@ -104,15 +163,19 @@ public enum SystemSettings {
         }
     }
 
-    /// Quits System Settings and waits until it has quit: asked to open while
-    /// it quits, it does not open.
+    /// What the title of its window says, which is the name of the pane it
+    /// shows, or nothing while it has no window.
+    public static func title() -> String? {
+        guard let app = process(),
+            let window = Accessibility.children(AXUIElementCreateApplication(app)).first(where: {
+                Accessibility.attribute($0, "AXRole") as? String == "AXWindow"
+            })
+        else { return nil }
+        return Accessibility.attribute(window, "AXTitle") as? String
+    }
+
     public static func quit() throws {
-        try Desktop.quit("System Settings")
-        let end = Date().addingTimeInterval(10)
-        while process() != nil {
-            try check(Date() < end, "System Settings did not quit")
-            Thread.sleep(forTimeInterval: 0.2)
-        }
+        try Desktop.quit(identifier)
     }
 
     /// Shows or hides System Settings, without giving it the keyboard.

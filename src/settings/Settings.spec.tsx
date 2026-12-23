@@ -1,10 +1,14 @@
+import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import type { Hotkeys, InUse } from "../backend";
 import Settings from "./Settings";
 
-type Values = { launcherHotkey: string; launchAtLogin: boolean };
+import "./style.css";
+
+type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -14,7 +18,7 @@ let kept: Values;
 let version: () => string | Promise<string>;
 let read: () => Values | Promise<Values>;
 let change: (change: Partial<Values>) => Values | Promise<Values>;
-let choose: () => Promise<string>;
+let choose: (onInUse: (inUse: InUse) => void) => Promise<Hotkeys>;
 
 beforeEach(() => {
   calls = [];
@@ -31,12 +35,15 @@ beforeEach(() => {
     if (command === "plugin:app|version") return version();
     if (command === "read_settings") return read();
     if (command === "change_settings") return change((args as { change: Partial<Values> }).change);
-    if (command === "choose_hotkey") return choose();
+    if (command === "choose_hotkey") {
+      const { inUse } = args as { inUse: Channel<InUse> };
+      return choose(inUse.onmessage);
+    }
   });
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { launcherHotkey: "⌥ Space", launchAtLogin };
+  return { hotkeys: { launcher: "⌥ Space" }, launchAtLogin };
 }
 
 async function settle() {
@@ -89,7 +96,7 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
   version = () => Promise.reject(new Error("no"));
   await start();
   expect(screen.getByText("Hako")).toBeTruthy();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("says which category is shown, in the list and over its settings", async () => {
@@ -102,22 +109,35 @@ test("asks to be shown once, when it has the settings and the version", async ()
   const settings = later<Values>();
   read = () => settings.promise;
   await start();
-  expect(callsOf("settings_ready")).toHaveLength(0);
+  expect(callsOf("window_ready")).toHaveLength(0);
 
   settings.resolve(values(true));
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 
   fireEvent.click(launchAtLogin());
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
-test("asks to be shown with a switch that cannot be pressed when the settings cannot be read", async () => {
+test("is not shown before it has the version, with the settings there already", async () => {
+  const answer = later<string>();
+  version = () => answer.promise;
+  await start();
+  expect(launchAtLogin().disabled).toBe(false);
+  expect(callsOf("window_ready")).toHaveLength(0);
+
+  answer.resolve("0.3.0");
+  await settle();
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("asks to be shown with a switch that is off and cannot be pressed when the settings cannot be read", async () => {
   read = () => Promise.reject(new Error("no"));
   await start();
   expect(launchAtLogin().disabled).toBe(true);
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(launchAtLogin().getAttribute("aria-checked")).toBe("false");
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("a press turns the setting on at once, and another turns it off", async () => {
@@ -175,6 +195,28 @@ test("goes back to what the setting is when the change fails", async () => {
   expect(launchAtLogin().disabled).toBe(false);
 });
 
+test("shows what was changed in System Settings once the window is in front again", async () => {
+  kept = values(true);
+  await start();
+  fireEvent.blur(window);
+  kept = values(false);
+  fireEvent.focus(window);
+  await settle();
+  expect(isOn()).toBe(false);
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("a press that brings the window to the front is not undone by what was read before it", async () => {
+  await start();
+  const before = later<Values>();
+  read = () => before.promise;
+  fireEvent.focus(window);
+  fireEvent.click(launchAtLogin());
+  before.resolve(values(false));
+  await settle();
+  expect(isOn()).toBe(true);
+});
+
 test("the keyboard reaches everything there is to press, in the order it is read", async () => {
   await start();
   const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];
@@ -200,6 +242,14 @@ test("GitHub is opened by Rust, and the page goes nowhere", async () => {
   expect(document.querySelector("a")).toBeNull();
 });
 
+test("the pointer turns into a hand over a link that leaves Hako, and over nothing else", async () => {
+  await start();
+  const withHand = [...document.querySelectorAll("button")].filter(
+    (button) => getComputedStyle(button).cursor === "pointer",
+  );
+  expect(withHand.map((button) => button.textContent)).toEqual(["GitHub"]);
+});
+
 test("tells the window in front from one behind another", async () => {
   // As while the window is out of sight.
   vi.spyOn(document, "hasFocus").mockReturnValue(false);
@@ -216,19 +266,25 @@ function hotkey(): HTMLButtonElement {
   return screen.getByRole<HTMLButtonElement>("button", { name: /^ランチャーを開く/ });
 }
 
-// Presses the hotkey, and gives back what Rust answers it with.
+// Presses the hotkey, and gives back what Rust answers it with, and says
+// meanwhile.
 function startChoosing() {
-  const answer = later<string>();
-  choose = () => answer.promise;
+  const answer = later<Hotkeys>();
+  let onInUse!: (inUse: InUse) => void;
+  choose = (told) => {
+    onInUse = told;
+    return answer.promise;
+  };
   fireEvent.click(hotkey());
-  return async (chosen: string) => {
-    answer.resolve(chosen);
+  const end = async (chosen: string) => {
+    answer.resolve({ launcher: chosen });
     await settle();
   };
+  return Object.assign(end, { inUse: (inUse: InUse) => act(() => onInUse(inUse)) });
 }
 
 test("shows the hotkey of the launcher, and says what it is for", async () => {
-  kept = { ...values(false), launcherHotkey: "⌃ ⌥ K" };
+  kept = { ...values(false), hotkeys: { launcher: "⌃ ⌥ K" } };
   await start();
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
   expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());
@@ -245,10 +301,21 @@ test("pressed, it waits for keys, and shows the hotkey they became", async () =>
   const answer = startChoosing();
   expect(hotkey().textContent).toBe("キーを押してください");
   expect(document.activeElement).toBe(hotkey());
-  expect(callsOf("choose_hotkey").map((call) => call.args)).toEqual([{ action: "launcher" }]);
+  expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["launcher"]);
 
   await answer("⌃ ⌥ K");
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
+});
+
+test("pressed again once it ended, it waits for keys again", async () => {
+  await start();
+  await startChoosing()("⌃ ⌥ K");
+  const answer = startChoosing();
+  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(callsOf("choose_hotkey")).toHaveLength(2);
+
+  await answer("⌥ Space");
+  expect(hotkey().textContent).toBe("⌥ Space");
 });
 
 test("waiting for keys, a press anywhere else stops it, and one on it does not", async () => {
@@ -267,6 +334,22 @@ test("waiting for keys, a press anywhere else stops it, and one on it does not",
   await answer("⌥ Space");
   fireEvent.pointerDown(document.body);
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+});
+
+test("keys that are in use are said until it ended, and nothing is offered that Rust would not do", async () => {
+  await start();
+  const answer = startChoosing();
+  answer.inUse({ hotkey: "⌥ K", by: "launcher", replaceable: false });
+  expect(screen.getByRole("alert").textContent).toBe("⌥ K はランチャーで使用中");
+  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
+  // The launcher always has a hotkey.
+  expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
+
+  await answer("⌃ ⌥ K");
+  expect(screen.queryByRole("alert")).toBeNull();
+  startChoosing();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("the hotkey is as it was when none can be chosen", async () => {

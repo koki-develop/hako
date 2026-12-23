@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # What the scripts that run the Swift tests in checks/ share. It is sourced,
-# not run: check-app.sh checks the app a run built, and check-update.sh updates
-# an old one to it.
+# not run: check-app.sh checks the app a run built, check-named.sh runs the tests
+# someone asked for, and check-update.sh updates an old Hako to a new one.
 #
 # A check that fails leaves what the screen and Hako looked like in
 # $RUNNER_TEMP/check-evidence (or a temporary folder away from CI), which CI
@@ -19,7 +19,16 @@ fail() {
 
 # The checks are compiled with optimizations: the recording of the screen
 # measures every frame as it comes.
+#
+# In _verify.yml one Mac builds them for the others, and HAKO_CHECKS_BUILT is the
+# archive of what it built. That runs on another Mac as long as the repository is in a
+# folder of the same name there and Xcode is the same one.
 build_checks() {
+  if [[ -n "${HAKO_CHECKS_BUILT:-}" ]]; then
+    tar -xzf "$HAKO_CHECKS_BUILT" -C "$checks"
+    echo "ok: the checks are those another Mac built"
+    return
+  fi
   swift build --package-path "$checks" -c release --build-tests
 }
 
@@ -51,6 +60,43 @@ list_tests() {
   LC_ALL=C sort <<<"$list" | sed '/^$/d'
 }
 
+# The tests that update Hako, which check-update.sh runs, and all the others.
+list_update_tests() {
+  list_tests | grep /Update/
+}
+list_app_tests() {
+  list_tests | grep -v /Update/
+}
+
+# Has the tests start the Hako in a disk image, which is there until the script
+# ends.
+use_app() {
+  mountpoint="$workdir/mount"
+  mkdir "$mountpoint"
+  trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
+  diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$1"
+  export HAKO_APP="$mountpoint/Hako.app"
+}
+
+changes_icon_style() {
+  [[ "$1" == *"/IconStyle/"* ]]
+}
+
+# Runs a command on the tests named, and then again on those of the icon style.
+# These change System Settings, so they run apart, after the others: a check of
+# another suite never sees the Mac in their look.
+#
+# usage: icon_style_last <command> <tests...>
+icon_style_last() {
+  local command="$1" id others=() style=()
+  shift
+  for id in "$@"; do
+    if changes_icon_style "$id"; then style+=("$id"); else others+=("$id"); fi
+  done
+  if (("${#others[@]}" > 0)); then "$command" "${others[@]}"; fi
+  if (("${#style[@]}" > 0)); then "$command" "${style[@]}"; fi
+}
+
 # Runs the tests named, each picked by its identifier, with what a regular
 # expression reads as special escaped. Swift Testing matches a filter against
 # the identifier followed by "/" and where the test is in its file. swift test
@@ -64,9 +110,22 @@ run_tests() {
   done
   output="$workdir/output.txt"
   HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
-    swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" "${filters[@]}" |
-    tee "$output"
+    swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" --xunit-output "$workdir/results.xml" "${filters[@]}" |
+    tee "$output" || fail "the tests did not pass"
   # A filter that matched nothing would pass without checking anything.
   ran="$(sed -nE 's/.*Test run with ([0-9]+) tests? .*passed.*/\1/p' "$output" | tail -n 1)"
   [[ "$ran" == "$#" ]] || fail "$# tests were to run, but ${ran:-none} ran"
+}
+
+# Prints how many seconds each test of the last run_tests took. swift test puts
+# the results of Swift Testing beside the file it is given, under this name. They
+# have a dot between the suites of a test, where its identifier has a slash.
+print_times() {
+  awk -F'"' '/<testcase / {
+    module = suites = $2
+    sub(/\..*/, "", module)
+    sub(/^[^.]*\./, "", suites)
+    gsub(/\./, "/", suites)
+    printf "took %.1f %s.%s/%s\n", $6, module, suites, $4
+  }' "$workdir/results-swift-testing.xml"
 }

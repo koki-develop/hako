@@ -6,7 +6,7 @@ export const ROW_HEIGHT = 40;
 const MAX_ROWS = 8;
 // The space above the first row and below the last.
 export const PADDING_TOP = 6;
-const PADDING_BOTTOM = 8;
+export const PADDING_BOTTOM = 8;
 // The tallest the list is on screen.
 export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT + PADDING_BOTTOM;
 // How many rows are drawn beyond each edge of the window, so that a scroll
@@ -38,6 +38,13 @@ export function listed(count: number): View {
 // again at `selected`. It stays where it is, as far as its new length allows.
 export function relisted(view: View, count: number, selected: number): View {
   return { ...view, count, selected, top: Math.min(view.top, maxTop(count)) };
+}
+
+// The same, for a list whose selected row is to stay in sight when it was: rows
+// can come in above it.
+export function relistedInSight(view: View, count: number, selected: number): View {
+  const next = relisted(view, count, selected);
+  return moved(view, 0) === view ? moved(next, 0) : next;
 }
 
 // Follows a scroll by hand. A list that bounces at its ends reports places
