@@ -70,9 +70,22 @@ run_tests() {
   done
   output="$workdir/output.txt"
   HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
-    swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" "${filters[@]}" |
+    swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" --xunit-output "$workdir/results.xml" "${filters[@]}" |
     tee "$output"
   # A filter that matched nothing would pass without checking anything.
   ran="$(sed -nE 's/.*Test run with ([0-9]+) tests? .*passed.*/\1/p' "$output" | tail -n 1)"
   [[ "$ran" == "$#" ]] || fail "$# tests were to run, but ${ran:-none} ran"
+}
+
+# Prints how many seconds each test of the last run_tests took. swift test puts
+# the results of Swift Testing beside the file it is given, under this name. They
+# have a dot between the suites of a test, where its identifier has a slash.
+print_times() {
+  awk -F'"' '/<testcase / {
+    module = suites = $2
+    sub(/\..*/, "", module)
+    sub(/^[^.]*\./, "", suites)
+    gsub(/\./, "/", suites)
+    printf "took %.1f %s.%s/%s\n", $6, module, suites, $4
+  }' "$workdir/results-swift-testing.xml"
 }
