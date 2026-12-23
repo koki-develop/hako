@@ -18,7 +18,7 @@ mod platform;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Params, Transaction, TransactionBehavior, params};
 use rusqlite_migration::{M, Migrations};
 
 use files::Files;
@@ -337,14 +337,24 @@ impl History {
     /// Deletes what was copied. It is out of the file after the next
     /// [`tidy`](History::tidy), or when Hako starts again.
     pub fn delete(&self, id: i64) -> Result<(), Failure> {
-        self.delete_where("id = ?1", id)
+        self.delete_where("id = ?1", [id])
+    }
+
+    /// Deletes everything that was copied, as [`delete`](History::delete) does.
+    pub fn delete_all(&self) -> Result<(), Failure> {
+        self.delete_where("TRUE", [])
+    }
+
+    /// Whether something was deleted that may still be in the file.
+    pub fn has_left_over(&self) -> bool {
+        self.left_over.load(Ordering::Relaxed)
     }
 
     /// Deletes what is older than 30 days at `now`, and makes the file again
     /// when something was deleted since the last time.
     pub fn tidy(&self, now: i64) -> Result<(), Failure> {
-        self.delete_where("copied_at < ?1", now - KEPT)?;
-        if self.left_over.load(Ordering::Relaxed) {
+        self.delete_where("copied_at < ?1", [now - KEPT])?;
+        if self.has_left_over() {
             self.make_file_again()?;
         }
         Ok(())
@@ -356,11 +366,11 @@ impl History {
         self.store.connection()
     }
 
-    fn delete_where(&self, condition: &str, value: i64) -> Result<(), Failure> {
+    fn delete_where(&self, condition: &str, values: impl Params) -> Result<(), Failure> {
         let deleted = self
             .store
             .connection()
-            .execute(&format!("DELETE FROM clips WHERE {condition}"), [value])?;
+            .execute(&format!("DELETE FROM clips WHERE {condition}"), values)?;
         if deleted > 0 {
             self.mark_left_over();
             self.clean();
@@ -1003,6 +1013,33 @@ mod tests {
 
         assert_eq!(numbers_in(&path), kept);
         assert_eq!(files(folder.path()), [FILE_NAME]);
+    }
+
+    #[test]
+    fn deletes_everything_and_leaves_nothing_of_it_in_the_file_once_tidied() {
+        let folder = Folder::new();
+        let path = folder.join(FILE_NAME);
+        let (history, _) = with_deleted(&path);
+
+        history.delete_all().unwrap();
+
+        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.has_left_over());
+        assert!(!numbers_in(&path).is_empty());
+        history.tidy(NOW).unwrap();
+        assert!(!history.has_left_over());
+        assert!(numbers_in(&path).is_empty());
+    }
+
+    #[test]
+    fn deletes_what_is_not_there_any_more_without_a_word() {
+        let folder = Folder::new();
+        let (history, _) = with_deleted(&folder.join(FILE_NAME));
+        history.tidy(NOW).unwrap();
+
+        history.delete(i64::MAX).unwrap();
+
+        assert!(!history.has_left_over());
     }
 
     #[test]
