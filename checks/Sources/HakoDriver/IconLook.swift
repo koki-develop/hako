@@ -37,8 +37,7 @@ public struct IconLook: Sendable, CustomStringConvertible {
             var sum = 0
             for y in Int(part.minY)..<Int(part.maxY) {
                 for x in Int(part.minX)..<Int(part.maxX) {
-                    let pixel = frame.pixels + y * frame.rowBytes + x * 4
-                    sum += Int(pixel[2]) * 299 + Int(pixel[1]) * 587 + Int(pixel[0]) * 114
+                    sum += frame.brightness(x, y)
                 }
             }
             return Double(sum) / 1000 / Double(part.width * part.height)
@@ -55,42 +54,26 @@ public struct IconLook: Sendable, CustomStringConvertible {
             above: ink(CGRect(x: 9, y: 0, width: 4, height: 4)),
             dot: ink(CGRect(x: 17, y: 1, width: 4, height: 4)))
     }
-}
 
-/// Films Hako's icon in the menu bar, and measures it in each frame that
-/// changed.
-public final class IconFilm: @unchecked Sendable {
     /// The side of the picture of the icon, in points.
     private static let side = 22.0
-    private let lock = NSLock()
-    private var taken: [IconLook] = []
-    private var stream: ScreenStream?
 
-    private init() {}
-
-    /// Starts filming, and returns once the icon has been seen.
-    public static func start(of hako: Hako) async throws -> IconFilm {
+    /// Films Hako's icon in the menu bar while `body` runs, which starts once the
+    /// icon has been seen, and measures it in each frame that changed.
+    public static func film(
+        of hako: Hako, while body: (Film<IconLook>) async throws -> Void
+    ) async throws -> [IconLook] {
         let frame = try await MenuBar.settledIconFrame(of: hako)
         let origin = CGPoint(x: frame.midX - side / 2, y: frame.midY - side / 2)
-        let film = IconFilm()
-        film.stream = try await ScreenStream.start("the film of the icon", scale: 1) {
-            [weak film] frame in
-            guard let film else { return }
-            let look = IconLook.measure(frame, at: origin)
-            film.lock.withLock { film.taken.append(look) }
-        }
-        try await wait(for: "the film sees the icon", in: hako) { !film.looks.isEmpty }
-        return film
+        let look = { @Sendable (frame: ScreenFrame) in measure(frame, at: origin) }
+        return try await Film.take("the film of the icon", scale: 1, keep: look) { film in
+            try await wait(for: "the film sees the icon", in: hako) { !film.shots.isEmpty }
+            try await body(film)
+        }.shots
     }
+}
 
-    /// The icon in each frame so far.
-    public var looks: [IconLook] { lock.withLock { taken } }
-
+extension Film<IconLook> {
     /// How many times the box has gone out of the icon.
-    public var laps: Int { IconLook.laps(looks) }
-
-    public func stop() async throws -> [IconLook] {
-        try await stream?.stop()
-        return looks
-    }
+    public var laps: Int { IconLook.laps(shots) }
 }

@@ -1,65 +1,27 @@
 import CoreGraphics
 import Foundation
 
-/// Films the whole screen frame by frame, at half its size and in grey, for
-/// a check that does not know beforehand where the launcher will show: once it
-/// has shown, each frame is measured where it is (see `ShowLook`).
-public final class Filming: @unchecked Sendable {
-    /// One frame: when the screen showed it, and its grey pixels.
-    struct Still {
-        let time: Double
-        let width: Int
-        let height: Int
-        let pixels: [UInt8]
-
-        init(_ frame: ScreenFrame) {
-            time = frame.time
-            width = frame.width
-            height = frame.height
-            var pixels = [UInt8](repeating: 255, count: width * height)
-            for y in 0..<height {
-                for x in 0..<width {
-                    let pixel = frame.pixels + y * frame.rowBytes + x * 4
-                    let red = Int(pixel[2]) * 299
-                    let green = Int(pixel[1]) * 587
-                    let blue = Int(pixel[0]) * 114
-                    pixels[y * width + x] = UInt8((red + green + blue) / 1000)
-                }
-            }
-            self.pixels = pixels
-        }
-    }
-
-    /// Points of the screen to a pixel of the film, each way.
+/// One frame of the whole screen in grey, at half its size.
+struct Still {
+    /// Points of the screen to a pixel, each way.
     static let scale = 2
-    private let lock = NSLock()
-    private var stills: [Still] = []
-    private var stream: ScreenStream?
 
-    private init() {}
+    let time: Double
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
 
-    /// Starts filming the main display.
-    public static func start() async throws -> Filming {
-        let filming = Filming()
-        filming.stream = try await ScreenStream.start("the film", scale: scale) {
-            [weak filming] frame in
-            guard let filming else { return }
-            let still = Still(frame)
-            filming.lock.withLock { filming.stills.append(still) }
+    init(_ frame: ScreenFrame) {
+        time = frame.time
+        width = frame.width
+        height = frame.height
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                pixels[y * width + x] = UInt8(frame.brightness(x, y) / 1000)
+            }
         }
-        return filming
-    }
-
-    /// Stops filming, and measures each frame that changed where the launcher
-    /// is, at that frame of the screen, in points.
-    public func stop(measuring launcher: CGRect) async throws -> [ShowLook] {
-        try await stream?.stop()
-        return lock.withLock { stills }.map { ShowLook.measure($0, in: launcher) }
-    }
-
-    /// Stops filming without measuring anything, for a check that failed.
-    public func cancel() async {
-        try? await stream?.stop()
+        self.pixels = pixels
     }
 }
 
@@ -95,8 +57,18 @@ public struct ShowLook: Sendable, CustomStringConvertible {
     /// darker than this: the glass is tinted toward black in dark mode.
     static let darker = 160
 
-    static func measure(_ still: Filming.Still, in launcher: CGRect) -> ShowLook {
-        let scale = Filming.scale
+    /// Films the screen while `body` runs, and measures each frame that changed
+    /// where `body` says the launcher is, in points. Where it shows is not known
+    /// beforehand, so whole frames are kept until then.
+    public static func film(while body: () async throws -> CGRect) async throws -> [ShowLook] {
+        let (stills, launcher) = try await Film.take(
+            "the film", scale: Still.scale, keep: Still.init
+        ) { _ in try await body() }
+        return stills.map { measure($0, in: launcher) }
+    }
+
+    private static func measure(_ still: Still, in launcher: CGRect) -> ShowLook {
+        let scale = Still.scale
         let left = Int(launcher.minX) / scale + 4
         let right = Int(launcher.maxX) / scale - 4
         let top = Int(launcher.minY) / scale

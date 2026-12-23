@@ -10,6 +10,7 @@ const SPACE: u16 = 49;
 const DELETE: u16 = 51;
 const ESCAPE: u16 = 53;
 const ENTER: u16 = 76;
+const FORWARD_DELETE: u16 = 117;
 
 /// F1 to F20, in order.
 const FUNCTION_KEYS: [u16; 20] = [
@@ -27,7 +28,7 @@ const MOVING_KEYS: [(u16, &str); 10] = [
     (119, "↘"),
     (116, "⇞"),
     (121, "⇟"),
-    (117, "⌦"),
+    (FORWARD_DELETE, "⌦"),
     (114, "Help"),
 ];
 
@@ -144,6 +145,16 @@ impl Keys {
     /// Tab, forward or back.
     pub fn is_tab(&self) -> bool {
         self.hotkey.key == TAB && !self.hotkey.is_apart_from_typing()
+    }
+
+    /// Return or Enter, with Shift or alone.
+    pub fn is_return(&self) -> bool {
+        matches!(self.hotkey.key, RETURN | ENTER) && !self.hotkey.is_apart_from_typing()
+    }
+
+    /// Delete, backward or forward, with Shift or alone.
+    pub fn is_delete(&self) -> bool {
+        matches!(self.hotkey.key, DELETE | FORWARD_DELETE) && !self.hotkey.is_apart_from_typing()
     }
 
     /// Whether a hotkey can be made of them. One is pressed without fn, but for
