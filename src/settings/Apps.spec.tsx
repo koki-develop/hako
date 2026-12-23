@@ -82,7 +82,7 @@ async function start() {
       values={null}
       change={async () => true}
       hotkeysChosen={hotkeysChosen}
-      periodChosen={() => {}}
+      readAgain={async () => {}}
     />,
   );
   await settle();

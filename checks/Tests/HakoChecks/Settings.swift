@@ -456,6 +456,7 @@ private func checkTexts(
     if category == .clipboardHistory {
         let period = try SettingsWindow.periodFrame(in: hako)
         texts += [
+            ("the name of the period", try SettingsWindow.textFrame("保存期間", in: hako)),
             // Left of its arrows.
             (
                 "the period",

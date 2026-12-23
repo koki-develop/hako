@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  type Change,
-  changeSettings,
-  type Hotkeys,
-  type Period,
-  readSettings,
-  type Values,
-} from "./backend";
+import { type Change, changeSettings, type Hotkeys, readSettings, type Values } from "./backend";
 
 export type Settings = {
   // Whether they were read, or could not be.
@@ -18,8 +11,8 @@ export type Settings = {
   change: (change: Change) => Promise<boolean>;
   // Shows the hotkeys as they are now, which Rust has kept.
   hotkeysChosen: (hotkeys: Hotkeys) => void;
-  // Shows how long the clipboard history is kept now, which Rust has kept.
-  periodChosen: (period: Period) => void;
+  // Reads them again, once something else than this had Rust change them.
+  readAgain: () => Promise<void>;
 };
 
 // The settings as Rust has them. A change shows at once, and what Rust answers
@@ -42,19 +35,16 @@ export function useSettings(): Settings {
   // Another window can change them, and System Settings what macOS keeps, of
   // which macOS does not say: they are read again each time the window comes to
   // the front.
+  const readAgain = useCallback(() => ask(readSettings), [ask]);
   useEffect(() => {
-    const onFocus = () => void ask(readSettings);
+    const onFocus = () => void readAgain();
     onFocus();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [ask]);
+  }, [readAgain]);
 
   const hotkeysChosen = useCallback((hotkeys: Hotkeys) => {
     setValues((shown) => shown && { ...shown, hotkeys });
-  }, []);
-
-  const periodChosen = useCallback((keepClipsFor: Period) => {
-    setValues((shown) => shown && { ...shown, keepClipsFor });
   }, []);
 
   const change = useCallback(
@@ -73,5 +63,5 @@ export function useSettings(): Settings {
     [ask],
   );
 
-  return { read, values, change, hotkeysChosen, periodChosen };
+  return { read, values, change, hotkeysChosen, readAgain };
 }

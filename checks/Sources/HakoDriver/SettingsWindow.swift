@@ -169,9 +169,11 @@ public enum SettingsWindow: OrdinaryWindow {
         periodMenu(in: hako).flatMap { Accessibility.attribute($0, "AXFocused") as? Bool } == true
     }
 
-    /// Clicks it, which opens its menu.
+    /// Clicks it, which opens its menu. The pointer stays over the one that is
+    /// chosen, from where the keys go on: away from the menu, none is selected.
     public static func pressPeriod(in hako: Hako) async throws {
-        try await click(try periodFrame(in: hako))
+        let frame = try periodFrame(in: hako)
+        try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     }
 
     private static func periodMenu(in hako: Hako) -> AXUIElement? {

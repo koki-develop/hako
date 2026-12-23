@@ -11,7 +11,7 @@ import General from "./General";
 // What the page of a category gets: its name, the settings, and how to change them.
 export type CategoryProps = { name: string } & Pick<
   Settings,
-  "values" | "change" | "hotkeysChosen" | "periodChosen"
+  "values" | "change" | "hotkeysChosen" | "readAgain"
 >;
 
 export type Category = {

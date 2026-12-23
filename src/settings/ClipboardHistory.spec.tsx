@@ -228,3 +228,17 @@ test("the settings read again while Rust deletes do not bring the old period bac
   await settle();
   expect(shown()).toBe("1日");
 });
+
+test("what was read of the settings before the change does not bring the old period back", async () => {
+  await start();
+  const before = kept;
+  const answer = later<Values>();
+  read = () => answer.promise;
+  fireEvent.focus(window);
+  read = () => kept;
+  await choose("3か月");
+
+  answer.resolve(before);
+  await settle();
+  expect(shown()).toBe("3か月");
+});

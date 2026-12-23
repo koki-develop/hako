@@ -128,6 +128,7 @@ extension Checks {
                 try await wait(for: "its menu opens", in: hako) { Menu.isOpen(in: hako) }
                 try await Keyboard.press(.down)
                 try await Keyboard.press(.enter)
+                try await Pointer.park()
                 try await wait(
                     for: "it is kept for the next in the menu", in: hako,
                     seen: "\(SettingsWindow.period(in: hako) as Any)"

@@ -14,8 +14,8 @@ const PERIODS: Record<Period, string> = {
 };
 
 export default function ClipboardHistory(props: CategoryProps) {
-  const { name, values, hotkeysChosen, periodChosen } = props;
-  const { choosing, tooOld, choose, answer } = usePeriod(periodChosen);
+  const { name, values, hotkeysChosen, readAgain } = props;
+  const { choosing, tooOld, choose, answer } = usePeriod(readAgain);
   return (
     <Page name={name}>
       <Group>
@@ -50,7 +50,7 @@ export default function ClipboardHistory(props: CategoryProps) {
 
 // Changes how long the history is kept. A period shows from when it is chosen, and
 // no longer once Rust says that clips are too old for it: the user is asked first.
-function usePeriod(onChosen: (period: Period) => void) {
+function usePeriod(onChanged: () => Promise<void>) {
   const [choosing, setChoosing] = useState<Period>();
   const [tooOld, setTooOld] = useState<{ period: Period; count: number }>();
   // Rust is asked for one after another, and not for one that another was chosen
@@ -62,7 +62,7 @@ function usePeriod(onChosen: (period: Period) => void) {
     if (period !== last.current) return;
     // Rust records its failures. The period is what it was then.
     const count = await keepClipsFor(period, mayDelete).catch(() => null);
-    if (count === 0) onChosen(period);
+    if (count === 0) await onChanged();
     if (period !== last.current) return;
     setChoosing(undefined);
     if (count) setTooOld({ period, count });
