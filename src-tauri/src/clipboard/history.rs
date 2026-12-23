@@ -146,25 +146,6 @@ impl History {
         )
     }
 
-    pub fn trial(path: &Path, now: i64) -> History {
-        let key = Key::from_bytes(&[7; 32]).unwrap_or_else(|_| unreachable!());
-        History::try_open(path, Some(&key), now).unwrap_or_else(|_| unreachable!())
-    }
-
-    pub fn trial_add(&self, clips: &[Clip]) {
-        let mut connection = self.store.connection();
-        let transaction = connection.transaction().expect("trial");
-        for clip in clips {
-            transaction
-                .execute(
-                    "INSERT INTO clips (kind, copied_at, source_app, text) VALUES (?1, ?2, ?3, ?4)",
-                    params![clip.kind.name(), clip.copied_at, clip.source_app, clip.text],
-                )
-                .expect("trial");
-        }
-        transaction.commit().expect("trial");
-    }
-
     /// Without a key the file is not encrypted, which only the tests that look
     /// for what is left in it want.
     fn try_open(path: &Path, key: Option<&Key>, now: i64) -> Result<History, Failure> {
