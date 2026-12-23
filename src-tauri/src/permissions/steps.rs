@@ -3,7 +3,7 @@
 //! front, which System Settings needs, and is not one of Hako's ordinary windows
 //! (`windows.rs`): Hako is in the Dock for the window that asked.
 
-use std::sync::{Mutex, MutexGuard, mpsc};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewWindow, WebviewWind
 use super::waiting::{Do, Seen, Waiting};
 use super::{Here, Permission, platform, steps_for};
 use crate::placement::{self, Frame};
-use crate::{displays, windows};
+use crate::{displays, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "steps";
@@ -87,20 +87,14 @@ pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
         let mut waiting = Waiting::default();
         loop {
             std::thread::sleep(EVERY);
-            let (tell, told) = mpsc::channel();
             let looked = app.clone();
-            let asked = app.run_on_main_thread(move || {
+            let going_on = system::on_main_thread(&app, move || {
                 let over = look(&looked, permission, wait, &mut waiting);
-                // The loop waits for it.
-                let _ = tell.send((!over).then_some(waiting));
+                (!over).then_some(waiting)
             });
-            if let Err(error) = asked {
-                log::error!("failed to look at a permission: {error}");
-                return;
-            }
-            match told.recv() {
-                Ok(Some(going_on)) => waiting = going_on,
-                Ok(None) | Err(_) => return,
+            match going_on.flatten() {
+                Some(going_on) => waiting = going_on,
+                None => return,
             }
         }
     });

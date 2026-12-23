@@ -17,16 +17,18 @@ mod imp {
     use objc2::runtime::{NSObjectProtocol, ProtocolObject};
     use objc2::sel;
     use objc2_app_kit::{
-        NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardTypeString, NSRunningApplication,
-        NSWorkspace, NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
+        NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardItem, NSPasteboardTypeString,
+        NSPasteboardWriting, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+        NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
-        NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
-        NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
+        NSActivityOptions, NSArray, NSData, NSFileManager, NSNotification, NSOperationQueue,
+        NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
     };
     use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeDirectory, UTTypeFolder};
 
     use crate::clipboard::pictures::Icon;
+    use crate::clipboard::put::Put;
     use crate::clipboard::read::Board;
     use crate::clipboard::watch::Access;
     use crate::icon::png_of;
@@ -114,6 +116,50 @@ mod imp {
             let text = unsafe { NSPasteboardTypeString };
             drop(NSPasteboard::generalPasteboard().stringForType(text));
         });
+    }
+
+    /// Puts something in the place of what is on the clipboard, and says whether it
+    /// is all there. `cleared` gets the count the clipboard has from then on, also
+    /// when it is not. Called on the main thread.
+    pub fn put(what: &Put, cleared: impl FnOnce(i64)) -> bool {
+        autoreleasepool(|_| {
+            let Some(objects) = objects_of(what) else {
+                return false;
+            };
+            let clipboard = NSPasteboard::generalPasteboard();
+            cleared(clipboard.clearContents() as i64);
+            clipboard.writeObjects(&NSArray::from_retained_slice(&objects))
+        })
+    }
+
+    /// None when one of them cannot be made, so that nothing is left out silently.
+    fn objects_of(what: &Put) -> Option<Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>>> {
+        match what {
+            Put::Contents(contents) => contents
+                .chunk_by(|one, next| one.item == next.item)
+                .map(|contents| {
+                    let item = NSPasteboardItem::new();
+                    contents
+                        .iter()
+                        .all(|content| {
+                            item.setData_forType(
+                                &NSData::with_bytes(&content.data),
+                                &NSString::from_str(&content.form),
+                            )
+                        })
+                        .then(|| ProtocolObject::from_retained(item))
+                })
+                .collect(),
+            // As the Finder puts them there: macOS lets the app that gets one read
+            // it, and adds the forms that older apps ask for.
+            Put::Files(places) => places
+                .iter()
+                .map(|place| {
+                    NSURL::URLWithString(&NSString::from_str(place))
+                        .map(ProtocolObject::from_retained)
+                })
+                .collect(),
+        }
     }
 
     /// The identifier of the app in front. Called on the main thread.
@@ -295,6 +341,7 @@ mod imp {
     use std::time::Duration;
 
     use crate::clipboard::pictures::Icon;
+    use crate::clipboard::put::Put;
     use crate::clipboard::read::Board;
     use crate::clipboard::watch::Access;
 
@@ -331,6 +378,10 @@ mod imp {
     }
 
     pub fn read_text() {}
+
+    pub fn put(_what: &Put, _cleared: impl FnOnce(i64)) -> bool {
+        false
+    }
 
     pub fn in_front() -> Option<String> {
         None

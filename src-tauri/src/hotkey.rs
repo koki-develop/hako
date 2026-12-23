@@ -11,7 +11,7 @@ use serde::Deserialize;
 use tauri::async_runtime::{Sender, channel};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::{launcher, permissions, preferences, welcome};
+use crate::{keyboard, launcher, permissions, preferences, welcome};
 use key::Hotkey;
 use listener::{End, Heard, Listener};
 use platform::{ThisMac, Told};
@@ -96,7 +96,7 @@ pub fn name(app: &AppHandle, action: Action) -> String {
     let hotkey = listener(app).hotkey(action);
     hotkey
         .unwrap_or(action.default_hotkey())
-        .name(platform::printed)
+        .name(keyboard::printed)
 }
 
 /// Has the next key the user presses in the window become the hotkey of the

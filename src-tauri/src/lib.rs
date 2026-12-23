@@ -13,6 +13,7 @@ mod displays;
 mod hotkey;
 mod icon;
 mod items;
+mod keyboard;
 mod launcher;
 mod logging;
 mod menu;
@@ -101,8 +102,11 @@ pub fn run() {
             usage,
         ))
         .manage(clipboard::screen::State::default())
+        .manage(clipboard::take::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
+        .manage(permissions::AfterClosing::default())
+        .manage(permissions::Needed::default())
         .manage(permissions::steps::State::default())
         .manage(welcome::State::default())
         .manage(windows::State::default())
@@ -128,6 +132,8 @@ pub fn run() {
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::take::take_clip,
+            clipboard::take::stop_taking,
             items::search_items,
             items::run_item,
             logging::record_page_error,
@@ -142,6 +148,7 @@ pub fn run() {
             permissions::read_permissions,
             permissions::press_permission,
             permissions::leave_permissions,
+            permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
             permissions::steps::steps_finished,
@@ -152,6 +159,7 @@ pub fn run() {
             launcher::on_window_event(window, event);
             windows::on_window_event(window, event);
             welcome::on_window_event(window, event);
+            permissions::on_window_event(window, event);
         })
         .setup(move |app| {
             let app = app.handle();

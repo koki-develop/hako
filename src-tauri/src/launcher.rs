@@ -5,7 +5,7 @@ mod platform;
 mod readiness;
 mod turns;
 
-use std::sync::{Mutex, MutexGuard, mpsc};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
@@ -44,6 +44,10 @@ const TURN_EVENT: &str = "launcher-turn";
 /// goes on without: it is then shown as it comes, which a Mac where the page
 /// cannot draw out of sight still does.
 const DRAW_WAIT: Duration = Duration::from_secs(2);
+
+/// How long after the launcher hid an app can get what was meant for it. It takes a
+/// few milliseconds.
+const LEAVE_WAIT: Duration = Duration::from_secs(1);
 
 /// Whether the launcher can be shown yet, which screen its page shows, and when
 /// Hako started, which the record measures from.
@@ -179,19 +183,25 @@ fn turned(app: &AppHandle, round: u64) {
     }
 }
 
-/// Shows the launcher once a window of Hako that is closing is gone. When it is
+/// Whether a window of Hako is in front under the launcher, and has the keyboard
+/// once the launcher hides.
+pub fn is_over_a_window(app: &AppHandle) -> bool {
+    platform::is_in_front() && windows::is_any_open(app)
+}
+
+/// Shows the launcher with the screen once a window of Hako that is closing is gone. When it is
 /// the last, macOS gives the front and the keyboard to another app then, and the
 /// launcher would lose the keyboard to it and hide.
-pub fn show_after_a_window(app: &AppHandle) {
+pub fn show_after_a_window(app: &AppHandle, screen: Screen) {
     let handle = app.clone();
     // Off the main thread and back, as macOS is still closing the window.
     std::thread::spawn(move || {
         let app = handle.clone();
         let asked = handle.run_on_main_thread(move || {
             if windows::is_any_open(&app) {
-                show(&app, Screen::Items);
+                show(&app, screen);
             } else {
-                platform::once_not_in_front(move || show(&app, Screen::Items));
+                platform::once_not_in_front(move || show(&app, screen));
             }
         });
         if let Err(error) = asked {
@@ -213,6 +223,36 @@ pub fn hide(app: &AppHandle) {
     if let Err(error) = hidden {
         log::error!("failed to hide the launcher: {error}");
     }
+}
+
+/// Hides the launcher, and calls `then` once the app the user came from has the
+/// keyboard. It never does when that takes long, as the user has gone on by then.
+pub fn leave(app: &AppHandle, then: impl FnOnce() + 'static) {
+    let left = platform::once_left(then);
+    if let Err(error) = left {
+        log::error!("failed to wait for the launcher to hide: {error}");
+    }
+    hide(app);
+    let asked = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(LEAVE_WAIT);
+        let asked = asked.run_on_main_thread(|| {
+            if platform::stop_waiting_to_leave() {
+                log::error!(
+                    "no app had the keyboard within {} ms after the launcher",
+                    LEAVE_WAIT.as_millis()
+                );
+            }
+        });
+        if let Err(error) = asked {
+            log::error!("failed to stop waiting for the launcher to hide: {error}");
+        }
+    });
+}
+
+/// Whether the launcher is showing the screen, or is about to.
+pub fn shows(app: &AppHandle, screen: Screen) -> bool {
+    is_visible().is_some_and(|visible| turns(app).shows(screen, visible))
 }
 
 /// Shows the launcher with the screen, or hides it when it is showing that
@@ -243,15 +283,9 @@ fn is_visible() -> Option<bool> {
 }
 
 /// Whether the launcher is showing, or cannot be told. It waits for the main
-/// thread, so it is called on another one, which holds nothing the main thread
-/// waits for.
+/// thread, so it is called on another one (`system::on_main_thread`).
 pub fn is_shown(app: &AppHandle) -> bool {
-    let (tell, told) = mpsc::channel();
-    let asked = app.run_on_main_thread(move || {
-        // The one who asked waits for it.
-        let _ = tell.send(panel::is_visible().unwrap_or(true));
-    });
-    asked.is_err() || told.recv().unwrap_or(true)
+    system::on_main_thread(app, || panel::is_visible().unwrap_or(true)).unwrap_or(true)
 }
 
 /// Hides the launcher alone, for when another app is about to take the

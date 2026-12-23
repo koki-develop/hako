@@ -17,11 +17,14 @@ mod kind;
 mod message;
 mod pictures;
 mod platform;
+mod put;
 mod read;
 mod recorder;
 pub mod screen;
 mod search;
 mod shown;
+pub mod take;
+mod taking;
 mod watch;
 
 use std::path::Path;
@@ -36,8 +39,13 @@ pub use read::read_if_asked;
 pub use watch::Access;
 
 use history::{History, TeamKeychain};
-use recorder::Recorder;
+use recorder::{Recorder, Unread};
 use watch::{Found, Watch};
+
+use crate::permissions::Permission;
+
+/// What the history cannot be used without.
+const NEEDED: [Permission; 2] = [Permission::ControlApps, Permission::ReadClipboard];
 
 /// How often Hako looks whether something was copied.
 const INTERVAL: Duration = Duration::from_millis(500);
@@ -46,7 +54,6 @@ const INTERVAL: Duration = Duration::from_millis(500);
 const FOLDER: &str = "clipboard";
 
 /// Following what is copied, from when it was made.
-#[expect(dead_code, reason = "the clipboard history is to start it")]
 pub struct Clipboard(Arc<Mutex<Following>>);
 
 struct Following {
@@ -97,6 +104,14 @@ impl Clipboard {
             move |app| lock(&came).came_to_front(app),
         );
         Ok(Clipboard(following))
+    }
+
+    /// Finds a copy that was just made, before Hako puts something in its place,
+    /// and gives what tells when it is read. Called on the main thread.
+    pub fn look(&self) -> Arc<Unread> {
+        let mut following = lock(&self.0);
+        following.look();
+        following.recorder.unread()
     }
 
     /// Hako put something on the clipboard itself, which left it at `count`.

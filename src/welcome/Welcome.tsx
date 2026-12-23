@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 
 import { windowReady } from "../backend";
+import { Mark } from "../Mark";
 import { useSettings } from "../useSettings";
 import { onWelcomeFinish, welcomeFinished, welcomeShows } from "./backend";
-import { Mark } from "./Mark";
 import { screens } from "./screens";
 
 // How long the end shows once the hotkey was pressed: the square turns and gets
-// its check mark (0.54 s, in style.css), which stays for a moment.
+// its check mark (0.54 s, in screen.css), which stays for a moment.
 const CHECKED_MS = 540;
 const STAYS_MS = 600;
 

@@ -3,7 +3,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { Mark } from "./Mark";
+import { Mark } from "../Mark";
 import Welcome from "./Welcome";
 
 type Values = { launcherHotkey: string; launchAtLogin: boolean };

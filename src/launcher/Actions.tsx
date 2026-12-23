@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { isPressed, OPEN_ACTIONS, selectionStep, type Shortcut } from "./keys";
+import { ENTER, isPressed, OPEN_ACTIONS, selectionStep, type Shortcut } from "./keys";
 
 import "./actions.css";
 
@@ -66,10 +66,9 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
     }
 
     const opens = isPressed(event, OPEN_ACTIONS);
-    const pressed =
-      event.key === "Enter"
-        ? actions[selected]
-        : actions.find(({ shortcut }) => shortcut && isPressed(event, shortcut));
+    const pressed = isPressed(event, ENTER)
+      ? actions[selected]
+      : actions.find(({ shortcut }) => shortcut && isPressed(event, shortcut));
     if (!opens && !pressed) return;
     event.preventDefault();
     // A key held down does what it does once.
