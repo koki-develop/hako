@@ -32,8 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      draft: ${{ steps.draft.outputs.draft }}
-      only-docs: ${{ steps.only-docs.outputs.only }}
+      macos: ${{ steps.plan.outputs.macos }}
+      status: ${{ steps.plan.outputs.status }}
       passed: ${{ steps.passed.outputs.passed }}
     steps:
       # As it is now, and not as the event has it. Of a push and marking it ready
@@ -61,6 +61,15 @@ jobs:
           if .github/scripts/only-docs.sh; then
             echo "only=true" >>"$GITHUB_OUTPUT"
           fi
+      # Whether the jobs on macOS run, and whether the pull request gets the
+      # status "mac" once all that ran has passed.
+      - id: plan
+        run: .github/scripts/macos-plan.sh | tee -a "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ steps.draft.outputs.draft }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          ONLY_DOCS: ${{ steps.only-docs.outputs.only }}
       # Whether what a push brings to main passed in its pull request already.
       - id: passed
         if: github.event_name == 'push' && steps.only-docs.outputs.only != 'true'
@@ -77,7 +86,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/_verify.yml
     with:
-      macos: ${{ !(needs.decide.outputs.draft == 'true' || needs.decide.outputs.only-docs == 'true') }}
+      macos: ${{ needs.decide.outputs.macos == 'true' }}
       # The app is built and signed on main even so, for its disk image and the
       # caches, which a pull request takes from main alone.
       check-app: ${{ needs.decide.outputs.passed != 'true' }}
@@ -85,3 +94,28 @@ jobs:
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+  # Puts the status "mac" on the commit of a pull request, for GitHub to ask for
+  # before a merge. The jobs themselves are no use for that: GitHub takes a
+  # skipped one for one that passed. It is not skipped when there is no status to
+  # put, as a run with a skipped job does not count as one that passed.
+  report:
+    needs: [decide, verify]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    permissions:
+      statuses: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          if [[ "$STATUS" != true ]]; then echo "There is no status to put." && exit 0; fi
+          # A job that ran out of its time makes it "cancelled". One that a newer
+          # run stops never comes here.
+          if [[ "$RESULT" == success ]]; then state=success; else state=failure; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" -f state="$state" -f context=mac \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '"\(.context): \(.state)"'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          STATUS: ${{ needs.decide.outputs.status }}
+          RESULT: ${{ needs.verify.result }}

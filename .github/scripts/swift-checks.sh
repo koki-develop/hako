@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # What the scripts that run the Swift tests in checks/ share. It is sourced,
-# not run: check-app.sh checks the app a run built, and check-update.sh updates
-# an old one to it.
+# not run: check-app.sh checks the app a run built, check-named.sh runs the tests
+# someone asked for, and check-update.sh updates an old Hako to a new one.
 #
 # A check that fails leaves what the screen and Hako looked like in
 # $RUNNER_TEMP/check-evidence (or a temporary folder away from CI), which CI
@@ -51,10 +51,41 @@ list_tests() {
   LC_ALL=C sort <<<"$list" | sed '/^$/d'
 }
 
-# Whether a test updates Hako. check-update.sh runs these, and check-app.sh all
-# the others.
-updates_hako() {
-  [[ "$1" == *"/Update/"* ]]
+# The tests that update Hako, which check-update.sh runs, and all the others.
+list_update_tests() {
+  list_tests | grep /Update/
+}
+list_app_tests() {
+  list_tests | grep -v /Update/
+}
+
+# Has the tests start the Hako in a disk image, which is there until the script
+# ends.
+use_app() {
+  mountpoint="$workdir/mount"
+  mkdir "$mountpoint"
+  trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
+  diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$1"
+  export HAKO_APP="$mountpoint/Hako.app"
+}
+
+changes_icon_style() {
+  [[ "$1" == *"/IconStyle/"* ]]
+}
+
+# Runs a command on the tests named, and then again on those of the icon style.
+# These change System Settings, so they run apart, after the others: a check of
+# another suite never sees the Mac in their look.
+#
+# usage: icon_style_last <command> <tests...>
+icon_style_last() {
+  local command="$1" id others=() style=()
+  shift
+  for id in "$@"; do
+    if changes_icon_style "$id"; then style+=("$id"); else others+=("$id"); fi
+  done
+  if (("${#others[@]}" > 0)); then "$command" "${others[@]}"; fi
+  if (("${#style[@]}" > 0)); then "$command" "${style[@]}"; fi
 }
 
 # Runs the tests named, each picked by its identifier, with what a regular
@@ -71,7 +102,7 @@ run_tests() {
   output="$workdir/output.txt"
   HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
     swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" --xunit-output "$workdir/results.xml" "${filters[@]}" |
-    tee "$output"
+    tee "$output" || fail "the tests did not pass"
   # A filter that matched nothing would pass without checking anything.
   ran="$(sed -nE 's/.*Test run with ([0-9]+) tests? .*passed.*/\1/p' "$output" | tail -n 1)"
   [[ "$ran" == "$#" ]] || fail "$# tests were to run, but ${ran:-none} ran"

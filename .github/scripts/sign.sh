@@ -107,12 +107,12 @@ fi
 expires="$(openssl x509 -noout -enddate <<<"$certificate")"
 expires="${expires#notAfter=}"
 if ! openssl x509 -noout -checkend 0 <<<"$certificate" >/dev/null; then
-  echo "FAILED: the Developer ID certificate expired on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (.github/AGENTS.md)." >&2
+  echo "FAILED: the Developer ID certificate expired on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (src-tauri/signing/AGENTS.md)." >&2
   exit 1
 fi
 echo "The Developer ID certificate expires on $expires"
 if ! openssl x509 -noout -checkend $((30 * 24 * 60 * 60)) <<<"$certificate" >/dev/null; then
-  echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (.github/AGENTS.md)."
+  echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (src-tauri/signing/AGENTS.md)."
 fi
 
 # What the profile says, which is a property list that Apple signed.
