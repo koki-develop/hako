@@ -1,11 +1,18 @@
 //! The record Hako keeps of what it did and what failed, for finding out
 //! afterwards why something did not work on a Mac nobody was watching.
 
+mod export;
+mod home;
+mod platform;
+
 use std::panic::{self, PanicHookInfo};
 
 use log::LevelFilter;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_log::{Builder, RotationStrategy, Target, TargetKind, TimezoneStrategy};
+
+pub use export::show_file;
+use home::WithoutHome;
 
 /// The name of the file the record is kept in, without ".log". It goes in the
 /// folder macOS keeps the logs of apps in, `~/Library/Logs/<identifier>/`.
@@ -45,7 +52,11 @@ pub fn start(app: &AppHandle) {
             (level, logger, Some(error))
         }
     };
-    tauri_plugin_log::attach_logger(level, logger).expect("the record is started once");
+    let logger = WithoutHome {
+        home: home(app),
+        kept_by: logger,
+    };
+    tauri_plugin_log::attach_logger(level, Box::new(logger)).expect("the record is started once");
     if let Some(error) = failure {
         log::error!(
             "could not keep the record in a file, so it goes to standard error alone: {error}"
@@ -69,6 +80,14 @@ fn record(
         .rotation_strategy(RotationStrategy::KeepSome(KEPT_FILES))
         .split(app)?;
     Ok((level, logger))
+}
+
+/// The home folder of the user, or nothing when it cannot be found.
+fn home(app: &AppHandle) -> String {
+    app.path()
+        .home_dir()
+        .map(|home| home.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Records each panic as an error, then lets it go on as it would have.

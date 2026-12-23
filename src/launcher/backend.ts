@@ -7,14 +7,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-// An item as Rust lists it: an app, for now. Its id tells it apart from every
-// other item, whatever its kind, and the page passes it back as it came,
-// reading nothing in it. Its icon is the address the picture is asked for at,
-// which Rust answers.
-export type Hit = { id: string; name: string; icon: string };
+// An item as Rust lists it, whatever its kind. Its id tells it apart from every
+// other item, and the page passes it back as it came, reading nothing in it. Its
+// icon is the address the picture is asked for at, which Rust answers. Its place
+// says where it is when the name alone does not, and an item is inside when it is
+// a part of something that is listed too, as a setting is of its pane.
+export type Hit = {
+  id: string;
+  name: string;
+  icon: string;
+  place: string | null;
+  inside: boolean;
+};
 
 // The items the text finds, best first, and whether every kind of item had
-// been listed: while Hako starts, some may not be yet.
+// been listed: while Hako starts, some may not be yet. With no text, the kinds
+// the launcher shows without do not count.
 export type Answer = { hits: Hit[]; complete: boolean };
 
 export function searchItems(query: string): Promise<Answer> {
@@ -25,6 +33,20 @@ export function searchItems(query: string): Promise<Answer> {
 // launcher.
 export function runItem(id: string): Promise<void> {
   return invoke("run_item", { id });
+}
+
+// What can be done with an item besides running it.
+export type ItemAction = "quit" | "forceQuit";
+
+// What can be done with the item now, in the order to list it: an app that does
+// not run cannot be quit.
+export function itemActions(id: string): Promise<ItemAction[]> {
+  return invoke<ItemAction[]>("item_actions", { id });
+}
+
+// Does it, which also hides the launcher.
+export function actOnItem(id: string, action: ItemAction): Promise<void> {
+  return invoke("act_on_item", { id, action });
 }
 
 export function hideLauncher(): Promise<void> {

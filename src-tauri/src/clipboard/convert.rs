@@ -19,8 +19,8 @@ use std::time::Duration;
 use super::history::History;
 use super::image::{self, Image, Images, PNG, TIFF};
 use super::message::{self, End, Sender};
-use super::platform::end_this_process_after;
 use crate::store::Failure;
+use crate::system::end_this_process_after;
 
 /// What Hako is started with to convert an image, which it is given through
 /// standard input.

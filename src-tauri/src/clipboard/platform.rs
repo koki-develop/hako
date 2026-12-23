@@ -1,8 +1,6 @@
 //! What only macOS can do for the clipboard: the clipboard itself, looking at
-//! it every now and then, telling which app is in front and what one is
-//! called, and ending the process that reads.
-
-use std::time::Duration;
+//! it every now and then, and telling which app is in front and what one is
+//! called.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -102,8 +100,20 @@ mod imp {
         match clipboard.accessBehavior() {
             NSPasteboardAccessBehavior::AlwaysAllow => Access::AlwaysAllowed,
             NSPasteboardAccessBehavior::AlwaysDeny => Access::Denied,
+            NSPasteboardAccessBehavior::Default => Access::NotAskedYet,
             _ => Access::Asks,
         }
+    }
+
+    /// Reads one form of what is on the clipboard, whatever it is, and lets it go.
+    /// macOS asks for nothing when an app reads a form that is not there, such as
+    /// the text of an image.
+    pub fn read_any() {
+        autoreleasepool(|_| {
+            let clipboard = NSPasteboard::generalPasteboard();
+            let form = clipboard.types().and_then(|forms| forms.firstObject());
+            drop(form.and_then(|form| clipboard.dataForType(&form)));
+        });
     }
 
     /// The identifier of the app in front. Called on the main thread.
@@ -320,6 +330,8 @@ mod imp {
         Access::NoSetting
     }
 
+    pub fn read_any() {}
+
     pub fn in_front() -> Option<String> {
         None
     }
@@ -341,23 +353,6 @@ mod imp {
 }
 
 pub use imp::*;
-
-/// Has the system end this process that long from now, whatever it waits for by
-/// then: a thread of its own could not end one that hangs in macOS cleanly.
-pub fn end_this_process_after(limit: Duration) {
-    let seconds = libc::c_uint::try_from(limit.as_secs()).unwrap_or(libc::c_uint::MAX);
-    // SAFETY: the set is emptied before it is used, and nothing here handles
-    // the signal, which ends the process.
-    unsafe {
-        // The process has what the thread that started it blocks, and the ones
-        // macOS runs queued work on block this too.
-        let mut signal = std::mem::zeroed();
-        libc::sigemptyset(&mut signal);
-        libc::sigaddset(&mut signal, libc::SIGALRM);
-        libc::pthread_sigmask(libc::SIG_UNBLOCK, &signal, std::ptr::null_mut());
-        libc::alarm(seconds);
-    }
-}
 
 /// Has the calling thread block signals as the ones macOS runs queued work on do.
 #[cfg(test)]

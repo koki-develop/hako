@@ -9,14 +9,14 @@ public struct Placement {
 
 /// How tall the launcher is.
 public enum Height: CustomStringConvertible {
-    /// As tall as the input alone: nothing is listed.
-    case input
+    /// As tall as the input and the line that says nothing is found.
+    case nothingFound
     /// As tall as the input and a list of eight apps or more.
     case eightRows
 
     public var description: String {
         switch self {
-        case .input: "the input alone"
+        case .nothingFound: "the line that says nothing is found"
         case .eightRows: "eight rows"
         }
     }
@@ -30,6 +30,10 @@ public enum Launcher {
     /// points: the line above the list (1), the space around it (6 and 8) and
     /// the eight rows of 40 it shows at once.
     public static let eightRows: CGFloat = 335
+
+    /// What the line that says nothing is found adds to it: as much as a list of
+    /// one row, 40, with the line above it (1) and the space around it (6 and 8).
+    public static let nothingFound: CGFloat = 55
 
     /// The layer the launcher's window is on, which no other window of Hako is.
     private static let layer = 5
@@ -55,12 +59,6 @@ public enum Launcher {
         windows(of: hako).first
     }
 
-    /// Whether a menu of Hako is open, such as one a right click opens.
-    public static func showsMenu(_ hako: Hako) -> Bool {
-        let layer = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        return ScreenWindow.onScreen().contains { $0.pid == hako.pid && $0.layer == layer }
-    }
-
     /// Waits until the launcher is showing.
     public static func waitShown(_ hako: Hako, _ what: String) async throws {
         try await wait(for: what, in: hako, seen: "\(windows(of: hako).count) windows") {
@@ -75,12 +73,17 @@ public enum Launcher {
         }
     }
 
-    /// Where the launcher is.
-    public static func placement(of hako: Hako) throws -> Placement {
-        guard let frame = window(of: hako)?.frame else {
-            throw CheckFailure("the launcher is not showing to be measured")
+    /// Where the launcher is while it shows, in points from the top left of the
+    /// screens.
+    public static func frame(of hako: Hako) throws -> CGRect {
+        guard let window = window(of: hako) else {
+            throw CheckFailure("the launcher is not showing")
         }
-        return Placement(top: frame.minY)
+        return window.frame
+    }
+
+    public static func placement(of hako: Hako) throws -> Placement {
+        Placement(top: try frame(of: hako).minY)
     }
 
     /// Whether the launcher is as tall as that, with its top where it was: it
@@ -90,7 +93,7 @@ public enum Launcher {
             return false
         }
         switch height {
-        case .input: return frame.height == inputHeight
+        case .nothingFound: return frame.height == inputHeight + nothingFound
         case .eightRows: return frame.height == inputHeight + eightRows
         }
     }

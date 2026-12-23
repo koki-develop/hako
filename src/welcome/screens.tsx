@@ -2,16 +2,17 @@
 // component here and one entry in the list, before the hotkey: pressing it ends
 // the flow.
 
-import { type ComponentType, useCallback, useRef } from "react";
+import { type ComponentType, useRef } from "react";
 
-import { useChoosing } from "../useChoosing";
+import { usedBy } from "../actions";
+import { type Choosing, useChoosing } from "../useChoosing";
 import type { Settings } from "../useSettings";
 import { Caps, EmptyCaps } from "./Caps";
 import { keysOf } from "./keys";
 import { Button, Buttons, Words } from "./parts";
 import { useHeld } from "./useHeld";
 
-type ScreenProps = Pick<Settings, "values" | "change" | "changed"> & {
+type ScreenProps = Pick<Settings, "values" | "change" | "hotkeysChosen"> & {
   // Goes on to the next screen.
   next: () => void;
 };
@@ -63,31 +64,39 @@ function Login({ change, next }: ScreenProps) {
   );
 }
 
-function Hotkey({ values, changed }: ScreenProps) {
-  const onChosen = useCallback((launcherHotkey: string) => changed({ launcherHotkey }), [changed]);
-  const { choosing, start, stop } = useChoosing("launcher", onChosen);
-  if (choosing) return <ChooseHotkey stop={stop} />;
+function Hotkey({ values, hotkeysChosen }: ScreenProps) {
+  const choosing = useChoosing("launcher", hotkeysChosen);
+  if (choosing.choosing) return <ChooseHotkey {...choosing} />;
+  const hotkey = values?.hotkeys.launcher;
   // In one piece, as assistive technology reads each text apart.
-  const line = `${values?.launcherHotkey} を押してください。`;
+  const line = `${hotkey} を押してください。`;
   return (
     <>
       <Words heading="ホットキーで Hako を開く">{line}</Words>
-      {values && <Caps {...keysOf(values.launcherHotkey)} />}
+      {hotkey && <Caps {...keysOf(hotkey)} />}
       <Buttons>
-        <Button onPress={start}>ホットキーを変更</Button>
+        <Button onPress={choosing.start}>ホットキーを変更</Button>
       </Buttons>
     </>
   );
 }
 
-function ChooseHotkey({ stop }: { stop: () => void }) {
+function ChooseHotkey({ inUse, stop, replace }: Choosing) {
   const held = useHeld();
   return (
     <>
-      <Words heading="ホットキーを変更">新しいキーの組み合わせを押してください。</Words>
+      <Words heading="ホットキーを変更">
+        新しいキーの組み合わせを押してください。
+        {inUse && (
+          <span className="in-use" role="alert">
+            {usedBy(inUse)}
+          </span>
+        )}
+      </Words>
       <EmptyCaps held={held} />
       <Buttons>
         <Button onPress={stop}>キャンセル</Button>
+        {inUse?.replaceable && <Button onPress={replace}>置き換える</Button>}
       </Buttons>
     </>
   );

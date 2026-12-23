@@ -158,8 +158,8 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.menuBar.open(hako)
                 try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "Hako is not started at login before the switch is pressed")
+                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
+                    "Hako is started at login before the switch is pressed")
                 for on in [true, false] {
                     try await SettingsWindow.pressLaunchAtLogin(in: hako)
                     try await waitLaunchAtLogin(on, hako, "the switch is pressed")
@@ -255,6 +255,24 @@ extension Checks {
             }
         }
 
+        @Test("a right click opens no menu, and a ctrl+click does not press the hotkey")
+        func rightClick() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.menuBar.open(hako)
+                let window = try SettingsWindow.frame(of: hako)
+                let hotkey = try SettingsWindow.hotkeyFrame(in: hako)
+                for (name, point) in [
+                    ("the hotkey", CGPoint(x: hotkey.midX, y: hotkey.midY)),
+                    ("the empty page", CGPoint(x: hotkey.midX, y: window.maxY - 20)),
+                ] {
+                    try await checkRightClicks(on: name, at: point, hako) {
+                        SettingsWindow.hotkey(in: hako) == "⌥ Space"
+                    }
+                }
+                try await startChoosing(hako)
+            }
+        }
+
         @Test("GitHub opens in the browser, and the settings stay as they are")
         func repository() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
@@ -264,8 +282,8 @@ extension Checks {
                     Browser.isInFront()
                 }
                 try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "the settings no longer show what they did")
+                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
+                    "the settings no longer show what they did: the switch is on")
             }
         }
 
@@ -274,22 +292,18 @@ extension Checks {
             try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
                 try await Record.wait(
                     for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
-                let filming = try await Filming.start()
-                let looks: [ShowLook]
-                do {
+                let looks = try await ShowLook.film {
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
-                    looks = try await filming.stop(
-                        measuring: try SettingsWindow.frame(of: hako))
-                } catch {
-                    await filming.cancel()
-                    throw error
+                    // What the page has last, which the frames are held against.
+                    _ = try SettingsWindow.textFrame("Hako \(HakoApp.version())", in: hako)
+                    try check(
+                        SettingsWindow.hotkey(in: hako) == "⌥ Space",
+                        "the settings show the hotkey: \(SettingsWindow.hotkey(in: hako) ?? "none")"
+                    )
+                    return try SettingsWindow.frame(of: hako)
                 }
-                let problems = FirstShowVerdict(looks).problems(of: "the settings")
-                try check(
-                    problems.isEmpty,
-                    "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
-                say("ok: the settings showed with all of it from the first frame")
+                try await judge(FirstShowVerdict(looks, still: true), of: "the settings")
             }
         }
 

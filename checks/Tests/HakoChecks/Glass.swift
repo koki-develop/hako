@@ -14,14 +14,14 @@ extension Checks {
     /// Each check sets what the Mac looks like before Hako starts.
     @Suite struct Glass {
         @Test(
-            "the names, the typed text and the placeholder read on the glass",
+            "the names, the typed text, the placeholder and that nothing is found read on the glass",
             arguments: [
                 MacLook(.light, .white), MacLook(.light, .black), MacLook(.dark, .white),
                 MacLook(.dark, .black), MacLook(.dark, .white, reduceTransparency: true),
             ])
         func readable(_ look: MacLook) async throws {
             try await withGlassApps(look) { hako in
-                _ = try await showAgain(hako)
+                let shown = try await showAgain(hako)
                 try await checkPlaceholder(hako, look)
                 let rows = try await checkNames(hako, look)
                 if look.mode == .light, look.desktop == .black {
@@ -36,6 +36,7 @@ extension Checks {
                             + " (the plain row's background: \(rows.plainBackground))")
                     say("ok: the glass lets the black desktop through")
                 }
+                try await checkNothingFound(hako, shown, look)
             }
         }
 
@@ -204,7 +205,7 @@ private func waitListOfEveryApp(_ hako: Hako) async throws -> CGRect {
     ) {
         Launcher.window(of: hako)?.frame.height == height
     }
-    return try launcherFrame(hako)
+    return try Launcher.frame(of: hako)
 }
 
 private func waitTwoRows(_ hako: Hako) async throws {
@@ -317,6 +318,22 @@ private func checkNames(_ hako: Hako, _ look: MacLook) async throws -> Rows {
     return Rows(picture: picture, plainBackground: plainBackground)
 }
 
+/// Types on until nothing is found, and checks that the line that says so reads.
+private func checkNothingFound(_ hako: Hako, _ shown: Placement, _ look: MacLook) async throws {
+    try await Keyboard.type("zzzzzz")
+    try await Launcher.waitHeight(
+        .nothingFound, shown, hako, "the launcher shrinks to the line that says nothing is found")
+    let picture = try await settledPicture(hako)
+    let frame = try Launcher.frame(of: hako)
+    // In the place of the first row, and it starts where the typed text does.
+    let line = frame.minY + Launcher.inputHeight + 27
+    let reading = try textOn(
+        picture, text: CGRect(x: frame.minX + 22, y: line - 7, width: 60, height: 14),
+        background: CGRect(x: frame.maxX - 130, y: line - 14, width: 100, height: 28))
+    try check(reading.ratio >= textContrast, "that nothing is found reads, \(look) (\(reading))")
+    say("ok: that nothing is found reads, \(look) (\(reading))")
+}
+
 /// With more contrast, the outline of the selected row and the line under the
 /// input stand out from what is right next to them.
 private func checkEdges(_ rows: Rows, _ hako: Hako, _ look: MacLook) throws {
@@ -352,7 +369,7 @@ private func desktop(_ picture: Picture, _ frame: CGRect) throws -> Double {
 /// desktop's. A square edge is about 0.9 off, and the shadow of the round
 /// corner itself about 0.15.
 private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws {
-    let frame = try launcherFrame(hako)
+    let frame = try Launcher.frame(of: hako)
     let behind = try desktop(picture, frame)
     let corners: [(String, CGPoint, CGFloat, CGFloat)] = [
         ("top left", CGPoint(x: frame.minX, y: frame.minY), 1, 1),
@@ -379,7 +396,7 @@ private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) thr
 /// No shadow is left below the launcher where a taller launcher was: 100
 /// points below it, the screen is within 5% of the desktop.
 private func checkNoShadowBelow(_ picture: Picture, _ hako: Hako, tallBottom: CGFloat) throws {
-    let frame = try launcherFrame(hako)
+    let frame = try Launcher.frame(of: hako)
     let behind = try desktop(picture, frame)
     let below = try picture.meanLuminance(
         in: CGRect(x: frame.midX - 50, y: frame.maxY + 100, width: 100, height: 10))

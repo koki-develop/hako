@@ -120,7 +120,13 @@ function answerOf(command: string, { query, id }: { query: string; id: number })
       return {
         hits: apps
           .filter((name) => name.includes(query))
-          .map((name) => ({ id: `app:/${name}`, name, icon: `icon://localhost/${name}` })),
+          .map((name) => ({
+            id: `app:/${name}`,
+            name,
+            icon: `icon://localhost/${name}`,
+            place: null,
+            inside: false,
+          })),
         complete: true,
       };
     case "first_clips":
@@ -826,6 +832,22 @@ test("closes the actions alone on Command+K, Escape or a press elsewhere", async
 
   expect(callsOf("hide_launcher")).toEqual([]);
   expect(rows()).toHaveLength(3);
+});
+
+test("only closes the actions on a press on another clip", async () => {
+  await openHistory();
+  const second = screen.getAllByRole("option")[1];
+  for (const [open, clip] of [
+    [true, "金曜の定例は 15 時から"],
+    [false, "git fetch origin main"],
+  ] as const) {
+    if (open) await press(COMMAND_K);
+    fireEvent.mouseDown(second);
+    fireEvent.click(second);
+    await settle();
+    expect(actions()).toEqual([]);
+    expect(selected()).toBe(clip);
+  }
 });
 
 test("opens and closes the actions with their button", async () => {

@@ -2,6 +2,7 @@
 //! order, not necessarily next to each other (slk finds Slack). Pure, no Tauri
 //! types.
 
+use nucleo_matcher::chars::{normalize, to_lower_case};
 use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization, Pattern};
 use std::cmp::Reverse;
 
@@ -14,6 +15,39 @@ pub trait Searchable {
     fn name(&self) -> &str;
     /// The names it is found by, each made with [`key`].
     fn keys(&self) -> &[String];
+    /// Words it is found by besides its names, each made with [`key`]: when one
+    /// starts with what was typed. It then comes after what a name found.
+    fn words(&self) -> &[String] {
+        &[]
+    }
+    fn rank(&self) -> Rank {
+        Rank::default()
+    }
+}
+
+/// How far down the list an item comes, before how well it matches is asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rank {
+    /// With the apps. Found by letters that are not next to each other too.
+    #[default]
+    First,
+    /// After those, for the many items inside something of the first rank. Found
+    /// only by words that are in a name just as they were typed, or it would come
+    /// for almost any letters.
+    Inside,
+    /// The same, after the other ones inside: for a crowd that would bury them.
+    FarInside,
+}
+
+/// Where an item found comes, by its rank and what found it. The ones above all
+/// come before the ones below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Tier {
+    First,
+    Inside,
+    FarInside,
+    ByWord,
+    FarByWord,
 }
 
 /// Puts a name, or what was typed, in the form both are compared in.
@@ -22,13 +56,16 @@ pub trait Searchable {
 /// and ゙), which the matcher would otherwise read as two letters, and turns
 /// full-width letters into plain ones. Katakana becomes hiragana, so メモ is
 /// found by めも, which is what a Japanese input method shows before it
-/// converts.
+/// converts. The hyphen that keeps a word on one line, which macOS writes Wi‑Fi
+/// with, becomes the one people type.
 pub fn key(text: &str) -> String {
-    text.nfkc().map(hiragana).collect()
+    text.nfkc().map(typed).collect()
 }
 
-fn hiragana(c: char) -> char {
+fn typed(c: char) -> char {
     match c {
+        // NFKC makes this of U+2011, the hyphen that does not break.
+        '\u{2010}' => '-',
         // Katakana from ァ to ヶ, and the marks ヽ ヾ, sit 0x60 above their
         // hiragana.
         'ァ'..='ヶ' | 'ヽ'..='ヾ' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
@@ -54,55 +91,69 @@ const HALF_ADDED_AT: f64 = 2.0;
 /// what use adds stays below [`MOST_ADDED`] however it rounds.
 const STEPS: u64 = 1024;
 
-/// The items `query` finds, best first, given how much each was used lately
-/// (`weight`, 0 for an item never opened). The items may come from several
-/// lists joined into one.
+/// The items of `lists` that `query` finds, in one order, best first, given how
+/// much each was used lately (`weight`, 0 for an item never opened).
 ///
 /// The query is split into words at whitespace, and an item has to match
 /// every word. Symbols such as `!`, `^` and `\` are letters like any other,
-/// and case does not matter. Items come by how well they match, plus a little
-/// for use; then shortest name first, then by name, then in the order they
-/// were given.
+/// and case does not matter. Items come by their [`Rank`], then by how well they
+/// match, plus a little for use; then one with a name typed in full, then those
+/// of an earlier list first, then shortest name shown first, then shortest of the
+/// names that matched, then by name, then in the order they were given. One of a
+/// lower rank that a name finds comes with the first ones while it was used
+/// lately ([`FREQUENT`]).
 ///
-/// With no words, every item comes: the ones used lately ([`FREQUENT`]) first,
-/// most used first, then the rest by name.
-pub fn search<'a, T: Searchable + 'a>(
-    items: impl IntoIterator<Item = &'a T>,
+/// With no words, every item comes, whatever its rank: the ones used lately
+/// first, most used first, then the rest by name.
+pub fn search<'a, T, L>(
+    lists: impl IntoIterator<Item = L>,
     query: &str,
     weight: impl Fn(&T) -> f64,
-) -> Vec<&'a T> {
-    let pattern = words(&key(query));
-    if pattern.atoms.is_empty() {
-        return everything(items, weight);
+) -> Vec<&'a T>
+where
+    T: Searchable + 'a,
+    L: IntoIterator<Item = &'a T>,
+{
+    let Some(mut words) = Words::new(query) else {
+        return everything(lists.into_iter().flatten(), weight);
+    };
+    let mut hits: Vec<(Tier, u64, Best, usize, &T)> = Vec::new();
+    for (list, items) in lists.into_iter().enumerate() {
+        for item in items {
+            let weight = weight(item);
+            if let Some((tier, best)) = words.find(item, weight >= FREQUENT) {
+                let points = u64::from(best.score) * STEPS + added(weight);
+                hits.push((tier, points, best, list, item));
+            }
+        }
     }
-    let mut matcher = Matcher::new(Config::DEFAULT);
-    let mut buf = Vec::new();
-
-    let mut hits: Vec<(u64, &T)> = items
-        .into_iter()
-        .filter_map(|item| {
-            let score = item
-                .keys()
-                .iter()
-                .filter_map(|key| pattern.score(Utf32Str::new(key, &mut buf), &mut matcher))
-                .max()?;
-            Some((u64::from(score) * STEPS + added(weight(item)), item))
-        })
-        .collect();
-    hits.sort_by_cached_key(|&(points, item)| {
+    hits.sort_by_cached_key(|(tier, points, best, list, item)| {
         (
-            Reverse(points),
+            *tier,
+            Reverse((*points, best.in_full)),
+            *list,
             item.name().chars().count(),
-            NameOrder::of(item),
+            Reverse(best.length),
+            NameOrder::of(*item),
         )
     });
-    hits.into_iter().map(|(_, item)| item).collect()
+    hits.into_iter().map(|(_, _, _, _, item)| item).collect()
+}
+
+/// How the name of an item that matches best does: the shortest of them when
+/// several match as well. None does when only the words of the item match.
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Best {
+    score: u32,
+    /// Whether the whole name was typed, which adds nothing to the score.
+    in_full: bool,
+    length: Reverse<usize>,
 }
 
 /// Whether `query` has no words to find, as when nothing is typed: then
 /// [`search`] lists every item.
 pub fn is_blank(query: &str) -> bool {
-    words(&key(query)).atoms.is_empty()
+    Words::new(query).is_none()
 }
 
 /// Every item: the ones used lately first, most used first, then the rest by
@@ -147,11 +198,100 @@ impl NameOrder {
     }
 }
 
-/// The words of a query, each to be found on its own.
+/// The words of a query, each to be found on its own: by its letters in order,
+/// not necessarily next to each other, or as it is.
+struct Words {
+    /// All that was typed, in lower case.
+    typed: String,
+    letters: Pattern,
+    /// Each word, in lower case. The matcher has a way to find one as it is, but
+    /// it misses one that ends a name with other than ASCII letters.
+    whole: Vec<Vec<char>>,
+    matcher: Matcher,
+    buf: Vec<char>,
+}
+
+impl Words {
+    /// The words of `query`, or nothing when it has none.
+    fn new(query: &str) -> Option<Words> {
+        let query = key(query);
+        let letters = pattern(&query);
+        if letters.atoms.is_empty() {
+            return None;
+        }
+        Some(Words {
+            typed: query.trim().to_lowercase(),
+            letters,
+            whole: query
+                .split_whitespace()
+                .map(|word| word.chars().map(to_lower_case).collect())
+                .collect(),
+            matcher: Matcher::new(Config::DEFAULT),
+            buf: Vec::new(),
+        })
+    }
+
+    /// Where `item` comes and how well it matches, if it does. `used` says
+    /// whether it was used lately.
+    fn find(&mut self, item: &impl Searchable, used: bool) -> Option<(Tier, Best)> {
+        let (as_it_is, tier, by_word) = match item.rank() {
+            Rank::First => (false, Tier::First, Tier::ByWord),
+            Rank::Inside => (true, Tier::Inside, Tier::ByWord),
+            Rank::FarInside => (true, Tier::FarInside, Tier::FarByWord),
+        };
+        let best = item
+            .keys()
+            .iter()
+            .filter(|key| !as_it_is || self.whole.iter().all(|word| contains(key, word)))
+            .filter_map(|key| {
+                let letters = Utf32Str::new(key, &mut self.buf);
+                Some(Best {
+                    score: self.letters.score(letters, &mut self.matcher)?,
+                    in_full: key.to_lowercase() == self.typed,
+                    length: Reverse(key.chars().count()),
+                })
+            })
+            .max();
+        if let Some(best) = best {
+            return Some((if used { Tier::First } else { tier }, best));
+        }
+        self.found_by_words(item)
+            .then(|| (by_word, Best::default()))
+    }
+
+    /// Whether each word is in a name of `item` or starts one of its words. No
+    /// score tells such items apart: they come by use and by name.
+    fn found_by_words(&self, item: &impl Searchable) -> bool {
+        !item.words().is_empty()
+            && self.whole.iter().all(|word| {
+                item.words().iter().any(|text| starts_with(text, word))
+                    || item.keys().iter().any(|key| contains(key, word))
+            })
+    }
+}
+
+/// Whether `word` is somewhere in `text`, a key, letter by letter.
+fn contains(text: &str, word: &[char]) -> bool {
+    text.char_indices()
+        .any(|(start, _)| starts_with(&text[start..], word))
+}
+
+/// Whether `text`, a key, starts with `word`. Case does not matter, and an accent
+/// matters only when it was typed, as for the matcher.
+fn starts_with(text: &str, word: &[char]) -> bool {
+    let mut letters = text.chars().map(to_lower_case);
+    word.iter().all(|&typed| {
+        letters
+            .next()
+            .is_some_and(|letter| letter == typed || normalize(letter) == typed)
+    })
+}
+
+/// The words of `query`, a key, each to be found by its letters.
 ///
 /// They are split here and not by `Pattern::new`, which splits at spaces
 /// alone and takes a backslash before one to join two words.
-fn words(query: &str) -> Pattern {
+fn pattern(query: &str) -> Pattern {
     let word = |word| {
         // The `false` keeps a backslash a letter, where `true` makes it an
         // escape.
@@ -175,6 +315,8 @@ mod tests {
     struct Item {
         name: String,
         keys: Vec<String>,
+        words: Vec<String>,
+        rank: Rank,
     }
 
     impl Searchable for Item {
@@ -183,6 +325,12 @@ mod tests {
         }
         fn keys(&self) -> &[String] {
             &self.keys
+        }
+        fn words(&self) -> &[String] {
+            &self.words
+        }
+        fn rank(&self) -> Rank {
+            self.rank
         }
     }
 
@@ -194,6 +342,17 @@ mod tests {
                 .chain(others.iter().copied())
                 .map(key)
                 .collect(),
+            words: Vec::new(),
+            rank: Rank::First,
+        }
+    }
+
+    /// The same, of a rank, and found by `words` too.
+    fn ranked(rank: Rank, name: &str, words: &[&str]) -> Item {
+        Item {
+            words: words.iter().copied().map(key).collect(),
+            rank,
+            ..item(name, &[])
         }
     }
 
@@ -210,7 +369,7 @@ mod tests {
                 .find(|(name, _)| *name == item.name)
                 .map_or(0.0, |(_, weight)| *weight)
         };
-        search(items, query, weight)
+        search([items], query, weight)
             .into_iter()
             .map(|item| item.name.clone())
             .collect()
@@ -373,6 +532,50 @@ mod tests {
     }
 
     #[test]
+    fn puts_a_name_typed_in_full_first() {
+        // Both start with what is typed.
+        let items = vec![
+            item("Login Items", &["ログイン項目"]),
+            item("The Record of Hako", &["ログ", "Log", "Hako Logs"]),
+        ];
+        for query in ["ログ", "ろぐ", "log", "LOG", "ｌｏｇ", "log "] {
+            assert_eq!(
+                names(&items, query),
+                ["The Record of Hako", "Login Items"],
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn puts_a_name_typed_in_full_before_those_of_an_earlier_list() {
+        let panes = [item("ログイン項目と機能拡張", &["Login Items"])];
+        let commands = [item("Hako のログ", &["ログ", "Log"])];
+        for query in ["ログ", "log"] {
+            assert_eq!(
+                listed(&[&panes, &commands], query)[0],
+                "Hako のログ",
+                "{query}"
+            );
+        }
+        // What is inside a pane stays below, even so.
+        let panes = [ranked(Rank::Inside, "ログ", &[])];
+        assert_eq!(
+            listed(&[&panes, &commands], "ログ"),
+            ["Hako のログ", "ログ"]
+        );
+    }
+
+    #[test]
+    fn puts_the_shorter_of_the_names_that_matched_first_when_those_shown_are_as_long() {
+        let items = vec![item("Hako A", &[]), item("Hako B", &["Hako"])];
+        assert_eq!(names(&items, "ha"), ["Hako B", "Hako A"]);
+        // The name shown goes first.
+        let items = vec![item("Hako A", &["Settings"]), item("Mac", &["Settings B"])];
+        assert_eq!(names(&items, "set"), ["Mac", "Hako A"]);
+    }
+
+    #[test]
     fn puts_the_more_used_of_items_that_match_as_well_first() {
         // Each starts with s: 36 points each.
         let items = vec![
@@ -447,22 +650,151 @@ mod tests {
     }
 
     #[test]
-    fn orders_lists_joined_together_as_one_list() {
+    fn orders_the_items_of_several_lists_as_one() {
         let first = [item("Sol", &[]), item("Xb", &[])];
         let second = [item("Slack", &[]), item("Ab", &[])];
-        let joined: Vec<String> = search(first.iter().chain(&second), "s", |_| 0.0)
+        assert_eq!(listed(&[&first, &second], "sl"), ["Slack", "Sol"]);
+    }
+
+    /// The names of what `query` finds in `lists`.
+    fn listed(lists: &[&[Item]], query: &str) -> Vec<String> {
+        search(lists.iter().copied(), query, |_| 0.0)
             .into_iter()
             .map(|item| item.name.clone())
-            .collect();
-        let together = vec![
-            item("Sol", &[]),
-            item("Xb", &[]),
-            item("Slack", &[]),
-            item("Ab", &[]),
-        ];
+            .collect()
+    }
 
-        assert_eq!(joined, names(&together, "s"));
-        assert_eq!(joined, ["Sol", "Slack"]);
+    #[test]
+    fn puts_an_earlier_list_first_where_items_match_as_well() {
+        let apps = [item("Slack", &[]), item("Safari", &[])];
+        let panes = [item("共有", &["Sharing"]), item("Siri", &[])];
+        // Each starts with s, and the panes have the shorter names.
+        assert_eq!(
+            listed(&[&apps, &panes], "s"),
+            ["Slack", "Safari", "共有", "Siri"]
+        );
+        // One that matches better still comes first.
+        assert_eq!(listed(&[&apps, &panes], "si")[0], "Siri");
+    }
+
+    #[test]
+    fn finds_a_name_with_a_hyphen_that_does_not_break() {
+        let items = vec![item("Wi\u{2011}Fi", &[])];
+        for query in ["wi-fi", "wifi", "Wi\u{2011}Fi", "Wi\u{2010}Fi"] {
+            assert_eq!(names(&items, query), ["Wi\u{2011}Fi"], "{query}");
+        }
+    }
+
+    #[test]
+    fn finds_what_is_inside_by_a_word_wherever_it_is_in_the_name() {
+        for name in [
+            "Bluetooth共有",
+            "共有プリンタ",
+            "画面共有の設定",
+            "共有",
+            "Night Shiftのオプション",
+            "ダークノイズ",
+            "Use 802.1X",
+            "Wi‑Fi",
+            "Café",
+        ] {
+            for rank in [Rank::First, Rank::Inside, Rank::FarInside] {
+                let items = [ranked(rank, name, &[])];
+                let letters: Vec<char> = name.chars().collect();
+                for start in 0..letters.len() {
+                    for end in start + 1..=letters.len() {
+                        let part: String = letters[start..end].iter().collect();
+                        if part.trim().is_empty() {
+                            continue;
+                        }
+                        for query in [part.to_lowercase(), part.to_uppercase(), key(&part)] {
+                            assert_eq!(names(&items, &query), [name], "{query} {rank:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finds_accents_by_plain_letters_and_not_the_other_way() {
+        for rank in [Rank::First, Rank::Inside] {
+            let items = [ranked(rank, "Café", &[]), ranked(rank, "Cafe", &[])];
+            assert_eq!(names(&items, "cafe").len(), 2, "{rank:?}");
+            assert_eq!(names(&items, "CAFÉ"), ["Café"], "{rank:?}");
+        }
+    }
+
+    #[test]
+    fn puts_what_is_inside_after_the_first_ones_however_well_it_matches() {
+        let items = vec![
+            ranked(Rank::FarInside, "ズーム機能", &[]),
+            ranked(Rank::Inside, "ズーム", &[]),
+            ranked(Rank::Inside, "拡大", &["ズーム"]),
+            ranked(Rank::FarInside, "虫眼鏡", &["ズーム"]),
+            item("ズの字とームの字", &[]),
+        ];
+        assert_eq!(
+            names(&items, "ズーム"),
+            ["ズの字とームの字", "ズーム", "ズーム機能", "拡大", "虫眼鏡"]
+        );
+    }
+
+    #[test]
+    fn finds_what_is_inside_only_by_words_as_they_were_typed() {
+        for rank in [Rank::Inside, Rank::FarInside] {
+            let items = vec![ranked(rank, "Night Shift", &[])];
+            for query in ["night", "SHIFT", "ight", "shift night"] {
+                assert_eq!(names(&items, query), ["Night Shift"], "{query}");
+            }
+            for query in ["nsh", "nights", "night x"] {
+                assert!(names(&items, query).is_empty(), "{query}");
+            }
+        }
+    }
+
+    #[test]
+    fn finds_an_item_by_the_start_of_one_of_its_words() {
+        for rank in [Rank::First, Rank::Inside, Rank::FarInside] {
+            let items = vec![ranked(rank, "ウォレットとApple Pay", &["クレカ", "card"])];
+            // The last has a word in the name and one among the words.
+            for query in ["クレ", "くれか", "Card", "apple クレ"] {
+                assert_eq!(names(&items, query).len(), 1, "{query}");
+            }
+            for query in ["レカ", "ard", "クレカx"] {
+                assert!(names(&items, query).is_empty(), "{query}");
+            }
+        }
+    }
+
+    #[test]
+    fn puts_what_a_word_finds_after_what_a_name_finds() {
+        let items = vec![
+            ranked(Rank::First, "ディスプレイ", &["明るさ"]),
+            ranked(Rank::Inside, "画面の明るさを自動で調節", &[]),
+        ];
+        assert_eq!(
+            names(&items, "明るさ"),
+            ["画面の明るさを自動で調節", "ディスプレイ"]
+        );
+    }
+
+    #[test]
+    fn lists_what_is_inside_with_the_first_ones_while_its_name_finds_it_and_it_was_used_lately() {
+        let items = vec![
+            item("Nightly", &[]),
+            ranked(Rank::Inside, "Night Shift", &["blue"]),
+            item("Blurb", &[]),
+            ranked(Rank::Inside, "Bluer", &[]),
+        ];
+        let lately = [("Night Shift", FREQUENT)];
+        assert_eq!(names(&items, "night"), ["Nightly", "Night Shift"]);
+        assert_eq!(used(&items, "night", &lately), ["Night Shift", "Nightly"]);
+        // A word of it does not lift it, but use still orders those a word finds.
+        assert_eq!(
+            used(&items, "blu", &lately),
+            ["Blurb", "Bluer", "Night Shift"]
+        );
     }
 
     #[test]

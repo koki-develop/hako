@@ -47,28 +47,23 @@ extension Checks {
         /// motion, as the words of the next screens fade in.
         @Test("the window shows with all of it from the first frame")
         func firstShown() async throws {
-            var filming: Filming?
-            let film = { filming = try await Filming.start() }
             let look = MacLook(.dark, .white, reduceMotion: false)
-            do {
+            // The film has the desktop as it was before and after Hako runs too.
+            var (from, to) = (0.0, 0.0)
+            let looks = try await ShowLook.film {
+                var frame = CGRect.zero
                 try await withHako(
-                    japanese, first: true, look: look, start: .opened, before: film
+                    japanese, first: true, look: look, start: .opened,
+                    before: { from = Frame.now() }
                 ) { hako in
                     try await WelcomeWindow.waitInFront(hako, "the window shows")
                     try await pause(.seconds(2), while: "the window settles")
-                    guard let filmed = filming else { throw CheckFailure("nothing is filmed") }
-                    filming = nil
-                    let looks = try await filmed.stop(measuring: try WelcomeWindow.frame(of: hako))
-                    let problems = FirstShowVerdict(looks).problems(of: "the window")
-                    try check(
-                        problems.isEmpty,
-                        "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
-                    say("ok: the window showed with all of it from the first frame")
+                    frame = try WelcomeWindow.frame(of: hako)
+                    to = Frame.now()
                 }
-            } catch {
-                await filming?.cancel()
-                throw error
-            }
+                return frame
+            }.filter { (from..<to).contains($0.time) }
+            try await judge(FirstShowVerdict(looks), of: "the welcome")
         }
 
         @Test("the hotkey does nothing before it is asked for, but one chosen in the settings does")
@@ -96,6 +91,12 @@ extension Checks {
 
                 try await clickBeside(hako)
                 try await WelcomeWindow.waitInFront(hako, "a click brings the window forward")
+                let button = try WelcomeWindow.buttonFrame("はじめる", in: hako)
+                try await checkRightClicks(
+                    on: "はじめる", at: CGPoint(x: button.midX, y: button.midY), hako
+                ) {
+                    WelcomeWindow.step(of: hako) == .hello
+                }
                 try await WelcomeWindow.pressTwice("はじめる", in: hako)
                 try await waitStep(.login, hako)
                 try await holds(
