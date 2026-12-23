@@ -93,6 +93,8 @@ const input = () => screen.getByRole("combobox");
 const menu = () => screen.queryByRole("menu");
 const items = () => screen.queryAllByRole("menuitem").map((item) => item.textContent);
 const dialog = () => screen.queryByRole("dialog");
+const used = () => dialog()?.querySelector(".hotkey-used")?.textContent;
+const announced = () => callsOf("announce").map(({ text }) => text);
 
 function callsOf(command: string) {
   return calls.filter((call) => call.command === command).map((call) => call.args);
@@ -153,6 +155,7 @@ test("chosen, it is shown for a moment, and then the search goes on", async () =
   hotkeys[slack] = "⌥ S";
   await end("chosen");
   expect(dialog()?.textContent).toBe("Slack のホットキー⌥ S");
+  expect(announced()).toEqual(["Slack のホットキー ⌥ S"]);
   expect(dialog()?.querySelector("svg")).not.toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(999));
   expect(dialog()).not.toBeNull();
@@ -212,6 +215,7 @@ test("the hotkey there is stays in view while another is chosen, and can go", as
   hotkeys[mail] = null;
   await end("chosen");
   expect(dialog()?.textContent).toBe("メールのホットキーなし");
+  expect(announced()).toEqual(["メールのホットキー なし"]);
   expect(dialog()?.querySelector("svg")).toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(dialog()).toBeNull();
@@ -229,12 +233,14 @@ test("keys in use are said with what has them, and can be taken", async () => {
   await openActions();
   await choose();
   refuse(usedBySafari);
-  expect(screen.getByRole("alert").textContent).toBe("⌥ S は Safari で使用中");
+  expect(used()).toBe("⌥ S は Safari で使用中");
+  expect(announced()).toEqual(["⌥ S は Safari で使用中"]);
   fireEvent.click(screen.getByRole("button", { name: "置き換える" }));
   expect(callsOf("replace_hotkey")).toHaveLength(1);
 
   refuse({ hotkey: "⌥ Space", by: "launcher", app: null, replaceable: false });
-  expect(screen.getByRole("alert").textContent).toBe("⌥ Space はランチャーで使用中");
+  expect(used()).toBe("⌥ Space はランチャーで使用中");
+  expect(announced()).toEqual(["⌥ S は Safari で使用中", "⌥ Space はランチャーで使用中"]);
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
 });
 
@@ -304,13 +310,7 @@ test("the window is sized to what is shown at each step", async () => {
   await start();
   const heights = { menu: 248, dialog: 203, used: 275 };
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => {
-    const height = menu()
-      ? heights.menu
-      : screen.queryByRole("alert")
-        ? heights.used
-        : dialog()
-          ? heights.dialog
-          : 147;
+    const height = menu() ? heights.menu : used() ? heights.used : dialog() ? heights.dialog : 147;
     return DOMRect.fromRect({ width: 720, height });
   });
   calls = [];

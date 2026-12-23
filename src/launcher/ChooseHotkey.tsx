@@ -4,6 +4,7 @@ import { hotkeyOf, usedBy } from "../actions";
 import type { InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
 import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
+import { useAnnounce } from "./useAnnounce";
 import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./hotkey.css";
@@ -35,7 +36,10 @@ export function ChooseHotkey(props: Props) {
   const titleId = useId();
   const saysId = useId();
   const [app, rest] = hotkeyOf(name);
+  const now = hotkey ?? "なし";
   usePressElsewhere(ref, onClose);
+  // The name comes first, as VoiceOver may cut the start.
+  useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedBy(inUse).join("") : undefined);
 
   useLayoutEffect(() => ref.current?.focus(), []);
 
@@ -85,9 +89,7 @@ export function ChooseHotkey(props: Props) {
             <path d="M3.200 8.500l3.200 3.200 6.400-7.200" />
           </svg>
         )}
-        <span id={saysId} role="status">
-          {chosen ? (hotkey ?? "なし") : "キーを押してください"}
-        </span>
+        <span id={saysId}>{chosen ? now : "キーを押してください"}</span>
         {!chosen && hotkey && (
           <CrossButton tabIndex={-1} aria-label="なしにする" onClick={onRemove} />
         )}
@@ -101,7 +103,7 @@ function Used({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
   const [before, by, after] = usedBy(inUse);
   return (
     <>
-      <p className="hotkey-used" role="alert">
+      <p className="hotkey-used">
         {/* In one piece, as assistive technology reads each text apart, unless the name can be
             too long for the line. */}
         {inUse.app === null ? (

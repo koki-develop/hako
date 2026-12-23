@@ -183,6 +183,7 @@ extension Checks {
             try await withTestApps(two) { apps in
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
+                    let announcements = try await Announcements.start(hako)
                     try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
@@ -200,8 +201,9 @@ extension Checks {
                     try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
-                    try Desktop.activateFinder()
+                    try TextEdit.openEmptyDocument()
                     try await Launcher.waitHidden(hako, "another app in front hides the launcher")
+                    try await TextEdit.waitInFront(in: hako)
                     try await pressed.press()
 
                     try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
@@ -226,6 +228,12 @@ extension Checks {
                     try await Keyboard.press(.enter)
                     try await waitChoice(nil, hako)
                     try check(apps.opened().isEmpty, "choosing the hotkeys opens no app")
+                    try check(
+                        announcements.texts == [
+                            "HakoKey1 のホットキー \(pressed.name)",
+                            "\(pressed.name) は HakoKey1 で使用中",
+                            "HakoKey2 のホットキー \(pressed.name)",
+                        ], "macOS is told of each (heard: \(announcements.texts))")
 
                     try await pressed.press()
                     try await apps.waitOpened("HakoKey2", "the keys open the app they are of now")
