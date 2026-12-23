@@ -5,9 +5,10 @@ mod key;
 mod listener;
 mod platform;
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::async_runtime::{Sender, channel};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
@@ -16,8 +17,9 @@ use key::Hotkey;
 use listener::{End, Heard, Listener};
 use platform::{ThisMac, Told};
 
-/// What a hotkey does. A new one is added here and in [`Action::ALL`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// What a hotkey does. A new one is added here, in [`Action::ALL`] and in the
+/// `Action` of `src/backend.ts`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     /// Shows the launcher, or hides it when it is showing.
@@ -91,8 +93,13 @@ pub fn listen(app: &AppHandle) {
     }
 }
 
-/// What the hotkey of the action reads as. On the main thread.
-pub fn name(app: &AppHandle, action: Action) -> String {
+/// What the hotkey of each action reads as. On the main thread.
+pub fn names(app: &AppHandle) -> BTreeMap<Action, String> {
+    Action::ALL.map(|action| (action, name(app, action))).into()
+}
+
+/// On the main thread.
+fn name(app: &AppHandle, action: Action) -> String {
     let hotkey = listener(app).hotkey(action);
     hotkey
         .unwrap_or(action.default_hotkey())
@@ -196,4 +203,16 @@ fn listener(app: &AppHandle) -> MutexGuard<'_, Listener<ThisMac, Asked>> {
         .listener
         .lock()
         .expect("the hotkeys never get poisoned")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Under another name, the hotkey the user chose would be gone after an
+    /// update.
+    #[test]
+    fn a_hotkey_is_kept_under_the_name_it_always_was() {
+        assert_eq!(Action::Launcher.setting(), "launcherHotkey");
+    }
 }

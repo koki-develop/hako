@@ -15,7 +15,10 @@ const stop = () => void stopChoosingHotkey();
 // Choosing the hotkey of an action by pressing it. Rust hears the keys and says
 // how it ended. The page going away ends it too. `onChosen` gets what the hotkey
 // is then, changed or not.
-export function useChoosing(action: Action, onChosen: (hotkey: string) => void): Choosing {
+export function useChoosing(
+  action: Action,
+  onChosen: (action: Action, hotkey: string) => void,
+): Choosing {
   const [choosing, setChoosing] = useState(false);
   // As `choosing`, for the page to know as it goes away.
   const waiting = useRef(false);
@@ -28,7 +31,7 @@ export function useChoosing(action: Action, onChosen: (hotkey: string) => void):
     const hotkey = await chooseHotkey(action).catch(() => null);
     waiting.current = false;
     setChoosing(false);
-    if (hotkey !== null) onChosen(hotkey);
+    if (hotkey !== null) onChosen(action, hotkey);
   }, [action, onChosen]);
 
   useEffect(
