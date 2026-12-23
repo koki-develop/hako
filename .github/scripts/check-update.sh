@@ -38,7 +38,7 @@ export HAKO_UPDATE_ARCHIVE="$archive"
 build_checks
 updates=()
 while IFS= read -r id; do
-  if [[ "$id" == *"/Update/"* ]]; then updates+=("$id"); fi
+  if updates_hako "$id"; then updates+=("$id"); fi
 done < <(list_tests)
 (("${#updates[@]}" > 0)) || fail "swift test list lists no tests of the update"
 restart_finder

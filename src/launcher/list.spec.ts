@@ -188,6 +188,8 @@ test("draws the rows a scroll between rows shows", () => {
 test("draws the selected row too, however far a scroll by hand leaves it", () => {
   expect(indexes(scrolled(movedBy(listed(30), 1), 880))).toEqual([1, ...run(13, 30)]);
   expect(indexes(scrolled(movedBy(listed(30), 29), 0))).toEqual([...run(0, 17), 29]);
+  // The first row past the ones drawn anyway.
+  expect(indexes(scrolled(movedBy(listed(30), 17), 0))).toEqual(run(0, 18));
 });
 
 test("draws every row of a short list, and none of an empty one", () => {

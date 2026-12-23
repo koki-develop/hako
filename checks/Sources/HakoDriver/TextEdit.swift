@@ -23,6 +23,15 @@ public enum TextEdit {
         try await wait(toHold: text, "TextEdit has the keyboard")
     }
 
+    /// Opens a document with styles, and waits until it is there.
+    public static func openDocument(rtf: String, holding text: String) async throws {
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "hako-styled-\(UUID().uuidString).rtf")
+        try Data(rtf.utf8).write(to: file)
+        try run("/usr/bin/open", ["-b", identifier, file.path])
+        try await wait(toHold: text, "TextEdit has the document with styles")
+    }
+
     /// Brings TextEdit to the front as it is, without opening anything.
     public static func activate() throws {
         try osascript("tell application \"TextEdit\" to activate")
