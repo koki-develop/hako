@@ -7,8 +7,9 @@
 #
 # The app gets the entitlements in src-tauri/signing, which give it a place of
 # its own in the keychain, and the profile there, with which Apple allows them.
-# macOS does not start an app whose profile does not allow its entitlements or
-# does not name its certificate, so the profile is checked first.
+# macOS does not start an app whose profile has expired or does not name its
+# certificate, so the profile is checked first. Nor does it start one whose
+# profile does not allow its entitlements, which the checks that start it see.
 #
 # Beside the disk image it leaves the signed app as an archive, <name of the
 # .dmg>.app.tar.gz, which an installed Hako updates itself from.
@@ -106,12 +107,12 @@ fi
 expires="$(openssl x509 -noout -enddate <<<"$certificate")"
 expires="${expires#notAfter=}"
 if ! openssl x509 -noout -checkend 0 <<<"$certificate" >/dev/null; then
-  echo "FAILED: the Developer ID certificate expired on $expires. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD." >&2
+  echo "FAILED: the Developer ID certificate expired on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (.github/AGENTS.md)." >&2
   exit 1
 fi
 echo "The Developer ID certificate expires on $expires"
 if ! openssl x509 -noout -checkend $((30 * 24 * 60 * 60)) <<<"$certificate" >/dev/null; then
-  echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD."
+  echo "::warning::The Developer ID certificate expires on $expires. Make a new one and replace APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and the profile (.github/AGENTS.md)."
 fi
 
 # What the profile says, which is a property list that Apple signed.
