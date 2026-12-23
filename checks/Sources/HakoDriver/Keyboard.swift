@@ -24,11 +24,13 @@ public enum Key: CGKeyCode, Sendable {
     case f5 = 96
     case down = 125
     case up = 126
+    case pad8 = 91
 
     /// What macOS says is held with the key whether it is or not: fn.
     var always: CGEventFlags {
         switch self {
         case .f5, .down, .up: .maskSecondaryFn
+        case .pad8: .maskNumericPad
         default: []
         }
     }
