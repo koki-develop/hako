@@ -21,11 +21,11 @@ mod imp {
                     .path()?;
                 // It looks at the disk, and ends the URL of a folder with "/".
                 let url = NSURL::fileURLWithPath(&path);
+                // Without what would let another app read the file.
+                let options = NSURLBookmarkCreationOptions::WithoutImplicitSecurityScope;
                 let bookmark = url
                     .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
-                        NSURLBookmarkCreationOptions::empty(),
-                        None,
-                        None,
+                        options, None, None,
                     )
                     .ok()?;
                 Some(File {
@@ -42,7 +42,8 @@ mod imp {
                 // Looking for a file on a disk that is not there would mount it,
                 // and ask for the password of a server.
                 let options = NSURLBookmarkResolutionOptions::WithoutUI
-                    | NSURLBookmarkResolutionOptions::WithoutMounting;
+                    | NSURLBookmarkResolutionOptions::WithoutMounting
+                    | NSURLBookmarkResolutionOptions::WithoutImplicitStartAccessing;
                 // SAFETY: null is allowed where it would say whether the
                 // bookmark is stale.
                 let url = unsafe {
@@ -146,6 +147,7 @@ mod tests {
     #[test]
     fn a_path_is_the_same_file_as_its_number() {
         let folder = Folder::new();
+        // A path through a link stays one, and is another file to Hako.
         let file = write(folder.join("見積が.txt")).canonicalize().unwrap();
         let by_path = Mac.file(&url(&file)).unwrap();
         assert_eq!(
@@ -190,7 +192,8 @@ mod tests {
         // As most apps save: a new file takes the place of the one before.
         fs::rename(write(folder.join("new")), &file).unwrap();
         assert!(is_at(find_on(&Mac, &bookmark), &file));
-        // And another file, once the one that was copied is elsewhere.
+        // And another file, while the one that was copied is elsewhere.
+        let bookmark = copied(&file).bookmark;
         fs::rename(&file, folder.join("elsewhere.txt")).unwrap();
         write(file.clone());
         assert!(is_at(find_on(&Mac, &bookmark), &file));

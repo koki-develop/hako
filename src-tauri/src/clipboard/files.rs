@@ -99,8 +99,9 @@ fn readable(url: &str) -> String {
     percent_decode_str(url).decode_utf8_lossy().nfc().collect()
 }
 
-/// Where each file is now, by its bookmark, or None for one that is gone, is in
-/// the trash or did not answer in time. Waits for that long at most.
+/// Where each file is now, by its bookmark, or None for one that is gone or in
+/// the trash. When a disk does not answer in time, that is None for all of them:
+/// they are pasted together or not at all.
 pub fn find(bookmarks: Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>> {
     let executable = std::env::current_exe()?;
     find_with(this_executable(&executable), bookmarks, LIMIT)
@@ -126,8 +127,8 @@ fn find_with(
     let pipes = process.stdin.take().zip(process.stdout.take());
     let mut places = vec![None; bookmarks.len()];
     let (sender, answer) = mpsc::channel();
-    // The process ends itself in time, except where a disk holds it up so that
-    // even that has to wait. Only this thread waits for its end then.
+    // A disk can hold the process up so that not even the system can end it.
+    // Only this thread waits for it then.
     thread::spawn(move || {
         let received = pipes.map(|(to, from)| {
             // It fails when the process ended already, which its answer tells.
@@ -404,6 +405,12 @@ mod tests {
     fn a_process_that_cannot_be_started_is_an_error() {
         let command = Command::new("/there/is/no/such/file");
         assert!(find_with(command, bookmarks(&[REPORT]), PATIENCE).is_err());
+    }
+
+    #[test]
+    fn starts_hako_itself_to_find_files() {
+        let command = this_executable("/Applications/Hako.app/Contents/MacOS/hako".as_ref());
+        assert_eq!(command.get_args().collect::<Vec<_>>(), [ARGUMENT]);
     }
 
     #[test]
