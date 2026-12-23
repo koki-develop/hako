@@ -49,6 +49,7 @@ extension Checks {
                     let trashed = try countInTrash()
                     // A key pressed as the files show does nothing.
                     try await pause(.seconds(1))
+                    try show("confirm")
                     try await Keyboard.press(.enter)
                     try await wait(
                         for: "the app goes", in: hako,
@@ -152,6 +153,7 @@ extension Checks {
                             $0.hasPrefix("Obsidian の") && $0.hasSuffix("項目をゴミ箱に入れられませんでした")
                         }
                     }
+                    try show("left")
                     try check(
                         apps.isThere("Obsidian") && all.allSatisfy(library.has),
                         "the new app and all the files are there")
@@ -170,6 +172,7 @@ extension Checks {
                     try await openActions(hako, of: "Obsidian") {
                         $0.count == 1 && $0[0].hasPrefix(uninstall) && $0[0].hasSuffix("許可が必要")
                     }
+                    try show("needs")
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "the launcher hides")
                     try await PermissionsWindow.waitInFront(hako, "the permission shows")
@@ -272,4 +275,17 @@ private final class TestLibrary {
     func removeAll() {
         for place in made { try? FileManager.default.removeItem(at: place) }
     }
+}
+
+/// Thrown away: a picture of the screen in the log.
+private func show(_ name: String) throws {
+    let folder = FileManager.default.temporaryDirectory
+    let png = folder.appending(path: "\(name).png").path
+    let jpg = folder.appending(path: "\(name).jpg").path
+    try run("/usr/sbin/screencapture", ["-x", png])
+    try run(
+        "/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "70", png, "--out", jpg])
+    let text = try Data(contentsOf: URL(filePath: jpg)).base64EncodedString(
+        options: .lineLength76Characters)
+    for line in text.split(whereSeparator: \.isNewline) { print("SHOT \(name) \(line)") }
 }
