@@ -95,12 +95,21 @@ fn register(items: &impl LoginItems) -> Result<Status, String> {
     }
 }
 
+/// Has macOS no longer start Hako. It refuses when the user has taken Hako off
+/// its list already, which is what was asked for.
+fn unregister(items: &impl LoginItems) -> Result<Status, String> {
+    let unregistered = items.unregister();
+    match (items.status(), unregistered) {
+        (Status::On, Err(error)) => Err(error),
+        (status, _) => Ok(status),
+    }
+}
+
 fn set(items: &impl LoginItems, on: bool) -> Result<Status, String> {
     let status = if on {
         register(items)?
     } else {
-        items.unregister()?;
-        items.status()
+        unregister(items)?
     };
     // Left there when it could not be carried over, it would start Hako
     // whatever the user has just chosen.
@@ -217,7 +226,9 @@ mod tests {
 
         fn unregister(&self) -> Result<(), String> {
             self.done.borrow_mut().push("unregister");
-            self.status.set(Status::Off);
+            if self.status.replace(Status::Off) == Status::Off {
+                return Err("not permitted".to_owned());
+            }
             Ok(())
         }
 
@@ -302,6 +313,12 @@ mod tests {
         items.status.set(Status::On);
         assert_eq!(set(&items, false), Ok(Status::Off));
         assert_eq!(items.done(), ["unregister"]);
+    }
+
+    #[test]
+    fn turns_off_what_was_taken_off_the_list_already() {
+        let items = Fake::new(None, Status::On);
+        assert_eq!(set(&items, false), Ok(Status::Off));
     }
 
     #[test]

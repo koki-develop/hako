@@ -2,9 +2,6 @@ import Foundation
 import HakoDriver
 import Testing
 
-/// Who signs Hako, by whose name System Settings lists the file of an older one.
-private let developer = "Koki Sato"
-
 extension Checks {
     /// Starting at login when it is changed outside Hako, and what an older Hako
     /// left of it.
@@ -30,7 +27,7 @@ extension Checks {
 
         @Test("what an older Hako had macOS start goes on being started, without its file")
         func carriedOver() async throws {
-            let before = { try await OldLoginItem.write() }
+            let before = { try await OldLoginItem.write(on: true) }
             try await withHako(["--login"] + japanese, before: before) { hako in
                 try await wait(for: "the file of the older Hako is gone", in: hako) {
                     !OldLoginItem.isThere
@@ -42,22 +39,21 @@ extension Checks {
 
         @Test("what was switched off of an older Hako in System Settings stays off until turned on")
         func switchedOff() async throws {
-            let before = { try await OldLoginItem.write() }
-            try await withOldLoginItemOff {
-                try await withHako(["--login"] + japanese, before: before) { hako in
-                    try await wait(for: "the file of the older Hako is gone", in: hako) {
-                        !OldLoginItem.isThere
-                    }
-                    try await WayIn.menuBar.open(hako)
-                    try await waitLaunchAtLogin(false, hako, "Hako took over from an older one")
-                    try await SettingsWindow.pressLaunchAtLogin(in: hako)
-                    try await waitLaunchAtLogin(true, hako, "the switch is pressed")
+            let before = { try await OldLoginItem.write(on: false) }
+            try await withHako(["--login"] + japanese, before: before) { hako in
+                try await wait(for: "the file of the older Hako is gone", in: hako) {
+                    !OldLoginItem.isThere
                 }
+                try await WayIn.menuBar.open(hako)
+                try await waitLaunchAtLogin(false, hako, "Hako took over from an older one")
+                try await SettingsWindow.pressLaunchAtLogin(in: hako)
+                try await waitLaunchAtLogin(true, hako, "the switch is pressed")
             }
         }
 
         @Test("moved to another folder, Hako goes on being started at login")
         func moved() async throws {
+            try HakoApp.requireCI()
             let folder = FileManager.default.homeDirectoryForCurrentUser
                 .appending(path: "Applications/hako-check")
             defer { try? FileManager.default.removeItem(at: folder) }
@@ -80,28 +76,13 @@ extension Checks {
                         let moved = try await Hako.start(["--login"] + japanese)
                         defer { moved.stop() }
                         try await WayIn.menuBar.open(moved)
-                        try await waitLaunchAtLogin(true, moved, "Hako is in another folder")
+                        // System Events on macOS 26 has no path for it then.
+                        try await wait(for: "the switch is on in another folder", in: moved) {
+                            SettingsWindow.launchAtLogin(in: moved) == true
+                        }
                     }
                 }
             }
         }
     }
-}
-
-/// Runs the check with the file of an older Hako switched off in System
-/// Settings, which macOS remembers when the file is gone, and switches it on
-/// again afterwards for the checks that follow.
-private func withOldLoginItemOff(_ body: () async throws -> Void) async throws {
-    try await OldLoginItem.write()
-    try await SystemSettings.setBackground(developer, false)
-    let outcome: Result<Void, any Error>
-    do {
-        outcome = .success(try await body())
-    } catch {
-        outcome = .failure(error)
-    }
-    try await OldLoginItem.write()
-    try await SystemSettings.setBackground(developer, true)
-    try OldLoginItem.remove()
-    try outcome.get()
 }

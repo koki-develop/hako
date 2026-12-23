@@ -146,7 +146,7 @@ extension Checks {
         )
         func startedAtLogin() async throws {
             defer { OldLoginItem.stop() }
-            let before = { try await OldLoginItem.write() }
+            let before = { try await OldLoginItem.write(on: true) }
             try await withOldHako(start: .launchd, before: before) { hako, server in
                 try await update(hako, to: server.version)
                 try check(StartAtLogin.isOn(), "macOS starts the new Hako at login")

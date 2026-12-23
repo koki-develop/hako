@@ -52,6 +52,7 @@ public enum StartAtLogin {
 /// reads at the next login. System Settings lists it by the name of who signed
 /// Hako.
 public enum OldLoginItem {
+    private static let developer = "Koki Sato"
     private static let label = "Hako"
     private static let file = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/LaunchAgents/Hako.plist")
@@ -61,14 +62,26 @@ public enum OldLoginItem {
     }
 
     /// Writes the file, as the older Hako did when its switch was turned on, and
-    /// waits until macOS has looked at it.
-    public static func write() async throws {
+    /// has it switched on or off in System Settings. macOS remembers what it was
+    /// when the file is gone, so each check says which it needs.
+    public static func write(on: Bool) async throws {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try job(["--login"]).write(to: file)
         try await wait(for: "macOS notices the file of an older Hako") {
-            [.enabled, .requiresApproval].contains(SMAppService.statusForLegacyPlist(at: file))
+            [.enabled, .requiresApproval].contains(status)
         }
+        let wanted: SMAppService.Status = on ? .enabled : .requiresApproval
+        if status != wanted {
+            try await SystemSettings.setBackground(developer, on)
+        }
+        try await wait(for: "macOS says the file of an older Hako is \(on ? "on" : "off")") {
+            status == wanted
+        }
+    }
+
+    private static var status: SMAppService.Status {
+        SMAppService.statusForLegacyPlist(at: file)
     }
 
     public static func remove() throws {
