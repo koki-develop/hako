@@ -6,7 +6,9 @@ use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 
 use objc2_application_services::AXUIElement;
-use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_foundation::{
+    CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType,
+};
 
 use crate::switcher::order::{App, Id};
 use crate::system::{self, Version};
@@ -71,6 +73,7 @@ functions! {
     post = c"SLPSPostEventRecordTo": unsafe extern "C-unwind" fn(*const Serial, *const u8) -> i32;
     set_front_of_desktop = c"SLSSpaceSetFrontPSN": unsafe extern "C-unwind" fn(u32, u64, Serial) -> i32;
     window_of = c"_AXUIElementGetWindow": unsafe extern "C-unwind" fn(&AXUIElement, *mut Id) -> i32;
+    element_of = c"_AXUIElementCreateWithRemoteToken": unsafe extern "C-unwind" fn(&CFData) -> Copied;
 }
 
 /// Whether this macOS has all the switcher needs.
@@ -184,6 +187,19 @@ impl Functions {
         // SAFETY: it writes one number to where the pointer says.
         let status = unsafe { (self.window_of)(element, &mut id) };
         (status == 0 && id != 0).then_some(id)
+    }
+
+    /// What the app numbered so of all it shows, windows and what is in them, whether it has
+    /// that or not. It is not asked.
+    pub fn element_of(&self, app: App, number: u64) -> Option<CFRetained<AXUIElement>> {
+        let mut token = [0; 20];
+        token[..4].copy_from_slice(&app.to_ne_bytes());
+        token[8..12].copy_from_slice(&0x636f_636f_u32.to_ne_bytes());
+        token[12..].copy_from_slice(&number.to_ne_bytes());
+        // SAFETY: it reads those bytes, and gives an element or nothing.
+        unsafe { owned((self.element_of)(&CFData::from_bytes(&token))) }?
+            .downcast()
+            .ok()
     }
 
     pub fn serial_of(&self, app: App) -> Option<Serial> {

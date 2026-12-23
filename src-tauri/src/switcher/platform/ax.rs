@@ -3,6 +3,7 @@
 //! who asks for as long as [`WAIT`].
 
 use std::ptr::NonNull;
+use std::time::{Duration, Instant};
 
 use objc2_application_services::{AXError, AXUIElement};
 use objc2_core_foundation::{CFArray, CFBoolean, CFRetained, CFString, CFType, kCFBooleanFalse};
@@ -13,6 +14,11 @@ use crate::switcher::order::{App, Id};
 /// How long an app has to answer, in seconds. macOS keeps it for each element.
 const WAIT: f32 = 1.0;
 
+/// How long to look for a window on another desktop.
+const LOOKS_FOR: Duration = Duration::from_secs(1);
+
+const ROLE: &str = "AXRole";
+const A_WINDOW: &str = "AXWindow";
 const FOCUSED_WINDOW: &str = "AXFocusedWindow";
 const WINDOWS: &str = "AXWindows";
 const IN_THE_DOCK: &str = "AXMinimized";
@@ -65,6 +71,30 @@ pub fn listed_window(functions: &Functions, app: &AXUIElement, id: Id) -> Option
         .iter()
         .find(|window| functions.window_of(window) == Some(id))
         .map(in_time)
+}
+
+/// The window, also on a desktop that does not show. An app does not list it then, and
+/// macOS has no way to ask for it but by the number the app has for it, which only trying
+/// one after the other finds. AltTab and yabai do the same.
+pub fn window_anywhere(
+    functions: &Functions,
+    app: App,
+    id: Id,
+    goes_on: impl Fn() -> bool,
+) -> Option<Element> {
+    let until = Instant::now() + LOOKS_FOR;
+    (0..)
+        .take_while(|_| goes_on() && Instant::now() < until)
+        .filter_map(|number| functions.element_of(app, number))
+        .map(in_time)
+        // What is in a window is said to be of that window too.
+        .find(|element| functions.window_of(element) == Some(id) && is_a_window(element))
+}
+
+fn is_a_window(element: &AXUIElement) -> bool {
+    let role = value(element, ROLE).ok();
+    role.and_then(|role| role.downcast::<CFString>().ok())
+        .is_some_and(|role| *role == *CFString::from_static_str(A_WINDOW))
 }
 
 /// Takes the window out of the Dock, and says whether the app did so.

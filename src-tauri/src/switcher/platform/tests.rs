@@ -355,6 +355,16 @@ fn goes_to_any_window_of_other_apps_and_has_their_pictures() {
     go(&one, "first", first, two.app());
     once("the other desktop shows", || active_desktop() == full);
 
+    // To a window of the same app on the other desktop, and back.
+    go(&one, "third", third, one.app());
+    once("the first desktop shows", || active_desktop() == home);
+    go(&one, "first", first, one.app());
+    once("the other desktop shows", || active_desktop() == full);
+    go(&two, "other", other, one.app());
+    once("the first desktop shows", || active_desktop() == home);
+    go(&one, "first", first, two.app());
+    once("the other desktop shows", || active_desktop() == full);
+
     // The desktop left behind is as it was: no other window of that app came before
     // the one that was in front.
     press_control_left();

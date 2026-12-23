@@ -52,9 +52,22 @@ pub fn bring(
             return Err(NO_LONGER_WANTED);
         }
     }
+    // An app in front already goes on using the window it uses, until the other is raised.
+    let own = if elsewhere && from == Some(window.app) {
+        let element = ax::window_anywhere(functions, window.app, window.id, &goes_on);
+        if !goes_on() {
+            return Err(NO_LONGER_WANTED);
+        }
+        Some(element.ok_or("its app does not have it")?)
+    } else {
+        None
+    };
     functions.set_front(serial, window.id);
     functions.give_keyboard(serial, window.id);
-    let used = if elsewhere {
+    let used = if let Some(element) = own {
+        ax::raise(&element);
+        once_used(functions, &app, window.id, &goes_on).map(|_| ())
+    } else if elsewhere {
         // Without raising it, it has the keyboard but its desktop does not show, and Hako
         // has no element of it before its app uses it.
         once_used(functions, &app, window.id, &goes_on).and_then(|element| {
