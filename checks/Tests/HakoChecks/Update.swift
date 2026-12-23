@@ -378,10 +378,7 @@ private struct Icon {
 
     init(of hako: Hako) async throws {
         try await Pointer.park()
-        guard let frame = MenuBar.iconFrame(of: hako) else {
-            throw CheckFailure("Hako has no icon in the menu bar")
-        }
-        self.frame = frame
+        frame = try await MenuBar.settledIconFrame(of: hako)
         picture = try Picture.screen()
     }
 

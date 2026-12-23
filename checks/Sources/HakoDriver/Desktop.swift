@@ -27,8 +27,9 @@ public enum Desktop {
         (try? alerts())?.isEmpty == true
     }
 
-    /// Whether the process is the one in front, with a Dock icon or without one,
-    /// which System Events never names. AppKit tells this process only what it
+    /// Whether the process is the one in front, also one without a Dock icon, which
+    /// System Events never names. macOS does not say it of Hako when it was opened
+    /// and shows the launcher alone, though the launcher has the keyboard. AppKit tells this process only what it
     /// knew when its run loop last turned, so a new process asks.
     static func isInFront(_ pid: pid_t) throws -> Bool {
         let front = try run(

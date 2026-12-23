@@ -103,6 +103,11 @@ extension Checks {
                     abs(frame.midX - display.midX) <= 1 && abs(frame.midY - display.midY) <= 1,
                     "the settings, at \(frame), are in the middle of the display, \(display)")
                 try await wait(for: "Hako is in the Dock", in: hako) { isInDock() }
+                try await holds(
+                    "the settings stay, without the launcher", in: hako, for: .seconds(1)
+                ) {
+                    SettingsWindow.isInFront(hako) && Launcher.windows(of: hako).isEmpty
+                }
 
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")

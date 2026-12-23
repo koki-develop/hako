@@ -91,7 +91,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.type("finder")
                 try await waitView(hako, "the Finder is listed") {
-                    $0.input == "finder" && $0.whole > 0
+                    $0.input == "finder" && $0.selected == "Finder" && $0.whole > 0
                 }
                 let name = Accessibility.view(of: hako)?.first ?? ""
                 let row = try point(

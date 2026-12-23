@@ -39,9 +39,8 @@ public enum TextEdit {
         try osascript("tell application \"TextEdit\" to activate")
     }
 
-    /// Waits until TextEdit is in front with a window on the screen, where what is
-    /// typed goes to it. The app that System Events names is TextEdit also while an
-    /// app without a Dock icon, such as Hako, is in front of it.
+    /// Waits until TextEdit is in front with a window on the screen. It is also
+    /// while the launcher shows over it.
     public static func waitInFront(in hako: Hako? = nil) async throws {
         try await HakoDriver.wait(
             for: "TextEdit is in front", in: hako,

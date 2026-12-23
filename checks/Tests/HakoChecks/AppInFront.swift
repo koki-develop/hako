@@ -117,6 +117,7 @@ extension Checks {
                 try await TextEdit.wait(
                     toHold: "12", in: hako,
                     "TextEdit has the keyboard back after \(click.testDescription)")
+                try await waitStaysHidden(hako)
             }
         }
 
@@ -132,6 +133,7 @@ extension Checks {
                 try await TextEdit.wait(
                     toHold: "12", in: hako,
                     "TextEdit has the keyboard after a click on \(away.testDescription)")
+                try await waitStaysHidden(hako)
             }
         }
 
