@@ -147,6 +147,11 @@ struct Info {
     names: Vec<String>,
 }
 
+/// The identifier of the app at `path`, if it says one.
+pub fn identifier(app: &Path) -> Option<String> {
+    info(app).identifier
+}
+
 fn info(app: &Path) -> Info {
     let Ok(plist::Value::Dictionary(info)) =
         plist::Value::from_file(app.join("Contents/Info.plist"))

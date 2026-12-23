@@ -2,15 +2,13 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::autostart::{self, Status};
-use crate::hotkey::{self, Action};
-use crate::{system, windows};
+use crate::{hotkey, system, windows};
 
 /// The label `tauri.conf.json` gives the window of the settings.
 const LABEL: &str = "settings";
@@ -26,9 +24,8 @@ const REPOSITORY: &str = "https://github.com/koki-develop/hako";
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    /// What the hotkey of each action reads as. `hotkey.rs` changes and keeps
-    /// them.
-    hotkeys: BTreeMap<Action, String>,
+    /// `hotkey.rs` changes and keeps them.
+    hotkeys: hotkey::Names,
     /// Whether macOS starts Hako at login. macOS keeps it.
     launch_at_login: bool,
 }
@@ -42,14 +39,14 @@ pub struct Change {
 
 /// Where the settings are kept.
 trait Kept {
-    fn hotkeys(&self) -> BTreeMap<Action, String>;
+    fn hotkeys(&self) -> hotkey::Names;
     fn launches_at_login(&self) -> bool;
     /// Gives what macOS says of it then, which may not be what was asked.
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String>;
 }
 
 impl Kept for AppHandle {
-    fn hotkeys(&self) -> BTreeMap<Action, String> {
+    fn hotkeys(&self) -> hotkey::Names {
         hotkey::names(self)
     }
 
@@ -120,6 +117,7 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
+    use crate::hotkey::Action;
 
     /// Keeps the settings in memory, and what was set.
     #[derive(Default)]
@@ -130,8 +128,8 @@ mod tests {
     }
 
     impl Kept for Memory {
-        fn hotkeys(&self) -> BTreeMap<Action, String> {
-            BTreeMap::from([(Action::Launcher, "⌥ Space".to_owned())])
+        fn hotkeys(&self) -> hotkey::Names {
+            [(Action::Launcher, Some("⌥ Space".to_owned()))].into()
         }
 
         fn launches_at_login(&self) -> bool {

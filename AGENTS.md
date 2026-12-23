@@ -6,7 +6,7 @@ Everyday tools in one box for macOS. Hako lives in the menu bar: a hotkey, Optio
 
 Read the `AGENTS.md` of a folder before changing anything in it. Some agents load it by themselves and some do not.
 
-- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`, and for the icon `src-tauri/icons/AGENTS.md`
+- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`, for the icon `src-tauri/icons/AGENTS.md` and for signing `src-tauri/signing/AGENTS.md`
 - `src/`: the pages, one folder for each window. `src/AGENTS.md`
 - `checks/`: Swift tests that drive the built app on a Mac. `checks/AGENTS.md`
 - `.github/`: CI, signing and releases, with the steps for a release that failed. `.github/AGENTS.md`
