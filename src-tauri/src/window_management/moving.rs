@@ -3,9 +3,7 @@
 //! read again, and what came of it decides what is written next. Nothing here asks
 //! macOS anything: that goes through [`Window`].
 
-use super::target::{
-    self, Place, Screen, Side, corner, has_corner, has_size, is_same, overhang, target,
-};
+use super::target::{self, Place, Screen, Side, corner, has_corner, has_size, is_same, target};
 use crate::placement::{Frame, Point};
 
 /// Why a window did not get where it was to go.
@@ -174,51 +172,24 @@ impl<W: Window> Way<'_, W> {
         if !resizes {
             return self.put(before);
         }
+        // The size goes first, as Rectangle has it: one that reaches out of the bottom of the
+        // display, as a tall window sent to the bottom half would, does not get lower.
         let mut now = before;
-        if self.is_size_first(before) {
+        if !has_size(now, self.target) {
             self.resize()?;
             now = self.window.frame()?;
-            // What it lacks may be for where it is, and it gets that once it is there.
-            now = self.put(Frame {
-                width: now.width.max(self.target.width),
-                height: now.height.max(self.target.height),
-                ..now
-            })?;
-        } else {
-            let corner = Point {
-                x: self.target.x,
-                y: self.target.y,
-            };
-            if !has_corner(now, corner) {
-                self.window.move_to(corner)?;
-                now = self.window.frame()?;
-            }
         }
+        // What it lacks may be for where it is, and it gets that once it is there.
+        now = self.put(Frame {
+            width: now.width.max(self.target.width),
+            height: now.height.max(self.target.height),
+            ..now
+        })?;
         if !has_size(now, self.target) {
             self.resize()?;
             now = self.window.frame()?;
         }
         self.put(now)
-    }
-
-    /// Of the two it is what has the window reach out of the area less in between, as
-    /// macOS would push it back in.
-    fn is_size_first(&self, before: Frame) -> bool {
-        if has_size(before, self.target) {
-            return false;
-        }
-        let with_size = Frame {
-            x: before.x,
-            y: before.y,
-            ..self.target
-        };
-        let with_corner = Frame {
-            x: self.target.x,
-            y: self.target.y,
-            ..before
-        };
-        overhang(before, self.area) > 1.0
-            || overhang(with_size, self.area) <= overhang(with_corner, self.area)
     }
 
     fn resize(&self) -> Result<(), Stays> {
@@ -567,10 +538,8 @@ mod tests {
         }
     }
 
-    /// The other way round, the window would reach out of the display in between, and
-    /// macOS would push it back in.
     #[test]
-    fn what_keeps_the_window_on_the_display_is_written_first() {
+    fn the_size_is_written_first_and_once_more_when_it_lacks_some() {
         let half = |place| target(place, AREA);
         let far_right = frame(1500.0, 200.0, 800.0, 600.0);
         let cases = [
@@ -582,7 +551,11 @@ mod tests {
             (
                 half(Place::RightHalf),
                 Place::TopHalf,
-                vec![Did::Corner(0.0, 25.0), Did::Size(1920.0, 527.0)],
+                vec![
+                    Did::Size(1920.0, 527.0),
+                    Did::Corner(0.0, 25.0),
+                    Did::Size(1920.0, 527.0),
+                ],
             ),
             (
                 half(Place::Maximized),
@@ -592,9 +565,12 @@ mod tests {
             (
                 SOMEWHERE,
                 Place::Maximized,
-                vec![Did::Corner(0.0, 25.0), Did::Size(1920.0, 1055.0)],
+                vec![
+                    Did::Size(1920.0, 1055.0),
+                    Did::Corner(0.0, 25.0),
+                    Did::Size(1920.0, 1055.0),
+                ],
             ),
-            // It reaches out already, and gets the size it lacks once it is inside.
             (
                 far_right,
                 Place::LeftHalf,

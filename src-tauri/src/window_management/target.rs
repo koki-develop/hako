@@ -155,14 +155,6 @@ pub fn is_same(one: Frame, other: Frame) -> bool {
     ) && has_size(one, other)
 }
 
-/// How far a window reaches out of the area, in points along both ways.
-pub fn overhang(frame: Frame, area: Frame) -> f64 {
-    let out = |start: f64, length: f64, area_start: f64, area_length: f64| {
-        (area_start - start).max(0.0) + (start + length - area_start - area_length).max(0.0)
-    };
-    out(frame.x, frame.width, area.x, area.width) + out(frame.y, frame.height, area.y, area.height)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,12 +288,5 @@ mod tests {
     #[test]
     fn a_window_a_point_off_is_where_it_was_sent() {
         assert_eq!(corners(501.0, 799.0)[1], (600.0, 50.0));
-    }
-
-    #[test]
-    fn counts_how_far_a_window_reaches_out() {
-        let area = frame(100.0, 50.0, 1000.0, 800.0);
-        assert_eq!(overhang(area, area), 0.0);
-        assert_eq!(overhang(frame(90.0, 60.0, 1100.0, 800.0), area), 110.0);
     }
 }
