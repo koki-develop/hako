@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { loaded } from "../loaded";
 import {
   firstClips,
   launcherTurned,
@@ -13,7 +14,6 @@ import {
 import { Clipboard } from "./clipboard/Clipboard";
 import type { First } from "./clipboard/useWhole";
 import Launcher, { type LauncherHandle } from "./Launcher";
-import { loaded } from "./loaded";
 
 // How long the page waits for the pictures of the history before it shows without
 // them.

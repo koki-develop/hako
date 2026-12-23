@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use super::catalog::App;
 use crate::icons::Changed;
@@ -79,7 +78,7 @@ pub fn collect(
                 path.clone(),
                 &display_name(&path),
                 &other_names,
-                changed(&path),
+                Changed::of(&path),
                 look,
             ));
         }
@@ -119,24 +118,6 @@ fn is_bundle(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == "app") && path.is_dir()
 }
 
-/// When the app last changed in the ways that tell its icon may have: its
-/// folder and its Info.plist. macOS reads the icon again when the folder
-/// changes, which setting or removing a custom icon does, and so do an update
-/// that replaces the app and the end of a copy that keeps the times of the
-/// original, as the Finder's does. An update that rewrites the Info.plist in
-/// place leaves the folder as it was.
-fn changed(app: &Path) -> Changed {
-    let modified = |path: &Path| {
-        fs::metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH)
-    };
-    Changed {
-        folder: modified(app),
-        info_plist: modified(&app.join("Contents/Info.plist")),
-    }
-}
-
 /// What an app says of itself in its Info.plist: nothing when it cannot be
 /// read.
 #[derive(Default)]
@@ -170,7 +151,7 @@ fn info(app: &Path) -> Info {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use super::*;
     use crate::apps::catalog::Catalog;

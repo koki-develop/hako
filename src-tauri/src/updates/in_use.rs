@@ -13,7 +13,9 @@ const REST: Duration = Duration::from_secs(60);
 #[derive(Clone, Debug)]
 pub struct Signs {
     pub launcher_shown: bool,
-    /// Whether any window besides the launcher is open.
+    /// Whether the list to switch between windows shows, or macOS takes a picture for it.
+    pub switching: bool,
+    /// Whether any window besides those two is open.
     pub window_open: bool,
     /// How long the user has not touched the keyboard, the mouse or the
     /// trackpad, in any app.
@@ -30,6 +32,7 @@ pub struct Signs {
 
 pub fn in_use(signs: &Signs) -> bool {
     signs.launcher_shown
+        || signs.switching
         || signs.window_open
         || signs.untouched < REST
         || !signs.desktop_on_screen
@@ -42,6 +45,7 @@ mod tests {
 
     const LEFT_ALONE: Signs = Signs {
         launcher_shown: false,
+        switching: false,
         window_open: false,
         untouched: REST,
         desktop_on_screen: true,
@@ -58,6 +62,10 @@ mod tests {
         for signs in [
             Signs {
                 launcher_shown: true,
+                ..LEFT_ALONE
+            },
+            Signs {
+                switching: true,
                 ..LEFT_ALONE
             },
             Signs {

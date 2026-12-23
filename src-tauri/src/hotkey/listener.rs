@@ -106,6 +106,8 @@ struct Hold<A> {
     hotkey: Hotkey,
     /// Nothing until it is registered, and when macOS did not take it.
     id: Option<u32>,
+    /// Whether it is to be registered again after [`Listener::pause`].
+    paused: bool,
 }
 
 enum Stage<A, T> {
@@ -139,6 +141,8 @@ pub struct Listener<M, A, T> {
     last_id: u32,
     holds: Vec<Hold<A>>,
     stage: Option<Stage<A, T>>,
+    /// What is registered while the others are paused.
+    extra: Option<u32>,
 }
 
 impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
@@ -148,6 +152,7 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
             last_id: 0,
             holds: Vec::new(),
             stage: None,
+            extra: None,
         }
     }
 
@@ -191,6 +196,50 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
                 (action, registered)
             })
             .collect()
+    }
+
+    /// Lets go of the hotkeys until [`Listener::resume`], but for those of the actions that
+    /// `stay`, and has macOS tell of `extra` in their place ([`Listener::is_extra`]). Those
+    /// that were not listened for stay so.
+    pub fn pause(&mut self, stay: impl Fn(&A) -> bool, extra: Option<Hotkey>) {
+        self.resume();
+        for hold in &mut self.holds {
+            if !stay(&hold.action)
+                && let Some(id) = hold.id.take()
+            {
+                self.mac.unregister(id);
+                hold.paused = true;
+            }
+        }
+        self.extra = extra.and_then(|extra| {
+            let registered = self.register(extra.into());
+            registered
+                .inspect_err(|error| {
+                    log::error!("failed to register a hotkey for a while: {error}")
+                })
+                .ok()
+        });
+    }
+
+    pub fn resume(&mut self) {
+        if let Some(extra) = self.extra.take() {
+            self.mac.unregister(extra);
+        }
+        let paused: Vec<_> = self
+            .holds
+            .iter()
+            .filter(|hold| hold.paused)
+            .map(|hold| (hold.action.clone(), hold.hotkey))
+            .collect();
+        for (action, hotkey) in paused {
+            if let Err(error) = self.change(&action, hotkey) {
+                log::error!("failed to register a hotkey again: {error}");
+            }
+        }
+    }
+
+    pub fn is_extra(&self, id: u32) -> bool {
+        self.extra == Some(id)
     }
 
     pub fn hotkey(&self, action: &A) -> Option<Hotkey> {
@@ -447,7 +496,12 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
         if let Some(before) = self.drop_hold(&action) {
             self.mac.unregister(before);
         }
-        self.holds.push(Hold { action, hotkey, id });
+        self.holds.push(Hold {
+            action,
+            hotkey,
+            id,
+            paused: false,
+        });
     }
 
     /// Leaves the action without a hotkey, and gives what it is registered under.
@@ -651,6 +705,49 @@ mod tests {
         let heard = listener.hotkey_pressed(mac.id_of(hotkey));
         assert_eq!(heard.act, Some(Action::Launcher));
         assert_eq!(heard.ended, None);
+    }
+
+    #[test]
+    fn pauses_what_is_not_to_stay_and_goes_on_with_it_after() {
+        let mac = Rc::new(FakeMac::default());
+        let mut listener: Listener<_, _, ()> = Listener::new(Rc::clone(&mac));
+        let [launcher, history, app, extra] = [(SPACE, "⌥"), (V, "⇧⌘"), (UP, "⌥"), (TAB, "⇧⌥")]
+            .map(|(key, held)| keys(key, held).hotkey);
+        listener.start([
+            (Action::Launcher, Kept::First(launcher)),
+            (Action::History, Kept::First(history)),
+            (Action::App("Notes"), Kept::Chosen(Some(app))),
+        ]);
+        // The one of the app is not listened for yet.
+        listener.listen(|action| *action != Action::App("Notes"));
+
+        listener.pause(|action| *action == Action::Launcher, Some(extra));
+        assert_eq!(mac.now(), [launcher, extra]);
+        assert!(listener.is_extra(mac.id_of(extra)));
+        assert!(!listener.is_extra(mac.id_of(launcher)));
+        assert_eq!(listener.hotkey(&Action::History), Some(history));
+
+        for _ in 0..2 {
+            listener.resume();
+            assert_eq!(mac.now(), [launcher, history]);
+        }
+        let act = listener.hotkey_pressed(mac.id_of(history)).act;
+        assert_eq!(act, Some(Action::History));
+    }
+
+    #[test]
+    fn pausing_twice_loses_none() {
+        let mac = Rc::new(FakeMac::default());
+        let mut listener: Listener<_, _, ()> = Listener::new(Rc::clone(&mac));
+        let history = keys(V, "⇧⌘").hotkey;
+        listener.start([(Action::History, Kept::First(history))]);
+        listener.listen(|_| true);
+        for _ in 0..2 {
+            listener.pause(|_| false, None);
+            assert_eq!(mac.now(), []);
+        }
+        listener.resume();
+        assert_eq!(mac.now(), [history]);
     }
 
     #[test]

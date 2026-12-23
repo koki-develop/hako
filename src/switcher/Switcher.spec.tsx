@@ -1,0 +1,117 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { Heard, Tile } from "./backend";
+import { Switcher } from "./Switcher";
+
+let calls: { command: string; args: unknown }[];
+
+beforeEach(() => {
+  calls = [];
+  mockIPC(
+    (command, args) => {
+      calls.push({ command, args });
+    },
+    { shouldMockEvents: true },
+  );
+  // jsdom loads no image.
+  vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+});
+
+function tile(id: number, more: Partial<Tile> = {}): Tile {
+  return {
+    id,
+    title: `窓 ${id}`,
+    icon: `icon:${id}`,
+    picture: `window:${id}`,
+    left: id * 100,
+    top: 0,
+    width: 96,
+    pictureWidth: 76,
+    pictureHeight: 50,
+    ...more,
+  };
+}
+
+async function open() {
+  render(<Switcher />);
+  await waitFor(() => expect(called("switcher_ready")).toHaveLength(1));
+}
+
+function tell(heard: Heard) {
+  return act(() => emit("switcher", heard));
+}
+
+function draw(round: number, tiles: Tile[]) {
+  return tell({ kind: "draw", round, roomHeight: 60, tiles, chosen: tiles[1].id, scrolled: 0 });
+}
+
+function called(command: string) {
+  return calls.filter((call) => call.command === command);
+}
+
+function chosen() {
+  return screen.getByRole("option", { selected: true });
+}
+
+test("draws the windows with the chosen one, and says so once", async () => {
+  await open();
+  await draw(1, [tile(1), tile(2), tile(3)]);
+
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "窓 1",
+    "窓 2",
+    "窓 3",
+  ]);
+  expect(chosen().textContent).toBe("窓 2");
+  await waitFor(() => expect(called("switcher_drawn")).toHaveLength(1));
+  expect(called("switcher_drawn")[0].args).toEqual({ round: 1 });
+});
+
+test("moves the choice, and scrolls to it", async () => {
+  await open();
+  await draw(1, [tile(1), tile(2), tile(3)]);
+  await tell({ kind: "choose", round: 1, chosen: 3, scrolled: 140 });
+
+  expect(chosen().textContent).toBe("窓 3");
+  expect(screen.getByRole("listbox").getAttribute("aria-activedescendant")).toBe(chosen().id);
+  expect(chosen().parentElement?.style.transform).toBe("translateY(-140px)");
+});
+
+test("a choice in a list that is over changes nothing in the next", async () => {
+  await open();
+  await draw(2, [tile(1), tile(2), tile(3)]);
+  await tell({ kind: "choose", round: 1, chosen: 3, scrolled: 0 });
+
+  expect(chosen().textContent).toBe("窓 2");
+});
+
+test("shows the icon of the app until there is a picture", async () => {
+  await open();
+  await draw(1, [tile(1, { picture: null }), tile(2)]);
+  const first = screen.getAllByRole("option")[0];
+  const sources = () => Array.from(first.querySelectorAll("img"), (image) => image.src);
+  expect(sources()).toEqual(["icon:1", "icon:1"]);
+
+  await tell({ kind: "picture", id: 1, picture: "window:1?2" });
+  expect(sources()).toEqual(["window:1?2", "icon:1"]);
+});
+
+test("a click switches to the window", async () => {
+  await open();
+  await draw(1, [tile(1), tile(2)]);
+  fireEvent.click(screen.getAllByRole("option")[0]);
+
+  expect(called("switch_to")[0].args).toEqual({ id: 1 });
+});
+
+test("keeps nothing of the windows once it is over", async () => {
+  await open();
+  await draw(1, [tile(1), tile(2)]);
+  await tell({ kind: "over" });
+  await tell({ kind: "picture", id: 1, picture: "window:1?2" });
+
+  expect(screen.getByRole("listbox").childElementCount).toBe(0);
+});

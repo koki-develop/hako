@@ -203,9 +203,12 @@ mod imp {
             self.with(|made| made.panel.isKeyWindow())
         }
 
-        /// Shows the panel and gives it the keyboard.
+        /// Shows the panel and gives it the keyboard, also when it is there out of
+        /// sight.
         pub fn show(self) -> Result<(), String> {
             self.with(|made| {
+                made.panel.setIgnoresMouseEvents(false);
+                made.panel.setAlphaValue(1.0);
                 made.panel.makeKeyAndOrderFront(None);
                 let mut clicks = made.clicks.borrow_mut();
                 if clicks.is_none() {
@@ -214,7 +217,7 @@ mod imp {
             })
         }
 
-        /// Hides the panel. The keyboard goes to the window of the app in
+        /// Hides the panel, also when it is there out of sight. The keyboard goes to the window of the app in
         /// front that had it.
         pub fn hide(self) -> Result<(), String> {
             self.with(|made| {
@@ -244,16 +247,6 @@ mod imp {
             })
         }
 
-        /// Takes the panel off the screen and gives it back what `show_unseen`
-        /// took, so that it shows as any other time.
-        pub fn hide_unseen(self) -> Result<(), String> {
-            self.with(|made| {
-                made.panel.orderOut(None);
-                made.panel.setIgnoresMouseEvents(false);
-                made.panel.setAlphaValue(1.0);
-            })
-        }
-
         /// How wide the panel is, in points.
         pub fn width(self) -> Result<f64, String> {
             self.with(|made| made.panel.frame().size.width)
@@ -271,15 +264,22 @@ mod imp {
             self.with(|made| made.panel.setFrameTopLeftPoint(point))
         }
 
-        /// Makes the panel as tall as `height`, in points, keeping its top edge
-        /// where it is.
-        pub fn set_height(self, height: f64) -> Result<(), String> {
+        /// Makes the panel that large, in points, keeping its top left corner where it
+        /// is.
+        pub fn set_size(self, width: f64, height: f64) -> Result<(), String> {
             self.with(|made| {
                 let mut frame = made.panel.frame();
                 frame.origin.y += frame.size.height - height;
+                frame.size.width = width;
                 frame.size.height = height;
                 made.panel.setFrame_display(frame, true);
             })
+        }
+
+        /// Makes the panel as tall as `height`, in points, keeping its top edge
+        /// where it is.
+        pub fn set_height(self, height: f64) -> Result<(), String> {
+            self.set_size(self.width()?, height)
         }
 
         /// Has macOS draw the panel's shadow again in the panel's shape, now and
@@ -416,15 +416,15 @@ mod imp {
             Ok(())
         }
 
-        pub fn hide_unseen(self) -> Result<(), String> {
-            Ok(())
-        }
-
         pub fn width(self) -> Result<f64, String> {
             Ok(0.0)
         }
 
         pub fn place(self, _x: f64, _y: f64) -> Result<(), String> {
+            Ok(())
+        }
+
+        pub fn set_size(self, _width: f64, _height: f64) -> Result<(), String> {
             Ok(())
         }
 

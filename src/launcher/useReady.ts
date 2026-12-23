@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef } from "react";
 
+import { loaded } from "../loaded";
 import { launcherReady } from "./backend";
-import { loaded } from "./loaded";
 import type { Results } from "./results";
 
 // How long the page waits for the icons of its rows before it says it is

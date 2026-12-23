@@ -87,7 +87,7 @@ pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
         let mut waiting = Waiting::default();
         loop {
             std::thread::sleep(EVERY);
-            if permission == Permission::ControlApps {
+            if permission != Permission::ReadClipboard {
                 control::look();
             }
             let looked = app.clone();

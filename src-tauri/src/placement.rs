@@ -48,10 +48,21 @@ pub fn centre(
     window_height: f64,
 ) -> Point {
     let screen = Frame::under(cursor, primary, displays);
-    Point {
-        x: (screen.x + (screen.width - window_width) / 2.0).round(),
-        y: (screen.y + (screen.height - window_height) / 2.0).round(),
-    }
+    screen.centre(window_width, window_height)
+}
+
+/// The display under the cursor, which is found as for the launcher.
+pub fn under(cursor: Point, primary: Display, displays: &[Display]) -> Display {
+    let cursor = Point {
+        x: cursor.x / primary.scale_factor,
+        y: cursor.y / primary.scale_factor,
+    };
+    the_one_with(cursor, displays).unwrap_or(primary)
+}
+
+fn the_one_with(point: Point, displays: &[Display]) -> Option<Display> {
+    let holds = |display: &&Display| Frame::of(**display).contains(point);
+    displays.iter().find(holds).copied()
 }
 
 /// How far a window is from what it is beside.
@@ -106,18 +117,11 @@ impl Frame {
     /// The display under the cursor, or `primary` when it is on none. The
     /// cursor is in the units of [`launcher_position`].
     fn under(cursor: Point, primary: Display, displays: &[Display]) -> Self {
-        let cursor = Point {
-            x: cursor.x / primary.scale_factor,
-            y: cursor.y / primary.scale_factor,
-        };
-        Self::of_the_one_with(cursor, displays).unwrap_or_else(|| Self::of(primary))
+        Self::of(under(cursor, primary, displays))
     }
 
     fn of_the_one_with(point: Point, displays: &[Display]) -> Option<Self> {
-        displays
-            .iter()
-            .map(|display| Self::of(*display))
-            .find(|screen| screen.contains(point))
+        the_one_with(point, displays).map(Self::of)
     }
 
     fn middle(&self) -> Point {
@@ -127,7 +131,15 @@ impl Frame {
         }
     }
 
-    fn of(display: Display) -> Self {
+    /// The top-left corner for a window of that size in the middle.
+    pub fn centre(&self, width: f64, height: f64) -> Point {
+        Point {
+            x: (self.x + (self.width - width) / 2.0).round(),
+            y: (self.y + (self.height - height) / 2.0).round(),
+        }
+    }
+
+    pub fn of(display: Display) -> Self {
         Self {
             x: f64::from(display.x) / display.scale_factor,
             y: f64::from(display.y) / display.scale_factor,

@@ -1,5 +1,5 @@
 //! What only macOS can do for the permissions: tell whether Hako may control
-//! other apps, ask for it, find the window of System Settings, and keep the steps
+//! other apps and see the screen, ask for it, find the window of System Settings, and keep the steps
 //! beside it from taking its place.
 
 #[cfg(target_os = "macos")]
@@ -10,7 +10,10 @@ mod imp {
     use objc2::{msg_send, sel};
     use objc2_app_kit::{NSRunningApplication, NSWindow};
     use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
-    use objc2_core_graphics::{CGRequestPostEventAccess, CGWindowListOption, kCGNullWindowID};
+    use objc2_core_graphics::{
+        CGPreflightScreenCaptureAccess, CGRequestPostEventAccess, CGRequestScreenCaptureAccess,
+        CGWindowListOption, kCGNullWindowID,
+    };
     use objc2_foundation::ns_string;
     use tauri::WebviewWindow;
 
@@ -36,6 +39,17 @@ mod imp {
         } else {
             Control::None
         }
+    }
+
+    /// It is right as this process starts, and not once the user changed it since.
+    pub fn sees_screen() -> bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    /// Has macOS ask the user, and list Hako in System Settings. Once they answered, it
+    /// asks no more.
+    pub fn ask_to_see_screen() {
+        CGRequestScreenCaptureAccess();
     }
 
     /// Has macOS ask the user. From 27.3 on it lists Hako among the apps that
@@ -154,6 +168,12 @@ mod imp {
         Control::None
     }
 
+    pub fn sees_screen() -> bool {
+        false
+    }
+
+    pub fn ask_to_see_screen() {}
+
     pub fn ask_to_control_apps() {}
 
     pub fn settings() -> Option<Settings> {
@@ -170,5 +190,6 @@ mod imp {
 }
 
 pub use imp::{
-    ask_to_control_apps, control, keep_behind_on_click, settings, tells_all_apps_from_some,
+    ask_to_control_apps, ask_to_see_screen, control, keep_behind_on_click, sees_screen, settings,
+    tells_all_apps_from_some,
 };

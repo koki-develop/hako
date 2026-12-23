@@ -436,3 +436,15 @@ test("a page that goes away while it waits for keys stops it", async () => {
   cleanup();
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
 });
+
+test("offers the hotkey to switch between windows only where macOS lets Hako do so", async () => {
+  await start();
+  expect(screen.queryByRole("button", { name: "ウィンドウ" })).toBeNull();
+  cleanup();
+
+  kept = { ...kept, hotkeys: { ...kept.hotkeys, switcher: "⌥ ⇥" } };
+  await start();
+  show("ウィンドウ");
+  fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える ⌥ ⇥" }));
+  expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
+});

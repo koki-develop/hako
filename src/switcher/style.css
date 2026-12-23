@@ -1,0 +1,83 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+/* The window itself draws the glass, so the page stays see-through. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The sizes here are those `src-tauri/src/switcher/layout.rs` reckons with. */
+.windows {
+  height: 100%;
+  overflow: hidden;
+  outline: 0;
+}
+
+.rows {
+  position: relative;
+  margin: 12px;
+}
+
+.tile {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 10px 10px 0;
+  border-radius: 12px;
+  color: CanvasText;
+  cursor: default;
+}
+
+.tile[aria-selected="true"] {
+  background: light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 20%));
+  box-shadow: inset 0 0 0 3px light-dark(rgb(0 0 0 / 82%), rgb(255 255 255 / 92%));
+}
+
+.room {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The corners of a picture are clear where those of the window are round. */
+.picture {
+  display: block;
+  filter: drop-shadow(0 0 0.5px light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 50%)))
+    drop-shadow(0 2px 7px light-dark(rgb(0 0 0 / 20%), transparent));
+}
+
+.picture.none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, CanvasText 8%, transparent);
+  filter: none;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  font-size: 13px;
+}
+
+.name img {
+  flex: none;
+}
+
+.name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
