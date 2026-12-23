@@ -131,8 +131,9 @@ fn in_front(id: Id) -> bool {
 }
 
 /// Goes to the window as the switcher does, and waits until the user can type in it.
+#[track_caller]
 fn go(target: &TestApp, title: &str, id: Id, from: App) {
-    let window = listed(id).expect("the window is listed");
+    let window = listed(id).unwrap_or_else(|| panic!("{title} is not listed"));
     target.forget();
     bring(&window, Some(from), || true).unwrap_or_else(|why| panic!("{title}: {why}"));
     target.heard("in", title);
@@ -340,6 +341,7 @@ fn goes_to_any_window_of_other_apps_and_has_their_pictures() {
     // To another desktop, and back.
     let home = active_desktop();
     let third = one.open("third");
+    once("the new one is listed", || listed(third).is_some());
     go(&one, "third", third, one.app());
     go(&one, "first", first, one.app());
     one.tell("fill", "first");
