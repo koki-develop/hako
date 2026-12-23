@@ -6,6 +6,8 @@ import {
   type Clips,
   deleteAllClips,
   deleteClip,
+  type Found,
+  findFiles,
   hideLauncher,
   onClipsChanged,
   onLauncherShown,
@@ -20,6 +22,7 @@ import { usePointAt } from "../usePointAt";
 import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
 import { answered, clipsOf, fresh, type Listed, selectedClip } from "./clips";
+import { Line } from "./Line";
 import { copiedAt } from "./time";
 import { Whole } from "./Whole";
 
@@ -29,6 +32,9 @@ const LIST_ID = "clips";
 const DELETE: Shortcut = { key: "x", name: "⌘X" };
 // How much of the text in sight stays there when it is scrolled by a page.
 const PAGE = 0.9;
+// How long a clip is selected before it is asked where its files are, which starts a
+// process that nothing stops: not while the selection only passes over it.
+const REST_MS = 150;
 
 // The whole of a clip, once it is read.
 export type Read = { id: number; clip: WholeClip | null };
@@ -49,6 +55,8 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
   const [query, setQuery] = useState("");
   const [listed, setListed] = useState<Listed>(() => fresh("", first.clips));
   const [read, setRead] = useState(first.read);
+  // Where the files of the clips that were selected are.
+  const [found, setFound] = useState<ReadonlyMap<number, Found[]>>(new Map());
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
   const wholeRef = useRef<HTMLDivElement>(null);
@@ -92,26 +100,42 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
 
   useKeepFocus(inputRef, true);
 
-  // Reads the whole of the selected clip, with what the text finds in it marked.
+  // Reads the whole of the selected clip, with what the text finds in it marked, and
+  // again when the history changes: an image can have its picture now.
   const selected = selectedClip(listed);
   const selectedId = selected?.id;
-  const found = listed.query;
-  const readFirst = useRef(first.read?.id);
+  const { query: searched, answer } = listed;
+  const readFirst = useRef(first.read && first.clips);
   useEffect(() => {
     if (selectedId === undefined) return;
     // The page came with it.
-    if (readFirst.current === selectedId && found === "") return;
+    if (readFirst.current === answer && selectedId === first.read?.id) return;
     readFirst.current = undefined;
     let left = false;
-    void readClip(selectedId, found).then((clip) => {
+    void readClip(selectedId, searched).then((clip) => {
       if (!left) setRead({ id: selectedId, clip });
     });
     return () => {
       left = true;
     };
-  }, [selectedId, found]);
+  }, [selectedId, searched, answer, first]);
   // The one read before is not shown for the one selected now.
   const whole = read !== undefined && read.id === selectedId ? read.clip : null;
+
+  // Looks where the files of the selected clip are. When that cannot be told, they
+  // stay where they were.
+  const hasFiles = selected?.kind === "files";
+  useEffect(() => {
+    if (selectedId === undefined || !hasFiles) return;
+    const rest = setTimeout(() => {
+      findFiles(selectedId).then(
+        (files) => setFound((current) => new Map(current).set(selectedId, files)),
+        () => {},
+      );
+    }, REST_MS);
+    return () => clearTimeout(rest);
+  }, [selectedId, hasFiles]);
+  const isGone = ({ id }: Clip) => found.get(id)?.includes(null) ?? false;
 
   const close = useCallback(() => {
     setOpen(undefined);
@@ -185,8 +209,7 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
 
     if (event.key === "PageDown" || event.key === "PageUp") {
       event.preventDefault();
-      const page = (wholeRef.current?.clientHeight ?? 0) * PAGE;
-      wholeRef.current?.scrollBy(0, event.key === "PageDown" ? page : -page);
+      if (wholeRef.current) scrollByPage(wholeRef.current, event.key === "PageDown" ? 1 : -1);
       return;
     }
 
@@ -257,12 +280,17 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
               row={(index) => ({
                 id: rowId(clips[index]),
                 onClick: () => see(index - listed.view.selected),
-                content: <span className="hit-name">{clips[index].line}</span>,
+                content: <Line clip={clips[index]} isGone={isGone(clips[index])} />,
               })}
             />
             <div className="selected">
               {/* Each clip has its own, so that it starts at its top. */}
-              <Whole key={selected.id} clip={whole ?? undefined} scrollerRef={wholeRef} />
+              <Whole
+                key={selected.id}
+                clip={whole ?? undefined}
+                found={found.get(selected.id)}
+                scrollerRef={wholeRef}
+              />
               <div className="footer">
                 <span className="copied">
                   {whole?.app && <span className="copied-app">{whole.app}</span>}
@@ -296,6 +324,16 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
       </div>
     </div>
   );
+}
+
+// A wide image is scrolled to the side.
+function scrollByPage(scroller: HTMLElement, pages: 1 | -1) {
+  const { clientHeight, scrollHeight, clientWidth, scrollWidth } = scroller;
+  if (scrollHeight <= clientHeight && scrollWidth > clientWidth) {
+    scroller.scrollBy(pages * clientWidth * PAGE, 0);
+  } else {
+    scroller.scrollBy(0, pages * clientHeight * PAGE);
+  }
 }
 
 function nothingToShow(answer: Clips): string | undefined {

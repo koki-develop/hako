@@ -11,6 +11,11 @@ import {
 } from "./backend";
 import { Clipboard, type First } from "./clipboard/Clipboard";
 import Launcher, { type LauncherHandle } from "./Launcher";
+import { loaded } from "./loaded";
+
+// How long the page waits for the pictures of the history before it shows without
+// them.
+const PICTURE_WAIT_MS = 100;
 
 type Screen = { of: "items"; round: number } | { of: "clipboard"; round: number; first: First };
 
@@ -52,7 +57,10 @@ export function Screens() {
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || round === 0) return;
-    void launcherTurned(round, Math.ceil(root.getBoundingClientRect().height));
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    const pictures = Array.from(root.querySelectorAll<HTMLImageElement>(".clipboard img"));
+    if (pictures.length === 0) void launcherTurned(round, height);
+    else void loaded(pictures, PICTURE_WAIT_MS).then(() => launcherTurned(round, height));
   }, [round]);
 
   return (
