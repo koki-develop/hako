@@ -71,6 +71,10 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
+    // Before anything of an app: this process is there to read the clipboard.
+    if clipboard::read_if_asked(std::env::args()) {
+        return;
+    }
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();
@@ -86,6 +90,7 @@ pub fn run() {
             vec![Box::new(apps), Box::new(commands::Commands::new())],
             usage,
         ))
+        .manage(clipboard::screen::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
         .manage(welcome::State::default())
@@ -99,6 +104,12 @@ pub fn run() {
             launcher::resize_launcher,
             launcher::launcher_ready,
             launcher::launcher_drawn,
+            launcher::launcher_turned,
+            clipboard::screen::first_clips,
+            clipboard::screen::search_clips,
+            clipboard::screen::read_clip,
+            clipboard::screen::delete_clip,
+            clipboard::screen::delete_all_clips,
             items::search_items,
             items::run_item,
             logging::record_page_error,
@@ -145,6 +156,7 @@ pub fn run() {
             if let Err(error) = hotkey::start(app) {
                 log::error!("failed to get the global hotkeys ready: {error}");
             }
+            clipboard::record_whether_allowed();
             tray::build(app)?;
             updates::start(app);
             icon_style.watch_icon_style(app);
@@ -157,7 +169,7 @@ pub fn run() {
                 hotkey::listen(app);
             }
             if shown == Shown::Launcher {
-                launcher::show(app);
+                launcher::show(app, launcher::Screen::Items);
             }
             Ok(())
         });
@@ -182,7 +194,7 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::is_any_open(app)
         {
-            launcher::show(app);
+            launcher::show(app, launcher::Screen::Items);
         }
     });
     #[cfg(not(target_os = "macos"))]

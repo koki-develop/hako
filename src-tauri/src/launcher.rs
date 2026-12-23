@@ -3,6 +3,7 @@
 mod panel;
 mod platform;
 mod readiness;
+mod turns;
 
 use std::sync::{Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
@@ -10,10 +11,12 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
 use crate::placement::{self, Point};
-use crate::{displays, items, windows};
+use crate::{clipboard, displays, items, windows};
 use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
+pub use turns::Screen;
+use turns::{Do, Turn, Turns};
 
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "launcher";
@@ -33,15 +36,20 @@ const HIDDEN_EVENT: &str = "launcher-hidden";
 /// say when it has, with `launcher_drawn`.
 const DRAW_EVENT: &str = "launcher-draw";
 
+/// Tells the webview to turn to another screen, with the number it says back
+/// with `launcher_turned` once what it shows is there, though not drawn yet.
+const TURN_EVENT: &str = "launcher-turn";
+
 /// How long the launcher waits for the page to draw out of sight before it
 /// goes on without: it is then shown as it comes, which a Mac where the page
 /// cannot draw out of sight still does.
 const DRAW_WAIT: Duration = Duration::from_secs(2);
 
-/// Whether the launcher can be shown yet, and when Hako started, which the
-/// record measures from.
+/// Whether the launcher can be shown yet, which screen its page shows, and when
+/// Hako started, which the record measures from.
 pub struct State {
     readiness: Mutex<Readiness>,
+    turns: Mutex<Turns>,
     started: Instant,
 }
 
@@ -49,6 +57,7 @@ impl State {
     pub fn new() -> State {
         State {
             readiness: Mutex::default(),
+            turns: Mutex::default(),
             started: Instant::now(),
         }
     }
@@ -89,23 +98,85 @@ pub fn finish(app: &AppHandle) {
     }
 }
 
-/// Shows the launcher on the display under the cursor and gives it the keyboard.
-/// The items are brought up to date meanwhile, so an app installed since the
-/// last time is found. Until the page has drawn once, the launcher would show
+/// Shows the launcher with the screen, on the display under the cursor, and
+/// gives it the keyboard. Until the page has drawn once, the launcher would show
 /// an empty window, so it is shown once the page has.
-pub fn show(app: &AppHandle) {
-    // The lock is let go before the panel is touched: macOS can tell of the
+pub fn show(app: &AppHandle, screen: Screen) {
+    // The locks are let go before the panel is touched: macOS can tell of the
     // keyboard while it is shown, and the launcher reads the state then.
-    let asked = readiness(app).show();
+    let asked = readiness(app).show(screen);
     match asked {
         Show::Now => {
-            if let Err(error) = try_show(app) {
-                log::error!("failed to show the launcher: {error}");
+            if let Some(visible) = is_visible() {
+                let asked = turns(app).show(screen, visible);
+                act(app, asked);
             }
         }
         Show::Later => log::info!("the launcher shows once its page has drawn"),
     }
-    items::refresh(app);
+    refresh(app, screen);
+}
+
+fn act(app: &AppHandle, asked: Do) {
+    match asked {
+        Do::Show => {
+            if let Err(error) = try_show(app) {
+                log::error!("failed to show the launcher: {error}");
+            }
+        }
+        Do::Hide => hide(app),
+        Do::Turn(turn) => ask_to_turn(app, turn),
+        Do::Wait => {}
+    }
+}
+
+/// The items are brought up to date each time they are asked for, so an app
+/// installed since the last time is found. The history is read anew by itself.
+fn refresh(app: &AppHandle, screen: Screen) {
+    if screen == Screen::Items {
+        items::refresh(app);
+    }
+}
+
+/// Asks the page to turn to a screen. The history is read for as long as the
+/// page is to show it, and no longer.
+fn ask_to_turn(app: &AppHandle, turn: Turn) {
+    match turn.to {
+        Screen::Items => clipboard::screen::turn_away(app),
+        Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
+    }
+    if let Err(error) = app.emit_to(WINDOW_LABEL, TURN_EVENT, turn) {
+        log::error!("failed to ask the webview to turn: {error}");
+    }
+}
+
+/// The page has what the screen shows, `height` points tall, and the window
+/// takes that height. The page has turned once it has drawn that too: shown any
+/// sooner, the window could have the screen before in its first frame.
+#[tauri::command]
+pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
+    if !turns(&app).is_turning(round) {
+        return;
+    }
+    resize_launcher(height);
+    let handle = app.clone();
+    let asked = platform::once_drawn(&window(&app), move || turned(&handle, round));
+    if let Err(error) = asked {
+        log::error!("failed to wait for the page to draw: {error}");
+    }
+}
+
+/// In a window that shows already the screen changes in place: showing it again
+/// would move it to the display under the cursor, and have the page take what was
+/// typed since for text of the last time.
+fn turned(app: &AppHandle, round: u64) {
+    let wanted = turns(app).turned(round);
+    if wanted == Some(true)
+        && is_visible() == Some(false)
+        && let Err(error) = try_show(app)
+    {
+        log::error!("failed to show the launcher: {error}");
+    }
 }
 
 /// Shows the launcher once a window of Hako that is closing is gone. When it is
@@ -118,9 +189,9 @@ pub fn show_after_a_window(app: &AppHandle) {
         let app = handle.clone();
         let asked = handle.run_on_main_thread(move || {
             if windows::is_any_open(&app) {
-                show(&app);
+                show(&app, Screen::Items);
             } else {
-                platform::once_not_in_front(move || show(&app));
+                platform::once_not_in_front(move || show(&app, Screen::Items));
             }
         });
         if let Err(error) = asked {
@@ -144,19 +215,31 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
-/// Shows the launcher, or hides it when it is showing. Until it is ready,
-/// nothing is on the screen to hide, so it is shown.
-pub fn toggle(app: &AppHandle) {
+/// Shows the launcher with the screen, or hides it when it is showing that
+/// screen. Until it is ready, nothing is on the screen to hide, so it is shown.
+pub fn toggle(app: &AppHandle, screen: Screen) {
     let ready = readiness(app).is_ready();
     if !ready {
-        show(app);
+        show(app, screen);
         return;
     }
-    match panel::is_visible() {
-        Ok(true) => hide(app),
-        Ok(false) => show(app),
-        Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
+    if let Some(visible) = is_visible() {
+        let asked = turns(app).toggle(screen, visible);
+        act(app, asked);
+        if asked != Do::Hide {
+            refresh(app, screen);
+        }
     }
+}
+
+/// Whether the launcher is showing, or `None` when that cannot be told, which is
+/// recorded.
+fn is_visible() -> Option<bool> {
+    panel::is_visible()
+        .inspect_err(|error| {
+            log::error!("failed to read whether the launcher is showing: {error}");
+        })
+        .ok()
 }
 
 /// Whether the launcher is showing, or cannot be told. It waits for the main
@@ -186,14 +269,12 @@ pub fn return_keyboard(app: &AppHandle) {
     let handle = app.clone();
     // On the main thread, which also shows the launcher, so that it cannot be
     // shown again between the look and the hiding.
-    let asked = app.run_on_main_thread(move || match panel::is_visible() {
-        Ok(true) => {}
-        Ok(false) => {
-            if let Err(error) = leave_the_front(&handle) {
-                log::error!("failed to give the keyboard back: {error}");
-            }
+    let asked = app.run_on_main_thread(move || {
+        if is_visible() == Some(false)
+            && let Err(error) = leave_the_front(&handle)
+        {
+            log::error!("failed to give the keyboard back: {error}");
         }
-        Err(error) => log::error!("failed to read whether the launcher is showing: {error}"),
     });
     if let Err(error) = asked {
         log::error!("failed to give the keyboard back: {error}");
@@ -260,8 +341,9 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
     if let Err(error) = panel::hide_unseen() {
         log::error!("failed to put the launcher out of sight: {error}");
     }
-    if wanted && let Err(error) = try_show(app) {
-        log::error!("failed to show the launcher: {error}");
+    if let Some(screen) = wanted {
+        let asked = turns(app).show(screen, false);
+        act(app, asked);
     }
 }
 
@@ -304,9 +386,8 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn try_show(app: &AppHandle) -> Result<(), String> {
-    // It comes back as tall as the page last made it: the page gets the list
-    // for an empty input ready, and sizes the window to it, while the launcher
-    // is hidden.
+    // It comes back as tall as the page last made it: the page gets what it
+    // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;
     // Taking Hako out of hiding would bring its other windows back too, which
     // the user hid.
@@ -337,6 +418,14 @@ fn readiness(app: &AppHandle) -> MutexGuard<'_, Readiness> {
         .expect("whether the launcher is ready is never poisoned")
 }
 
+fn turns(app: &AppHandle) -> MutexGuard<'_, Turns> {
+    app.state::<State>()
+        .inner()
+        .turns
+        .lock()
+        .expect("the screen of the launcher is never poisoned")
+}
+
 fn try_hide(app: &AppHandle) -> Result<(), String> {
     try_hide_window(app)?;
     leave_the_front(app)
@@ -361,11 +450,16 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// Every way the launcher is hidden comes here, so the webview hears of each.
 /// Hiding it takes its keyboard, which macOS tells of as when the user leaves
 /// the launcher, so it can come here again: the webview then empties itself
-/// twice, which changes nothing.
+/// twice, which changes nothing. The page turns back to the items, so that none
+/// of the history is left in it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     panel::hide()?;
+    let back = turns(app).hide();
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
+    }
+    if let Some(turn) = back {
+        ask_to_turn(app, turn);
     }
     Ok(())
 }

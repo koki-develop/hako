@@ -1,0 +1,269 @@
+//! Which screen the launcher's page shows, and when the window may show it. The
+//! page has one screen for the items and one for the clipboard history, in the
+//! same window. macOS shows a window with what its page drew last, so a window
+//! asked for with another screen shows only once the page has turned to that
+//! screen, and has drawn it. The history is never left in a hidden window: hiding it turns
+//! the page back to the items. Pure, no Tauri types.
+
+use serde::Serialize;
+
+/// What the launcher's page shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Screen {
+    Items,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no hotkey asks for it yet (DEV-420)")
+    )]
+    Clipboard,
+}
+
+/// A turn of the page to a screen. The page says the number back once it has
+/// turned, so that an answer to an earlier turn is told apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Turn {
+    pub to: Screen,
+    pub round: u64,
+}
+
+/// What to do with a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Do {
+    /// Show the window as it is.
+    Show,
+    /// Hide it, or drop the request to show it.
+    Hide,
+    /// Ask the page to turn. The window shows once it has, if it is to.
+    Turn(Turn),
+    /// The page is turning already, and the window shows once it has.
+    Wait,
+}
+
+#[derive(Debug)]
+pub struct Turns {
+    /// The screen the page shows, or is turning to.
+    at: Screen,
+    round: u64,
+    turning: bool,
+    /// Whether the window is to show once the page has turned.
+    wanted: bool,
+}
+
+impl Default for Turns {
+    fn default() -> Turns {
+        Turns {
+            at: Screen::Items,
+            round: 0,
+            turning: false,
+            wanted: false,
+        }
+    }
+}
+
+impl Turns {
+    /// The hotkey of a screen was pressed, while the window is `visible` or
+    /// not. Pressed again, it takes back what it asked for.
+    pub fn toggle(&mut self, screen: Screen, visible: bool) -> Do {
+        if self.at == screen && (visible || self.wanted) {
+            return Do::Hide;
+        }
+        self.show(screen, visible)
+    }
+
+    /// The window was asked to show the screen, whatever it shows now.
+    pub fn show(&mut self, screen: Screen, visible: bool) -> Do {
+        if self.at != screen {
+            self.wanted = true;
+            return Do::Turn(self.turn(screen));
+        }
+        if self.turning && !visible {
+            self.wanted = true;
+            return Do::Wait;
+        }
+        Do::Show
+    }
+
+    /// The window was hidden, or is not to show any more. Gives the turn back to
+    /// the items when the page does not show them.
+    pub fn hide(&mut self) -> Option<Turn> {
+        self.wanted = false;
+        (self.at != Screen::Items).then(|| self.turn(Screen::Items))
+    }
+
+    /// Whether the page is on this turn, which is the latest and not over yet.
+    pub fn is_turning(&self, round: u64) -> bool {
+        self.turning && round == self.round
+    }
+
+    /// The page has turned, and drawn. Gives whether to show the window now, or None when
+    /// it was not the latest turn, which changes nothing.
+    pub fn turned(&mut self, round: u64) -> Option<bool> {
+        if !self.is_turning(round) {
+            return None;
+        }
+        self.turning = false;
+        Some(std::mem::take(&mut self.wanted))
+    }
+
+    fn turn(&mut self, to: Screen) -> Turn {
+        self.at = to;
+        self.round += 1;
+        self.turning = true;
+        Turn {
+            to,
+            round: self.round,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Screen::{Clipboard, Items};
+    use super::*;
+
+    const HIDDEN: bool = false;
+    const VISIBLE: bool = true;
+
+    fn turn(to: Screen, round: u64) -> Do {
+        Do::Turn(Turn { to, round })
+    }
+
+    /// The history is on the screen, after the first turn.
+    fn showing_the_history() -> Turns {
+        let mut turns = Turns::default();
+        assert_eq!(turns.toggle(Clipboard, HIDDEN), turn(Clipboard, 1));
+        assert_eq!(turns.turned(1), Some(true));
+        turns
+    }
+
+    #[test]
+    fn shows_the_items_at_once_as_the_page_has_them() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.toggle(Items, HIDDEN), Do::Show);
+        assert_eq!(turns.toggle(Items, VISIBLE), Do::Hide);
+        assert_eq!(turns.hide(), None);
+        assert_eq!(turns.toggle(Items, HIDDEN), Do::Show);
+    }
+
+    #[test]
+    fn shows_the_history_once_the_page_has_turned_to_it() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.toggle(Clipboard, HIDDEN), turn(Clipboard, 1));
+        assert_eq!(turns.turned(1), Some(true));
+        // Said again, it shows nothing again.
+        assert_eq!(turns.turned(1), None);
+    }
+
+    #[test]
+    fn hides_the_history_by_its_hotkey_and_turns_back() {
+        let mut turns = showing_the_history();
+        assert_eq!(turns.toggle(Clipboard, VISIBLE), Do::Hide);
+        assert_eq!(
+            turns.hide(),
+            Some(Turn {
+                to: Items,
+                round: 2
+            })
+        );
+        // Hiding is heard of twice at times.
+        assert_eq!(turns.hide(), None);
+        assert_eq!(turns.turned(2), Some(false));
+        assert_eq!(turns.toggle(Items, HIDDEN), Do::Show);
+    }
+
+    #[test]
+    fn waits_for_the_history_to_be_gone_before_it_shows_the_items() {
+        let mut turns = showing_the_history();
+        turns.hide();
+        assert_eq!(turns.toggle(Items, HIDDEN), Do::Wait);
+        assert_eq!(turns.turned(2), Some(true));
+    }
+
+    #[test]
+    fn turns_to_the_history_afresh_right_after_it_was_hidden() {
+        let mut turns = showing_the_history();
+        turns.hide();
+        assert_eq!(turns.toggle(Clipboard, HIDDEN), turn(Clipboard, 3));
+        // The page says it was back at the items only now.
+        assert_eq!(turns.turned(2), None);
+        assert_eq!(turns.turned(3), Some(true));
+    }
+
+    #[test]
+    fn takes_back_a_request_pressed_again_before_the_page_has_turned() {
+        let mut turns = Turns::default();
+        turns.toggle(Clipboard, HIDDEN);
+        assert_eq!(turns.toggle(Clipboard, HIDDEN), Do::Hide);
+        assert_eq!(
+            turns.hide(),
+            Some(Turn {
+                to: Items,
+                round: 2
+            })
+        );
+        assert_eq!(turns.turned(1), None);
+        assert_eq!(turns.turned(2), Some(false));
+
+        let mut turns = showing_the_history();
+        turns.hide();
+        assert_eq!(turns.toggle(Items, HIDDEN), Do::Wait);
+        assert_eq!(turns.toggle(Items, HIDDEN), Do::Hide);
+        assert_eq!(turns.hide(), None);
+        assert_eq!(turns.turned(2), Some(false));
+    }
+
+    #[test]
+    fn shows_the_items_when_asked_before_the_page_has_turned_to_the_history() {
+        let mut turns = Turns::default();
+        turns.toggle(Clipboard, HIDDEN);
+        assert_eq!(turns.toggle(Items, HIDDEN), turn(Items, 2));
+        assert_eq!(turns.turned(1), None);
+        assert_eq!(turns.turned(2), Some(true));
+    }
+
+    #[test]
+    fn turns_in_place_while_the_window_shows() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.toggle(Clipboard, VISIBLE), turn(Clipboard, 1));
+        turns.turned(1);
+        assert_eq!(turns.toggle(Items, VISIBLE), turn(Items, 2));
+        turns.turned(2);
+        assert_eq!(turns.toggle(Items, VISIBLE), Do::Hide);
+    }
+
+    #[test]
+    fn stays_hidden_when_hidden_before_it_turned_in_place() {
+        let mut turns = Turns::default();
+        turns.toggle(Clipboard, VISIBLE);
+        assert_eq!(
+            turns.hide(),
+            Some(Turn {
+                to: Items,
+                round: 2
+            })
+        );
+        assert_eq!(turns.turned(1), None);
+        assert_eq!(turns.turned(2), Some(false));
+    }
+
+    #[test]
+    fn hides_by_the_same_hotkey_pressed_twice_from_the_other_screen() {
+        for (from, to) in [(Items, Clipboard), (Clipboard, Items)] {
+            let mut turns = match from {
+                Items => Turns::default(),
+                Clipboard => showing_the_history(),
+            };
+            assert!(matches!(turns.toggle(to, VISIBLE), Do::Turn(_)));
+            assert_eq!(turns.toggle(to, VISIBLE), Do::Hide);
+        }
+    }
+
+    #[test]
+    fn turns_to_the_items_when_hako_is_opened_while_the_history_shows() {
+        let mut turns = showing_the_history();
+        assert_eq!(turns.show(Items, VISIBLE), turn(Items, 2));
+        assert_eq!(turns.turned(2), Some(true));
+        assert_eq!(turns.show(Items, VISIBLE), Do::Show);
+    }
+}

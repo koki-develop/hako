@@ -45,7 +45,7 @@ impl Action {
             Action::Launcher => {
                 log::info!("the hotkey of the launcher was pressed");
                 if !welcome::hotkey_pressed(app) {
-                    launcher::toggle(app);
+                    launcher::toggle(app, launcher::Screen::Items);
                 }
             }
         }

@@ -1233,6 +1233,7 @@ version = "0.0.0"
 dependencies = [
  "block2",
  "getrandom 0.4.4",
+ "libc",
  "log",
  "nucleo-matcher",
  "objc2",
@@ -1246,6 +1247,7 @@ dependencies = [
  "objc2-service-management",
  "percent-encoding",
  "plist",
+ "ring",
  "rusqlite",
  "rusqlite_migration",
  "serde",
