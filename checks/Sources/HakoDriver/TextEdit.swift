@@ -93,7 +93,7 @@ public enum TextEdit {
 
     /// Moves the window of the document there, and makes it as large.
     public static func place(_ frame: CGRect) async throws {
-        try await HakoDriver.wait(for: "TextEdit has a window") { (try? window()) != nil }
+        try await HakoDriver.wait(for: "TextEdit has a window") { (try? Self.window()) != nil }
         let window = try window()
         var origin = frame.origin
         var size = frame.size
