@@ -8,7 +8,6 @@ use std::thread;
 
 use super::convert;
 use super::history::{Clip, Digest, History, Kind};
-use super::message::Content;
 use super::read;
 use super::recorder::{Copied, What};
 use crate::store::Failure;
@@ -65,23 +64,22 @@ fn write(history: &History, copied: Copied) -> Result<i64, Failure> {
         source_app: copied.source.clone(),
         text,
     };
-    let (contents, whole) = match copied.what {
+    let (mut contents, whole) = match copied.what {
         What::Text { contents, whole } => (contents, whole),
         // Nothing in an image can be searched for.
         What::Images(images) => {
             return history.keep_images(&clip(Kind::Image, String::new()), images);
         }
     };
+    // One that was late was read after the ones behind it.
+    contents.sort_by_key(|content| content.item);
     let texts: Vec<_> = contents
         .iter()
         .filter(|content| content.form == read::TEXT)
         .map(|content| String::from_utf8_lossy(&content.data))
         .collect();
     let clip = clip(Kind::Text, texts.join("\n"));
-    // What a web app copies for itself is not seen, so two copies that differ
-    // in nothing else would look like the same one twice.
-    let seen = |content: &&Content| !read::OF_WEB_APPS.contains(&content.form.as_str());
-    let digest = Digest::of(Kind::Text, contents.iter().filter(seen));
+    let digest = Digest::of(Kind::Text, &contents);
     history.keep(&clip, &contents, digest, whole)
 }
 
@@ -94,6 +92,7 @@ mod tests {
     use crate::clipboard::history::key::testing::Memory;
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
+    use crate::clipboard::message::Content;
     use crate::clipboard::recorder::Recorder;
     use crate::clipboard::recorder::testing::{READS, plays};
     use crate::clipboard::watch::{Access, Watch};
@@ -262,6 +261,21 @@ mod tests {
             ..content(read::TEXT, "two")
         };
         write(&history, copied(vec![content(read::TEXT, "one"), second])).unwrap();
+        assert_eq!(texts(&history), ["one\ntwo"]);
+    }
+
+    /// A text that is late is read after the ones behind it.
+    #[test]
+    fn a_text_of_several_items_is_in_their_order_whichever_was_read_first() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        let second = Content {
+            item: 1,
+            ..content(read::TEXT, "two")
+        };
+
+        write(&history, copied(vec![second, content(read::TEXT, "one")])).unwrap();
+
         assert_eq!(texts(&history), ["one\ntwo"]);
     }
 
