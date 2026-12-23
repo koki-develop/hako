@@ -9,6 +9,11 @@ publish = false
 name = "hako_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# It has to run on the main thread, where the tests of Rust never do.
+[[test]]
+name = "layouts"
+harness = false
+
 # Whether Hako has the Bots, which run on Claude Code. Without this, nothing of
 # them is compiled: when Hako may not have them, take it out of the default.
 [features]
@@ -27,6 +32,8 @@ serde = { version = "=1.0.230", features = ["derive"] }
 # tauri::generate_context! writes the settings of the plugins with it.
 serde_json = "=1.0.157"
 unicode-normalization = "=0.1.26"
+# What the launcher calculates with (calculation/fend.rs).
+fend-core = "=1.5.9"
 tauri-plugin-log = "=2.10.2"
 tauri-plugin-updater = "=2.14.1"
 log = "=0.4.35"
@@ -38,7 +45,8 @@ ring = "=0.17.14"
 # ciphers from macOS, and on Linux from OpenSSL.
 rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher", "fallible_uint"] }
 rusqlite_migration = "=2.9.0"
-# The limit of the process that reads the clipboard (clipboard/platform.rs).
+# The limit of the process that reads the clipboard (clipboard/platform.rs), and
+# the end of Hako (quit/platform.rs).
 libc = "=0.2.191"
 # Getting Claude Code. The updater brings both, and has its ciphers from ring:
 # from another library, that would come along too.
@@ -58,6 +66,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSAppleEventDescriptor",
   "NSAppleEventManager",
   "NSArray",
+  "NSBundle",
   "NSData",
   "NSDate",
   "NSDictionary",
@@ -80,6 +89,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "std",
   "NSAccessibility",
+  "NSAccessibilityConstants",
   "NSAppearance",
   "NSApplication",
   "NSBitmapImageRep",
@@ -117,6 +127,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
   "CFDate",
   "CFDictionary",
   "CFNumber",
+  "CFPreferences",
   "CFString",
   "CFURL",
   "CFUserNotification",
@@ -130,6 +141,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGEventTypes",
   "CGGeometry",
   "CGImage",
+  "CGRemoteOperation",
   "CGSession",
   "CGWindow",
   "libc",
@@ -153,6 +165,8 @@ objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false,
   "UTCoreTypes",
   "UTType",
 ] }
+# Whether the Mac has a battery.
+objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["std", "ps"] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CALayer",

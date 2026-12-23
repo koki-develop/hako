@@ -2,9 +2,10 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, configure, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
+import type { Calculation } from "./backend";
 import Launcher from "./Launcher";
 import { PADDING_TOP, ROW_HEIGHT } from "./list";
 
@@ -14,28 +15,55 @@ import style from "./style.css?raw";
 // hidden, as it is from the start. A test looks at the list all the same.
 configure({ defaultHidden: true });
 
-type Hit = { id: string; name: string; icon: string };
+type Hit = {
+  id: string;
+  name: string;
+  icon: string;
+  place: string | null;
+  inside: boolean;
+  lacksPermission?: boolean;
+};
 type Call = { command: string; args: Record<string, unknown> };
 
+// An app says nothing of where it is.
+const alone = { place: null, inside: false };
 const notes: Hit = {
   name: "メモ",
   id: "app:/System/Applications/Notes.app",
   icon: "icon://localhost/%2FSystem%2FApplications%2FNotes%2Eapp?v=1",
+  ...alone,
 };
 const numbers: Hit = {
   name: "Numbers",
   id: "app:/Applications/Numbers.app",
   icon: "icon://localhost/%2FApplications%2FNumbers%2Eapp?v=2",
+  ...alone,
 };
 const nova: Hit = {
   name: "Nova",
   id: "app:/Applications/Nova.app",
   icon: "icon://localhost/%2FApplications%2FNova%2Eapp?v=3",
+  ...alone,
 };
 const calendar: Hit = {
   name: "カレンダー",
   id: "app:/System/Applications/Calendar.app",
   icon: "icon://localhost/%2FSystem%2FApplications%2FCalendar%2Eapp?v=4",
+  ...alone,
+};
+const displays: Hit = {
+  name: "ディスプレイ",
+  id: "setting:displays",
+  icon: "icon://localhost/displays",
+  place: "システム設定",
+  inside: false,
+};
+const nightShift: Hit = {
+  name: "Night Shift",
+  id: "setting:displays?night/Night Shift",
+  icon: "icon://localhost/displays",
+  place: "システム設定 › ディスプレイ",
+  inside: true,
 };
 // What Rust lists for an empty input: every app, the ones used lately first.
 const everyApp: Hit[] = [numbers, calendar, notes, nova];
@@ -43,7 +71,12 @@ const everyName = ["Numbers", "カレンダー", "メモ", "Nova"];
 // App 01 to App 30: more apps than the eight the list shows at once.
 const many: Hit[] = Array.from({ length: 30 }, (_, index) => {
   const name = `App ${String(index + 1).padStart(2, "0")}`;
-  return { id: `app:/Applications/${name}.app`, name, icon: `icon://localhost/${index + 1}` };
+  return {
+    id: `app:/Applications/${name}.app`,
+    name,
+    icon: `icon://localhost/${index + 1}`,
+    ...alone,
+  };
 });
 
 let calls: Call[];
@@ -51,6 +84,8 @@ let commands: string[];
 // What search_items answers. A test can hand back a promise to decide when the
 // answer arrives.
 let answer: (query: string) => Hit[] | Promise<Hit[]>;
+// What search_items says the text is as a calculation.
+let calculation: (query: string) => Calculation;
 // Whether every kind of item had been listed, which search_items says with
 // each answer.
 let complete: boolean;
@@ -63,6 +98,7 @@ beforeEach(() => {
   calls = [];
   commands = [];
   answer = (query) => (query.trim() === "" ? everyApp : [notes, numbers, nova]);
+  calculation = () => ({ state: "other" });
   complete = true;
   actions = () => ["quit", "forceQuit"];
   mockIPC(
@@ -70,11 +106,9 @@ beforeEach(() => {
       calls.push({ command, args: args as Record<string, unknown> });
       commands.push(command);
       if (command === "search_items") {
-        const said = complete;
-        return Promise.resolve(answer((args as { query: string }).query)).then((hits) => ({
-          hits,
-          complete: said,
-        }));
+        const { query } = args as { query: string };
+        const said = { complete, calculation: calculation(query) };
+        return Promise.resolve(answer(query)).then((hits) => ({ hits, ...said }));
       }
       if (command === "item_actions") return actions((args as { id: string }).id);
     },
@@ -85,7 +119,7 @@ beforeEach(() => {
   // and 40 more for each app listed, up to the eight the list shows at once, or
   // for the line that says nothing is found.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const rows = this.querySelectorAll('[role="option"], [role="status"] > *').length;
+    const rows = this.querySelectorAll('[role="option"], .nothing-found').length;
     return DOMRect.fromRect({ width: 720, height: 60 + 40 * Math.min(rows, 8) });
   });
 });
@@ -134,9 +168,18 @@ function pointedAt(): string | undefined {
   return row?.textContent;
 }
 
-// What the page says of its list to the eye and to assistive technology.
-function told(): string | null {
-  return screen.getByRole("status", { hidden: false }).textContent;
+// What the page shows in the place of its list, which assistive technology can read there.
+function told(): string {
+  return screen.queryByText("見つかりません", { ignore: "[aria-hidden] *" })?.textContent ?? "";
+}
+
+// What Rust was asked to have macOS announce.
+function announced(): unknown[] {
+  return callsOf("announce").map(({ args }) => args.text);
+}
+
+async function pass(milliseconds: number) {
+  await act(() => vi.advanceTimersByTimeAsync(milliseconds));
 }
 
 function callsOf(command: string): Call[] {
@@ -277,6 +320,37 @@ test("names each row by its app alone for assistive technology", async () => {
   expect(screen.getByRole("option", { name: "メモ", hidden: false })).toBe(
     screen.getAllByRole("option")[0],
   );
+});
+
+test("shows where a setting is after its name, and nothing after that of an app", async () => {
+  answer = () => [notes, displays, nightShift];
+  await start();
+  await show();
+
+  await type("n");
+
+  const places = screen
+    .getAllByRole("option")
+    .map((option) => option.querySelector(".hit-name")?.nextElementSibling?.textContent);
+  expect(places).toEqual([undefined, "システム設定", "システム設定 › ディスプレイ"]);
+  expect(
+    screen.getByRole("option", {
+      name: "Night Shift システム設定 › ディスプレイ",
+      hidden: false,
+    }),
+  ).toBe(screen.getAllByRole("option")[2]);
+});
+
+test("draws a smaller icon for what is inside a pane, and not for the pane", async () => {
+  answer = () => [notes, displays, nightShift];
+  await start();
+
+  await type("n");
+
+  const small = screen
+    .getAllByRole("option")
+    .map((option) => option.querySelector("img")?.classList.contains("inside"));
+  expect(small).toEqual([false, false, true]);
 });
 
 test("lists every app, with the first one selected, before anything is typed", async () => {
@@ -523,11 +597,17 @@ test("opens the selected app on Enter", async () => {
 });
 
 test("keeps the selected item by its id when two items share a name", async () => {
-  const first: Hit = { id: "app:/Applications/Dup.app", name: "Dup", icon: "icon://localhost/a" };
+  const first: Hit = {
+    id: "app:/Applications/Dup.app",
+    name: "Dup",
+    icon: "icon://localhost/a",
+    ...alone,
+  };
   const second: Hit = {
     id: "app:/Users/koki/Applications/Dup.app",
     name: "Dup",
     icon: "icon://localhost/b",
+    ...alone,
   };
   answer = () => [first, second];
   await start();
@@ -541,6 +621,28 @@ test("keeps the selected item by its id when two items share a name", async () =
   press({ key: "Enter" });
 
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: second.id } }]);
+});
+
+test("an item that lacks a permission says so, and running it is left to Rust", async () => {
+  const history = {
+    id: "command:clipboard-history",
+    name: "クリップボード履歴",
+    icon: "/a.svg",
+    ...alone,
+  };
+  answer = () => [{ ...history, lacksPermission: true }, notes];
+  await start();
+  expect(listed()).toEqual(["クリップボード履歴 許可が必要", "メモ"]);
+
+  press({ key: "Enter" });
+  expect(calls.filter(({ command }) => command === "run_item")).toEqual([
+    { command: "run_item", args: { id: history.id } },
+  ]);
+
+  // The user gave it, and Rust says that the items changed.
+  answer = () => [{ ...history, lacksPermission: false }, notes];
+  await act(() => emit("items-changed"));
+  expect(listed()).toEqual(["クリップボード履歴", "メモ"]);
 });
 
 test("names the list of items for assistive technology", async () => {
@@ -575,15 +677,12 @@ test("says so when nothing is found, until something is", async () => {
   await start();
   await show();
   expect(told()).toBe("");
-  // Assistive technology hears what comes into a status that is there already.
-  const status = screen.getByRole("status");
 
   await type("zz");
   expect(told()).toBe("");
 
   await type("zzz");
   expect(told()).toBe("見つかりません");
-  expect(screen.getByRole("status")).toBe(status);
 
   await type("zz");
   expect(told()).toBe("");
@@ -642,6 +741,66 @@ test.each(["", "メモ"])(
   },
 );
 
+// VoiceOver says what was typed for a second after it.
+describe("has macOS announce that nothing is found", () => {
+  beforeEach(async () => {
+    answer = (query) => (/z|めm/.test(query) ? [] : [notes]);
+    await start();
+    await show();
+    vi.useFakeTimers();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  test("once, a moment after the last letter", async () => {
+    await type("z");
+    await pass(1000);
+    await type("zz");
+    await pass(1399);
+    expect(announced()).toEqual([]);
+
+    await pass(1);
+    expect(announced()).toEqual(["見つかりません"]);
+    await pass(10_000);
+    expect(announced()).toHaveLength(1);
+
+    await type("zzz");
+    await pass(1400);
+    expect(announced()).toHaveLength(2);
+  });
+
+  test.each([
+    ["something is found", () => type("m")],
+    ["the input is emptied", () => type("")],
+    ["the launcher is hidden", () => hide()],
+  ])("but not when %s meanwhile", async (_what, change) => {
+    await type("z");
+    await pass(1399);
+    await change();
+    await pass(10_000);
+    expect(announced()).toEqual([]);
+  });
+
+  test("but not while the search for the next letter runs", async () => {
+    await type("z");
+    await pass(1399);
+    answer = () => new Promise(() => {});
+    await type("");
+    await pass(1399);
+    expect(announced()).toEqual([]);
+  });
+
+  test("but not of what is being composed, until it is done", async () => {
+    fireEvent.compositionStart(searchInput());
+    await type("めm");
+    await pass(10_000);
+    expect(announced()).toEqual([]);
+
+    await act(async () => void fireEvent.compositionEnd(searchInput()));
+    await pass(1400);
+    expect(announced()).toEqual(["見つかりません"]);
+  });
+});
+
 test("keeps the window as it is when the next composition starts as one ends", async () => {
   answer = (query) => (query === "" ? everyApp : []);
   await start();
@@ -678,6 +837,94 @@ test("says nothing of the text the launcher was hidden with, even while it was c
 
   await type("zzz");
   expect(told()).toBe("見つかりません");
+});
+
+// Rust says that this text comes to 3,840, which is copied without the comma.
+function calculate(text: string) {
+  calculation = (query) =>
+    query === text
+      ? { state: "answer", shown: "3,840", copied: "3840" }
+      : { state: query === "" ? "other" : "unfinished" };
+}
+
+test("lists what a calculation comes to above the apps, selected, and copies it on Enter", async () => {
+  calculate("128*30");
+  answer = () => [notes];
+  await start();
+  await show();
+
+  await type("128*30");
+  expect(listed()).toEqual(["=3,840", "メモ"]);
+  // The sign says nothing that the answer does not.
+  expect(screen.getByRole("option", { name: "3,840", hidden: false }).id).toBe(
+    searchInput().getAttribute("aria-activedescendant"),
+  );
+  press({ key: "Enter" });
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  expect(callsOf("copy_answer")).toHaveLength(1);
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
+});
+
+test("copies what a calculation comes to on ⌘Enter too", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+
+  press({ key: "Enter", metaKey: true });
+
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+});
+
+test("copies what a calculation comes to on a click", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+
+  fireEvent.click(screen.getByRole("option", { name: "3,840" }));
+
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+});
+
+test("copies the answer that shows when the next one has not come", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+  answer = () => new Promise(() => {});
+  await type("128*301");
+
+  press({ key: "Enter" });
+
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+});
+
+test("shows the input alone while a calculation is typed that finds no app", async () => {
+  calculate("128*30");
+  answer = (query) => (query === "" ? everyApp : []);
+  await start();
+  await show();
+
+  await type("128*");
+  expect(told()).toBe("");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  await type("128*30");
+  expect(listed()).toEqual(["=3,840"]);
+
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 60, 100]);
+});
+
+test("leaves nothing of a calculation once the launcher hides", async () => {
+  calculate("128*30");
+  await start();
+  await show();
+  await type("128*30");
+  answer = () => new Promise(() => {});
+
+  await hide();
+
+  expect(listed()).toEqual(everyName);
 });
 
 test.each([
@@ -1620,7 +1867,9 @@ test("says it is ready only once the window has been sized", async () => {
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
       commands.push(command);
-      if (command === "search_items") return { hits: everyApp, complete: true };
+      if (command === "search_items") {
+        return { hits: everyApp, complete: true, calculation: { state: "other" } };
+      }
       if (command === "resize_launcher") return resizing;
     },
     { shouldMockEvents: true },
@@ -1823,6 +2072,18 @@ test("opens no actions when text was typed before they are there", async () => {
   expect(menu()).toBeNull();
   press({ key: "Enter" });
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
+});
+
+test("opens no actions for what a calculation comes to, and still copies it", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+
+  await pressCommandK();
+  expect(menu()).toBeNull();
+  press({ key: "Enter" });
+  expect(callsOf("item_actions")).toEqual([]);
+  expect(callsOf("copy_answer")).toHaveLength(1);
 });
 
 test("opens no actions with no app selected, and none while an input method composes", async () => {

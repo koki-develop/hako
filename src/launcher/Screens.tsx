@@ -44,7 +44,7 @@ export function Screens() {
         setScreen({ of: "items", round });
         return;
       }
-      const first = await readFirst(round, changed.current);
+      const first = await readFirst(round, changed.current, Date.now());
       if (latest.current !== round) return;
       itemsRef.current?.empty();
       setScreen({ of: "clipboard", round, first });
@@ -80,11 +80,12 @@ export function Screens() {
   );
 }
 
-async function readFirst(round: number, changes: number): Promise<First> {
+async function readFirst(round: number, changes: number, turnedAt: number): Promise<First> {
   const clips = await firstClips(round);
   const latest = clips.state === "read" ? clips.clips[0] : undefined;
   return {
     changes,
+    turnedAt,
     clips,
     read: latest && { id: latest.id, clip: await readClip(latest.id, "") },
   };

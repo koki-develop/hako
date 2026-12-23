@@ -1,129 +1,17 @@
-:root {
-  color-scheme: light dark;
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-
-  --ink: light-dark(#17181a, #f4f4f5);
-  --paper: light-dark(#fff, #1e1e1e);
-  --quiet: light-dark(rgb(23 24 26 / 74%), rgb(244 244 245 / 76%));
-  --soft: light-dark(rgb(23 24 26 / 9%), rgb(255 255 255 / 12%));
-  --soft-hover: light-dark(rgb(23 24 26 / 14%), rgb(255 255 255 / 18%));
-  --main-hover: light-dark(#35373b, #d6d6da);
-  --on-ink: light-dark(#fff, #17181a);
-  --line: light-dark(rgb(23 24 26 / 34%), rgb(255 255 255 / 40%));
-  --square: light-dark(#ff3b1f, #ff4a2e);
-
-  /* The corners of the H, of the square in it and of the keys. */
-  --corner: 15.4px;
-  --gap: 8px;
-}
-
-html,
-body {
-  height: 100%;
-  margin: 0;
-  overflow: hidden;
-  background: var(--paper);
-  color: var(--ink);
-  cursor: default;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* The window does not change size, so everything has its place in it. */
-.title-bar,
-.words,
-.caps,
-.buttons,
-.mark {
-  position: absolute;
-}
-
-/* Under the buttons macOS draws, to drag the window by. */
-.title-bar {
-  inset: 0 0 auto;
-  height: 52px;
-}
-
-.words,
-.caps,
-.buttons {
-  left: 48px;
-  animation: appear 0.24s 0.08s ease-out both;
-}
-
-.words {
-  top: 80px;
-  white-space: nowrap;
-}
-
-h1 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 42px;
-  letter-spacing: 0.01em;
-}
-
-h1:focus {
-  outline: none;
-}
-
-p {
-  margin: 6px 0 0;
-  color: var(--quiet);
-  font-size: 15px;
-  line-height: 24px;
-}
-
 .in-use {
   display: block;
   color: light-dark(#d70015, #ff6961);
 }
 
-.buttons {
-  top: 326px;
-  display: flex;
-  gap: var(--gap);
-}
-
-button {
-  height: 34px;
-  margin: 0;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--soft);
-  color: var(--quiet);
-  font: inherit;
-  font-size: 14px;
-}
-
-button:hover {
-  background: var(--soft-hover);
-}
-
-button.main {
-  padding: 0 18px;
-  background: var(--ink);
-  color: var(--on-ink);
-  font-weight: 600;
-}
-
-button.main:hover {
-  background: var(--main-hover);
-}
-
-button:focus-visible {
-  outline: 2px solid var(--square);
-  outline-offset: 2px;
-}
-
 /* As wide as there is room beside the mark: keys give way to more of them. */
 .caps {
+  position: absolute;
   top: 210px;
+  left: 48px;
   display: flex;
   gap: var(--gap);
   width: 400px;
+  animation: appear 0.24s 0.08s ease-out both;
 }
 
 .cap,
@@ -213,64 +101,6 @@ button:focus-visible {
   animation: blink 1.06s step-end infinite;
 }
 
-.mark {
-  top: 150px;
-  left: 464px;
-}
-
-.h {
-  display: block;
-  width: 288px;
-  height: 288px;
-  fill: var(--ink);
-}
-
-/* Where it is in the icon, once it is whole. */
-.square {
-  position: absolute;
-  top: 20.6px;
-  left: 82.3px;
-  width: 123.4px;
-  height: 123.4px;
-  scale: var(--to);
-  animation: grow 0.42s cubic-bezier(0.4, 0.2, 0.3, 1.15) both;
-}
-
-.turning {
-  height: 100%;
-  border-radius: var(--corner);
-  background: var(--square);
-  animation: turn 0.42s cubic-bezier(0.35, 0.25, 0.4, 1) both;
-}
-
-.square[data-whole="true"],
-.square[data-whole="true"] .turning {
-  animation-duration: 0.38s;
-}
-
-.square[data-whole="true"] {
-  animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1.25);
-}
-
-.check {
-  display: block;
-  fill: none;
-  stroke: #fff;
-  stroke-width: 5.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 1 1;
-}
-
-.check path {
-  animation: check 0.2s 0.34s ease-out both;
-}
-
-/* It is there whole as the window shows. */
-.screen[data-first="true"] > * {
-  animation: none;
-}
-
 /* The hotkey was pressed: the words step back, and the keys go down and up. */
 .screen[inert] > * {
   opacity: 0.28;
@@ -282,39 +112,9 @@ button:focus-visible {
   animation: press 0.24s ease-out both;
 }
 
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-}
-
 @keyframes blink {
   50% {
     opacity: 0;
-  }
-}
-
-@keyframes grow {
-  from {
-    scale: var(--from);
-  }
-}
-
-@keyframes turn {
-  from {
-    rotate: -270deg;
-  }
-}
-
-/* A round end of a stroke of no length would show as a dot. */
-@keyframes check {
-  from {
-    opacity: 0;
-    stroke-dashoffset: 1;
-  }
-
-  1% {
-    opacity: 1;
   }
 }
 
@@ -327,23 +127,5 @@ button:focus-visible {
 @keyframes press {
   30% {
     transform: translateY(4px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation: none !important;
-  }
-}
-
-/* What is told apart by a faint shade gets an edge, as macOS gives its own. */
-@media (prefers-contrast: more) {
-  :root {
-    --quiet: var(--ink);
-    --line: var(--ink);
-  }
-
-  button {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
   }
 }

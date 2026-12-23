@@ -7,15 +7,34 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-// An item as Rust lists it: an app, for now. Its id tells it apart from every
-// other item, whatever its kind, and the page passes it back as it came,
-// reading nothing in it. Its icon is the address the picture is asked for at,
-// which Rust answers.
-export type Hit = { id: string; name: string; icon: string };
+// An item as Rust lists it, whatever its kind. Its id tells it apart from every
+// other item, and the page passes it back as it came, reading nothing in it. Its
+// icon is the address the picture is asked for at, which Rust answers. Its place
+// says where it is when the name alone does not, and an item is inside when it is
+// a part of something that is listed too, as a setting is of its pane. One that
+// lacks a permission cannot run: running it has Rust ask the user for what is
+// missing.
+export type Hit = {
+  id: string;
+  name: string;
+  icon: string;
+  place: string | null;
+  inside: boolean;
+  lacksPermission: boolean;
+};
 
-// The items the text finds, best first, and whether every kind of item had
-// been listed: while Hako starts, some may not be yet.
-export type Answer = { hits: Hit[]; complete: boolean };
+// How the text reads as a calculation or a conversion of units: not as one, as one
+// that may have an answer once more is typed, or as one with this answer, which is
+// copied without what makes it easier to read.
+export type Calculation =
+  | { state: "other" }
+  | { state: "unfinished" }
+  | { state: "answer"; shown: string; copied: string };
+
+// The items the text finds, best first, whether every kind of item had been
+// listed, and the text as a calculation. While Hako starts, some kinds may not be
+// listed yet. With no text, the kinds the launcher shows without do not count.
+export type Answer = { hits: Hit[]; complete: boolean; calculation: Calculation };
 
 export function searchItems(query: string): Promise<Answer> {
   return invoke<Answer>("search_items", { query });
@@ -41,6 +60,11 @@ export function actOnItem(id: string, action: ItemAction): Promise<void> {
   return invoke("act_on_item", { id, action });
 }
 
+// Copies the answer to a calculation, and hides the launcher.
+export function copyAnswer(answer: string): Promise<void> {
+  return invoke("copy_answer", { answer });
+}
+
 export function hideLauncher(): Promise<void> {
   return invoke("hide_launcher");
 }
@@ -48,6 +72,12 @@ export function hideLauncher(): Promise<void> {
 // Makes the window as tall as the page, in points.
 export function resizeLauncher(height: number): Promise<void> {
   return invoke("resize_launcher", { height });
+}
+
+// Has macOS announce the text through assistive technology, which does nothing while
+// none is on.
+export function announce(text: string): Promise<void> {
+  return invoke("announce", { text });
 }
 
 // Says the page has its first full list, sized the window to it and has the
@@ -90,12 +120,6 @@ export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-hidden", handler);
 }
 
-// Rust says so each time the items of a kind have changed, such as when it has
-// rebuilt the list of apps.
-export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
-  return listen("items-changed", handler);
-}
-
 // An image that was copied: where the page gets it, once there is one it can show,
 // and its size in pixels.
 export type Picture = { address: string | null; width: number; height: number };
@@ -120,8 +144,8 @@ export type Clips =
 export type Mark = { start: number; end: number };
 
 // The whole of what was copied, and the name of the app it was copied from, unless
-// that is gone.
-export type WholeClip = { app: string | null } & (
+// that is gone. A text can be styled, and pasted without its styles.
+export type WholeClip = { app: string | null; styled: boolean } & (
   | { kind: "text"; text: string; marks: Mark[] }
   | { kind: "images"; pictures: Picture[] }
   | { kind: "files"; files: File[] }
@@ -151,6 +175,21 @@ export function readClip(id: number, query: string): Promise<WholeClip | null> {
 // Where each file of a clip is now. It can take a few seconds.
 export function findFiles(id: number): Promise<Found[]> {
   return invoke<Found[]>("find_files", { id });
+}
+
+// What to do with a clip: paste it into the app the user came from, or only leave it
+// on the clipboard.
+export type How = "paste" | "pasteTextAlone" | "copy";
+
+// Takes a clip out of the history, which hides the launcher. It answers once that is
+// done, or once nothing comes of it: reading it can take a few seconds.
+export function takeClip(id: number, how: How): Promise<void> {
+  return invoke("take_clip", { id, how });
+}
+
+// The user did something else before the clip was taken: it is not any more.
+export function stopTaking(): Promise<void> {
+  return invoke("stop_taking");
 }
 
 export function deleteClip(id: number): Promise<void> {

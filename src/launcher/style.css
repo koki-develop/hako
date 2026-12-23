@@ -109,11 +109,70 @@ body,
   height: 28px;
 }
 
-.hit-name {
+/* Smaller, so that a setting and the pane it is in tell apart, and as wide with its margins. */
+.hit-icon.inside {
+  width: 22px;
+  height: 22px;
+  margin: 0 3px;
+}
+
+.equals {
+  flex: none;
+  width: 28px;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+  font-size: 22px;
+  text-align: center;
+}
+
+.calculated {
+  font-size: 22px;
+}
+
+.hit-name,
+.hit-place,
+.calculated {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* It has only the room the name leaves, so that the name is cut last. It is dark enough to read
+   at 4.5:1 on the glass and on the selected row. */
+.hit-place {
+  flex: 1 1 0;
+  color: color-mix(in srgb, CanvasText 68%, transparent);
+  font-size: 13px;
+}
+
+/* What cannot run until the user gives a permission is faint, and says so at the end of the row
+   in text that is not: at 4.5:1 or more, on the selected row too. */
+.hit-lacks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: color-mix(in srgb, CanvasText 75%, transparent);
+  font-size: 13px;
+}
+
+.hit-lacks svg {
+  width: 8px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.hit:has(.hit-lacks) .hit-icon {
+  opacity: 0.45;
+}
+
+.hit:has(.hit-lacks) :is(.hit-name, .hit-place) {
+  color: color-mix(in srgb, CanvasText 60%, transparent);
 }
 
 /* The selected row stands out at a glance on the glass and on the opaque

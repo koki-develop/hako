@@ -27,6 +27,7 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude).github/scripts/macos-plan.sh' \
   ':(exclude).github/scripts/only-docs.sh' \
   ':(exclude).github/scripts/passed-in-pull-request.sh' \
+  ':(exclude).github/scripts/put-mac-status.sh' \
   ':(exclude).github/scripts/record-times.sh' \
   ':(exclude).github/scripts/sign-update.sh' \
   ':(exclude).github/scripts/stop-ci.sh' \

@@ -41,9 +41,7 @@ const IMAGES: &str = "images";
 /// How long what was copied is kept, in milliseconds: 30 days.
 const KEPT: i64 = 30 * 24 * 60 * 60 * 1000;
 
-/// Every change to the tables, oldest first, as in `store.rs`. Nothing keeps a
-/// history yet, so until something does (DEV-420), a change to the tables is
-/// made in the one that makes them, and `fixtures/history` is made again.
+/// Every change to the tables, oldest first, as in `store.rs`.
 const MIGRATIONS: &[M<'static>] = &[
     // What was copied at one time is a row of `clips`, and each format it was
     // copied in a row of `clip_contents`: a text can come with its styles, and
@@ -404,6 +402,18 @@ impl History {
         Ok(places)
     }
 
+    /// Whether a text has styles, or anything else that is no text.
+    pub fn has_styles(&self, id: i64) -> Result<bool, Failure> {
+        Ok(self.store.connection().query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM clip_contents JOIN clips ON clips.id = clip
+                WHERE clip = ?1 AND kind = 'text' AND type <> ?2
+            )",
+            params![id, read::TEXT],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Every format of what was copied, in the order they were read in.
     pub fn contents(&self, id: i64) -> Result<Vec<Content>, Failure> {
         Ok(contents_of(&self.store.connection(), id)?)
@@ -421,7 +431,7 @@ impl History {
     }
 
     /// Whether something was deleted that may still be in the file.
-    pub fn has_left_over(&self) -> bool {
+    fn has_left_over(&self) -> bool {
         self.left_over.load(Ordering::Relaxed)
     }
 
@@ -590,6 +600,9 @@ fn configure(connection: &Connection, key: Option<&Key>) -> rusqlite::Result<()>
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::mpsc::channel;
+    use std::thread;
 
     use super::key::testing::Memory;
     use super::*;
@@ -780,6 +793,25 @@ mod tests {
         }
 
         assert_eq!(texts(&history, NOW), ["Hako", "Hako", "Hako"]);
+    }
+
+    #[test]
+    fn tells_a_text_with_styles_from_one_without() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let clip = text(NOW, "Hako").0;
+        let alone = keep(&history, &clip, &[plain()]);
+        let styled = keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
+        let files = Clip {
+            kind: Kind::Files,
+            ..clip
+        };
+        let files = keep(&history, &files, &[content(0, read::FILE, b"file:///a")]);
+
+        assert!(history.has_styles(styled).unwrap());
+        for id in [alone, files, styled + files] {
+            assert!(!history.has_styles(id).unwrap());
+        }
     }
 
     #[test]
@@ -1443,5 +1475,61 @@ mod tests {
             .query_row("SELECT count(*) FROM clip_contents", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    /// Has [`plays_a_hako_that_quits_while_it_keeps`] do so, in this folder.
+    const QUITS_IN: &str = "HAKO_TEST_QUITS_IN";
+
+    /// How many clips that Hako has kept before it quits, and goes on keeping.
+    const KEPT_FIRST: usize = 5;
+
+    /// What it ends with, which the tests do not end with on their own.
+    const QUIT: i32 = 42;
+
+    /// Not a test: the test below starts this one again as another process.
+    #[test]
+    fn plays_a_hako_that_quits_while_it_keeps() {
+        let Some(folder) = std::env::var_os(QUITS_IN) else {
+            return;
+        };
+        let path = PathBuf::from(folder).join(FILE_NAME);
+        let history = History::try_open(&path, Some(&key(1)), NOW).unwrap();
+        let (sender, kept) = channel();
+        thread::spawn(move || {
+            for number in 0..u32::MAX {
+                add(&history, NOW, &number.to_string());
+                let _ = sender.send(());
+            }
+        });
+        assert_eq!(kept.iter().take(KEPT_FIRST).count(), KEPT_FIRST);
+        crate::quit::end_at_once(QUIT);
+    }
+
+    #[test]
+    fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
+        // On a Mac, an exit that runs the handlers crashes only some of the times.
+        for _ in 0..80 {
+            let folder = Folder::new();
+            let ended = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
+                ])
+                .env(QUITS_IN, folder.path())
+                .output()
+                .unwrap();
+
+            assert_eq!(ended.status.code(), Some(QUIT), "{ended:?}");
+            // Unlike `open`, this does not start a broken one again.
+            let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
+            let texts = texts(&history, NOW);
+            let kept = texts.len();
+            assert!(kept >= KEPT_FIRST);
+            assert!(
+                texts
+                    .into_iter()
+                    .eq((0..kept).rev().map(|number| number.to_string()))
+            );
+        }
     }
 }

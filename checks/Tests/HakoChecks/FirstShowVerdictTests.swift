@@ -16,7 +16,9 @@ import Testing
     static let noIcons: Kind = (true, true, 600, 28)
 
     static func look(_ time: Double, _ kind: Kind) -> ShowLook {
-        ShowLook(time: time, top: kind.top, bottom: kind.bottom, edges: kind.edges, grey: kind.grey)
+        ShowLook(
+            time: time, top: kind.top, bottom: kind.bottom, edges: kind.edges, grey: kind.grey,
+            picture: GreyPicture(width: 0, height: 0, pixels: []))
     }
 
     static func problems(_ looks: [ShowLook]) -> [String] {
@@ -81,5 +83,59 @@ import Testing
     func inOrder() {
         #expect(
             Self.problems([Self.look(3, Self.whole), Self.look(1, Self.desktop)]).isEmpty)
+    }
+
+    /// The settings, drawn small: the buttons of the window, a side that gets
+    /// lighter once they have the keyboard, the version on it, and the hotkey.
+    static func settings(
+        _ time: Double, version: Bool = true, hotkey: Bool = true, keyboard: Bool = true
+    ) -> ShowLook {
+        let (width, height) = (200, 100)
+        var pixels = [UInt8](repeating: 30, count: width * height)
+        func fill(_ columns: Range<Int>, _ rows: Range<Int>, _ grey: UInt8) {
+            for y in rows { for x in columns { pixels[y * width + x] = grey } }
+        }
+        fill(0..<80, 0..<height, keyboard ? 65 : 50)
+        fill(8..<14, 8..<14, keyboard ? 120 : 80)
+        fill(0..<width, 0..<1, keyboard ? 90 : 60)
+        if version { fill(20..<30, 90..<94, 200) }
+        if hotkey { fill(160..<190, 40..<50, 200) }
+        // Each lacks so little that the edges alone do not tell.
+        let edges = 1000 - (version ? 0 : 50) - (hotkey ? 0 : 100)
+        return ShowLook(
+            time: time, top: true, bottom: true, edges: edges, grey: keyboard ? 48 : 43,
+            picture: GreyPicture(width: width, height: height, pixels: pixels))
+    }
+
+    static func problemsOfSettings(_ first: ShowLook) -> [String] {
+        FirstShowVerdict([first, settings(3)], still: true).problems(of: "the settings")
+    }
+
+    @Test("passes when a window that does not change is the same from its first frame")
+    func sameFromTheStart() {
+        #expect(Self.problemsOfSettings(Self.settings(2)).isEmpty)
+    }
+
+    @Test("passes when macOS draws the window anew as it gets the keyboard")
+    func beforeTheKeyboard() {
+        #expect(Self.problemsOfSettings(Self.settings(2, keyboard: false)).isEmpty)
+    }
+
+    @Test("fails when a small part of a window that does not change comes later")
+    func partLater() {
+        let firsts = [
+            Self.settings(2, version: false), Self.settings(2, hotkey: false),
+            Self.settings(2, version: false, keyboard: false),
+            Self.settings(2, version: false, hotkey: false, keyboard: false),
+        ]
+        for first in firsts {
+            #expect(Self.problemsOfSettings(first).first?.contains("in 1 of 2 frames") == true)
+        }
+    }
+
+    @Test("passes when a small part of the launcher comes later")
+    func partOfTheLauncherLater() {
+        let looks = [Self.settings(2, version: false), Self.settings(3)]
+        #expect(FirstShowVerdict(looks).problems().isEmpty)
     }
 }

@@ -1,6 +1,6 @@
 # Hako
 
-Everyday tools in one box for macOS. Hako lives in the menu bar: a hotkey, Option+Space at first, shows a launcher that finds and opens apps, and other windows, such as the settings, are ordinary windows of a Mac app. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows. macOS only.
+Everyday tools in one box for macOS. Hako lives in the menu bar: a hotkey, Option+Space at first, shows a launcher that finds and opens apps and the panes of System Settings, and other windows, such as the settings, are ordinary windows of a Mac app. It is a Tauri 2 app: the behaviour is in Rust (`src-tauri/`), and React pages (`src/`) draw what is in the windows. macOS only.
 
 ## Where things are
 
@@ -16,8 +16,8 @@ Most files say what they are for, at their top or on their main item, and the re
 ## What must stay true
 
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
-- A window shows once its page has what to show, and the launcher never shows the text it was hidden with. A window besides the launcher shows after some seconds even so (`PAGE_WAIT`), but the launcher waits for its page however long that takes: a page or a source of items that never gets ready keeps it from ever showing.
-- On the first start the welcome shows in the place of the launcher, and the hotkey does nothing until it asks for it or closes, unless the user chooses one in the settings.
+- A window shows once its page has drawn what it has to show, and the launcher never shows the text it was hidden with. A window besides the launcher shows after some seconds even so (`PAGE_WAIT`), but the launcher, and the steps to a permission, wait for their page however long that takes: a page or a source of items it waits for that never gets ready keeps the launcher from ever showing.
+- On the first start the welcome shows in the place of the launcher. The hotkey of the launcher does nothing until it asks for it, and the others until it closes. One the user chooses in the settings works at once.
 - The text Hako shows is short, plain Japanese, in the pages, the menu and the dialogs. Do not add sentences that explain, and put a 「、」 only where the sentence needs it.
 - The record never holds what the user typed or the content they work with. `hako.db` never holds what the user typed. The clipboard history holds what was copied, passwords too, so it is encrypted, and what was deleted does not stay in its file for long.
 

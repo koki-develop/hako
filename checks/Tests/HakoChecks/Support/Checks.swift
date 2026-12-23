@@ -157,5 +157,13 @@ func showAgain(_ hako: Hako) async throws -> Placement {
     return try Launcher.placement(of: hako)
 }
 
+/// Checks that the launcher does not come back by itself, which a check that
+/// presses its next key at once would not see.
+func waitStaysHidden(_ hako: Hako) async throws {
+    try await holds("the launcher stays hidden", in: hako, for: .seconds(1)) {
+        Launcher.windows(of: hako).isEmpty
+    }
+}
+
 /// Starts Hako in Japanese, as the apps are listed by their Japanese names.
 let japanese = ["-AppleLanguages", "(ja)"]

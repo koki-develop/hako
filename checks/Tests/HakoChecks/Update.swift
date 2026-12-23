@@ -15,19 +15,30 @@ extension Checks {
     /// `check-update.sh` runs these, as they need that old Hako.
     @Suite struct Update {
         /// TextEdit is what the user is typing in meanwhile.
-        @Test("the item in the menu bar updates Hako, which goes on without taking the keyboard")
+        @Test(
+            "the item in the menu bar updates Hako, which goes on with the clipboard history and without taking the keyboard"
+        )
         func fromTheMenuBar() async throws {
-            try await withOldHako { hako, server in
+            // The new Hako is opened by macOS, and has what it allows Hako alone. It
+            // is given once the old one is there, which says what Hako is called.
+            defer { try? Permission.forget() }
+            let before = { try Permission.give() }
+            try await withOldHako(before: before) { hako, server in
+                try await Record.wait(
+                    for: "the history is open", in: hako, lines: "opened the clipboard history")
+                try await copy("before")
                 try await TextEdit.typeInEmptyDocument("1")
                 // Then the rest takes less than a second.
                 try await Record.wait(
                     for: "Hako has downloaded the update by itself", in: hako,
                     lines: "downloaded Hako")
+                var chosen = 0.0
                 let looks = try await IconLook.film(of: hako) { _ in
-                    try await update(hako, to: server.version)
+                    chosen = try await update(hako, to: server.version)
                 }
-                try checkMoved(looks, for: 1)
+                try checkMoved(looks, onceAfter: chosen)
                 try await checkGoesOn(hako, server.version)
+                try await openHistory(hako, listing: ["before"])
             }
         }
 
@@ -272,17 +283,21 @@ private func waitFound(_ hako: Hako, _ version: String) async throws {
         lines: "found Hako \(NSRegularExpression.escapedPattern(for: version))")
 }
 
-/// Chooses the update in the menu once Hako has found it.
-private func chooseUpdate(_ hako: Hako, _ version: String) async throws {
+/// Chooses the update in the menu once Hako has found it, and returns when.
+@discardableResult
+private func chooseUpdate(_ hako: Hako, _ version: String) async throws -> Double {
     try await waitFound(hako, version)
-    try await MenuBar.choose(updateItem(version), in: hako)
+    return try await MenuBar.choose(updateItem(version), in: hako)
 }
 
-private func update(_ hako: Hako, to version: String) async throws {
-    try await chooseUpdate(hako, version)
+/// Updates Hako from its menu, and returns when the update was chosen.
+@discardableResult
+private func update(_ hako: Hako, to version: String) async throws -> Double {
+    let chosen = try await chooseUpdate(hako, version)
     try await hako.waitReplaced("the new Hako runs in the place of the old one")
     try check(
         try Record.count(updating) == 1, "the record does not say once that Hako updates itself")
+    return chosen
 }
 
 /// Checks that the new Hako has taken the place of the old one, with "1" typed
@@ -378,10 +393,7 @@ private struct Icon {
 
     init(of hako: Hako) async throws {
         try await Pointer.park()
-        guard let frame = MenuBar.iconFrame(of: hako) else {
-            throw CheckFailure("Hako has no icon in the menu bar")
-        }
-        self.frame = frame
+        frame = try await MenuBar.settledIconFrame(of: hako)
         picture = try Picture.screen()
     }
 
@@ -421,10 +433,13 @@ private func checkNoMark(_ before: Icon, _ now: Icon) throws {
 /// Checks in a film of the icon that it moved while Hako updated for the user:
 /// the box in it goes and comes back, and nothing else but the mark, which goes,
 /// changes. It is at rest when the update ends, whether the newer Hako takes
-/// over or the mark comes back. `laps` is how many times it moved, and
-/// `reduceMotion` whether the Mac is set to reduce motion, if the check knows.
+/// over or the mark comes back. An update that takes less than a lap says in
+/// `onceAfter` when it was chosen: the icon moves for one lap then, and a whole
+/// one. `reduceMotion` is whether the Mac is set to reduce motion, if the check
+/// knows.
 private func checkMoved(
-    _ looks: [IconLook], for laps: Int? = nil, marked: Bool = false, reduceMotion: Bool? = nil
+    _ looks: [IconLook], onceAfter chosen: Double? = nil, marked: Bool = false,
+    reduceMotion: Bool? = nil
 ) throws {
     let before = looks[0]
     try check(
@@ -436,7 +451,7 @@ private func checkMoved(
     let after = looks[from...]
     let to = after.firstIndex { $0.h < 0.9 * before.h || $0.dot > 0.5 } ?? looks.endIndex
     let moving = looks[from..<to]
-    let took = (to < looks.endIndex ? looks[to] : looks[to - 1]).time - looks[from].time
+    let end = (to < looks.endIndex ? looks[to] : looks[to - 1]).time
 
     try check(
         moving.allSatisfy { abs($0.h - before.h) < 0.05 && $0.dot < 0.1 },
@@ -446,11 +461,15 @@ private func checkMoved(
     try check(
         moving.last.map { $0.box > 0.97 * before.box && $0.above < 0.05 } == true,
         "the icon was not at rest at the end of the update: \(summary(looks))")
-    if let laps {
-        // A lap takes 1.2 seconds.
+    if let chosen {
+        // A lap takes 1.2 seconds. It starts after the update is chosen, and ends
+        // before the icon goes. The first frame that moved would not do for its
+        // start: a busy Mac shows it late.
+        let took = end - chosen
         try check(
-            gone == laps && took > 1.2 * Double(laps) - 0.2,
-            "the icon moved \(gone) times in \(took) s, not \(laps): \(summary(looks))")
+            gone == 1 && took >= 1.2,
+            "the icon moved \(gone) times and went \(took) s after the update was chosen,"
+                + " not once for the 1.2 s of a lap: \(summary(looks))")
     }
     if let reduceMotion {
         let fell = moving.contains { $0.above > 0.3 }
@@ -459,7 +478,7 @@ private func checkMoved(
             "the box \(fell ? "fell" : "did not fall") with less motion"
                 + " \(reduceMotion ? "on" : "off"): \(summary(looks))")
     }
-    say(String(format: "ok: the icon moved for %.1f s, and came to rest", took))
+    say(String(format: "ok: the icon moved for %.1f s, and came to rest", end - looks[from].time))
 }
 
 /// Each frame, one a line.

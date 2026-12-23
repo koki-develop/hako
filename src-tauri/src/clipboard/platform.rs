@@ -1,8 +1,6 @@
 //! What only macOS can do for the clipboard: the clipboard itself, looking at
-//! it every now and then, telling which app is in front and what one is
-//! called, and ending the process that reads.
-
-use std::time::Duration;
+//! it every now and then, and telling which app is in front and what one is
+//! called.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -17,16 +15,18 @@ mod imp {
     use objc2::runtime::{NSObjectProtocol, ProtocolObject};
     use objc2::sel;
     use objc2_app_kit::{
-        NSPasteboard, NSPasteboardAccessBehavior, NSRunningApplication, NSWorkspace,
-        NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
+        NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardItem, NSPasteboardWriting,
+        NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+        NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
-        NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
-        NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
+        NSActivityOptions, NSArray, NSData, NSFileManager, NSNotification, NSOperationQueue,
+        NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
     };
     use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeDirectory, UTTypeFolder};
 
     use crate::clipboard::pictures::Icon;
+    use crate::clipboard::put::Put;
     use crate::clipboard::read::Board;
     use crate::clipboard::watch::Access;
     use crate::icon::png_of;
@@ -102,7 +102,64 @@ mod imp {
         match clipboard.accessBehavior() {
             NSPasteboardAccessBehavior::AlwaysAllow => Access::AlwaysAllowed,
             NSPasteboardAccessBehavior::AlwaysDeny => Access::Denied,
+            NSPasteboardAccessBehavior::Default => Access::NotAskedYet,
             _ => Access::Asks,
+        }
+    }
+
+    /// Reads one form of what is on the clipboard, whatever it is, and lets it go.
+    /// macOS asks for nothing when an app reads a form that is not there, such as
+    /// the text of an image.
+    pub fn read_any() {
+        autoreleasepool(|_| {
+            let clipboard = NSPasteboard::generalPasteboard();
+            let form = clipboard.types().and_then(|forms| forms.firstObject());
+            drop(form.and_then(|form| clipboard.dataForType(&form)));
+        });
+    }
+
+    /// Puts something in the place of what is on the clipboard, and says whether it
+    /// is all there. `cleared` gets the count the clipboard has from then on, also
+    /// when it is not. Called on the main thread.
+    pub fn put(what: &Put, cleared: impl FnOnce(i64)) -> bool {
+        autoreleasepool(|_| put_on(&NSPasteboard::generalPasteboard(), what, cleared))
+    }
+
+    fn put_on(clipboard: &NSPasteboard, what: &Put, cleared: impl FnOnce(i64)) -> bool {
+        let Some(objects) = objects_of(what) else {
+            return false;
+        };
+        cleared(clipboard.clearContents() as i64);
+        clipboard.writeObjects(&NSArray::from_retained_slice(&objects))
+    }
+
+    /// None when one of them cannot be made, so that nothing is left out silently.
+    fn objects_of(what: &Put) -> Option<Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>>> {
+        match what {
+            Put::Contents(contents) => contents
+                .chunk_by(|one, next| one.item == next.item)
+                .map(|contents| {
+                    let item = NSPasteboardItem::new();
+                    contents
+                        .iter()
+                        .all(|content| {
+                            item.setData_forType(
+                                &NSData::with_bytes(&content.data),
+                                &NSString::from_str(&content.form),
+                            )
+                        })
+                        .then(|| ProtocolObject::from_retained(item))
+                })
+                .collect(),
+            // As the Finder puts them there: macOS lets the app that gets one read
+            // it, and adds the forms that older apps ask for.
+            Put::Files(places) => places
+                .iter()
+                .map(|place| {
+                    NSURL::URLWithString(&NSString::from_str(place))
+                        .map(ProtocolObject::from_retained)
+                })
+                .collect(),
         }
     }
 
@@ -241,6 +298,8 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::clipboard::files::BOOKMARK;
+        use crate::clipboard::message::Content;
         use crate::icon::Appearance;
         use crate::icon::testing::png_size;
 
@@ -266,6 +325,68 @@ mod imp {
             assert_eq!(icon("a.pdf/"), folder);
         }
 
+        fn content(item: usize, form: &str, data: &str) -> Content {
+            Content {
+                item,
+                form: form.to_owned(),
+                data: data.as_bytes().to_owned(),
+            }
+        }
+
+        /// Puts it on a clipboard no other app has, and gives the forms and the data
+        /// of each item there.
+        fn read_back(what: &Put) -> Vec<Vec<(String, Vec<u8>)>> {
+            let clipboard = NSPasteboard::pasteboardWithUniqueName();
+            let mut count = None;
+            assert!(put_on(&clipboard, what, |cleared| count = Some(cleared)));
+            assert_eq!(count, Some(clipboard.changeCount() as i64));
+            let items = clipboard.pasteboardItems().expect("items");
+            items
+                .iter()
+                .map(|item| {
+                    let data = |form: &NSString| item.dataForType(form).map(|data| data.to_vec());
+                    item.types()
+                        .iter()
+                        .map(|form| (form.to_string(), data(&form).unwrap_or_default()))
+                        .collect()
+                })
+                .collect()
+        }
+
+        #[test]
+        fn puts_each_item_with_its_forms_in_their_order() {
+            let contents = vec![
+                content(0, "public.rtf", "{\\rtf1 one}"),
+                content(0, "public.utf8-plain-text", "one"),
+                content(1, "public.utf8-plain-text", "two"),
+            ];
+            let kept = |item: usize| {
+                let of_item = contents.iter().filter(move |content| content.item == item);
+                of_item
+                    .map(|content| (content.form.clone(), content.data.clone()))
+                    .collect::<Vec<_>>()
+            };
+            let expected = vec![kept(0), kept(1)];
+            let mut read = read_back(&Put::Contents(contents));
+            // macOS adds other forms of the text.
+            for (forms, put) in read.iter_mut().zip(&expected) {
+                forms.retain(|(form, _)| put.iter().any(|(name, _)| name == form));
+            }
+            assert_eq!(read, expected);
+        }
+
+        #[test]
+        fn puts_each_file_as_an_item_of_its_own() {
+            let files = ["file:///tmp/one.txt", "file:///tmp/%E8%A6%8B.txt"];
+            let read = read_back(&Put::Files(files.map(str::to_owned).to_vec()));
+            assert_eq!(read.len(), files.len());
+            for (forms, file) in read.iter().zip(files) {
+                let url = forms.iter().find(|(form, _)| form == "public.file-url");
+                assert_eq!(url.map(|(_, data)| data.as_slice()), Some(file.as_bytes()));
+                assert!(!forms.iter().any(|(form, _)| form == BOOKMARK));
+            }
+        }
+
         #[test]
         fn names_an_app_by_its_identifier() {
             assert_eq!(
@@ -285,6 +406,7 @@ mod imp {
     use std::time::Duration;
 
     use crate::clipboard::pictures::Icon;
+    use crate::clipboard::put::Put;
     use crate::clipboard::read::Board;
     use crate::clipboard::watch::Access;
 
@@ -320,6 +442,12 @@ mod imp {
         Access::NoSetting
     }
 
+    pub fn read_any() {}
+
+    pub fn put(_what: &Put, _cleared: impl FnOnce(i64)) -> bool {
+        false
+    }
+
     pub fn in_front() -> Option<String> {
         None
     }
@@ -341,23 +469,6 @@ mod imp {
 }
 
 pub use imp::*;
-
-/// Has the system end this process that long from now, whatever it waits for by
-/// then: a thread of its own could not end one that hangs in macOS cleanly.
-pub fn end_this_process_after(limit: Duration) {
-    let seconds = libc::c_uint::try_from(limit.as_secs()).unwrap_or(libc::c_uint::MAX);
-    // SAFETY: the set is emptied before it is used, and nothing here handles
-    // the signal, which ends the process.
-    unsafe {
-        // The process has what the thread that started it blocks, and the ones
-        // macOS runs queued work on block this too.
-        let mut signal = std::mem::zeroed();
-        libc::sigemptyset(&mut signal);
-        libc::sigaddset(&mut signal, libc::SIGALRM);
-        libc::pthread_sigmask(libc::SIG_UNBLOCK, &signal, std::ptr::null_mut());
-        libc::alarm(seconds);
-    }
-}
 
 /// Has the calling thread block signals as the ones macOS runs queued work on do.
 #[cfg(test)]

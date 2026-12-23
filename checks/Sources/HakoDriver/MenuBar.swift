@@ -20,7 +20,7 @@ public enum MenuBar {
     /// Where the icon is once it stays there. While Hako starts it is busy, and
     /// macOS moves its icon into place: a click would come late, or miss. The
     /// launcher has drawn at the end of that.
-    static func settledIconFrame(of hako: Hako) async throws -> CGRect {
+    public static func settledIconFrame(of hako: Hako) async throws -> CGRect {
         try await Record.wait(
             for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
         return try await still("the icon of Hako", in: hako) { iconFrame(of: hako) }
@@ -44,7 +44,9 @@ public enum MenuBar {
         _ what: String, in hako: Hako, _ read: () -> Read?
     ) async throws -> Read {
         var last: Read?
-        try await wait(for: "\(what) is there and stays in place", in: hako) {
+        try await wait(
+            for: "\(what) is there and stays in place", in: hako, every: .milliseconds(500)
+        ) {
             let now = read()
             defer { last = now }
             return now != nil && now == last
@@ -67,14 +69,16 @@ public enum MenuBar {
         return items
     }
 
-    /// Opens the menu and clicks the item with the title.
-    public static func choose(_ title: String, in hako: Hako) async throws {
+    /// Opens the menu and clicks the item with the title. It returns when, as
+    /// `Pointer.click` does.
+    @discardableResult
+    public static func choose(_ title: String, in hako: Hako) async throws -> Double {
         let items = try await open(hako)
         guard let item = items.first(where: { $0.title == title && $0.isEnabled }) else {
             try await Keyboard.press(.escape)
             throw CheckFailure("the menu of Hako has no \"\(title)\" to press: \(items)")
         }
-        try await Pointer.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY))
+        return try await Pointer.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY))
     }
 
     private static func icon(of hako: Hako) -> AXUIElement? {

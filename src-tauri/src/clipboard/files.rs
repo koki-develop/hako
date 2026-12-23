@@ -24,8 +24,8 @@ use percent_encoding::percent_decode_str;
 use unicode_normalization::UnicodeNormalization;
 
 use super::message::{self, End, Sender};
-use super::platform::end_this_process_after;
 use super::read::FILE;
+use crate::system::end_this_process_after;
 
 pub use platform::Mac;
 
