@@ -20,6 +20,7 @@ mod launcher;
 mod logging;
 mod menu;
 mod opening;
+mod panel;
 mod permissions;
 mod placement;
 mod preferences;
@@ -28,11 +29,6 @@ mod search;
 mod settings;
 mod start;
 mod store;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no hotkey asks for it yet (DEV-502)")
-)]
-mod switcher;
 mod system;
 mod system_settings;
 #[cfg(test)]
