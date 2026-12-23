@@ -38,6 +38,7 @@ test("finds nothing only when something is typed and no item is listed", () => {
   expect(findsNothing(fresh("a", items(0)))).toBe(true);
   expect(findsNothing(fresh("a", items(1)))).toBe(false);
   expect(findsNothing(fresh("", items(0)))).toBe(false);
+  expect(findsNothing(fresh("a", { ...items(0), complete: false }))).toBe(false);
 });
 
 test("keeps the selected item, wherever it is in the new answer to the same search", () => {

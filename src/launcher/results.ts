@@ -43,9 +43,10 @@ export function seen<Shown extends { view: View }>(
 }
 
 // Whether the text typed finds nothing, whatever kinds of items there are. With no
-// text, nothing was looked for.
-export function findsNothing({ query, hits }: Results): boolean {
-  return query !== "" && hits.length === 0;
+// text, nothing was looked for, and until every kind has been listed, what was typed
+// may be among those to come.
+export function findsNothing({ query, hits, complete }: Results): boolean {
+  return query !== "" && hits.length === 0 && complete;
 }
 
 export function selectedHit(results: Results): Hit | undefined {
