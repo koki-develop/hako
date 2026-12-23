@@ -5,10 +5,8 @@
 # so if these came out different, a test could run twice or not at all and no Mac
 # would notice.
 #
-# The tools of macOS that check-app.sh uses are stand-ins here, so it runs
-# anywhere. The stand-in for swift runs a test when a filter matches its
-# identifier followed by "/", as Swift Testing does, and lists the tests in
-# another order each time.
+# The tools of macOS that check-app.sh uses are stand-ins here
+# (swift-stand-ins.sh), so it runs anywhere.
 #
 # Then it checks that record-times.sh reads the times of the tests from what
 # check-app.sh wrote.
@@ -33,50 +31,8 @@ fail() {
   exit 1
 }
 
-mkdir "$workdir/bin"
-cat >"$workdir/bin/swift" <<'SWIFT'
-#!/usr/bin/env bash
-set -euo pipefail
-case "$1 $2" in
-"build "*) ;;
-"test list")
-  sed '1!G;h;$!d' "$WORKDIR/tests" >"$WORKDIR/turned"
-  mv "$WORKDIR/turned" "$WORKDIR/tests"
-  cat "$WORKDIR/tests"
-  ;;
-"test "*)
-  ran=0
-  results=/dev/null
-  for ((i = 1; i < $#; i++)); do
-    value=$((i + 1))
-    if [[ "${!i}" == --xunit-output ]]; then results="${!value%.xml}-swift-testing.xml"; fi
-  done
-  echo '<testsuites>' >"$results"
-  while IFS= read -r id; do
-    for ((i = 1; i < $#; i++)); do
-      value=$((i + 1))
-      if [[ "${!i}" == --filter && "$id/" =~ ${!value} ]]; then
-        echo "$id" >>"$WORKDIR/ran"
-        suite="${id%/*}"
-        echo "    <testcase classname=\"${suite//\//.}\" name=\"${id##*/}\" time=\"${TOOK:-1.25}\" />" >>"$results"
-        ran=$((ran + 1))
-        break
-      fi
-    done
-  done <"$WORKDIR/tests"
-  echo '</testsuites>' >>"$results"
-  echo "Test run with $((ran - ${MISSED:-0})) tests in 1 suite ${VERDICT:-passed} after 1.000 seconds."
-  ;;
-esac
-SWIFT
-# The Finder is another process each time it is asked for.
-cat >"$workdir/bin/pgrep" <<'PGREP'
-#!/usr/bin/env bash
-echo $$
-PGREP
-for tool in diskutil killall osascript; do
-  printf '#!/usr/bin/env bash\n' >"$workdir/bin/$tool"
-done
+# shellcheck source=.github/scripts/swift-stand-ins.sh
+source "$root/.github/scripts/swift-stand-ins.sh"
 # What GitHub answers is in a file for each path, with its query left out.
 cat >"$workdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -84,7 +40,7 @@ set -euo pipefail
 answer="$WORKDIR/github/${2%%\?*}"
 if [[ "${3:-}" == --jq ]]; then jq -r "$4" "$answer"; else cat "$answer"; fi
 GH
-chmod +x "$workdir"/bin/*
+chmod +x "$workdir/bin/gh"
 
 check_app() {
   "$scripts/check-app.sh" Hako.dmg "$@" >"$workdir/output" 2>&1
@@ -99,7 +55,7 @@ expect_each_once() {
     for ((shard = 1; shard <= count; shard++)); do
       check_app "$shard" "$count" || fail "shard $shard of $count fails with $what"
     done
-    ran="$(LC_ALL=C sort "$workdir/ran")"
+    ran="$(grep -v '^run$' "$workdir/ran" | LC_ALL=C sort)"
     diff <(echo "$expected") <(echo "$ran") >"$workdir/output" ||
       fail "$count Macs do not run each test once with $what (< is to run, > ran)"
   done
@@ -112,7 +68,7 @@ expect_first_of_two() {
   expected="$(printf 'HakoChecks.Checks/Shared/%s()\n' "$@")"
   : >"$workdir/ran"
   check_app 1 2 || fail "shard 1 of 2 fails"
-  ran="$(LC_ALL=C sort "$workdir/ran")"
+  ran="$(grep -v '^run$' "$workdir/ran" | LC_ALL=C sort)"
   diff <(echo "$expected") <(echo "$ran") >"$workdir/output" ||
     fail "the first of two Macs does not take the tests it is to (< is to, > does)"
 }

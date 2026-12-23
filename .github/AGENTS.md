@@ -8,6 +8,7 @@
 - `ghasec` checks the workflows. actionlint is not used.
 - The account runs five macOS jobs at once, and one run of CI takes up to five, so another macOS job makes every pull request wait.
 - A pull request runs the macOS jobs only when it is ready for review and changes something other than an `AGENTS.md`, a `CLAUDE.md` or the `README.md` of the root (`scripts/only-docs.sh`). A new kind of document goes in that list only if nothing in the app or its checks reads it.
+- `check-named.yml` runs the checks someone names, on one Mac and for a draft too (`checks/AGENTS.md`). A merge still needs every job of CI.
 - A push to main that changes only those documents skips the macOS jobs too, and so has no disk image. Take the disk image, and the results of the macOS jobs, from the last commit that changed anything else.
 - A skipped job looks as good as one that passed, and nothing on GitHub asks for the macOS jobs before a merge. Merge a pull request that changes anything else only once every job has passed, with none skipped, in the run of its last commit that started after it was marked ready. Re-running a run of the draft skips them again.
 - The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. The certificate is valid for a year, and `sign` warns 30 days before it ends.
@@ -19,7 +20,7 @@ release-please keeps a pull request open with the next version. Merging it makes
 
 When a run fails:
 
-- **Something outside the code (Apple, a key)**: fix it and re-run the failed jobs alone. Re-running all of them runs release-please again, which then releases nothing. The unsigned build is kept one day: later than that, re-run `verify / build`, which runs the jobs after it too.
+- **Something outside the code (Apple, a key)**: fix it and re-run the failed jobs alone. Re-running all of them runs release-please again, which then releases nothing. The unsigned build is kept one day: later than that, re-run `verify / app / build`, which runs the jobs after it too.
 - **`brew-check`, because of Hako**: the release is published but offered to nobody. Release the fix as the next version.
 - **`tap` or `offer-update` alone**: re-run it.
 - **The code needs a change, before `publish`**: delete the draft release and its tag, and release the change as the next version. `Release-As: X.Y.Z` in the footer of its commit sets the version.
