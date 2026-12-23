@@ -21,11 +21,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Whether a pull request changes only documents that no job on macOS reads,
-  # neither in the app nor in its checks. Any other file, or a diff that fails,
-  # leaves the output empty, and macOS runs. It runs on main and for a draft
-  # too, where nothing asks for its answer, as a skipped job can skip those
-  # that need it.
+  # Whether a pull request or a push to main changes only documents that no job
+  # on macOS reads, neither in the app nor in its checks. Any other file, or a
+  # diff that fails, leaves the output empty, and macOS runs. It runs for a
+  # draft too, where nothing asks for its answer, as a skipped job can skip
+  # those that need it.
   docs:
     permissions:
       contents: read
@@ -37,8 +37,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit of the pull request and its parents, the first of
-          # which is the branch it goes into.
+          # For a pull request, its merge commit and the parents of that, the
+          # first of which is the branch it goes into. On main, the commit and
+          # the one before it: a pull request is merged as one commit, and
+          # nothing else is pushed there.
           fetch-depth: 2
       # Without renames, a file renamed to a document counts as deleted too.
       - id: diff
@@ -53,7 +55,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/_verify.yml
     with:
-      macos: ${{ github.event_name == 'push' || !(github.event.pull_request.draft || needs.docs.outputs.only == 'true') }}
+      macos: ${{ !(github.event.pull_request.draft || needs.docs.outputs.only == 'true') }}
     # Not the key to notarize with: that is for release.yml alone.
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

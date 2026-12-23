@@ -3,16 +3,34 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-// Everything the user can choose, as Rust gives it.
-export type Values = { launchAtLogin: boolean };
+// Everything the user can choose, as Rust gives it. A hotkey is what it reads
+// as, such as "⌥ Space".
+export type Values = { launcherHotkey: string; launchAtLogin: boolean };
+
+// What can be changed by naming it: a hotkey is chosen by pressing it.
+export type Change = Partial<Omit<Values, "launcherHotkey">>;
 
 export function readSettings(): Promise<Values> {
   return invoke<Values>("read_settings");
 }
 
 // Changes the settings named, and answers with all of them as they are then.
-export function changeSettings(change: Partial<Values>): Promise<Values> {
+export function changeSettings(change: Change): Promise<Values> {
   return invoke<Values>("change_settings", { change });
+}
+
+// What a hotkey does.
+export type Action = "launcher";
+
+// Has the next keys the user presses become the hotkey of the action, and
+// answers with what it is once that ended, changed or not.
+export function chooseHotkey(action: Action): Promise<string> {
+  return invoke<string>("choose_hotkey", { action });
+}
+
+// Leaves the hotkey as it is when one is being chosen.
+export function stopChoosingHotkey(): Promise<void> {
+  return invoke("stop_choosing_hotkey");
 }
 
 // The page has what to show, or knows that it cannot have it: Rust shows the
