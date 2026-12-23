@@ -6,6 +6,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
 import Launcher from "./Launcher";
+import { PADDING_TOP, ROW_HEIGHT } from "./list";
 
 import style from "./style.css?raw";
 
@@ -78,6 +79,8 @@ let answer: (query: string) => Hit[] | Promise<Hit[]>;
 // Whether every kind of item had been listed, which search_items says with
 // each answer.
 let complete: boolean;
+// What item_actions answers. A test can hand back a promise to decide when.
+let actions: (id: string) => string[] | Promise<string[]>;
 
 // Each test gets a fresh mock. The previous one is left in place rather than
 // cleared, because the component stops listening through it after unmount.
@@ -86,6 +89,7 @@ beforeEach(() => {
   commands = [];
   answer = (query) => (query.trim() === "" ? everyApp : [notes, numbers, nova]);
   complete = true;
+  actions = () => ["quit", "forceQuit"];
   mockIPC(
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
@@ -97,6 +101,7 @@ beforeEach(() => {
           complete: said,
         }));
       }
+      if (command === "item_actions") return actions((args as { id: string }).id);
     },
     { shouldMockEvents: true },
   );
@@ -1697,4 +1702,228 @@ test("says it is ready even when the list changes while its icons load", async (
   await loadIcons();
 
   expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+// ---- What else can be done with an item
+
+const COMMAND_K = { key: "k", metaKey: true };
+
+const menu = () => screen.queryByRole("menu");
+const menuItems = () => screen.queryAllByRole("menuitem").map((item) => item.textContent);
+
+async function pressCommandK() {
+  await act(async () => void press(COMMAND_K));
+}
+
+// Fires a key where the keyboard is.
+async function pressInMenu(init: KeyboardEventInit) {
+  await act(async () => void fireEvent.keyDown(document.activeElement ?? document.body, init));
+}
+
+test("lists what can be done with the selected app on ⌘K, with the first selected", async () => {
+  await start();
+  press({ key: "ArrowDown" });
+
+  await pressCommandK();
+
+  expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: calendar.id }]);
+  expect(menuItems()).toEqual(["終了", "強制終了"]);
+  expect(document.activeElement?.textContent).toBe("終了");
+});
+
+test.each([
+  ["quit", 0],
+  ["forceQuit", 1],
+])("asks Rust for %s, once however long Enter is held", async (action, steps) => {
+  await start();
+  await pressCommandK();
+  for (let step = 0; step < steps; step++) await pressInMenu({ key: "ArrowDown" });
+
+  await pressInMenu({ key: "Enter" });
+  await pressInMenu({ key: "Enter", repeat: true });
+
+  expect(callsOf("act_on_item").map((call) => call.args)).toEqual([{ id: numbers.id, action }]);
+  expect(callsOf("run_item")).toEqual([]);
+});
+
+test("does an action that is clicked", async () => {
+  await start();
+  await pressCommandK();
+
+  await act(async () => void fireEvent.click(screen.getByText("強制終了")));
+
+  expect(callsOf("act_on_item").map((call) => call.args)).toEqual([
+    { id: numbers.id, action: "forceQuit" },
+  ]);
+});
+
+test("keeps to the app the actions were opened for when the list changes under them", async () => {
+  await start();
+  await pressCommandK();
+  answer = () => [nova, numbers];
+  await act(async () => void emit("items-changed"));
+  expect(screen.getByRole("option", { selected: true }).textContent).toBe(numbers.name);
+
+  await pressInMenu({ key: "Enter" });
+
+  expect(callsOf("act_on_item").map((call) => call.args.id)).toEqual([numbers.id]);
+});
+
+test("says so when nothing else can be done with an app", async () => {
+  actions = () => [];
+  await start();
+  await pressCommandK();
+  expect(menu()?.textContent).toBe("アクションはありません");
+
+  await pressInMenu({ key: "ArrowDown" });
+  expect(document.activeElement?.role).toBe("menuitem");
+  await pressInMenu({ key: "Enter" });
+  expect(callsOf("act_on_item")).toEqual([]);
+  expect(callsOf("run_item")).toEqual([]);
+
+  await pressInMenu({ key: "Escape" });
+  expect(menu()).toBeNull();
+});
+
+test.each([
+  ["Escape", { key: "Escape" }],
+  ["⌘K", COMMAND_K],
+])("goes back to the text typed on %s, without hiding the launcher", async (_, key) => {
+  await start();
+  await type("n");
+  await pressCommandK();
+
+  await pressInMenu(key);
+
+  expect(menu()).toBeNull();
+  expect(searchInput().value).toBe("n");
+  expect(document.activeElement).toBe(searchInput());
+  expect(callsOf("hide_launcher")).toEqual([]);
+});
+
+// Presses the button of the mouse on an element, and lets go.
+async function click(element: Element, button = 0) {
+  await act(async () => void fireEvent.mouseDown(element, { button }));
+  if (button === 0) await act(async () => void fireEvent.click(element));
+}
+
+test.each([
+  ["another app", () => screen.getAllByRole("option")[1]],
+  ["the input", searchInput],
+])("only closes the actions on a press on %s", async (_, target) => {
+  await start();
+  await pressCommandK();
+  await click(target());
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(searchInput());
+  expect(callsOf("run_item")).toEqual([]);
+
+  await click(screen.getAllByRole("option")[1]);
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: calendar.id }]);
+});
+
+test("closes the actions on a right click, after which a click opens an app", async () => {
+  await start();
+  await pressCommandK();
+  await click(searchInput(), 2);
+  expect(menu()).toBeNull();
+
+  await click(screen.getAllByRole("option")[1]);
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: calendar.id }]);
+});
+
+test("closes the actions once the app is gone from the list", async () => {
+  await start();
+  await pressCommandK();
+  answer = () => [calendar, nova];
+  await act(async () => void emit("items-changed"));
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(searchInput());
+});
+
+test("opens no app and moves nothing by the keys pressed before the actions are there", async () => {
+  let list: (found: string[]) => void = () => {};
+  actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  await pressCommandK();
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  await pressCommandK();
+  expect(callsOf("run_item")).toEqual([]);
+
+  await act(async () => list(["quit"]));
+  expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: numbers.id }]);
+  expect(menuItems()).toEqual(["終了"]);
+});
+
+test("does the first action by an Enter that comes with them", async () => {
+  let list: (found: string[]) => void = () => {};
+  actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  await pressCommandK();
+
+  // No act(), which would have the page drawn before the key is pressed.
+  list(["quit"]);
+  for (let turn = 0; turn < 10 && callsOf("act_on_item").length === 0; turn++) {
+    await Promise.resolve();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Enter" });
+  }
+
+  expect(callsOf("run_item")).toEqual([]);
+  expect(callsOf("act_on_item").map((call) => call.args)).toEqual([
+    { id: numbers.id, action: "quit" },
+  ]);
+});
+
+test("opens no actions when text was typed before they are there", async () => {
+  let list: (found: string[]) => void = () => {};
+  actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  await pressCommandK();
+  await type("n");
+  await act(async () => list(["quit"]));
+  expect(menu()).toBeNull();
+  press({ key: "Enter" });
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
+});
+
+test("opens no actions with no app selected, and none while an input method composes", async () => {
+  await start();
+  press({ ...COMMAND_K, isComposing: true });
+  answer = () => [];
+  await type("zzz");
+  await pressCommandK();
+  expect(callsOf("item_actions")).toEqual([]);
+});
+
+test("closes the actions as the launcher is hidden, also those Rust still lists", async () => {
+  await start();
+  await pressCommandK();
+  await hide();
+  expect(menu()).toBeNull();
+
+  let list: (found: string[]) => void = () => {};
+  actions = () => new Promise((resolve) => (list = resolve));
+  await pressCommandK();
+  await hide();
+  await act(async () => list(["quit"]));
+  expect(menu()).toBeNull();
+});
+
+test("has the window as tall as the actions need, and sizes it anew as they open and close", async () => {
+  await start();
+  const root = searchInput().parentElement;
+  const measured = vi.mocked(Element.prototype.getBoundingClientRect);
+  measured.mockImplementation(() =>
+    DOMRect.fromRect({ width: 720, height: menu() === null ? 107 : 203 }),
+  );
+
+  await pressCommandK();
+  expect(root?.style.getPropertyValue("--actions")).toBe("2");
+  await pressInMenu({ key: "Escape" });
+
+  const heights = callsOf("resize_launcher").map((call) => call.args.height);
+  expect(heights.slice(-2)).toEqual([203, 107]);
+  // The sizes that are worked out in list.ts and written again in the style.
+  expect([PADDING_TOP, ROW_HEIGHT]).toEqual([6, 40]);
 });

@@ -12,7 +12,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::launcher;
@@ -56,6 +56,30 @@ pub trait Source: Send + Sync {
     /// Runs its item with `key`. The source records its own failures; the
     /// outcome goes to the page as it is.
     fn run(&self, app: &AppHandle, key: &str) -> Outcome;
+
+    /// What else can be done with its item with `key` now, in the order the
+    /// page lists it. Called on the main thread. A source whose items can only
+    /// be run leaves this out.
+    fn actions(&self, _key: &str) -> Vec<Action> {
+        Vec::new()
+    }
+
+    /// Does `action` with its item with `key`, one that [`Source::actions`]
+    /// gave a moment ago. The source records its own failures.
+    fn act(&self, _app: &AppHandle, _key: &str, action: Action) -> Outcome {
+        Outcome::now(Err(format!(
+            "items of kind {} have no {action:?}",
+            self.kind()
+        )))
+    }
+}
+
+/// What can be done with an item besides running it. The page has the names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    Quit,
+    ForceQuit,
 }
 
 /// The items of a source as they are now, and whether the source has listed
@@ -401,6 +425,31 @@ pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Re
     outcome
 }
 
+/// What else can be done with the item with `id`, which has to be one a search
+/// returned.
+#[tauri::command]
+pub fn item_actions(items: State<Items>, id: String) -> Result<Vec<Action>, String> {
+    let (source, key) = items.route(&id).inspect_err(|error| {
+        log::error!("failed to list what can be done with an item: {error}");
+    })?;
+    Ok(source.actions(key))
+}
+
+/// Does `action` with the item with `id`, and answers once it is over. It is no
+/// use of the item: quitting an app does not list it sooner.
+#[tauri::command]
+pub async fn act_on_item(
+    app: AppHandle,
+    items: State<'_, Items>,
+    id: String,
+    action: Action,
+) -> Result<(), String> {
+    let (source, key) = items.route(&id).inspect_err(|error| {
+        log::error!("failed to act on an item: {error}");
+    })?;
+    source.act(&app, key, action).wait().await
+}
+
 /// Records that the item with `id` was used, when its run went well, and says
 /// whether it did. Its use is remembered even when it cannot be kept.
 fn record_use(usage: &Usage, id: &str, outcome: &Result<(), String>, now: i64) -> bool {
@@ -656,6 +705,22 @@ mod tests {
         for id in ["window:left", "/Applications/Slack.app", "app:", ""] {
             assert!(routed(&items, id).is_err(), "{id}");
         }
+    }
+
+    #[test]
+    fn gives_the_page_an_action_by_the_name_it_says_back() {
+        for (action, name) in [(Action::Quit, "quit"), (Action::ForceQuit, "forceQuit")] {
+            assert_eq!(serde_json::to_value(action).unwrap(), name);
+            assert_eq!(
+                serde_json::from_value::<Action>(name.into()).unwrap(),
+                action
+            );
+        }
+    }
+
+    #[test]
+    fn has_nothing_to_do_with_the_items_of_a_source_that_only_runs_them() {
+        assert!(fixed("command", &["sleep"]).actions("sleep").is_empty());
     }
 
     #[test]

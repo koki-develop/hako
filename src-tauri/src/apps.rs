@@ -1,15 +1,17 @@
 //! The apps the launcher can open, as one source of its items: having the list
-//! of them rebuilt in the look macOS draws their icons in, and opening one. The
-//! list is in `catalog`, looking for the apps on disk is in `scan`, and what only
-//! macOS can do is in `platform`.
+//! of them rebuilt in the look macOS draws their icons in, opening one and
+//! quitting one. The list is in `catalog`, looking for the apps on disk is in
+//! `scan`, which of the running apps is one of the list is in `running`, and what
+//! only macOS can do is in `platform`.
 
 mod catalog;
 mod platform;
+mod running;
 mod scan;
 #[cfg(test)]
 mod testing;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -19,7 +21,8 @@ use catalog::Catalog;
 
 use crate::icon::with_pool;
 use crate::icons::{Icons, Subject, Wanted};
-use crate::items::{self, Listed, Outcome, Source};
+use crate::items::{self, Action, Listed, Outcome, Source};
+use crate::launcher;
 use crate::opening::{self, Target};
 
 /// The kind of the items the apps are listed as. An app's key is its path.
@@ -105,6 +108,72 @@ impl Source for Apps {
     fn run(&self, app: &AppHandle, path: &str) -> Outcome {
         opening::open(app, listed(&self.0, path).map(Target::App))
     }
+
+    /// An app that runs can be made to quit.
+    fn actions(&self, path: &str) -> Vec<Action> {
+        match listed(&self.0, path) {
+            Ok(path) => running::actions(&path, !running_as(&path).is_empty()),
+            Err(error) => {
+                log::error!("failed to list what can be done with an app: {error}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Hides the launcher and asks macOS to quit the app at `path`. An app asked
+    /// to quit can ask the user about what is not saved and stay: whether it is
+    /// gone is not waited for.
+    fn act(&self, app: &AppHandle, path: &str, action: Action) -> Outcome {
+        let path = match listed(&self.0, path) {
+            Ok(path) => path,
+            Err(error) => {
+                log::error!("failed to quit an app: {error}");
+                return Outcome::now(Err(error));
+            }
+        };
+        let (outcome, report) = Outcome::later();
+        let handle = app.clone();
+        let asked = app.run_on_main_thread(move || {
+            // The app that had the keyboard has it again first, so that what it
+            // asks of the user can be answered.
+            launcher::hide(&handle);
+            report.send(quit(&path, action));
+        });
+        if let Err(error) = asked {
+            let error = format!("Hako could not ask to quit an app: {error}");
+            log::error!("failed to quit an app: {error}");
+            return Outcome::now(Err(error));
+        }
+        outcome
+    }
+}
+
+/// The processes of the app at `path`. Called on the main thread.
+fn running_as(path: &Path) -> Vec<i32> {
+    running::processes(
+        path,
+        scan::identifier(path).as_deref(),
+        &platform::running(),
+        platform::places,
+    )
+}
+
+/// Has every process of the app at `path` quit. One that quit by itself since it
+/// was listed is what the user wanted.
+fn quit(path: &Path, action: Action) -> Result<(), String> {
+    let processes = running_as(path);
+    let refused = processes
+        .iter()
+        .filter(|&&process| !platform::quit(process, action == Action::ForceQuit))
+        .count();
+    let shown = path.display();
+    if refused > 0 {
+        let error = format!("macOS did not take {action:?} for {refused} processes of {shown}");
+        log::error!("failed to quit an app: {error}");
+        return Err(error);
+    }
+    log::info!("{action:?} for {} processes of {shown}", processes.len());
+    Ok(())
 }
 
 /// The path of the app at `path`, if it is in the list. Nothing else is

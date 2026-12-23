@@ -68,6 +68,14 @@ test("starts over for another search, whatever was selected or scrolled to", () 
   expect(answered(current, "b", items(30))).toEqual(fresh("b", items(30)));
 });
 
+test("stays on a first item that was picked, unless the text is new", () => {
+  const current = { ...fresh("a", items(3)), picked: true };
+  const reordered = { ...items(3), hits: [...items(3).hits].reverse() };
+
+  expect(selectedHit(answered(current, "a", reordered))?.name).toBe("1");
+  expect(selectedHit(answered(current, "b", reordered))?.name).toBe("3");
+});
+
 test("stays at the top, with its first item selected, when nobody touched the list", () => {
   const results = answered(fresh("a", items(30)), "a", without(items(30), "1"));
 
