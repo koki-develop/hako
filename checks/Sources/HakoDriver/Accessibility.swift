@@ -151,7 +151,7 @@ public enum Accessibility {
     /// Where the keys at the bottom are, by what they say, from the left.
     public static func keys(in hako: Hako) -> [(name: String, frame: CGRect)] {
         guard let window = window(of: hako) else { return [] }
-        return keys(window).map { (name: words($0).joined(), frame: frame($0)) }
+        return keys(window).map { (name: name($0), frame: frame($0)) }
     }
 
     /// The buttons at the bottom of the launcher. The one that opens the actions says that

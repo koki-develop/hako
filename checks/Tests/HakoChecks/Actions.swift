@@ -119,9 +119,11 @@ extension Checks {
             "nothing of them is left where they were once the launcher hides or shows something else"
         )
         func leavesNothing() async throws {
-            // The history opens with it alone.
+            // The history opens with the first alone, and without the second an action says that
+            // it needs it.
             try Permission.give()
             defer { try? Permission.forget() }
+            try FinderPermission.give()
             try await withTestApps(Self.one) { apps in
                 try await apps.start("HakoOf1n1")
                 try await withHako(japanese, look: Self.look, start: .opened) { hako in
