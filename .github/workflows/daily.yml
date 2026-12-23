@@ -1,0 +1,20 @@
+# Runs every check on main once a morning. ci.yml does not check the app again
+# on main when it passed in its pull request, and some of what is wrong with the
+# app shows only now and then: this is where it is looked for.
+name: Daily
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: "37 19 * * *" # 4:37 in Japan
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_verify.yml
+    # Not the key to notarize with: that is for release.yml alone.
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
