@@ -1,0 +1,45 @@
+name: Probe
+
+on:
+  push:
+    branches:
+      - claude/refactor-checks-ci-r8pzw7
+
+permissions: {}
+
+jobs:
+  probe:
+    permissions:
+      actions: read
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HAKO_COMMIT: 75348a5db72a0a1ec170764eb0a51140d1c958ad
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-macos-arm64
+          path: dmg
+          run-id: 51256266452
+          github-token: ${{ github.token }}
+      - run: swift build --package-path checks -c release --build-tests
+      - name: Try the checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/probe/evidence" "$RUNNER_TEMP/mount"
+          diskutil image attach --readOnly --nobrowse --mountPoint "$RUNNER_TEMP/mount" dmg/*.dmg
+          export HAKO_APP="$RUNNER_TEMP/mount/Hako.app" PROBE_FOLDER="$RUNNER_TEMP/probe"
+          swift test --package-path checks -c release --skip-build --no-parallel --attachments-path "$RUNNER_TEMP/probe/evidence" --filter 'Probe/failsBeforeHakoStarts' || true
+          find "$RUNNER_TEMP/probe" -type f -exec ls -la {} +
+          swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/settings'
+        timeout-minutes: 12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: probe
+          path: ${{ runner.temp }}/probe
+          retention-days: 3
