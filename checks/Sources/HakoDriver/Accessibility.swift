@@ -92,16 +92,15 @@ public enum Accessibility {
         return window(of: hako).map(says) ?? false
     }
 
-    /// Whether a text in the launcher is the line and nothing more. The title of its
-    /// page is none.
-    public static func launcher(of hako: Hako, hasLine line: String) -> Bool {
-        func has(_ element: AXUIElement) -> Bool {
-            let isLine =
-                attribute(element, "AXRole") as? String == "AXStaticText"
-                && attribute(element, "AXValue") as? String == line
-            return isLine || children(element).contains(where: has)
+    /// The texts the launcher draws, each by itself. The title of its page is none.
+    public static func texts(in hako: Hako) -> [String] {
+        func texts(_ element: AXUIElement) -> [String] {
+            if attribute(element, "AXRole") as? String == "AXStaticText" {
+                return [attribute(element, "AXValue") as? String ?? ""]
+            }
+            return children(element).flatMap(texts)
         }
-        return window(of: hako).map(has) ?? false
+        return window(of: hako).map(texts) ?? []
     }
 
     /// What the list of actions says, one action to an element, or nil while it is
