@@ -15,8 +15,10 @@ public enum Permission: String, CaseIterable, Sendable {
 
     private static let record = "/Library/Application Support/com.apple.TCC/TCC.db"
 
+    /// Twice, as macOS hears of a change of its record before the change is whole. It then
+    /// can keep what it read there, and give Hako no titles of windows until the next change.
     public func give() throws {
-        try write(allowed: true)
+        for _ in 0..<2 { try write(allowed: true) }
         if self == .seeScreen { try Self.askNoMore() }
     }
 
