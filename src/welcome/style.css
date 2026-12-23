@@ -75,6 +75,11 @@ p {
   line-height: 24px;
 }
 
+.in-use {
+  display: block;
+  color: light-dark(#d70015, #ff6961);
+}
+
 .buttons {
   top: 326px;
   display: flex;

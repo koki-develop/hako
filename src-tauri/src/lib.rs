@@ -136,6 +136,8 @@ pub fn run() {
             settings::open_repository,
             hotkey::choose_hotkey,
             hotkey::stop_choosing_hotkey,
+            hotkey::replace_hotkey,
+            hotkey::remove_hotkey,
             welcome::welcome_shows,
             welcome::welcome_finished,
         ])
