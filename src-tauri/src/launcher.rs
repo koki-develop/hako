@@ -498,6 +498,7 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// of the history is left in it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     panel::hide()?;
+    clipboard::take::stop(app);
     let back = turns(app).hide();
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");

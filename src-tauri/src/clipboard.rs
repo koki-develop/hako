@@ -119,6 +119,12 @@ impl Clipboard {
     pub fn put(&self, count: i64) {
         lock(&self.0).watch.put(count);
     }
+
+    /// The same with text that is not from the history. It gets there like a copy
+    /// made in the app `source`, which is Hako.
+    pub fn put_text(&self, count: i64, text: &str, source: &str) {
+        lock(&self.0).put_text(count, text, source);
+    }
 }
 
 impl Following {
@@ -139,6 +145,13 @@ impl Following {
             .watch
             .came_to_front(app, platform::count(), || access_now(&mut self.access));
         self.read(found);
+    }
+
+    fn put_text(&mut self, count: i64, text: &str, source: &str) {
+        self.watch.put(count);
+        if access_now(&mut self.access).lets_read() {
+            self.recorder.keep(text, source);
+        }
     }
 
     fn read(&self, found: Option<Found>) {

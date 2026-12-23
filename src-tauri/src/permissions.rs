@@ -265,7 +265,7 @@ pub fn leave_permissions(app: AppHandle) {
 pub fn once_read(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
     let app = app.clone();
     std::thread::spawn(move || {
-        control::look();
+        look();
         let handle = app.clone();
         if let Err(error) = app.run_on_main_thread(move || then(&handle)) {
             log::error!("failed to go on once the permissions were read: {error}");
@@ -273,8 +273,14 @@ pub fn once_read(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static
     });
 }
 
+/// Asks macOS for the permissions as they are now, which takes a moment, so not
+/// on the main thread.
+pub fn look() {
+    control::look();
+}
+
 /// Whether the user gave these permissions, as macOS said when Hako last asked
-/// ([`once_read`]). On the main thread.
+/// ([`once_read`], [`look`]). On the main thread.
 pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
     let here = Here::new(app, LABEL);
     needed.iter().all(|&permission| here.is_given(permission))

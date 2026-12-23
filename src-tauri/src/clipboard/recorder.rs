@@ -43,7 +43,15 @@ pub enum What {
 pub struct Recorder {
     reading: Arc<Mutex<Reading>>,
     unread: Arc<Unread>,
-    found: Sender<(Found, i64)>,
+    next: Sender<Next>,
+}
+
+/// What gets into the history next, in the order it came.
+enum Next {
+    /// A copy to read, found at that time.
+    Read(Found, i64),
+    /// What is known already.
+    Keep(Copied),
 }
 
 #[derive(Default)]
@@ -86,12 +94,19 @@ impl Recorder {
         mut keep: impl FnMut(Copied) + Send + 'static,
     ) -> Recorder {
         let reading = Arc::new(Mutex::new(Reading::default()));
-        let (sender, copies) = mpsc::channel::<(Found, i64)>();
+        let (sender, copies) = mpsc::channel();
         let shared = Arc::clone(&reading);
         let unread = Arc::<Unread>::default();
         let left = Arc::clone(&unread);
         thread::spawn(move || {
-            for (found, at) in copies {
+            for next in copies {
+                let (found, at) = match next {
+                    Next::Read(found, at) => (found, at),
+                    Next::Keep(copied) => {
+                        keep(copied);
+                        continue;
+                    }
+                };
                 if let Some(copied) = read_one(&shared, command(found.count), found, at) {
                     keep(copied);
                 }
@@ -101,7 +116,7 @@ impl Recorder {
         Recorder {
             reading,
             unread,
-            found: sender,
+            next: sender,
         }
     }
 
@@ -118,7 +133,21 @@ impl Recorder {
         }
         self.unread.change(|count| *count += 1);
         // It fails only once the thread panicked, which is in the record.
-        let _ = self.found.send((found, usage::now()));
+        let _ = self.next.send(Next::Read(found, usage::now()));
+    }
+
+    /// Keeps text that needs no reading, after every copy made before it.
+    pub fn keep(&self, text: &str, source: &str) {
+        let copied = Copied {
+            what: What::Text {
+                contents: vec![Content::text(text)],
+                whole: true,
+            },
+            source: Some(source.to_owned()),
+            at: usage::now(),
+        };
+        // As above.
+        let _ = self.next.send(Next::Keep(copied));
     }
 
     pub fn unread(&self) -> Arc<Unread> {
@@ -475,6 +504,16 @@ mod tests {
                 whole: true
             }
         );
+    }
+
+    #[test]
+    fn keeps_text_of_hako_without_reading_after_the_copies_before_it() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(READS));
+        recorder.keep("25.4 cm", "me.koki.hako");
+        assert_eq!(next(&kept), (b"text".to_vec(), true, safari()));
+        let hako = Some("me.koki.hako".to_owned());
+        assert_eq!(next(&kept), (b"25.4 cm".to_vec(), true, hako));
     }
 
     #[test]

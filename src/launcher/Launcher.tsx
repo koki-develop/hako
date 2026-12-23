@@ -12,7 +12,6 @@ import {
 
 import {
   type Answer,
-  copyAnswer,
   type Hit,
   hideLauncher,
   launcherDrawn,
@@ -23,18 +22,28 @@ import {
   resizeLauncher,
   runItem,
   searchItems,
+  type TakeAnswer,
+  takeAnswer,
 } from "./backend";
-import { ItemActions } from "./ItemActions";
-import { isComposing, isPressed, OPEN_ACTIONS, selectionStep } from "./keys";
+import { EntryActions } from "./EntryActions";
+import {
+  isComposing,
+  isModifier,
+  isPressed,
+  OPEN_ACTIONS,
+  selectionStep,
+  WITH_COMMAND,
+} from "./keys";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
 import { answered, type Entry, findsNothing, fresh, type Results, selectedEntry } from "./results";
-import { useItemActions } from "./useItemActions";
+import { useEntryActions } from "./useEntryActions";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
 import { useScrolled } from "./useScrolled";
+import { useTaking } from "./useTaking";
 
 const NO_ANSWER: Answer = { hits: [], complete: false, calculation: { state: "other" } };
 const NO_RESULTS: Results = fresh("", NO_ANSWER);
@@ -70,9 +79,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
   const selected = selectedEntry(results);
-  // An answer has nothing but its copy to do with it.
-  const selectedItem = selected?.kind === "item" ? selected.hit : undefined;
-  const { open, isOpening, openFor, close } = useItemActions(selectedItem);
+  const { open, actionCount, isOpening, openFor, close } = useEntryActions(selected);
+  const { take, stop } = useTaking();
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the
@@ -166,7 +174,6 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // until the list is as tall as it gets and scrolls. When the page turns to this
   // screen, the window takes its height with the turn (Screens.tsx).
   const count = results.entries.length;
-  const actionCount = open && Math.max(open.actions.length, 1);
   // Whether the page says that nothing is found. A kana being typed ends in a letter
   // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
   // of text that was done when it was looked for. And VoiceOver would say it over the
@@ -196,8 +203,17 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // Does what a row is for, the selected one on Enter or the one clicked: opens the
   // item, or copies the answer.
   function run(entry: Entry) {
-    if (entry.kind === "item") void runItem(entry.hit.id);
-    else void copyAnswer(entry.copied);
+    if (entry.kind === "answer") {
+      takeOut(entry.copied, "copy");
+      return;
+    }
+    stop();
+    void runItem(entry.hit.id);
+  }
+
+  function takeOut(copied: string, how: TakeAnswer) {
+    close();
+    void take(() => takeAnswer(copied, how));
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -206,6 +222,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     settle();
 
     if (isComposing(event.nativeEvent)) return;
+    if (event.key !== "Enter" && !isModifier(event)) stop();
 
     if (event.key === "Escape") {
       event.preventDefault();
@@ -225,15 +242,17 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     if (event.key === "Enter") {
       if (!selected) return;
       event.preventDefault();
-      run(selected);
+      if (selected.kind === "item") run(selected);
+      else if (!event.repeat)
+        takeOut(selected.copied, isPressed(event, WITH_COMMAND) ? "paste" : "copy");
       return;
     }
 
     if (opens) {
       event.preventDefault();
-      if (!selectedItem || event.repeat) return;
+      if (!selected || event.repeat) return;
       setResults((current) => ({ ...current, picked: true }));
-      void openFor(selectedItem);
+      void openFor(selected);
       return;
     }
 
@@ -273,6 +292,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         value={query}
         onChange={(event) => {
           close();
+          stop();
           setQuery(event.target.value);
           search(event.target.value);
         }}
@@ -310,7 +330,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
       <NothingFound shown={nothing} />
-      {open && <ItemActions open={open} onClose={close} />}
+      {open && <EntryActions open={open} takeOut={takeOut} onClose={close} />}
     </div>
   );
 }
