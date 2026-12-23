@@ -117,22 +117,10 @@ pub fn show_after_a_window(app: &AppHandle) {
     std::thread::spawn(move || {
         let app = handle.clone();
         let asked = handle.run_on_main_thread(move || {
-            let way = std::fs::read_to_string("/tmp/hako-probe").unwrap_or_default();
-            log::info!(
-                "PROBE {way}: in front {}, any open {}",
-                platform::is_in_front(),
-                windows::is_any_open(&app)
-            );
-            if way == "hide" {
-                let _ = leave_the_front(&app);
-            }
-            if way == "now" || windows::is_any_open(&app) {
+            if windows::is_any_open(&app) {
                 show(&app);
             } else {
-                platform::once_not_in_front(move || {
-                    log::info!("PROBE left the front");
-                    show(&app);
-                });
+                platform::once_not_in_front(move || show(&app));
             }
         });
         if let Err(error) = asked {

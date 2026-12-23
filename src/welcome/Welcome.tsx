@@ -63,7 +63,7 @@ function Welcome() {
           values={values}
           change={change}
           changed={changed}
-          next={() => setAt((now) => Math.min(now + 1, screens.length - 1))}
+          next={() => setAt((now) => now + 1)}
         />
       </div>
       <Mark done={finishing ? screens.length : at} all={screens.length} />

@@ -67,9 +67,11 @@ function Hotkey({ values, changed }: ScreenProps) {
   const onChosen = useCallback((launcherHotkey: string) => changed({ launcherHotkey }), [changed]);
   const { choosing, start, stop } = useChoosing("launcher", onChosen);
   if (choosing) return <ChooseHotkey stop={stop} />;
+  // In one piece, as assistive technology reads each text apart.
+  const line = `${values?.launcherHotkey} を押してください。`;
   return (
     <>
-      <Words heading="ホットキーで Hako を開く">{values?.launcherHotkey} を押してください。</Words>
+      <Words heading="ホットキーで Hako を開く">{line}</Words>
       {values && <Caps {...keysOf(values.launcherHotkey)} />}
       <Buttons>
         <Button onPress={start}>ホットキーを変更</Button>
