@@ -50,13 +50,13 @@ public enum Permission: String, CaseIterable, Sendable {
     private static func askNoMore() throws {
         let asked = FileManager.default.homeDirectoryForCurrentUser.appending(
             path: "Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist")
-        let later = "2100-01-01 00:00:00 +0000"
+        let now = Date().formatted(.iso8601)
         try run(
             "/usr/bin/defaults",
             [
                 "write", asked.path, try HakoApp.identifier(), "-dict",
-                "kScreenCaptureApprovalLastAlerted", "-date", later,
-                "kScreenCaptureApprovalLastUsed", "-date", later,
+                "kScreenCaptureApprovalLastAlerted", "-date", now,
+                "kScreenCaptureApprovalLastUsed", "-date", now,
             ])
         // It reads the file as it starts, which macOS has it do when it is next needed.
         _ = try? run("/usr/bin/killall", ["replayd"])
