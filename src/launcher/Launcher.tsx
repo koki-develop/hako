@@ -27,6 +27,7 @@ import { ItemActions } from "./ItemActions";
 import { isComposing, isPressed, OPEN_ACTIONS, selectionStep } from "./keys";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
+import { isOption } from "./probe";
 import { answered, findsNothing, fresh, type Results, selectedHit } from "./results";
 import { useItemActions } from "./useItemActions";
 import { useKeepFocus } from "./useKeepFocus";
@@ -241,10 +242,10 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // While the launcher is hidden its list changes, and VoiceOver would talk of it
   // over the app in front. So until the launcher shows again, assistive technology
   // is told of no row, has no list to read, and is not told that the list opened.
-  if (visible && expanded !== count > 0) setExpanded(count > 0);
-  const pointedAt = visible ? selected : undefined;
+  const opened = count > 0 || isNamed(nothing);
+  if (visible && expanded !== opened) setExpanded(opened);
 
-  usePointAt(inputRef, pointedAt && rowId(pointedAt));
+  usePointAt(inputRef, visible ? pointedAt(nothing, selected) : undefined);
 
   return (
     <div
@@ -263,7 +264,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         aria-label="検索"
         aria-autocomplete="list"
         aria-expanded={expanded}
-        aria-controls={count > 0 ? LIST_ID : undefined}
+        aria-controls={opened ? LIST_ID : undefined}
         placeholder="検索"
         value={query}
         onChange={(event) => {
@@ -302,10 +303,19 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           }}
         />
       )}
-      <NothingFound shown={nothing} />
+      <NothingFound shown={nothing} query={results.query} />
       {open && <ItemActions open={open} onClose={close} />}
     </div>
   );
+}
+
+// PROBE, not for merge.
+function isNamed(nothing: boolean): boolean {
+  return nothing && isOption();
+}
+
+function pointedAt(nothing: boolean, selected: Hit | undefined): string | undefined {
+  return isNamed(nothing) ? "nothing" : selected && rowId(selected);
 }
 
 // The name beside the icon says all the icon does, and a row is not for dragging.

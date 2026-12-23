@@ -353,6 +353,19 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
     }
 }
 
+/// PROBE, not for merge.
+#[tauri::command]
+pub fn probe_way() -> u8 {
+    let way = std::env::args().find_map(|one| one.strip_prefix("--probe-way=")?.parse().ok());
+    way.unwrap_or(0)
+}
+
+/// PROBE, not for merge.
+#[tauri::command]
+pub fn probe_say(how: u8) {
+    log::info!("PROBE {how}: {:?}", panel::probe_say(how));
+}
+
 /// Hides the launcher when the webview asks, which it does on Escape.
 #[tauri::command]
 pub fn hide_launcher(app: AppHandle) {

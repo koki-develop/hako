@@ -248,6 +248,46 @@ mod imp {
             .ok_or_else(|| "the launcher's panel has no content view".to_string())
     }
 
+    /// PROBE, not for merge.
+    pub fn probe_say(how: u8) -> Result<(), String> {
+        use objc2_app_kit::{
+            NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
+            NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
+            NSAccessibilityPriorityLevel, NSApplication,
+        };
+        use objc2_foundation::{NSDictionary, NSNumber, NSString};
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        let app = NSApplication::sharedApplication(mtm);
+        let level = match how {
+            7 => NSAccessibilityPriorityLevel::Medium,
+            _ => NSAccessibilityPriorityLevel::High,
+        };
+        let text = ns_string!("見つかりません");
+        let priority = NSNumber::new_isize(level.0);
+        // SAFETY: constants of AppKit.
+        let info = unsafe {
+            NSDictionary::<NSString, AnyObject>::from_slices(
+                &[NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey],
+                &[text.as_ref(), priority.as_ref()],
+            )
+        };
+        with(|launcher| {
+            let element: &AnyObject = match how {
+                8 => launcher.panel.as_ref(),
+                _ => app.as_ref(),
+            };
+            // SAFETY: the element is an object of AppKit that stays, and the
+            // notification takes these keys.
+            unsafe {
+                NSAccessibilityPostNotificationWithUserInfo(
+                    element,
+                    NSAccessibilityAnnouncementRequestedNotification,
+                    Some(&info),
+                )
+            };
+        })
+    }
+
     /// Shows the launcher and gives it the keyboard.
     pub fn show() -> Result<(), String> {
         with(|launcher| {
@@ -439,6 +479,10 @@ mod imp {
         Ok(())
     }
 
+    pub fn probe_say(_how: u8) -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn show() -> Result<(), String> {
         Ok(())
     }
@@ -479,7 +523,8 @@ mod imp {
 #[cfg(target_os = "macos")]
 pub use imp::content;
 pub use imp::{
-    hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show, show_unseen, width,
+    hide, hide_unseen, is_visible, make, place, probe_say, redraw_shadow, set_height, show,
+    show_unseen, width,
 };
 
 #[cfg(test)]

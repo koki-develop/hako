@@ -1,0 +1,47 @@
+# A probe, not for merge (DEV-508).
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-t2brba]
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 22
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Let AppleScript ask VoiceOver
+        run: probe/voiceover.sh
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - name: Build
+        run: |
+          mkdir app
+          bun run tauri build --no-sign --bundles app
+          cp -R src-tauri/target/release/bundle/macos/Hako.app app/
+          codesign --force --deep --sign - app/Hako.app
+      - name: Probe
+        run: |
+          cp probe/Probe.swift checks/Tests/HakoChecks/
+          swift build --package-path checks -c release --build-tests
+          osascript probe/listen.applescript >"$RUNNER_TEMP/said" 2>&1 &
+          listener=$!
+          HAKO_APP="$PWD/app/Hako.app" HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/did" \
+            perl -e 'alarm shift; exec @ARGV' 560 swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/says' >"$RUNNER_TEMP/out" 2>&1 || { tail -n 40 "$RUNNER_TEMP/out"; failed=1; }
+          python3 -I probe/merge.py "$RUNNER_TEMP/did" "$RUNNER_TEMP/said" || failed=1
+          kill "$listener" || true
+          grep -h PROBE -r "$HOME/Library/Logs" | head -n 40 || true
+          [[ -z "${failed:-}" ]]
