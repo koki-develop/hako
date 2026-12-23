@@ -120,7 +120,7 @@ mod tests {
     fn a_file_is_read_as_it_was_written() {
         let folder = Folder::new();
         let files = Files::new(folder.join("images"));
-        for data in [vec![], vec![7], vec![7; 60_000_000]] {
+        for data in [vec![], vec![7], vec![7; 100_000]] {
             let sealed = Sealed::new(data.clone()).unwrap();
             files.write(&sealed).unwrap();
             let read = unseal(files.open(&sealed.name).unwrap(), &sealed.key).unwrap();

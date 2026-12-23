@@ -9,10 +9,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::files::{Key, Sealed, unseal};
-use super::{Clip, Digest, History, KEPT, add_clip, touch};
+use super::{Clip, Digest, History, KEPT, add_clip, begin, same_as, was_copied_again};
 use crate::clipboard::convert::Converted;
 use crate::clipboard::image::{About, Image, PNG};
 use crate::store::Failure;
@@ -35,7 +35,9 @@ impl History {
             .collect::<Result<Vec<_>, String>>()
             .map_err(Failure::Other)?;
         self.change_with_files(|transaction| {
-            if let Some(id) = touch(transaction, digest, clip.copied_at, true)? {
+            // Images are only kept whole.
+            if let Some((id, _)) = same_as(transaction, digest)? {
+                was_copied_again(transaction, id, clip.copied_at)?;
                 return Ok(id);
             }
             let id = add_clip(transaction, clip, digest, true)?;
@@ -266,11 +268,6 @@ fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
             height: row.get(3)?,
         },
     })
-}
-
-/// Begins a change that no other Hako can write during.
-fn begin(connection: &mut Connection) -> Result<Transaction<'_>, Failure> {
-    Ok(connection.transaction_with_behavior(TransactionBehavior::Immediate)?)
 }
 
 #[cfg(test)]
@@ -554,14 +551,14 @@ mod tests {
     }
 
     #[test]
-    fn leaves_the_file_that_another_hako_is_writing() {
+    fn a_hako_that_starts_leaves_the_file_that_another_one_is_writing() {
         let folder = Folder::new();
         let history = open_in_the_clear(&folder);
-        let other = open_in_the_clear(&folder);
         let (written, wait_for_it) = channel();
-        let cleaning = thread::spawn(move || {
+        let path = folder.join(FILE_NAME);
+        let starting = thread::spawn(move || {
             wait_for_it.recv().unwrap();
-            other.clean();
+            History::try_open(&path, None, NOW).unwrap();
         });
         let clip = keep(&history, NOW, &[&png("kept")]);
         let id = only(&history, clip);
@@ -580,9 +577,54 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        cleaning.join().unwrap();
+        starting.join().unwrap();
 
         assert_eq!(history.small_image(id).unwrap().unwrap(), b"small");
+    }
+
+    #[test]
+    fn a_text_waits_for_the_image_that_another_hako_is_writing() {
+        let folder = Folder::new();
+        let history = open_in_the_clear(&folder);
+        let other = open_in_the_clear(&folder);
+        let (written, wait_for_it) = channel();
+        let keeping = thread::spawn(move || {
+            wait_for_it.recv().unwrap();
+            let clip = Clip {
+                kind: Kind::Text,
+                ..clip(NOW)
+            };
+            other.keep(&clip, &[], Digest::of(Kind::Text, &[]), true)
+        });
+
+        history
+            .change_with_files(|_| {
+                written.send(()).unwrap();
+                // It would have been refused by now.
+                thread::sleep(Duration::from_millis(300));
+                Ok(())
+            })
+            .unwrap();
+
+        assert!(keeping.join().unwrap().is_ok());
+    }
+
+    #[test]
+    fn a_large_image_and_a_small_one_are_as_they_were_once_hako_starts_again() {
+        let folder = Folder::new();
+        let keys = Memory::default();
+        let large = Image {
+            data: vec![7; 60_000_000],
+            ..image(PNG, 6000, 4000, "")
+        };
+        let small = image(PNG, 1, 1, "a dot");
+        let history = History::open(folder.path(), &keys, NOW).unwrap();
+        let clip = keep(&history, NOW, &[&large, &small]);
+        drop(history);
+
+        let history = History::open(folder.path(), &keys, NOW).unwrap();
+
+        assert!(read(&history, clip) == [large, small]);
     }
 
     #[test]

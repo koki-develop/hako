@@ -264,3 +264,14 @@ pub fn end_this_process_after(limit: Duration) {
         libc::alarm(seconds);
     }
 }
+
+/// Has the calling thread block signals as the ones macOS runs queued work on do.
+#[cfg(test)]
+pub fn block_every_signal() {
+    // SAFETY: the set is filled before it is used, and only this thread blocks.
+    unsafe {
+        let mut all = std::mem::zeroed();
+        libc::sigfillset(&mut all);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
+    }
+}

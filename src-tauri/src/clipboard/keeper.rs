@@ -95,7 +95,7 @@ mod tests {
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
     use crate::clipboard::recorder::Recorder;
-    use crate::clipboard::recorder::tests::{READS, plays};
+    use crate::clipboard::recorder::testing::{READS, plays};
     use crate::clipboard::watch::{Access, Watch};
     use crate::testing::Folder;
     use crate::usage;
