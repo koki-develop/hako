@@ -29,7 +29,7 @@ extension Checks {
         @Test("what a page copies in the browser is read with what it copies for itself")
         func browser() async throws {
             try await withTidyDesktop {
-                try await Browser.open(html: pageThatCopies)
+                try await Browser.open(html: pageThatCopies, ready: "Hako may copy")
                 let copy = try await ReadCopy.after("a copy in the browser", copyAll)
                 try check(copy.text == "from the page", "the text is \(copy.text ?? "not there")")
                 let html = String(decoding: copy.forms["public.html"] ?? Data(), as: UTF8.self)
@@ -112,6 +112,12 @@ private let pageThatCopies = """
         event.clipboardData.setData("text/html", "from the <b>page</b>");
         event.clipboardData.setData("application/x-hako-check", "blocks of the page");
     });
+    const waiting = setInterval(() => {
+        if (document.hasFocus()) {
+            clearInterval(waiting);
+            document.title = "Hako may copy";
+        }
+    }, 100);
     </script>
     """
 

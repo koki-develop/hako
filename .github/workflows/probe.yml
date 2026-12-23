@@ -1,0 +1,31 @@
+# A probe, not for merge (DEV-416): how far the checks that ran out of time got.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-3fu487]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: check-evidence-*
+          path: evidence
+          run-id: 51210633123
+          github-token: ${{ github.token }}
+      - run: find evidence -type f -size -200k -name '*.txt' -exec sh -c 'echo "=== $1"; cat "$1"' _ {} ';'

@@ -7,8 +7,9 @@ public enum Browser {
         running().contains(where: \.isActive)
     }
 
-    /// Opens the page in it, and waits until it is in front.
-    public static func open(html: String) async throws {
+    /// Opens the page in it, and waits until the page has the keyboard, which it
+    /// says with the title: a browser just started is in front long before.
+    public static func open(html: String, ready title: String) async throws {
         let file = FileManager.default.temporaryDirectory
             .appending(path: "hako-page-\(UUID().uuidString).html")
         try Data(html.utf8).write(to: file)
@@ -16,8 +17,9 @@ public enum Browser {
             throw CheckFailure("macOS has no browser")
         }
         try run("/usr/bin/open", ["-b", identifier, file.path])
-        try await wait(for: "the browser is in front with the page") { isInFront() }
-        try await pause(.seconds(2), while: "the browser shows the page")
+        try await wait(for: "the page in the browser has the keyboard") {
+            isInFront() && ScreenWindow.onScreen().contains { $0.title == title }
+        }
     }
 
     public static func quit() {
