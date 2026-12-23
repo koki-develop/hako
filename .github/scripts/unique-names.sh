@@ -8,29 +8,33 @@
 # usage, at the root of the repository: unique-names.sh
 set -euo pipefail
 
-git -c core.quotePath=false ls-files | awk '
-  function check(name, shown,    key) {
+git ls-files | awk '
+  function differs(name, shown,    key) {
     key = tolower(name)
     if (!(key in names)) {
       names[key] = name
       first[key] = shown
-    } else if (names[key] != name && !(name in told)) {
+    }
+    if (names[key] == name) return 0
+    if (!(name in told)) {
       told[name] = 1
       print "FAILED: " first[key] " and " shown " differ only in upper and lower case, which macOS does not tell apart: rename one of them"
-      failed = 1
     }
+    failed = 1
+    return 1
   }
   {
     folder = ""
     count = split($0, parts, "/")
     for (i = 1; i < count; i++) {
       folder = folder parts[i]
-      check(folder, folder)
+      # What is in it differs along with it.
+      if (differs(folder, folder)) next
       folder = folder "/"
     }
     name = $0
     sub(/(\.d)?\.tsx?$/, ".ts", name)
-    check(name, $0)
+    differs(name, $0)
   }
   END { exit failed }
 ' >&2

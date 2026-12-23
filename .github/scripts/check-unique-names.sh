@@ -31,6 +31,7 @@ names() {
 stops() {
   if names "$1" "$2"; then fail "$1 and $2 pass"; fi
   grep -qF "FAILED: ${3:-$1 and $2} differ" "$workdir/output" || fail "$1 and $2 are stopped with another message"
+  [[ "$(wc -l <"$workdir/output")" -eq 1 ]] || fail "$1 and $2 are told of more than once"
 }
 
 passes() {
@@ -42,7 +43,7 @@ stops src/List.ts src/list.ts
 stops src/Env.ts src/env.d.ts
 stops src/Style.css src/style.css
 stops src/Launcher/style.css src/launcher/a.ts "src/Launcher and src/launcher"
-stops src/Launcher/x/a.ts src/launcher/x/b.ts "src/Launcher and src/launcher"
+stops src/Launcher/x/a.ts src/launcher/x/a.ts "src/Launcher and src/launcher"
 
 passes src/Actions.tsx src/actions.css
 passes src/list.ts src/list.tsx
