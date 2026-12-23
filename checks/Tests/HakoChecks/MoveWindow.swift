@@ -49,6 +49,15 @@ extension Checks {
                     try await place.press()
                     try await waitTextEdit(at: place, hako, "\(place)")
                 }
+                // From under the Dock, where the bottom of a window may be.
+                let display = CGDisplayBounds(CGMainDisplayID())
+                try await TextEdit.place(
+                    CGRect(x: 100, y: 60, width: 600, height: display.height - 80))
+                try await Place.leftHalf.press()
+                try await waitTextEdit(at: .leftHalf, hako, "leftHalf from under the Dock")
+
+                try await Place.maximized.press()
+                try await waitTextEdit(at: .maximized, hako, "maximized")
                 try await Place.maximized.press()
                 try await waitRecord(hako, "moved a window: Before")
                 try await waitTextEdit(at: .maximized, hako, "maximized again")
@@ -233,7 +242,8 @@ private func waitFrame(
 ) async throws {
     var seen = "nothing"
     try await wait(for: what, in: hako, seen: seen) {
-        let (at, goal) = (try? frame(), wanted(try Desktop.usableArea()))
+        guard let area = try? Desktop.usableArea() else { return false }
+        let (at, goal) = (try? frame(), wanted(area))
         seen = "it is at \(at ?? .null), and is to be at \(goal)"
         return isNear(at, goal)
     }

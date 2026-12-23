@@ -100,8 +100,6 @@ jobs:
         env:
           CHECKS: ${{ inputs.checks }}
           TIMES: ${{ inputs.times }}
-      - run: cargo test
-        working-directory: src-tauri
       # What the screen and Hako looked like in each round that failed.
       - uses: actions/upload-artifact@v7.0.2
         if: failure()

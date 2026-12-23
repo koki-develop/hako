@@ -50,7 +50,7 @@ pub fn move_by_hotkey(app: &AppHandle, place: Place) {
                 }
             }
         }
-        permissions::once_read(&handle, move |app| {
+        permissions::once_read(&handle, NEEDED, move |app| {
             if permissions::are_given(app, &NEEDED) {
                 say(send(place));
             } else {
@@ -64,8 +64,9 @@ pub fn move_by_hotkey(app: &AppHandle, place: Place) {
 /// window is moved: the one that comes to the front then may be of System Settings, and
 /// the user did not see it when they pressed the keys.
 fn leave_the_permissions(app: &AppHandle) {
-    permissions::once_read(app, |app| {
-        if permissions::are_all_given(app) {
+    let needed = permissions::asked_for(app);
+    permissions::once_read(app, needed, move |app| {
+        if permissions::are_given(app, needed) {
             permissions::close(app);
         } else {
             say(Err(Stays::BehindHako));

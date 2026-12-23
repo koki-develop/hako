@@ -344,10 +344,9 @@ pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
     needed.iter().all(|&permission| here.is_given(permission))
 }
 
-/// Whether the user gave all that the window with the permissions asks for. As above.
-pub fn are_all_given(app: &AppHandle) -> bool {
-    let needed = *needed(app);
-    are_given(app, needed)
+/// The permissions the window with them asks for.
+pub fn asked_for(app: &AppHandle) -> &'static [Permission] {
+    *needed(app)
 }
 
 /// Opens the window with the permissions something needs, in the place of the

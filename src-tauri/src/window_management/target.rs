@@ -44,6 +44,7 @@ pub enum Side {
 }
 
 /// How wide the list of Stage Manager is, which macOS does not take off what is usable.
+/// It is what Loop has. On a display 1024 points wide, the list took 115 of them.
 const STAGE_LIST: f64 = 150.0;
 
 /// What a window at `window` can take of its display, beside the list of Stage Manager

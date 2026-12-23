@@ -6,11 +6,13 @@ public final class OneWindowApp {
     private static let title = "one-window"
 
     private let process = Process()
+    private let hasSheet: Bool
     private var app: AXUIElement { AXUIElementCreateApplication(process.processIdentifier) }
 
     /// Starts the app. Its window is 500 by 300, or as large as the least it may be,
     /// and stays that large when it is `fixed`. With `sheet`, a sheet is over it.
     public init(least: CGSize = .zero, fixed: Bool = false, sheet: Bool = false) throws {
+        hasSheet = sheet
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = [
             "-l", "JavaScript", "-e",
@@ -48,8 +50,13 @@ public final class OneWindowApp {
             seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
         ) {
             Accessibility.attribute(app, "AXFrontmost") as? Bool == true
-                && Accessibility.attribute(app, "AXFocusedWindow") != nil
+                && focusedRole == (hasSheet ? "AXSheet" : "AXWindow")
         }
+    }
+
+    private var focusedRole: String? {
+        guard let window = Accessibility.attribute(app, "AXFocusedWindow") else { return nil }
+        return Accessibility.attribute(window as! AXUIElement, "AXRole") as? String
     }
 
     /// Where the window is, in points from the top left of the screens.

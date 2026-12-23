@@ -3,7 +3,9 @@
 //! read again, and what came of it decides what is written next. Nothing here asks
 //! macOS anything: that goes through [`Window`].
 
-use super::target::{self, Place, Screen, Side, corner, has_corner, has_size, is_same, target};
+use super::target::{
+    self, Place, Screen, Side, corner, has_corner, has_size, is_near, is_same, target,
+};
 use crate::placement::{Frame, Point};
 
 /// Why a window did not get where it was to go.
@@ -187,6 +189,14 @@ impl<W: Window> Way<'_, W> {
             ..now
         })?;
         if !has_size(now, self.target) {
+            self.resize()?;
+            now = self.window.frame()?;
+        }
+        // One that reached under the Dock from the start is taken down there as well. It
+        // is not once its bottom was above that.
+        if now.height > self.target.height && !is_near(now.height, self.target.height) {
+            self.window
+                .resize(self.target.width, self.target.height / 2.0)?;
             self.resize()?;
             now = self.window.frame()?;
         }
@@ -616,19 +626,29 @@ mod tests {
     /// As TextEdit did on macOS 26 and 27.
     #[test]
     fn a_window_does_not_end_under_the_dock_when_its_app_has_that_higher() {
-        for first in Place::ALL {
-            for second in Place::ALL {
-                let window = fake(State {
-                    is_behind: true,
-                    ..state(SOMEWHERE)
-                });
-                send(&window, first).expect("moved");
-                send(&window, second).expect("moved");
-                let ended = window.0.frame.get();
-                assert!(
-                    is_same(ended, target(second, AREA)),
-                    "{first:?} to {second:?}: {ended:?}"
-                );
+        let starts = [
+            SOMEWHERE,
+            // Its bottom is under the Dock, or right above.
+            frame(100.0, 60.0, 800.0, 1060.0),
+            frame(0.0, 80.0, 1920.0, 1000.0),
+            frame(300.0, 700.0, 600.0, 400.0),
+        ];
+        for start in starts {
+            for first in Place::ALL {
+                for second in Place::ALL {
+                    let window = fake(State {
+                        is_behind: true,
+                        ..state(start)
+                    });
+                    for place in [first, second] {
+                        send(&window, place).expect("moved");
+                        let ended = window.0.frame.get();
+                        assert!(
+                            is_same(ended, target(place, AREA)),
+                            "{start:?} to {first:?} and {second:?}: {ended:?}"
+                        );
+                    }
+                }
             }
         }
     }
