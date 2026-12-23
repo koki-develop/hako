@@ -48,6 +48,10 @@ everything() {
   sleep 2
   part setup
   at_most 90 "$w/probe" setup "$w/log"
+  if [[ -f $w/mission.jpg ]]; then
+    sips -Z 1000 -s formatOptions 45 "$w/mission.jpg" >/dev/null &&
+      echo "=== picture mission $(base64 -i "$w/mission.jpg")"
+  fi
   # Each device once before anything is repeated.
   part rehearse
   if ! at_most 60 "$w/probe" rehearse "$w/log" || ! at_most 30 "$w/probe" keys "$w/log" once; then

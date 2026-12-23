@@ -155,6 +155,7 @@ final class Target: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextFie
       // On the desktop that shows, without bringing the app to the front.
       window.orderFrontRegardless()
       write("\(key) made \(window.windowNumber)")
+    case "secure": print(key == "on" ? EnableSecureEventInput() : DisableSecureEventInput())
     case "hide-app": NSApp.hide(nil)
     case "hide": windows[key]?.orderOut(nil)
     case "tab": windows[key]?.addTabbedWindow(windows[words[2]]!, ordered: .above)
@@ -180,6 +181,8 @@ final class Target: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextFie
   }
 }
 
+/// The same under a name that a method does not hide.
+func global(_ app: String, _ what: String) { tell(app, what) }
 func tell(_ app: String, _ what: String) {
   DistributedNotificationCenter.default().postNotificationName(
     commands, object: app, userInfo: ["do": what], deliverImmediately: true)
@@ -251,29 +254,91 @@ func searched(_ pid: pid_t, _ id: UInt32, within limit: Double = 1000) -> (AXUIE
   return nil
 }
 
+/// The apps that draw Mission Control: the Dock, and on macOS 27 the window manager.
+let drawers = ["com.apple.dock", "com.apple.WindowManager"].flatMap {
+  NSRunningApplication.runningApplications(withBundleIdentifier: $0)
+}
 func missionControl(_ identifier: String) -> AXUIElement? {
-  guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
   func find(_ element: AXUIElement, _ depth: Int) -> AXUIElement? {
     if value(element, "AXIdentifier") as? String == identifier { return element }
     guard depth > 0 else { return nil }
     for child in children(element) { if let found = find(child, depth - 1) { return found } }
     return nil
   }
-  return find(AXUIElementCreateApplication(dock.processIdentifier), 4)
+  return drawers.lazy.compactMap { find(AXUIElementCreateApplication($0.processIdentifier), 8) }.first
+}
+/// What Mission Control is made of, for when what it is looked for is not there.
+func tellMissionControl() {
+  func tell(_ element: AXUIElement, _ depth: Int) {
+    let words = ["AXRole", "AXSubrole", "AXIdentifier", "AXDescription", "AXTitle"].map { value(element, $0) as? String ?? "-" }
+    print("  \(String(repeating: " ", count: depth * 2))\(words.joined(separator: " | "))")
+    guard depth < 8 else { return }
+    for child in children(element).prefix(12) { tell(child, depth + 1) }
+  }
+  for app in drawers {
+    print("  \(app.bundleIdentifier ?? "-"):")
+    tell(AXUIElementCreateApplication(app.processIdentifier), 0)
+  }
+  let front = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+  for one in front.prefix(30) {
+    print("  on screen: \(one[kCGWindowOwnerName as String] ?? "-") \(one[kCGWindowName as String] ?? "-") layer \(one[kCGWindowLayer as String] ?? "-")")
+  }
 }
 func toggleMissionControl() {
   _ = dockNotify?("com.apple.expose.awake" as CFString, 0)
   pause(1500)
 }
+func move(_ x: Double, _ y: Double) {
+  CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left)?
+    .post(tap: .cghidEventTap)
+  pause(100)
+}
 func addDesktop() {
+  let before = desktops().count
   toggleMissionControl()
+  // The bar of the desktops opens under the pointer.
+  move(500, 40)
+  move(500, 5)
+  pause(700)
   if let add = missionControl("mc.spaces.add") {
     print("  a desktop added: \(AXUIElementPerformAction(add, "AXPress" as CFString).rawValue)")
   } else {
     print("  no button to add a desktop")
+    tellMissionControl()
+    let shot = Process()
+    shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    shot.arguments = ["-x", "-t", "jpg", (ProcessInfo.processInfo.environment["PROBE_DIR"] ?? "/tmp") + "/mission.jpg"]
+    try? shot.run()
+    shot.waitUntilExit()
+    // Where it is on the screen.
+    let wide = CGDisplayBounds(CGMainDisplayID()).width
+    for y in [55.0, 40, 70] where desktops().count == before {
+      move(wide - 30, y)
+      for kind in [CGEventType.leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: source, mouseType: kind, mouseCursorPosition: CGPoint(x: wide - 30, y: y), mouseButton: .left)?
+          .post(tap: .cghidEventTap)
+        pause(60)
+      }
+      pause(600)
+      print("  clicked at \(wide - 30), \(y): \(before) → \(desktops().count) desktops")
+    }
   }
   pause(800)
   toggleMissionControl()
+  print("  the desktops now: \(desktops())")
+}
+/// Goes to the desktop beside, as ⌃→ and ⌃← do.
+func arrows(to index: Int) {
+  for _ in 0..<6 {
+    guard let here = desktops().firstIndex(where: { $0.id == activeSpace() }), here != index else { break }
+    let key: CGKeyCode = here < index ? 124 : 123
+    press(59, true, .maskControl)
+    press(key, true, [.maskControl, .maskSecondaryFn, .maskNumericPad])
+    pause(20)
+    press(key, false, [.maskControl, .maskSecondaryFn, .maskNumericPad])
+    press(59, false)
+    pause(1800)
+  }
 }
 /// Goes to the desktop with this place in Mission Control.
 func goToDesktop(_ index: Int) {
@@ -285,8 +350,9 @@ func goToDesktop(_ index: Int) {
     pause(1500)
     print("  to desktop \(index) of \(all.count), pressed \(pressed): \(before) → \(activeSpace())")
   } else {
-    print("  no desktop \(index), there are \(all.count)")
     toggleMissionControl()
+    arrows(to: index)
+    print("  with the arrows to desktop \(index) of \(desktops().count): \(before) → \(activeSpace())")
   }
 }
 
@@ -485,6 +551,9 @@ func list() {
       "ScreenCaptureKit \(window != nil), on screen \(window?.isOnScreen ?? false), title \(window?.title ?? "-");",
       "the app lists it \(inApp), found by number \(found.map { "\($0.1)" } ?? "no") in \(text(now() - began)) ms")
   }
+  for app in ["One", "Two"] {
+    print("  \(app) lists \(listed(process(app)).values.map { value($0, "AXTitle") as? String ?? "-" }.sorted())")
+  }
   let spaces = desktops()
   print("  the desktops: \(spaces)")
   let ids = spaces.map(\.id)
@@ -599,6 +668,7 @@ func focus() {
     let since = now()
     focusPrivately(owner("One/a"), number("One/a"))
     let there = heard("One/a key", since: since, within: 2500) != nil
+    while !spaces(number("One/a")).contains(activeSpace()), now() - since < 4000 { pause(20) }
     pause(700)
     return there || frontApp() == "One One a"
   }
@@ -613,7 +683,11 @@ func focus() {
       bring(owner(name), number(name))
       let called = now()
       let key = heard("\(name) key", since: since, within: 2000)
-      pause(900)
+      let asked = value(AXUIElementCreateApplication(owner(name)), "AXFocusedWindow").map { window($0 as! AXUIElement) }
+      let away = !spaces(number(name)).contains(from)
+      while away, activeSpace() == from, now() - since < 4000 { pause(5) }
+      let moved = now() - since
+      pause(away ? 300 : 900)
       let typing = now()
       press(6, true)
       pause(10)
@@ -623,7 +697,8 @@ func focus() {
       print(
         "  \(name) \(way):", ready ? "" : "(did not start from One/a)",
         "key after \(key.map { text($0 - since) } ?? "never") ms, the call took \(text(called - since)) ms,",
-        "typed into \(landed), on top \(frontApp()), desktop \(from) → \(activeSpace())")
+        "typed into \(landed), on top \(frontApp()), desktop \(from) → \(activeSpace())\(away ? " after \(text(moved)) ms" : ""),",
+        "the app says its window is \(asked == number(name) ? "that one" : "\(asked ?? 0)")")
     }
   }
   // Whether another window of the app is in front once the user goes back, where One/a was.
@@ -715,6 +790,45 @@ final class Keys: NSObject, NSApplicationDelegate {
     guard let tap else { return print("  no tap") }
     CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
   }
+  /// Hears every key, on a thread of its own: what it is, and when macOS says it was.
+  let lock = NSLock()
+  var heardKeys: [(what: String, at: Double)] = []
+  var ear: CFMachPort?, earLoop: CFRunLoop?, earTook = 0.0
+  func openEar() {
+    let ready = DispatchSemaphore(value: 0), began = now()
+    Thread.detachNewThread {
+      self.ear = CGEvent.tapCreate(
+        tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+        eventsOfInterest: 1 << CGEventType.flagsChanged.rawValue | 1 << CGEventType.keyDown.rawValue,
+        callback: { _, type, event, _ in
+          let key = event.getIntegerValueField(.keyboardEventKeycode)
+          let held = event.flags.contains(.maskAlternate) ? "⌥" : "", shift = event.flags.contains(.maskShift) ? "⇧" : ""
+          Keys.shared.lock.lock()
+          Keys.shared.heardKeys.append((type == .keyDown ? "\(shift)\(held)key \(key)" : "mods \(shift)\(held)", Double(event.timestamp) / 1e6))
+          Keys.shared.lock.unlock()
+          return Unmanaged.passUnretained(event)
+        }, userInfo: nil)
+      self.earLoop = CFRunLoopGetCurrent()
+      if let ear = self.ear { CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, ear, 0), .commonModes) }
+      self.earTook = now() - began
+      ready.signal()
+      CFRunLoopRun()
+    }
+    _ = ready.wait(timeout: .now() + 2)
+  }
+  func closeEar() {
+    if let ear { CFMachPortInvalidate(ear) }
+    if let earLoop { CFRunLoopStop(earLoop) }
+    ear = nil
+  }
+  func whatEarHeard() -> String {
+    lock.lock()
+    defer { heardKeys = []; lock.unlock() }
+    let start = heardKeys.first?.at ?? 0
+    return heardKeys.map { "\($0.what) @\(text($0.at - start))" }.joined(separator: ", ")
+  }
+  var opensLate = false
+
   func look() {
     if !CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate) { tell("state") }
     if !NSEvent.modifierFlags.contains(.option) { tell("NSEvent") }
@@ -727,6 +841,7 @@ final class Keys: NSObject, NSApplicationDelegate {
     presses.append(now())
     look()
     guard presses.count == 1 else { return }
+    if opensLate { openEar() }
     timer = Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in self.look() }
     if showsPanel {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -792,6 +907,10 @@ final class Keys: NSObject, NSApplicationDelegate {
         }
       }
     }
+    // Everything below is heard by the second tap as well.
+    openEar()
+    print("  a tap on a thread of its own took \(text(earTook)) ms")
+    _ = whatEarHeard()
     // With the main thread busy, whether the times tell what came first: Tab twice under one hold, then once more.
     clear()
     DispatchQueue.main.sync { self.pressTimes = []; self.letGoTimes = [] }
@@ -809,6 +928,7 @@ final class Keys: NSObject, NSApplicationDelegate {
       let start = min(pressTimes.min() ?? 0, letGoTimes.min() ?? 0)
       let ms = { (times: [Double]) in times.map { text(($0 - start) * 1000) } }
       print("  busy: pressed at \(ms(self.pressTimes)), let go at \(ms(self.letGoTimes)) ms")
+      print("  the tap heard: \(whatEarHeard())")
     }
     // Tab again and again, before the list shows and while it shows.
     for (what, gap) in [("fast", 30.0), ("slow", 200)] {
@@ -825,8 +945,50 @@ final class Keys: NSObject, NSApplicationDelegate {
       pause(400)
       DispatchQueue.main.sync {
         print("  Tab 3 times and ⇧Tab, \(what): the hotkey came \(presses.count) times, the panel got \(inPanel), front \(frontApp())")
+        print("  the tap heard: \(whatEarHeard())")
       }
     }
+    // The tap opened by the first press alone, and how much of the rest it hears.
+    closeEar()
+    opensLate = true
+    for gap in [5.0, 20, 60] {
+      clear()
+      _ = whatEarHeard()
+      option(true)
+      pause(12)
+      for _ in 1...3 { tab(); pause(gap) }
+      option(false)
+      pause(500)
+      DispatchQueue.main.sync {
+        print("  opened by the first press, \(text(gap)) ms between: took \(text(earTook)) ms, the hotkey came \(presses.count) times, the tap heard: \(whatEarHeard())")
+        closeEar()
+      }
+    }
+    opensLate = false
+    openEar()
+    // While another app has a password typed.
+    focusPrivately(owner("Two/c"), number("Two/c"))
+    pause(700)
+    global("Two", "secure on")
+    pause(500)
+    clear()
+    _ = whatEarHeard()
+    option(true)
+    pause(12)
+    tab()
+    pause(250)
+    tab()
+    press(124, true, .maskAlternate)
+    press(124, false, .maskAlternate)
+    pause(60)
+    option(false)
+    pause(400)
+    DispatchQueue.main.sync {
+      print("  while a password is typed (\(IsSecureEventInputEnabled())): the hotkey came \(presses.count) times, the list showed \(shown != nil), the panel got \(inPanel), told by \(told.keys.sorted()), the tap heard: \(whatEarHeard())")
+    }
+    global("Two", "secure off")
+    pause(300)
+    closeEar()
     // All of it: ⌥Tab, the list, let go, and another app has the keyboard.
     for name in ["Two/c", "Two/e", "One/a"] {
       clear()
@@ -886,6 +1048,11 @@ func many() {
 
 /// An app hidden with ⌘H, whose windows are off the screen too.
 func hidden() {
+  for name in ["Two/e", "Two/f"] {
+    let began = now()
+    let found = searched(owner(name), number(name), within: 5000)
+    print("  \(name) found by number \(found.map { "\($0.1)" } ?? "no") in \(text(now() - began)) ms, now that it was in front once")
+  }
   tell("Two", "hide-app now")
   pause(800)
   let names = ["Two/c", "Two/d", "Two/e", "Two/f"]
