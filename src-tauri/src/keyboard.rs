@@ -1,7 +1,8 @@
 //! The keyboard: what its keys type in the layout the user has, and pressing
 //! the keys that paste in the app that has it.
 
-mod platform;
+// `tests/layouts.rs` asks it of layouts the user does not have.
+pub mod platform;
 
 #[cfg(target_os = "macos")]
 pub use platform::modifiers;
@@ -21,7 +22,7 @@ pub fn press_paste() -> Result<(), String> {
 /// The key that types V while ⌘ is held, which `typed` tells of each. An app
 /// looks for its shortcut by what is typed, and a layout can have other letters
 /// then than without ⌘.
-fn key_of_paste(typed: impl Fn(u16) -> Option<String>) -> u16 {
+pub fn key_of_paste(typed: impl Fn(u16) -> Option<String>) -> u16 {
     (0..128)
         .find(|key| typed(*key).is_some_and(|typed| typed.eq_ignore_ascii_case("v")))
         .unwrap_or(V)

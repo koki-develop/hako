@@ -92,7 +92,7 @@ mod imp {
     /// # Safety
     ///
     /// The layout is one the caller owns, or null.
-    unsafe fn typed(layout: *const CFType, key: u16, modifiers: u32) -> Option<String> {
+    pub unsafe fn typed(layout: *const CFType, key: u16, modifiers: u32) -> Option<String> {
         // SAFETY: the caller owns it.
         let source = unsafe { CFRetained::from_raw(NonNull::new(layout.cast_mut())?) };
         // SAFETY: the property is a CFData, which lives as long as the source.
@@ -155,74 +155,6 @@ mod imp {
         ENTERS
             .into_iter()
             .any(|key| CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, key))
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use std::process::Command;
-
-        use objc2_core_foundation::{CFArray, CFDictionary};
-
-        use super::*;
-        use crate::keyboard::key_of_paste;
-
-        unsafe extern "C" {
-            static kTISPropertyInputSourceID: &'static CFString;
-
-            fn TISCreateInputSourceList(
-                properties: &CFDictionary,
-                all_installed: u8,
-            ) -> *const CFArray<CFType>;
-        }
-
-        /// The key that pastes in a layout of macOS, whether the user has it.
-        fn in_layout(name: &str) -> u16 {
-            let id = CFString::from_str(&format!("com.apple.keylayout.{name}"));
-            // SAFETY: the names are constants of macOS, whose values are texts,
-            // and the caller owns what a function with "Create" in its name gives.
-            let layouts = unsafe {
-                let wanted = CFDictionary::from_slices(&[kTISPropertyInputSourceID], &[&*id]);
-                let layouts = TISCreateInputSourceList(wanted.as_opaque(), 1);
-                CFRetained::from_raw(NonNull::new(layouts.cast_mut()).expect(name))
-            };
-            let layout = layouts.get(0).expect(name);
-            key_of_paste(|key| {
-                let layout = CFRetained::into_raw(layout.clone());
-                // SAFETY: the layout was given up right before.
-                unsafe { typed(layout.as_ptr(), key, modifiers::COMMAND) }
-            })
-        }
-
-        const ON_THE_MAIN_THREAD: &str = "HAKO_TEST_ON_THE_MAIN_THREAD";
-
-        /// macOS ends a process that asks for layouts on another thread than the
-        /// main one, which tests run on only when they run one at a time.
-        #[test]
-        fn finds_the_key_that_pastes_in_each_layout() {
-            if std::env::var_os(ON_THE_MAIN_THREAD).is_none() {
-                let again = Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", "--test-threads=1"])
-                    .arg("keyboard::platform::imp::tests::finds_the_key_that_pastes_in_each_layout")
-                    .env(ON_THE_MAIN_THREAD, "1")
-                    .output()
-                    .unwrap();
-                let said = String::from_utf8_lossy(&again.stdout);
-                assert!(again.status.success(), "{:?}: {said}", again.status);
-                assert!(said.contains("1 passed"), "{said}");
-                return;
-            }
-            assert!(MainThreadMarker::new().is_some());
-            for (name, key) in [
-                ("ABC", 9),
-                ("US", 9),
-                ("KANA", 9),
-                ("Russian", 9),
-                ("Dvorak", 47),
-                ("DVORAK-QWERTYCMD", 9),
-            ] {
-                assert_eq!(in_layout(name), key, "{name}");
-            }
-        }
     }
 }
 
