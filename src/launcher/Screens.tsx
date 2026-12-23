@@ -25,9 +25,12 @@ export function Screens() {
   const itemsRef = useRef<LauncherHandle>(null);
   // The latest turn asked for. An earlier one that comes to its end is dropped.
   const latest = useRef(0);
+  // TRIAL
+  const drawRef = useRef(false);
 
   useEffect(() => {
-    async function turn({ to, round }: Turn) {
+    async function turn({ to, round, draw = false }: Turn) {
+      drawRef.current = draw;
       latest.current = round;
       if (to === "items") {
         setScreen({ of: "items", round });
@@ -52,7 +55,12 @@ export function Screens() {
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || round === 0) return;
-    void launcherTurned(round, Math.ceil(root.getBoundingClientRect().height));
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    if (drawRef.current) {
+      requestAnimationFrame(() => requestAnimationFrame(() => void launcherTurned(round, height)));
+      return;
+    }
+    void launcherTurned(round, height);
   }, [round]);
 
   return (

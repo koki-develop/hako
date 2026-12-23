@@ -21,6 +21,8 @@ pub enum Screen {
 pub struct Turn {
     pub to: Screen,
     pub round: u64,
+    /// TRIAL: whether the page draws, unseen, before it says it has turned.
+    pub draw: bool,
 }
 
 /// What to do with a request.
@@ -75,6 +77,10 @@ impl Turns {
         }
         if self.turning && !visible {
             self.wanted = true;
+            // TRIAL
+            if super::mode() == "unseen" {
+                return Do::Turn(self.turn(screen));
+            }
             return Do::Wait;
         }
         Do::Show
@@ -104,6 +110,7 @@ impl Turns {
         Turn {
             to,
             round: self.round,
+            draw: false,
         }
     }
 }
@@ -117,7 +124,11 @@ mod tests {
     const VISIBLE: bool = true;
 
     fn turn(to: Screen, round: u64) -> Do {
-        Do::Turn(Turn { to, round })
+        Do::Turn(Turn {
+            to,
+            round,
+            draw: false,
+        })
     }
 
     /// The history is on the screen, after the first turn.
@@ -154,7 +165,8 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2
+                round: 2,
+                draw: false
             })
         );
         // Hiding is heard of twice at times.
@@ -190,7 +202,8 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2
+                round: 2,
+                draw: false
             })
         );
         assert_eq!(turns.turned(1), None);
@@ -231,7 +244,8 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2
+                round: 2,
+                draw: false
             })
         );
         assert_eq!(turns.turned(1), None);

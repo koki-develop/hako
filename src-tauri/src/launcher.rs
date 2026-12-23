@@ -125,7 +125,14 @@ fn act(app: &AppHandle, asked: Do) {
             }
         }
         Do::Hide => hide(app),
-        Do::Turn(turn) => ask_to_turn(app, turn),
+        Do::Turn(mut turn) => {
+            // TRIAL
+            if mode() == "unseen" && is_visible() == Some(false) {
+                turn.draw = true;
+                let _ = place(app).and_then(|()| panel::show_unseen());
+            }
+            ask_to_turn(app, turn);
+        }
         Do::Wait => {}
     }
 }
@@ -154,12 +161,35 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
 /// height before it shows.
 #[tauri::command]
 pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
-    let Some(wanted) = turns(&app).turned(round) else {
+    trial(&format!("the page says {round}"));
+    if mode() == "after" {
+        let handle = app.clone();
+        let asked = window(&app).with_webview(move |webview| {
+            panel::after_drawing(&webview, move || turned(&handle, round, height));
+        });
+        if let Err(error) = asked {
+            log::error!("TRIAL no webview: {error}");
+        }
+        return;
+    }
+    turned(&app, round, height);
+}
+
+/// TRIAL: how the window is kept until the page has drawn.
+fn mode() -> String {
+    std::fs::read_to_string("/tmp/hako-trial-mode").unwrap_or_default()
+}
+
+fn turned(app: &AppHandle, round: u64, height: f64) {
+    let Some(wanted) = turns(app).turned(round) else {
         return;
     };
-    trial(&format!("turned {round}, show {wanted}"));
+    trial(&format!("turned {round}, show {wanted}, {}", mode()));
+    if wanted {
+        let _ = panel::seen();
+    }
     resize_launcher(height);
-    if wanted && let Err(error) = try_show(&app) {
+    if wanted && let Err(error) = try_show(app) {
         log::error!("failed to show the launcher: {error}");
     }
 }

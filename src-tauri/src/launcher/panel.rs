@@ -272,11 +272,13 @@ mod imp {
                 unsafe { NSEvent::removeMonitor(&clicks) };
             }
             launcher.panel.orderOut(None);
+            launcher.panel.setIgnoresMouseEvents(false);
+            launcher.panel.setAlphaValue(1.0);
         })
     }
 
     pub fn is_visible() -> Result<bool, String> {
-        with(|launcher| launcher.panel.isVisible())
+        with(|launcher| launcher.panel.isVisible() && launcher.panel.alphaValue() > 0.0)
     }
 
     /// Puts the panel in front of the others but out of sight: clear, letting
@@ -298,6 +300,29 @@ mod imp {
             launcher.panel.setIgnoresMouseEvents(false);
             launcher.panel.setAlphaValue(1.0);
         })
+    }
+
+    /// TRIAL
+    pub fn seen() -> Result<(), String> {
+        with(|launcher| {
+            launcher.panel.setIgnoresMouseEvents(false);
+            launcher.panel.setAlphaValue(1.0);
+        })
+    }
+
+    /// TRIAL
+    pub fn after_drawing(webview: &tauri::webview::PlatformWebview, then: impl FnOnce() + 'static) {
+        let then = RefCell::new(Some(then));
+        let block = RcBlock::new(move || {
+            if let Some(then) = then.borrow_mut().take() {
+                then();
+            }
+        });
+        // SAFETY: Tauri hands out its WKWebView, on the main thread.
+        unsafe {
+            let webview: &AnyObject = &*webview.inner().cast();
+            let _: () = msg_send![webview, _doAfterNextPresentationUpdate: &*block];
+        }
     }
 
     /// How wide the panel is, in points.
@@ -500,6 +525,16 @@ mod imp {
         Ok(())
     }
 
+    pub fn seen() -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn after_drawing(
+        _webview: &tauri::webview::PlatformWebview,
+        _then: impl FnOnce() + 'static,
+    ) {
+    }
+
     pub fn hide_unseen() -> Result<(), String> {
         Ok(())
     }
@@ -524,7 +559,8 @@ mod imp {
 #[cfg(target_os = "macos")]
 pub use imp::content;
 pub use imp::{
-    hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show, show_unseen, width,
+    after_drawing, hide, hide_unseen, is_visible, make, place, redraw_shadow, seen, set_height,
+    show, show_unseen, width,
 };
 
 #[cfg(test)]

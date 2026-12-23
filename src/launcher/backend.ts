@@ -48,7 +48,7 @@ export function launcherDrawn(): Promise<void> {
 }
 
 // The screen the page is to show, and the number to say back once it does.
-export type Turn = { to: "items" | "clipboard"; round: number };
+export type Turn = { to: "items" | "clipboard"; round: number; draw?: boolean };
 
 // Rust asks the page to turn to a screen.
 export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
