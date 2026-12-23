@@ -1,14 +1,7 @@
 import { useEffect, useReducer, useRef } from "react";
 
 import { loaded } from "../loaded";
-import {
-  type List,
-  onSwitcher,
-  switcherDrawn,
-  switcherReady,
-  switchTo,
-  type Tile,
-} from "./backend";
+import { onSwitcher, switcherDrawn, switcherReady, switchTo, type Tile } from "./backend";
 import { next } from "./list";
 
 // How long the page waits for the pictures it was given before it says it has drawn. They are in
@@ -47,37 +40,33 @@ export function Switcher() {
     };
   }, [round]);
 
+  // WebKit tells assistive technology of a list only where its windows are right in it.
   return (
-    <div
-      ref={box}
-      className="windows"
-      role="listbox"
-      aria-label="ウィンドウ"
-      aria-activedescendant={list ? tileId(list.chosen) : undefined}
-      tabIndex={0}
-    >
-      {list && <Rows list={list} />}
+    <div className="windows">
+      <div
+        ref={box}
+        className="rows"
+        role="listbox"
+        aria-label="ウィンドウ"
+        aria-activedescendant={list ? tileId(list.chosen) : undefined}
+        tabIndex={0}
+        style={list ? { transform: `translateY(${-list.scrolled}px)` } : undefined}
+      >
+        {list?.tiles.map((tile) => (
+          <Window
+            key={tile.id}
+            tile={tile}
+            roomHeight={list.roomHeight}
+            chosen={tile.id === list.chosen}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
 function tileId(id: number): string {
   return `window-${id}`;
-}
-
-function Rows({ list }: { list: List }) {
-  return (
-    <div className="rows" style={{ transform: `translateY(${-list.scrolled}px)` }}>
-      {list.tiles.map((tile) => (
-        <Window
-          key={tile.id}
-          tile={tile}
-          roomHeight={list.roomHeight}
-          chosen={tile.id === list.chosen}
-        />
-      ))}
-    </div>
-  );
 }
 
 function Window({ tile, roomHeight, chosen }: { tile: Tile; roomHeight: number; chosen: boolean }) {

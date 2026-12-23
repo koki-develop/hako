@@ -19,12 +19,12 @@ body,
 .windows {
   height: 100%;
   overflow: hidden;
-  outline: 0;
 }
 
 .rows {
   position: relative;
   margin: 12px;
+  outline: 0;
 }
 
 .tile {
