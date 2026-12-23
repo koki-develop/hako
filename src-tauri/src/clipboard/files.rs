@@ -1,5 +1,5 @@
-//! The files that were copied, for the clipboard history: how each is
-//! remembered, and where it is now. No Tauri types.
+//! The files that were copied on this Mac, for the clipboard history: how each
+//! is remembered, and where it is now. No Tauri types.
 //!
 //! What is in a file is never read. macOS asks the user before an app reads one
 //! on the desktop or in the documents, and does not for what is done here.
