@@ -9,13 +9,15 @@ public enum RecordSource {
 }
 
 /// How Hako is started.
-public enum Start {
+public enum Start: Sendable {
     /// From its executable, which leaves the app in front where it is, as a start
     /// at login does.
     case executable
     /// Opened, as from the Finder, which brings Hako to the front.
     case opened
-    /// By launchd, as at login.
+    /// As macOS starts it at login.
+    case atLogin
+    /// By launchd, as at login with the file of Hako 0.3.0 and earlier.
     case launchd
 }
 
@@ -61,21 +63,12 @@ public final class Hako {
                 "/usr/bin/open",
                 ["--stderr", standardError.path, try HakoApp.bundle().bundlePath, "--args"]
                     + arguments)
-            let identifier = try HakoApp.identifier()
-            var opened: NSRunningApplication?
-            try await wait(for: "Hako runs once it is opened") {
-                opened =
-                    NSRunningApplication.runningApplications(
-                        withBundleIdentifier: identifier
-                    ).first { !$0.isTerminated }
-                return opened != nil
-            }
-            guard let pid = opened?.processIdentifier else {
-                throw CheckFailure("Hako was opened and has no process")
-            }
-            return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
+            return try await opened(standardError)
+        case .atLogin:
+            try StartAtLogin.open(arguments)
+            return try await opened(standardError)
         case .launchd:
-            try LoginItem.start(try HakoApp.executable().path, arguments)
+            try OldLoginItem.start(arguments)
             var started: pid_t?
             try await wait(for: "launchd starts Hako") {
                 started = try processes().first
@@ -84,6 +77,22 @@ public final class Hako {
             guard let pid = started else { throw CheckFailure("Hako has no process") }
             return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
         }
+    }
+
+    /// The Hako macOS was asked to open, once it runs.
+    private static func opened(_ standardError: URL) async throws -> Hako {
+        let identifier = try HakoApp.identifier()
+        var opened: NSRunningApplication?
+        try await wait(for: "Hako runs once it is opened") {
+            opened =
+                NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+                .first { !$0.isTerminated }
+            return opened != nil
+        }
+        guard let pid = opened?.processIdentifier else {
+            throw CheckFailure("Hako was opened and has no process")
+        }
+        return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
     }
 
     /// Waits until another process of Hako runs from the same place and the one
