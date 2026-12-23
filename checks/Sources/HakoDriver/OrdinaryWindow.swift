@@ -98,6 +98,13 @@ extension OrdinaryWindow {
         try await click(try buttonFrame(name, in: hako))
     }
 
+    /// Double-clicks the button with the name.
+    public static func pressTwice(_ name: String, in hako: Hako) async throws {
+        let frame = try buttonFrame(name, in: hako)
+        try await Pointer.doubleClick(at: CGPoint(x: frame.midX, y: frame.midY))
+        try await Pointer.park()
+    }
+
     private static func frame(_ role: String, saying words: String, in hako: Hako) throws
         -> CGRect
     {

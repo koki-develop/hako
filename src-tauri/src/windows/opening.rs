@@ -2,6 +2,7 @@
 //! and shown once its page has what to show. Pure, no Tauri types.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 /// Where each window is, by its label.
 #[derive(Debug, Default)]
@@ -19,6 +20,8 @@ pub struct Opening {
     stage: Stage,
     /// How many windows were made, which tells one from the one before it.
     made: u64,
+    /// When the last one was asked for.
+    asked: Option<Instant>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -50,6 +53,7 @@ impl Opening {
             Stage::Closed => {
                 self.stage = Stage::Preparing;
                 self.made += 1;
+                self.asked = Some(Instant::now());
                 Ask::Make(self.made)
             }
             Stage::Preparing => Ask::Wait,
@@ -62,6 +66,11 @@ impl Opening {
     #[must_use]
     pub fn page_ready(&mut self) -> bool {
         self.show()
+    }
+
+    /// How long ago the window was asked for, in milliseconds.
+    pub fn since_asked(&self) -> Option<u128> {
+        self.asked.map(|asked| asked.elapsed().as_millis())
     }
 
     /// The wait for the page of a window ran out. Says whether to show that

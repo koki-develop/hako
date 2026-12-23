@@ -19,6 +19,19 @@ public enum Pointer {
         try await post(mouse(.leftMouseUp, point), flags)
     }
 
+    /// Clicks twice, and says of the second click that it is one, as macOS does
+    /// for a mouse.
+    public static func doubleClick(at point: CGPoint) async throws {
+        try await move(to: point)
+        for click in 1...2 {
+            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                let event = mouse(type, point)
+                event?.setIntegerValueField(.mouseEventClickState, value: Int64(click))
+                try await post(event)
+            }
+        }
+    }
+
     /// Turns the wheel by as many pixels at the point.
     public static func wheel(at point: CGPoint, pixels: Int32) async throws {
         try await move(to: point)

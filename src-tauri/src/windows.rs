@@ -54,7 +54,15 @@ pub fn open(app: &AppHandle, label: &str) -> bool {
 #[tauri::command]
 pub fn window_ready(window: WebviewWindow) {
     let app = window.app_handle();
-    let first = with_opening(app, window.label(), Opening::page_ready);
+    let (first, waited) = with_opening(app, window.label(), |opening| {
+        (opening.page_ready(), opening.since_asked())
+    });
+    if let Some(waited) = waited {
+        log::info!(
+            "the page of {} is ready, {waited} ms after the window was asked for",
+            window.label()
+        );
+    }
     if first {
         show(app, window.label());
     }

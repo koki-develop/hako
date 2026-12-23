@@ -68,8 +68,13 @@ extension Checks {
 
                 try await clickBeside(hako)
                 try await WelcomeWindow.waitInFront(hako, "a click brings the window forward")
-                try await WelcomeWindow.press("はじめる", in: hako)
+                try await WelcomeWindow.pressTwice("はじめる", in: hako)
                 try await waitStep(.login, hako)
+                try await holds(
+                    "a double click goes one screen on", in: hako, for: .seconds(1)
+                ) {
+                    WelcomeWindow.step(of: hako) == .login
+                }
                 try await WelcomeWindow.press("起動しない", in: hako)
                 try await waitStep(.hotkey, hako)
                 try await waitStartsAtLogin(false, hako)

@@ -82,13 +82,15 @@ mod imp {
         let observer: Rc<RefCell<Option<Observer>>> = Rc::default();
         let added = Rc::clone(&observer);
         let left = RcBlock::new(move |_: NonNull<NSNotification>| {
-            if let Some(observer) = observer.take() {
+            // Both first, as the block may go with the observer.
+            let (observer, then) = (observer.take(), then.take());
+            if let Some(observer) = observer {
                 // SAFETY: it is what adding the observer returned.
                 unsafe {
                     NSNotificationCenter::defaultCenter().removeObserver((*observer).as_ref());
                 }
             }
-            if let Some(then) = then.take() {
+            if let Some(then) = then {
                 then();
             }
         });
