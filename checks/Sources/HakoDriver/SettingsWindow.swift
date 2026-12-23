@@ -8,35 +8,8 @@ public enum SettingsWindow: OrdinaryWindow {
     /// The name of the setting that is the hotkey of the launcher.
     private static let hotkeyName = "ランチャーを開く"
 
-    /// The categories, each by its name in the list on the left. The settings
-    /// open with the first.
-    public enum Category: String, Sendable {
-        case general = "一般"
-        case hotkeys = "ホットキー"
-    }
-
     public static func isWhole(_ hako: Hako) -> Bool {
-        shows(.general, in: hako) || shows(.hotkeys, in: hako)
-    }
-
-    /// Clicks the category in the list, and waits for its page.
-    public static func show(_ category: Category, in hako: Hako) async throws {
-        try await press(category.rawValue, in: hako)
-        try await waitShown(category, hako, "\(category.rawValue) is pressed")
-    }
-
-    /// Waits until the page of the category shows.
-    public static func waitShown(_ category: Category, _ hako: Hako, _ why: String) async throws {
-        try await wait(for: "\(why): the settings show \(category.rawValue)", in: hako) {
-            shows(category, in: hako)
-        }
-    }
-
-    private static func shows(_ category: Category, in hako: Hako) -> Bool {
-        switch category {
-        case .general: launchAtLogin(in: hako) != nil
-        case .hotkeys: hotkey(in: hako).map { !$0.isEmpty } ?? false
-        }
+        launchAtLogin(in: hako) != nil
     }
 
     /// Whether the switch for starting Hako at login is on, or nil while there is
@@ -58,7 +31,7 @@ public enum SettingsWindow: OrdinaryWindow {
     }
 
     /// What the hotkey of the launcher reads as, or what it says while it waits
-    /// for keys. Nil while there is none to press, as in another category.
+    /// for keys. Nil while there is none to press.
     public static func hotkey(in hako: Hako) -> String? {
         window(of: hako).flatMap(hotkeyButton).map(hotkeyWords)
     }
