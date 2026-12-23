@@ -41,7 +41,7 @@ type Next = Box<dyn FnOnce(&AppHandle) + Send>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
-    /// To press keys in other apps, all of them.
+    /// To press keys in other apps and to move their windows, all of them.
     ControlApps,
     /// To read what other apps copied without the user being asked each time.
     ReadClipboard,
@@ -298,6 +298,12 @@ pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
     needed.iter().all(|&permission| here.is_given(permission))
 }
 
+/// Whether the user gave all that the window with the permissions asks for. As above.
+pub fn are_all_given(app: &AppHandle) -> bool {
+    let needed = *needed(app);
+    are_given(app, needed)
+}
+
 /// Opens the window with the permissions something needs, in the place of the
 /// launcher. On the main thread.
 pub fn open(app: &AppHandle, needed: &'static [Permission]) {
@@ -307,6 +313,11 @@ pub fn open(app: &AppHandle, needed: &'static [Permission]) {
 
 pub fn is_open(app: &AppHandle) -> bool {
     app.get_webview_window(LABEL).is_some()
+}
+
+pub fn has_keyboard(app: &AppHandle) -> bool {
+    app.get_webview_window(LABEL)
+        .is_some_and(|window| window.is_focused().unwrap_or(false))
 }
 
 /// Closes the window with the permissions, and does `next` once it is gone.

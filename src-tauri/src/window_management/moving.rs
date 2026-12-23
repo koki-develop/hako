@@ -12,6 +12,8 @@ use crate::placement::{Frame, Point};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Stays {
+    /// Hako itself is in front, which accessibility cannot move.
+    BehindHako,
     /// macOS does not let Hako control apps.
     NotAllowed,
     /// Its app took too long to answer. It may be on the way.
@@ -114,6 +116,11 @@ impl<W: Window> Mover<W> {
             }
             .go(before, resizes)
         })?;
+        // The app took what was written, and did nothing with it.
+        let corner = corner(ended.width, ended.height, target, area);
+        if is_same(ended, before) && !has_corner(ended, corner) {
+            return Err(Stays::Refused);
+        }
         self.last = Some(Last {
             window,
             place,
@@ -134,10 +141,19 @@ fn quietly<T>(window: &impl Window, work: impl FnOnce() -> Result<T, Stays>) -> 
     if !window.is_talkative()? {
         return work();
     }
-    // One that did not answer may have done it all the same.
-    let done = window.make_talkative(false).and_then(|()| work());
-    if let Err(error) = window.make_talkative(true) {
-        log::error!("an app was left with less for assistive technology than it had: {error:?}");
+    // One that did not answer, or refused, may have done it all the same.
+    let done = match window.make_talkative(false) {
+        Ok(()) | Err(Stays::Refused) => work(),
+        Err(error) => Err(error),
+    };
+    match window.make_talkative(true) {
+        Ok(()) => {}
+        Err(Stays::Refused) if window.is_talkative() == Ok(true) => {}
+        Err(error) => {
+            log::error!(
+                "an app was left with less for assistive technology than it had: {error:?}"
+            );
+        }
     }
     done
 }
@@ -265,6 +281,8 @@ mod tests {
         moves: bool,
         resizes: bool,
         is_talkative: Cell<bool>,
+        /// Whether it takes none of what is written.
+        refuses: bool,
         did: RefCell<Vec<Did>>,
         /// How many more times its app answers.
         answers: Cell<usize>,
@@ -282,6 +300,7 @@ mod tests {
             moves: true,
             resizes: true,
             is_talkative: Cell::new(false),
+            refuses: false,
             did: RefCell::default(),
             answers: Cell::new(usize::MAX),
         }
@@ -332,6 +351,9 @@ mod tests {
         fn move_to(&self, corner: Point) -> Result<(), Stays> {
             self.answer(())?;
             self.did(Did::Corner(corner.x, corner.y));
+            if self.0.refuses {
+                return Ok(());
+            }
             self.0.frame.set(Frame {
                 x: corner.x,
                 y: corner.y,
@@ -343,6 +365,9 @@ mod tests {
         fn resize(&self, width: f64, height: f64) -> Result<(), Stays> {
             self.answer(())?;
             self.did(Did::Size(width, height));
+            if self.0.refuses {
+                return Ok(());
+            }
             let State {
                 area,
                 limits,
@@ -385,6 +410,9 @@ mod tests {
 
         fn make_talkative(&self, on: bool) -> Result<(), Stays> {
             self.did(Did::Talkative(on));
+            if self.0.refuses {
+                return Err(Stays::Refused);
+            }
             self.0.is_talkative.set(on);
             self.answer(())
         }
@@ -536,6 +564,64 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// The other way round, the window would reach out of the display in between, and
+    /// macOS would push it back in.
+    #[test]
+    fn what_keeps_the_window_on_the_display_is_written_first() {
+        let half = |place| target(place, AREA);
+        let far_right = frame(1500.0, 200.0, 800.0, 600.0);
+        let cases = [
+            (
+                half(Place::RightHalf),
+                Place::LeftHalf,
+                vec![Did::Corner(0.0, 25.0)],
+            ),
+            (
+                half(Place::RightHalf),
+                Place::TopHalf,
+                vec![Did::Corner(0.0, 25.0), Did::Size(1920.0, 527.0)],
+            ),
+            (
+                half(Place::Maximized),
+                Place::RightHalf,
+                vec![Did::Size(960.0, 1055.0), Did::Corner(960.0, 25.0)],
+            ),
+            (
+                SOMEWHERE,
+                Place::Maximized,
+                vec![Did::Corner(0.0, 25.0), Did::Size(1920.0, 1055.0)],
+            ),
+            // It reaches out already, and gets the size it lacks once it is inside.
+            (
+                far_right,
+                Place::LeftHalf,
+                vec![
+                    Did::Size(960.0, 1055.0),
+                    Did::Corner(0.0, 25.0),
+                    Did::Size(960.0, 1055.0),
+                ],
+            ),
+        ];
+        for (from, place, written) in cases {
+            let window = fake(state(from));
+            send(&window, place).expect("moved");
+            assert_eq!(window.0.did.take(), written, "{from:?} to {place:?}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_does_nothing_with_what_is_written_is_told_of() {
+        for is_talkative in [false, true] {
+            let window = fake(State {
+                refuses: true,
+                is_talkative: Cell::new(is_talkative),
+                ..state(SOMEWHERE)
+            });
+            assert_eq!(send(&window, Place::LeftHalf), Err(Stays::Refused));
+            assert!(window.0.did.take().contains(&Did::Corner(0.0, 25.0)));
         }
     }
 

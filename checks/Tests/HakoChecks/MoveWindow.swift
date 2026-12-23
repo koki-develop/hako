@@ -75,23 +75,22 @@ extension Checks {
         func least() async throws {
             let area = try await Desktop.usableArea()
             let least = CGSize(width: (area.width * 0.6).rounded(), height: 300)
-            let app = try OneWindowApp(least: least)
-            defer { app.quit() }
             try await withPermission { hako in
+                let app = try OneWindowApp(least: least)
+                defer { app.quit() }
                 try await app.waitInFront()
-                for (place, x) in [
+                let places = [
                     (Place.rightHalf, area.maxX - least.width), (.leftHalf, area.minX),
-                ] {
+                ]
+                for (round, (place, x)) in places.enumerated() {
                     let wanted = CGRect(
                         x: x, y: area.minY, width: least.width, height: area.height)
                     try await place.press()
+                    try await waitRecord(hako, "moved a window: Now", count: round + 1)
                     try await waitWindow(of: app, at: wanted, hako, "\(place)")
-                    let moved = try Record.count("moved a window: Now")
+                    // It is left alone, and not moved to where it cannot be and back.
                     try await place.press()
-                    try await waitRecord(hako, "moved a window: Before")
-                    try check(
-                        try Record.count("moved a window: Now") == moved,
-                        "the window moved again to where it was")
+                    try await waitRecord(hako, "moved a window: Before", count: round + 1)
                     try await waitWindow(of: app, at: wanted, hako, "\(place) again")
                 }
             }
@@ -100,9 +99,9 @@ extension Checks {
         @Test("a window of one size goes to its side, and is not moved to fill the display")
         func fixed() async throws {
             let area = try await Desktop.usableArea()
-            let app = try OneWindowApp(fixed: true)
-            defer { app.quit() }
             try await withPermission { hako in
+                let app = try OneWindowApp(fixed: true)
+                defer { app.quit() }
                 try await app.waitInFront()
                 let size = try app.frame().size
                 try await Place.rightHalf.press()
@@ -137,10 +136,11 @@ extension Checks {
                 try await WayIn.menuBar.open(hako)
                 let settings = try SettingsWindow.frame(of: hako)
                 try await Place.leftHalf.press()
-                try await holds("the settings stay as they are", in: hako, for: .seconds(1)) {
+                try await waitRecord(hako, "a window was not moved: BehindHako")
+                try check(
                     try SettingsWindow.isInFront(hako)
-                        && SettingsWindow.frame(of: hako) == settings
-                }
+                        && SettingsWindow.frame(of: hako) == settings,
+                    "the settings are not as they were")
             }
         }
 
@@ -229,6 +229,7 @@ private func waitWindow(
     }
 }
 
-private func waitRecord(_ hako: Hako, _ line: String) async throws {
-    try await Record.wait(for: "the record says \"\(line)\"", in: hako, lines: line)
+private func waitRecord(_ hako: Hako, _ line: String, count: Int = 1) async throws {
+    try await Record.wait(
+        for: "the record says \"\(line)\"", in: hako, lines: line, count: count)
 }

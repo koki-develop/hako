@@ -30,10 +30,10 @@ thread_local! {
 pub fn move_by_hotkey(app: &AppHandle, place: Place) {
     if launcher::is_over_a_window(app) {
         launcher::hide(app);
-        if permissions::is_open(app) {
+        if permissions::has_keyboard(app) {
             leave_the_permissions(app);
         } else {
-            beep();
+            say(Err(Stays::BehindHako));
         }
         return;
     }
@@ -60,15 +60,15 @@ pub fn move_by_hotkey(app: &AppHandle, place: Place) {
     });
 }
 
-/// The window with the permissions is in front, and the user gave them since. It goes,
-/// and no window is moved: the one that comes to the front then may be of System
-/// Settings, and the user did not see it when they pressed the keys.
+/// The window with the permissions is in front. Once the user gave them it goes, and no
+/// window is moved: the one that comes to the front then may be of System Settings, and
+/// the user did not see it when they pressed the keys.
 fn leave_the_permissions(app: &AppHandle) {
     permissions::once_read(app, |app| {
-        if permissions::are_given(app, &NEEDED) {
+        if permissions::are_all_given(app) {
             permissions::close(app);
         } else {
-            beep();
+            say(Err(Stays::BehindHako));
         }
     });
 }

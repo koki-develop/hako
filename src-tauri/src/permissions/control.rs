@@ -24,8 +24,8 @@ const LIMIT: Duration = Duration::from_secs(5);
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Control {
     None,
-    /// Some alone, which macOS allows from 27.3 on. Hako pastes into any, so it
-    /// does with that as with none.
+    /// Some alone, which macOS allows from 27.3 on. Hako pastes into any and
+    /// moves the windows of any, so it does with that as with none.
     Some,
     All,
 }
