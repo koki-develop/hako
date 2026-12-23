@@ -242,11 +242,9 @@ private func withOldHako(
     _ body: (Hako, UpdateServer) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
-    // What a check that failed may have left: a Hako it did not follow, and
-    // the dialogs of one, which outlive it.
-    // The first check finds no app there at all.
+    // What a check that failed may have left: a Hako it did not follow. The
+    // first check finds no app there at all.
     try? Hako.killAll()
-    _ = try? run("/usr/bin/pkill", ["UserNotificationCenter"])
     if installed {
         try install(at: try HakoApp.path())
     }
@@ -371,30 +369,6 @@ private func checkStillOld(_ hako: Hako) throws {
 private func ask(_ hako: Hako, isTold words: String...) async throws {
     try await MenuBar.choose("アップデートを確認…", in: hako)
     try await waitAlert(hako, words)
-}
-
-private func waitAlert(_ hako: Hako, _ words: String..., timeout: Duration = patience) async throws
-{
-    try await waitAlert(hako, words, timeout: timeout)
-}
-
-/// Waits for one dialog that has all the words.
-private func waitAlert(_ hako: Hako, _ words: [String], timeout: Duration = patience) async throws {
-    try await wait(
-        for: "a dialog says \(words.joined(separator: " "))", in: hako, timeout: timeout,
-        seen: "the dialogs: \((try? Desktop.alerts()) ?? "could not be read")"
-    ) {
-        let alerts = try Desktop.alerts().split(separator: "\n")
-        return alerts.count == 1 && words.allSatisfy(alerts[0].contains)
-    }
-}
-
-/// Presses the button of the dialog, and waits until it is gone.
-private func press(_ button: String, _ hako: Hako) async throws {
-    try Desktop.press(button)
-    try await wait(for: "\(button) closes the dialog", in: hako) {
-        try Desktop.alerts().isEmpty
-    }
 }
 
 /// A picture of the screen, and where the icon in the menu bar is on it.

@@ -18,8 +18,9 @@ extension Checks {
                         $0.input == "zzzzzz" && $0.drawn == 0 && !$0.expanded
                     }
                     try await Launcher.waitHeight(
-                        .input, shown, hako,
-                        "with nothing listed, the launcher shrinks to the input, its top in place")
+                        .nothingFound, shown, hako,
+                        "with nothing listed, the launcher shrinks to the line that says so,"
+                            + " its top in place")
                     let before = try magentaInLauncher(hako)
                     try check(
                         before.count == 0,

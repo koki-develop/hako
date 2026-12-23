@@ -95,6 +95,12 @@ extension Checks {
 
                 try await clickBeside(hako)
                 try await WelcomeWindow.waitInFront(hako, "a click brings the window forward")
+                let button = try WelcomeWindow.buttonFrame("はじめる", in: hako)
+                try await checkRightClicks(
+                    on: "はじめる", at: CGPoint(x: button.midX, y: button.midY), hako
+                ) {
+                    WelcomeWindow.step(of: hako) == .hello
+                }
                 try await WelcomeWindow.pressTwice("はじめる", in: hako)
                 try await waitStep(.login, hako)
                 try await holds(

@@ -12,6 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 
+use crate::icon::Appearance;
+
 /// The scheme of the addresses the page asks for icons at.
 pub const SCHEME: &str = "icon";
 
@@ -25,15 +27,6 @@ pub type Png = Arc<[u8]>;
 pub struct Changed {
     pub folder: SystemTime,
     pub info_plist: SystemTime,
-}
-
-/// Whether macOS draws in light or in dark. An icon in some of the styles of
-/// System Settings, such as Tinted, is drawn otherwise in each.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Appearance {
-    #[default]
-    Light,
-    Dark,
 }
 
 /// The look macOS draws the icons in: the appearance, and how many times

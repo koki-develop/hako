@@ -17,12 +17,13 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use tauri::http::Request;
-use tauri::{AppHandle, Manager, Theme, UriSchemeResponder};
+use tauri::{AppHandle, Manager, UriSchemeResponder};
 
 use catalog::Catalog;
+use icons::Look;
 pub use icons::SCHEME as ICON_SCHEME;
-use icons::{Appearance, Look};
 
+use crate::icon::with_pool;
 use crate::items::{self, Listed, Outcome, Source};
 use crate::launcher;
 
@@ -51,8 +52,7 @@ impl Apps {
     /// the list stays.
     fn look(&self, app: &AppHandle) -> Look {
         let appearance = match launcher::theme(app) {
-            Ok(Theme::Dark) => Appearance::Dark,
-            Ok(_) => Appearance::Light,
+            Ok(theme) => theme.into(),
             Err(error) => {
                 log::error!("failed to read the appearance: {error}");
                 self.0.listing().look.appearance
@@ -68,7 +68,7 @@ impl Apps {
     pub fn serve_icon(&self, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
         self.0.answer_icon(request.uri().path(), move |response| {
             // The answer may go out from the thread that makes the icons.
-            platform::with_pool(|| responder.respond(response));
+            with_pool(|| responder.respond(response));
         });
     }
 }
@@ -111,7 +111,7 @@ impl Source for Apps {
         std::thread::spawn(move || {
             loop {
                 let started = Instant::now();
-                let found = platform::with_pool(|| {
+                let found = with_pool(|| {
                     scan::collect(
                         &scan::locations(home.as_deref()),
                         &app.config().identifier,

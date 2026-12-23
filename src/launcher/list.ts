@@ -6,7 +6,7 @@ export const ROW_HEIGHT = 40;
 const MAX_ROWS = 8;
 // The space above the first row and below the last.
 export const PADDING_TOP = 6;
-const PADDING_BOTTOM = 8;
+export const PADDING_BOTTOM = 8;
 // The tallest the list is on screen.
 export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT + PADDING_BOTTOM;
 // How many rows are drawn beyond each edge of the window, so that a scroll

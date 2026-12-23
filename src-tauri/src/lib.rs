@@ -1,5 +1,6 @@
 mod apps;
 mod autostart;
+mod bundle;
 #[cfg_attr(
     not(test),
     expect(
@@ -9,8 +10,10 @@ mod autostart;
 )]
 mod clipboard;
 mod commands;
+mod dialog;
 mod displays;
 mod hotkey;
+mod icon;
 mod items;
 mod launcher;
 mod logging;
@@ -106,6 +109,12 @@ pub fn run() {
             apps::ICON_SCHEME,
             move |_context, request, responder| icons.serve_icon(request, responder),
         )
+        .register_asynchronous_uri_scheme_protocol(
+            clipboard::PICTURE_SCHEME,
+            |context, request, responder| {
+                clipboard::screen::serve_picture(context.app_handle(), &request, responder);
+            },
+        )
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
@@ -115,6 +124,7 @@ pub fn run() {
             clipboard::screen::first_clips,
             clipboard::screen::search_clips,
             clipboard::screen::read_clip,
+            clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
             items::search_items,

@@ -22,6 +22,7 @@
 `log::error!` for a failure, `log::info!` for an event worth knowing about later. The file is `~/Library/Logs/me.koki.hako/hako.log`, and it is how a problem on someone's Mac is found.
 
 - Paths, counts, times and the text of errors go in. What the user typed, the content they work with and the path of a file they copied never do, and Hako's own errors do not put them in their text.
+- The home folder is written as `~`, as it has the name of the user (`src/logging/home.rs`).
 - The keys of items are recorded and stored, so a key never holds that content (`src/items.rs`).
 - Printing is denied by clippy, as nothing keeps it. A build script that has to print allows it there alone.
 - Before adding a dependency, look at what it logs at Info and above: it goes in the record too.

@@ -7,11 +7,8 @@ import {
   deleteAllClips,
   deleteClip,
   hideLauncher,
-  onClipsChanged,
   onLauncherShown,
-  readClip,
   searchClips,
-  type WholeClip,
 } from "../backend";
 import { isComposing, isPressed, OPEN_ACTIONS, selectionStep, type Shortcut } from "../keys";
 import { Listbox } from "../Listbox";
@@ -20,7 +17,10 @@ import { usePointAt } from "../usePointAt";
 import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
 import { answered, clipsOf, fresh, type Listed, selectedClip } from "./clips";
+import { Line } from "./Line";
 import { copiedAt } from "./time";
+import { useFound } from "./useFound";
+import { type First, useWhole } from "./useWhole";
 import { Whole } from "./Whole";
 
 import "./style.css";
@@ -30,25 +30,20 @@ const DELETE: Shortcut = { key: "x", name: "⌘X" };
 // How much of the text in sight stays there when it is scrolled by a page.
 const PAGE = 0.9;
 
-// The whole of a clip, once it is read.
-export type Read = { id: number; clip: WholeClip | null };
-
-// What the page has of the history before it turns to it: the list, and the whole
-// of the latest.
-export type First = { clips: Clips; read: Read | undefined };
-
 // The actions that are open: what can be done with a clip, which stays the one
 // that was selected as they opened, or whether to delete everything, however much
 // that was then.
 type Open = { of: "clip"; clip: Clip } | { of: "all"; clip: Clip; total: number };
 
+type Props = { first: First; changes: number; visible: boolean };
+
 // The clipboard history: what was copied on the left, the whole of the selected
 // one on the right. Nothing of it stays in the page once the page turns away, as
 // this is then taken out of it. The input is a combobox, as the launcher's is.
-export function Clipboard({ first, visible }: { first: First; visible: boolean }) {
+// `changes` counts how often the history has changed.
+export function Clipboard({ first, changes, visible }: Props) {
   const [query, setQuery] = useState("");
   const [listed, setListed] = useState<Listed>(() => fresh("", first.clips));
-  const [read, setRead] = useState(first.read);
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
   const wholeRef = useRef<HTMLDivElement>(null);
@@ -74,44 +69,19 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
   );
 
   useEffect(() => {
-    const stopShown = onLauncherShown(() => inputRef.current?.focus());
-    const stopChanged = onClipsChanged(() => void search(queryRef.current));
+    const listening = onLauncherShown(() => inputRef.current?.focus());
+    return () => void listening.then((stop) => stop());
+  }, []);
 
-    // The history can have been read between the first answer and now.
-    let stopped = false;
-    const listening = Promise.all([stopShown, stopChanged]);
-    void listening.then(() => {
-      if (!stopped && first.clips.state === "reading") void search(queryRef.current);
-    });
-
-    return () => {
-      stopped = true;
-      void listening.then((stops) => stops.forEach((stop) => stop()));
-    };
-  }, [first, search]);
+  useEffect(() => {
+    if (changes !== first.changes) void search(queryRef.current);
+  }, [changes, first, search]);
 
   useKeepFocus(inputRef, true);
 
-  // Reads the whole of the selected clip, with what the text finds in it marked.
   const selected = selectedClip(listed);
-  const selectedId = selected?.id;
-  const found = listed.query;
-  const readFirst = useRef(first.read?.id);
-  useEffect(() => {
-    if (selectedId === undefined) return;
-    // The page came with it.
-    if (readFirst.current === selectedId && found === "") return;
-    readFirst.current = undefined;
-    let left = false;
-    void readClip(selectedId, found).then((clip) => {
-      if (!left) setRead({ id: selectedId, clip });
-    });
-    return () => {
-      left = true;
-    };
-  }, [selectedId, found]);
-  // The one read before is not shown for the one selected now.
-  const whole = read !== undefined && read.id === selectedId ? read.clip : null;
+  const whole = useWhole(listed, first);
+  const found = useFound(selected);
 
   const close = useCallback(() => {
     setOpen(undefined);
@@ -185,8 +155,7 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
 
     if (event.key === "PageDown" || event.key === "PageUp") {
       event.preventDefault();
-      const page = (wholeRef.current?.clientHeight ?? 0) * PAGE;
-      wholeRef.current?.scrollBy(0, event.key === "PageDown" ? page : -page);
+      if (wholeRef.current) scrollByPage(wholeRef.current, event.key === "PageDown" ? 1 : -1);
       return;
     }
 
@@ -257,12 +226,22 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
               row={(index) => ({
                 id: rowId(clips[index]),
                 onClick: () => see(index - listed.view.selected),
-                content: <span className="hit-name">{clips[index].line}</span>,
+                content: (
+                  <Line
+                    clip={clips[index]}
+                    isGone={found.get(clips[index].id)?.includes(null) ?? false}
+                  />
+                ),
               })}
             />
             <div className="selected">
               {/* Each clip has its own, so that it starts at its top. */}
-              <Whole key={selected.id} clip={whole ?? undefined} scrollerRef={wholeRef} />
+              <Whole
+                key={selected.id}
+                clip={whole}
+                found={found.get(selected.id)}
+                scrollerRef={wholeRef}
+              />
               <div className="footer">
                 <span className="copied">
                   {whole?.app && <span className="copied-app">{whole.app}</span>}
@@ -296,6 +275,16 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
       </div>
     </div>
   );
+}
+
+// A wide image is scrolled to the side.
+function scrollByPage(scroller: HTMLElement, pages: 1 | -1) {
+  const { clientHeight, scrollHeight, clientWidth, scrollWidth } = scroller;
+  if (scrollHeight <= clientHeight && scrollWidth > clientWidth) {
+    scroller.scrollBy(pages * clientWidth * PAGE, 0);
+  } else {
+    scroller.scrollBy(0, pages * clientHeight * PAGE);
+  }
 }
 
 function nothingToShow(answer: Clips): string | undefined {
