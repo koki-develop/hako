@@ -11,6 +11,9 @@ defaults:
     shell: bash
 
 on:
+  # For a moment, so that GitHub knows this workflow before it is on main.
+  push:
+    branches: [claude/run-named-checks-axbdz8]
   workflow_dispatch:
     inputs:
       checks:
@@ -35,6 +38,7 @@ concurrency:
 jobs:
   # An app that CI already made from the same files saves building it again.
   find:
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       actions: read # for the artifacts of other runs
@@ -72,7 +76,7 @@ jobs:
   check:
     needs: [find, app]
     # With an app to use, the job before is skipped, and this one is not.
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' }}
     permissions:
       contents: read
       actions: read # for the app of another run
