@@ -1,0 +1,162 @@
+/* The head is as tall as the input of the launcher, which it is in the place of. */
+.uninstall {
+  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
+  --line: color-mix(in srgb, CanvasText 12%, transparent);
+  --danger: #b8001c;
+  --danger-button: #c9252d;
+
+  outline: 0;
+  color: CanvasText;
+  font-size: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .uninstall {
+    --danger: #ff8a8a;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .uninstall {
+    --line: color-mix(in srgb, CanvasText 55%, transparent);
+  }
+}
+
+.uninstall-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0 20px;
+}
+
+.uninstall-head img {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.uninstall-head h1 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uninstall-head h1[data-failed] {
+  color: var(--danger);
+}
+
+.leftovers {
+  box-sizing: border-box;
+  max-height: 270px;
+  margin: 0;
+  padding: 8px 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+/* There is more under the edge. */
+.leftovers[data-more] {
+  mask-image: linear-gradient(#000 calc(100% - 34px), transparent);
+}
+
+/* The height is also in Uninstall.tsx, which scrolls by it. */
+.leftover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 244px 72px;
+  column-gap: 16px;
+  height: 30px;
+  padding: 0 20px;
+  line-height: 30px;
+  white-space: nowrap;
+}
+
+/* The app itself, and then what goes with it. */
+.leftover[data-app] {
+  margin-bottom: 6px;
+}
+
+.leftover[data-app] .leftover-name,
+.leftover[data-app] .leftover-size {
+  font-weight: 600;
+}
+
+.leftover-name,
+.leftover-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.leftover-folder {
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.leftover-size {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.leftover-size[data-unknown] {
+  color: var(--quiet);
+}
+
+.uninstall-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 20px;
+  border-top: 1px solid var(--line);
+}
+
+.total {
+  flex: 1;
+  margin: 0;
+  color: var(--quiet);
+}
+
+.total b {
+  margin-left: 10px;
+  color: CanvasText;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.uninstall-foot button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+  color: CanvasText;
+  font: inherit;
+}
+
+.uninstall-foot button:disabled {
+  opacity: 0.6;
+}
+
+.uninstall-foot kbd {
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font: inherit;
+  font-size: 13px;
+}
+
+.uninstall-foot button[data-danger] {
+  background: var(--danger-button);
+}
+
+.uninstall-foot button[data-danger],
+.uninstall-foot button[data-danger] kbd {
+  color: #fff;
+}

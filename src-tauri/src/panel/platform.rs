@@ -400,6 +400,10 @@ mod imp {
             Ok(())
         }
 
+        pub fn has_keyboard(self) -> Result<bool, String> {
+            Ok(false)
+        }
+
         pub fn show(self) -> Result<(), String> {
             Ok(())
         }

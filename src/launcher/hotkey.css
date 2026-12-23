@@ -1,0 +1,86 @@
+/* Choosing the hotkey of an app, in the place of its actions (actions.css). */
+.hotkey-title {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 7px 10px 9px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.hotkey-of {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: pre;
+}
+
+/* A long name gives way to the text around it. */
+.hotkey-app {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hotkey-now {
+  flex: none;
+  color: var(--quiet);
+}
+
+.hotkey-wait,
+.hotkey-chosen {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.hotkey-wait {
+  justify-content: space-between;
+  padding-right: 8px;
+  outline: 2px solid #0a7aff;
+  outline-offset: -2px;
+  color: var(--quiet);
+}
+
+.hotkey-wait .cross {
+  width: 17px;
+  height: 17px;
+}
+
+.hotkey-chosen svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: light-dark(#0a7a3c, #5fd58a);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hotkey-used {
+  display: flex;
+  margin: 9px 10px 10px;
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 19px;
+  white-space: pre;
+}
+
+.hotkey-used:last-child {
+  margin-bottom: 6px;
+}
+
+.hotkey-take {
+  background: color-mix(in srgb, CanvasText 10%, transparent);
+}
+
+@media (prefers-contrast: more) {
+  .hotkey-take {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 55%, transparent);
+  }
+}

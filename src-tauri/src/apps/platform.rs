@@ -5,7 +5,10 @@
 mod imp {
     use std::path::{Path, PathBuf};
 
-    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+    use objc2_app_kit::{
+        NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
+        NSWorkspace,
+    };
     use objc2_foundation::{NSFileManager, NSString, NSURL};
 
     use super::super::running::Process;
@@ -71,6 +74,13 @@ mod imp {
             .map(|app| app.processIdentifier())
     }
 
+    /// Whether the app that runs as `process` has an icon in the Dock, as those with
+    /// windows of their own have.
+    pub fn is_in_dock(process: i32) -> bool {
+        NSRunningApplication::runningApplicationWithProcessIdentifier(process)
+            .is_some_and(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+    }
+
     /// Asks macOS to bring the app that runs as `process` to the front, if it still
     /// does. The app is not opened for this, as one that quits just now would start
     /// again.
@@ -115,7 +125,11 @@ mod imp {
         None
     }
 
+    pub fn is_in_dock(_process: i32) -> bool {
+        false
+    }
+
     pub fn bring_forward(_process: i32) {}
 }
 
-pub use imp::{bring_forward, display_name, in_front, places, quit, running};
+pub use imp::{bring_forward, display_name, in_front, is_in_dock, places, quit, running};
