@@ -2,7 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 
 import { recordUncaught } from "../uncaught";
-import Launcher from "./Launcher";
+import { Screens } from "./Screens";
 
 import "./style.css";
 
@@ -11,6 +11,6 @@ recordUncaught();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Launcher />
+    <Screens />
   </React.StrictMode>,
 );

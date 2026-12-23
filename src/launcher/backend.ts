@@ -1,8 +1,8 @@
 // What the launcher's page asks of Rust and hears from it, besides what every
 // page does. The names of these commands and events are written here and nowhere
-// else in the page. Rust sends launcher-draw, launcher-shown and launcher-hidden
-// to this window, but Tauri also gives them to a listen without a target in any
-// other page: do not listen for these names there.
+// else in the page. Rust sends launcher-draw, launcher-shown, launcher-hidden,
+// launcher-turn and clips-changed to this window, but Tauri also gives them to a
+// listen without a target in any other page: do not listen for these names there.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -47,6 +47,20 @@ export function launcherDrawn(): Promise<void> {
   return invoke("launcher_drawn");
 }
 
+// The screen the page is to show, and the number to say back once it does.
+export type Turn = { to: "items" | "clipboard"; round: number };
+
+// Rust asks the page to turn to a screen.
+export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
+  return listen<Turn>("launcher-turn", (event) => handler(event.payload));
+}
+
+// Says the page has turned, and how tall it is now, in points: the window takes
+// that height, and shows if it was waiting for the page.
+export function launcherTurned(round: number, height: number): Promise<void> {
+  return invoke("launcher_turned", { round, height });
+}
+
 // Rust asks the page to draw once while the launcher is out of sight.
 export function onLauncherDraw(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-draw", handler);
@@ -66,4 +80,51 @@ export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
 // rebuilt the list of apps.
 export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("items-changed", handler);
+}
+
+// Something that was copied, as the list shows it. It was copied at a time in
+// milliseconds since 1970.
+export type Clip = { id: number; line: string; copiedAt: number };
+
+// What was copied that a search found, the latest first, and how many there are
+// in all; or that the history is still being read, or could not be.
+export type Clips =
+  | { state: "read"; clips: Clip[]; total: number }
+  | { state: "reading" }
+  | { state: "failed" };
+
+// The whole of what was copied, where the words searched for are in it, and the
+// name of the app it was copied from, unless that is gone.
+export type WholeClip = {
+  text: string;
+  marks: { start: number; end: number }[];
+  app: string | null;
+};
+
+// What to show of the history first, for the turn with this number. It comes
+// within a moment, even when the history takes longer to read.
+export function firstClips(round: number): Promise<Clips> {
+  return invoke<Clips>("first_clips", { round });
+}
+
+export function searchClips(query: string): Promise<Clips> {
+  return invoke<Clips>("search_clips", { query });
+}
+
+// Gives null when it is not there any more.
+export function readClip(id: number, query: string): Promise<WholeClip | null> {
+  return invoke<WholeClip | null>("read_clip", { id, query });
+}
+
+export function deleteClip(id: number): Promise<void> {
+  return invoke("delete_clip", { id });
+}
+
+export function deleteAllClips(): Promise<void> {
+  return invoke("delete_all_clips");
+}
+
+// Rust says so when the history has changed, such as when it has been read.
+export function onClipsChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("clips-changed", handler);
 }
