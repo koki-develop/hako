@@ -34,9 +34,11 @@ public final class TestApps {
     }
 
     /// Makes an app. With `icon`, its icon is a square of the test colour, and
-    /// without it the app has no icon of its own. With `running`, it runs until it is
-    /// stopped, under the identifier it is given.
-    public func make(_ name: String, icon: Bool = false, running identifier: String? = nil) throws {
+    /// without it the app has no icon of its own. One that `stays` runs until it is
+    /// stopped.
+    public func make(
+        _ name: String, icon: Bool = false, identifier: String? = nil, stays: Bool = false
+    ) throws {
         let bundle = Self.place(of: name)
         bundles.append(bundle)
         let contents = bundle.appending(path: "Contents")
@@ -83,9 +85,8 @@ public final class TestApps {
             to: contents.appending(path: "Info.plist"), atomically: true, encoding: .utf8)
         let executable = contents.appending(path: "MacOS/run")
         let marker = markers.appending(path: "opened-\(name)")
-        let stay = identifier == nil ? "" : "exec sleep 600\n"
-        if identifier != nil { staying.append(name) }
-        try "#!/bin/sh\necho $$ >\"\(marker.path)\"\n\(stay)".write(
+        if stays { staying.append(name) }
+        try "#!/bin/sh\necho $$ >\"\(marker.path)\"\n\(stays ? "exec sleep 600\n" : "")".write(
             to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755], ofItemAtPath: executable.path)
@@ -110,6 +111,14 @@ public final class TestApps {
             try run("/usr/bin/plutil", ["-replace", key, "-string", value, plist])
         }
         try run("/usr/bin/codesign", ["--force", "--sign", "-", bundle.path])
+    }
+
+    /// Has macOS know the app now, as it does soon after a person installed one.
+    public func register(_ name: String) throws {
+        let frameworks = "/System/Library/Frameworks/CoreServices.framework/Frameworks"
+        try run(
+            "\(frameworks)/LaunchServices.framework/Support/lsregister",
+            ["-f", Self.place(of: name).path])
     }
 
     /// Puts a copy of the Hako under check among the apps, as if it were

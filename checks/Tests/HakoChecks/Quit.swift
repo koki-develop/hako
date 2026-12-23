@@ -74,7 +74,7 @@ extension Checks {
             let twins = {
                 let apps = try TestApps()
                 for name in ["HakoTwin1", "HakoTwin2"] {
-                    try apps.make(name, running: "com.example.HakoTwin")
+                    try apps.make(name, identifier: "com.example.HakoTwin", stays: true)
                 }
                 return apps
             }
@@ -134,22 +134,26 @@ private func discardingOnFailure(_ hako: Hako? = nil, _ body: () async throws ->
     }
 }
 
-/// Shows the launcher, unless it shows, with the app alone in its list, and opens
-/// what can be done with it.
-func openActions(_ hako: Hako, of app: String, _ actions: [String]) async throws {
-    try await openActions(hako, of: app) { $0 == actions }
+/// Shows the launcher, unless it shows, with the app first in its list and `others`
+/// after it, and opens what can be done with it.
+func openActions(_ hako: Hako, of app: String, others: Int = 0, _ actions: [String])
+    async throws
+{
+    try await openActions(hako, of: app, others: others) { $0 == actions }
 }
 
 /// Does the same, for actions of which not every word is known.
-func openActions(_ hako: Hako, of app: String, until isRight: ([String]) -> Bool) async throws {
+func openActions(
+    _ hako: Hako, of app: String, others: Int = 0, until isRight: ([String]) -> Bool
+) async throws {
     let typed = app.lowercased()
     if Launcher.windows(of: hako).isEmpty {
         try await Keyboard.optionSpace()
     }
     try await Launcher.waitShown(hako, "the launcher shows")
     try await Keyboard.type(typed)
-    try await waitView(hako, "\(app) is the only app listed") {
-        $0.input == typed && $0.drawn == 1
+    try await waitView(hako, "\(app) is listed first, with \(others) others") {
+        $0.input == typed && $0.drawn == 1 + others && $0.selected == app
     }
     try await Keyboard.press(.k, .maskCommand)
     try await wait(

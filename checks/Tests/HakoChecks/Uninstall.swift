@@ -7,18 +7,18 @@ extension Checks {
     @Suite struct Uninstall {
         /// One that Homebrew tells the folder of, which is not on the runners.
         private static let identifier = "md.obsidian"
+        /// What Obsidian leaves in the Library, by its identifier and by its name.
+        private static let byIdentifier = [
+            "Preferences/\(identifier).plist", "Caches/\(identifier)",
+            "Saved Application State/\(identifier).savedState", "Containers/\(identifier)",
+        ]
+        private static let byName = "Application Support/obsidian"
 
         @Test("an app that runs quits and goes to the Trash with its files alone")
         func uninstalls() async throws {
             let library = try TestLibrary()
             defer { library.removeAll() }
-            let its = [
-                "Preferences/\(Self.identifier).plist",
-                "Caches/\(Self.identifier)",
-                "Saved Application State/\(Self.identifier).savedState",
-                "Application Support/obsidian",
-                "Containers/\(Self.identifier)",
-            ]
+            let its = Self.byIdentifier + [Self.byName]
             // Of apps whose name and identifier begin as those of the app.
             let others = ["Application Support/Obsidian Too", "Caches/\(Self.identifier)Too"]
             for name in its + others { try library.make(name) }
@@ -74,6 +74,88 @@ extension Checks {
                     try await waitView(hako, "the app is not listed any more") {
                         $0.input == "obsidian" && $0.drawn == 0
                     }
+                }
+            }
+        }
+
+        /// Another app that may use some of the files, or all of them.
+        enum Other: String, CaseIterable {
+            /// Its name goes on after that of Obsidian, as "Zed Nightly" does after "Zed".
+            case nameGoesOn = "Obsidian Beta"
+            /// It has the identifier of Obsidian, as a second copy with another name has.
+            case sameIdentifier = "HakoCopy"
+        }
+
+        @Test("what another app may use stays, and so does that app", arguments: Other.allCases)
+        func leavesWhatIsShared(with other: Other) async throws {
+            let library = try TestLibrary()
+            defer { library.removeAll() }
+            let all = Self.byIdentifier + [Self.byName]
+            for name in all { try library.make(name) }
+            let goes = other == .nameGoesOn ? Self.byIdentifier : []
+            let stays = other == .nameGoesOn ? [Self.byName] : all
+            try FinderPermission.give()
+
+            try await withTestApps(TestApps.init) { apps in
+                try apps.make("Obsidian", identifier: Self.identifier)
+                try apps.make(
+                    other.rawValue,
+                    identifier: other == .sameIdentifier ? Self.identifier : "com.example.Beta")
+                for name in ["Obsidian", other.rawValue] { try apps.register(name) }
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    let words = try await openFilesOfOneThatRests(
+                        hako, others: other == .nameGoesOn ? 1 : 0)
+                    let last = { (name: String) in (name as NSString).lastPathComponent }
+                    try check(
+                        goes.map(last).allSatisfy(words.contains)
+                            && !stays.map(last).contains(where: words.contains),
+                        "only what is of Obsidian alone is listed (read: \(words))")
+
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.enter)
+                    try await wait(for: "the app goes", in: hako) { !apps.isThere("Obsidian") }
+                    try await Launcher.waitHidden(hako, "the launcher hides once all went")
+                    try check(!goes.contains(where: library.has), "what is of it alone went")
+                    try check(
+                        stays.allSatisfy(library.has) && apps.isThere(other.rawValue),
+                        "what \(other.rawValue) may use is there still, and so is that app")
+                }
+            }
+        }
+
+        @Test("an app that came in the place of the one shown stays, with all the files")
+        func leavesAnotherInItsPlace() async throws {
+            let library = try TestLibrary()
+            defer { library.removeAll() }
+            let all = Self.byIdentifier + [Self.byName]
+            for name in all { try library.make(name) }
+            try FinderPermission.give()
+
+            try await withTestApps(TestApps.init) { apps in
+                try apps.make("Obsidian", identifier: Self.identifier)
+                try apps.register("Obsidian")
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    _ = try await openFilesOfOneThatRests(hako)
+                    try apps.remove("Obsidian")
+                    try apps.make("Obsidian", identifier: Self.identifier)
+                    let trashed = try countInTrash()
+
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.enter)
+                    try await wait(
+                        for: "the launcher says that it did not go", in: hako,
+                        seen: "words: \(Accessibility.words(in: hako))"
+                    ) {
+                        Accessibility.words(in: hako).contains {
+                            $0.hasPrefix("Obsidian の") && $0.hasSuffix("項目をゴミ箱に入れられませんでした")
+                        }
+                    }
+                    try check(
+                        apps.isThere("Obsidian") && all.allSatisfy(library.has),
+                        "the new app and all the files are there")
+                    try check(try countInTrash() == trashed, "nothing came into the Trash")
                 }
             }
         }
@@ -142,6 +224,19 @@ private func openFiles(_ hako: Hako) async throws {
     ) {
         Accessibility.words(in: hako).contains("Obsidian を終了してアンインストールしますか？")
     }
+}
+
+/// Opens what goes with an Obsidian that does not run, and gives the words shown.
+private func openFilesOfOneThatRests(_ hako: Hako, others: Int = 0) async throws -> [String] {
+    try await openActions(hako, of: "Obsidian", others: others, [uninstall])
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the launcher asks before it uninstalls", in: hako,
+        seen: "words: \(Accessibility.words(in: hako))"
+    ) {
+        Accessibility.words(in: hako).contains("Obsidian をアンインストールしますか？")
+    }
+    return Accessibility.words(in: hako)
 }
 
 private func countInTrash() throws -> Int {
