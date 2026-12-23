@@ -51,6 +51,9 @@ private let iconsKept = Mutex(false)
 /// a look, macOS can take many seconds to make it, and Hako rightly shows without
 /// it after `ICON_WAIT_MS` (`src/launcher/useReady.ts`). macOS keeps what it made
 /// for whoever asks next, so once is enough for all the tests of a run.
+///
+/// The record says when the page was ready from the start of Hako on, which is
+/// before the page begins to wait: a page ready within the limit had every icon.
 private func keepIcons(for look: MacLook) async throws {
     if iconsKept.withLock({ $0 }) { return }
     let limit = 3000
@@ -60,6 +63,7 @@ private func keepIcons(for look: MacLook) async throws {
         try await withHako(look: look) { hako in
             try await Launcher.waitShown(hako, "starting Hako unfilmed shows the launcher")
             ready = try Record.pageReady()
+            _ = try await settled(hako)
         }
         guard let ready else {
             throw CheckFailure("the record does not say when the launcher's page was ready")
@@ -73,8 +77,8 @@ private func keepIcons(for look: MacLook) async throws {
     }
     throw CheckFailure(
         "the check could not get ready, so it filmed nothing and says nothing about the first"
-            + " frame of Hako: macOS did not have the icons within \(limit) ms in any of"
-            + " \(waits.count) starts (\(waits) ms)")
+            + " frame of Hako: macOS may not have the icons yet, as in \(waits.count) starts the"
+            + " launcher's page was never ready within \(limit) ms (\(waits) ms)")
 }
 
 /// Waits for the launcher to settle, and returns where it is: its icons and list
