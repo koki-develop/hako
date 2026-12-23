@@ -1,6 +1,7 @@
 //! The global hotkeys, each of which does an [`Action`], and choosing another
 //! by pressing it, which any page can ask for.
 
+mod apps;
 mod key;
 mod listener;
 mod platform;
