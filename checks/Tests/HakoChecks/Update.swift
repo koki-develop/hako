@@ -23,9 +23,10 @@ extension Checks {
                 try await Record.wait(
                     for: "Hako has downloaded the update by itself", in: hako,
                     lines: "downloaded Hako")
-                let film = try await IconFilm.start(of: hako)
-                try await update(hako, to: server.version)
-                try checkMoved(try await film.stop(), for: 1)
+                let looks = try await IconLook.film(of: hako) { _ in
+                    try await update(hako, to: server.version)
+                }
+                try checkMoved(looks, for: 1)
                 try await checkGoesOn(hako, server.version)
             }
         }
@@ -38,23 +39,24 @@ extension Checks {
                 .light, .black, reduceTransparency: true, reduceMotion: reduceMotion)
             try await withOldHako(.newer, .held, look: look) { hako, server in
                 try await waitFound(hako, server.version)
-                let film = try await IconFilm.start(of: hako)
-                try await MenuBar.choose(updateItem(server.version), in: hako)
-                try await wait(for: "the icon moves", in: hako, seen: "\(film.laps) laps") {
-                    film.laps >= 2
+                let looks = try await IconLook.film(of: hako) { film in
+                    try await MenuBar.choose(updateItem(server.version), in: hako)
+                    try await wait(for: "the icon moves", in: hako, seen: "\(film.laps) laps") {
+                        film.laps >= 2
+                    }
+                    let items = try await MenuBar.open(hako)
+                    try check(
+                        items.first.map { $0.title == "アップデート中…" && !$0.isEnabled } == true,
+                        "the menu does not start with the update on its way: \(items)")
+                    let laps = film.laps
+                    try await wait(
+                        for: "the icon goes on with the menu open", in: hako,
+                        seen: "\(film.laps) laps"
+                    ) { film.laps >= laps + 2 }
+                    try check(MenuBar.isOpen(hako), "the menu closed before the update ended")
+                    server.release()
+                    try await hako.waitReplaced("the update ends with the menu open")
                 }
-                let items = try await MenuBar.open(hako)
-                try check(
-                    items.first.map { $0.title == "アップデート中…" && !$0.isEnabled } == true,
-                    "the menu does not start with the update on its way: \(items)")
-                let laps = film.laps
-                try await wait(
-                    for: "the icon goes on with the menu open", in: hako, seen: "\(film.laps) laps"
-                ) { film.laps >= laps + 2 }
-                try check(MenuBar.isOpen(hako), "the menu closed before the update ended")
-                server.release()
-                try await hako.waitReplaced("the update ends with the menu open")
-                let looks = try await film.stop()
                 try checkMoved(looks, reduceMotion: reduceMotion)
                 try checkVersion(server.version)
             }
@@ -314,12 +316,12 @@ private func failToUpdate(_ hako: Hako, to version: String, marked: Bool = false
         try await Record.wait(
             for: "Hako marks its icon", in: hako, lines: "the menu bar icon: Marked")
     }
-    let film = try await IconFilm.start(of: hako)
-    try await chooseUpdate(hako, version)
-    // A download that stalls is given up after 30 seconds.
-    try await waitAlert(
-        hako, "アップデートできませんでした", "Hako は今のバージョンのまま使えます。", "[OK]", timeout: .seconds(60))
-    let looks = try await film.stop()
+    let looks = try await IconLook.film(of: hako) { _ in
+        try await chooseUpdate(hako, version)
+        // A download that stalls is given up after 30 seconds.
+        try await waitAlert(
+            hako, "アップデートできませんでした", "Hako は今のバージョンのまま使えます。", "[OK]", timeout: .seconds(60))
+    }
     try checkMoved(looks, marked: marked)
     try check(
         looks.last.map { ($0.dot > 0.5) == marked && $0.box > 0.9 * looks[0].box } == true,

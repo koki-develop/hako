@@ -81,7 +81,5 @@ func magentaInLauncher(_ hako: Hako) throws -> (count: Int, box: String) {
     guard let window = Launcher.window(of: hako) else {
         throw CheckFailure("the launcher is not showing")
     }
-    let picture = FileManager.default.temporaryDirectory.appending(path: "launcher.png")
-    try Screen.shoot(window: window.id, to: picture)
-    return try Screen.magenta(in: picture)
+    return try Picture.window(window).magenta()
 }
