@@ -17,6 +17,7 @@ mod launcher;
 mod logging;
 mod menu;
 mod opening;
+mod panel;
 mod permissions;
 mod placement;
 mod preferences;
