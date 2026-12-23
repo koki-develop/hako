@@ -3,6 +3,8 @@
 
 import { type ReactNode, useId } from "react";
 
+import type { Choosing } from "./useChoosing";
+
 export function Group({ children }: { children: ReactNode }) {
   return <div className="group">{children}</div>;
 }
@@ -29,6 +31,35 @@ export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
         onClick={() => onChange(!on)}
       >
         <span className="knob" />
+      </button>
+    </div>
+  );
+}
+
+type HotkeyRowProps = {
+  name: string;
+  // Nothing when it is not known: it cannot be pressed then.
+  hotkey: string | undefined;
+  choosing: Choosing;
+};
+
+export function HotkeyRow({ name, hotkey, choosing }: HotkeyRowProps) {
+  const nameId = useId();
+  const hotkeyId = useId();
+  return (
+    <div className="row">
+      <span id={nameId}>{name}</span>
+      <button
+        ref={choosing.field}
+        type="button"
+        id={hotkeyId}
+        className="hotkey"
+        data-choosing={choosing.choosing}
+        aria-labelledby={`${nameId} ${hotkeyId}`}
+        disabled={hotkey === undefined}
+        onClick={choosing.start}
+      >
+        {choosing.choosing ? "キーを押してください" : hotkey}
       </button>
     </div>
   );
