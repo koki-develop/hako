@@ -22,10 +22,8 @@ concurrency:
 
 jobs:
   # Whether a pull request or a push to main changes only documents that no job
-  # on macOS reads, neither in the app nor in its checks. Any other file, or a
-  # diff that fails, leaves the output empty, and macOS runs. It runs for a
-  # draft too, where nothing asks for its answer, as a skipped job can skip
-  # those that need it.
+  # on macOS reads (only-docs.sh). It runs for a draft too, where nothing asks
+  # for its answer, as a skipped job can skip those that need it.
   docs:
     permissions:
       contents: read
@@ -42,10 +40,9 @@ jobs:
           # the one before it: a pull request is merged as one commit, and
           # nothing else is pushed there.
           fetch-depth: 2
-      # Without renames, a file renamed to a document counts as deleted too.
       - id: diff
         run: |
-          if git diff --quiet --no-renames HEAD^ HEAD -- . ':(exclude,glob)**/AGENTS.md' ':(exclude,glob)**/CLAUDE.md' ':(exclude)README.md'; then
+          if .github/scripts/only-docs.sh; then
             echo "only=true" >>"$GITHUB_OUTPUT"
           fi
 

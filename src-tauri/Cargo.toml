@@ -25,12 +25,15 @@ tauri-plugin-log = "=2.10.2"
 tauri-plugin-updater = "=2.14.1"
 log = "=0.4.35"
 getrandom = "=0.4.4"
+ring = "=0.17.14"
 # SQLite is built into the app, so Hako has the same SQLite, with full-text
 # search, whichever macOS it runs on. It is SQLCipher, which is SQLite that can
 # encrypt a file: the clipboard history is, and hako.db is not. It takes its
 # ciphers from macOS, and on Linux from OpenSSL.
-rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher"] }
+rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher", "fallible_uint"] }
 rusqlite_migration = "=2.9.0"
+# The limit of the process that reads the clipboard (clipboard/platform.rs).
+libc = "=0.2.191"
 
 # objc2 does not build for targets other than Apple's.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -52,6 +55,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSProcessInfo",
   "NSRunLoop",
   "NSString",
+  "NSTimer",
   "NSURL",
   "NSUserDefaults",
   "NSValue",
@@ -75,6 +79,8 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSImageRep",
   "NSMenu",
   "NSPanel",
+  "NSPasteboard",
+  "NSPasteboardItem",
   "NSResponder",
   "NSRunningApplication",
   "NSScreen",
@@ -108,6 +114,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGEventSource",
   "CGEventTypes",
   "CGGeometry",
+  "CGImage",
   "CGSession",
   "CGWindow",
   "libc",
@@ -118,6 +125,13 @@ objc2-core-services = { version = "=0.3.2", default-features = false, features =
   "AE",
   "AERegistry",
   "AppleEvents",
+] }
+objc2-image-io = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CGImageDestination",
+  "CGImageProperties",
+  "CGImageSource",
+  "objc2-core-graphics",
 ] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
   "std",
@@ -140,7 +154,10 @@ objc2-security = { version = "=0.3.2", default-features = false, features = [
 
 # What only the tests on macOS draw with.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSColor"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSColor",
+  "NSColorSpace",
+] }
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to
 # standard output or error, where nothing keeps them.
