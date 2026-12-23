@@ -10,6 +10,7 @@
 - **The launcher's window is the panel** (`launcher/panel.rs`). Tauri's window for it never shows, so its position, size, visibility and focus say nothing.
 - **A window besides the launcher** is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and made through `windows::make`, which has Hako in the Dock first. What its page may ask of Tauri is in `capabilities/`, a file for each window. Hako's own commands are not limited by it: any page can call them.
 - **An app is launched, never opened as a location** (`openURL`): macOS takes that for Hako changing the app and stops it. clippy forbids it.
+- **What is on the clipboard** is read in a process of its own (`clipboard/read.rs`), never in Hako: whoever reads it waits for the app it was copied in, and one that hangs would take Hako with it for minutes. A new kind of copy is read there too.
 - **Hako quits and reopens itself** to update while nobody uses it. Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`.
 - **Settings** are read from where they are kept each time. One that macOS keeps itself, such as the start at login, is asked of macOS, and any other goes in the user defaults through `preferences.rs`, not in `hako.db`.
 - **A hotkey** is an `Action` in `hotkey.rs`. While one is chosen, Hako registers the shortcuts of macOS to hear of them, and macOS acts on them too (`hotkey/listener.rs`). macOS does not say which keys other apps have.
@@ -44,14 +45,6 @@ The licenses of the libraries are written each time the app is built (`licenses/
 - A crate whose license text was not found: say where the text is, under `clarify` in the same file.
 
 To check them on Linux before CI does: `bun run build`, `bun run licenses`, then `.github/scripts/check-licenses.sh src-tauri/target/licenses aarch64-apple-darwin`, from the root of the repository.
-
-## The icon
-
-`icons/Hako.icon` is the icon, in Icon Composer's format. Xcode makes `Assets.car` of it with the app, for macOS 26 and later. After a change to it, make the pictures again on a Mac, such as a runner of CI:
-
-- `icon.icns`, for macOS 15 and earlier, the dialogs and the disk image: `actool` with `--app-icon` and a `--minimum-deployment-target` before 26 writes one up to 256 px. Add the 512 px picture that `NSWorkspace` gives for the built app.
-- `icon.png`: the 256 px picture of it. Tauri cannot be built without a PNG, and shows it nowhere.
-- `tray.png` and `tray-update.png`, the H in the menu bar without and with the mark of an update, are drawn apart: 22 pt at 2x, of which macOS uses the alpha channel alone.
 
 ## Builds made by hand
 

@@ -52,9 +52,13 @@ extension Checks {
             }
         }
 
-        @Test("a start at login does not show the launcher until Option+Space")
-        func login() async throws {
-            try await withHako(["--login"]) { hako in
+        @Test(
+            "a start at login does not show the launcher until Option+Space",
+            arguments: [Start.atLogin, .launchd])
+        func login(_ start: Start) async throws {
+            defer { OldLoginItem.stop() }
+            let arguments = start == .launchd ? ["--login"] : []
+            try await withHako(arguments, start: start) { hako in
                 try await holds(
                     "a start at login does not show the launcher", in: hako, for: .seconds(5)
                 ) {

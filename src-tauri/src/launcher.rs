@@ -142,8 +142,8 @@ fn refresh(app: &AppHandle, screen: Screen) {
 /// page is to show it, and no longer.
 fn ask_to_turn(app: &AppHandle, turn: Turn) {
     match turn.to {
-        Screen::Items => clipboard::turn_away(app),
-        Screen::Clipboard => clipboard::turn_to(app, turn.round),
+        Screen::Items => clipboard::screen::turn_away(app),
+        Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, TURN_EVENT, turn) {
         log::error!("failed to ask the webview to turn: {error}");
