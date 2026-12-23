@@ -1,0 +1,143 @@
+/* The clipboard history: the list on the left and the whole of the selected clip on the right,
+   as tall as the launcher's list at its tallest, however few there are. */
+.clipboard {
+  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
+  --panel: rgb(255 255 255 / 50%);
+  --found: rgb(255 204 0 / 50%);
+
+  position: relative;
+}
+
+@media (prefers-color-scheme: dark) {
+  .clipboard {
+    --panel: rgb(255 255 255 / 7%);
+    --found: rgb(255 204 0 / 38%);
+  }
+}
+
+.clipboard-body {
+  position: relative;
+  display: flex;
+  height: 334px;
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+}
+
+.clipboard .hits {
+  flex: none;
+  box-sizing: border-box;
+  width: 308px;
+  border-top: 0;
+}
+
+.clipboard .rows {
+  padding-right: 0;
+}
+
+.nothing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--quiet);
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.selected {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+/* The text keeps its lines, and breaks where it has to. */
+.whole {
+  flex: 1;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--panel);
+  color: CanvasText;
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Out of sight a part is as tall as its lines are without a break in them, until it has been laid
+   out once. */
+.part {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--lines) * 1.65em);
+}
+
+.whole mark {
+  border-radius: 3px;
+  background: var(--found);
+  color: inherit;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding-top: 6px;
+  font-size: 12px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.copied {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 6px;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+.copied-app {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: CanvasText;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.actions-button:hover,
+.actions-button[aria-expanded="true"] {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+}
+
+@media (prefers-contrast: more) {
+  .clipboard-body {
+    border-top-color: color-mix(in srgb, CanvasText 55%, transparent);
+  }
+
+  .whole {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 55%, transparent);
+  }
+}
