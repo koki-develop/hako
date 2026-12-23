@@ -130,6 +130,7 @@ function answerOf(command: string, { query, id }: { query: string; id: number })
             inside: false,
           })),
         complete: true,
+        calculation: { state: "other" },
       };
     case "first_clips":
       return answerClips("");

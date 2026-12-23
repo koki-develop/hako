@@ -1,14 +1,44 @@
 // What the pages of the categories are made of, as in System Settings: groups
 // of rows, each with the name of a setting and what changes it.
 
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ComponentProps, type ReactNode, useId, useRef } from "react";
 
 import { usedBy } from "../actions";
-import type { Action, Hotkeys } from "../backend";
+import type { Action, Hotkeys, InUse } from "../backend";
 import { useChoosing } from "../useChoosing";
+import { useStopElsewhere } from "./useStopElsewhere";
 
-export function Group({ children }: { children: ReactNode }) {
-  return <div className="group">{children}</div>;
+type PageProps = {
+  name: string;
+  // What stays beside the name while the settings under it scroll.
+  beside?: ReactNode;
+  children: ReactNode;
+};
+
+// The page of a category.
+export function Page({ name, beside, children }: PageProps) {
+  return (
+    <main className="page">
+      <div className="page-top" data-tauri-drag-region>
+        <h1 className="page-name" data-tauri-drag-region>
+          {name}
+        </h1>
+        {beside}
+      </div>
+      <div className="page-content">{children}</div>
+    </main>
+  );
+}
+
+// Only rows whose names leave open what they are have a heading, and their group
+// comes after the ones without.
+export function Group({ heading, children }: { heading?: string; children: ReactNode }) {
+  return (
+    <>
+      {heading && <h2 className="group-heading">{heading}</h2>}
+      <div className="group">{children}</div>
+    </>
+  );
 }
 
 type SwitchRowProps = {
@@ -58,15 +88,10 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
   const nameId = useId();
   const hotkeyId = useId();
 
-  useEffect(() => {
-    if (!choosing) return;
-    const pressed = ({ target }: PointerEvent) => {
-      const button = target instanceof Element ? target.closest("button") : null;
-      if (!button || !row.current?.contains(button)) stop();
-    };
-    addEventListener("pointerdown", pressed);
-    return () => removeEventListener("pointerdown", pressed);
-  }, [choosing, stop]);
+  useStopElsewhere(choosing, stop, (pressed) => {
+    const button = pressed.closest("button");
+    return button !== null && row.current!.contains(button);
+  });
 
   // WebKit does not focus a button that is clicked, and Tab goes on from here.
   const focusAnd = (act: () => void) => () => {
@@ -92,34 +117,59 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
             if (event.detail < 2) focusAnd(start)();
           }}
         >
-          {choosing ? "キーを押してください" : (hotkey ?? "なし")}
+          <HotkeyText choosing={choosing} hotkey={hotkey} />
         </button>
         {/* Tab ends the waiting, and what is only there meanwhile goes away with it. Delete and
             Return do what the two buttons do. */}
         {choosing && hotkey && !required && (
-          <button
-            type="button"
-            tabIndex={-1}
-            className="remove"
-            aria-label="なしにする"
-            onClick={focusAnd(remove)}
-          >
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path d="M3.8 3.8l4.4 4.4M8.2 3.8l-4.4 4.4" />
-            </svg>
-          </button>
+          <CrossButton tabIndex={-1} aria-label="なしにする" onClick={focusAnd(remove)} />
         )}
       </span>
-      {inUse && (
-        <span className="in-use">
-          <span role="alert">{usedBy(inUse)}</span>
-          {inUse.replaceable && (
-            <button type="button" tabIndex={-1} className="replace" onClick={focusAnd(replace)}>
-              置き換える
-            </button>
-          )}
-        </span>
-      )}
+      {inUse && <InUseLine inUse={inUse} onReplace={focusAnd(replace)} />}
     </div>
+  );
+}
+
+// What a hotkey says in its row.
+export function HotkeyText({ choosing, hotkey }: { choosing: boolean; hotkey?: string | null }) {
+  return choosing ? "キーを押してください" : (hotkey ?? "なし");
+}
+
+// A round button that takes away what it is in.
+export function CrossButton(props: ComponentProps<"button">) {
+  return (
+    <button type="button" className="cross" {...props}>
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M3.8 3.8l4.4 4.4M8.2 3.8l-4.4 4.4" />
+      </svg>
+    </button>
+  );
+}
+
+// Says why the keys that were pressed did not become the hotkey, and offers to take
+// them where they can be. Return does it too, so Tab goes by the button.
+export function InUseLine({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
+  const [before, by, after] = usedBy(inUse);
+  return (
+    <span className="in-use">
+      <span className="used-by" role="alert">
+        {/* In one piece, as assistive technology reads each text apart, unless the name can be
+            too long for the line. */}
+        {inUse.app === null ? (
+          before + by + after
+        ) : (
+          <>
+            <span>{before}</span>
+            <span className="used-by-name">{by}</span>
+            <span>{after}</span>
+          </>
+        )}
+      </span>
+      {inUse.replaceable && (
+        <button type="button" tabIndex={-1} className="replace" onClick={onReplace}>
+          置き換える
+        </button>
+      )}
+    </span>
   );
 }

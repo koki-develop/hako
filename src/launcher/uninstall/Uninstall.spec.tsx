@@ -48,7 +48,11 @@ beforeEach(() => {
       calls.push({ command, args: args as Record<string, unknown> });
       switch (command) {
         case "search_items":
-          return { hits: APPS.filter(({ name }) => name.includes(given.query)), complete: true };
+          return {
+            hits: APPS.filter(({ name }) => name.includes(given.query)),
+            complete: true,
+            calculation: { state: "other" },
+          };
         case "item_actions":
           return [
             { action: "quit", permitted: true },

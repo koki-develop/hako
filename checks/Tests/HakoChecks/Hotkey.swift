@@ -4,7 +4,7 @@ import HakoDriver
 import Testing
 
 /// What the field says while it waits for keys.
-private let waiting = "キーを押してください"
+let waiting = "キーを押してください"
 
 /// What the record says each time the hotkey is pressed.
 let hotkeyPressed = "the hotkey of the launcher was pressed"
@@ -43,6 +43,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
     case escape
     case tab
     case clickBeside
+    case otherCategory
     case otherApp
     case switchApps
     case close
@@ -53,6 +54,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
         case .escape: "Escape"
         case .tab: "Tab"
         case .clickBeside: "a click beside it"
+        case .otherCategory: "another category"
         case .otherApp: "another app coming forward"
         case .switchApps: "Command+Tab"
         case .close: "closing the window"
@@ -68,6 +70,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
             // The name of the category, which the window is dragged by.
             let title = try SettingsWindow.textFrame("一般", in: hako)
             try await Pointer.click(at: CGPoint(x: title.midX, y: title.midY))
+        case .otherCategory: try await SettingsWindow.show(.apps, in: hako)
         case .otherApp: try TextEdit.activate()
         case .switchApps: try await Keyboard.chord(.tab, .maskCommand)
         case .close: try SettingsWindow.close(hako)
@@ -167,13 +170,20 @@ extension Checks {
                 if way == .close {
                     try await SettingsWindow.waitClosed(hako, "the settings are closed")
                 } else {
+                    if way == .otherCategory {
+                        try await SettingsWindow.show(.general, in: hako)
+                    }
                     try await waitHotkey(Pressed.optionSpace.name, hako)
                 }
                 try await holds("the launcher does not open", in: hako, for: .seconds(1)) {
                     Launcher.windows(of: hako).isEmpty
                 }
                 if way == .tab {
-                    try await waitFocused("ログイン時に起動", hako, "Tab is pressed")
+                    // It is the last of the page, and macOS says what comes then.
+                    let focused = SettingsWindow.focused(in: hako)
+                    try check(
+                        !focused.hasPrefix("ランチャーを開く"),
+                        "Tab goes on from the hotkey, to \(focused)")
                 }
                 try await checkOpens(.optionSpace, hako)
             }
@@ -189,7 +199,7 @@ extension Checks {
                 try await Keyboard.press(.n)
                 try await Keyboard.chord(.n, .maskShift)
                 // They remove a hotkey and take one, but not here: the launcher
-                // always has one, and nothing else has any.
+                // always has one, and no keys that are in use were pressed.
                 try await Keyboard.press(.delete)
                 try await Keyboard.press(.enter)
                 try await Keyboard.chord(.k, [.maskControl, .maskAlternate, .maskCommand])

@@ -29,7 +29,7 @@ use crate::launcher;
 use crate::opening::{self, Target};
 
 /// The kind of the items the apps are listed as. An app's key is its path.
-const KIND: &str = "app";
+pub const KIND: &str = "app";
 
 /// How long an app has to quit before it comes to the front. Most are gone by
 /// then, and the user sees nothing. One that is not may ask about what is not

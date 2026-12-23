@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { selectionStep } from "../../keys";
 import {
   hideLauncher,
   type Leftover,
@@ -10,7 +11,6 @@ import {
   uninstall,
   type Uninstalling,
 } from "../backend";
-import { selectionStep } from "../keys";
 import { useKeepFocus } from "../useKeepFocus";
 import { bytes } from "./bytes";
 

@@ -2,6 +2,7 @@
 // written here and nowhere else in the pages.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 // Has Rust keep a failure in Hako's record. A failure to keep it is dropped:
 // let out, it would be one more failure to keep.
@@ -15,8 +16,17 @@ export function windowReady(): Promise<void> {
   return invoke("window_ready");
 }
 
-// What a hotkey does.
+// Rust says so each time the items of a kind have changed, such as when it has
+// rebuilt the list of apps.
+export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("items-changed", handler);
+}
+
+// What a hotkey does, besides bringing an app to the front.
 export type Action = "launcher";
+
+// An app a hotkey brings to the front, by the id of its item in the launcher.
+export type AppId = `app:${string}`;
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
 export type Hotkeys = Record<Action, string | null>;
@@ -39,16 +49,26 @@ export function changeSettings(change: Change): Promise<Values> {
 // Keys that did not become the hotkey, as another action has them.
 export type InUse = {
   hotkey: string;
-  by: Action;
+  by: Action | AppId;
+  // What the app is called that has them, if one has.
+  app: string | null;
   // Whether they can be taken from that action.
   replaceable: boolean;
 };
 
+// How choosing a hotkey ended: with the one the user asked for, stopped with the
+// user still there, with the user gone on to something else, or with keys that
+// macOS did not take.
+export type How = "chosen" | "stopped" | "left" | "refused";
+
 // Has the next keys the user presses become the hotkey of the action, and
-// answers with all the hotkeys once that ended, changed or not. It goes on when
+// answers with how that ended and the hotkeys as they are then. It goes on when
 // the keys are in use.
-export function chooseHotkey(action: Action, onInUse: (inUse: InUse) => void): Promise<Hotkeys> {
-  return invoke<Hotkeys>("choose_hotkey", { action, inUse: new Channel(onInUse) });
+export function chooseHotkey(
+  action: Action | AppId,
+  onInUse: (inUse: InUse) => void,
+): Promise<{ how: How; hotkeys: Hotkeys }> {
+  return invoke("choose_hotkey", { action, inUse: new Channel(onInUse) });
 }
 
 // Leaves the hotkey as it is when one is being chosen.
