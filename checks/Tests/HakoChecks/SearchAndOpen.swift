@@ -12,14 +12,14 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.paste("テキスト", into: hako)
                 try await waitView(hako, "the Japanese name of TextEdit lists it") {
-                    $0.input == "テキスト" && $0.drawn > 0
+                    $0.input == "テキスト" && $0.selected == "テキストエディット"
                 }
                 try check(
                     Desktop.frontmostApp() != "TextEdit",
                     "TextEdit is not in front before Enter")
                 try await Keyboard.press(.enter)
                 try await wait(for: "Enter opens the app in the first row", in: hako) {
-                    try Desktop.frontmostApp() == "TextEdit"
+                    Desktop.isInFront("TextEdit")
                 }
                 try await Launcher.waitHidden(hako, "opening an app hides the launcher")
                 try TextEdit.quit()
@@ -32,6 +32,28 @@ extension Checks {
             }
         }
 
+        @Test("that nothing is found is announced, once and after the typing")
+        func announcesNothingFound() async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                let announcements = try await Announcements.start(hako)
+                try await Keyboard.type("finder")
+                try await waitView(hako, "the Finder is listed") {
+                    $0.input == "finder" && $0.selected == "Finder"
+                }
+                try await Keyboard.type("z")
+                try await wait(
+                    for: "macOS is told that nothing is found", in: hako,
+                    seen: "\(announcements.texts)"
+                ) {
+                    announcements.texts == ["見つかりません"]
+                }
+                try await holds("it is told so once", in: hako, for: .seconds(2)) {
+                    announcements.texts.count == 1
+                }
+            }
+        }
+
         @Test("typing finder lists the Finder, and Enter opens it")
         func finder() async throws {
             // Another app is in front, for Enter to bring the Finder there.
@@ -40,7 +62,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.type("finder")
                 try await waitView(hako, "the Finder is listed") {
-                    $0.input == "finder" && $0.drawn > 0
+                    $0.input == "finder" && $0.selected == "Finder"
                 }
                 // The Finder always runs, and opening it with no window of its
                 // own shows one.
@@ -53,7 +75,7 @@ extension Checks {
                     Desktop.finderWindows() > 0
                 }
                 try await wait(for: "the Finder comes to the front", in: hako) {
-                    try Desktop.frontmostApp() == "Finder"
+                    Desktop.isInFront("Finder")
                 }
                 try await Launcher.waitHidden(hako, "opening the Finder hides the launcher")
                 // macOS says it opened after the launcher is hidden, and the record
@@ -91,7 +113,7 @@ extension Checks {
                 _ = try await showAgain(hako)
                 try await Keyboard.type("finder")
                 try await waitView(hako, "the Finder is listed") {
-                    $0.input == "finder" && $0.whole > 0
+                    $0.input == "finder" && $0.selected == "Finder" && $0.whole > 0
                 }
                 let name = Accessibility.view(of: hako)?.first ?? ""
                 let row = try point(

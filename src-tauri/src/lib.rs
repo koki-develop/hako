@@ -1,6 +1,7 @@
 mod apps;
 mod autostart;
 mod backup;
+mod beep;
 #[cfg(feature = "bots")]
 #[cfg_attr(
     not(all(test, target_os = "macos")),
@@ -8,29 +9,32 @@ mod backup;
 )]
 mod bots;
 mod bundle;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing starts the clipboard history yet (DEV-420)"
-    )
-)]
+mod calculation;
 mod clipboard;
 mod commands;
+mod copying;
 mod dialog;
 mod displays;
 mod hotkey;
 mod icon;
+mod icons;
 mod items;
+mod keyboard;
 mod launcher;
 mod logging;
 mod menu;
+mod opening;
+mod panel;
+mod permissions;
 mod placement;
 mod preferences;
+mod quit;
 mod search;
 mod settings;
 mod start;
 mod store;
+mod system;
+mod system_settings;
 #[cfg(test)]
 mod testing;
 mod tray;
@@ -92,10 +96,16 @@ pub fn run() {
     {
         return;
     }
+    // Or to ask macOS about a permission.
+    if let Some(code) = permissions::answer_if_asked(std::env::args()) {
+        std::process::exit(code);
+    }
     // Every source of the launcher's items is registered here.
-    let apps = apps::Apps::default();
-    let icons = apps.clone();
-    let icon_style = apps.clone();
+    let icons = Arc::new(icons::of_the_mac());
+    let apps = apps::Apps::new(Arc::clone(&icons));
+    let system_settings = system_settings::SystemSettings::new(Arc::clone(&icons));
+    let listed = (apps.clone(), system_settings.clone());
+    let drawn = Arc::clone(&icons);
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
     let usage = Arc::new(usage::Usage::default());
@@ -104,17 +114,31 @@ pub fn run() {
         .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(
-            vec![Box::new(apps), Box::new(commands::Commands::new())],
+            // Where items match as well, those of an earlier source come first.
+            vec![
+                Box::new(apps),
+                Box::new(system_settings),
+                Box::new(commands::Commands::new()),
+            ],
             usage,
         ))
         .manage(clipboard::screen::State::default())
+        .manage(clipboard::take::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
+        .manage(permissions::AfterClosing::default())
+        .manage(permissions::Needed::default())
+        .manage(permissions::steps::State::default())
         .manage(welcome::State::default())
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
-            apps::ICON_SCHEME,
-            move |_context, request, responder| icons.serve_icon(request, responder),
+            icons::SCHEME,
+            move |_context, request, responder| {
+                let (apps, system_settings) = &listed;
+                icons::serve(&drawn, &request, responder, |subject| {
+                    apps.icon(subject).or_else(|| system_settings.icon(subject))
+                });
+            },
         )
         .register_asynchronous_uri_scheme_protocol(
             clipboard::PICTURE_SCHEME,
@@ -125,6 +149,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
+            launcher::announce,
             launcher::launcher_ready,
             launcher::launcher_drawn,
             launcher::launcher_turned,
@@ -134,10 +159,14 @@ pub fn run() {
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::take::take_clip,
+            clipboard::take::stop_taking,
             items::search_items,
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            items::refresh_items,
+            copying::copy_answer,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,
@@ -147,8 +176,17 @@ pub fn run() {
             hotkey::stop_choosing_hotkey,
             hotkey::replace_hotkey,
             hotkey::remove_hotkey,
+            hotkey::remove_app_hotkey,
+            hotkey::search_app_hotkeys,
             welcome::welcome_shows,
             welcome::welcome_finished,
+            permissions::read_permissions,
+            permissions::press_permission,
+            permissions::leave_permissions,
+            permissions::permissions_finished,
+            permissions::steps::read_steps,
+            permissions::steps::steps_drawn,
+            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
@@ -156,6 +194,7 @@ pub fn run() {
             launcher::on_window_event(window, event);
             windows::on_window_event(window, event);
             welcome::on_window_event(window, event);
+            permissions::on_window_event(window, event);
         })
         .setup(move |app| {
             let app = app.handle();
@@ -185,10 +224,12 @@ pub fn run() {
                 log::error!("failed to get the global hotkeys ready: {error}");
             }
             clipboard::record_whether_allowed();
+            permissions::record();
             tray::build(app)?;
             updates::start(app);
-            icon_style.watch_icon_style(app);
-            remember(app, &remembered);
+            icons::watch_style(app, icons);
+            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
+            clipboard::screen::start(app, &after_first);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.
@@ -215,16 +256,15 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-    // Opening Hako while it is already running brings its windows forward, which
-    // macOS does itself, or shows the launcher when none is open.
-    #[cfg(target_os = "macos")]
     app.run(|app, event| {
+        quit::on_event(app, &event);
+        // Opening Hako while it is already running brings its windows forward,
+        // which macOS does itself, or shows the launcher when none is open.
+        #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::is_any_open(app)
         {
             launcher::show(app, launcher::Screen::Items);
         }
     });
-    #[cfg(not(target_os = "macos"))]
-    app.run(|_, _| {});
 }

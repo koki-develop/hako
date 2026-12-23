@@ -787,6 +787,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fend-core"
+version = "1.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bf10938a7681e32b5b7d82ada720a04837f120e671c1e653309053e92c9e1e2"
+
+[[package]]
 name = "fern"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1233,6 +1239,7 @@ name = "hako"
 version = "0.0.0"
 dependencies = [
  "block2",
+ "fend-core",
  "getrandom 0.4.4",
  "libc",
  "log",
@@ -1244,6 +1251,7 @@ dependencies = [
  "objc2-core-services",
  "objc2-foundation",
  "objc2-image-io",
+ "objc2-io-kit",
  "objc2-quartz-core",
  "objc2-security",
  "objc2-service-management",
@@ -2164,6 +2172,15 @@ checksum = "32b0446e98cf4a784cc7a0177715ff317eeaa8463841c616cfc78aa4f953c4ea"
 dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
+]
+
+[[package]]
+name = "objc2-io-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
+dependencies = [
+ "objc2-core-foundation",
 ]
 
 [[package]]

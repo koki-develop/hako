@@ -6,9 +6,10 @@
 //!
 //! `tauri.conf.json` declares each, and none has a button that puts it away in
 //! the Dock. One is made when it is asked for, out of sight, shows once its page
-//! has what to show, and is gone when it closes.
+//! has drawn what it has to show, and is gone when it closes.
 
 mod opening;
+mod platform;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,8 +20,15 @@ use tauri::{
     AppHandle, Manager, Webview, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
 };
 
+use crate::permissions::steps;
 use crate::{displays, launcher, placement};
 use opening::{Ask, Opening, Openings};
+pub use platform::once_drawn;
+
+/// How long a window waits for its page to draw what it has to show, before it
+/// shows as it is. The first page of a Hako just installed is the slowest there
+/// is: it took 3.4 s on a Mac of CI, and up to 2.1 s on the next starts.
+const PAGE_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub struct State {
@@ -34,42 +42,48 @@ pub struct State {
 /// front when Hako has it without a window, for Hako to come forward with this
 /// one ([`make`]). On the main thread.
 ///
-/// It waits this long for its page before it shows as it is. A window left out
-/// of sight would count as open: opening Hako again would bring that forward and
+/// It does not wait for its page forever ([`PAGE_WAIT`]). A window left out of
+/// sight would count as open: opening Hako again would bring that forward and
 /// not show the launcher.
-pub fn open(app: &AppHandle, label: &str, page_wait: Duration) -> bool {
+pub fn open(app: &AppHandle, label: &str) -> bool {
     launcher::hide(app);
     // The lock is let go before a window is touched, which can come back here.
     let ask = with_opening(app, label, Opening::ask);
     match ask {
-        Ask::Make(window) => return make_and_wait(app, label, window, page_wait),
+        Ask::Make(window) => return make_and_wait(app, label, window),
         Ask::Wait => {}
         Ask::BringForward => show(app, label),
     }
     true
 }
 
-/// The page of the window has what to show, or knows that it cannot have it.
+/// The page of the window has what to show, or knows that it cannot have it. It
+/// has not drawn it yet: shown now, the window could show what the page drew
+/// before.
 #[tauri::command]
 pub fn window_ready(window: WebviewWindow) {
     let app = window.app_handle();
-    let (first, waited) = with_opening(app, window.label(), |opening| {
-        (opening.page_ready(), opening.since_asked())
+    let label = window.label().to_owned();
+    let (number, waited) = with_opening(app, &label, |opening| {
+        (opening.window(), opening.since_asked())
     });
     if let Some(waited) = waited {
-        log::info!(
-            "the page of {} is ready, {waited} ms after the window was asked for",
-            window.label()
-        );
+        log::info!("the page of {label} is ready, {waited} ms after the window was asked for");
     }
-    if first {
-        show(app, window.label());
+    let handle = app.clone();
+    let drawn = move || {
+        if with_opening(&handle, &label, |opening| opening.page_drawn(number)) {
+            show(&handle, &label);
+        }
+    };
+    if let Err(error) = once_drawn(&window, drawn) {
+        log::error!("failed to wait for a page to draw: {error}");
     }
 }
 
-/// Makes the window out of sight, and shows it as it is when its page is not
-/// ready in time.
-fn make_and_wait(app: &AppHandle, label: &str, window: u64, page_wait: Duration) -> bool {
+/// Makes the window out of sight, and shows it as it is when its page has not
+/// drawn in time.
+fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
     if let Err(error) = make(app, || try_make(app, label)) {
         log::error!("failed to make the window of {label}: {error}");
         with_opening(app, label, Opening::closed);
@@ -78,14 +92,14 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64, page_wait: Duration)
     let handle = app.clone();
     let label = label.to_owned();
     std::thread::spawn(move || {
-        std::thread::sleep(page_wait);
+        std::thread::sleep(PAGE_WAIT);
         let waited = handle.clone();
         let asked = handle.run_on_main_thread(move || {
             let late = with_opening(&waited, &label, |opening| opening.ran_out(window));
             if late {
                 log::error!(
-                    "the page of {label} was not ready within {} ms, so its window shows as it is",
-                    page_wait.as_millis()
+                    "the page of {label} did not draw within {} ms, so its window shows as it is",
+                    PAGE_WAIT.as_millis()
                 );
                 show(&waited, &label);
             }
@@ -115,6 +129,13 @@ fn try_make(app: &AppHandle, label: &str) -> tauri::Result<()> {
     AsRef::<Webview>::as_ref(&window).set_focus()
 }
 
+/// Brings the window forward when it is open.
+pub fn bring_forward(app: &AppHandle, label: &str) {
+    if app.get_webview_window(label).is_some() {
+        show(app, label);
+    }
+}
+
 /// Shows the window in front with the keyboard, also when Hako was hidden:
 /// macOS shows no window of a hidden app, and Tauri gives none the keyboard.
 fn show(app: &AppHandle, label: &str) {
@@ -134,7 +155,8 @@ fn try_show(app: &AppHandle, label: &str) -> tauri::Result<()> {
     window.set_focus()
 }
 
-fn config<'a>(app: &'a AppHandle, label: &str) -> &'a WindowConfig {
+/// What `tauri.conf.json` says of the window.
+pub fn config<'a>(app: &'a AppHandle, label: &str) -> &'a WindowConfig {
     app.config()
         .app
         .windows
@@ -177,7 +199,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-/// Whether any window besides the launcher is open: on the screen, behind other
+/// Whether an ordinary window is open: on the screen, behind other
 /// apps or hidden with Hako.
 pub fn is_any_open(app: &AppHandle) -> bool {
     any_ordinary(app.webview_windows().keys())
@@ -218,8 +240,9 @@ fn any_ordinary<'a>(labels: impl IntoIterator<Item = &'a String>) -> bool {
     labels.into_iter().any(|label| is_ordinary(label))
 }
 
+/// Neither the launcher nor the steps beside System Settings are.
 fn is_ordinary(label: &str) -> bool {
-    label != launcher::WINDOW_LABEL
+    label != launcher::WINDOW_LABEL && label != steps::WINDOW_LABEL
 }
 
 #[cfg(test)]
@@ -233,12 +256,14 @@ mod tests {
     #[test]
     fn the_launcher_alone_is_no_open_window() {
         assert!(!open(&["launcher"]));
+        assert!(!open(&["launcher", "steps"]));
     }
 
     #[test]
     fn a_window_is_open_until_the_last_one_closes() {
         assert!(open(&["launcher", "settings", "welcome"]));
         assert!(open(&["launcher", "welcome"]));
+        assert!(open(&["launcher", "permissions", "steps"]));
         assert!(!open(&["launcher"]));
     }
 }

@@ -10,6 +10,8 @@ public enum WelcomeWindow: OrdinaryWindow {
     public enum Step: String, CaseIterable, Sendable {
         case hello
         case login
+        /// On a Mac new to Hako, as every one of CI is.
+        case permissions
         case hotkey
         case choosing
 
@@ -17,6 +19,7 @@ public enum WelcomeWindow: OrdinaryWindow {
             switch self {
             case .hello: "Hako へようこそ"
             case .login: "ログイン時に自動で起動しますか？"
+            case .permissions: "macOS の許可を設定"
             case .hotkey: "ホットキーで Hako を開く"
             case .choosing: "ホットキーを変更"
             }
@@ -26,6 +29,7 @@ public enum WelcomeWindow: OrdinaryWindow {
             switch self {
             case .hello: ["はじめる"]
             case .login: ["起動する", "起動しない"]
+            case .permissions: ["あとで"]
             case .hotkey: ["ホットキーを変更"]
             case .choosing: ["キャンセル"]
             }

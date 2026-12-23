@@ -2,22 +2,15 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
-mod platform;
-
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::autostart::{self, Status};
 use crate::hotkey;
-use crate::windows;
+use crate::{system, windows};
 
 /// The label `tauri.conf.json` gives the window of the settings.
 const LABEL: &str = "settings";
-
-/// How long the window waits for its page.
-const PAGE_WAIT: Duration = Duration::from_secs(2);
 
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
@@ -67,7 +60,7 @@ impl Kept for AppHandle {
 pub fn open(app: &AppHandle) {
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
-        windows::open(&handle, LABEL, PAGE_WAIT);
+        windows::open(&handle, LABEL);
     });
     if let Err(error) = asked {
         log::error!("failed to open the settings: {error}");
@@ -109,7 +102,7 @@ pub fn change_settings(app: AppHandle, change: Change) -> Result<Settings, Strin
 /// Opens Hako's repository in the user's browser.
 #[tauri::command]
 pub fn open_repository() {
-    match platform::browse(REPOSITORY) {
+    match system::open_address(REPOSITORY) {
         Ok(()) => log::info!("opened Hako's repository"),
         Err(error) => log::error!("failed to open Hako's repository: {error}"),
     }
@@ -132,7 +125,11 @@ mod tests {
 
     impl Kept for Memory {
         fn hotkeys(&self) -> hotkey::Names {
-            [(Action::Launcher, Some("⌥ Space".to_owned()))].into()
+            [
+                (Action::Launcher, Some("⌥ Space".to_owned())),
+                (Action::ClipboardHistory, None),
+            ]
+            .into()
         }
 
         fn launches_at_login(&self) -> bool {
@@ -159,7 +156,10 @@ mod tests {
         let settings = read(&kept);
         assert_eq!(
             serde_json::to_value(settings).expect("JSON"),
-            serde_json::json!({ "hotkeys": { "launcher": "⌥ Space" }, "launchAtLogin": false })
+            serde_json::json!({
+                "hotkeys": { "launcher": "⌥ Space", "clipboardHistory": null },
+                "launchAtLogin": false,
+            })
         );
     }
 

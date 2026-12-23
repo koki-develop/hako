@@ -3,9 +3,8 @@ import HakoDriver
 import Testing
 
 extension Checks {
-    /// Hako reads what is copied in other apps, whichever way they copy. Nothing
-    /// in Hako follows the clipboard yet, so the process that reads it is started
-    /// here, as Hako would.
+    /// Hako reads what is copied in other apps, whichever way they copy. The process
+    /// that reads it is started here as Hako starts it, to see all it reads.
     @Suite struct Copying {
         @Test("text with styles copied in TextEdit is read whole, and the same each time")
         func textEdit() async throws {
@@ -231,15 +230,22 @@ private func copyInFinder(all count: Int, of folder: URL) async throws -> ReadCo
         Desktop.finderWindows() > 0
     }
     try Desktop.activateFinder()
+    try await wait(for: "the Finder is in front") {
+        Desktop.isInFront("Finder")
+    }
     return try await ReadCopy.after("a copy of \(count) files in the Finder") {
         let clock = ContinuousClock()
         let end = clock.now + patience
-        // The Finder selects only what it has listed so far. It is not asked again
-        // before it has copied, or the next copy would come while one is read.
+        // The Finder selects only what it has listed so far, at first nothing. It
+        // is not asked again before it has copied, or the next copy would come
+        // while one is read.
         repeat {
-            try check(clock.now < end, "the Finder never copied all \(count) files")
             let before = NSPasteboard.general.changeCount
-            try await copyAll()
+            repeat {
+                try check(clock.now < end, "the Finder never copied all \(count) files")
+                try await Keyboard.press(.a, .maskCommand)
+            } while try !Desktop.hasSelectionInFinder()
+            try await Keyboard.press(.c, .maskCommand)
             try await wait(for: "the Finder copies") {
                 NSPasteboard.general.changeCount != before
             }

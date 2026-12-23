@@ -1,12 +1,11 @@
 //! The window that shows when Hako is opened for the first time, in the place
 //! of the launcher: it has the user choose the first settings one by one, and
-//! press the hotkey of the launcher at the end. The hotkeys do nothing until it
-//! asks for that one or closes.
+//! press the hotkey of the launcher at the end. That one does nothing until the
+//! window asks for it, and the others until the window closes.
 
 mod flow;
 
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
@@ -15,11 +14,6 @@ use flow::{Flow, Press};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "welcome";
-
-/// How long the window waits for its page. The first page of a Hako just
-/// installed is the slowest there is: it took 3.4 s on a Mac of CI, and 2 s on
-/// the next starts.
-const PAGE_WAIT: Duration = Duration::from_secs(10);
 
 /// Has the page show that the hotkey was pressed.
 const FINISH_EVENT: &str = "welcome-finish";
@@ -31,7 +25,7 @@ pub struct State {
 
 /// Opens the window, and says whether it could. On the main thread.
 pub fn open(app: &AppHandle) -> bool {
-    let opened = windows::open(app, LABEL, PAGE_WAIT);
+    let opened = windows::open(app, LABEL);
     if opened {
         flow(app).start();
     }
@@ -44,7 +38,7 @@ pub fn open(app: &AppHandle) -> bool {
 pub fn welcome_shows(app: AppHandle, asks_for_hotkey: bool) {
     flow(&app).shows(asks_for_hotkey);
     if asks_for_hotkey {
-        hotkey::listen(&app);
+        hotkey::listen_for_the_launcher(&app);
     }
 }
 
@@ -87,7 +81,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             let finished = flow(app).closed();
             hotkey::listen(app);
             if finished {
-                launcher::show_after_a_window(app);
+                launcher::show_after_a_window(app, launcher::Screen::Items);
             }
         }
         _ => {}

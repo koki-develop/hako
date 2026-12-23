@@ -1,18 +1,12 @@
 //! The list of the apps the launcher can open: the apps of the last rebuild
-//! and the items they are listed as, which rebuild comes next, and the answers
-//! to the page asking for an icon. Looking for the apps is left to who
-//! rebuilds the list.
+//! and the items they are listed as, which rebuild comes next, and which icon the
+//! page may have. Looking for the apps is left to who rebuilds the list.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU64;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tauri::http::header::CONTENT_TYPE;
-use tauri::http::{Response, StatusCode};
-
-use super::icons::{self, Changed, Icons, Look, Png};
-use super::{KIND, platform};
-use crate::icon::{Appearance, with_pool};
+use super::KIND;
+use crate::icons::{self, Changed, Icons, Look, Numbers, Subject, Wanted};
 use crate::items::Item;
 
 /// An app the launcher can open. What it is called and found by is in the
@@ -45,9 +39,17 @@ impl App {
             &key,
             name,
             other_names,
-            icons::address(&path, changed, look),
+            icons::address(&Subject::File(path.clone()), changed, look),
         );
         (App { path, changed }, item)
+    }
+
+    fn icon(&self, look: Look) -> Wanted {
+        Wanted {
+            subject: Subject::File(self.path.clone()),
+            changed: self.changed,
+            look,
+        }
     }
 }
 
@@ -76,24 +78,16 @@ struct Rebuilds {
     running: bool,
     /// The look last asked for while a rebuild ran.
     asked: Option<Look>,
-    /// The look of the last rebuild started, and the number of that look,
-    /// which the addresses of its icons carry. Each new look has a number of
-    /// its own, so that going back to an earlier look does not give the page
-    /// an address it may have kept the earlier picture of.
-    numbered: Option<(Look, u64)>,
+    /// The number of the look of each rebuild, which the addresses of its icons
+    /// carry.
+    numbers: Numbers,
 }
 
 impl Rebuilds {
     /// Starts a rebuild in `look`, and gives the number of that look.
     fn start(&mut self, look: Look) -> u64 {
-        let number = match self.numbered {
-            Some((numbered, number)) if numbered == look => number,
-            Some((_, number)) => number + 1,
-            None => 0,
-        };
         self.running = true;
-        self.numbered = Some((look, number));
-        number
+        self.numbers.number(look)
     }
 }
 
@@ -102,26 +96,16 @@ impl Rebuilds {
 pub struct Catalog {
     listing: Mutex<Arc<Listing>>,
     rebuilds: Mutex<Rebuilds>,
-    /// How many times macOS said the icon style changed.
-    pub style_changes: AtomicU64,
-    icons: Icons,
-}
-
-impl Default for Catalog {
-    fn default() -> Catalog {
-        Catalog::new(|path, appearance| with_pool(|| platform::icon_png(path, appearance)))
-    }
+    pub icons: Arc<Icons>,
 }
 
 impl Catalog {
-    /// An empty list, whose icons `render` makes from the path of an app,
-    /// drawn in an appearance.
-    pub fn new(render: impl Fn(&Path, Appearance) -> Option<Vec<u8>> + Send + 'static) -> Catalog {
+    /// An empty list, whose icons are made by `icons`.
+    pub fn new(icons: Arc<Icons>) -> Catalog {
         Catalog {
             listing: Mutex::default(),
             rebuilds: Mutex::default(),
-            style_changes: AtomicU64::default(),
-            icons: Icons::new(render),
+            icons,
         }
     }
 
@@ -158,10 +142,7 @@ impl Catalog {
     /// another look was asked for meanwhile: that rebuild is started.
     pub fn finish(&self, found: Vec<(App, Item)>, look: Look) -> Option<(Look, u64)> {
         let (apps, items): (Vec<App>, Vec<Item>) = found.into_iter().unzip();
-        let listed = apps
-            .iter()
-            .map(|app| (app.path.clone(), app.changed))
-            .collect();
+        let listed = apps.iter().map(|app| app.icon(look)).collect();
         *self
             .listing
             .lock()
@@ -171,7 +152,7 @@ impl Catalog {
             look,
             rebuilt: true,
         });
-        self.icons.make_ahead(listed, look);
+        self.icons.make_ahead(KIND, listed);
         let mut rebuilds = self.rebuilds();
         rebuilds.running = false;
         let next = rebuilds.asked.take().filter(|&asked| asked != look)?;
@@ -184,24 +165,15 @@ impl Catalog {
         self.listing().find(path).cloned()
     }
 
-    /// Hands `respond` what the page gets for the icon it asks for, given the
-    /// part of the address after the host: the picture, or "not found" when
-    /// the address is not that of an app in the list or macOS gave no
-    /// picture. The picture is the one the app has now, in the look of the
-    /// list, whichever time and look the address carries.
-    pub fn answer_icon(
-        &self,
-        address_path: &str,
-        respond: impl FnOnce(Response<Vec<u8>>) + Send + 'static,
-    ) {
-        let listing = self.listing();
-        let Some(app) = icons::path_in(address_path).and_then(|path| listing.find(&path)) else {
-            return respond(icon_response(None));
+    /// The icon of an app in the list, if `subject` is one: the one the app has
+    /// now, in the look of the list, whichever time and look the address the page
+    /// asks at carries.
+    pub fn icon(&self, subject: &Subject) -> Option<Wanted> {
+        let Subject::File(path) = subject else {
+            return None;
         };
-        self.icons
-            .get(&app.path, app.changed, listing.look, move |png| {
-                respond(icon_response(png));
-            });
+        let listing = self.listing();
+        Some(listing.find(path.to_str()?)?.icon(listing.look))
     }
 
     /// Lists `found` as a rebuild in the look Hako starts in would.
@@ -215,25 +187,11 @@ impl Catalog {
     #[cfg(test)]
     pub fn search(&self, query: &str) -> Vec<Item> {
         let listing = self.listing();
-        crate::search::search(listing.items.iter(), query, |_| 0.0)
+        crate::search::search([listing.items.iter()], query, |_| 0.0)
             .into_iter()
             .cloned()
             .collect()
     }
-}
-
-/// What the page gets for an icon: the PNG, or "not found" without one.
-fn icon_response(png: Option<Png>) -> Response<Vec<u8>> {
-    let response = match png {
-        Some(png) => Response::builder()
-            .status(StatusCode::OK)
-            .header(CONTENT_TYPE, "image/png")
-            .body(png.to_vec()),
-        None => Response::builder()
-            .status(StatusCode::NOT_FOUND)
-            .body(Vec::new()),
-    };
-    response.expect("a status and a header that are constants make a response")
 }
 
 #[cfg(test)]
@@ -242,10 +200,12 @@ mod tests {
     use std::sync::mpsc::{self, Receiver};
     use std::time::Duration;
 
-    use tauri::http::Uri;
+    use tauri::http::header::CONTENT_TYPE;
+    use tauri::http::{Response, StatusCode, Uri};
 
     use super::*;
-    use crate::apps::testing::{app, app_in, changed_at};
+    use crate::apps::testing::{app, app_in, changed_at, no_icons};
+    use crate::icon::Appearance;
     use crate::search::Searchable;
 
     const WAIT: Duration = Duration::from_secs(10);
@@ -266,13 +226,26 @@ mod tests {
         style_changes: 1,
     };
 
+    fn drawn_by(
+        render: impl Fn(&Subject, Appearance) -> Option<Vec<u8>> + Send + 'static,
+    ) -> Catalog {
+        Catalog::new(Arc::new(Icons::new(render)))
+    }
+
+    fn file(path: &str) -> Subject {
+        Subject::File(path.into())
+    }
+
     /// A list whose icons are the path of the app as bytes, and the paths
     /// icons were made for, in order.
-    fn recording_catalog() -> (Catalog, Receiver<PathBuf>) {
+    fn recording_catalog() -> (Catalog, Receiver<Subject>) {
         let (made, log) = mpsc::channel();
-        let catalog = Catalog::new(move |path, _| {
-            let _ = made.send(path.to_owned());
-            Some(path.to_string_lossy().into_owned().into_bytes())
+        let catalog = drawn_by(move |subject, _| {
+            let _ = made.send(subject.clone());
+            match subject {
+                Subject::File(path) => Some(path.to_string_lossy().into_owned().into_bytes()),
+                Subject::Type(_) => None,
+            }
         });
         (catalog, log)
     }
@@ -281,7 +254,8 @@ mod tests {
     fn answer_icon(catalog: &Catalog, address: &str) -> Response<Vec<u8>> {
         let (respond, answer) = mpsc::channel();
         let address: Uri = address.parse().expect("an address the page can ask at");
-        catalog.answer_icon(address.path(), move |response| {
+        let wanted = icons::subject_in(address.path()).and_then(|subject| catalog.icon(&subject));
+        catalog.icons.answer(wanted, move |response| {
             let _ = respond.send(response);
         });
         answer.recv_timeout(WAIT).expect("an answer")
@@ -307,7 +281,7 @@ mod tests {
 
     #[test]
     fn does_not_start_a_rebuild_while_one_is_running() {
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         assert_eq!(catalog.start(LIGHT), Some(0));
         assert_eq!(catalog.start(LIGHT), None);
 
@@ -322,7 +296,7 @@ mod tests {
 
     #[test]
     fn follows_a_rebuild_with_one_in_the_look_last_asked_for() {
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         assert_eq!(catalog.start(LIGHT), Some(0));
         // The icon style changes, and then the appearance.
         let restyled_dark = Look {
@@ -341,7 +315,7 @@ mod tests {
 
     #[test]
     fn does_not_follow_a_rebuild_when_the_look_went_back_meanwhile() {
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         assert_eq!(catalog.start(LIGHT), Some(0));
         assert_eq!(catalog.start(DARK), None);
         assert_eq!(catalog.start(LIGHT), None);
@@ -350,22 +324,10 @@ mod tests {
     }
 
     #[test]
-    fn numbers_each_new_look_and_never_goes_back_to_an_earlier_number() {
-        let catalog = Catalog::new(|_, _| None);
-        let mut numbers = Vec::new();
-        for look in [LIGHT, LIGHT, DARK, LIGHT, RESTYLED, RESTYLED] {
-            numbers.push(catalog.start(look).expect("no rebuild running"));
-            assert_eq!(catalog.finish(Vec::new(), look), None);
-        }
-
-        assert_eq!(numbers, [0, 0, 1, 2, 3, 3]);
-    }
-
-    #[test]
     fn draws_the_icons_in_the_look_of_the_list_whatever_the_address_says() {
         let path = "/Applications/Notes.app";
         let (drawn, log) = mpsc::channel();
-        let catalog = Catalog::new(move |_, appearance| {
+        let catalog = drawn_by(move |_, appearance| {
             let _ = drawn.send(appearance);
             Some(format!("{appearance:?}").into_bytes())
         });
@@ -387,7 +349,7 @@ mod tests {
 
     #[test]
     fn gives_each_item_the_address_of_its_icon() {
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         catalog.list(vec![
             app("/Applications/Slack.app", 5),
             app("/Applications/Slack Helper.app", 7),
@@ -422,7 +384,10 @@ mod tests {
         catalog.list(paths.iter().map(|path| app(path, 1)).collect());
 
         for path in paths {
-            let name = Path::new(path).file_stem().unwrap().to_string_lossy();
+            let name = std::path::Path::new(path)
+                .file_stem()
+                .unwrap()
+                .to_string_lossy();
             let found = catalog.search(&name);
             let item = found.first().expect(path);
             assert_eq!(item.id(), format!("app:{path}"));
@@ -440,7 +405,7 @@ mod tests {
         let path = "/Applications/Slack.app";
         // A different picture each time one is made.
         let made = AtomicU8::new(0);
-        let catalog = Catalog::new(move |_, _| Some(vec![made.fetch_add(1, Ordering::Relaxed)]));
+        let catalog = drawn_by(move |_, _| Some(vec![made.fetch_add(1, Ordering::Relaxed)]));
         catalog.list(vec![app(path, 1)]);
         let old = catalog.search("slack")[0].icon().to_owned();
         let before = answer_icon(&catalog, &old);
@@ -462,15 +427,14 @@ mod tests {
         catalog.list(vec![app("/Applications/Slack.app", 1)]);
         // The icon of the listed app is made ahead: wait for it, so that the
         // log below shows what the questions made.
-        assert_eq!(
-            log.recv_timeout(WAIT),
-            Ok(PathBuf::from("/Applications/Slack.app"))
-        );
+        assert_eq!(log.recv_timeout(WAIT), Ok(file("/Applications/Slack.app")));
 
         for address in [
             // Not in the list.
             "icon://localhost/%2Ftmp%2FOther%2Eapp?v=1",
             "icon://localhost/%2Fetc%2Fpasswd",
+            // The icon of a type.
+            "icon://localhost/com%2Eapple%2Eapplication",
             // Not the address of a path at all.
             "icon://localhost/",
             "icon://localhost/%FF%FE",
@@ -484,7 +448,7 @@ mod tests {
 
     #[test]
     fn answers_not_found_when_no_icon_could_be_made() {
-        let catalog = Catalog::new(|_, _| None);
+        let catalog = Catalog::new(no_icons());
         catalog.list(vec![app("/Applications/Slack.app", 1)]);
         let item = catalog.search("slack").remove(0);
 
@@ -497,10 +461,7 @@ mod tests {
     fn makes_ahead_the_icons_a_rebuild_finds_not_made_yet() {
         let (catalog, log) = recording_catalog();
         catalog.list(vec![app("/Applications/Slack.app", 1)]);
-        assert_eq!(
-            log.recv_timeout(WAIT),
-            Ok(PathBuf::from("/Applications/Slack.app"))
-        );
+        assert_eq!(log.recv_timeout(WAIT), Ok(file("/Applications/Slack.app")));
 
         catalog.list(vec![
             app("/Applications/Slack.app", 1),
@@ -509,14 +470,8 @@ mod tests {
         ]);
 
         // Slack is first in the list and already made, so it is not made again.
-        assert_eq!(
-            log.recv_timeout(WAIT),
-            Ok(PathBuf::from("/Applications/Notes.app"))
-        );
-        assert_eq!(
-            log.recv_timeout(WAIT),
-            Ok(PathBuf::from("/Applications/Safari.app"))
-        );
+        assert_eq!(log.recv_timeout(WAIT), Ok(file("/Applications/Notes.app")));
+        assert_eq!(log.recv_timeout(WAIT), Ok(file("/Applications/Safari.app")));
         // And asking for one then makes nothing.
         let item = catalog.search("notes").remove(0);
         assert_eq!(answer_icon(&catalog, item.icon()).status(), StatusCode::OK);

@@ -52,9 +52,10 @@ const words = new Intl.Segmenter(undefined, { granularity: "word" });
 
 // Where the line that starts at `from` ends, or the piece of it when it is long.
 function lineEnd(text: string, from: number): number {
-  const newline = text.indexOf("\n", from);
-  const end = newline < 0 ? text.length : newline + 1;
-  if (end - from <= LONG_LINE) return end;
+  // Not further than that: a text can be one line of many megabytes.
+  const newline = text.slice(from, from + LONG_LINE).indexOf("\n");
+  if (newline >= 0) return from + newline + 1;
+  if (text.length - from <= LONG_LINE) return text.length;
   const around = from + LONG_LINE - WORD;
   const word = words.segment(text.slice(around, around + 2 * WORD)).containing(WORD);
   return around + (word?.index ?? WORD);

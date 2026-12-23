@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.8.0](https://github.com/koki-develop/hako/compare/v0.7.0...v0.8.0) (2026-12-23)
+
+
+### Features
+
+* open the clipboard history with Shift+Command+V and from the launcher ([#126](https://github.com/koki-develop/hako/issues/126)) ([cafb593](https://github.com/koki-develop/hako/commit/cafb5930d2d12179a44ada781642bb7b38fccc84))
+
+
+### Bug Fixes
+
+* have VoiceOver say that nothing is found ([#131](https://github.com/koki-develop/hako/issues/131)) ([5a73585](https://github.com/koki-develop/hako/commit/5a73585e11262588cde533cc9a3426e8bcbce969))
+
+## [0.7.0](https://github.com/koki-develop/hako/compare/v0.6.0...v0.7.0) (2026-12-23)
+
+
+### Features
+
+* calculate and convert units in the launcher ([#122](https://github.com/koki-develop/hako/issues/122)) ([b4204ad](https://github.com/koki-develop/hako/commit/b4204ad939c334483863a528002d31d22a02e024))
+* give apps a hotkey that brings them to the front ([#117](https://github.com/koki-develop/hako/issues/117)) ([3480967](https://github.com/koki-develop/hako/commit/348096776770fa79aced6fb17e31e7fa47c22af7))
+* give the items of Hako in the launcher short names ([#121](https://github.com/koki-develop/hako/issues/121)) ([91872eb](https://github.com/koki-develop/hako/commit/91872eb4fc17edd32695ef615e7e80fb1a0ffc77))
+
+## [0.6.0](https://github.com/koki-develop/hako/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* open the settings of macOS from the launcher ([#101](https://github.com/koki-develop/hako/issues/101)) ([39ee864](https://github.com/koki-develop/hako/commit/39ee8645080d609719225f4d442aab122c0fd3fd))
+* quit an app from the launcher with Command+K ([#97](https://github.com/koki-develop/hako/issues/97)) ([5cceb92](https://github.com/koki-develop/hako/commit/5cceb92294f2a99dc959a3d5fd2599335c68cf9d))
+
+
+### Bug Fixes
+
+* bring an app that stays after Quit to the front ([#113](https://github.com/koki-develop/hako/issues/113)) ([e882681](https://github.com/koki-develop/hako/commit/e8826811d73620ea0b409e199bcbcecb728fd5cd))
+* show the settings and the welcome once their page has drawn ([#111](https://github.com/koki-develop/hako/issues/111)) ([03292ae](https://github.com/koki-develop/hako/commit/03292aeb0cf4d5fb50017c774811b66e7aae6dce))
+
 ## [0.5.0](https://github.com/koki-develop/hako/compare/v0.4.0...v0.5.0) (2026-12-23)
 
 

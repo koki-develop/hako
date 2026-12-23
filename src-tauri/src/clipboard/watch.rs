@@ -10,7 +10,10 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Access {
     AlwaysAllowed,
-    /// Reading asks the user, now or the first time.
+    /// The first time Hako reads, macOS asks the user, and only from then on
+    /// System Settings lists it.
+    NotAskedYet,
+    /// Reading asks the user each time.
     Asks,
     Denied,
     /// macOS before 15.4 lets every app read, and has nothing to ask it.
@@ -20,7 +23,7 @@ pub enum Access {
 impl Access {
     /// The process that reads would not make macOS ask, even where Hako itself
     /// would, so what macOS says of Hako decides.
-    fn lets_read(self) -> bool {
+    pub fn lets_read(self) -> bool {
         matches!(self, Access::AlwaysAllowed | Access::NoSetting)
     }
 }
@@ -50,14 +53,14 @@ impl Watch {
         }
     }
 
-    /// The copy made since the last look, if there is one and it may be read.
-    /// `access` is asked only when there is.
-    pub fn look(&mut self, count: i64, access: impl FnOnce() -> Access) -> Option<Found> {
+    /// The copy made since the last look, if there is one and `is_kept` says that
+    /// what is copied now is kept. It is asked only when there is one.
+    pub fn look(&mut self, count: i64, is_kept: impl FnOnce() -> bool) -> Option<Found> {
         if count == self.seen {
             return None;
         }
         self.seen = count;
-        access().lets_read().then(|| Found {
+        is_kept().then(|| Found {
             count,
             source: self.in_front.clone(),
         })
@@ -69,9 +72,9 @@ impl Watch {
         &mut self,
         app: Option<String>,
         count: i64,
-        access: impl FnOnce() -> Access,
+        is_kept: impl FnOnce() -> bool,
     ) -> Option<Found> {
-        let found = self.look(count, access);
+        let found = self.look(count, is_kept);
         self.in_front = app;
         found
     }
@@ -86,7 +89,7 @@ impl Watch {
 mod tests {
     use super::*;
 
-    const ALLOWED: fn() -> Access = || Access::AlwaysAllowed;
+    const ALLOWED: fn() -> bool = || true;
 
     fn watch() -> Watch {
         Watch::new(1, Some("Safari".to_owned()))
@@ -135,21 +138,22 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_read_unless_macos_always_allows_it() {
+    fn hako_reads_only_what_macos_always_allows_it() {
         for (access, read) in [
             (Access::AlwaysAllowed, true),
             (Access::NoSetting, true),
+            (Access::NotAskedYet, false),
             (Access::Asks, false),
             (Access::Denied, false),
         ] {
-            assert_eq!(watch().look(2, || access).is_some(), read, "{access:?}");
+            assert_eq!(access.lets_read(), read, "{access:?}");
         }
     }
 
     #[test]
     fn a_copy_that_was_not_allowed_is_not_read_once_it_is() {
         let mut watch = watch();
-        assert_eq!(watch.look(2, || Access::Denied), None);
+        assert_eq!(watch.look(2, || false), None);
         assert_eq!(watch.look(2, ALLOWED), None);
         assert_eq!(watch.look(3, ALLOWED), found(3, "Safari"));
     }

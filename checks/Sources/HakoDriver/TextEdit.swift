@@ -15,26 +15,58 @@ public enum TextEdit {
         try run("/usr/bin/open", ["-b", identifier, file.path])
     }
 
-    /// Opens an empty document, and waits until it is there to type in.
+    /// Opens an empty document, and types in it once it is there and in front.
     public static func typeInEmptyDocument(_ text: String) async throws {
         try openEmptyDocument()
         try await wait(toHold: "", "TextEdit has an empty document")
+        try await waitInFront()
         try await Keyboard.type(text)
         try await wait(toHold: text, "TextEdit has the keyboard")
     }
 
-    /// Opens a document with styles, and waits until it is there.
-    public static func openDocument(rtf: String, holding text: String) async throws {
-        let file = FileManager.default.temporaryDirectory
-            .appending(path: "hako-styled-\(UUID().uuidString).rtf")
-        try Data(rtf.utf8).write(to: file)
+    /// Opens a document with styles, and waits until it is there and in front. One
+    /// that gets an image has to be made for that: TextEdit cannot save an image in
+    /// another, asks about it when it quits, and stays there for the checks after.
+    public static func openDocument(
+        rtf: String, holding text: String, forImages: Bool = false
+    ) async throws {
+        let name = "hako-styled-\(UUID().uuidString)"
+        let folder = FileManager.default.temporaryDirectory
+        let file = folder.appending(path: forImages ? "\(name).rtfd" : "\(name).rtf")
+        if forImages {
+            try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        }
+        try Data(rtf.utf8).write(to: forImages ? file.appending(path: "TXT.rtf") : file)
         try run("/usr/bin/open", ["-b", identifier, file.path])
         try await wait(toHold: text, "TextEdit has the document with styles")
+        try await waitInFront()
     }
 
     /// Brings TextEdit to the front as it is, without opening anything.
     public static func activate() throws {
         try osascript("tell application \"TextEdit\" to activate")
+    }
+
+    /// Waits until TextEdit is in front with a window on the screen. It stays there
+    /// while the launcher shows over it, unless Hako was opened and is in front
+    /// itself.
+    public static func waitInFront(in hako: Hako? = nil) async throws {
+        try await HakoDriver.wait(
+            for: "TextEdit is in front", in: hako,
+            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+        ) {
+            guard isOnScreen(), let pid = process() else { return false }
+            return (try? Desktop.isInFront(pid)) == true
+        }
+    }
+
+    /// Waits until TextEdit is in front and asks about a document that is not saved,
+    /// as keys go there only then.
+    public static func waitToAskInFront(in hako: Hako? = nil) async throws {
+        try await waitInFront(in: hako)
+        try await HakoDriver.wait(for: "TextEdit asks about what is not saved", in: hako) {
+            app().flatMap { Accessibility.find("AXSheet", in: $0) } != nil
+        }
     }
 
     /// The process of TextEdit, or nil while it does not run.

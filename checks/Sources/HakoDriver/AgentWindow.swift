@@ -55,18 +55,9 @@ public final class AgentWindow {
         ScreenWindow.onScreen().contains { $0.pid == process.processIdentifier }
     }
 
-    /// Whether the process is the one in front. System Events never names one
-    /// without a Dock icon, and AppKit tells this process only what it knew when
-    /// its run loop last turned, so a new process asks.
+    /// Whether the process is the one in front.
     public func isInFront() throws -> Bool {
-        let front = try run(
-            "/usr/bin/osascript",
-            [
-                "-l", "JavaScript", "-e",
-                "ObjC.import(\"AppKit\");"
-                    + " $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier",
-            ])
-        return front == String(process.processIdentifier)
+        try Desktop.isInFront(process.processIdentifier)
     }
 
     public func close() {

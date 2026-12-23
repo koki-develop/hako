@@ -10,12 +10,15 @@ import {
   useState,
 } from "react";
 
+import { onItemsChanged } from "../backend";
+import { isComposing, selectionStep } from "../keys";
+import { usePointAt } from "../usePointAt";
 import {
   type Answer,
+  copyAnswer,
   type Hit,
   hideLauncher,
   launcherDrawn,
-  onItemsChanged,
   onLauncherDraw,
   onLauncherHidden,
   onLauncherShown,
@@ -24,18 +27,17 @@ import {
   searchItems,
 } from "./backend";
 import { ItemActions } from "./ItemActions";
-import { isComposing, isPressed, OPEN_ACTIONS, selectionStep } from "./keys";
+import { isPressed, OPEN_ACTIONS } from "./keys";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
-import { answered, findsNothing, fresh, type Results, selectedHit } from "./results";
+import { answered, type Entry, findsNothing, fresh, type Results, selectedEntry } from "./results";
 import { useItemActions } from "./useItemActions";
 import { useKeepFocus } from "./useKeepFocus";
-import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
 import { useScrolled } from "./useScrolled";
 
-const NO_ANSWER: Answer = { hits: [], complete: false };
+const NO_ANSWER: Answer = { hits: [], complete: false, calculation: { state: "other" } };
 const NO_RESULTS: Results = fresh("", NO_ANSWER);
 // The height the window has before the page first sizes it: the input alone. It
 // matches the window's height in tauri.conf.json.
@@ -47,10 +49,10 @@ const LIST_ID = "hits";
 export type LauncherHandle = { empty: () => void };
 
 // The input and the list under it. It searches as the text changes and as Rust
-// says the items changed, runs the item chosen or opens what else can be done with
-// it, sizes the window to what it shows, and keeps the keyboard in the input. The
-// input is a combobox to assistive technology, which hears of the selected row
-// through it:
+// says the items changed, does what the row chosen is for or opens what else can be
+// done with it, sizes the window to what it shows, and keeps the keyboard in the
+// input. The input is a combobox to assistive technology, which hears of the
+// selected row through it:
 // https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
 //
 // While the page shows another screen (`showing` is false), this one stays in it
@@ -68,8 +70,10 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
-  const selected = selectedHit(results);
-  const { open, isOpening, openFor, close } = useItemActions(selected);
+  const selected = selectedEntry(results);
+  // An answer has nothing but its copy to do with it.
+  const selectedItem = selected?.kind === "item" ? selected.hit : undefined;
+  const { open, isOpening, openFor, close } = useItemActions(selectedItem);
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the
@@ -162,7 +166,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // The window is only as tall as what it shows, so it grows with the list,
   // until the list is as tall as it gets and scrolls. When the page turns to this
   // screen, the window takes its height with the turn (Screens.tsx).
-  const count = results.hits.length;
+  const count = results.entries.length;
   const actionCount = open && Math.max(open.actions.length, 1);
   // Whether the page says that nothing is found. A kana being typed ends in a letter
   // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
@@ -190,9 +194,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     if (hasKeyboard) inputRef.current?.focus();
   }, [hasKeyboard]);
 
-  // Opens an item: the selected one on Enter, the one in a row clicked.
-  function run(hit: Hit) {
-    void runItem(hit.id);
+  // Does what a row is for, the selected one on Enter or the one clicked: opens the
+  // item, or copies the answer.
+  function run(entry: Entry) {
+    if (entry.kind === "item") void runItem(entry.hit.id);
+    else void copyAnswer(entry.copied);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -226,9 +232,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     if (opens) {
       event.preventDefault();
-      if (!selected || event.repeat) return;
+      if (!selectedItem || event.repeat) return;
       setResults((current) => ({ ...current, picked: true }));
-      void openFor(selected);
+      void openFor(selectedItem);
       return;
     }
 
@@ -297,12 +303,14 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           listRef={listRef}
           onScroll={() => see()}
           row={(index) => {
-            const hit = results.hits[index];
-            return { id: rowId(hit), onClick: () => run(hit), content: <Item hit={hit} /> };
+            const entry = results.entries[index];
+            const content =
+              entry.kind === "item" ? <Item hit={entry.hit} /> : <Calculated shown={entry.shown} />;
+            return { id: rowId(entry), onClick: () => run(entry), content };
           }}
         />
       )}
-      <NothingFound shown={nothing} />
+      <NothingFound shown={nothing} typed={query} />
       {open && <ItemActions open={open} onClose={close} />}
     </div>
   );
@@ -315,15 +323,50 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 function Item({ hit }: { hit: Hit }) {
   return (
     <>
-      <img className="hit-icon" src={hit.icon} alt="" draggable={false} />
+      <img
+        className={hit.inside ? "hit-icon inside" : "hit-icon"}
+        src={hit.icon}
+        alt=""
+        draggable={false}
+      />
       <span className="hit-name">{hit.name}</span>
+      {hit.place !== null && (
+        <>
+          {/* Drawn as nothing, and read as the space between the two. */}{" "}
+          <span className="hit-place">{hit.place}</span>
+        </>
+      )}
+      {hit.lacksPermission && (
+        <>
+          {/* Drawn as nothing, and read as the space between the two. */}{" "}
+          <span className="hit-lacks">
+            許可が必要
+            <svg viewBox="0 0 8 12" aria-hidden="true">
+              <path d="M2 2l4 4-4 4" />
+            </svg>
+          </span>
+        </>
+      )}
     </>
   );
 }
 
-// The id of an item's row in the page. An id can hold no space.
-function rowId(hit: Hit): string {
-  return `hit-${encodeURIComponent(hit.id)}`;
+// What a calculation comes to, as large as the text it was typed as. The sign is
+// where the other rows have their icon.
+function Calculated({ shown }: { shown: string }) {
+  return (
+    <>
+      <span className="equals" aria-hidden="true">
+        =
+      </span>
+      <span className="calculated">{shown}</span>
+    </>
+  );
+}
+
+// The id of a row in the page. An id can hold no space.
+function rowId({ id }: Entry): string {
+  return `hit-${encodeURIComponent(id)}`;
 }
 
 export default Launcher;

@@ -39,14 +39,22 @@ jobs:
       caches-changed: ${{ steps.caches.outputs.changed }}
       claude-code: ${{ steps.claude-code.outputs.changed }}
     steps:
-      # As it is now, and not as the event has it. Of a push and marking it ready
-      # just after, GitHub can start the run of the push last: that one stops the
-      # other, and its event still has a draft.
-      - id: draft
+      # Whether it is a draft, and on top of the open ones of its stack or without a
+      # stack. As it is now, and not as the event has it. Of a push and marking it
+      # ready just after, GitHub can start the run of the push last: that one stops
+      # the other, and its event still has a draft.
+      - id: pull
         if: github.event_name == 'pull_request'
         run: |
-          draft="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)"
-          echo "draft=$draft" >>"$GITHUB_OUTPUT"
+          repo="repos/$GITHUB_REPOSITORY"
+          draft="$(gh api "$repo/pulls/$NUMBER" --jq .draft)"
+          stack="$(gh api "$repo/pulls/$NUMBER" --jq '.stack.number // empty')"
+          top="$NUMBER"
+          if [[ -n "$stack" ]]; then
+            top="$(gh api "$repo/stacks/$stack" --jq '[.pull_requests[] | select(.state == "open")][-1].number')"
+          fi
+          echo "draft=$draft" | tee -a "$GITHUB_OUTPUT"
+          echo "top=$([[ "$top" == "$NUMBER" ]] && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
@@ -54,24 +62,41 @@ jobs:
         with:
           persist-credentials: false
           # For a pull request, its merge commit and the parents of that, the
-          # first of which is the branch it goes into. On main, the commit and
-          # the one before it: a pull request is merged as one commit, and
-          # nothing else is pushed there.
-          fetch-depth: 2
+          # first of which is the branch it goes into. For a push all of main, as
+          # a stack brings more than one commit.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+      # Whether one that goes into another branch holds main as it is now, and all
+      # that the branches below it have: merging it into them, which is what is
+      # checked out, changes none of its files then. github.base_ref is no use here:
+      # in a stack it is main.
+      - id: contains
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main'
+        run: |
+          behind="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$HEAD" --jq .behind_by)"
+          contains=false
+          if [[ "$behind" == 0 ]] && git diff --quiet HEAD^2 HEAD; then contains=true; fi
+          echo "contains=$contains" | tee -a "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
       # Whether only documents changed that no job on macOS reads.
       - id: only-docs
         run: |
-          if .github/scripts/only-docs.sh; then
+          if .github/scripts/only-docs.sh "$BEFORE"; then
             echo "only=true" >>"$GITHUB_OUTPUT"
           fi
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^' }}
       # Whether the jobs on macOS run, and whether the pull request gets the
       # status "mac" once all that ran has passed.
       - id: plan
         run: .github/scripts/macos-plan.sh | tee -a "$GITHUB_OUTPUT"
         env:
           EVENT: ${{ github.event_name }}
-          DRAFT: ${{ steps.draft.outputs.draft }}
+          DRAFT: ${{ steps.pull.outputs.draft }}
+          TOP: ${{ steps.pull.outputs.top }}
           BASE: ${{ github.event.pull_request.base.ref }}
+          CONTAINS: ${{ steps.contains.outputs.contains }}
           ONLY_DOCS: ${{ steps.only-docs.outputs.only }}
       # Whether what a push brings to main passed in its pull request already.
       - id: passed
@@ -86,9 +111,11 @@ jobs:
       - id: caches
         if: github.event_name == 'push'
         run: |
-          if .github/scripts/caches-changed.sh "$GITHUB_SHA"; then
+          if .github/scripts/caches-changed.sh "$BEFORE" "$GITHUB_SHA"; then
             echo "changed=true" >>"$GITHUB_OUTPUT"
           fi
+        env:
+          BEFORE: ${{ github.event.before }}
       # Whether what gets Claude Code changed, what runs it, or its version.
       - id: claude-code
         if: github.event_name == 'pull_request'
@@ -115,27 +142,41 @@ jobs:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
 
-  # Puts the status "mac" on the commit of a pull request, for GitHub to ask for
-  # before a merge. The jobs themselves are no use for that: GitHub takes a
-  # skipped one for one that passed. It is not skipped when there is no status to
-  # put, as a run with a skipped job does not count as one that passed.
+  # Puts the status "mac" on the commit of a pull request, and on those below it
+  # in its stack, for GitHub to ask for before a merge. The jobs themselves are no
+  # use for that: GitHub takes a skipped one for one that passed. It is not skipped
+  # when there is no status to put, as a run with a skipped job does not count as
+  # one that passed.
   report:
     needs: [decide, verify]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     permissions:
+      contents: read
+      pull-requests: read # for the stack
       statuses: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - run: |
-          if [[ "$STATUS" != true ]]; then echo "There is no status to put." && exit 0; fi
-          # A job that ran out of its time makes it "cancelled". One that a newer
-          # run stops never comes here.
-          if [[ "$RESULT" == success ]]; then state=success; else state=failure; fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" -f state="$state" -f context=mac \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '"\(.context): \(.state)"'
+          case "$STATUS" in
+          put)
+            # A job that ran out of its time makes it "cancelled". One that a newer
+            # run stops never comes here.
+            if [[ "$RESULT" == success ]]; then state=success; else state=failure; fi
+            .github/scripts/put-mac-status.sh "$NUMBER" "$HEAD" "$state"
+            ;;
+          behind)
+            echo "FAILED: this branch lacks commits of main or of the branch it goes into, so nothing was checked on macOS. Merge them in and push." >&2
+            exit 1
+            ;;
+          *) echo "There is no status to put." ;;
+          esac
         env:
           GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           STATUS: ${{ needs.decide.outputs.status }}
           RESULT: ${{ needs.verify.result }}
