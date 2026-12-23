@@ -48,10 +48,46 @@ pub fn open(app: &AppHandle) {
 /// The page has what to show, or knows that it cannot have it.
 #[tauri::command]
 pub fn settings_ready(app: AppHandle) {
-    let first = opening(&app).page_ready();
-    if first {
-        show(&app);
+    let mode = std::env::args()
+        .find_map(|argument| argument.strip_prefix("--try=").map(str::to_owned))
+        .unwrap_or_default();
+    log::info!("TRY {mode}: ready at {} ms", elapsed());
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    if mode == "now" {
+        shown(&app, &window);
+        return;
     }
+    if mode == "clear" {
+        launcher::platform::clear(&window, true);
+    }
+    let waited = window.clone();
+    let asked = launcher::platform::once_drawn(&window, move || {
+        log::info!("TRY: drawn at {} ms", elapsed());
+        shown(&app, &waited);
+    });
+    if let Err(error) = asked {
+        log::error!("TRY: {error}");
+    }
+}
+
+fn shown(app: &AppHandle, window: &tauri::WebviewWindow) {
+    launcher::platform::clear(window, false);
+    let first = opening(app).page_ready();
+    if first {
+        show(app);
+        log::info!("TRY: shown at {} ms", elapsed());
+    }
+}
+
+static MADE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+fn elapsed() -> u128 {
+    MADE.lock()
+        .ok()
+        .and_then(|made| *made)
+        .map_or(0, |made| made.elapsed().as_millis())
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -64,6 +100,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 /// Makes the window out of sight, and shows it as it is when its page is not
 /// ready in time.
 fn make(app: &AppHandle, window: u64) {
+    if let Ok(mut made) = MADE.lock() {
+        *made = Some(std::time::Instant::now());
+    }
     if let Err(error) = windows::make(app, || try_make(app)) {
         log::error!("failed to make the window of the settings: {error}");
         opening(app).closed();

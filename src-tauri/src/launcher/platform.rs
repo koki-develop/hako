@@ -65,6 +65,20 @@ mod imp {
         })
     }
 
+    /// TRY: puts the window on the screen clear, or gives it back.
+    pub fn clear(window: &WebviewWindow, clear: bool) {
+        let Ok(pointer) = window.ns_window() else {
+            return;
+        };
+        // SAFETY: Tauri hands out its NSWindow, on the main thread.
+        let window: &objc2_app_kit::NSWindow = unsafe { &*pointer.cast() };
+        window.setAlphaValue(if clear { 0.0 } else { 1.0 });
+        window.setIgnoresMouseEvents(clear);
+        if clear {
+            window.orderFrontRegardless();
+        }
+    }
+
     /// Tells which material is behind the page. With Liquid Glass, it clips
     /// the panel to its rounded corners, which the glass leaves square for
     /// the shadow, and tints the glass by `tint` toward black in dark mode and
@@ -174,6 +188,8 @@ mod imp {
         Ok(())
     }
 
+    pub fn clear(_window: &WebviewWindow, _clear: bool) {}
+
     pub fn finish(_radius: f64, _tint: f64) -> Result<Material, String> {
         Ok(Material::None)
     }
@@ -190,4 +206,4 @@ mod imp {
     }
 }
 
-pub use imp::{finish, is_in_front, macos_version, once_drawn, unhide};
+pub use imp::{clear, finish, is_in_front, macos_version, once_drawn, unhide};
