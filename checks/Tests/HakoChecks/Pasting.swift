@@ -163,12 +163,7 @@ extension Checks {
             "a click on the steps leaves System Settings in front, and they close with the window")
         func steps() async throws {
             try await withHistory(allowed: false) { hako in
-                try await Keyboard.optionSpace()
-                try await PermissionsWindow.waitInFront(hako, "the permissions show")
-                try PermissionsWindow.pressSwitch(of: hako)
-                try await pause(.seconds(2), while: "macOS asks")
-                say("what macOS shows: \(try Desktop.alerts())")
-                try PermissionsWindow.pressSwitch(of: hako)
+                try await askTwice(hako)
                 try await wait(
                     for: "the steps show", in: hako, seen: Evidence.onScreenWindows()
                 ) { StepsWindow.window(of: hako) != nil }
@@ -188,19 +183,21 @@ extension Checks {
             }
         }
 
-        @Test("without the permission its window opens, and it works once it is given")
+        @Test("the history waits for the permission, and stops without it")
         func permission() async throws {
             try await withHistory(allowed: false) { hako in
                 try await copy("text")
                 try await TextEdit.typeInEmptyDocument("1")
-                try await Keyboard.optionSpace()
-                try await PermissionsWindow.waitInFront(hako, "the permissions show")
+                try await askTwice(hako)
                 try check(PermissionsWindow.switches(of: hako) == [false], "it is not given")
-                try check(Launcher.windows(of: hako).isEmpty, "the history does not show")
-                try Permission.give()
+                try await SystemSettings.letHakoControl(true)
                 try await wait(for: "the switch turns on", in: hako) {
                     PermissionsWindow.switches(of: hako) == [true]
                 }
+                try await PermissionsWindow.waitInFront(hako, "the permissions come forward")
+                await attach(Evidence.collect(hako))
+                try SystemSettings.quit()
+                try TextEdit.activate()
                 try await openHistory(hako, listing: ["text"])
                 try check(
                     PermissionsWindow.windows(of: hako).isEmpty, "the permissions are closed")
@@ -208,15 +205,46 @@ extension Checks {
                 try await TextEdit.wait(toHold: "1text", in: hako, "it is pasted")
 
                 try await copy("other")
-                try await openHistory(hako, listing: ["other", "text"])
-                try Permission.turnOff()
-                try await pause(.seconds(1), while: "macOS takes it back")
-                try await Keyboard.press(.down)
-                try await Keyboard.press(.enter)
+                try await SystemSettings.letHakoControl(false)
+                try SystemSettings.quit()
+                try TextEdit.activate()
+                try await Keyboard.optionSpace()
                 try await PermissionsWindow.waitInFront(hako, "the permissions show again")
-                try check(onClipboard() == "other", "nothing is taken")
+                try check(Launcher.windows(of: hako).isEmpty, "the history does not show")
             }
         }
+
+        @Test("taking Hako off the list is noticed too")
+        func offTheList() async throws {
+            try await withHistory(allowed: false) { hako in
+                try await askTwice(hako)
+                try await SystemSettings.letHakoControl(true)
+                try await wait(for: "the switch turns on", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [true]
+                }
+                try await SystemSettings.takeHakoOffTheList()
+                await attach(Evidence.collect(hako))
+                try await wait(for: "the switch turns off", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [false]
+                }
+            }
+        }
+    }
+}
+
+/// Opens the permissions and presses the switch, answers macOS with no, and presses
+/// it again, which opens System Settings.
+private func askTwice(_ hako: Hako) async throws {
+    try Permission.letSettingsChangeIt()
+    try await Keyboard.optionSpace()
+    try await PermissionsWindow.waitInFront(hako, "the permissions show")
+    for time in 1...2 {
+        try PermissionsWindow.pressSwitch(of: hako)
+        try await pause(.seconds(3), while: "macOS asks")
+        say("asked \(time): \(ControlPrompt.buttons())")
+        await attach(Evidence.collect(hako))
+        if !ControlPrompt.buttons().isEmpty { try ControlPrompt.deny() }
+        try await pause(.seconds(1), while: "macOS closes it")
     }
 }
 

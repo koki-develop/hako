@@ -215,3 +215,80 @@ public enum SystemSettings {
         return nil
     }
 }
+
+/// The list of the apps that may control others, in System Settings.
+extension SystemSettings {
+    /// Turns the switch of Hako there, as the user does.
+    public static func letHakoControl(_ on: Bool) async throws {
+        try await openControl()
+        guard let found = control("Hako_Toggle") else { throw CheckFailure("no switch of Hako") }
+        let before = Accessibility.attribute(found, "AXValue") as? Int
+        if before != (on ? 1 : 0) { try press(found, "the switch of Hako") }
+        try await wait(for: "the switch of Hako in System Settings is \(on ? "on" : "off")") {
+            control("Hako_Toggle").flatMap { Accessibility.attribute($0, "AXValue") as? Int }
+                == (on ? 1 : 0)
+        }
+    }
+
+    /// Takes Hako off the list with the button under it, as the user does.
+    public static func takeHakoOffTheList() async throws {
+        try await openControl()
+        guard let name = control("Hako_Title") else { throw CheckFailure("no row of Hako") }
+        let frame = Accessibility.frame(name)
+        try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+        try await pause(.seconds(1), while: "the row is chosen")
+        guard
+            let button = found({
+                Accessibility.attribute($0, "AXRole") as? String == "AXButton"
+                    && ["AXTitle", "AXDescription"].contains { name in
+                        Accessibility.attribute($0, name) as? String == "Remove"
+                    }
+            })
+        else { throw CheckFailure("no button that removes") }
+        try press(button, "Remove")
+        try await wait(for: "Hako is off the list", seen: Evidence.onScreenWindows()) {
+            control("Hako_Title") == nil
+        }
+    }
+
+    private static func openControl() async throws {
+        try run(
+            "/usr/bin/open",
+            ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
+        try await wait(for: "System Settings lists Hako") { control("Hako_Toggle") != nil }
+    }
+
+    private static func control(_ identifier: String) -> AXUIElement? {
+        found { Accessibility.attribute($0, "AXIdentifier") as? String == identifier }
+    }
+
+    private static func found(_ matches: (AXUIElement) -> Bool) -> AXUIElement? {
+        process().flatMap { find(in: AXUIElementCreateApplication($0), where: matches) }
+    }
+}
+
+/// What macOS shows when an app asks to control others.
+public enum ControlPrompt {
+    /// The names of the buttons, when it shows.
+    public static func buttons() -> [String] {
+        elements().compactMap { Accessibility.attribute($0, "AXTitle") as? String }
+    }
+
+    public static func deny() throws {
+        guard
+            let button = elements().first(where: {
+                Accessibility.attribute($0, "AXTitle") as? String == "Deny"
+            })
+        else { throw CheckFailure("macOS does not ask") }
+        try check(
+            AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
+            "Deny was not pressed")
+    }
+
+    private static func elements() -> [AXUIElement] {
+        let pids = ScreenWindow.onScreen().filter { $0.owner == "universalAccessAuthWarn" }
+            .map(\.pid)
+        guard let pid = pids.first else { return [] }
+        return PermissionsWindow.all("AXButton", in: AXUIElementCreateApplication(pid))
+    }
+}

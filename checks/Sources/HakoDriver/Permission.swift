@@ -22,7 +22,24 @@ public enum Permission {
         try HakoApp.requireCI()
         try run(
             "/usr/bin/sudo",
-            ["/usr/bin/tccutil", "reset", "Accessibility", try HakoApp.identifier()])
+            [
+                "/usr/bin/sqlite3", record,
+                "delete from access where service = '\(service)'"
+                    + " and client = '\(try HakoApp.identifier())'",
+            ])
+    }
+
+    /// Lets System Settings change the permission without a password.
+    public static func letSettingsChangeIt() throws {
+        try HakoApp.requireCI()
+        for right in ["", ".security", ".accessibility"] {
+            try run(
+                "/usr/bin/sudo",
+                [
+                    "/usr/bin/security", "authorizationdb", "write",
+                    "system.preferences\(right)", "allow",
+                ])
+        }
     }
 
     private static func write(allowed: Bool) throws {

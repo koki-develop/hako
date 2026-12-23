@@ -1,5 +1,4 @@
-# Tries, not for merge, on one Mac at a time: what a running app sees when its
-# permission changes, and pasting from the clipboard history, opened here by
+# A try, not for merge, on one Mac: pasting from the clipboard history, opened here by
 # Option+Space with a key anyone can read.
 name: Probe
 
@@ -18,29 +17,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        os: [macos-latest, xcode-27] # macOS 26 and 27
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 13
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: probe/run.sh
-
   paste:
-    needs: probe
-    if: always()
     permissions:
       contents: read
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -61,9 +42,12 @@ jobs:
           sleep 5
           export HAKO_APP="$PWD/src-tauri/target/release/bundle/macos/Hako.app"
           codesign --force --sign - "$HAKO_APP"
+          mkdir "$RUNNER_TEMP/evidence"
           HAKO_CHECKS_PROGRESS=/dev/stderr swift test --package-path checks -c release --skip-build --no-parallel --attachments-path "$RUNNER_TEMP/evidence" --filter Pasting
+      - run: probe/run.sh
+        if: always()
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: always()
         with:
           name: probe-evidence
           path: ${{ runner.temp }}/evidence

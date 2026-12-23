@@ -128,7 +128,11 @@ final class Reading: NSObject, NSApplicationDelegate {
     say("reads")
     Thread.detachNewThread {
       let from = DispatchTime.now()
-      let text = NSPasteboard.general.string(forType: .string)
+      let board = NSPasteboard.general
+      let text: String? =
+        args.contains("any")
+        ? board.types?.first.flatMap { board.data(forType: $0) }.map { "\($0.count) bytes" }
+        : board.string(forType: .string)
       let after = milliseconds(from)
       DispatchQueue.main.async {
         say(String(format: "read %@ after %.0f ms", text ?? "nothing", after))
@@ -204,7 +208,11 @@ case "ask":
 case "press": pressPaste(); usleep(50_000)
 case "copy":
   NSPasteboard.general.clearContents()
-  if args.count > 1 { NSPasteboard.general.setString(args[1], forType: .string) }
+  if args.count > 1, args[1] == "image" {
+    NSPasteboard.general.setData(Data([1, 2, 3]), forType: .png)
+  } else if args.count > 1 {
+    NSPasteboard.general.setString(args[1], forType: .string)
+  }
 case "enter":
   // Shows the panel of the app and presses Return, and says what TextEdit holds.
   kill(pid_t(args[1])!, args[2] == "child" ? SIGUSR2 : SIGUSR1)
