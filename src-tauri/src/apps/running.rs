@@ -81,9 +81,10 @@ pub fn processes(
     if !is_the_only_one {
         for place in named.iter().filter_map(|process| process.place.as_deref()) {
             log::info!(
-                "the {identifier} that runs is taken for another app than {}: {}",
+                "the {identifier} that runs is not taken for {}: {}, of {} places macOS knows",
                 path.display(),
-                place.display()
+                place.display(),
+                places.len()
             );
         }
         return Vec::new();
