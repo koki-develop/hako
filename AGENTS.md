@@ -6,7 +6,7 @@ Everyday tools in one box for macOS. Hako lives in the menu bar: a hotkey, Optio
 
 Read the `AGENTS.md` of a folder before changing anything in it. Some agents load it by themselves and some do not.
 
-- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`
+- `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`, and for the icon `src-tauri/icons/AGENTS.md`
 - `src/`: the pages, one folder for each window. `src/AGENTS.md`
 - `checks/`: Swift tests that drive the built app on a Mac. `checks/AGENTS.md`
 - `.github/`: CI, signing and releases, with the steps for a release that failed. `.github/AGENTS.md`
@@ -16,7 +16,8 @@ Most files say what they are for, at their top or on their main item, and the re
 ## What must stay true
 
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
-- A window shows once its page has what to show, and the launcher never shows the text it was hidden with. The settings show after 2 seconds even so, but the launcher waits for its page however long that takes: a page or a source of items that never gets ready keeps it from ever showing.
+- A window shows once its page has what to show, and the launcher never shows the text it was hidden with. A window besides the launcher shows after some seconds even so (`PAGE_WAIT`), but the launcher waits for its page however long that takes: a page or a source of items that never gets ready keeps it from ever showing.
+- On the first start the welcome shows in the place of the launcher, and the hotkey does nothing until it asks for it or closes, unless the user chooses one in the settings.
 - The text Hako shows is short, plain Japanese, in the pages, the menu and the dialogs. Do not add sentences that explain, and put a 「、」 only where the sentence needs it.
 - The record never holds what the user typed or the content they work with. `hako.db` never holds what the user typed. The clipboard history holds what was copied, passwords too, so it is encrypted, and what was deleted does not stay in its file for long.
 

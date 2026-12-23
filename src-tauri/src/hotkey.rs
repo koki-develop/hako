@@ -11,7 +11,7 @@ use serde::Deserialize;
 use tauri::async_runtime::{Sender, channel};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::{launcher, preferences};
+use crate::{launcher, preferences, welcome};
 use key::Hotkey;
 use listener::{End, Heard, Listener};
 use platform::{ThisMac, Told};
@@ -44,7 +44,9 @@ impl Action {
         match self {
             Action::Launcher => {
                 log::info!("the hotkey of the launcher was pressed");
-                launcher::toggle(app);
+                if !welcome::hotkey_pressed(app) {
+                    launcher::toggle(app, launcher::Screen::Items);
+                }
             }
         }
     }
@@ -68,15 +70,25 @@ impl State {
     }
 }
 
-/// Starts listening for the hotkeys.
+/// Gets the hotkeys ready, for the user to see and choose. They do nothing until
+/// [`listen`], or until the user has chosen one.
 pub fn start(app: &AppHandle) -> Result<(), String> {
-    let handle = app.clone();
-    platform::start(move |told| hear(&handle, told))?;
     for action in Action::ALL {
         let hotkey = preferences::read(action.setting()).unwrap_or(action.default_hotkey());
-        listener(app).listen(action, hotkey)?;
+        listener(app).keep(action, hotkey);
     }
-    Ok(())
+    let handle = app.clone();
+    platform::start(move |told| hear(&handle, told))
+}
+
+/// Starts listening for the hotkeys, or goes on when it did.
+pub fn listen(app: &AppHandle) {
+    let registered = listener(app).listen();
+    match registered {
+        Ok(0) => {}
+        Ok(_) => log::info!("registered the global hotkeys"),
+        Err(error) => log::error!("failed to register the global hotkeys: {error}"),
+    }
 }
 
 /// What the hotkey of the action reads as. On the main thread.

@@ -28,7 +28,7 @@ const COMMANDS: &[Command] = &[Command {
     name: "Hako の設定",
     other_names: &["Hako Settings"],
     icon: "/settings.svg",
-    run: settings::window::open,
+    run: settings::open,
 }];
 
 pub struct Commands {

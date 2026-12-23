@@ -3,7 +3,9 @@ import Foundation
 
 /// The keys the checks press, by their key codes.
 public enum Key: CGKeyCode, Sendable {
+    case a = 0
     case h = 4
+    case c = 8
     case v = 9
     case q = 12
     case w = 13
@@ -61,6 +63,20 @@ public enum Keyboard {
     /// an event of its own, which `press` leaves out, and they are let go last.
     /// The key repeats as many times before that.
     public static func chord(_ key: Key, _ flags: CGEventFlags, repeats: Int = 0) async throws {
+        try await hold(flags) {
+            post(key, flags, down: true)
+            try await pause(repeats == 0 ? .milliseconds(60) : .milliseconds(300))
+            for _ in 0..<repeats {
+                post(key, flags, down: true, repeats: true)
+                try await pause(repeatInterval)
+            }
+            post(key, flags, down: false)
+        }
+    }
+
+    /// Holds Command and the like down while the body runs, each with an event of
+    /// its own.
+    public static func hold(_ flags: CGEventFlags, _ body: () async throws -> Void) async throws {
         let modifiers = [
             (CGEventFlags.maskControl, CGKeyCode(59)), (.maskAlternate, 58), (.maskShift, 56),
             (.maskCommand, 55),
@@ -72,18 +88,18 @@ public enum Keyboard {
             post(code, held, down: true)
             try await pause(repeatInterval)
         }
-        post(key, flags, down: true)
-        try await pause(repeats == 0 ? .milliseconds(60) : .milliseconds(300))
-        for _ in 0..<repeats {
-            post(key, flags, down: true, repeats: true)
-            try await pause(repeatInterval)
+        let result: Result<Void, any Error>
+        do {
+            result = .success(try await body())
+        } catch {
+            result = .failure(error)
         }
-        post(key, flags, down: false)
         for (flag, code) in modifiers.reversed() {
             try await pause(repeatInterval)
             held.remove(flag)
             post(code, held, down: false)
         }
+        try result.get()
     }
 
     /// Types text a character at a time, each with its own key down and up, as

@@ -44,6 +44,21 @@
         "windowEffects": {
           "effects": ["sidebar"]
         }
+      },
+      {
+        "label": "welcome",
+        "create": false,
+        "url": "welcome.html",
+        "title": "Hako へようこそ",
+        "width": 800,
+        "height": 408,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {
@@ -70,6 +85,7 @@
     "targets": ["app", "dmg"],
     "icon": ["icons/Hako.icon", "icons/icon.icns", "icons/icon.png"],
     "macOS": {
+      "minimumSystemVersion": "13.0",
       "signingIdentity": "-",
       "files": {
         "Resources/licenses": "target/licenses"

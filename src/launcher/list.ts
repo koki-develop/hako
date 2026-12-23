@@ -40,6 +40,13 @@ export function relisted(view: View, count: number, selected: number): View {
   return { ...view, count, selected, top: Math.min(view.top, maxTop(count)) };
 }
 
+// The same, for a list whose selected row is to stay in sight when it was: rows
+// can come in above it.
+export function relistedInSight(view: View, count: number, selected: number): View {
+  const next = relisted(view, count, selected);
+  return moved(view, 0) === view ? moved(next, 0) : next;
+}
+
 // Follows a scroll by hand. A list that bounces at its ends reports places
 // beyond them.
 export function scrolled(view: View, top: number): View {

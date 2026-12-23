@@ -89,7 +89,7 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
   version = () => Promise.reject(new Error("no"));
   await start();
   expect(screen.getByText("Hako")).toBeTruthy();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("says which category is shown, in the list and over its settings", async () => {
@@ -102,22 +102,35 @@ test("asks to be shown once, when it has the settings and the version", async ()
   const settings = later<Values>();
   read = () => settings.promise;
   await start();
-  expect(callsOf("settings_ready")).toHaveLength(0);
+  expect(callsOf("window_ready")).toHaveLength(0);
 
   settings.resolve(values(true));
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 
   fireEvent.click(launchAtLogin());
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
-test("asks to be shown with a switch that cannot be pressed when the settings cannot be read", async () => {
+test("is not shown before it has the version, with the settings there already", async () => {
+  const answer = later<string>();
+  version = () => answer.promise;
+  await start();
+  expect(launchAtLogin().disabled).toBe(false);
+  expect(callsOf("window_ready")).toHaveLength(0);
+
+  answer.resolve("0.3.0");
+  await settle();
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("asks to be shown with a switch that is off and cannot be pressed when the settings cannot be read", async () => {
   read = () => Promise.reject(new Error("no"));
   await start();
   expect(launchAtLogin().disabled).toBe(true);
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(launchAtLogin().getAttribute("aria-checked")).toBe("false");
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("a press turns the setting on at once, and another turns it off", async () => {
@@ -173,6 +186,28 @@ test("goes back to what the setting is when the change fails", async () => {
   await settle();
   expect(isOn()).toBe(false);
   expect(launchAtLogin().disabled).toBe(false);
+});
+
+test("shows what was changed in System Settings once the window is in front again", async () => {
+  kept = values(true);
+  await start();
+  fireEvent.blur(window);
+  kept = values(false);
+  fireEvent.focus(window);
+  await settle();
+  expect(isOn()).toBe(false);
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("a press that brings the window to the front is not undone by what was read before it", async () => {
+  await start();
+  const before = later<Values>();
+  read = () => before.promise;
+  fireEvent.focus(window);
+  fireEvent.click(launchAtLogin());
+  before.resolve(values(false));
+  await settle();
+  expect(isOn()).toBe(true);
 });
 
 test("the keyboard reaches everything there is to press, in the order it is read", async () => {
@@ -249,6 +284,17 @@ test("pressed, it waits for keys, and shows the hotkey they became", async () =>
 
   await answer("⌃ ⌥ K");
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
+});
+
+test("pressed again once it ended, it waits for keys again", async () => {
+  await start();
+  await startChoosing()("⌃ ⌥ K");
+  const answer = startChoosing();
+  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(callsOf("choose_hotkey")).toHaveLength(2);
+
+  await answer("⌥ Space");
+  expect(hotkey().textContent).toBe("⌥ Space");
 });
 
 test("waiting for keys, a press anywhere else stops it, and one on it does not", async () => {

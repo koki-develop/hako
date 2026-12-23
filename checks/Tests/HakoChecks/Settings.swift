@@ -322,13 +322,13 @@ extension Checks {
     }
 }
 
-private func showLauncher(_ hako: Hako) async throws {
+func showLauncher(_ hako: Hako) async throws {
     try await Keyboard.optionSpace()
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
 }
 
 /// Waits until TextEdit is in front, types, and waits until it holds that too.
-private func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
+func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
     var before = ""
     try await wait(
         for: "TextEdit is in front", in: hako,
@@ -361,17 +361,15 @@ func waitFocused(_ name: String, _ hako: Hako, _ when: String) async throws {
     }
 }
 
-/// Waits until the switch says whether macOS starts Hako at login, and macOS is
-/// to do so, in the way that does not show the launcher.
-private func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
-    let command =
-        on ? StartCommand(try HakoApp.executable(), arguments: ["--login"]) : nil
+/// Waits until the switch says whether macOS starts Hako at login, and macOS does
+/// so.
+func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
     try await wait(
         for: "Hako is\(on ? "" : " not") started at login once \(when)", in: hako,
         seen: "the switch is on: \(SettingsWindow.launchAtLogin(in: hako) as Any),"
-            + " and macOS runs \((try? StartAtLogin.command()) as Any)"
+            + " and macOS starts it: \((try? StartAtLogin.isOn()) as Any)"
     ) {
-        try SettingsWindow.launchAtLogin(in: hako) == on && StartAtLogin.command() == command
+        try SettingsWindow.launchAtLogin(in: hako) == on && StartAtLogin.isOn() == on
     }
 }
 

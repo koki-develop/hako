@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
-import { getVersion, openRepository, settingsReady } from "./backend";
+import { windowReady } from "../backend";
+import { useSettings } from "../useSettings";
+import { getVersion, openRepository } from "./backend";
 import { categories } from "./categories";
 import { useInFront } from "./useInFront";
-import { useSettings } from "./useSettings";
 
 // The window of the settings: the categories on the left, with the version of
 // Hako under them, and the page of the one chosen on the right. Each of the
@@ -24,7 +25,7 @@ function Settings() {
   // The window is out of sight until then, so it never shows half filled.
   const ready = read && versionRead;
   useEffect(() => {
-    if (ready) void settingsReady();
+    if (ready) void windowReady();
   }, [ready]);
 
   const { Page } = category;

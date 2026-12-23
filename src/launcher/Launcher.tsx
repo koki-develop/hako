@@ -1,7 +1,9 @@
 import {
-  type CSSProperties,
   type KeyboardEvent,
+  type Ref,
+  useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -20,19 +22,17 @@ import {
   runItem,
   searchItems,
 } from "./backend";
-import { drawn, MAX_HEIGHT, PADDING_TOP, ROW_HEIGHT } from "./list";
-import { answered, fresh, type Results, seen, selectedHit } from "./results";
+import { isComposing, selectionStep } from "./keys";
+import { Listbox } from "./Listbox";
+import { answered, fresh, type Results, selectedHit } from "./results";
+import { useKeepFocus } from "./useKeepFocus";
+import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
+import { useScrolled } from "./useScrolled";
 
 const NO_ANSWER: Answer = { hits: [], complete: false };
 const NO_RESULTS: Results = fresh("", NO_ANSWER);
-// The sizes the list is drawn with come from where its scrolling is worked out.
-const LIST_SIZES = {
-  "--list-height": `${MAX_HEIGHT}px`,
-  "--list-padding-top": `${PADDING_TOP}px`,
-  "--row-height": `${ROW_HEIGHT}px`,
-} as CSSProperties;
 // The height the window has before the page first sizes it: the input alone. It
 // matches the window's height in tauri.conf.json.
 const INPUT_HEIGHT = 60;
@@ -40,12 +40,18 @@ const INPUT_HEIGHT = 60;
 const SIZED = Promise.resolve();
 const LIST_ID = "hits";
 
+export type LauncherHandle = { empty: () => void };
+
 // The input and the list under it. It searches as the text changes and as Rust
 // says the items changed, runs the item chosen, sizes the window to what it
 // shows, and keeps the keyboard in the input. The input is a combobox to
 // assistive technology, which hears of the selected row through it:
 // https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
-function Launcher() {
+//
+// While the page shows another screen (`showing` is false), this one stays in it
+// out of sight, emptied as the page turns, so that it is there at once with its
+// list and its icons when the page turns back.
+function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<LauncherHandle> }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
   // Whether the launcher is on the screen. Hako starts with it hidden.
@@ -54,11 +60,7 @@ function Launcher() {
   const [expanded, setExpanded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  // The placement the list in the page has taken. Until it has taken the
-  // placement of the view in the state, the page still scrolls an earlier
-  // list, and how far it is scrolled says nothing about this one.
-  const shownPlacement = useRef(NO_RESULTS.view.placed);
+  const { listRef, see } = useScrolled(results, setResults, showing);
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the
@@ -67,6 +69,8 @@ function Launcher() {
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
+  // Whether the page showed this screen as it was last drawn.
+  const shown = useRef(showing);
   // The window being sized to what the page shows, which the page waits for
   // before it says it is ready.
   const sized = useRef<Promise<void>>(SIZED);
@@ -75,27 +79,30 @@ function Launcher() {
 
   // Lists the items that match the text: with no text, every item, the ones
   // used lately first.
-  function search(text: string) {
-    queryRef.current = text;
-    const asked = ++searchCount.current;
+  const search = useCallback(
+    (text: string) => {
+      queryRef.current = text;
+      const asked = ++searchCount.current;
 
-    void searchItems(text).then((answer) => {
-      if (asked !== searchCount.current) return;
-      if (text === "") emptyAnswer.current = answer;
-      // A scroll by hand is heard of a moment after it happens, and the answer
-      // can come first.
-      see(listRef.current?.scrollTop ?? 0);
-      setResults((current) => answered(current, text, answer));
-    });
-  }
+      void searchItems(text).then((answer) => {
+        if (asked !== searchCount.current) return;
+        if (text === "") emptyAnswer.current = answer;
+        see();
+        setResults((current) => answered(current, text, answer));
+      });
+    },
+    [see],
+  );
 
   // Empties the input, and lists every item at once with the list for an empty
   // input it had last, until the new one comes.
-  function empty() {
+  const empty = useCallback(() => {
     setQuery("");
     setResults(fresh("", emptyAnswer.current));
     search("");
-  }
+    settle();
+  }, [search, settle]);
+  useImperativeHandle(ref, () => ({ empty }), [empty]);
 
   useEffect(() => {
     // macOS shows the window again with what it drew last, so the page empties
@@ -104,7 +111,6 @@ function Launcher() {
     const stopHidden = onLauncherHidden(() => {
       setVisible(false);
       empty();
-      settle();
     });
     const stopShown = onLauncherShown(() => {
       setVisible(true);
@@ -113,7 +119,7 @@ function Launcher() {
       // Otherwise the list made while it was hidden stays, and so does a
       // selection moved since it was shown.
       if (queryRef.current !== "") empty();
-      inputRef.current?.focus();
+      if (shown.current) inputRef.current?.focus();
     });
     const stopChanged = onItemsChanged(() => search(queryRef.current));
     // Two frames: the first has the page laid out, the second drawn.
@@ -134,51 +140,29 @@ function Launcher() {
       stopped = true;
       void listening.then((stops) => stops.forEach((stop) => stop()));
     };
-  }, [settle]);
+  }, [search, empty]);
 
-  // A press anywhere but in the input would take the keyboard from the input,
-  // and with it the keys that move the selection, run an item and hide the
-  // launcher. So a press anywhere else leaves the keyboard where it is, and
-  // still ends in a click, which opens the item in a row.
-  useEffect(() => {
-    function keepFocus(event: MouseEvent) {
-      if (event.target !== inputRef.current) event.preventDefault();
-    }
-
-    document.addEventListener("mousedown", keepFocus);
-    return () => document.removeEventListener("mousedown", keepFocus);
-  }, []);
+  useKeepFocus(inputRef, showing);
 
   // The window is only as tall as what it shows, so it grows with the list,
-  // until the list is as tall as it gets and scrolls.
+  // until the list is as tall as it gets and scrolls. When the page turns to this
+  // screen, the window takes its height with the turn (Screens.tsx).
   const count = results.hits.length;
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
+    if (!root || !showing) return;
     const height = Math.ceil(root.getBoundingClientRect().height);
     if (height === windowHeight.current) return;
 
     windowHeight.current = height;
-    sized.current = resizeLauncher(height);
-  }, [count]);
+    if (shown.current) sized.current = resizeLauncher(height);
+  }, [count, showing]);
 
-  // Scrolls the list each time it places itself, and at no other time: a
-  // scroll by hand is only followed.
-  const { placed } = results.view;
+  // The keyboard is in the input again once the page turned back to this screen.
   useLayoutEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = placed.top;
-    shownPlacement.current = placed;
-  }, [placed]);
-
-  // Follows how far the page has scrolled the list, then, with a step, moves
-  // the selection by that many rows.
-  function see(top: number, step?: number) {
-    setResults((current) => {
-      const shown = current.view.placed === shownPlacement.current;
-      return seen(current, shown ? top : current.view.top, step);
-    });
-  }
+    if (showing && !shown.current) inputRef.current?.focus();
+    shown.current = showing;
+  }, [showing]);
 
   // Opens an item: the selected one on Enter, the one in a row clicked.
   function run(hit: Hit) {
@@ -190,9 +174,7 @@ function Launcher() {
     // an input method composes.
     settle();
 
-    // Keys during a composition belong to the input method. WebKit reports
-    // the key that ends a composition with keyCode 229 and isComposing false.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (isComposing(event.nativeEvent)) return;
 
     if (event.key === "Escape") {
       event.preventDefault();
@@ -212,12 +194,8 @@ function Launcher() {
     if (step === 0) return;
     // Otherwise the input would move its cursor as well.
     event.preventDefault();
-    // A scroll by hand is heard of a moment after it happens, and the key can
-    // come first.
-    see(listRef.current?.scrollTop ?? 0, step);
+    see(step);
   }
-
-  const { rows, after } = drawn(results.view);
 
   // While the launcher is hidden its list changes, and VoiceOver would talk of it
   // over the app in front. So until the launcher shows again, assistive technology
@@ -225,17 +203,15 @@ function Launcher() {
   if (visible && expanded !== count > 0) setExpanded(count > 0);
   const pointedAt = visible ? selectedHit(results) : undefined;
 
-  // Points the input at the selected row, once the row is in the page. WebKit
-  // looks for the row as the attribute is written, and says nothing of one it
-  // does not find. In the JSX, React would write it before it adds the row.
-  const pointedAtId = pointedAt && rowId(pointedAt);
-  useLayoutEffect(() => {
-    if (pointedAtId) inputRef.current?.setAttribute("aria-activedescendant", pointedAtId);
-    else inputRef.current?.removeAttribute("aria-activedescendant");
-  }, [pointedAtId]);
+  usePointAt(inputRef, pointedAt && rowId(pointedAt));
 
   return (
-    <div ref={rootRef} className="launcher" data-pointer={pointerMoved ? "" : undefined}>
+    <div
+      ref={rootRef}
+      className="launcher"
+      hidden={!showing}
+      data-pointer={pointerMoved ? "" : undefined}
+    >
       <input
         ref={inputRef}
         className="search"
@@ -261,69 +237,39 @@ function Launcher() {
         autoCapitalize="off"
       />
       {count > 0 && (
-        <div
-          ref={listRef}
-          className="hits"
-          aria-hidden={!visible}
-          style={LIST_SIZES}
-          onScroll={(event) => see(event.currentTarget.scrollTop)}
-        >
-          {/* Only the items near the window and the selected one are drawn. The space
-              around them stands in for the rest. */}
-          <ul
-            id={LIST_ID}
-            className="rows"
-            role="listbox"
-            aria-label="候補"
-            style={{ paddingBottom: after }}
-          >
-            {rows.map(({ index, gap }) => {
-              const hit = results.hits[index];
-              return (
-                <li
-                  key={hit.id}
-                  id={rowId(hit)}
-                  className="hit"
-                  style={{ marginTop: gap }}
-                  role="option"
-                  aria-selected={index === results.view.selected}
-                  aria-setsize={count}
-                  aria-posinset={index + 1}
-                  onClick={() => run(hit)}
-                >
-                  {/* The name beside it says all the icon does, and a row is not for dragging.
-                      An icon at a new address keeps its image: WebKit shows the picture it had
-                      until the new one has loaded, which can take macOS seconds after the icon
-                      style changes, and an empty row would say less. */}
-                  <img className="hit-icon" src={hit.icon} alt="" draggable={false} />
-                  <span className="hit-name">{hit.name}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <Listbox
+          id={LIST_ID}
+          label="候補"
+          visible={visible}
+          view={results.view}
+          listRef={listRef}
+          onScroll={() => see()}
+          row={(index) => {
+            const hit = results.hits[index];
+            return { id: rowId(hit), onClick: () => run(hit), content: <Item hit={hit} /> };
+          }}
+        />
       )}
     </div>
   );
 }
 
-// The id of an item's row in the page. It comes from the item, not from its
-// place: a new first item has to be another id, or assistive technology is not
-// told that it changed. An id can hold no space.
-function rowId(hit: Hit): string {
-  return `hit-${encodeURIComponent(hit.id)}`;
+// The name beside the icon says all the icon does, and a row is not for dragging.
+// An icon at a new address keeps its image: WebKit shows the picture it had until
+// the new one has loaded, which can take macOS seconds after the icon style
+// changes, and an empty row would say less.
+function Item({ hit }: { hit: Hit }) {
+  return (
+    <>
+      <img className="hit-icon" src={hit.icon} alt="" draggable={false} />
+      <span className="hit-name">{hit.name}</span>
+    </>
+  );
 }
 
-// The down arrow moves the selection down one item and the up arrow up one, and
-// so do ctrl+n and ctrl+p, as in Emacs and the macOS text fields. Any other
-// modifier makes it a different shortcut. Caps Lock reports a letter in upper
-// case, and changes nothing here.
-function selectionStep(event: KeyboardEvent): number {
-  if (event.shiftKey || event.altKey || event.metaKey) return 0;
-  const key = event.ctrlKey ? `ctrl+${event.key.toLowerCase()}` : event.key;
-  if (key === "ArrowDown" || key === "ctrl+n") return 1;
-  if (key === "ArrowUp" || key === "ctrl+p") return -1;
-  return 0;
+// The id of an item's row in the page. An id can hold no space.
+function rowId(hit: Hit): string {
+  return `hit-${encodeURIComponent(hit.id)}`;
 }
 
 export default Launcher;

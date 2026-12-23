@@ -2,15 +2,22 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
-mod opening;
 mod platform;
-pub mod window;
+
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use crate::autostart;
+use crate::autostart::{self, Status};
 use crate::hotkey::{self, Action};
+use crate::windows;
+
+/// The label `tauri.conf.json` gives the window of the settings.
+const LABEL: &str = "settings";
+
+/// How long the window waits for its page.
+const PAGE_WAIT: Duration = Duration::from_secs(2);
 
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
@@ -37,8 +44,9 @@ pub struct Change {
 /// Where the settings are kept.
 trait Kept {
     fn launcher_hotkey(&self) -> String;
-    fn launches_at_login(&self) -> Result<bool, String>;
-    fn set_launch_at_login(&self, on: bool) -> Result<(), String>;
+    fn launches_at_login(&self) -> bool;
+    /// Gives what macOS says of it then, which may not be what was asked.
+    fn set_launch_at_login(&self, on: bool) -> Result<Status, String>;
 }
 
 impl Kept for AppHandle {
@@ -46,37 +54,48 @@ impl Kept for AppHandle {
         hotkey::name(self, Action::Launcher)
     }
 
-    fn launches_at_login(&self) -> Result<bool, String> {
-        autostart::is_enabled(self).map_err(|error| error.to_string())
+    fn launches_at_login(&self) -> bool {
+        autostart::is_enabled()
     }
 
-    fn set_launch_at_login(&self, on: bool) -> Result<(), String> {
-        autostart::set_enabled(self, on).map_err(|error| error.to_string())
+    fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
+        autostart::set_enabled(self, on)
     }
 }
 
-fn read(kept: &impl Kept) -> Result<Settings, String> {
-    Ok(Settings {
+/// Opens the window of the settings, or brings it forward when it is open. This
+/// is the one way in, whatever the user pressed.
+pub fn open(app: &AppHandle) {
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        windows::open(&handle, LABEL, PAGE_WAIT);
+    });
+    if let Err(error) = asked {
+        log::error!("failed to open the settings: {error}");
+    }
+}
+
+fn read(kept: &impl Kept) -> Settings {
+    Settings {
         launcher_hotkey: kept.launcher_hotkey(),
-        launch_at_login: kept
-            .launches_at_login()
-            .map_err(|error| format!("failed to read whether Hako starts at login: {error}"))?,
-    })
+        launch_at_login: kept.launches_at_login(),
+    }
 }
 
 fn apply(kept: &impl Kept, change: &Change) -> Result<(), String> {
     if let Some(on) = change.launch_at_login {
-        kept.set_launch_at_login(on)
+        let status = kept
+            .set_launch_at_login(on)
             .map_err(|error| format!("failed to change whether Hako starts at login: {error}"))?;
-        log::info!("set Hako to start at login: {on}");
+        log::info!("set Hako to start at login: {on}, and macOS has it {status:?}");
     }
     Ok(())
 }
 
 /// The settings as they are.
 #[tauri::command]
-pub fn read_settings(app: AppHandle) -> Result<Settings, String> {
-    read(&app).inspect_err(|error| log::error!("{error}"))
+pub fn read_settings(app: AppHandle) -> Settings {
+    read(&app)
 }
 
 /// Changes the settings the change names, and answers with all of them as they
@@ -84,7 +103,7 @@ pub fn read_settings(app: AppHandle) -> Result<Settings, String> {
 #[tauri::command]
 pub fn change_settings(app: AppHandle, change: Change) -> Result<Settings, String> {
     apply(&app, &change)
-        .and_then(|()| read(&app))
+        .map(|()| read(&app))
         .inspect_err(|error| log::error!("{error}"))
 }
 
@@ -116,17 +135,17 @@ mod tests {
             "⌥ Space".to_owned()
         }
 
-        fn launches_at_login(&self) -> Result<bool, String> {
-            Ok(*self.launch_at_login.borrow())
+        fn launches_at_login(&self) -> bool {
+            *self.launch_at_login.borrow()
         }
 
-        fn set_launch_at_login(&self, on: bool) -> Result<(), String> {
+        fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
             if self.fails {
                 return Err("no room".to_owned());
             }
             *self.launch_at_login.borrow_mut() = on;
             self.set.borrow_mut().push(on);
-            Ok(())
+            Ok(if on { Status::On } else { Status::Off })
         }
     }
 
@@ -137,7 +156,7 @@ mod tests {
     #[test]
     fn gives_the_page_every_setting_by_the_name_it_knows() {
         let kept = Memory::default();
-        let settings = read(&kept).expect("the settings");
+        let settings = read(&kept);
         assert_eq!(
             serde_json::to_value(settings).expect("JSON"),
             serde_json::json!({ "launcherHotkey": "⌥ Space", "launchAtLogin": false })
@@ -148,9 +167,9 @@ mod tests {
     fn changes_the_setting_the_change_names() {
         let kept = Memory::default();
         apply(&kept, &change(r#"{"launchAtLogin": true}"#)).expect("changed");
-        assert!(read(&kept).expect("the settings").launch_at_login);
+        assert!(read(&kept).launch_at_login);
         apply(&kept, &change(r#"{"launchAtLogin": false}"#)).expect("changed");
-        assert!(!read(&kept).expect("the settings").launch_at_login);
+        assert!(!read(&kept).launch_at_login);
     }
 
     #[test]
