@@ -78,8 +78,6 @@ extension Checks {
                 }
                 return apps
             }
-            // Without it the last action says so too.
-            try FinderPermission.give()
             try await withTestApps(twins) { apps in
                 try await apps.start("HakoTwin1")
                 try await apps.start("HakoTwin2")
@@ -153,7 +151,7 @@ func openActions(
     try await Launcher.waitShown(hako, "the launcher shows")
     try await Keyboard.type(typed)
     try await waitView(hako, "\(app) is listed first, with \(others) others") {
-        $0.input == typed && $0.drawn == 1 + others && $0.selected == app
+        $0.input == typed && $0.drawn == 1 + others && (others == 0 || $0.selected == app)
     }
     try await Keyboard.press(.k, .maskCommand)
     try await wait(

@@ -1,5 +1,5 @@
 //! What only macOS can do to uninstall an app: have the Finder move files to the Trash,
-//! stop what launchd started, and tell a disk that cannot be written to, or a process
+//! find a file that comes with Hako, stop what launchd started, and tell a disk that cannot be written to, or a process
 //! that is gone.
 
 #[cfg(target_os = "macos")]
@@ -15,7 +15,9 @@ mod imp {
         errAEEventNotPermitted, kAECoreSuite, kAEDelete, kAnyTransactionID, kAutoGenerateReturnID,
         keyDirectObject, keyErrorNumber,
     };
-    use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventSendOptions, NSString, NSURL};
+    use objc2_foundation::{
+        NSAppleEventDescriptor, NSAppleEventSendOptions, NSBundle, NSString, NSURL,
+    };
 
     use super::super::removing::Refusal;
     use crate::icon::with_pool;
@@ -99,6 +101,15 @@ mod imp {
         }
     }
 
+    /// Where the file `name` that comes with Hako is. Tauri does not tell for a Hako that
+    /// was started through a link.
+    pub fn resource(name: &str) -> Option<PathBuf> {
+        with_pool(|| {
+            let folder = NSBundle::mainBundle().resourcePath()?;
+            Some(Path::new(&folder.to_string()).join(name))
+        })
+    }
+
     /// Has launchd forget what the files at `agents` have it start, and stop it.
     pub fn unload(agents: &[PathBuf]) {
         // SAFETY: it takes nothing and always succeeds.
@@ -148,6 +159,10 @@ mod imp {
         Err(Refusal::Failed("there is no Finder".to_owned()))
     }
 
+    pub fn resource(_name: &str) -> Option<PathBuf> {
+        None
+    }
+
     pub fn unload(_agents: &[PathBuf]) {}
 
     pub fn is_read_only(_place: &Path) -> bool {
@@ -155,7 +170,7 @@ mod imp {
     }
 }
 
-pub use imp::{is_read_only, trash, unload};
+pub use imp::{is_read_only, resource, trash, unload};
 
 /// Whether `process` still runs. It is asked by its number: what AppKit says of an app
 /// is brought up to date only between two turns of the loop of the main thread.

@@ -18,7 +18,6 @@ use std::sync::{Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::scan;
@@ -98,7 +97,7 @@ pub fn open(handle: &AppHandle, path: &Path, item: &Item) {
         let Some(home) = home(&handle) else {
             return;
         };
-        let finder = Finder::new(&handle, home);
+        let finder = Finder::new(home);
         let files = find(&app.known, &finder);
         let found = files.all.len();
         if !desk(&handle).open(number, app.clone(), files.clone()) {
@@ -157,8 +156,8 @@ struct Finder {
 }
 
 impl Finder {
-    fn new(app: &AppHandle, home: PathBuf) -> Finder {
-        let casks = read_casks(app).unwrap_or_else(|error| {
+    fn new(home: PathBuf) -> Finder {
+        let casks = read_casks().unwrap_or_else(|error| {
             log::error!("failed to read what the casks tell of apps: {error}");
             Vec::new()
         });
@@ -193,11 +192,8 @@ impl Finder {
 }
 
 /// The table that comes with Hako (`casks/generate.ts`).
-fn read_casks(app: &AppHandle) -> Result<Vec<Cask>, String> {
-    let place = app
-        .path()
-        .resolve("casks/casks.json", BaseDirectory::Resource)
-        .map_err(|error| error.to_string())?;
+fn read_casks() -> Result<Vec<Cask>, String> {
+    let place = platform::resource("casks/casks.json").ok_or("Hako has no folder for it")?;
     let text = fs::read(place).map_err(|error| error.to_string())?;
     serde_json::from_slice(&text).map_err(|error| error.to_string())
 }
@@ -340,7 +336,7 @@ fn remove(handle: &AppHandle, going: &Going, by_force: bool) -> Ended {
     // It is asked once the app is gone, which may take until the user typed a password.
     let finder = OnceCell::new();
     let ours = |place: &Path| {
-        let finder = finder.get_or_init(|| Finder::new(handle, home.clone()));
+        let finder = finder.get_or_init(|| Finder::new(home.clone()));
         let found = finder.look(app, true);
         let is_ours = is_record(place)
             || found

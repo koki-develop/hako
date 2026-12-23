@@ -13,21 +13,26 @@ extension Checks {
             "Saved Application State/\(identifier).savedState", "Containers/\(identifier)",
         ]
         private static let byName = "Application Support/obsidian"
+        /// Opened as a person opens it, as Hako has the permissions of the checks when
+        /// they start it themselves.
+        private static let start = Start.opened
 
         @Test("an app that runs quits and goes to the Trash with its files alone")
         func uninstalls() async throws {
             let library = try TestLibrary()
             defer { library.removeAll() }
-            let its = Self.byIdentifier + [Self.byName]
+            // macOS itself removes the state it saved of an app as that starts or quits.
+            let its =
+                Self.byIdentifier.filter { !$0.hasSuffix(".savedState") } + [Self.byName]
             // Of apps whose name and identifier begin as those of the app.
             let others = ["Application Support/Obsidian Too", "Caches/\(Self.identifier)Too"]
-            for name in its + others { try library.make(name) }
             try FinderPermission.give()
 
             try await withTestApps(TestApps.init) { apps in
                 try apps.makeOneThatQuits("Obsidian", identifier: Self.identifier)
                 try await apps.start("Obsidian")
-                try await withHako(japanese) { hako in
+                for name in its + others { try library.make(name) }
+                try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
                     try await openFiles(hako)
                     let names = ["Obsidian.app"] + its.map { ($0 as NSString).lastPathComponent }
@@ -49,7 +54,6 @@ extension Checks {
                     let trashed = try countInTrash()
                     // A key pressed as the files show does nothing.
                     try await pause(.seconds(1))
-                    try show("confirm")
                     try await Keyboard.press(.enter)
                     try await wait(
                         for: "the app goes", in: hako,
@@ -103,7 +107,7 @@ extension Checks {
                     other.rawValue,
                     identifier: other == .sameIdentifier ? Self.identifier : "com.example.Beta")
                 for name in ["Obsidian", other.rawValue] { try apps.register(name) }
-                try await withHako(japanese) { hako in
+                try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
                     let words = try await openFilesOfOneThatRests(
                         hako, others: other == .nameGoesOn ? 1 : 0)
@@ -136,9 +140,10 @@ extension Checks {
             try await withTestApps(TestApps.init) { apps in
                 try apps.make("Obsidian", identifier: Self.identifier)
                 try apps.register("Obsidian")
-                try await withHako(japanese) { hako in
+                try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
                     _ = try await openFilesOfOneThatRests(hako)
+                    hako.expectedErrors = ["it is not the one that was shown"]
                     try apps.remove("Obsidian")
                     try apps.make("Obsidian", identifier: Self.identifier)
                     let trashed = try countInTrash()
@@ -153,7 +158,6 @@ extension Checks {
                             $0.hasPrefix("Obsidian の") && $0.hasSuffix("項目をゴミ箱に入れられませんでした")
                         }
                     }
-                    try show("left")
                     try check(
                         apps.isThere("Obsidian") && all.allSatisfy(library.has),
                         "the new app and all the files are there")
@@ -167,12 +171,11 @@ extension Checks {
             try FinderPermission.forget()
             try await withTestApps(TestApps.init) { apps in
                 try apps.make("Obsidian")
-                try await withHako(japanese) { hako in
+                try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
                     try await openActions(hako, of: "Obsidian") {
                         $0.count == 1 && $0[0].hasPrefix(uninstall) && $0[0].hasSuffix("許可が必要")
                     }
-                    try show("needs")
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "the launcher hides")
                     try await PermissionsWindow.waitInFront(hako, "the permission shows")
@@ -264,7 +267,9 @@ private final class TestLibrary {
         let file = name.hasSuffix(".plist") ? place : place.appending(path: "file")
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(repeating: 1, count: 4096).write(to: file)
+        // macOS removes settings that it cannot read.
+        let settings = try PropertyListEncoder().encode(["key": "value"])
+        try (name.hasSuffix(".plist") ? settings : Data(repeating: 1, count: 4096)).write(to: file)
         made.append(place)
     }
 
@@ -275,17 +280,4 @@ private final class TestLibrary {
     func removeAll() {
         for place in made { try? FileManager.default.removeItem(at: place) }
     }
-}
-
-/// Thrown away: a picture of the screen in the log.
-private func show(_ name: String) throws {
-    let folder = FileManager.default.temporaryDirectory
-    let png = folder.appending(path: "\(name).png").path
-    let jpg = folder.appending(path: "\(name).jpg").path
-    try run("/usr/sbin/screencapture", ["-x", png])
-    try run(
-        "/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "70", png, "--out", jpg])
-    let text = try Data(contentsOf: URL(filePath: jpg)).base64EncodedString(
-        options: .lineLength76Characters)
-    for line in text.split(whereSeparator: \.isNewline) { print("SHOT \(name) \(line)") }
 }
