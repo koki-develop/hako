@@ -171,12 +171,12 @@ extension Checks {
             }
         }
 
-        @Test("the switch is reached and pressed with the keyboard alone")
+        @Test("the hotkey and the switch are reached and pressed with the keyboard alone")
         func keyboardAlone() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                for name in ["一般", "GitHub", "ログイン時に起動"] {
+                for name in ["一般", "GitHub", "ランチャーを開く ⌥ Space", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -184,6 +184,18 @@ extension Checks {
                 try await waitLaunchAtLogin(true, hako, "Space is pressed on the switch")
                 try await Keyboard.press(.space)
                 try await waitLaunchAtLogin(false, hako, "Space is pressed on it again")
+
+                try await Keyboard.press(.tab, .maskShift)
+                try await waitFocused("ランチャーを開く ⌥ Space", hako, "Shift+Tab is pressed")
+                try await Keyboard.press(.space)
+                try await waitChoosing(hako)
+                try await Keyboard.chord(.k, [.maskControl, .maskAlternate])
+                try await wait(
+                    for: "the keys pressed after Space on the hotkey become it", in: hako,
+                    seen: "\(SettingsWindow.hotkey(in: hako) as Any)"
+                ) {
+                    SettingsWindow.hotkey(in: hako) == "⌃ ⌥ K"
+                }
             }
         }
 
@@ -293,6 +305,12 @@ extension Checks {
         func readable(_ look: MacLook) async throws {
             try await withHako(["--login"] + japanese, look: look) { hako in
                 try await WayIn.menuBar.open(hako)
+                try await startChoosing(hako)
+                try await checkTexts(hako, "\(look), waiting for keys")
+                try await Keyboard.press(.escape)
+                try await wait(for: "Escape leaves the hotkey as it was", in: hako) {
+                    SettingsWindow.hotkey(in: hako) == "⌥ Space"
+                }
                 try await checkTexts(hako, "\(look), in front")
                 try Desktop.activateFinder()
                 try await wait(for: "the Finder is in front", in: hako) {
@@ -334,7 +352,7 @@ private func isInDock() -> Bool {
 /// Waits until the keyboard works on what has the name in the settings, the page
 /// itself by the title of the window. For a moment after the settings show,
 /// assistive technology may read that it works on nothing.
-private func waitFocused(_ name: String, _ hako: Hako, _ when: String) async throws {
+func waitFocused(_ name: String, _ hako: Hako, _ when: String) async throws {
     try await wait(
         for: "the keyboard works on \(name) once \(when)", in: hako,
         seen: "it works on \(SettingsWindow.focused(in: hako))"
@@ -372,6 +390,8 @@ private func checkTexts(_ hako: Hako, _ look: String) async throws {
         ("GitHub", try SettingsWindow.buttonFrame("GitHub", in: hako)),
         ("the title", try SettingsWindow.textFrame("一般", in: hako)),
         ("the setting", try SettingsWindow.textFrame("ログイン時に起動", in: hako)),
+        // Inside its round corners.
+        ("the hotkey", try SettingsWindow.hotkeyFrame(in: hako).insetBy(dx: 8, dy: 5)),
     ]
     // Each is measured before any fails the check, for the log to say how all of
     // them read.
