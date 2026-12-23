@@ -89,23 +89,34 @@ extension Checks {
         }
 
         /// Whether the Hako macOS starts when the switch is turned on is what kept
-        /// the launcher from showing: with it, and once it is stopped.
-        @Test("leftover", arguments: [true, false])
-        func leftover(_ stays: Bool) async throws {
-            try await withTidyDesktop {
-                defer { if !stays { Probing.end() } }
-                try await Probing.writeFile()
-                if Probing.oldIsOn { try await OldLoginItem.write(on: false) }
-                try await SystemSettings.setBackground(developer, true) { Probing.oldStatus != 2 }
-                try await pause(.seconds(3))
-            }
-            say("probe: running before: \(Probing.running())")
-            defer { Probing.end() }
-            try await withHakoOverTextEdit(japanese) { hako in
-                say("probe: running with the one under check (\(hako.pid)): \(Probing.running())")
-                try await expecting(!stays, "the launcher, the other Hako stays: \(stays)") {
-                    try await WayIn.launcherShortcut.open(hako)
+        /// the launcher from showing: ten times with it, and three without.
+        @Test("leftover", arguments: 1...13)
+        func leftover(_ time: Int) async throws {
+            let stays = time <= 10
+            if time == 1 {
+                try await withTidyDesktop {
+                    try await Probing.writeFile()
+                    if Probing.oldIsOn { try await OldLoginItem.write(on: false) }
+                    try await SystemSettings.setBackground(developer, true) {
+                        Probing.oldStatus != 2
+                    }
+                    try await pause(.seconds(3))
                 }
+            }
+            if time == 11 { Probing.end() }
+            try await withHakoOverTextEdit(japanese) { hako in
+                say("probe: \(time) under check \(hako.pid), running: \(Probing.pids())")
+                try await Keyboard.optionSpace()
+                var seen: [String] = []
+                for _ in 0..<40 {
+                    let now = Probing.shown()
+                    if now != seen.last { seen.append(now) }
+                    try await pause(.milliseconds(100))
+                }
+                let shows = !Launcher.windows(of: hako).isEmpty
+                say(
+                    "probe: \(shows ? "SHOWN" : "NOT SHOWN") \(time), other Hako \(stays),"
+                        + " windows over 4 s: \(seen)")
             }
         }
 

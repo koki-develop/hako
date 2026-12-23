@@ -61,6 +61,24 @@ public enum Probing {
             .replacingOccurrences(of: "\n", with: " | ")
     }
 
+    public static func pids() -> String {
+        ((try? run("/usr/bin/pgrep", ["-x", "hako"])) ?? "none")
+            .replacingOccurrences(of: "\n", with: " ")
+    }
+
+    /// Which Hako has windows on the screen, by its process.
+    public static func shown() -> String {
+        let all =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        let ours = all.filter {
+            ($0[kCGWindowOwnerName as String] as? String)?.lowercased() == "hako"
+        }
+        return ours.map {
+            "\($0[kCGWindowOwnerPID as String] ?? 0):layer \($0[kCGWindowLayer as String] ?? 0)"
+        }.sorted().joined(separator: ",")
+    }
+
     public static func end() {
         OldLoginItem.stop()
         _ = try? run("/usr/bin/pkill", ["-x", "hako"])

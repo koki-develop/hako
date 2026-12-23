@@ -26,10 +26,6 @@ probe() { # name, seconds
 mkdir "$workdir/mount"
 diskutil image attach --readOnly --nobrowse --mountPoint "$workdir/mount" got/hako-macos-arm64/*.dmg
 export HAKO_APP="$workdir/mount/Hako.app"
-probe Probe/unread 200
-probe Probe/github 400
-probe Probe/leftover 150
-probe Probe/taken 240
-probe Probe/turned 480
+probe Probe/leftover 400
 echo "--- end ($(date +%T))"
 exit 0
