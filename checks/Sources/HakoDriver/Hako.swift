@@ -15,7 +15,9 @@ public enum Start {
     case executable
     /// Opened, as from the Finder, which brings Hako to the front.
     case opened
-    /// By launchd, as at login.
+    /// As macOS starts it at login.
+    case atLogin
+    /// By launchd, as at login with the file of Hako 0.3.0 and earlier.
     case launchd
 }
 
@@ -74,16 +76,25 @@ public final class Hako {
                 throw CheckFailure("Hako was opened and has no process")
             }
             return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
+        case .atLogin:
+            try StartAtLogin.open(arguments)
+            return try await started(standardError)
         case .launchd:
-            try LoginItem.start(try HakoApp.executable().path, arguments)
-            var started: pid_t?
-            try await wait(for: "launchd starts Hako") {
-                started = try processes().first
-                return started != nil
-            }
-            guard let pid = started else { throw CheckFailure("Hako has no process") }
-            return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
+            try OldLoginItem.start(arguments)
+            return try await started(standardError)
         }
+    }
+
+    /// The Hako macOS was asked to start, once it runs. Its standard error goes
+    /// nowhere the checks can read.
+    private static func started(_ standardError: URL) async throws -> Hako {
+        var started: pid_t?
+        try await wait(for: "macOS starts Hako") {
+            started = try processes().first
+            return started != nil
+        }
+        guard let pid = started else { throw CheckFailure("Hako has no process") }
+        return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
     }
 
     /// Waits until another process of Hako runs from the same place and the one
