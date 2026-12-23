@@ -172,8 +172,9 @@ impl<W: Window> Way<'_, W> {
         if !resizes {
             return self.put(before);
         }
-        // The size goes first, as Rectangle has it. The other way round, TextEdit sent from
-        // the right half to the bottom one ended 60 points too high.
+        // The size goes first, as Rectangle has it. A tall window moved to the bottom half
+        // would reach under the Dock, and macOS then takes it down to the end of the display
+        // when it is to end a point below where its app has the Dock begin.
         let mut now = before;
         if !has_size(now, self.target) {
             self.resize()?;
@@ -247,6 +248,8 @@ mod tests {
         limits: Limits,
         /// Whether macOS keeps it inside the area as it gets larger.
         is_kept_in: bool,
+        /// Whether its app has the Dock begin a point higher than it does.
+        is_behind: bool,
         is_a_window: bool,
         is_full_screen: bool,
         moves: bool,
@@ -266,6 +269,7 @@ mod tests {
             area: AREA,
             limits: ANY,
             is_kept_in: true,
+            is_behind: false,
             is_a_window: true,
             is_full_screen: false,
             moves: true,
@@ -343,9 +347,27 @@ mod tests {
                 area,
                 limits,
                 is_kept_in,
+                is_behind,
                 ..
             } = *self.0;
             let now = self.0.frame.get();
+            let dock = area.y + area.height - f64::from(u8::from(is_behind));
+            let is_under_dock = |height: f64| now.y + height > dock;
+            let display = area.y + area.height + DOCK;
+            if is_behind
+                && !is_near(height, now.height)
+                && is_under_dock(now.height)
+                && is_under_dock(height)
+                && now.y + height <= display
+            {
+                let height = display - now.y;
+                self.0.frame.set(Frame {
+                    width,
+                    height,
+                    ..now
+                });
+                return Ok(());
+            }
             let taken = |asked: f64, room: f64, least: f64, most: f64, step: f64| {
                 let asked = if is_kept_in {
                     asked.min(room.max(0.0))
@@ -365,7 +387,7 @@ mod tests {
                 ),
                 height: taken(
                     height,
-                    area.y + area.height - now.y,
+                    dock - now.y,
                     limits.least.1,
                     limits.most.1,
                     limits.step.1,
@@ -397,6 +419,9 @@ mod tests {
             height,
         }
     }
+
+    /// How high the Dock is.
+    const DOCK: f64 = 60.0;
 
     const AREA: Frame = Frame {
         x: 0.0,
@@ -585,6 +610,26 @@ mod tests {
             let window = fake(state(from));
             send(&window, place).expect("moved");
             assert_eq!(window.0.did.take(), written, "{from:?} to {place:?}");
+        }
+    }
+
+    /// As TextEdit did on macOS 26 and 27.
+    #[test]
+    fn a_window_does_not_end_under_the_dock_when_its_app_has_that_higher() {
+        for first in Place::ALL {
+            for second in Place::ALL {
+                let window = fake(State {
+                    is_behind: true,
+                    ..state(SOMEWHERE)
+                });
+                send(&window, first).expect("moved");
+                send(&window, second).expect("moved");
+                let ended = window.0.frame.get();
+                assert!(
+                    is_same(ended, target(second, AREA)),
+                    "{first:?} to {second:?}: {ended:?}"
+                );
+            }
         }
     }
 
