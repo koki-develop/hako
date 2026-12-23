@@ -44,7 +44,6 @@ pub struct State {
 /// The user asks for the history: shows it, or hides it when it is showing.
 /// Without the permissions their window opens in its place, and it goes once they
 /// are given: Hako would be the app that what they take is pasted into.
-#[expect(dead_code, reason = "no hotkey asks for it yet (DEV-420)")]
 pub fn toggle(app: &AppHandle) {
     let screen = launcher::Screen::Clipboard;
     if launcher::shows(app, screen)
@@ -55,6 +54,35 @@ pub fn toggle(app: &AppHandle) {
         permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
     } else {
         permissions::open(app, &NEEDED);
+    }
+}
+
+/// For a try on CI alone: keeps a history with a key that anyone can read here.
+pub fn start_for_the_checks(app: &AppHandle) {
+    struct Known;
+    impl super::history::key::Keychain for Known {
+        fn read(&self) -> Result<Option<super::history::key::Key>, String> {
+            super::history::key::Key::from_bytes(&[7; 32]).map(Some)
+        }
+        fn add(&self, _: &super::history::key::Key) -> Result<super::history::key::Added, String> {
+            Err("there is one".to_owned())
+        }
+    }
+    let (opens, tells) = (app.clone(), app.clone());
+    let followed = super::Clipboard::follow(
+        move || {
+            let folder = opens.path().app_data_dir().map_err(|e| e.to_string())?;
+            let history = History::open(&folder.join("clipboard"), &Known, usage::now())?;
+            let history = Arc::new(history);
+            let _ = opens.state::<State>().history.set(Arc::clone(&history));
+            log::info!("the history is open");
+            Ok(history)
+        },
+        move |id| converted(&tells, id),
+    );
+    match followed {
+        Ok(followed) => drop(app.state::<take::State>().followed.set(followed)),
+        Err(error) => log::error!("failed to follow the clipboard: {error}"),
     }
 }
 
@@ -110,7 +138,6 @@ fn read_all(history: &History, now: i64) -> Result<Vec<Read>, Failure> {
 }
 
 /// A clip has a new smaller image, which the page shows if it shows the clip.
-#[expect(dead_code, reason = "the clipboard history is to tell it")]
 pub fn converted(app: &AppHandle, id: i64) {
     let state = app.state::<State>();
     let Some(history) = state.history.get() else {

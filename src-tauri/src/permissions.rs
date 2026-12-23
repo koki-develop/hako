@@ -177,7 +177,7 @@ fn lead_to_settings(mac: &impl Mac, permission: Permission) {
 /// the user by itself.
 fn steps_for(mac: &impl Mac, permission: Permission) -> Option<Steps> {
     match permission {
-        Permission::ControlApps if mac.version() < ADDED_BY_HAND => None,
+        Permission::ControlApps if mac.version() < ADDED_BY_HAND => Some(Steps::Add),
         Permission::ControlApps if mac.version() > ADDED_BY_HAND => Some(Steps::AllowAllApps),
         Permission::ControlApps if mac.control() == Control::Some => Some(Steps::AddAgain),
         Permission::ControlApps => Some(Steps::Add),

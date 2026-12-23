@@ -1,12 +1,6 @@
 mod apps;
 mod autostart;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing starts the clipboard history yet (DEV-420)"
-    )
-)]
+#[allow(dead_code)]
 mod clipboard;
 mod commands;
 mod displays;
@@ -194,6 +188,7 @@ pub fn run() {
             updates::start(app);
             icon_style.watch_icon_style(app);
             remember(app, &remembered);
+            clipboard::screen::start_for_the_checks(app);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.

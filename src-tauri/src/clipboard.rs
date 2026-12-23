@@ -64,7 +64,7 @@ struct Following {
     access: Access,
 }
 
-#[expect(dead_code, reason = "the clipboard history is to start it")]
+#[allow(dead_code)]
 impl Clipboard {
     /// Keeps each copy made from now on in the history that `open` opens, on a
     /// thread of its own, and tells `converted` the number of each clip that has
