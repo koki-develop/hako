@@ -420,6 +420,23 @@ test.each(["clipboard", "uninstall"] as const)(
   },
 );
 
+test("runs nothing with a key pressed while the window gives up the room for the actions", async () => {
+  await openItemActions();
+  const release = hold("resize_launcher");
+  await turn("uninstall", 1);
+
+  await press({ key: "Enter" });
+  await press(COMMAND_K);
+  await release();
+  await turn("items", 2);
+
+  expect(callsOf("run_item")).toEqual([]);
+  expect(actions()).toEqual([]);
+  // The keys do what they are for again.
+  await press({ key: "Enter" });
+  expect(callsOf("run_item")).toHaveLength(1);
+});
+
 test("keeps the room for the actions when a turn is called off before it", async () => {
   await openItemActions();
   hold("first_clips");

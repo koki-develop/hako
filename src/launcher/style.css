@@ -182,7 +182,7 @@ body,
   }
 }
 
-.launcher[data-pointer] .hit:not([aria-selected="true"]):hover {
+.launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover {
   background: color-mix(in srgb, CanvasText var(--row-under-pointer), transparent);
 }
 
@@ -190,7 +190,8 @@ body,
   background: color-mix(in srgb, CanvasText var(--selected-row), transparent);
 }
 
-/* While the actions are open, one of them is what is selected. */
+/* While the actions are open, one of them is what is selected, and a click on a row
+   closes them. */
 .launcher[data-actions] .hit[aria-selected="true"] {
   background: color-mix(in srgb, CanvasText 9%, transparent);
 }

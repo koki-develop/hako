@@ -92,6 +92,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const composing = useRef(false);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
+  // Whether the page is about to turn, and closes the actions first. The keyboard is in
+  // the input for that moment.
+  const turning = useRef(false);
   const { pointerMoved, settle } = usePointerMoved();
   const count = results.entries.length;
   // Whether the page says that nothing is found. A kana being typed ends in a letter
@@ -132,9 +135,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     search("");
     settle();
   }, [search, settle, close, forget]);
-  const closeActions = useCallback(() => {
+  const closeActions = useCallback(async () => {
+    turning.current = true;
     flushSync(close);
-    return sized.current;
+    await sized.current;
+    turning.current = false;
   }, [close, sized]);
   useImperativeHandle(ref, () => ({ empty, closeActions }), [empty, closeActions]);
 
@@ -231,8 +236,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     const step = selectionStep(event);
     const opens = isPressed(event, OPEN_ACTIONS);
 
-    // These are meant for the actions, which are about to open.
-    if (isOpening() && (event.key === "Enter" || opens || step !== 0)) {
+    // These are meant for the actions, which are about to open, or for the screen the
+    // page turns to.
+    if ((isOpening() || turning.current) && (event.key === "Enter" || opens || step !== 0)) {
       event.preventDefault();
       return;
     }

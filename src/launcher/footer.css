@@ -31,7 +31,7 @@
   color: var(--quiet);
 }
 
-.footer-key:hover,
+.launcher[data-pointer] .footer-key:hover,
 .footer-key[aria-expanded="true"] {
   background: color-mix(in srgb, CanvasText 9%, transparent);
 }

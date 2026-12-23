@@ -321,6 +321,12 @@ private func openFiles(_ hako: Hako) async throws {
     ) {
         Accessibility.words(in: hako).contains("Obsidian を終了してアンインストールしますか？")
     }
+    // The buttons are in the middle of the bottom, 52 high, which ends with the window.
+    let window = try Launcher.frame(of: hako)
+    let button = try #require(Accessibility.keys(in: hako).last)
+    try check(
+        abs(window.maxY - button.frame.midY - 26) <= 1,
+        "no room is left below it where the actions were (\(button), the window: \(window))")
 }
 
 /// Gives an Obsidian that does not run a hotkey from the launcher, and hides that.
