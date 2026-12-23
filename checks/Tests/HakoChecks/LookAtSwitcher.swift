@@ -7,8 +7,8 @@ extension Checks {
     /// Looks at the switcher from outside, over the windows of real apps. It fails so that
     /// it is read. Not for main.
     @Suite struct LookAtSwitcher {
-        @Test(arguments: [true, false, true, false, true])
-        func given(_ told: Bool) async throws {
+        @Test(arguments: ["other", "wait", "other", "wait", "same"])
+        func given(_ way: String) async throws {
             for permission in Permission.allCases { try permission.forget() }
             defer { for permission in Permission.allCases { try? permission.forget() } }
             try await withHako(japanese + ["--login"], start: .opened) { hako in
@@ -23,8 +23,12 @@ extension Checks {
                 try Permission.control.give()
                 try await pause(.seconds(3))
                 try Permission.seeScreen.give()
-                if told {
-                    try run("/usr/bin/notifyutil", ["-p", "com.apple.tcc.access.changed"])
+                say(
+                    "time given: \(Date().formatted(.iso8601.time(includingFractionalSeconds: true)))"
+                )
+                if way == "other" {
+                    _ = try? run(
+                        "/usr/bin/tccutil", ["reset", "ScreenCapture", "com.apple.TextEdit"])
                 }
                 try await wait(for: "both switches turn on", in: hako) {
                     PermissionsWindow.switches(of: hako) == [true, true]
@@ -32,7 +36,11 @@ extension Checks {
                 try PermissionsWindow.close(hako)
                 try await app.activate(.red)
                 try await app.activate(.green)
+                if way == "wait" { try await pause(.seconds(15)) }
                 for round in 0..<2 {
+                    say(
+                        "time of look \(round): \(Date().formatted(.iso8601.time(includingFractionalSeconds: true)))"
+                    )
                     try await Keyboard.hold(.maskAlternate) {
                         try await Keyboard.press(.tab, .maskAlternate)
                         try await pause(.seconds(2))
@@ -41,13 +49,22 @@ extension Checks {
                                 "\($0.scale)"
                             } ?? "no picture"
                         say(
-                            "given, macOS told \(told), look \(round): \(Switcher.titles(in: hako)) \(shares)"
+                            "given, \(way), look \(round): \(Switcher.titles(in: hako)) \(shares)"
                         )
-                        if round == 0 { try show("given-\(told)-\(UUID().uuidString.prefix(4))") }
+                        if round == 0 { try show("given-\(way)-\(UUID().uuidString.prefix(4))") }
                         try await Keyboard.press(.escape, .maskAlternate)
                     }
                     try await pause(.seconds(4))
                 }
+                let told = try run(
+                    "/usr/bin/log",
+                    [
+                        "show", "--last", "60s", "--info", "--debug", "--style", "compact",
+                        "--predicate",
+                        "subsystem == \"com.apple.TCC\" && eventMessage CONTAINS \"ScreenCapture\""
+                            + " && (eventMessage CONTAINS \"pid:\(hako.pid),\" OR eventMessage CONTAINS[c] \"publish\" OR eventMessage CONTAINS[c] \"event\")",
+                    ])
+                for line in told.split(separator: "\n") { say("tcc: \(line.prefix(330))") }
                 throw CheckFailure("looked at")
             }
         }
