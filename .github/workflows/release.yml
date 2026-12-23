@@ -75,8 +75,10 @@ jobs:
 
   # Stops the run of CI on the same commit, as verify checks all that it would.
   # Only now is it known that verify runs: when release-please fails or makes no
-  # release, CI goes on and checks the commit. No job waits for this one, so that
-  # no release stops when it fails.
+  # release, CI goes on and checks the commit. verify checks the app once Apple
+  # has notarized it: when that fails, this run fails and nothing is published,
+  # and running it again checks the commit. No job waits for this one, so that no
+  # release stops when it fails.
   stop-ci:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'

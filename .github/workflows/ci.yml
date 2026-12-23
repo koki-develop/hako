@@ -85,7 +85,7 @@ jobs:
       - id: caches
         if: github.event_name == 'push'
         run: |
-          if .github/scripts/caches-changed.sh; then
+          if .github/scripts/caches-changed.sh "$GITHUB_SHA"; then
             echo "changed=true" >>"$GITHUB_OUTPUT"
           fi
 

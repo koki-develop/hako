@@ -43,23 +43,10 @@ while (($# > 0)); do
 done
 case "$path" in
 actions/workflows/ci.yml/runs)
+  if [[ -e no-list ]]; then echo "gh: HTTP 502" >&2 && exit 1; fi
   jq -Rn --arg event "$event" --arg branch "$branch" '{workflow_runs: [inputs | split(" ")
     | {id: .[0], status: .[1], event: .[2], head_branch: .[3], head_sha: .[4]}
     | select(.event == $event and .head_branch == $branch)]}' <runs | jq -r "$filter"
-  ;;
-compare/*)
-  if [[ -e no-compare ]]; then echo "gh: HTTP 502" >&2 && exit 1; fi
-  older="${path#compare/}" && older="${older%...*}" newer="${path##*...}"
-  if [[ "$older" == "$newer" ]]; then
-    order=identical
-  elif git -C repository merge-base --is-ancestor "$older" "$newer"; then
-    order=ahead
-  elif git -C repository merge-base --is-ancestor "$newer" "$older"; then
-    order=behind
-  else
-    order=diverged
-  fi
-  jq -n --arg status "$order" '{status: $status}' | jq -r "$filter"
   ;;
 actions/runs/*/cancel)
   run="$(cut -d/ -f3 <<<"$path")"
@@ -98,6 +85,8 @@ stops() {
 }
 
 commit src/main.ts
+root="$made"
+commit src/main.ts
 first="$made"
 commit src/main.ts
 checked="$made"
@@ -109,6 +98,9 @@ documents="$made"
 git checkout --quiet "$checked"
 commit src-tauri/Cargo.toml
 release="$made"
+git checkout --quiet "$release"
+commit src/main.ts
+after_release="$made"
 
 # Each of the commits was pushed while everything ran for the one before.
 runs() {
@@ -129,6 +121,7 @@ stops older "$documents" - "a commit of documents alone comes"
 runs "$release"
 stops older "$release" 2 "the commit of a release comes"
 stops same "$release" 3 "the release of that commit is made"
+stops same "$after_release" - "a release is made of a commit that CI does not run for"
 cat >../runs <<RUNS
 3 pending push main $newer
 2 waiting push main $checked
@@ -142,8 +135,31 @@ runs "$newer"
 touch ../no-cancel
 stops older "$newer" - "GitHub does not stop the run"
 rm ../no-cancel
-touch ../no-compare
-stops older "$newer" - "GitHub does not say which commit is older"
+touch ../no-list
+stops older "$newer" - "GitHub does not say what runs"
+rm ../no-list
+cat >../runs <<RUNS
+2 in_progress push main 0123456789012345678901234567890123456789
+RUNS
+stops older "$newer" - "the commit of the run is not one before it"
+
+# A commit is in the middle while everything runs for the one before.
+# usage: in_between <file the middle one changes> <runs that stop> <what happens>
+in_between() {
+  git checkout --quiet "$checked"
+  commit "$1"
+  local middle="$made"
+  commit src/main.ts
+  cat >../runs <<RUNS
+1 in_progress push main $checked
+2 in_progress push main $middle
+3 queued push main $made
+RUNS
+  stops older "$made" "$2" "$3"
+}
+in_between README.md "1 2" "a commit of code comes after one of documents"
+in_between src-tauri/Cargo.lock 1 "a commit comes after one that has the caches made"
+git checkout --quiet "$newer"
 if "$scripts/stop-ci.sh" newer "$newer" >/dev/null 2>&1; then fail "it takes a word it does not know"; fi
 
 # usage: caches <changed|kept> <file>
@@ -151,17 +167,15 @@ caches() {
   local seen=kept
   git checkout --quiet "$newer"
   commit "$2"
-  if "$scripts/caches-changed.sh"; then seen=changed; fi
+  if "$scripts/caches-changed.sh" "$made"; then seen=changed; fi
   [[ "$seen" == "$1" ]] || fail "the caches count as $seen, not $1, after a change to $2"
 }
-for file in src-tauri/Cargo.toml src-tauri/Cargo.lock mise.toml .github/actions/setup/action.yml \
-  .github/workflows/_app.yml .github/workflows/_verify.yml; do
+for file in src-tauri/Cargo.toml src-tauri/Cargo.lock mise.toml .github/actions/setup/action.yml; do
   caches changed "$file"
 done
 for file in src-tauri/src/main.rs src/main.ts checks/Checks.swift .github/workflows/ci.yml; do
   caches kept "$file"
 done
-git checkout --quiet "$first"
-"$scripts/caches-changed.sh" 2>/dev/null || fail "the caches count as kept without a commit to compare with"
+"$scripts/caches-changed.sh" "$root" 2>/dev/null || fail "the caches count as kept without a commit to compare with"
 
 echo "ok: only what is checked elsewhere is stopped on main, and the caches are made when they change"

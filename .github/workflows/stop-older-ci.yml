@@ -24,8 +24,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          # The commit and the one before it, for only-docs.sh.
-          fetch-depth: 2
+          # All the commits, to tell which is older.
+          fetch-depth: 0
       - run: .github/scripts/stop-ci.sh older "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
