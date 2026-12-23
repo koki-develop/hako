@@ -6,7 +6,7 @@ import Settings from "./Settings";
 
 import "./style.css";
 
-type Values = { launcherHotkey: string; launchAtLogin: boolean };
+type Values = { hotkeys: { launcher: string }; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { launcherHotkey: "⌥ Space", launchAtLogin };
+  return { hotkeys: { launcher: "⌥ Space" }, launchAtLogin };
 }
 
 async function settle() {
@@ -273,7 +273,7 @@ function startChoosing() {
 }
 
 test("shows the hotkey of the launcher, and says what it is for", async () => {
-  kept = { ...values(false), launcherHotkey: "⌃ ⌥ K" };
+  kept = { ...values(false), hotkeys: { launcher: "⌃ ⌥ K" } };
   await start();
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
   expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());
