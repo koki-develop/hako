@@ -13,6 +13,8 @@ bun = "1.4.5"
 "github:betterleaks/betterleaks" = "1.10.1"
 # The release names its binary with the version and the platform.
 "github:evilmartians/lefthook" = { version = "2.3.2", bin = "lefthook" }
+# The release names its binary with the platform alone.
+"github:github/gh-actions-lock" = { version = "0.5.1", bin = "gh-actions-lock" }
 "github:koki-develop/ghasec" = "0.19.0"
 node = "26.15.0"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
