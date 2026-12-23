@@ -139,7 +139,7 @@ pub fn found<'a, T: Searchable>(
     query: &str,
     weight: impl Fn(&str) -> f64,
 ) -> Vec<&'a Row<'a, T>> {
-    let mut found = search::search(rows, query, |row| weight(row.path));
+    let mut found = search::search([rows], query, |row| weight(row.path));
     if search::is_blank(query) {
         found.sort_by_key(|row| match (&row.app, row.hotkey) {
             (Listed::App(_), Some(_)) => 0,
