@@ -351,6 +351,14 @@ extension Checks {
                 try await calculate(hako)
                 try await Keyboard.chord(.enter, .maskCommand)
                 try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
+                let found = {
+                    NSWorkspace.shared.urlsForApplications(withBundleIdentifier: "me.koki.hako")
+                        .map(\.path)
+                }
+                print("PROBE before \(try HakoApp.path()) \(found())")
+                try run("/usr/bin/ditto", [try HakoApp.path(), "/Applications/Hako.app"])
+                try await wait(for: "PROBE known", seen: "\(found())") { !found().isEmpty }
+                print("PROBE after \(found())")
                 try await openHistory(hako, listing: ["25.4 cm", "one-copied"])
                 try await wait(
                     for: "it is from Hako", in: hako, seen: "\(Accessibility.texts(in: hako))"
