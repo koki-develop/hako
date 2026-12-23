@@ -71,7 +71,7 @@ GH
 chmod +x bin/gh
 
 # The jobs of a run of CI on a pull request that is ready for review.
-names=(docs "verify / lint" "verify / swift-format" "verify / build" "verify / build-old" "verify / test"
+names=(decide "verify / lint" "verify / swift-format" "verify / build" "verify / build-old" "verify / test"
   "verify / sign" "verify / package" "verify / check (1/3)" "verify / check (2/3)" "verify / check (3/3)" "verify / check-update")
 
 # usage: attempt <run> <attempt> <conclusion of each job, the last for the rest too>...
@@ -103,7 +103,7 @@ tree() { jq -n --arg sha "$2" '{tree: {$sha}}' >"tree-$1.json"; }
 # files are those of the commits "same" and "same-too", but not of "other".
 start() {
   rm -f runs ./*.json jobs-*
-  jq -n '[{number: 7, merged_at: "2026-12-23T00:00:00Z", merge_commit_sha: "merged", head: {ref: "claude/feature"}}]' >pulls.json
+  jq -n '[{number: 7, merge_commit_sha: "merged", head: {ref: "claude/feature"}}]' >pulls.json
   jq -n '{workflow_runs: []}' >runs.json
   tree merged files
   tree same files
@@ -154,8 +154,22 @@ start
 run 2 same success
 attempt 2 1 success
 run 1 same-too cancelled
-attempt 1 1 success success success success success success success success timed_out cancelled
+attempt 1 1 success success success success success success success success failure cancelled
 expect_not "a run that passed after another was stopped with a failed job" "a job failed on the same files"
+
+start
+run 1 same success
+attempt 1 1 success success success success success success success cancelled success
+attempt 1 2 success
+expect_not "a run that passed when a job that ran out of its time was run again" "a job failed on the same files"
+
+# With more jobs than GitHub gives at once, the one that failed after those of
+# the later attempts.
+start
+run 1 same success
+for ((number = 12; number > 1; number--)); do attempt 1 "$number" success; done
+attempt 1 1 failure
+expect_not "a failed job behind 132 others" "a job failed on the same files"
 
 start
 run 1 same success
@@ -204,7 +218,7 @@ for missing in pulls.json tree-merged.json tree-same-too.json runs.json jobs-1.j
   run 1 same-too failure
   attempt 1 1 failure
   rm "$missing"
-  expect_not "a pull request GitHub gives no $missing for" "gh: no answer"
+  expect_not "a pull request GitHub gives no $missing for" "a request to GitHub failed"
 done
 
 echo "ok: only what passed in a pull request, on the same files, counts as passed"

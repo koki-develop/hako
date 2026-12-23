@@ -10,8 +10,10 @@
 # Every run of the pull request on the same files counts, and not the last
 # alone. When a job failed in one of them, even if it passed when it was run
 # again, the checks find something only now and then, and main is to run them
-# once more. At least one run has to have passed without skipping a job, as a
-# draft skips those on macOS.
+# once more. GitHub calls a job that ran out of its time cancelled, as it does one
+# that a newer run stopped. Only the first can be in a run that passed later. At
+# least one run has to have passed without skipping a job, as a draft skips those
+# on macOS.
 #
 # Anything else, such as GitHub giving no answer, makes it fail, and everything
 # runs.
@@ -26,8 +28,9 @@ run_everything() {
   echo "Everything runs: $1."
   exit 1
 }
+trap 'echo "Everything runs: a request to GitHub failed, as the log says."' ERR
 
-pull="$(gh api "$repo/commits/$commit/pulls" --jq "[.[] | select(.merge_commit_sha == \"$commit\" and .merged_at != null)][0] // empty | [.number, .head.ref] | @tsv")"
+pull="$(gh api "$repo/commits/$commit/pulls" --jq "[.[] | select(.merge_commit_sha == \"$commit\")][0] // empty | [.number, .head.ref] | @tsv")"
 [[ -n "$pull" ]] || run_everything "no pull request was merged as $commit"
 IFS=$'\t' read -r number branch <<<"$pull"
 
@@ -45,7 +48,9 @@ while IFS=$'\t' read -r checked run conclusion url; do
   if [[ "$checked_tree" != "$tree" ]]; then continue; fi
   # Those of its earlier attempts too.
   jobs="$(gh api --paginate "$repo/actions/runs/$run/jobs?filter=all&per_page=100" --jq '.jobs[] | .conclusion // "none"')"
-  if grep -qxE 'failure|timed_out' <<<"$jobs"; then
+  failed=failure
+  if [[ "$conclusion" == success ]]; then failed="failure|cancelled"; fi
+  if grep -qxE "$failed" <<<"$jobs"; then
     run_everything "a job failed on the same files in #$number, in $url"
   fi
   if [[ "$conclusion" == success && -n "$jobs" ]] && ! grep -qx skipped <<<"$jobs"; then passed="$url"; fi
