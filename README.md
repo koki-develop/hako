@@ -1,3 +1,7 @@
+<p align="center">
+<img src="./src-tauri/icons/icon.png" alt="Hako icon" width="128" />
+</p>
+
 <h1 align="center">Hako</h1>
 
 <p align="center">
