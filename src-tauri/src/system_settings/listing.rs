@@ -25,13 +25,32 @@ const PANES_LEFT_OUT: &[&str] = &[
     "com.apple.SecurityImprovements-Settings.extension",
 ];
 
+const ACCESSIBILITY: &str = "com.apple.Accessibility-Settings.extension";
+
 /// Settings that are not listed, by their pane and the part of it: each is called
 /// like something that would be done at once, and that opening it does nothing more
 /// was not seen.
-const SETTINGS_LEFT_OUT: &[(&str, &str)] = &[];
+const SETTINGS_LEFT_OUT: &[(&str, &str)] = &[
+    (ACCESSIBILITY, "AX_FKA_COMMANDS_RESTORE_DEFAULTS"),
+    (ACCESSIBILITY, "AX_PME_SAMPLE"),
+    (ACCESSIBILITY, "AX_POINTER_RESET_COLOR"),
+    (ACCESSIBILITY, "AX_SPEECH_TEST"),
+    (ACCESSIBILITY, "AX_VOICE_CONTROL_OPEN_TRAINING"),
+    (ACCESSIBILITY, "AX_VOICE_OPTION_COMMANDS_DELETE_ALL"),
+    (ACCESSIBILITY, "AX_VOICE_OPTION_COMMANDS_EXPORT"),
+    (ACCESSIBILITY, "AX_VOICE_OPTION_COMMANDS_IMPORT"),
+    (ACCESSIBILITY, "AX_VOICE_OPTION_VOCAB_DELETE_ALL"),
+    (ACCESSIBILITY, "AX_VOICE_OPTION_VOCAB_EXPORT"),
+    (ACCESSIBILITY, "AX_VOICE_OPTION_VOCAB_IMPORT"),
+    (ACCESSIBILITY, "AX_VO_OPEN_TRAINING"),
+    (ACCESSIBILITY, "AX_VO_OPEN_UTILITY"),
+    (ACCESSIBILITY, "AX_ZOOM_RESTORE_SHORTCUT"),
+    // Erasing everything on the Mac is in the same part as moving in from another.
+    ("com.apple.Transfer-Reset-Settings.extension", "primary"),
+];
 
 /// A pane of so many settings that they come after those of the others.
-const CROWDED: &str = "com.apple.Accessibility-Settings.extension";
+const CROWDED: &str = ACCESSIBILITY;
 
 const SYSTEM_SETTINGS: &str = "システム設定";
 
@@ -205,6 +224,8 @@ fn is_there(pane: &Pane, facts: &Facts) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::search::{self, Searchable};
     use crate::system_settings::condition::{Condition, Preference};
@@ -353,18 +374,18 @@ mod tests {
             .iter()
             .map(|id| pane(id, Text::new("ない", "None"), Vec::new()))
             .collect();
-        for (id, anchor) in SETTINGS_LEFT_OUT {
-            let inside = vec![
-                setting(anchor, Text::new("リセット", "Reset"), &[]),
-                setting("other", Text::new("ほか", "Other"), &[]),
-            ];
+        let ids: BTreeSet<&str> = SETTINGS_LEFT_OUT.iter().map(|(id, _)| *id).collect();
+        for id in &ids {
+            let mut inside: Vec<Inside> = SETTINGS_LEFT_OUT
+                .iter()
+                .filter(|(of, _)| of == id)
+                .map(|(_, anchor)| setting(anchor, Text::new("リセット", "Reset"), &[]))
+                .collect();
+            inside.push(setting("other", Text::new("ほか", "Other"), &[]));
             panes.push(pane(id, Text::new("ある", "There"), inside));
         }
         let listing = listing(&panes, &LAPTOP);
-        assert_eq!(
-            names(&listing),
-            ["ある", "ほか"].repeat(SETTINGS_LEFT_OUT.len())
-        );
+        assert_eq!(names(&listing), ["ある", "ほか"].repeat(ids.len()));
     }
 
     #[test]
