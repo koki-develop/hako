@@ -1,12 +1,19 @@
 //! What only macOS can do for the permissions: tell whether Hako may control
-//! other apps, and ask for it.
+//! other apps, ask for it, and find the window of System Settings.
 
 #[cfg(target_os = "macos")]
 mod imp {
     use std::ffi::CStr;
 
+    use objc2_app_kit::NSRunningApplication;
     use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
-    use objc2_core_graphics::CGRequestPostEventAccess;
+    use objc2_core_graphics::{CGRequestPostEventAccess, CGWindowListOption, kCGNullWindowID};
+    use objc2_foundation::ns_string;
+
+    use crate::permissions::Control;
+    use crate::permissions::waiting::Settings;
+    use crate::placement::Frame;
+    use crate::system::listed;
 
     // What Hako uses of it, as its header has it (`AXUIElement.h`).
     #[link(name = "ApplicationServices", kind = "framework")]
@@ -16,19 +23,25 @@ mod imp {
         fn AXIsProcessTrustedWithOptions(options: &CFDictionary) -> u8;
     }
 
-    pub fn controls_apps() -> bool {
-        is_trusted(false)
+    pub fn control() -> Control {
+        if is_trusted(false, all_apps()) {
+            Control::All
+        } else if is_trusted(false, None) {
+            Control::Some
+        } else {
+            Control::None
+        }
     }
 
     pub fn ask_to_control_apps() {
-        is_trusted(true);
+        is_trusted(true, all_apps());
     }
 
     /// Asks in both ways there are: apps have come to be listed after either, and
     /// Apple says of neither that it does so. The second is for pressing keys
     /// alone, which System Settings has in the same list.
     pub fn request_to_control_apps() {
-        is_trusted(true);
+        is_trusted(true, all_apps());
         CGRequestPostEventAccess();
     }
 
@@ -36,14 +49,34 @@ mod imp {
         all_apps().is_some()
     }
 
-    /// Whether the user lets Hako control every app. With `ask`, macOS asks them
-    /// when they do not, and answers without waiting for it.
-    fn is_trusted(ask: bool) -> bool {
+    /// What is on the screen of System Settings, or nothing when it does not run.
+    pub fn settings() -> Option<Settings> {
+        let app = NSRunningApplication::runningApplicationsWithBundleIdentifier(ns_string!(
+            "com.apple.systempreferences"
+        ))
+        .firstObject()?;
+        let pid = app.processIdentifier();
+        let window = listed(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID)
+            .into_iter()
+            .find(|window| window.pid == pid && window.layer == 0)
+            .map(|window| Frame {
+                x: window.frame.origin.x,
+                y: window.frame.origin.y,
+                width: window.frame.size.width,
+                height: window.frame.size.height,
+            });
+        Some(Settings { window })
+    }
+
+    /// Whether the user lets Hako control the apps, or any app at all without
+    /// `apps`. With `ask`, macOS asks them when they do not, and answers without
+    /// waiting for it.
+    fn is_trusted(ask: bool, apps: Option<(&'static CFString, &'static CFString)>) -> bool {
         // SAFETY: it is a constant of macOS.
         let prompt = unsafe { kAXTrustedCheckOptionPrompt };
         let mut names = vec![prompt];
         let mut values: Vec<&CFType> = vec![CFBoolean::new(ask).as_ref()];
-        if let Some((app, every)) = all_apps() {
+        if let Some((app, every)) = apps {
             names.push(app);
             values.push(every.as_ref());
         }
@@ -89,13 +122,20 @@ mod imp {
 /// Linux builds are for checking and testing the code, and control no app.
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    pub fn controls_apps() -> bool {
-        false
+    use crate::permissions::Control;
+    use crate::permissions::waiting::Settings;
+
+    pub fn control() -> Control {
+        Control::None
     }
 
     pub fn ask_to_control_apps() {}
 
     pub fn request_to_control_apps() {}
+
+    pub fn settings() -> Option<Settings> {
+        None
+    }
 
     pub fn tells_all_apps_from_some() -> bool {
         false
@@ -103,5 +143,5 @@ mod imp {
 }
 
 pub use imp::{
-    ask_to_control_apps, controls_apps, request_to_control_apps, tells_all_apps_from_some,
+    ask_to_control_apps, control, request_to_control_apps, settings, tells_all_apps_from_some,
 };

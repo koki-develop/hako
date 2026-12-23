@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "steps",
+  "description": "What the page of the steps to a permission may ask of Tauri",
+  "windows": ["steps"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

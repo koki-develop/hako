@@ -1,8 +1,10 @@
-//! What several parts of Hako ask of macOS itself: which version it is, and to
-//! open an address.
+//! What several parts of Hako ask of macOS itself: which version it is, to
+//! open an address, and which windows there are.
 
 mod platform;
 
+#[cfg(target_os = "macos")]
+pub use platform::listed;
 pub use platform::{open_address, version};
 
 /// A version of macOS, without the number of what only fixes it.

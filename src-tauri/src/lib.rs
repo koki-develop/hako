@@ -103,6 +103,7 @@ pub fn run() {
         .manage(clipboard::screen::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
+        .manage(permissions::steps::State::default())
         .manage(welcome::State::default())
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
@@ -140,6 +141,9 @@ pub fn run() {
             welcome::welcome_finished,
             permissions::read_permissions,
             permissions::press_permission,
+            permissions::steps::read_steps,
+            permissions::steps::steps_drawn,
+            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
