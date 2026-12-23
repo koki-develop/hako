@@ -17,7 +17,8 @@ use key::Hotkey;
 use listener::{End, Heard, Listener};
 use platform::{ThisMac, Told};
 
-/// What a hotkey does. A new one is added here and in [`Action::ALL`].
+/// What a hotkey does. A new one is added here, in [`Action::ALL`] and in the
+/// `Action` of `src/backend.ts`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
