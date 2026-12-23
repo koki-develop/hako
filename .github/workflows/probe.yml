@@ -47,10 +47,10 @@ jobs:
           failed=0
           for round in 1 2 3; do
             echo "round $round"
-            HAKO_CHECKS_PROGRESS=/dev/stderr swift test --package-path checks -c release --skip-build --no-parallel \
+            HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/evidence/progress.txt" swift test --package-path checks -c release --skip-build --no-parallel \
               --attachments-path "$RUNNER_TEMP/evidence" --filter 'Checks/Quit/' || failed=$((failed + 1))
           done
-          HAKO_CHECKS_PROGRESS=/dev/stderr LOOKS="$RUNNER_TEMP/evidence" swift test --package-path checks -c release --skip-build --no-parallel --filter 'Checks/ActionsPictures/' || true
+          HAKO_CHECKS_PROGRESS="$RUNNER_TEMP/evidence/progress.txt" LOOKS="$RUNNER_TEMP/evidence" swift test --package-path checks -c release --skip-build --no-parallel --filter 'Checks/ActionsPictures/' || true
           echo "$failed of 3 rounds failed"
           ((failed == 0))
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
