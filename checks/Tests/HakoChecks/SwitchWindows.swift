@@ -148,7 +148,7 @@ extension Checks {
                 try await app.type("1", into: .red, in: hako)
 
                 hako.expectedErrors = ["macOS does not let Hako hear the keys"]
-                try Permission.control.takeBack()
+                try Permission.control.turnOff()
                 try await goBack()
                 try await PermissionsWindow.waitInFront(
                     hako, "Option+Tab shows them again once one is taken back")

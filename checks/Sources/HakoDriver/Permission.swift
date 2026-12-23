@@ -15,10 +15,8 @@ public enum Permission: String, CaseIterable, Sendable {
 
     private static let record = "/Library/Application Support/com.apple.TCC/TCC.db"
 
-    /// Twice, as macOS hears of a change of its record before the change is whole. It then
-    /// can keep what it read there, and give Hako no titles of windows until the next change.
     public func give() throws {
-        for _ in 0..<2 { try write(allowed: true) }
+        try write(allowed: true)
         if self == .seeScreen { try Self.askNoMore() }
     }
 
@@ -45,14 +43,9 @@ public enum Permission: String, CaseIterable, Sendable {
     private static func change(_ statement: String) throws {
         try HakoApp.requireCI()
         try run("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record, statement])
-    }
-
-    /// Takes it from a Hako that runs, which macOS tells at once. What is changed in its
-    /// record counts only for what asks anew.
-    public func takeBack() throws {
-        try HakoApp.requireCI()
-        let service = rawValue.replacing("kTCCService", with: "")
-        try run("/usr/bin/tccutil", ["reset", service, try HakoApp.identifier()])
+        // macOS says so after each change of its own. What keeps an answer, as the window
+        // server does, asks again only then.
+        try run("/usr/bin/notifyutil", ["-p", "com.apple.tcc.access.changed"])
     }
 
     /// macOS asks the user the first time an app takes a picture of the screen, and again
