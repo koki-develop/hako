@@ -490,6 +490,36 @@ mod tests {
         assert_eq!(process.wait().unwrap().signal(), Some(libc::SIGALRM));
     }
 
+    /// The threads macOS runs queued work on block signals, and a process
+    /// inherits what the thread that starts it blocks.
+    #[test]
+    fn a_process_that_hangs_ends_itself_whichever_thread_starts_it() {
+        let starts = thread::spawn(|| {
+            // SAFETY: the set is filled before it is read, and only this thread
+            // blocks its signals.
+            unsafe {
+                let mut all = std::mem::zeroed();
+                libc::sigfillset(&mut all);
+                libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
+            }
+            plays(FINDS_NOTHING_IN_TIME).spawn().unwrap()
+        });
+        let mut process = starts.join().unwrap();
+        let started = Instant::now();
+        let ended = loop {
+            if let Some(status) = process.try_wait().unwrap() {
+                break status.signal();
+            }
+            if started.elapsed() > PATIENCE {
+                process.kill().unwrap();
+                process.wait().unwrap();
+                break None;
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(ended, Some(libc::SIGALRM));
+    }
+
     #[test]
     fn starts_hako_itself_to_read() {
         let command = this_executable("/Applications/Hako.app/Contents/MacOS/hako".as_ref(), 12);

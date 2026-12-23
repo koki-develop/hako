@@ -206,9 +206,15 @@ pub use imp::*;
 /// then: a thread of its own could not end one that hangs in macOS cleanly.
 pub fn end_this_process_after(limit: Duration) {
     let seconds = libc::c_uint::try_from(limit.as_secs()).unwrap_or(libc::c_uint::MAX);
-    // SAFETY: it takes any number, and nothing here handles or blocks the
-    // signal it sends, which ends the process.
+    // SAFETY: the set is emptied before it is used, and nothing here handles
+    // the signal, which ends the process.
     unsafe {
+        // The process has what the thread that started it blocks, and the ones
+        // macOS runs queued work on block this too.
+        let mut signal = std::mem::zeroed();
+        libc::sigemptyset(&mut signal);
+        libc::sigaddset(&mut signal, libc::SIGALRM);
+        libc::pthread_sigmask(libc::SIG_UNBLOCK, &signal, std::ptr::null_mut());
         libc::alarm(seconds);
     }
 }
