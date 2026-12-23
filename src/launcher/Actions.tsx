@@ -40,21 +40,19 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
     (items?.[selected] ?? menu)?.focus();
   }, [selected]);
 
-  // A click elsewhere only closes the list, as with the menus of macOS, and does
+  // A press elsewhere only closes the list, as with the menus of macOS, and does
   // nothing to what it lands on. The button that opens the list closes it by
   // itself.
   useEffect(() => {
-    function closeFromElsewhere(event: MouseEvent) {
-      const { target } = event;
+    function closeFromElsewhere({ target }: MouseEvent) {
       if (!(target instanceof Element) || menuRef.current?.contains(target)) return;
       if (target.closest('[aria-haspopup="menu"]')) return;
-      event.stopPropagation();
+      dropClick();
       onClose();
     }
 
-    // On the way down, before the page hears of it.
-    document.addEventListener("click", closeFromElsewhere, true);
-    return () => document.removeEventListener("click", closeFromElsewhere, true);
+    document.addEventListener("mousedown", closeFromElsewhere);
+    return () => document.removeEventListener("mousedown", closeFromElsewhere);
   }, [onClose]);
 
   function handleKeyDown(event: KeyboardEvent) {
@@ -62,7 +60,7 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
     if (step !== 0) {
       event.preventDefault();
       const from = selected < 0 && step < 0 ? actions.length : selected;
-      setSelected(Math.min(Math.max(from + step, 0), actions.length - 1));
+      setSelected(Math.max(Math.min(from + step, actions.length - 1), 0));
       return;
     }
 
@@ -116,4 +114,16 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
       ))}
     </div>
   );
+}
+
+// Keeps the click that ends the current press from the page. A press can end in
+// none, as one of the right button does, so the next press is let through again.
+function dropClick() {
+  const press = new AbortController();
+  const options = { capture: true, signal: press.signal };
+  document.addEventListener("click", (event) => event.stopPropagation(), {
+    ...options,
+    once: true,
+  });
+  document.addEventListener("mousedown", () => press.abort(), options);
 }

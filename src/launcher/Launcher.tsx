@@ -84,8 +84,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const emptyAnswer = useRef(NO_ANSWER);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
-  // Counts what opens and closes the actions, so that a late answer opens nothing.
-  const openCount = useRef(0);
+  // The item Rust was asked for the actions of, until it answers or something else
+  // was done meanwhile.
+  const asking = useRef<Hit>(undefined);
   const windowHeight = useRef(INPUT_HEIGHT);
   // Whether the page showed this screen as it was last drawn.
   const shown = useRef(showing);
@@ -115,7 +116,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // Empties the input, and lists every item at once with the list for an empty
   // input it had last, until the new one comes.
   const empty = useCallback(() => {
-    openCount.current++;
+    asking.current = undefined;
     setOpen(undefined);
     setQuery("");
     setResults(fresh("", emptyAnswer.current));
@@ -196,16 +197,15 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   }
 
   async function openActions(hit: Hit) {
-    const asked = ++openCount.current;
+    asking.current = hit;
     setResults((current) => ({ ...current, picked: true }));
     const actions = await itemActions(hit.id);
-    if (asked === openCount.current) setOpen({ hit, actions });
+    if (asking.current !== hit) return;
+    asking.current = undefined;
+    setOpen({ hit, actions });
   }
 
-  const close = useCallback(() => {
-    openCount.current++;
-    setOpen(undefined);
-  }, []);
+  const close = useCallback(() => setOpen(undefined), []);
 
   // Rust hides the launcher, which closes the actions.
   function act(action: ItemAction) {
@@ -225,6 +225,15 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       return;
     }
 
+    const step = selectionStep(event);
+    const opens = isPressed(event, OPEN_ACTIONS);
+
+    // These are meant for the actions, which are about to open.
+    if (asking.current && (event.key === "Enter" || opens || step !== 0)) {
+      event.preventDefault();
+      return;
+    }
+
     if (event.key === "Enter") {
       const hit = selectedHit(results);
       if (!hit) return;
@@ -233,14 +242,13 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       return;
     }
 
-    if (isPressed(event, OPEN_ACTIONS)) {
+    if (opens) {
       event.preventDefault();
       const hit = selectedHit(results);
       if (hit && !event.repeat) void openActions(hit);
       return;
     }
 
-    const step = selectionStep(event);
     if (step === 0) return;
     // Otherwise the input would move its cursor as well.
     event.preventDefault();
@@ -254,7 +262,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const selected = selectedHit(results);
   const pointedAt = visible ? selected : undefined;
 
-  // The app is gone from the list, or the selection moved on before Rust answered.
+  // The app is gone from the list.
   if (open && open.hit.id !== selected?.id) setOpen(undefined);
 
   usePointAt(inputRef, pointedAt && rowId(pointedAt));
@@ -280,7 +288,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         placeholder="検索"
         value={query}
         onChange={(event) => {
-          openCount.current++;
+          asking.current = undefined;
           setQuery(event.target.value);
           search(event.target.value);
         }}

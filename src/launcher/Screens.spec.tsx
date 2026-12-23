@@ -813,7 +813,7 @@ test("closes the actions alone on Command+K, Escape or a press elsewhere", async
   const ways = [
     () => press(COMMAND_K),
     () => press({ key: "Escape" }),
-    async () => void fireEvent.click(screen.getByRole("region")),
+    async () => void fireEvent.mouseDown(screen.getByRole("region")),
   ];
   for (const close of ways) {
     await press(COMMAND_K);

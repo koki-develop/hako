@@ -29,11 +29,12 @@ extension Checks {
 
                 try await openActions(hako, of: "TextEdit", ["アクションはありません"])
                 try await Keyboard.press(.escape)
-                try await waitView(hako, "Escape goes back to the text typed") {
-                    $0.input == "textedit"
+                try await wait(for: "Escape closes the list of actions", in: hako) {
+                    Accessibility.actions(in: hako) == nil
                 }
                 try check(
-                    Accessibility.actions(in: hako) == nil, "Escape closes the list of actions")
+                    Accessibility.view(of: hako)?.input == "textedit",
+                    "the text typed is there still")
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape again hides the launcher")
             }
@@ -72,6 +73,7 @@ extension Checks {
                     try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了"])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
                     try await wait(for: "HakoTwin2 stops", in: hako) {
                         !apps.isRunning("HakoTwin2")
                     }

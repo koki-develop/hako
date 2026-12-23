@@ -1581,6 +1581,7 @@ test("says so when nothing else can be done with an app", async () => {
   expect(menu()?.textContent).toBe("アクションはありません");
 
   await pressInMenu({ key: "ArrowDown" });
+  expect(document.activeElement?.role).toBe("menuitem");
   await pressInMenu({ key: "Enter" });
   expect(callsOf("act_on_item")).toEqual([]);
   expect(callsOf("run_item")).toEqual([]);
@@ -1605,15 +1606,34 @@ test.each([
   expect(callsOf("hide_launcher")).toEqual([]);
 });
 
-test("only closes the actions on a click elsewhere, also on another app", async () => {
+// Presses the button of the mouse on an element, and lets go.
+async function click(element: Element, button = 0) {
+  await act(async () => void fireEvent.mouseDown(element, { button }));
+  if (button === 0) await act(async () => void fireEvent.click(element));
+}
+
+test.each([
+  ["another app", () => screen.getAllByRole("option")[1]],
+  ["the input", searchInput],
+])("only closes the actions on a press on %s", async (_, target) => {
   await start();
   await pressCommandK();
-  await act(async () => void fireEvent.click(screen.getAllByRole("option")[1]));
+  await click(target());
   expect(menu()).toBeNull();
   expect(document.activeElement).toBe(searchInput());
   expect(callsOf("run_item")).toEqual([]);
 
-  await act(async () => void fireEvent.click(screen.getAllByRole("option")[1]));
+  await click(screen.getAllByRole("option")[1]);
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: calendar.id }]);
+});
+
+test("closes the actions on a right click, after which a click opens an app", async () => {
+  await start();
+  await pressCommandK();
+  await click(searchInput(), 2);
+  expect(menu()).toBeNull();
+
+  await click(screen.getAllByRole("option")[1]);
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: calendar.id }]);
 });
 
@@ -1626,18 +1646,31 @@ test("closes the actions once the app is gone from the list", async () => {
   expect(document.activeElement).toBe(searchInput());
 });
 
-test.each([
-  ["the selection moved on", async () => void press({ key: "ArrowDown" })],
-  ["text was typed", () => type("n")],
-])("opens no actions when %s before Rust said what they are", async (_, change) => {
+test("opens no app and moves nothing by the keys pressed before the actions are there", async () => {
   let list: (found: string[]) => void = () => {};
   actions = () => new Promise((resolve) => (list = resolve));
   await start();
   await pressCommandK();
-  await change();
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  await pressCommandK();
+  expect(callsOf("run_item")).toEqual([]);
+
+  await act(async () => list(["quit"]));
+  expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: numbers.id }]);
+  expect(menuItems()).toEqual(["終了"]);
+});
+
+test("opens no actions when text was typed before they are there", async () => {
+  let list: (found: string[]) => void = () => {};
+  actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  await pressCommandK();
+  await type("n");
   await act(async () => list(["quit"]));
   expect(menu()).toBeNull();
-  expect(document.activeElement).toBe(searchInput());
+  press({ key: "Enter" });
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
 });
 
 test("opens no actions with no app selected, and none while an input method composes", async () => {
