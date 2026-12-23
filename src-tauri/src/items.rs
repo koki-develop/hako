@@ -15,9 +15,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::calculation::{self, Reading};
 use crate::launcher;
 use crate::search::{self, Rank, Searchable};
-use crate::usage::{self, Usage};
+use crate::usage::{self, Usage, Weights};
 
 /// Tells the webview the items of a source have changed, so it searches again
 /// with what is typed.
@@ -180,7 +181,7 @@ impl Item {
             }
         }
         Item {
-            id: format!("{kind}:{key}"),
+            id: id(kind, key),
             name,
             place: None,
             keys,
@@ -188,6 +189,11 @@ impl Item {
             rank: Rank::First,
             icon,
         }
+    }
+
+    /// The same item, shown as `name`, which it is not found by.
+    pub fn shown_as(self, name: String) -> Item {
+        Item { name, ..self }
     }
 
     /// The same item, shown with where it is.
@@ -211,12 +217,15 @@ impl Item {
         Item { rank, ..self }
     }
 
-    #[cfg(test)]
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    #[cfg(test)]
+    /// What its source knows it by.
+    pub fn key(&self) -> &str {
+        self.id.split_once(':').map_or("", |(_, key)| key)
+    }
+
     pub fn icon(&self) -> &str {
         &self.icon
     }
@@ -245,11 +254,13 @@ impl Searchable for Item {
 /// What the webview gets for a search: the items found, and whether every
 /// source had listed its items, so that the list is the one Hako has and not
 /// the one it has while it starts. While nothing is typed, the sources that are
-/// not waited for do not count.
+/// not waited for do not count. What was typed as a calculation is beside the
+/// items and not one of them: it has no id, as an id is kept and recorded.
 #[derive(Debug, Serialize)]
 pub struct Answer {
     hits: Vec<Hit>,
     complete: bool,
+    calculation: Reading,
 }
 
 /// An item as the webview gets it.
@@ -274,6 +285,11 @@ impl From<&Item> for Hit {
             icon: item.icon.clone(),
         }
     }
+}
+
+/// The id of the item of `kind` that its source knows by `key`.
+pub fn id(kind: &str, key: &str) -> String {
+    format!("{kind}:{key}")
 }
 
 /// The kind and the key in an item's id. The key may hold ':' itself.
@@ -366,19 +382,42 @@ impl Items {
             .into_iter()
             .map(Hit::from)
             .collect();
+        let calculation = calculation::read(query, calculation::LIMIT);
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();
-        Answer { hits, complete }
+        Answer {
+            hits,
+            complete,
+            calculation,
+        }
+    }
+
+    /// The items of `kind` as they are now, for a page that lists them alone.
+    pub fn of_kind(&self, kind: &str) -> Listed {
+        self.source(kind)
+            .map_or_else(Listed::not_yet, |source| source.listed())
+    }
+
+    /// How much each item was used lately.
+    pub fn weights(&self) -> Weights {
+        self.usage.weights(usage::now())
+    }
+
+    fn source(&self, kind: &str) -> Option<&dyn Source> {
+        self.sources
+            .iter()
+            .find(|source| source.kind() == kind)
+            .map(AsRef::as_ref)
     }
 
     /// The source that runs the item with `id`, and its key there.
     fn route<'a>(&self, id: &'a str) -> Result<(&dyn Source, &'a str), String> {
         let (kind, key) = parse(id)?;
-        let Some(source) = self.sources.iter().find(|source| source.kind() == kind) else {
+        let Some(source) = self.source(kind) else {
             return Err(format!("no source runs items of kind {kind}"));
         };
-        Ok((source.as_ref(), key))
+        Ok((source, key))
     }
 }
 
@@ -389,6 +428,12 @@ pub fn refresh(app: &AppHandle) {
     }
 }
 
+/// Has every source bring its items up to date, for a page that shows some of them.
+#[tauri::command]
+pub fn refresh_items(app: AppHandle) {
+    refresh(&app);
+}
+
 /// Tells the webview the items of a source have changed.
 pub fn changed(app: &AppHandle) {
     if let Err(error) = app.emit(CHANGED_EVENT, ()) {
@@ -396,8 +441,8 @@ pub fn changed(app: &AppHandle) {
     }
 }
 
-/// The items `query` finds, best first, and whether they were looked for among
-/// all there are.
+/// The items `query` finds, best first, whether they were looked for among all
+/// there are, and what it comes to as a calculation.
 #[tauri::command]
 pub fn search_items(app: AppHandle, items: State<Items>, query: String) -> Answer {
     items.search(&query, usage::now(), launcher::is_seen(&app))
@@ -770,6 +815,25 @@ mod tests {
         assert!(!answer.complete);
         // What the others have listed is still found.
         assert_eq!(answer.hits.len(), 1);
+    }
+
+    #[test]
+    fn answers_what_a_calculation_comes_to_beside_the_items_it_finds() {
+        let items = sources(vec![fixed("app", &["2*3 Studio"])]);
+        let answer = |query| serde_json::to_value(items.search(query, NOW, true)).unwrap();
+
+        let calculated = answer("2*3");
+        assert_eq!(calculated["hits"][0]["name"], "2*3 Studio");
+        assert_eq!(
+            calculated["calculation"],
+            serde_json::json!({ "state": "answer", "shown": "6", "copied": "6" })
+        );
+        for (query, state) in [("2*", "unfinished"), ("studio", "other"), ("", "other")] {
+            assert_eq!(
+                answer(query)["calculation"],
+                serde_json::json!({ "state": state })
+            );
+        }
     }
 
     #[test]

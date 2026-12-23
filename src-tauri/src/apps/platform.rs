@@ -86,7 +86,7 @@ mod imp {
 }
 
 /// Linux builds are for checking and testing the code, so they name apps by
-/// their file.
+/// their file, and none runs.
 #[cfg(not(target_os = "macos"))]
 mod imp {
     use std::path::{Path, PathBuf};

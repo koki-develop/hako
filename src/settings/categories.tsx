@@ -4,10 +4,14 @@
 import type { ComponentType } from "react";
 
 import type { Settings } from "../useSettings";
+import Apps from "./Apps";
 import General from "./General";
 
-// What the page of a category gets: the settings, and how to change them.
-export type CategoryProps = Pick<Settings, "values" | "change" | "hotkeysChosen">;
+// What the page of a category gets: its name, the settings, and how to change them.
+export type CategoryProps = { name: string } & Pick<
+  Settings,
+  "values" | "change" | "hotkeysChosen"
+>;
 
 export type Category = {
   key: string;
@@ -23,5 +27,11 @@ export const categories: readonly [Category, ...Category[]] = [
     name: "一般",
     icon: "M10.3 8a2.3 2.3 0 1 1-4.6 0a2.3 2.3 0 1 1 4.6 0M12.7 8a4.7 4.7 0 1 1-9.4 0a4.7 4.7 0 1 1 9.4 0M8 1.6v1.7M8 12.7v1.7M1.6 8h1.7M12.7 8h1.7M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M12.5 3.5l-1.2 1.2M4.7 11.3l-1.2 1.2",
     Page: General,
+  },
+  {
+    key: "apps",
+    name: "アプリ",
+    icon: "M3.2 2h2.4a1.2 1.2 0 0 1 1.2 1.2v2.4a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 5.6V3.2A1.2 1.2 0 0 1 3.2 2M10.4 2h2.4A1.2 1.2 0 0 1 14 3.2v2.4a1.2 1.2 0 0 1-1.2 1.2h-2.4a1.2 1.2 0 0 1-1.2-1.2V3.2A1.2 1.2 0 0 1 10.4 2M3.2 9.2h2.4a1.2 1.2 0 0 1 1.2 1.2v2.4A1.2 1.2 0 0 1 5.6 14H3.2A1.2 1.2 0 0 1 2 12.8v-2.4a1.2 1.2 0 0 1 1.2-1.2M10.4 9.2h2.4a1.2 1.2 0 0 1 1.2 1.2v2.4a1.2 1.2 0 0 1-1.2 1.2h-2.4a1.2 1.2 0 0 1-1.2-1.2v-2.4a1.2 1.2 0 0 1 1.2-1.2",
+    Page: Apps,
   },
 ];
