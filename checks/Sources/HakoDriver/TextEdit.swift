@@ -37,6 +37,10 @@ public enum TextEdit {
         try osascript("tell application \"TextEdit\" to activate")
     }
 
+    public static func quit() throws {
+        try Desktop.quit(identifier)
+    }
+
     /// What the document holds, or nil while there is none to read.
     public static func text() -> String? {
         app().flatMap { Accessibility.find("AXTextArea", in: $0) }

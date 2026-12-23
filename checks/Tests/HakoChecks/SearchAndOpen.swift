@@ -21,7 +21,7 @@ extension Checks {
                     try Desktop.frontmostApp() == "TextEdit"
                 }
                 try await Launcher.waitHidden(hako, "opening an app hides the launcher")
-                try Desktop.quit("TextEdit")
+                try TextEdit.quit()
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(
                     hako, "Option+Space shows the launcher after an app was opened")
