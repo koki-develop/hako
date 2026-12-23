@@ -1,26 +1,45 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import type { Channel } from "@tauri-apps/api/core";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 
-import type { InUse } from "../backend";
-import type { Choosing } from "../useChoosing";
+import type { Hotkeys, InUse } from "../backend";
 import { HotkeyRow } from "./parts";
 
 const taken: InUse = { hotkey: "⇧ ⌘ V", by: "launcher", replaceable: true };
 
-function choosing(now: Partial<Choosing> = {}) {
-  return {
-    choosing: true,
-    inUse: null,
-    start: vi.fn(),
-    stop: vi.fn(),
-    replace: vi.fn(),
-    remove: vi.fn(),
-    ...now,
-  };
-}
+let calls: string[];
+// Says that the keys that were pressed are in use.
+let refuse: (inUse: InUse) => void;
+// Ends choosing with the hotkeys as they are then.
+let end: (hotkeys: Hotkeys) => Promise<void>;
 
-function show(hotkey: string | null, now: Choosing, required = false) {
-  render(<HotkeyRow name="履歴を開く" hotkey={hotkey} required={required} choosing={now} />);
+beforeEach(() => {
+  calls = [];
+  mockIPC((command, args) => {
+    calls.push(command);
+    if (command !== "choose_hotkey") return;
+    const { inUse } = args as { inUse: Channel<InUse> };
+    refuse = (told) => act(() => inUse.onmessage(told));
+    return new Promise((resolve) => {
+      end = (hotkeys) => act(async () => resolve(hotkeys));
+    });
+  });
+});
+
+// Hako has no other action yet, so the launcher stands in for one.
+function show(launcher: string | null, required = false) {
+  const onChosen = vi.fn();
+  render(
+    <HotkeyRow
+      name="履歴を開く"
+      action="launcher"
+      required={required}
+      hotkeys={{ launcher }}
+      onChosen={onChosen}
+    />,
+  );
+  return onChosen;
 }
 
 function field() {
@@ -37,52 +56,59 @@ function press(pressed: HTMLElement) {
   fireEvent.click(pressed);
 }
 
-test("an action without a hotkey says so, and can be given one", () => {
-  const now = choosing({ choosing: false });
-  show(null, now);
+test("an action without a hotkey says so, and can be given one", async () => {
+  const onChosen = show(null);
   expect(screen.getByRole("button", { name: "履歴を開く なし" })).toBe(field());
   press(field());
-  expect(now.start).toHaveBeenCalledTimes(1);
+  expect(field().textContent).toBe("キーを押してください");
+  await end({ launcher: "⌥ H" });
+  expect(onChosen).toHaveBeenCalledWith({ launcher: "⌥ H" });
 });
 
 test("the hotkey can be removed while it waits for keys", () => {
-  const now = choosing();
-  show("⇧ ⌘ V", now);
+  show("⇧ ⌘ V");
+  expect(button("なしにする")).toBeNull();
+  press(field());
   press(button("なしにする")!);
-  expect(now.remove).toHaveBeenCalledTimes(1);
-  expect(now.stop).not.toHaveBeenCalled();
+  expect(calls).toEqual(["choose_hotkey", "remove_hotkey"]);
   expect(document.activeElement).toBe(field());
 });
 
-test.each<[string, string | null, boolean, boolean]>([
-  ["it does not wait for keys", "⇧ ⌘ V", false, false],
-  ["there is none", null, true, false],
-  ["the action always has one", "⇧ ⌘ V", true, true],
-])("no hotkey can be removed when %s", (_when, hotkey, waits, required) => {
-  show(hotkey, choosing({ choosing: waits }), required);
+test.each<[string, string | null, boolean]>([
+  ["there is none", null, false],
+  ["the action always has one", "⇧ ⌘ V", true],
+])("no hotkey can be removed when %s", (_when, hotkey, required) => {
+  show(hotkey, required);
+  press(field());
   expect(button("なしにする")).toBeNull();
 });
 
-test("keys that are in use can be taken from the action that has them", () => {
-  const now = choosing({ inUse: taken });
-  show("⌥ H", now);
+test("keys that are in use can be taken from the action that has them", async () => {
+  show("⌥ H");
+  press(field());
+  refuse(taken);
   expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はランチャーで使用中");
   press(button("置き換える")!);
-  expect(now.replace).toHaveBeenCalledTimes(1);
-  expect(now.stop).not.toHaveBeenCalled();
+  expect(calls).toEqual(["choose_hotkey", "replace_hotkey"]);
   expect(document.activeElement).toBe(field());
+  await end({ launcher: "⇧ ⌘ V" });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a press on what is said, and not on a button, stops it", () => {
-  const now = choosing({ inUse: taken });
-  show("⌥ H", now);
+  show("⌥ H");
+  press(field());
+  refuse(taken);
   fireEvent.pointerDown(screen.getByRole("alert"));
-  expect(now.stop).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual(["choose_hotkey", "stop_choosing_hotkey"]);
 });
 
 // Tab ends the waiting, and they are gone then with the keyboard on them.
 test("Tab goes by the buttons that are there only while it waits", () => {
-  show("⌥ H", choosing({ inUse: taken }));
+  show("⌥ H");
+  press(field());
+  refuse(taken);
+  expect(button("置き換える")).not.toBeNull();
   const reached = screen.getAllByRole("button").filter((one) => one.tabIndex === 0);
   expect(reached).toEqual([field()]);
 });

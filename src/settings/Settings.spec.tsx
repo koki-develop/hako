@@ -327,7 +327,7 @@ test("waiting for keys, a press anywhere else stops it, and one on it does not",
 });
 
 test("keys that are in use are said until it ended, and nothing is offered that Rust would not do", async () => {
-  await startAtHotkeys();
+  await start();
   const answer = startChoosing();
   answer.inUse({ hotkey: "⌥ K", by: "launcher", replaceable: false });
   expect(screen.getByRole("alert").textContent).toBe("⌥ K はランチャーで使用中");
