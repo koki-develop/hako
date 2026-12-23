@@ -1,5 +1,4 @@
 //! What the launcher's page shows of the clipboard history, and deletes from it.
-//! What it takes out of it is in `take.rs`.
 //! Nothing gives it the history yet, as nothing keeps one.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,16 +10,13 @@ use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder};
 
-use super::NEEDED;
 use super::files::{self, BOOKMARK};
 use super::history::{History, Kind};
 use super::pictures::{Asked, asked_at};
 use super::platform;
 use super::shown::{Answer, Read, Shown, What, WholeOf};
-use super::take;
 use crate::icon::{Appearance, with_pool};
 use crate::launcher::{self, WINDOW_LABEL};
-use crate::permissions;
 use crate::store::Failure;
 use crate::usage;
 
@@ -35,59 +31,10 @@ const TIDY_AFTER: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub struct State {
     /// The history, once it is open.
-    pub(super) history: OnceLock<Arc<History>>,
+    history: OnceLock<Arc<History>>,
     shown: Shown,
     /// Counts the times the history was used, to tell whether it was since.
     used: AtomicU64,
-}
-
-/// The user asks for the history: shows it, or hides it when it is showing.
-/// Without the permissions their window opens in its place, and it goes once they
-/// are given: Hako would be the app that what they take is pasted into.
-pub fn toggle(app: &AppHandle) {
-    let screen = launcher::Screen::Clipboard;
-    if launcher::shows(app, screen) {
-        launcher::toggle(app, screen);
-        return;
-    }
-    permissions::once_read(app, move |app| {
-        if !permissions::are_given(app, &NEEDED) {
-            permissions::open(app, &NEEDED);
-        } else if permissions::is_open(app) {
-            permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
-        } else {
-            launcher::toggle(app, screen);
-        }
-    });
-}
-
-/// For a try on CI alone: keeps a history with a key that anyone can read here.
-pub fn start_for_the_checks(app: &AppHandle) {
-    struct Known;
-    impl super::history::key::Keychain for Known {
-        fn read(&self) -> Result<Option<super::history::key::Key>, String> {
-            super::history::key::Key::from_bytes(&[7; 32]).map(Some)
-        }
-        fn add(&self, _: &super::history::key::Key) -> Result<super::history::key::Added, String> {
-            Err("there is one".to_owned())
-        }
-    }
-    let (opens, tells) = (app.clone(), app.clone());
-    let followed = super::Clipboard::follow(
-        move || {
-            let folder = opens.path().app_data_dir().map_err(|e| e.to_string())?;
-            let history = History::open(&folder.join("clipboard"), &Known, usage::now())?;
-            let history = Arc::new(history);
-            let _ = opens.state::<State>().history.set(Arc::clone(&history));
-            log::info!("the history is open");
-            Ok(history)
-        },
-        move |id| converted(&tells, id),
-    );
-    match followed {
-        Ok(followed) => drop(app.state::<take::State>().followed.set(followed)),
-        Err(error) => log::error!("failed to follow the clipboard: {error}"),
-    }
 }
 
 /// The page turns to the history, as the turn `round`, so it is read.
@@ -142,6 +89,7 @@ fn read_all(history: &History, now: i64) -> Result<Vec<Read>, Failure> {
 }
 
 /// A clip has a new smaller image, which the page shows if it shows the clip.
+#[expect(dead_code, reason = "the clipboard history is to tell it")]
 pub fn converted(app: &AppHandle, id: i64) {
     let state = app.state::<State>();
     let Some(history) = state.history.get() else {
@@ -162,7 +110,6 @@ pub fn converted(app: &AppHandle, id: i64) {
 
 /// The page turns away from the history.
 pub fn turn_away(app: &AppHandle) {
-    take::stop(app);
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.shown.close();
@@ -189,8 +136,6 @@ pub struct Clip {
     /// The name of the app it was copied from, unless macOS does not know it any
     /// more.
     app: Option<String>,
-    /// Whether it is a text that can be pasted without its styles.
-    styled: bool,
 }
 
 /// The whole of what was copied, with where the words of the query are in it, or
@@ -199,16 +144,11 @@ pub struct Clip {
 pub async fn read_clip(app: AppHandle, id: i64, query: String) -> Result<Option<Clip>, String> {
     in_the_background(move || {
         let home = home(&app);
-        let state = app.state::<State>();
-        let whole = state.shown.whole(id, &query, home.as_deref())?;
+        let whole = app
+            .state::<State>()
+            .shown
+            .whole(id, &query, home.as_deref())?;
         Some(Clip {
-            styled: state.history.get().is_some_and(|history| {
-                history.has_styles(id).unwrap_or_else(|error| {
-                    let error = error.into_message();
-                    log::error!("failed to read whether a text has styles: {error}");
-                    false
-                })
-            }),
             shows: whole.shows,
             app: whole.source_app.as_deref().and_then(platform::app_name),
         })

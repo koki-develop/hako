@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Permission, PermissionState } from "./backend";
 import { Permissions } from "./Permissions";
-import { usePermissions } from "./usePermissions";
 
 const control: PermissionState = {
   permission: "controlApps",
@@ -47,15 +46,8 @@ async function pass(ms: number) {
   await act(() => vi.advanceTimersByTimeAsync(ms));
 }
 
-// The screen as the first start has it.
-function Page() {
-  const { shown, press } = usePermissions();
-  const button = { given: "次へ", missing: "あとで" };
-  return <Permissions shown={shown} press={press} button={button} leave={next} />;
-}
-
 async function start() {
-  const page = render(<Page />);
+  const page = render(<Permissions next={next} />);
   await pass(0);
   return page;
 }

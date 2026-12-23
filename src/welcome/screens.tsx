@@ -4,11 +4,11 @@
 
 import { type ComponentType, useCallback, useRef } from "react";
 
-import { Button, Buttons, Words } from "../parts";
 import { useChoosing } from "../useChoosing";
 import type { Settings } from "../useSettings";
 import { Caps, EmptyCaps } from "./Caps";
 import { keysOf } from "./keys";
+import { Button, Buttons, Words } from "./parts";
 import { useHeld } from "./useHeld";
 
 type ScreenProps = Pick<Settings, "values" | "change" | "changed"> & {

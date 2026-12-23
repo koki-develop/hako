@@ -61,10 +61,7 @@ pub fn look() {
     // One at a time, so that an answer from before does not come last.
     static LOOKING: Mutex<()> = Mutex::new(());
     let _looking = LOOKING.lock().unwrap_or_else(PoisonError::into_inner);
-    let started = std::time::Instant::now();
-    let told = run(TELL);
-    log::info!("probe: asking took {} ms", started.elapsed().as_millis());
-    match told {
+    match run(TELL) {
         Ok(status) => match Control::of(status) {
             Some(control) if control != known() => {
                 log::info!("the apps Hako may control are others now: {control:?}");
@@ -80,16 +77,7 @@ pub fn look() {
 /// Has macOS ask the user, which leads them to System Settings.
 pub fn ask() {
     std::thread::spawn(|| {
-        // For a try: every second time the process that asks stays a while.
-        static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
-        let time = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let argument = if time.is_multiple_of(2) {
-            "--probe-ask-and-stay"
-        } else {
-            ASK
-        };
-        log::info!("probe: asks with {argument}");
-        if let Err(error) = run(argument) {
+        if let Err(error) = run(ASK) {
             log::error!("could not have macOS ask for a permission: {error}");
         }
     });
@@ -115,11 +103,6 @@ pub fn answer_if_asked(mut arguments: impl Iterator<Item = String>) -> Option<i3
         TELL => Some(platform::control().code()),
         ASK => {
             platform::ask_to_control_apps();
-            Some(0)
-        }
-        "--probe-ask-and-stay" => {
-            platform::ask_to_control_apps();
-            std::thread::sleep(std::time::Duration::from_secs(6));
             Some(0)
         }
         _ => None,

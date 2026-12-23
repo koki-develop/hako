@@ -5,7 +5,7 @@
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,7 +42,6 @@ pub enum What {
 
 pub struct Recorder {
     reading: Arc<Mutex<Reading>>,
-    unread: Arc<Unread>,
     found: Sender<(Found, i64)>,
 }
 
@@ -51,30 +50,6 @@ struct Reading {
     /// The count of the newest copy: an older one is not worth reading.
     newest: Option<i64>,
     process: Option<Child>,
-}
-
-/// How many copies were found and are not read yet. Each is gone from the
-/// clipboard once something else is put there.
-#[derive(Default)]
-pub struct Unread {
-    count: Mutex<usize>,
-    changed: Condvar,
-}
-
-impl Unread {
-    /// Waits until every copy is read, or not worth reading any more, but not
-    /// longer than `limit`.
-    pub fn wait(&self, limit: Duration) {
-        let count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = self
-            .changed
-            .wait_timeout_while(count, limit, |count| *count > 0);
-    }
-
-    fn change(&self, change: impl FnOnce(&mut usize)) {
-        change(&mut self.count.lock().unwrap_or_else(PoisonError::into_inner));
-        self.changed.notify_all();
-    }
 }
 
 impl Recorder {
@@ -88,19 +63,15 @@ impl Recorder {
         let reading = Arc::new(Mutex::new(Reading::default()));
         let (sender, copies) = mpsc::channel::<(Found, i64)>();
         let shared = Arc::clone(&reading);
-        let unread = Arc::<Unread>::default();
-        let left = Arc::clone(&unread);
         thread::spawn(move || {
             for (found, at) in copies {
                 if let Some(copied) = read_one(&shared, command(found.count), found, at) {
                     keep(copied);
                 }
-                left.change(|count| *count -= 1);
             }
         });
         Recorder {
             reading,
-            unread,
             found: sender,
         }
     }
@@ -116,13 +87,8 @@ impl Recorder {
                 log::error!("could not stop reading the copy before: {error}");
             }
         }
-        self.unread.change(|count| *count += 1);
         // It fails only once the thread panicked, which is in the record.
         let _ = self.found.send((found, usage::now()));
-    }
-
-    pub fn unread(&self) -> Arc<Unread> {
-        Arc::clone(&self.unread)
     }
 }
 
@@ -473,30 +439,6 @@ mod tests {
                 contents: vec![text],
                 whole: true
             }
-        );
-    }
-
-    #[test]
-    fn a_copy_is_waited_for_until_it_is_read_but_not_longer() {
-        let (recorder, kept) = recorder();
-        let unread = recorder.unread();
-        // There is nothing to wait for.
-        unread.wait(PATIENCE);
-
-        recorder.read(found(READS));
-        unread.wait(PATIENCE);
-        assert!(kept.try_recv().is_ok());
-
-        recorder.read(found(HANGS));
-        let started = Instant::now();
-        unread.wait(Duration::from_millis(50));
-        assert!(started.elapsed() < PATIENCE);
-        // The next copy ends the one that hangs, and is read then.
-        recorder.read(found(READS));
-        unread.wait(PATIENCE);
-        assert_eq!(
-            kept.try_iter().last().map(|copied| copied.source),
-            Some(safari())
         );
     }
 

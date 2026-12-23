@@ -48,20 +48,6 @@
   font-size: 14px;
 }
 
-/* What cannot be taken back is apart from the rest. */
-.action:not([data-danger]) + .action[data-danger] {
-  position: relative;
-  margin-top: 13px;
-}
-
-.action:not([data-danger]) + .action[data-danger]::before {
-  position: absolute;
-  inset: -7px 4px auto;
-  height: 1px;
-  background: color-mix(in srgb, CanvasText 14%, transparent);
-  content: "";
-}
-
 .action-name {
   flex: 1;
   min-width: 0;

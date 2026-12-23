@@ -11,7 +11,7 @@ use serde::Deserialize;
 use tauri::async_runtime::{Sender, channel};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::{keyboard, permissions, preferences, welcome};
+use crate::{launcher, permissions, preferences, welcome};
 use key::Hotkey;
 use listener::{End, Heard, Listener};
 use platform::{ThisMac, Told};
@@ -45,7 +45,7 @@ impl Action {
             Action::Launcher => {
                 log::info!("the hotkey of the launcher was pressed");
                 if !welcome::hotkey_pressed(app) {
-                    crate::clipboard::screen::toggle(app);
+                    launcher::toggle(app, launcher::Screen::Items);
                 }
             }
         }
@@ -96,7 +96,7 @@ pub fn name(app: &AppHandle, action: Action) -> String {
     let hotkey = listener(app).hotkey(action);
     hotkey
         .unwrap_or(action.default_hotkey())
-        .name(keyboard::printed)
+        .name(platform::printed)
 }
 
 /// Has the next key the user presses in the window become the hotkey of the
