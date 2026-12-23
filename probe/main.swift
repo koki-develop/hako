@@ -1,130 +1,25 @@
-// A probe, not for merge (DEV-398): the panes of System Settings, what is in
-// them, and whether each opens by its address.
+// A probe, not for merge (DEV-398): each thing in System Settings that has an
+// address, whether it opens, and whether opening it changes anything; and where
+// the search of System Settings gets what the files do not have.
 import AppKit
 import ApplicationServices
+import UniformTypeIdentifiers
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let fm = FileManager.default
 typealias Dict = [String: Any]
-
 func plist(_ path: String) -> Any? {
   guard let data = fm.contents(atPath: path) else { return nil }
   return try? PropertyListSerialization.propertyList(from: data, format: nil)
 }
-func plain(_ v: Any) -> Any {
-  if let d = v as? Dict { return d.mapValues(plain) }
-  if let a = v as? [Any] { return a.map(plain) }
-  if v is String || v is NSNumber { return v }
-  return String(describing: v).prefix(60).description
-}
-/// One line of JSON, gzipped and in base64: the log is read by a machine.
-func pack(_ name: String, _ v: Any) {
-  let raw = try! JSONSerialization.data(withJSONObject: plain(v), options: [.sortedKeys])
-  let file = NSTemporaryDirectory() + name
-  try! raw.write(to: URL(filePath: file))
-  let p = Process()
-  p.executableURL = URL(filePath: "/bin/bash")
-  p.arguments = ["-c", "gzip -9 -c '\(file)' | base64 -b 4000 | sed 's/^/@@\(name) /'"]
-  p.standardOutput = FileHandle.standardOutput
-  try! p.run()
-  p.waitUntilExit()
-}
-
-struct Pane {
-  let path: String
-  let id: String
-  let en: String
-  let info: Dict
-  var anchors: [(key: String, en: String)] = []
-}
-let extensionFolders = [
-  "/System/Library/ExtensionKit/Extensions",
-  "/System/Applications/System Settings.app/Contents/PlugIns",
-  "/System/Applications/System Settings.app/Contents/Extensions",
-  "/System/Library/PreferencePanes", "/Library/PreferencePanes",
-  NSHomeDirectory() + "/Library/PreferencePanes",
-]
-func resources(_ bundle: String) -> String { bundle + "/Contents/Resources" }
-/// The strings of a table in en and ja, from a .loctable or from the .lproj folders.
-func table(_ bundle: String, _ name: String) -> Dict {
-  var out: Dict = [:]
-  if let loc = plist(resources(bundle) + "/\(name).loctable") as? Dict {
-    for l in ["en", "ja", "en_GB"] { out[l] = loc[l] }
-    out["from"] = "loctable"
-  }
-  for l in ["en", "ja", "English", "Japanese", "Base"] where out[l] == nil {
-    if let s = plist(resources(bundle) + "/\(l).lproj/\(name).strings") { out[l] = s }
-  }
-  return out
-}
-func files(_ folder: String) -> [String] {
-  (fm.enumerator(atPath: folder)?.allObjects as? [String] ?? []).sorted()
-}
-func scan() -> [Pane] {
-  var panes: [Pane] = []
-  var dump: [Dict] = []
-  var points: [String: Int] = [:]
-  for folder in extensionFolders {
-    let names = ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).sorted()
-    print("\(folder): \(names.count)")
-    for name in names {
-      let path = folder + "/" + name
-      guard let info = plist(path + "/Contents/Info.plist") as? Dict else { continue }
-      let ex = info["EXAppExtensionAttributes"] as? Dict ?? [:]
-      let old = info["NSExtension"] as? Dict ?? [:]
-      let point = (ex["EXExtensionPointIdentifier"] ?? old["NSExtensionPointIdentifier"]) as? String ?? "none"
-      points[point, default: 0] += 1
-      guard point.lowercased().contains("settings") || name.hasSuffix(".prefPane") else { continue }
-      let id = info["CFBundleIdentifier"] as? String ?? "?"
-      let names = table(path, "InfoPlist")
-      let en = names["en"] as? Dict ?? [:]
-      let shown = (en["CFBundleDisplayName"] ?? en["CFBundleName"] ?? info["CFBundleDisplayName"] ?? info["CFBundleName"]) as? String ?? ""
-      var terms: Dict = [:]
-      let all = files(resources(path))
-      for file in all where file.contains("searchTerms") {
-        guard let v = plist(resources(path) + "/" + file) else { terms[file] = "unreadable"; continue }
-        if file.contains(".lproj/") {
-          if file.hasPrefix("en.") || file.hasPrefix("ja.") || file.hasPrefix("Base.") { terms[file] = v }
-        } else if let d = v as? Dict, d["ja"] != nil {
-          terms[file] = ["en": d["en"] ?? "none", "ja": d["ja"] ?? "none"] as Dict
-        } else {
-          terms[file] = v
-        }
-      }
-      var pane = Pane(path: path, id: id, en: shown, info: info)
-      func collect(_ v: Any) {
-        for (key, value) in (v as? Dict ?? [:]).sorted(by: { $0.key < $1.key }) {
-          guard let value = value as? Dict else { continue }
-          if let strings = value["localizableStrings"] as? [Dict] {
-            for s in strings { pane.anchors.append((key, s["title"] as? String ?? "")) }
-          } else if key == "en" { collect(value) }
-        }
-      }
-      for (file, v) in terms.sorted(by: { $0.key < $1.key }) where !file.hasPrefix("ja.") { collect(v) }
-      panes.append(pane)
-      dump.append([
-        "path": path, "id": id, "point": point, "names": names, "terms": terms,
-        "info": info.filter { !$0.key.hasPrefix("DT") && $0.key != "BuildMachineOSBuild" },
-        "files": all.filter { !$0.contains(".lproj/") || $0.hasPrefix("ja.lproj/") || $0.hasPrefix("en.lproj/") }.prefix(80).map { $0 },
-        "display": fm.displayName(atPath: path),
-      ])
-    }
-  }
-  print("extension points with settings: \(points.filter { $0.key.lowercased().contains("settings") })")
-  pack("panes", dump)
-  let app = "/System/Applications/System Settings.app/Contents/Resources"
-  var own: Dict = ["files": files(app).filter { !$0.contains(".lproj/") }]
-  for f in files(app) where f.hasSuffix(".plist") { own[f] = plist(app + "/" + f) ?? "unreadable" }
-  pack("app", own)
-  return panes
-}
-
 func attribute(_ e: AXUIElement, _ n: String) -> AnyObject? {
   var v: AnyObject?
   return AXUIElementCopyAttributeValue(e, n as CFString, &v) == .success ? v : nil
 }
 func text(_ e: AXUIElement, _ n: String) -> String { attribute(e, n) as? String ?? "" }
-func children(_ e: AXUIElement) -> [AXUIElement] { attribute(e, "AXChildren") as? [AXUIElement] ?? [] }
+func children(_ e: AXUIElement) -> [AXUIElement] {
+  attribute(e, "AXChildren") as? [AXUIElement] ?? []
+}
 func frame(_ e: AXUIElement) -> CGRect {
   var p = CGPoint.zero
   var s = CGSize.zero
@@ -134,9 +29,15 @@ func frame(_ e: AXUIElement) -> CGRect {
 }
 let settingsID = "com.apple.systempreferences"
 func window() -> AXUIElement? {
-  guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: settingsID).first else { return nil }
-  let all = attribute(AXUIElementCreateApplication(app.processIdentifier), "AXWindows") as? [AXUIElement] ?? []
+  guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: settingsID).first
+  else { return nil }
+  let all =
+    attribute(AXUIElementCreateApplication(app.processIdentifier), "AXWindows") as? [AXUIElement]
+    ?? []
   return all.first { text($0, "AXIdentifier") == "Main" } ?? all.first
+}
+func running() -> NSRunningApplication? {
+  NSRunningApplication.runningApplications(withBundleIdentifier: settingsID).first
 }
 func walk(_ e: AXUIElement, _ depth: Int = 0, _ visit: (AXUIElement) -> Void) {
   if depth > 40 { return }
@@ -153,21 +54,27 @@ func words() -> [String: Bool] {
     guard f.minX > bounds.minX + 215, f.width > 0 else { return }
     for n in ["AXValue", "AXTitle", "AXDescription"] {
       let t = text(e, n)
-      if !t.isEmpty, t.count < 120 { out[t] = (out[t] ?? false) || bounds.contains(CGPoint(x: f.midX, y: f.midY)) }
+      if !t.isEmpty, t.count < 120 {
+        out[t] = (out[t] ?? false) || bounds.contains(CGPoint(x: f.midX, y: f.midY))
+      }
     }
   }
   return out
 }
-func sheets() -> Int { window().map { children($0).filter { text($0, "AXRole") == "AXSheet" }.count } ?? 0 }
+func sheets() -> Int {
+  window().map { children($0).filter { text($0, "AXRole") == "AXSheet" }.count } ?? 0
+}
 func open(_ address: String) -> String {
   guard let url = URL(string: address) else { return "bad address" }
   let done = DispatchSemaphore(value: 0)
   var said = "no answer"
   NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { app, error in
-    said = error.map { "\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? (app == nil ? "no app" : "ok")
+    said =
+      error.map { "\(($0 as NSError).domain) \(($0 as NSError).code)" }
+      ?? (app == nil ? "no app" : "ok")
     done.signal()
   }
-  _ = done.wait(timeout: .now() + 5)
+  _ = done.wait(timeout: .now() + 2)
   return said
 }
 func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
@@ -184,96 +91,275 @@ func title(_ wanted: String, _ seconds: Double) -> (String, Int) {
 }
 var pictures = 0
 func picture(_ name: String) {
-  guard pictures < 40, let w = window() else { return }
+  guard pictures < 45, let w = window() else { return }
   pictures += 1
   let f = frame(w)
   let file = NSTemporaryDirectory() + "s.jpg"
   let p = Process()
   p.executableURL = URL(filePath: "/bin/bash")
-  p.arguments = ["-c", "screencapture -x -t jpg -R\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height)) '\(file)' && sips -Z 480 -s formatOptions 35 '\(file)' >/dev/null && echo \"=== picture \(name) $(base64 -i '\(file)')\""]
+  p.arguments = [
+    "-c",
+    "screencapture -x -t jpg -R\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height)) '\(file)' && sips -Z 480 -s formatOptions 35 '\(file)' >/dev/null && echo \"=== picture \(name) $(base64 -i '\(file)')\"",
+  ]
   p.standardOutput = FileHandle.standardOutput
   p.standardError = FileHandle.nullDevice
   try? p.run()
   p.waitUntilExit()
 }
 func sidebar(_ label: String) {
-  guard let w = window() else { print("no window"); return }
+  guard let w = window() else {
+    print("no window")
+    return
+  }
   var rows: [String] = []
   walk(w) { e in
     let i = text(e, "AXIdentifier")
-    if i.contains("com.apple."), !text(e, "AXValue").isEmpty || !text(e, "AXTitle").isEmpty || !text(e, "AXDescription").isEmpty {
+    if i.contains("com.apple."),
+      !text(e, "AXValue").isEmpty || !text(e, "AXTitle").isEmpty
+        || !text(e, "AXDescription").isEmpty
+    {
       rows.append("\(i)=\(text(e, "AXValue"))|\(text(e, "AXTitle"))|\(text(e, "AXDescription"))")
     }
   }
   print("\(label): \(rows.joined(separator: " ; "))")
 }
-func icons(_ panes: [Pane]) {
-  let side = 64, across = 12
-  let rows = (panes.count + across - 1) / across
-  let sheet = NSImage(size: NSSize(width: side * across, height: side * rows))
-  let start = now()
+
+let scheme = "x-apple.systempreferences:"
+@discardableResult
+func shell(_ line: String) -> String {
+  let p = Process()
+  let pipe = Pipe()
+  p.executableURL = URL(filePath: "/bin/bash")
+  p.arguments = ["-c", line]
+  p.standardOutput = pipe
+  p.standardError = FileHandle.nullDevice
+  try? p.run()
+  let data = pipe.fileHandleForReading.readDataToEndOfFile()
+  p.waitUntilExit()
+  return String(decoding: data, as: UTF8.self)
+}
+/// Every setting there is, a line for each, but what changes by itself.
+func settings() -> Set<String> {
+  let own =
+    "/usr/bin/defaults read | grep -v -E 'NSWindow Frame|LastUsed|lastSeen|Timestamp|Date|NSNav|Recent'"
+  let hidden =
+    "for d in com.apple.universalaccess com.apple.Accessibility com.apple.speech.recognition.AppleSpeechRecognition.prefs com.apple.HearingAids com.apple.VoiceOver4/default; do /usr/bin/defaults read $d | sed \"s|^|$d|\"; done"
+  return Set((shell(own) + shell(hidden)).split(separator: "\n").map(String.init))
+}
+/// What else is on the screen or runs: another app, a dialog of macOS.
+func others() -> Set<String> {
+  let apps = NSWorkspace.shared.runningApplications.compactMap(\.localizedName)
+  let shown =
+    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    as? [Dict] ?? []
+  return Set(
+    apps.map { "app " + $0 }
+      + shown.compactMap { ($0[kCGWindowOwnerName as String] as? String).map { "window of " + $0 } }
+  )
+}
+func stop() {
+  running()?.forceTerminate()
+  let end = now() + 4
+  while running() != nil, now() < end { usleep(50_000) }
+}
+/// Opens the pane by itself and waits until it is there.
+func ready(_ pane: String) -> String {
+  _ = open(scheme + pane)
+  let end = now() + 8
+  while now() < end {
+    if let w = window(), !text(w, "AXTitle").isEmpty { break }
+    usleep(50_000)
+  }
+  usleep(400_000)
+  return window().map { text($0, "AXTitle") } ?? "no window"
+}
+func saysOfSheet() -> String {
+  guard let w = window(), let sheet = children(w).first(where: { text($0, "AXRole") == "AXSheet" })
+  else { return "" }
+  var said: [String] = []
+  walk(sheet) { e in
+    let role = text(e, "AXRole")
+    guard ["AXStaticText", "AXButton", "AXHeading"].contains(role) else { return }
+    let t =
+      [text(e, "AXTitle"), text(e, "AXValue"), text(e, "AXDescription")].first { !$0.isEmpty } ?? ""
+    if !t.isEmpty { said.append(role == "AXButton" ? "[\(t.prefix(40))]" : String(t.prefix(60))) }
+  }
+  return said.prefix(14).joined(separator: " / ")
+}
+
+struct Thing {
+  let pane: String
+  let key: String
+  let names: [String]
+}
+var things: [Thing] = []
+let folder = "/System/Library/ExtensionKit/Extensions"
+for name in ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).sorted() {
+  let path = folder + "/" + name
+  guard let info = plist(path + "/Contents/Info.plist") as? Dict,
+    let ex = info["EXAppExtensionAttributes"] as? Dict,
+    ex["EXExtensionPointIdentifier"] as? String == "com.apple.Settings.extension.ui",
+    let own = ex["SettingsExtensionAttributes"] as? Dict,
+    let file = own["searchTermsFileName"] as? String,
+    let terms = plist(path + "/Contents/Resources/ja.lproj/\(file).searchTerms") as? Dict,
+    let id = info["CFBundleIdentifier"] as? String
+  else { continue }
+  for (key, value) in terms.sorted(by: { $0.key < $1.key }) {
+    let strings = (value as? Dict)?["localizableStrings"] as? [Dict] ?? []
+    things.append(Thing(pane: id, key: key, names: strings.compactMap { $0["title"] as? String }))
+  }
+}
+_ = NSApplication.shared
+let start = now()
+let limit = Double(CommandLine.arguments[2])!
+
+func search() {
+  let title = ready("com.apple.Displays-Settings.extension")
+  print("window '\(title)'")
+  for query in [
+    "ホットコーナー", "ステージマネージャ", "スクリーンセーバ", "軌跡の速さ", "タップでクリック", "通知のプレビュー", "ストレージ", "Night Shift",
+    "容量",
+  ] {
+    guard let w = window() else {
+      print("no window")
+      return
+    }
+    var field: AXUIElement?
+    walk(w) {
+      if text($0, "AXSubrole") == "AXSearchField" || text($0, "AXRole") == "AXTextField",
+        field == nil
+      {
+        field = $0
+      }
+    }
+    guard let field else {
+      print("no search field")
+      return
+    }
+    AXUIElementSetAttributeValue(field, "AXFocused" as CFString, true as CFTypeRef)
+    let set = AXUIElementSetAttributeValue(field, "AXValue" as CFString, query as CFTypeRef)
+    AXUIElementPerformAction(field, "AXConfirm" as CFString)
+    usleep(1_500_000)
+    let bounds = frame(w)
+    var rows: [String] = []
+    walk(w) { e in
+      let f = frame(e)
+      guard f.minX < bounds.minX + 215, f.width > 0 else { return }
+      let t =
+        [text(e, "AXValue"), text(e, "AXTitle"), text(e, "AXDescription")].first { !$0.isEmpty }
+        ?? ""
+      if !t.isEmpty, !rows.contains(t) { rows.append(t) }
+    }
+    print("SEARCH \(query) (\(set.rawValue)): \(rows.prefix(24).joined(separator: " | "))")
+  }
+  picture("search")
+}
+
+func openAll(_ part: String) {
+  let mine = things.filter { ($0.pane.contains("Accessibility")) == (part == "accessibility") }
+  print("\(mine.count) of \(things.count) things")
+  var last = ""
+  var before = settings()
+  var known = others()
+  var batch: [String] = []
+  func compare(_ reason: String) {
+    let after = settings()
+    let new = after.subtracting(before)
+    let gone = before.subtracting(after)
+    if !new.isEmpty || !gone.isEmpty {
+      print(
+        "CHANGED \(reason) [\(batch.joined(separator: ", "))]: now \(new.sorted().prefix(12).map { String($0.prefix(140)) }) before \(gone.sorted().prefix(12).map { String($0.prefix(140)) })"
+      )
+    }
+    before = after
+    batch = []
+  }
+  for thing in mine {
+    if now() - start > limit {
+      print("OUT OF TIME at \(thing.pane) \(thing.key)")
+      break
+    }
+    if thing.pane != last || running() == nil {
+      last = thing.pane
+      print("AT \(thing.pane): \(ready(thing.pane))")
+    }
+    let began = now()
+    let key = thing.key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? thing.key
+    let said = open(scheme + thing.pane + "?" + key)
+    usleep(330_000)
+    let title = window().map { text($0, "AXTitle") } ?? "NO WINDOW"
+    let sheet = sheets() > 0
+    var state = "-"
+    if !sheet {
+      let seen = words()
+      state =
+        thing.names.contains { seen[$0] == true }
+        ? "IN SIGHT" : thing.names.contains { seen[$0] != nil } ? "out of sight" : "not there"
+    }
+    let around = others()
+    let extra = around.subtracting(known).filter {
+      !$0.contains("システム設定") && !$0.contains("System Settings")
+    }
+    known.formUnion(around)
+    batch.append(thing.key)
+    print(
+      "T \(thing.pane)?\(thing.key) \(thing.names.first ?? ""): \(said), '\(title)', \(state)\(sheet ? ", SHEET " + saysOfSheet() : "")\(extra.isEmpty ? "" : ", OTHERS " + extra.sorted().joined(separator: "; ")), \(Int((now() - began) * 1000)) ms"
+    )
+    if sheet || !extra.isEmpty || title == "NO WINDOW" || said != "ok" || now() - began > 3 {
+      picture("t-" + thing.key)
+      compare("after")
+      for other in extra where other.hasPrefix("app ") {
+        NSWorkspace.shared.runningApplications.first { "app " + ($0.localizedName ?? "") == other }?
+          .forceTerminate()
+      }
+      stop()
+    } else if batch.count >= 12 {
+      compare("in")
+    }
+  }
+  compare("in")
+  print("took \(Int(now() - start)) s")
+}
+
+/// The icons of some apps, to draw the design with.
+func appIcons() {
+  let paths = [
+    "System Settings", "Utilities/Screenshot", "Utilities/Screen Sharing",
+    "Utilities/VoiceOver Utility",
+    "Music", "Utilities/Audio MIDI Setup", "Shortcuts", "Photos", "VoiceMemos", "Notes",
+    "Utilities/Terminal",
+    "Utilities/Bluetooth File Exchange",
+  ].map { "/System/Applications/\($0).app" }
+  let kinds =
+    ["battery", "energy"].map { "com.apple.graphic-icon.\($0)" } + [
+      "com.apple.application-icon.siri-gen2", "com.apple.application-icon.icloud",
+      "com.apple.Touch-ID-Settings.Sidebar-touch-id",
+    ]
+  let icons =
+    paths.map { NSWorkspace.shared.icon(forFile: $0) }
+    + kinds.map { kind in
+      guard let type = UTType(kind) else {
+        print("no type \(kind)")
+        return NSImage(size: NSSize(width: 56, height: 56))
+      }
+      return NSWorkspace.shared.icon(for: type)
+    }
+  let sheet = NSImage(size: NSSize(width: 64 * icons.count, height: 64))
   sheet.lockFocus()
-  for (i, pane) in panes.enumerated() {
-    NSWorkspace.shared.icon(forFile: pane.path).draw(
-      in: NSRect(x: (i % across) * side + 4, y: (rows - 1 - i / across) * side + 4, width: 56, height: 56))
+  for (i, icon) in icons.enumerated() {
+    icon.draw(in: NSRect(x: i * 64 + 4, y: 4, width: 56, height: 56))
   }
   sheet.unlockFocus()
-  print("icons of \(panes.count) in \(Int((now() - start) * 1000)) ms, in order: \(panes.map(\.id).joined(separator: " "))")
-  if let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
-    print("=== picture icons \(png.base64EncodedString())")
+  if let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+    let png = rep.representation(using: .png, properties: [:])
+  {
+    print("=== picture apps \(png.base64EncodedString())")
   }
 }
 
-_ = NSApplication.shared
-let start = now()
-let panes = scan()
-print("scanned \(panes.count) in \(Int((now() - start) * 1000)) ms, \(panes.map(\.anchors.count).reduce(0, +)) things in them")
-guard CommandLine.arguments[1] == "open" else {
-  icons(panes)
-  exit(0)
+switch CommandLine.arguments[1] {
+case "search":
+  appIcons()
+  search()
+case let part: openAll(part)
 }
-let language = CommandLine.arguments[2]
-let scheme = "x-apple.systempreferences:"
-print("cold: \(open(scheme + "com.apple.Displays-Settings.extension")), \(title("Displays", 15))")
-usleep(1_500_000)
-sidebar("sidebar \(language)")
-print(open(scheme + "com.apple.systempreferences.GeneralSettings"), title("General", 3))
-usleep(500_000)
-sidebar("general \(language)")
-picture("general-\(language)")
-if language == "en" {
-  print("no such pane: \(open(scheme + "com.example.none")), then \(title("-", 1.5))")
-  picture("no-such-pane")
-  print("no such thing in it: \(open(scheme + "com.apple.Displays-Settings.extension?noSuchThing")), then \(title("Displays", 1.5))")
-}
-for pane in panes {
-  let said = open(scheme + pane.id)
-  if language != "en" {
-    let (shown, _) = title("-", 0.7)
-    print("PANE-\(language) \(pane.id): \(shown)")
-    continue
-  }
-  let (shown, took) = title(pane.en, 1.8)
-  usleep(250_000)
-  let top = words()
-  print("PANE \(pane.id): \(said), named '\(pane.en)', shows '\(shown)' after \(took) ms, \(top.count) words, \(sheets()) sheets, \(pane.anchors.count) things")
-  if shown != pane.en { picture(pane.id) }
-  // The ones not in sight as the pane opens tell most, so they go first.
-  var seen = Set<String>()
-  let distinct = pane.anchors.filter { seen.insert($0.key).inserted && !$0.en.isEmpty }
-  let hidden = distinct.filter { top[$0.en] != true }
-  let chosen = hidden.isEmpty ? [] : Set([0, hidden.count / 2, hidden.count - 1]).sorted().map { hidden[$0] }
-  print("  in sight at the top: \(distinct.count - hidden.count) of \(distinct.count)")
-  for thing in chosen {
-    let key = thing.key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? thing.key
-    let said = open(scheme + pane.id + "?" + key)
-    usleep(700_000)
-    let after = words()
-    let state = after[thing.en].map { $0 ? "IN SIGHT" : "out of sight" } ?? "not there"
-    print("  THING \(thing.key) '\(thing.en)': \(said), window '\(window().map { text($0, "AXTitle") } ?? "")', \(sheets()) sheets, \(state) (at the top: \(top[thing.en].map { $0 ? "in sight" : "out of sight" } ?? "not there"))")
-    if chosen.first?.key == thing.key, pane.id.contains("Displays") || pane.id.contains("Security") || pane.id.contains("Keyboard") || pane.id.contains("Accessibility") || pane.id.contains("Storage") || pane.id.contains("Desktop") {
-      picture("thing-\(pane.id)-\(thing.key)")
-    }
-  }
-}
-print("all of it took \(Int(now() - start)) s")
