@@ -1,0 +1,31 @@
+# A probe, not for merge (DEV-425): break the lock in six ways, and lock #74 too.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/dev-425-actions-lock-yf2w8m]
+
+jobs:
+  lock:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        env:
+          MISE_DISABLE_TOOLS: swift,rust,node
+      - run: probe/run.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHASEC_GITHUB_TOKEN: ${{ github.token }}
