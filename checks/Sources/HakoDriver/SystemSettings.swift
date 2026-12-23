@@ -194,6 +194,18 @@ public enum SystemSettings {
         return false
     }
 
+    /// How many sheets its windows have open.
+    public static func sheets() -> Int {
+        guard let app = process() else { return 0 }
+        return Accessibility.children(AXUIElementCreateApplication(app))
+            .flatMap(Accessibility.children)
+            .filter { Accessibility.attribute($0, "AXRole") as? String == "AXSheet" }.count
+    }
+
+    public static func open(_ address: String) throws {
+        try run("/usr/bin/open", [address])
+    }
+
     public static func quit() throws {
         try Desktop.quit(identifier)
     }
