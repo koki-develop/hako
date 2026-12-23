@@ -6,6 +6,8 @@ public final class TestApps {
     /// Where the apps leave their files.
     private let markers: URL
     private var bundles: [URL] = []
+    /// The apps that run until they are stopped.
+    private var staying: [String] = []
 
     public init() throws {
         markers = FileManager.default.temporaryDirectory
@@ -32,8 +34,9 @@ public final class TestApps {
     }
 
     /// Makes an app. With `icon`, its icon is a square of the test colour, and
-    /// without it the app has no icon of its own.
-    public func make(_ name: String, icon: Bool = false) throws {
+    /// without it the app has no icon of its own. With `running`, it runs until it is
+    /// stopped, under the identifier it is given.
+    public func make(_ name: String, icon: Bool = false, running identifier: String? = nil) throws {
         let bundle = Self.place(of: name)
         bundles.append(bundle)
         let contents = bundle.appending(path: "Contents")
@@ -67,7 +70,7 @@ public final class TestApps {
             \t<key>CFBundleExecutable</key>
             \t<string>run</string>
             \t<key>CFBundleIdentifier</key>
-            \t<string>com.example.\(name)</string>
+            \t<string>\(identifier ?? "com.example.\(name)")</string>
             \t<key>CFBundleName</key>
             \t<string>\(name)</string>
             \t<key>CFBundlePackageType</key>
@@ -80,7 +83,9 @@ public final class TestApps {
             to: contents.appending(path: "Info.plist"), atomically: true, encoding: .utf8)
         let executable = contents.appending(path: "MacOS/run")
         let marker = markers.appending(path: "opened-\(name)")
-        try "#!/bin/sh\ntouch \"\(marker.path)\"\n".write(
+        let stay = identifier == nil ? "" : "exec sleep 600\n"
+        if identifier != nil { staying.append(name) }
+        try "#!/bin/sh\necho $$ >\"\(marker.path)\"\n\(stay)".write(
             to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755], ofItemAtPath: executable.path)
@@ -94,6 +99,25 @@ public final class TestApps {
             at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
         bundles.append(bundle)
         try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
+    }
+
+    /// Opens an app without Hako, behind the app in front, and waits until it runs.
+    /// Always as a new one: macOS may take an app that runs with the same identifier
+    /// for it otherwise.
+    public func start(_ name: String) async throws {
+        try run("/usr/bin/open", ["-n", "-g", Self.place(of: name).path])
+        try await wait(for: "\(name) runs") { isRunning(name) }
+    }
+
+    /// Whether the app that was opened last under the name still runs.
+    public func isRunning(_ name: String) -> Bool {
+        process(of: name).map(Desktop.isAlive) ?? false
+    }
+
+    private func process(of name: String) -> pid_t? {
+        let marker = markers.appending(path: "opened-\(name)")
+        let text = try? String(contentsOf: marker, encoding: .utf8)
+        return text.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
     /// Removes one app, as if it were deleted while Hako listed it.
@@ -114,6 +138,9 @@ public final class TestApps {
     }
 
     public func removeAll() {
+        for name in staying where isRunning(name) {
+            if let process = process(of: name) { kill(process, SIGKILL) }
+        }
         for bundle in bundles {
             try? FileManager.default.removeItem(at: bundle)
         }
