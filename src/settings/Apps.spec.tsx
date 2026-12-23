@@ -278,6 +278,17 @@ test("an app that is gone says so, and can only lose its hotkey, with which its 
   expect(document.activeElement).toBe(search());
 });
 
+test("a double click on the button of an app that is gone leaves the hotkey of the next", async () => {
+  find = () => [gone("Zoom", "⌥ Z"), app("Slack", "⌥ S")];
+  await start();
+  find = () => [app("Slack", "⌥ S")];
+  press(within(row("Zoom")).getByRole("button", { name: "なしにする" }));
+  await settle();
+  // The row of the next app is where the first click was.
+  fireEvent.click(within(row("Slack")).getByRole("button", { name: "なしにする" }), { detail: 2 });
+  expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Zoom") }]);
+});
+
 test("apps that come and go while it is open move no other row", async () => {
   await start();
   find = () => [app("Arc"), app("Slack", "⌥ S"), gone("Zoom", "⌥ Z")];

@@ -222,8 +222,13 @@ extension Checks {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
-                try await Keyboard.press(.tab, .maskShift)
-                try await waitFocused(hotkey, hako, "Shift+Tab is pressed")
+                try await Keyboard.press(.space)
+                try await waitFocused("履歴を開く なし", hako, "Space is pressed on it")
+                try await Keyboard.press(.space)
+                try await waitChoosing(hako, of: .clipboardHistory)
+                try await Pressed.shiftCommandV.press()
+                try await waitHotkey(
+                    Pressed.shiftCommandV.name, hako, of: .clipboardHistory)
                 try await Keyboard.press(.space)
                 try await waitChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.press(.delete)

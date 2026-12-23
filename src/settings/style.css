@@ -247,14 +247,15 @@ button:focus-visible {
   flex: none;
 }
 
-/* As wide whatever it says, with the keys in the middle, so that nothing in it moves: the button
-   that removes it has room beside the longest. */
+/* As wide whatever it says, with the keys in the middle, so that nothing in it moves. Only a
+   hotkey of nearly every modifier and a long key goes under the button that removes it. */
 .hotkey {
   box-sizing: border-box;
   width: 130px;
   height: 24px;
   border-radius: 6px;
   background: color-mix(in srgb, CanvasText 9%, transparent);
+  white-space: nowrap;
   word-spacing: -2px;
 }
 
@@ -392,7 +393,7 @@ button.app-line:focus-visible {
   text-align: center;
 }
 
-/* In the hotkey, with room for it there. */
+/* In the hotkey, at its end. */
 .app > .cross {
   position: absolute;
   top: 12.5px;

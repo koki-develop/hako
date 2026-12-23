@@ -211,6 +211,7 @@ test("the hotkey there is stays in view while another is chosen, and can go", as
   expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを入力");
   fireEvent.keyDown(dialog()!, { key: "Alt", altKey: true });
   expect(dialog()?.textContent).toBe("メールのホットキー⌥ M⌥");
+  expect(screen.getByRole("img", { name: "キーを入力" }).textContent).toBe("⌥");
   fireEvent.keyUp(dialog()!, { key: "Alt" });
   expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを入力");
   fireEvent.click(screen.getByRole("button", { name: "なしにする" }));
