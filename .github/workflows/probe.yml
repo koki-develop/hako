@@ -1,0 +1,192 @@
+# A probe, not for merge.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/run-named-checks-axbdz8]
+
+jobs:
+  find-reuse:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.app.outputs.run }}
+    steps:
+      - id: app
+        run: echo "run=1" >>"$GITHUB_OUTPUT"
+  app-reuse:
+    needs: find-reuse
+    if: needs.find-reuse.outputs.run == ''
+    permissions: {}
+    uses: $/.github/workflows/_probe-app.yml
+    with:
+      broken: ""
+      name: probe-reuse
+  check-reuse:
+    needs: [find-reuse, app-reuse]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      actions: read # for the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo check
+  find-rebuild:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.app.outputs.run }}
+    steps:
+      - id: app
+        run: echo "run=" >>"$GITHUB_OUTPUT"
+  app-rebuild:
+    needs: find-rebuild
+    if: needs.find-rebuild.outputs.run == ''
+    permissions: {}
+    uses: $/.github/workflows/_probe-app.yml
+    with:
+      broken: ""
+      name: probe-rebuild
+  check-rebuild:
+    needs: [find-rebuild, app-rebuild]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      actions: read # for the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: probe-rebuild
+          path: dmg
+          run-id: ${{ needs.find-rebuild.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: cat dmg/app.txt
+  find-build-fails:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.app.outputs.run }}
+    steps:
+      - id: app
+        run: echo "run=" >>"$GITHUB_OUTPUT"
+  app-build-fails:
+    needs: find-build-fails
+    if: needs.find-build-fails.outputs.run == ''
+    permissions: {}
+    uses: $/.github/workflows/_probe-app.yml
+    with:
+      broken: "build"
+      name: probe-build-fails
+  check-build-fails:
+    needs: [find-build-fails, app-build-fails]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      actions: read # for the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo check
+  find-sign-fails:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.app.outputs.run }}
+    steps:
+      - id: app
+        run: echo "run=" >>"$GITHUB_OUTPUT"
+  app-sign-fails:
+    needs: find-sign-fails
+    if: needs.find-sign-fails.outputs.run == ''
+    permissions: {}
+    uses: $/.github/workflows/_probe-app.yml
+    with:
+      broken: "sign"
+      name: probe-sign-fails
+  check-sign-fails:
+    needs: [find-sign-fails, app-sign-fails]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      actions: read # for the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo check
+  find-find-fails:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.app.outputs.run }}
+    steps:
+      - id: app
+        run: exit 1
+  app-find-fails:
+    needs: find-find-fails
+    if: needs.find-find-fails.outputs.run == ''
+    permissions: {}
+    uses: $/.github/workflows/_probe-app.yml
+    with:
+      broken: ""
+      name: probe-find-fails
+  check-find-fails:
+    needs: [find-find-fails, app-find-fails]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      actions: read # for the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo check
+  verify-good:
+    permissions: {}
+    uses: $/.github/workflows/_probe-verify.yml
+    with:
+      macos: true
+      broken: ""
+      name: verify-good
+  verify-build-fails:
+    permissions: {}
+    uses: $/.github/workflows/_probe-verify.yml
+    with:
+      macos: true
+      broken: "build"
+      name: verify-build-fails
+  verify-old-fails:
+    permissions: {}
+    uses: $/.github/workflows/_probe-verify.yml
+    with:
+      macos: true
+      broken: "build-old"
+      name: verify-old-fails
+  verify-draft:
+    permissions: {}
+    uses: $/.github/workflows/_probe-verify.yml
+    with:
+      macos: false
+      broken: ""
+      name: verify-draft
+  # The real script, with the answer of GitHub.
+  find-app:
+    permissions:
+      contents: read
+      actions: read # for the artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/find-app.sh && cat "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,40 @@
+# A probe, not for merge.
+name: Probe verify
+permissions: {}
+defaults:
+  run:
+    shell: bash
+on:
+  workflow_call:
+    inputs:
+      macos:
+        type: boolean
+        default: true
+      broken:
+        type: string
+        default: ""
+      name:
+        type: string
+        required: true
+jobs:
+  lint:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo lint
+  app:
+    if: inputs.macos
+    permissions: {}
+    uses: $/.github/workflows/_probe-app.yml
+    with:
+      old: true
+      broken: ${{ inputs.broken }}
+      name: ${{ inputs.name }}
+  check:
+    needs: app
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo check

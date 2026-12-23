@@ -1,0 +1,52 @@
+# A probe, not for merge.
+name: Probe app
+permissions: {}
+defaults:
+  run:
+    shell: bash
+on:
+  workflow_call:
+    inputs:
+      old:
+        type: boolean
+        default: false
+      broken:
+        type: string
+        default: ""
+      name:
+        type: string
+        required: true
+jobs:
+  build:
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[[ "$BROKEN" != build ]]'
+        env:
+          BROKEN: ${{ inputs.broken }}
+  build-old:
+    if: inputs.old
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[[ "$BROKEN" != build-old ]]'
+        env:
+          BROKEN: ${{ inputs.broken }}
+  sign:
+    needs: [build, build-old]
+    if: ${{ !failure() && !cancelled() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[[ "$BROKEN" != sign ]] && echo app >app.txt'
+        env:
+          BROKEN: ${{ inputs.broken }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.name }}
+          path: app.txt
+          if-no-files-found: error
+          retention-days: 1
