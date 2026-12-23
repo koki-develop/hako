@@ -1,22 +1,13 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import {
-  onStepsChanged,
-  onStepsGiven,
-  readSteps,
-  stepsDrawn,
-  stepsFinished,
-  type StepsTo,
-} from "./backend";
+import { onStepsChanged, readSteps, stepsDrawn, type StepsTo } from "./backend";
 import { Hako, Press, Sign, Then } from "./parts";
-
-// How long the page shows that the permission is given.
-const GIVEN_MS = 1000;
 
 type Step = { key: string; shows: ReactNode };
 type Said = { heading: string; line?: string; steps?: Step[] };
 
-// What to press on macOS 27.3, by the names it gives its buttons in Japanese:
+// What to press on macOS 27.3, by the names its buttons have on the screen in
+// Japanese. Apple's page calls the second one 「システムの保護を回避」, which it is not:
 // https://support.apple.com/ja-jp/149699
 const add: Step[] = [
   {
@@ -29,7 +20,7 @@ const add: Step[] = [
       </>
     ),
   },
-  { key: "all apps", shows: <Press>システムの保護を回避</Press> },
+  { key: "all apps", shows: <Press>システム保護を上書き</Press> },
   {
     key: "each warning",
     shows: (
@@ -39,7 +30,6 @@ const add: Step[] = [
     ),
   },
   { key: "allow", shows: <Press alarming>システムとアプリの保護の上書きを許可</Press> },
-  { key: "confirm", shows: "Touch ID かパスワード" },
 ];
 
 const remove: Step = {
@@ -74,44 +64,33 @@ const says: Record<StepsTo, Said> = {
   },
 };
 
-// The small window beside System Settings: the steps to a permission, and then
-// that it is given.
+// The small window beside System Settings, with the steps to a permission.
 function Steps() {
   // Another object each time they are read: Rust waits for the height again,
   // also when the steps are the same.
   const [read, setRead] = useState<{ to: StepsTo | null }>({ to: null });
-  const [given, setGiven] = useState(false);
   const page = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const look = async () => {
       const to = await readSteps();
       setRead({ to });
-      setGiven(false);
     };
-    const listening = [onStepsChanged(() => void look()), onStepsGiven(() => setGiven(true))];
+    const listening = onStepsChanged(() => void look());
     void look();
-    return () => {
-      for (const one of listening) void one.then((stop) => stop());
-    };
+    return () => void listening.then((stop) => stop());
   }, []);
 
   useLayoutEffect(() => {
     if (read.to && page.current) void stepsDrawn(page.current.offsetHeight);
   }, [read]);
 
-  useEffect(() => {
-    if (!given) return;
-    const timer = setTimeout(() => void stepsFinished(), GIVEN_MS);
-    return () => clearTimeout(timer);
-  }, [given]);
-
   if (!read.to) return null;
   const { heading, line, steps } = says[read.to];
   return (
     <>
       <div className="title-bar" data-tauri-drag-region />
-      <main ref={page} data-given={given}>
+      <main ref={page}>
         <h1>{heading}</h1>
         {line && <p>{line}</p>}
         {steps && (
@@ -122,13 +101,6 @@ function Steps() {
           </ol>
         )}
       </main>
-      {given && (
-        <div className="given" role="img" aria-label="許可されました">
-          <svg viewBox="0 0 60 60">
-            <path d="M17.5 31.5L26 40l17-18.5" />
-          </svg>
-        </div>
-      )}
     </>
   );
 }

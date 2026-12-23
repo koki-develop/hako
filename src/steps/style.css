@@ -6,10 +6,9 @@
   --paper: light-dark(#fff, #1e1e1e);
   --quiet: light-dark(rgb(23 24 26 / 74%), rgb(244 244 245 / 76%));
   --rule: light-dark(rgb(23 24 26 / 10%), rgb(255 255 255 / 12%));
-  --press: light-dark(#e3e3e7, #55555a);
+  --press: light-dark(#e3e3e7, #3f3f42);
   --press-ink: light-dark(#1d1d1f, #fff);
-  --alarming: #d92d2a;
-  --square: light-dark(#ff3b1f, #ff4a2e);
+  --alarming: light-dark(#c81e1a, #ff6b64);
 }
 
 html,
@@ -41,10 +40,6 @@ main {
 
 main:has(ol) {
   padding-bottom: 16px;
-}
-
-main[data-given="true"] {
-  visibility: hidden;
 }
 
 h1 {
@@ -98,8 +93,8 @@ li::before {
 }
 
 .press.alarming {
-  background: var(--alarming);
-  color: #fff;
+  color: var(--alarming);
+  font-weight: 500;
 }
 
 .sign {
@@ -134,23 +129,4 @@ li::before {
 
 .hako .square {
   fill: #ff3b1f;
-}
-
-.given {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-}
-
-.given svg {
-  width: 96px;
-  height: 96px;
-  border-radius: 12px;
-  background: var(--square);
-  fill: none;
-  stroke: #fff;
-  stroke-width: 5.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
