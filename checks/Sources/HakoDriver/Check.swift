@@ -55,7 +55,8 @@ public func wait(
     }
 }
 
-/// Checks that `condition` holds every `interval` for as long as `duration`.
+/// Checks that `condition` holds every `interval` for as long as `duration`, and
+/// at the end of it.
 public func holds(
     _ what: String,
     in hako: Hako,
@@ -65,10 +66,12 @@ public func holds(
 ) async throws {
     let clock = ContinuousClock()
     let end = clock.now + duration
-    while clock.now < end {
+    while true {
         try check(hako.isRunning, "\(what): Hako is no longer running")
         try check(try condition(), what)
-        try await pause(interval, while: what)
+        let left = end - clock.now
+        if left <= .zero { break }
+        try await pause(min(interval, left), while: what)
     }
     say("ok: \(what)")
 }

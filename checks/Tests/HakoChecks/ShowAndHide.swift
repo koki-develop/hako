@@ -32,6 +32,9 @@ extension Checks {
                     lines: "the hotkey of the launcher was pressed")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await holds("the launcher stays", in: hako, for: .seconds(2)) {
+                    Launcher.windows(of: hako).count == 1
+                }
             }
         }
 

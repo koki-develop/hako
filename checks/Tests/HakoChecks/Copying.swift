@@ -232,7 +232,7 @@ private func copyInFinder(all count: Int, of folder: URL) async throws -> ReadCo
     }
     try Desktop.activateFinder()
     try await wait(for: "the Finder is in front") {
-        try Desktop.frontmostApp() == "Finder"
+        Desktop.isInFront("Finder")
     }
     return try await ReadCopy.after("a copy of \(count) files in the Finder") {
         let clock = ContinuousClock()

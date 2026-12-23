@@ -65,7 +65,7 @@ extension Checks {
                         try Desktop.closeAlerts() > 0
                     }
                     try await wait(for: "the alert is gone", in: hako) {
-                        try Desktop.alerts().isEmpty
+                        Desktop.hasNoAlerts()
                     }
                     try await typeInTextEdit("2", hako)
                 }

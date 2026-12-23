@@ -112,6 +112,7 @@ extension Checks {
                 case .command: try await Pointer.click(at: besideTheLauncher(hako), .maskCommand)
                 }
                 try await Launcher.waitHidden(hako, "\(click.testDescription) hides the launcher")
+                try await TextEdit.waitInFront(in: hako)
                 try await Keyboard.type("2")
                 try await TextEdit.wait(
                     toHold: "12", in: hako,
@@ -244,6 +245,7 @@ private func showAndType(_ hako: Hako) async throws {
 private func escapeAndType(_ text: String, _ hako: Hako, holding: String) async throws {
     try await Keyboard.press(.escape)
     try await Launcher.waitHidden(hako, "Escape hides the launcher")
+    try await TextEdit.waitInFront(in: hako)
     try await Keyboard.type(text)
     try await TextEdit.wait(toHold: holding, in: hako, "TextEdit has the keyboard back")
 }

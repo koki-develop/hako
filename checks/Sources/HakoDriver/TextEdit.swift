@@ -19,28 +19,37 @@ public enum TextEdit {
     public static func typeInEmptyDocument(_ text: String) async throws {
         try openEmptyDocument()
         try await wait(toHold: "", "TextEdit has an empty document")
-        try await HakoDriver.wait(
-            for: "TextEdit is in front",
-            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
-        ) {
-            try isOnScreen() && Desktop.frontmostApp() == "TextEdit"
-        }
+        try await waitInFront()
         try await Keyboard.type(text)
         try await wait(toHold: text, "TextEdit has the keyboard")
     }
 
-    /// Opens a document with styles, and waits until it is there.
+    /// Opens a document with styles, and waits until it is there and in front.
     public static func openDocument(rtf: String, holding text: String) async throws {
         let file = FileManager.default.temporaryDirectory
             .appending(path: "hako-styled-\(UUID().uuidString).rtf")
         try Data(rtf.utf8).write(to: file)
         try run("/usr/bin/open", ["-b", identifier, file.path])
         try await wait(toHold: text, "TextEdit has the document with styles")
+        try await waitInFront()
     }
 
     /// Brings TextEdit to the front as it is, without opening anything.
     public static func activate() throws {
         try osascript("tell application \"TextEdit\" to activate")
+    }
+
+    /// Waits until TextEdit is in front with a window on the screen, where what is
+    /// typed goes to it. The app that System Events names is TextEdit also while an
+    /// app without a Dock icon, such as Hako, is in front of it.
+    public static func waitInFront(in hako: Hako? = nil) async throws {
+        try await HakoDriver.wait(
+            for: "TextEdit is in front", in: hako,
+            seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+        ) {
+            guard isOnScreen(), let pid = process() else { return false }
+            return (try? Desktop.isInFront(pid)) == true
+        }
     }
 
     /// The process of TextEdit, or nil while it does not run.

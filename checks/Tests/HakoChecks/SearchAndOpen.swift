@@ -19,7 +19,7 @@ extension Checks {
                     "TextEdit is not in front before Enter")
                 try await Keyboard.press(.enter)
                 try await wait(for: "Enter opens the app in the first row", in: hako) {
-                    try Desktop.frontmostApp() == "TextEdit"
+                    Desktop.isInFront("TextEdit")
                 }
                 try await Launcher.waitHidden(hako, "opening an app hides the launcher")
                 try TextEdit.quit()
@@ -53,7 +53,7 @@ extension Checks {
                     Desktop.finderWindows() > 0
                 }
                 try await wait(for: "the Finder comes to the front", in: hako) {
-                    try Desktop.frontmostApp() == "Finder"
+                    Desktop.isInFront("Finder")
                 }
                 try await Launcher.waitHidden(hako, "opening the Finder hides the launcher")
                 // macOS says it opened after the launcher is hidden, and the record

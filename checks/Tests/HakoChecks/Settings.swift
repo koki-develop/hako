@@ -258,7 +258,7 @@ extension Checks {
                 }
                 try await Keyboard.press(.enter)
                 try await wait(for: "TextEdit comes forward", in: hako) {
-                    try Desktop.frontmostApp() == "TextEdit"
+                    Desktop.isInFront("TextEdit")
                 }
                 try await holds(
                     "the settings stay after an app was opened from the launcher", in: hako,
@@ -355,20 +355,15 @@ func showLauncher(_ hako: Hako) async throws {
 
 /// Waits until TextEdit is in front, types, and waits until it holds that too.
 func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
-    var before = ""
-    try await wait(
-        for: "TextEdit is in front", in: hako,
-        seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
-    ) {
-        // While macOS slides to its space, there may be no document to read.
-        guard try Desktop.frontmostApp() == "TextEdit", TextEdit.isOnScreen(),
-            let held = TextEdit.text()
-        else { return false }
-        before = held
-        return true
+    try await TextEdit.waitInFront(in: hako)
+    var before: String?
+    // While macOS slides to its space, there may be no document to read.
+    try await wait(for: "TextEdit has a document", in: hako) {
+        before = TextEdit.text()
+        return before != nil
     }
     try await Keyboard.type(text)
-    try await TextEdit.wait(toHold: before + text, in: hako, "TextEdit has the keyboard")
+    try await TextEdit.wait(toHold: (before ?? "") + text, in: hako, "TextEdit has the keyboard")
 }
 
 /// macOS slides to the space of the app in front, and does not say when it is

@@ -15,6 +15,18 @@ public enum Desktop {
         )
     }
 
+    /// Whether the app with the name is in front, as `frontmostApp` has it. While
+    /// macOS puts another app there, there may be none to ask for.
+    public static func isInFront(_ name: String) -> Bool {
+        (try? frontmostApp()) == name
+    }
+
+    /// Whether macOS shows no window for itself. One that closes while it is read
+    /// is still there.
+    public static func hasNoAlerts() -> Bool {
+        (try? alerts())?.isEmpty == true
+    }
+
     /// Whether the process is the one in front, with a Dock icon or without one,
     /// which System Events never names. AppKit tells this process only what it
     /// knew when its run loop last turned, so a new process asks.

@@ -204,7 +204,8 @@ private func withFirstStart(
             hako, "opened for the first time, Hako shows its window in front")
         try await waitStep(.hello, hako)
         try await holds(
-            "the launcher does not show with the window", in: hako, for: .milliseconds(500)
+            "the launcher does not show with the window", in: hako, for: .milliseconds(500),
+            every: .milliseconds(100)
         ) {
             Launcher.windows(of: hako).isEmpty
         }
