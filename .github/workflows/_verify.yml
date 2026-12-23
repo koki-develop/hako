@@ -67,6 +67,7 @@ jobs:
       - run: .github/scripts/check-agents.sh
       - run: .github/scripts/check-delete-stale-branches.sh
       - run: .github/scripts/check-passed-in-pull-request.sh
+      - run: .github/scripts/check-macos-plan.sh
       - run: .github/scripts/check-unique-names.sh
       - run: .github/scripts/unique-names.sh
       - run: bun run fmt:check
