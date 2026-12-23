@@ -54,11 +54,6 @@ jobs:
       - run: ghasec --online --format github-actions
         env:
           GHASEC_GITHUB_TOKEN: ${{ github.token }}
-      # ghasec passes a workflow that actions.lock lacks when it pins by SHA, and
-      # a locked commit that is not the one of its version.
-      - run: gh-actions-lock --verify
-        env:
-          GH_TOKEN: ${{ github.token }}
       - run: git ls-files -z '*.sh' | xargs -0 shellcheck
       - run: .github/scripts/check-update-settings.sh
       - run: .github/scripts/check-agents.sh
@@ -69,6 +64,13 @@ jobs:
       - run: bun run doctor
       - run: bun run typecheck
       - run: bun run test
+      # ghasec passes a workflow that actions.lock lacks when it pins by SHA, and
+      # a locked commit that is not the one of its version. This is the last step,
+      # as it fails while a branch has a throwaway workflow, and the others are to
+      # run even so.
+      - run: gh-actions-lock --verify
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # The formatting of the Swift checks, with the Swift of mise.toml that the
   # pre-commit hook formats them with on Linux. It is a download of 1.1 GB, so
