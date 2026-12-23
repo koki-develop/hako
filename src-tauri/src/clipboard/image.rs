@@ -82,7 +82,7 @@ impl About {
 
 /// What macOS does with images.
 pub trait Images {
-    /// None when it is no image macOS can read, or not all of one.
+    /// None when it is no image macOS can read.
     fn about(&self, data: &[u8]) -> Option<About>;
     /// The image as a PNG whose longer side is `side` at most.
     fn small(&self, data: &[u8], side: u32) -> Option<Vec<u8>>;

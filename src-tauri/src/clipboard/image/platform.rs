@@ -101,18 +101,20 @@ mod imp {
             .map(|(index, _)| index)
     }
 
-    /// Whether two of its images have the same size, so that they are not one
-    /// image in several.
+    /// Whether its images are not one image in several sizes: that has the same
+    /// shape in each, and no size twice.
     fn has_several_pages(source: &CGImageSource) -> bool {
         // SAFETY: it asks nothing of the caller.
         let count = unsafe { source.count() };
         let mut sizes: Vec<_> = (0..count)
             .filter_map(|index| page(source, index))
-            .map(|page| (page.width, page.height))
+            .map(|page| (u64::from(page.width), u64::from(page.height)))
             .collect();
         sizes.sort_unstable();
-        sizes.dedup();
-        sizes.len() < count
+        let is_another_page = |a: &(u64, u64), b: &(u64, u64)| a == b || a.0 * b.1 != b.0 * a.1;
+        sizes
+            .windows(2)
+            .any(|pair| is_another_page(&pair[0], &pair[1]))
     }
 
     /// One of the images in the data, as it is stored.
@@ -397,10 +399,12 @@ mod tests {
     #[test]
     fn a_tiff_that_a_png_cannot_show_stays_and_has_a_small_image() {
         let page = bitmap(40, 20, &srgb());
+        let cut = bitmap(40, 18, &srgb());
         // SAFETY: it is a constant of AppKit.
         let print = blank(40, 20, 4, false, unsafe { NSDeviceCMYKColorSpace });
         for (tiff, what) in [
             (tiff_of(&[&page, &page]), "two pages"),
+            (tiff_of(&[&page, &cut]), "two pages, one a little shorter"),
             (tiff_of(&[&print]), "a print"),
         ] {
             assert_eq!(Mac.png(&tiff), None, "{what}");
