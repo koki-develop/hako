@@ -9,9 +9,24 @@ public enum Screen {
         try run("/usr/sbin/screencapture", ["-x", "-o", "-l", "\(window)", url.path])
     }
 
-    /// A picture of the whole screen.
+    /// A picture of the whole screen. macOS fails to take one now and then
+    /// ("could not create image from display") on a Mac that takes the next, so
+    /// two failures in a row are allowed, and the record of the check says so.
     public static func shootAll(to url: URL) throws {
-        try run("/usr/sbin/screencapture", ["-x", url.path])
+        try shootAll { try run("/usr/sbin/screencapture", ["-x", url.path]) }
+    }
+
+    static func shootAll(_ shoot: () throws -> Void) throws {
+        let allowed = 2
+        for failed in 1...allowed {
+            do {
+                return try shoot()
+            } catch {
+                say("allowed: no picture of the screen, \(failed) of \(allowed): \(error)")
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+        try shoot()
     }
 
     /// Writes a square PNG of the test icon's colour, magenta: nothing else on

@@ -157,9 +157,7 @@ extension Checks {
         func launchAtLogin() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.menuBar.open(hako)
-                try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "Hako is not started at login before the switch is pressed")
+                try await checkLaunchAtLoginIsOff(hako, "before the switch is pressed")
                 for on in [true, false] {
                     try await SettingsWindow.pressLaunchAtLogin(in: hako)
                     try await waitLaunchAtLogin(on, hako, "the switch is pressed")
@@ -281,9 +279,7 @@ extension Checks {
                 try await wait(for: "GitHub opens in the browser", in: hako) {
                     Browser.isInFront()
                 }
-                try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "the settings no longer show what they did")
+                try await checkLaunchAtLoginIsOff(hako, "behind the browser")
             }
         }
 
@@ -383,6 +379,23 @@ func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
     ) {
         try SettingsWindow.launchAtLogin(in: hako) == on && StartAtLogin.isOn() == on
     }
+}
+
+/// Checks that the switch for starting Hako at login is off. macOS does not
+/// always answer what is in the window of an app, so it waits until the switch
+/// reads as anything, and fails at once when that is on.
+private func checkLaunchAtLoginIsOff(_ hako: Hako, _ when: String) async throws {
+    var on: Bool?
+    var looks = 0
+    try await wait(for: "the switch in the settings can be read \(when)", in: hako) {
+        looks += 1
+        on = SettingsWindow.launchAtLogin(in: hako)
+        return on != nil
+    }
+    if looks > 1 {
+        say("allowed: the switch could not be read \(looks - 1) times \(when)")
+    }
+    try check(on == false, "the switch in the settings is on \(when), not off")
 }
 
 /// Every text of the settings reads on what is behind it.
