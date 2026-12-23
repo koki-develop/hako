@@ -32,7 +32,11 @@ export function answered(current: Results, query: string, answer: Answer): Resul
 
 // Follows the list scrolled to `top`, then, with a step, moves the selection by
 // that many rows.
-export function seen(current: Results, top: number, step?: number): Results {
+export function seen<Shown extends { view: View }>(
+  current: Shown,
+  top: number,
+  step?: number,
+): Shown {
   const followed = scrolled(current.view, top);
   const view = step === undefined ? followed : moved(followed, step);
   return view === current.view ? current : { ...current, view };

@@ -7,6 +7,7 @@
 #   version in use
 # - each package the page depends on in package.json
 # - the Rust standard library
+# - SQLCipher, whose license asks for its notice to come with the app
 #
 # usage: check-licenses.sh <folder with the licenses> [<target triple>]
 #
@@ -23,10 +24,10 @@ fail() {
   exit 1
 }
 
-for name in rust-crates.html rust-standard-library.html javascript.md; do
+for name in rust-crates.html rust-standard-library.html javascript.md sqlcipher.txt; do
   [[ -s "$licenses/$name" ]] || fail "$name is missing from $licenses, or empty"
 done
-echo "ok: the three files are there"
+echo "ok: the files are there"
 
 # The crates cargo links into the app, as "<name> <version>" lines: not the
 # ones that only run while it is built (build scripts, procedural macros and
@@ -60,3 +61,7 @@ echo "ok: javascript.md has each of the $(wc -l <<<"$packages" | tr -d ' ') pack
 grep -qF "The Rust Standard Library" "$licenses/rust-standard-library.html" ||
   fail "rust-standard-library.html is not about the Rust standard library"
 echo "ok: rust-standard-library.html is about the Rust standard library"
+
+grep -qF "ZETETIC LLC" "$licenses/sqlcipher.txt" ||
+  fail "sqlcipher.txt is not the license of SQLCipher"
+echo "ok: sqlcipher.txt is the license of SQLCipher"

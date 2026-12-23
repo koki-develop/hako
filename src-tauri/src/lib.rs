@@ -1,5 +1,13 @@
 mod apps;
 mod autostart;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "nothing starts the clipboard history yet (DEV-420)"
+    )
+)]
+mod clipboard;
 mod commands;
 mod displays;
 mod hotkey;
@@ -54,6 +62,14 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
+    // Before anything of an app: this process is there to read the clipboard, to
+    // convert an image from it, or to look for files.
+    if clipboard::read_if_asked(std::env::args())
+        || clipboard::convert_if_asked(std::env::args())
+        || clipboard::find_if_asked(std::env::args())
+    {
+        return;
+    }
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();
@@ -63,13 +79,13 @@ pub fn run() {
     let usage = Arc::new(usage::Usage::default());
     let remembered = Arc::clone(&usage);
     let builder = tauri::Builder::default()
-        .plugin(autostart::plugin())
         .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(
             vec![Box::new(apps), Box::new(commands::Commands::new())],
             usage,
         ))
+        .manage(clipboard::screen::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
         .manage(settings::window::State::default())
@@ -83,6 +99,12 @@ pub fn run() {
             launcher::resize_launcher,
             launcher::launcher_ready,
             launcher::launcher_drawn,
+            launcher::launcher_turned,
+            clipboard::screen::first_clips,
+            clipboard::screen::search_clips,
+            clipboard::screen::read_clip,
+            clipboard::screen::delete_clip,
+            clipboard::screen::delete_all_clips,
             items::search_items,
             items::run_item,
             logging::record_page_error,
@@ -114,11 +136,13 @@ pub fn run() {
             if after_update {
                 log::info!("took the place of an older Hako");
             }
+            autostart::start(app);
             // Without the hotkey Hako still opens from the Finder or Spotlight.
             match hotkey::start(app) {
                 Ok(()) => log::info!("registered the global hotkeys"),
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
+            clipboard::record_whether_allowed();
             tray::build(app)?;
             updates::start(app);
             icon_style.watch_icon_style(app);
@@ -128,7 +152,7 @@ pub fn run() {
             // The user who opens Hako wants the launcher. One who updates it
             // is at work in another app.
             if !at_login && !after_update {
-                launcher::show(app);
+                launcher::show(app, launcher::Screen::Items);
             }
             Ok(())
         });
@@ -153,7 +177,7 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::come_forward(app)
         {
-            launcher::show(app);
+            launcher::show(app, launcher::Screen::Items);
         }
     });
     #[cfg(not(target_os = "macos"))]
