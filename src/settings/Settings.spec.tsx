@@ -89,7 +89,7 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
   version = () => Promise.reject(new Error("no"));
   await start();
   expect(screen.getByText("Hako")).toBeTruthy();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("says which category is shown, in the list and over its settings", async () => {
@@ -102,22 +102,22 @@ test("asks to be shown once, when it has the settings and the version", async ()
   const settings = later<Values>();
   read = () => settings.promise;
   await start();
-  expect(callsOf("settings_ready")).toHaveLength(0);
+  expect(callsOf("window_ready")).toHaveLength(0);
 
   settings.resolve(values(true));
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 
   fireEvent.click(launchAtLogin());
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("asks to be shown with a switch that cannot be pressed when the settings cannot be read", async () => {
   read = () => Promise.reject(new Error("no"));
   await start();
   expect(launchAtLogin().disabled).toBe(true);
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("a press turns the setting on at once, and another turns it off", async () => {

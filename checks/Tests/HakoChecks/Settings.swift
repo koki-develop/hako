@@ -322,13 +322,13 @@ extension Checks {
     }
 }
 
-private func showLauncher(_ hako: Hako) async throws {
+func showLauncher(_ hako: Hako) async throws {
     try await Keyboard.optionSpace()
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
 }
 
 /// Waits until TextEdit is in front, types, and waits until it holds that too.
-private func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
+func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
     var before = ""
     try await wait(
         for: "TextEdit is in front", in: hako,

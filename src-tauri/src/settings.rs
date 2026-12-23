@@ -2,15 +2,16 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
-mod opening;
 mod platform;
-pub mod window;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use crate::autostart;
 use crate::hotkey::{self, Action};
+use crate::{autostart, windows};
+
+/// The label `tauri.conf.json` gives the window of the settings.
+const LABEL: &str = "settings";
 
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
@@ -52,6 +53,18 @@ impl Kept for AppHandle {
 
     fn set_launch_at_login(&self, on: bool) -> Result<(), String> {
         autostart::set_enabled(self, on).map_err(|error| error.to_string())
+    }
+}
+
+/// Opens the window of the settings, or brings it forward when it is open. This
+/// is the one way in, whatever the user pressed.
+pub fn open(app: &AppHandle) {
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        windows::open(&handle, LABEL);
+    });
+    if let Err(error) = asked {
+        log::error!("failed to open the settings: {error}");
     }
 }
 

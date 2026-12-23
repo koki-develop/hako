@@ -53,7 +53,7 @@ impl<T> Heard<T> {
 struct Hold {
     action: Action,
     hotkey: Hotkey,
-    /// Nothing when macOS did not take it.
+    /// Nothing until it is registered, and when macOS did not take it.
     id: Option<u32>,
 }
 
@@ -73,8 +73,8 @@ struct Choosing<T> {
 
 struct Held {
     hotkey: Hotkey,
-    /// Whether the keys are still pressed together: Command and the like are, or
-    /// the key alone where there are none. Until then they are not pressed anew.
+    /// Whether the keys are still pressed together, as far as macOS tells. Until
+    /// they are not, they are not pressed anew.
     together: bool,
     /// Whether the key is, as far as macOS tells: with Command held, the windows
     /// of Hako are not told of it.
@@ -98,16 +98,28 @@ impl<M: Mac, T> Listener<M, T> {
         }
     }
 
-    /// Starts listening for the hotkey of an action. It counts as the hotkey
-    /// even when macOS does not take it.
-    pub fn listen(&mut self, action: Action, hotkey: Hotkey) -> Result<(), String> {
-        let registered = self.register(hotkey.into());
+    /// Has an action have the hotkey, once, which does nothing yet.
+    pub fn keep(&mut self, action: Action, hotkey: Hotkey) {
         self.holds.push(Hold {
             action,
             hotkey,
-            id: registered.as_ref().ok().copied(),
+            id: None,
         });
-        registered.map(|_| ())
+    }
+
+    /// Registers the hotkeys that are not registered yet, and says how many. One
+    /// macOS does not take stays the hotkey.
+    pub fn listen(&mut self) -> Result<usize, String> {
+        let waiting: Vec<_> = self
+            .holds
+            .iter()
+            .filter(|hold| hold.id.is_none())
+            .map(|hold| (hold.action, hold.hotkey))
+            .collect();
+        for (action, hotkey) in &waiting {
+            self.change(*action, *hotkey)?;
+        }
+        Ok(waiting.len())
     }
 
     pub fn hotkey(&self, action: Action) -> Option<Hotkey> {
@@ -193,7 +205,7 @@ impl<M: Mac, T> Listener<M, T> {
             let released = held.hotkey.key == key;
             if released {
                 held.key = false;
-                held.together &= held.hotkey.has_modifiers();
+                held.together = false;
             }
             released
         })
@@ -231,7 +243,7 @@ impl<M: Mac, T> Listener<M, T> {
                 ..Heard::kept(false)
             };
         }
-        let unchanged = keys.is_escape() || self.hotkey(action) == Some(keys.hotkey);
+        let unchanged = keys.is_escape() || self.listens_for(action, keys.hotkey);
         if !unchanged && !keys.can_be_hotkey() {
             return Heard::kept(true);
         }
@@ -257,6 +269,12 @@ impl<M: Mac, T> Listener<M, T> {
             ended: asked.map(|asked| (asked, end)),
             ..Heard::kept(true)
         }
+    }
+
+    fn listens_for(&self, action: Action, hotkey: Hotkey) -> bool {
+        self.holds
+            .iter()
+            .any(|hold| hold.action == action && hold.hotkey == hotkey && hold.id.is_some())
     }
 
     /// The hotkey before is let go once macOS has taken the new one.
@@ -400,9 +418,16 @@ mod tests {
     fn listening(mac: FakeMac) -> (Rc<FakeMac>, Listener<Rc<FakeMac>, Asked>) {
         let mac = Rc::new(mac);
         let mut listener = Listener::new(Rc::clone(&mac));
-        listener
-            .listen(Action::Launcher, Hotkey::OPTION_SPACE)
-            .expect("listens");
+        listener.keep(Action::Launcher, Hotkey::OPTION_SPACE);
+        assert_eq!(listener.listen(), Ok(1));
+        (mac, listener)
+    }
+
+    /// With the hotkey kept and nothing listened for yet.
+    fn keeping(mac: FakeMac) -> (Rc<FakeMac>, Listener<Rc<FakeMac>, Asked>) {
+        let mac = Rc::new(mac);
+        let mut listener = Listener::new(Rc::clone(&mac));
+        listener.keep(Action::Launcher, Hotkey::OPTION_SPACE);
         (mac, listener)
     }
 
@@ -441,17 +466,51 @@ mod tests {
 
     #[test]
     fn a_hotkey_macos_does_not_take_is_still_the_hotkey() {
-        let mac = Rc::new(FakeMac {
+        let (_mac, mut listener) = keeping(FakeMac {
             fails: Some(Hotkey::OPTION_SPACE),
             ..mac()
         });
-        let mut listener: Listener<_, Asked> = Listener::new(Rc::clone(&mac));
-        let listens = listener.listen(Action::Launcher, Hotkey::OPTION_SPACE);
-        assert!(listens.is_err());
+        assert!(listener.listen().is_err());
         assert_eq!(
             listener.hotkey(Action::Launcher),
             Some(Hotkey::OPTION_SPACE)
         );
+    }
+
+    #[test]
+    fn a_hotkey_is_registered_once_it_is_listened_for() {
+        let (mac, mut listener) = keeping(mac());
+        assert_eq!(mac.now(), []);
+        assert_eq!(
+            listener.hotkey(Action::Launcher),
+            Some(Hotkey::OPTION_SPACE)
+        );
+        assert_eq!(listener.listen(), Ok(1));
+        assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
+        assert_eq!(listener.listen(), Ok(0));
+        assert_given_back(&mac, Hotkey::OPTION_SPACE);
+    }
+
+    #[test]
+    fn a_hotkey_chosen_before_it_is_listened_for_works_at_once() {
+        for pressed in [keys(K, "⌃⌥"), Hotkey::OPTION_SPACE.into()] {
+            let (mac, mut listener) = keeping(mac());
+            listener.choose(Action::Launcher, "page").expect("chooses");
+            let heard = listener.key_pressed(pressed, false);
+            assert_eq!(heard.ended, Some(("page", End::Changed(pressed.hotkey))));
+            let_go(&mut listener, pressed);
+            assert_works(&mac, &mut listener, pressed.hotkey);
+            assert_eq!(listener.listen(), Ok(0));
+            assert_given_back(&mac, pressed.hotkey);
+        }
+    }
+
+    #[test]
+    fn stopping_before_it_is_listened_for_registers_nothing() {
+        let (mac, mut listener) = keeping(mac());
+        listener.choose(Action::Launcher, "page").expect("chooses");
+        assert_eq!(listener.stop(), Some(("page", End::Unchanged)));
+        assert_eq!(mac.now(), []);
     }
 
     #[test]
@@ -636,6 +695,15 @@ mod tests {
         listener.modifiers_released();
         assert_works(&mac, &mut listener, keys(K, "⌘").hotkey);
         assert_given_back(&mac, keys(K, "⌘").hotkey);
+    }
+
+    #[test]
+    fn the_hotkey_works_when_its_key_is_pressed_again_with_the_others_still_held() {
+        let (mac, mut listener) = choosing(mac());
+        listener.key_pressed(keys(K, "⌃⌥"), false);
+        listener.key_released(K);
+        assert_works(&mac, &mut listener, keys(K, "⌃⌥").hotkey);
+        assert_given_back(&mac, keys(K, "⌃⌥").hotkey);
     }
 
     #[test]

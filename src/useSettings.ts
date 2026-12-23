@@ -7,14 +7,17 @@ export type Settings = {
   read: boolean;
   // Nothing until they are read, and when they cannot be.
   values: Values | null;
-  change: (change: Change) => void;
+  // Says whether it was changed.
+  change: (change: Change) => Promise<boolean>;
   // Shows what Rust has changed already.
   changed: (now: Partial<Values>) => void;
 };
 
 // The settings as Rust has them. A change shows at once, and what Rust answers
 // takes its place: the answer to the last change alone, so that changes made
-// one after another do not go back and forth. Rust records its failures.
+// one after another do not go back and forth. They are read again each time the
+// window gets the keyboard, as another window may have changed them. Rust
+// records its failures.
 export function useSettings(): Settings {
   const [read, setRead] = useState(false);
   const [values, setValues] = useState<Values | null>(null);
@@ -31,6 +34,19 @@ export function useSettings(): Settings {
 
   useEffect(() => {
     void ask(readSettings);
+    // It gives way to a change made meanwhile, and leaves what is shown when it
+    // fails.
+    const readAgain = () => {
+      const turn = asked.current;
+      void readSettings().then(
+        (said) => {
+          if (turn === asked.current) setValues(said);
+        },
+        () => {},
+      );
+    };
+    addEventListener("focus", readAgain);
+    return () => removeEventListener("focus", readAgain);
   }, [ask]);
 
   const changed = useCallback((now: Partial<Values>) => {
@@ -38,10 +54,17 @@ export function useSettings(): Settings {
   }, []);
 
   const change = useCallback(
-    (wanted: Change) => {
+    async (wanted: Change) => {
       changed(wanted);
-      // When a change fails, the settings are what they were.
-      void ask(() => changeSettings(wanted).catch(readSettings));
+      let done = true;
+      await ask(() =>
+        changeSettings(wanted).catch(() => {
+          // The settings are what they were.
+          done = false;
+          return readSettings();
+        }),
+      );
+      return done;
     },
     [ask, changed],
   );
