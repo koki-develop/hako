@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isPressed, OPEN_ACTIONS, selectionStep, type Shortcut } from "./keys";
 
@@ -33,8 +33,9 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(question === undefined ? 0 : -1);
 
-  // Assistive technology says what has the keyboard, so the selected action does.
-  useEffect(() => {
+  // Assistive technology says what has the keyboard, so the selected action does, from
+  // the moment the list is there.
+  useLayoutEffect(() => {
     const menu = menuRef.current;
     const items = menu?.querySelectorAll<HTMLElement>('[role="menuitem"]');
     (items?.[selected] ?? menu)?.focus();

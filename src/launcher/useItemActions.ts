@@ -1,4 +1,7 @@
 import { useCallback, useRef, useState } from "react";
+// The pages have no View Transitions for it to skip.
+// react-doctor-disable-next-line react-doctor/no-flush-sync
+import { flushSync } from "react-dom";
 
 import { type Hit, type ItemAction, itemActions } from "./backend";
 
@@ -22,7 +25,8 @@ export function useItemActions(selected: Hit | undefined) {
     const actions = await itemActions(hit.id);
     if (asking.current !== hit) return;
     asking.current = undefined;
-    setOpen({ hit, actions });
+    // At once: a key pressed before the list has the keyboard would open the app.
+    flushSync(() => setOpen({ hit, actions }));
   }
 
   // Closes them, and those that were about to open.

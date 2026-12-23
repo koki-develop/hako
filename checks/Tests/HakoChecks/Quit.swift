@@ -40,21 +40,6 @@ extension Checks {
             }
         }
 
-        @Test("the second action stops an app at once")
-        func forces() async throws {
-            let before = { try await TextEdit.typeInEmptyDocument("1") }
-            try await withHako(japanese, before: before) { hako in
-                _ = try await showAgain(hako)
-                try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
-                try await Keyboard.press(.down)
-                try await Keyboard.press(.enter)
-                try await waitGone(hako, "Down and Enter stop TextEdit")
-                try await Record.wait(
-                    for: "the record says TextEdit was stopped", in: hako,
-                    lines: "ForceQuit for 1 processes of .*TextEdit\\.app")
-            }
-        }
-
         /// As Xcode and its beta have.
         @Test("of two apps with one identifier, the one chosen stops and the other runs on")
         func twins() async throws {
@@ -78,6 +63,9 @@ extension Checks {
                         !apps.isRunning("HakoTwin2")
                     }
                     try check(apps.isRunning("HakoTwin1"), "HakoTwin1 runs on")
+                    try await Record.wait(
+                        for: "the record says HakoTwin2 was stopped", in: hako,
+                        lines: "\\] ForceQuit for 1 processes of .*HakoTwin2\\.app")
 
                     try await openActions(hako, of: "HakoTwin2", ["アクションはありません"])
                     try await Keyboard.press(.escape)

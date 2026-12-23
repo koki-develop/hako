@@ -1794,6 +1794,25 @@ test("opens no app and moves nothing by the keys pressed before the actions are 
   expect(menuItems()).toEqual(["終了"]);
 });
 
+test("does the first action by an Enter that comes with them", async () => {
+  let list: (found: string[]) => void = () => {};
+  actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  await pressCommandK();
+
+  // No act(), which would have the page drawn before the key is pressed.
+  list(["quit"]);
+  for (let turn = 0; turn < 10 && callsOf("act_on_item").length === 0; turn++) {
+    await Promise.resolve();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Enter" });
+  }
+
+  expect(callsOf("run_item")).toEqual([]);
+  expect(callsOf("act_on_item").map((call) => call.args)).toEqual([
+    { id: numbers.id, action: "quit" },
+  ]);
+});
+
 test("opens no actions when text was typed before they are there", async () => {
   let list: (found: string[]) => void = () => {};
   actions = () => new Promise((resolve) => (list = resolve));
