@@ -30,16 +30,15 @@ jobs:
       - run: swift build --package-path checks -c release --build-tests
       - name: Try the checks
         run: |
-          mkdir -p "$RUNNER_TEMP/probe/evidence" "$RUNNER_TEMP/mount"
+          mkdir -p "$RUNNER_TEMP/probe" "$RUNNER_TEMP/mount"
           diskutil image attach --readOnly --nobrowse --mountPoint "$RUNNER_TEMP/mount" dmg/*.dmg
           export HAKO_APP="$RUNNER_TEMP/mount/Hako.app" PROBE_FOLDER="$RUNNER_TEMP/probe"
-          swift test --package-path checks -c release --skip-build --no-parallel --attachments-path "$RUNNER_TEMP/probe/evidence" --filter 'Probe/failsBeforeHakoStarts' || true
-          find "$RUNNER_TEMP/probe" -type f -exec ls -la {} +
           swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/settings'
-        timeout-minutes: 12
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 10
+      - name: Print the pictures
         if: "!cancelled()"
-        with:
-          name: probe
-          path: ${{ runner.temp }}/probe
-          retention-days: 3
+        run: |
+          ls -la "$RUNNER_TEMP/probe"
+          echo "PICTURES-START"
+          tar -cz -C "$RUNNER_TEMP/probe" . | base64 -b 4000
+          echo "PICTURES-END"

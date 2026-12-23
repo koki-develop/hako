@@ -43,31 +43,37 @@ public final class ProbeFilm: @unchecked Sendable {
         return film
     }
 
-    /// The frames as the check measures them (half the size, grey), and the
-    /// pictures of those that differ from the one before, up to `most`.
-    public func stop(measuring window: CGRect, name: String, folder: URL, most: Int) async throws
-        -> [ShowLook]
-    {
+    /// Stops, and keeps the pictures of the window that differ, up to `most`.
+    public func stop(window: CGRect, name: String, folder: URL, most: Int) async throws {
         try await stream?.stop()
-        let shots = lock.withLock { self.shots }
-        var looks: [ShowLook] = []
+        var last: [UInt8] = []
         var saved = 0
-        var last: ShowLook?
-        for (index, shot) in shots.enumerated() {
-            let look = Self.measure(shot, window)
-            looks.append(look)
-            let changed = last.map { $0.edges != look.edges || $0.grey != look.grey } ?? true
-            if look.shown, changed || index == shots.count - 1, saved < most {
-                saved += 1
-                let file = folder.appending(
-                    path: String(
-                        format: "%@-%02d-%.3f-e%d-g%d.png", name, saved, look.time, look.edges,
-                        look.grey))
-                try Self.write(shot, to: file)
-            }
-            if look.shown { last = look }
+        for shot in lock.withLock({ self.shots }) {
+            let cut = Self.cut(shot, window)
+            guard cut.pixels != last, saved < most else { continue }
+            let file = folder.appending(
+                path: String(format: "%@-full-%.3f.png", name, shot.time))
+            last = cut.pixels
+            guard Self.measure(shot, window).shown else { continue }
+            saved += 1
+            try Self.write(cut, to: file)
         }
-        return looks
+    }
+
+    private static func cut(_ shot: Shot, _ window: CGRect) -> Shot {
+        let left = Int(window.minX) - shot.left
+        let top = Int(window.minY) - shot.top
+        let width = Int(window.width)
+        let height = Int(window.height)
+        var pixels: [UInt8] = []
+        pixels.reserveCapacity(width * height * 4)
+        for y in top..<(top + height) {
+            let from = (y * shot.width + left) * 4
+            pixels += shot.pixels[from..<(from + width * 4)]
+        }
+        return Shot(
+            time: shot.time, left: Int(window.minX), top: Int(window.minY), width: width,
+            height: height, pixels: pixels)
     }
 
     private static func measure(_ shot: Shot, _ window: CGRect) -> ShowLook {
@@ -116,7 +122,7 @@ public final class ProbeFilm: @unchecked Sendable {
             edges: edges, grey: sum / max(count, 1))
     }
 
-    private static func write(_ shot: Shot, to file: URL) throws {
+    static func write(_ shot: Shot, to file: URL) throws {
         let data = Data(shot.pixels) as CFData
         guard let provider = CGDataProvider(data: data),
             let image = CGImage(

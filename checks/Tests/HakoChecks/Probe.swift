@@ -20,38 +20,28 @@ struct Probe {
     }
 
     @Test func settings() async throws {
-        for start in 1...6 {
-            let load = start % 2 == 0
-            try await withHako(
-                ["--login"] + japanese, look: MacLook(.dark, .white)
-            ) { hako in
+        for start in 1...16 {
+            let load = start % 4 > 1
+            let colour = start % 2 == 1
+            try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
                 try await Record.wait(
                     for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
-                let processes = load ? try busy() : []
+                let processes = try load ? busy() : []
                 defer { for process in processes { process.terminate() } }
-                for open in 1...3 {
-                    let film = try await ProbeFilm.start()
-                    try await WayIn.menuBar.open(hako)
-                    try await Task.sleep(for: .seconds(2))
-                    let name = "s\(start)\(load ? "busy" : "idle")-o\(open)"
-                    let looks = try await film.stop(
-                        measuring: try SettingsWindow.frame(of: hako), name: name, folder: folder,
-                        most: 14)
-                    let shown = looks.filter(\.shown)
-                    let problems = FirstShowVerdict(looks).problems(of: "the settings")
-                    say(
-                        "PROBE \(name): \(problems.isEmpty ? "whole" : problems.joined())\n"
-                            + shown.map { "PROBE   \($0)" }.joined(separator: "\n"))
-                    try await Keyboard.press(.w, .maskCommand)
-                    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
-                }
+                let full = try await colour ? ProbeFilm.start() : nil
+                let film = try await Filming.start()
+                try await WayIn.menuBar.open(hako)
+                try await Task.sleep(for: .seconds(2))
+                let name = String(format: "s%02d%@", start, load ? "busy" : "idle")
+                let window = try SettingsWindow.frame(of: hako)
+                let looks = try await film.stopKeeping(
+                    measuring: window, name: name, folder: folder)
+                try await full?.stop(window: window, name: name, folder: folder, most: 4)
+                let problems = FirstShowVerdict(looks).problems(of: "the settings")
+                say(
+                    "PROBE \(name): \(problems.isEmpty ? "whole" : problems.joined())\n"
+                        + looks.filter(\.shown).map { "PROBE   \($0)" }.joined(separator: "\n"))
             }
         }
-    }
-
-    /// Fails on purpose: its evidence is to be kept though Hako never started.
-    @Test func failsBeforeHakoStarts() async throws {
-        let before = { throw CheckFailure("before Hako starts") }
-        try await withHako(before: before) { _ in }
     }
 }
