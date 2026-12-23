@@ -53,7 +53,7 @@ for id in "${all[@]}"; do
     if names_it "$name" "$id"; then mine+=("$id") && break; fi
   done
 done
-echo "to run ${#mine[@]} of the ${#all[@]} tests, $times times:"
+echo "to run ${#mine[@]} of the ${#all[@]} tests, in $times rounds:"
 printf '  %s\n' "${mine[@]}"
 
 # Runs the tests named as many times as asked. What a run that fails leaves is

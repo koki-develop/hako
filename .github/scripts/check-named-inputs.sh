@@ -21,4 +21,4 @@ if [[ "$names" =~ (^|[[:space:]/])Update(/|[[:space:]]|$) ]]; then
 fi
 [[ "$times" =~ ^[1-9][0-9]?$ ]] || fail "times is to be a whole number from 1 to 99, not \"$times\""
 [[ "$macos" == 26 || "$macos" == 27 ]] || fail "macos is to be 26 or 27, not \"$macos\""
-echo "ok: to run $times times on macOS $macos: $names"
+echo "ok: to run in $times rounds on macOS $macos: $names"
