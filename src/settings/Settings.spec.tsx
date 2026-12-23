@@ -113,10 +113,23 @@ test("asks to be shown once, when it has the settings and the version", async ()
   expect(callsOf("window_ready")).toHaveLength(1);
 });
 
-test("asks to be shown with a switch that cannot be pressed when the settings cannot be read", async () => {
+test("is not shown before it has the version, with the settings there already", async () => {
+  const answer = later<string>();
+  version = () => answer.promise;
+  await start();
+  expect(launchAtLogin().disabled).toBe(false);
+  expect(callsOf("window_ready")).toHaveLength(0);
+
+  answer.resolve("0.3.0");
+  await settle();
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("asks to be shown with a switch that is off and cannot be pressed when the settings cannot be read", async () => {
   read = () => Promise.reject(new Error("no"));
   await start();
   expect(launchAtLogin().disabled).toBe(true);
+  expect(launchAtLogin().getAttribute("aria-checked")).toBe("false");
   expect(callsOf("window_ready")).toHaveLength(1);
 });
 
@@ -271,6 +284,17 @@ test("pressed, it waits for keys, and shows the hotkey they became", async () =>
 
   await answer("⌃ ⌥ K");
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
+});
+
+test("pressed again once it ended, it waits for keys again", async () => {
+  await start();
+  await startChoosing()("⌃ ⌥ K");
+  const answer = startChoosing();
+  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(callsOf("choose_hotkey")).toHaveLength(2);
+
+  await answer("⌥ Space");
+  expect(hotkey().textContent).toBe("⌥ Space");
 });
 
 test("waiting for keys, a press anywhere else stops it, and one on it does not", async () => {

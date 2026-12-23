@@ -689,12 +689,15 @@ mod tests {
 
     #[test]
     fn the_hotkey_works_once_the_keys_held_with_it_are_let_go() {
-        // With Command held, macOS may not tell of the key that is let go.
-        let (mac, mut listener) = choosing(mac());
-        listener.key_pressed(keys(K, "⌘"), false);
-        listener.modifiers_released();
-        assert_works(&mac, &mut listener, keys(K, "⌘").hotkey);
-        assert_given_back(&mac, keys(K, "⌘").hotkey);
+        // With Command held, macOS may not tell of the key that is let go. What is
+        // held with it is enough, whichever it is.
+        for pressed in [keys(K, "⌃"), keys(K, "⌥"), keys(F5, "⇧"), keys(K, "⌘")] {
+            let (mac, mut listener) = choosing(mac());
+            listener.key_pressed(pressed, false);
+            listener.modifiers_released();
+            assert_works(&mac, &mut listener, pressed.hotkey);
+            assert_given_back(&mac, pressed.hotkey);
+        }
     }
 
     #[test]
