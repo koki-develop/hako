@@ -2,8 +2,6 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
@@ -12,9 +10,6 @@ use crate::{hotkey, system, windows};
 
 /// The label `tauri.conf.json` gives the window of the settings.
 const LABEL: &str = "settings";
-
-/// How long the window waits for its page.
-const PAGE_WAIT: Duration = Duration::from_secs(2);
 
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
@@ -64,7 +59,7 @@ impl Kept for AppHandle {
 pub fn open(app: &AppHandle) {
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
-        windows::open(&handle, LABEL, PAGE_WAIT);
+        windows::open(&handle, LABEL);
     });
     if let Err(error) = asked {
         log::error!("failed to open the settings: {error}");

@@ -102,6 +102,19 @@ HakoChecks.Checks/UpdateSettings/opens(_:)
 TESTS
 expect_each_once "tests of no known time"
 
+# With the checks another Mac built, a Mac is to build none itself, and to fail
+# when it cannot have them.
+mkdir "$workdir/.build"
+echo built >"$workdir/.build/kept"
+tar -czf "$workdir/built.tar.gz" -C "$workdir" .build
+rm -f "$workdir/builds"
+HAKO_CHECKS_BUILT="$workdir/built.tar.gz" check_app 1 1 || fail "a Mac with the checks of another fails"
+[[ ! -e "$workdir/builds" ]] || fail "a Mac with the checks of another builds them"
+[[ "$(<"$workdir/repository/checks/.build/kept")" == built ]] || fail "a Mac does not have the checks of another"
+if HAKO_CHECKS_BUILT="$workdir/none.tar.gz" check_app 1 1; then fail "a Mac without the checks of another passes"; fi
+check_app 1 1 || fail "a Mac on its own fails"
+[[ -e "$workdir/builds" ]] || fail "a Mac on its own does not build the checks"
+
 # A Mac is to fail when the tests do, and when fewer run than it took.
 if VERDICT=failed check_app 1 1; then fail "a Mac on which the tests fail passes"; fi
 if MISSED=1 check_app 1 1; then fail "a Mac on which a test it took does not run passes"; fi

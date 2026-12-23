@@ -10,7 +10,6 @@ mod waiting;
 pub use control::answer_if_asked;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
@@ -26,9 +25,6 @@ const ADDED_BY_HAND: Version = Version::new(27, 3);
 
 /// The label `tauri.conf.json` gives the window with the permissions alone.
 const LABEL: &str = "permissions";
-
-/// How long the window waits for its page.
-const PAGE_WAIT: Duration = Duration::from_secs(10);
 
 /// What to do once the window with the permissions is gone.
 #[derive(Default)]
@@ -288,7 +284,7 @@ pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
 /// launcher. On the main thread.
 pub fn open(app: &AppHandle, needed: &'static [Permission]) {
     *self::needed(app) = needed;
-    windows::open(app, LABEL, PAGE_WAIT);
+    windows::open(app, LABEL);
 }
 
 pub fn is_open(app: &AppHandle) -> bool {

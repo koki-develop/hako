@@ -14,19 +14,23 @@ mod dialog;
 mod displays;
 mod hotkey;
 mod icon;
+mod icons;
 mod items;
 mod keyboard;
 mod launcher;
 mod logging;
 mod menu;
+mod opening;
 mod permissions;
 mod placement;
 mod preferences;
+mod quit;
 mod search;
 mod settings;
 mod start;
 mod store;
 mod system;
+mod system_settings;
 #[cfg(test)]
 mod testing;
 mod tray;
@@ -93,9 +97,11 @@ pub fn run() {
         std::process::exit(code);
     }
     // Every source of the launcher's items is registered here.
-    let apps = apps::Apps::default();
-    let icons = apps.clone();
-    let icon_style = apps.clone();
+    let icons = Arc::new(icons::of_the_mac());
+    let apps = apps::Apps::new(Arc::clone(&icons));
+    let system_settings = system_settings::SystemSettings::new(Arc::clone(&icons));
+    let listed = (apps.clone(), system_settings.clone());
+    let drawn = Arc::clone(&icons);
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
     let usage = Arc::new(usage::Usage::default());
@@ -104,7 +110,12 @@ pub fn run() {
         .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(
-            vec![Box::new(apps), Box::new(commands::Commands::new())],
+            // Where items match as well, those of an earlier source come first.
+            vec![
+                Box::new(apps),
+                Box::new(system_settings),
+                Box::new(commands::Commands::new()),
+            ],
             usage,
         ))
         .manage(clipboard::screen::State::default())
@@ -117,8 +128,13 @@ pub fn run() {
         .manage(welcome::State::default())
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
-            apps::ICON_SCHEME,
-            move |_context, request, responder| icons.serve_icon(request, responder),
+            icons::SCHEME,
+            move |_context, request, responder| {
+                let (apps, system_settings) = &listed;
+                icons::serve(&drawn, &request, responder, |subject| {
+                    apps.icon(subject).or_else(|| system_settings.icon(subject))
+                });
+            },
         )
         .register_asynchronous_uri_scheme_protocol(
             clipboard::PICTURE_SCHEME,
@@ -202,7 +218,7 @@ pub fn run() {
             permissions::record();
             tray::build(app)?;
             updates::start(app);
-            icon_style.watch_icon_style(app);
+            icons::watch_style(app, icons);
             remember(app, &remembered);
             items::refresh(app);
             launcher::finish(app);
@@ -230,16 +246,15 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-    // Opening Hako while it is already running brings its windows forward, which
-    // macOS does itself, or shows the launcher when none is open.
-    #[cfg(target_os = "macos")]
     app.run(|app, event| {
+        quit::on_event(app, &event);
+        // Opening Hako while it is already running brings its windows forward,
+        // which macOS does itself, or shows the launcher when none is open.
+        #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::is_any_open(app)
         {
             launcher::show(app, launcher::Screen::Items);
         }
     });
-    #[cfg(not(target_os = "macos"))]
-    app.run(|_, _| {});
 }

@@ -1,4 +1,4 @@
-//! Drawing an icon that macOS has for a page: of an app (`apps/icons.rs`), or of
+//! Drawing an icon that macOS has for a page: of an app (`icons.rs`), or of
 //! a kind of file in the clipboard history.
 
 mod platform;

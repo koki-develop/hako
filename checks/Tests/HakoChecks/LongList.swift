@@ -141,6 +141,7 @@ extension Checks {
                 try await waitView(hako, "the wheel scrolls the list away from its first app") {
                     $0.whole >= 7 && $0.first != top && !$0.selectedWhole
                 }
+                try await pause(.milliseconds(500), while: "the list finishes scrolling")
                 let scrolled = Accessibility.view(of: hako)?.first ?? ""
 
                 let rebuilt = try Record.count("rebuilt the list of apps")

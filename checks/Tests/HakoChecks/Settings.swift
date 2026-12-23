@@ -34,6 +34,8 @@ enum WayIn: String, CaseIterable, CustomTestStringConvertible {
                 try await waitView(hako, "the launcher finds the settings") {
                     $0.input == "hako" && $0.selected == "Hako の設定"
                 }
+            } else {
+                try await pause(.seconds(1), while: "the launcher finds the settings")
             }
             try await Keyboard.press(.enter)
         case .launcherShortcut:
@@ -69,8 +71,11 @@ enum WayOut: String, CaseIterable, CustomTestStringConvertible {
     /// Leaves the settings for TextEdit, which has the keyboard then.
     func leave(_ hako: Hako) async throws {
         switch self {
-        case .behind, .fullScreen:
+        case .behind:
             try TextEdit.activate()
+        case .fullScreen:
+            try TextEdit.activate()
+            try await waitSlide()
         case .hidden:
             try await Keyboard.press(.h, .maskCommand)
             try await wait(
@@ -98,6 +103,11 @@ extension Checks {
                     abs(frame.midX - display.midX) <= 1 && abs(frame.midY - display.midY) <= 1,
                     "the settings, at \(frame), are in the middle of the display, \(display)")
                 try await wait(for: "Hako is in the Dock", in: hako) { isInDock() }
+                try await holds(
+                    "the settings stay, without the launcher", in: hako, for: .seconds(1)
+                ) {
+                    SettingsWindow.isInFront(hako) && Launcher.windows(of: hako).isEmpty
+                }
 
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
@@ -124,15 +134,21 @@ extension Checks {
                 try hako.openAgain()
                 try await SettingsWindow.waitInFront(
                     hako, "opening Hako again brings the settings forward")
-                try check(
-                    Launcher.windows(of: hako).isEmpty,
-                    "opening Hako again shows the launcher over the settings")
+                try await holds(
+                    "opening Hako again shows the settings without the launcher", in: hako,
+                    for: .seconds(1)
+                ) {
+                    Launcher.windows(of: hako).isEmpty
+                }
                 try check(
                     SettingsWindow.windows(of: hako).first?.id == window,
                     "the settings are in another window than before")
 
                 try await Keyboard.press(.w, .maskCommand)
                 try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+                if from == .fullScreen {
+                    try await waitSlide()
+                }
                 try await typeInTextEdit("y", hako)
                 if from == .fullScreen {
                     try await TextEdit.setFullScreen(false, in: hako)
@@ -145,7 +161,7 @@ extension Checks {
         func hiddenWhenOpened() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, start: .opened, before: before) { hako in
-                try await Launcher.waitShown(hako, "opening Hako shows the launcher")
+                try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
                 try await Keyboard.press(.comma, .maskCommand)
                 try await SettingsWindow.waitInFront(
                     hako, "Command+comma shows the settings in front, with the keyboard")
@@ -158,8 +174,8 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.menuBar.open(hako)
                 try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "Hako is not started at login before the switch is pressed")
+                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
+                    "Hako is started at login before the switch is pressed")
                 for on in [true, false] {
                     try await SettingsWindow.pressLaunchAtLogin(in: hako)
                     try await waitLaunchAtLogin(on, hako, "the switch is pressed")
@@ -247,11 +263,14 @@ extension Checks {
                 }
                 try await Keyboard.press(.enter)
                 try await wait(for: "TextEdit comes forward", in: hako) {
-                    try Desktop.frontmostApp() == "TextEdit"
+                    Desktop.isInFront("TextEdit")
                 }
-                try check(
-                    SettingsWindow.windows(of: hako).count == 1,
-                    "the settings are gone after an app was opened from the launcher")
+                try await holds(
+                    "the settings stay after an app was opened from the launcher", in: hako,
+                    for: .seconds(1)
+                ) {
+                    SettingsWindow.windows(of: hako).count == 1
+                }
             }
         }
 
@@ -282,8 +301,8 @@ extension Checks {
                     Browser.isInFront()
                 }
                 try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "the settings no longer show what they did")
+                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
+                    "the settings no longer show what they did: the switch is on")
             }
         }
 
@@ -295,13 +314,15 @@ extension Checks {
                 let looks = try await ShowLook.film {
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
+                    // What the page has last, which the frames are held against.
+                    _ = try SettingsWindow.textFrame("Hako \(HakoApp.version())", in: hako)
+                    try check(
+                        SettingsWindow.hotkey(in: hako) == "⌥ Space",
+                        "the settings show the hotkey: \(SettingsWindow.hotkey(in: hako) ?? "none")"
+                    )
                     return try SettingsWindow.frame(of: hako)
                 }
-                let problems = FirstShowVerdict(looks).problems(of: "the settings")
-                try check(
-                    problems.isEmpty,
-                    "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
-                say("ok: the settings showed with all of it from the first frame")
+                try await judge(FirstShowVerdict(looks, still: true), of: "the settings")
             }
         }
 
@@ -341,20 +362,21 @@ func showLauncher(_ hako: Hako) async throws {
 
 /// Waits until TextEdit is in front, types, and waits until it holds that too.
 func typeInTextEdit(_ text: String, _ hako: Hako) async throws {
-    var before = ""
-    try await wait(
-        for: "TextEdit is in front", in: hako,
-        seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
-    ) {
-        // While macOS slides to its space, there may be no document to read.
-        guard try Desktop.frontmostApp() == "TextEdit", TextEdit.isOnScreen(),
-            let held = TextEdit.text()
-        else { return false }
-        before = held
-        return true
+    try await TextEdit.waitInFront(in: hako)
+    var before: String?
+    // While macOS slides to its space, there may be no document to read.
+    try await wait(for: "TextEdit has a document", in: hako) {
+        before = TextEdit.text()
+        return before != nil
     }
     try await Keyboard.type(text)
-    try await TextEdit.wait(toHold: before + text, in: hako, "TextEdit has the keyboard")
+    try await TextEdit.wait(toHold: (before ?? "") + text, in: hako, "TextEdit has the keyboard")
+}
+
+/// macOS slides to the space of the app in front, and does not say when it is
+/// done.
+private func waitSlide() async throws {
+    try await pause(.seconds(1), while: "macOS slides to another space")
 }
 
 private func isInDock() -> Bool {

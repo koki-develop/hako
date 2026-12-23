@@ -164,7 +164,7 @@ pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
     }
     resize_launcher(height);
     let handle = app.clone();
-    let asked = platform::once_drawn(&window(&app), move || turned(&handle, round));
+    let asked = windows::once_drawn(&window(&app), move || turned(&handle, round));
     if let Err(error) = asked {
         log::error!("failed to wait for the page to draw: {error}");
     }
@@ -212,7 +212,7 @@ pub fn show_after_a_window(app: &AppHandle, screen: Screen) {
 
 /// Hides the launcher and hands the keyboard back to the app that had it.
 /// Until the launcher is ready its panel is left alone: nothing of it is seen,
-/// and its page cannot draw off the screen.
+/// and its page, which waits for frames of the screen, has none off it.
 pub fn hide(app: &AppHandle) {
     let ready = readiness(app).hide();
     let hidden = if ready {
@@ -283,6 +283,12 @@ fn is_visible() -> Option<bool> {
             log::error!("failed to read whether the launcher is showing: {error}");
         })
         .ok()
+}
+
+/// Whether the user sees the launcher, or it cannot be told: while its page draws
+/// out of sight, its panel is on the screen as well. Called on the main thread.
+pub fn is_seen(app: &AppHandle) -> bool {
+    readiness(app).is_ready() && is_visible().unwrap_or(true)
 }
 
 /// Whether the launcher is showing, or cannot be told. It waits for the main
