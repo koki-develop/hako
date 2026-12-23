@@ -1,0 +1,71 @@
+# A probe, not for merge: whether the Hako 0.5.0 people have updates itself to
+# the 0.6.0 on the release, from where every installed Hako looks.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-fa8990]
+
+concurrency:
+  group: probe-release-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    permissions: {}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      OLD: 0.5.0
+      NEW: 0.6.0
+    steps:
+      - name: Install the old Hako from its release
+        run: |
+          sw_vers
+          curl -fsSL --retry 5 -o old.dmg "https://github.com/$GITHUB_REPOSITORY/releases/download/v$OLD/Hako_${OLD}_aarch64.dmg"
+          mkdir mount
+          diskutil image attach --readOnly --nobrowse --mountPoint "$PWD/mount" old.dmg >/dev/null
+          cp -R mount/Hako.app /Applications/
+          diskutil eject "$PWD/mount" >/dev/null
+          spctl --assess --verbose=2 --type execute /Applications/Hako.app
+          [[ "$(plutil -extract CFBundleShortVersionString raw /Applications/Hako.app/Contents/Info.plist)" == "$OLD" ]]
+      - name: Start it and leave it alone until it is the new one
+        run: |
+          version() { plutil -extract CFBundleShortVersionString raw /Applications/Hako.app/Contents/Info.plist 2>/dev/null || true; }
+          log="$HOME/Library/Logs/me.koki.hako/hako.log"
+          # As after an update, so that no window opens, which would hold the
+          # update back.
+          open -g /Applications/Hako.app --args --updated
+          sleep 5
+          old_pid="$(pgrep -f '^/Applications/Hako.app/Contents/MacOS/' | head -n 1)"
+          echo "the old one runs as $old_pid"
+          for _ in $(seq 1 60); do
+            if [[ "$(version)" == "$NEW" ]] && ! kill -0 "$old_pid" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          sleep 20
+          echo "--- log"; cat "$log"; echo "--- end"
+          [[ "$(version)" == "$NEW" ]] || { echo "FAILED: it is still $(version)"; exit 1; }
+          if kill -0 "$old_pid" 2>/dev/null; then echo "FAILED: the old one still runs"; exit 1; fi
+          new_pid="$(pgrep -f '^/Applications/Hako.app/Contents/MacOS/' || true)"
+          [[ "$(wc -w <<<"$new_pid")" -eq 1 ]] || { echo "FAILED: not one Hako runs: '$new_pid'"; exit 1; }
+          grep -q "Hako $NEW started" "$log" || { echo "FAILED: the new one did not say that it started"; exit 1; }
+          grep -q "took the place of an older Hako" "$log"
+          echo "ok: Hako $OLD updated itself to $NEW, which runs as $new_pid"
+          codesign --verify --deep --strict /Applications/Hako.app
+          spctl --assess --verbose=2 --type execute /Applications/Hako.app
+          crashes="$(find "$HOME/Library/Logs/DiagnosticReports" -iname '*hako*' 2>/dev/null || true)"
+          [[ -z "$crashes" ]] || { echo "FAILED: a Hako crashed: $crashes"; exit 1; }
+          echo "ok: no Hako crashed"
+      - name: Show the screen
+        if: always()
+        run: |
+          screencapture -x screen.png
+          sips -Z 1000 -s format jpeg -s formatOptions 50 screen.png --out screen.jpg >/dev/null
+          echo "--- jpg"; base64 -i screen.jpg | fold -w 200; echo "--- jpg end"
