@@ -7,7 +7,7 @@ func checkRightClicks(
     on name: String, at point: CGPoint, _ hako: Hako, _ unchanged: () throws -> Bool
 ) async throws {
     func nothing(_ click: String) async throws {
-        try await holds("\(click) on \(name) does nothing", in: hako, for: .seconds(1)) {
+        try await holds("\(click) on \(name) does nothing", in: hako, for: .seconds(2)) {
             try !Menu.isOpen(in: hako) && unchanged()
         }
     }
