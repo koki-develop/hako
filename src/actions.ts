@@ -13,8 +13,16 @@ const names: Record<Action, string> = {
 export function usedBy({ hotkey, by, app }: InUse): [string, string, string] {
   const name = isAction(by) ? names[by] : (app ?? "");
   const before = /^[\x21-\x7e]/.test(name) ? " " : "";
-  const after = /[\x21-\x7e]$/.test(name) ? " " : "";
-  return [`${hotkey} は${before}`, name, `${after}で使用中`];
+  return [`${hotkey} は${before}`, name, `${spaceAfter(name)}で使用中`];
+}
+
+// The title of choosing the hotkey of an app, with its name apart from the rest.
+export function hotkeyOf(app: string): [string, string] {
+  return [app, `${spaceAfter(app)}のホットキー`];
+}
+
+function spaceAfter(name: string): string {
+  return /[\x21-\x7e]$/.test(name) ? " " : "";
 }
 
 function isAction(by: InUse["by"]): by is Action {

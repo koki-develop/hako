@@ -371,6 +371,63 @@ extension Checks {
             }
         }
 
+        @Test("the answer to a calculation is pasted, and is in the history once, from Hako")
+        func answer() async throws {
+            // The history has the name of the app from the Hako that is installed.
+            try await withTestApps(TestApps.init) { apps in
+                try apps.installHako()
+                try await withHistory { hako in
+                    try await copy("one-copied")
+                    try await TextEdit.typeInEmptyDocument("1")
+                    try await calculate(hako)
+                    try await Keyboard.chord(.enter, .maskCommand)
+                    try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
+                    try await openHistory(hako, listing: ["25.4 cm", "one-copied"])
+                    try await wait(
+                        for: "it is from Hako", in: hako, seen: "\(Accessibility.texts(in: hako))"
+                    ) { Accessibility.texts(in: hako).contains("Hako") }
+                    try await Keyboard.press(.down)
+                    try await wait(
+                        for: "the other is not", in: hako, seen: "\(Accessibility.texts(in: hako))"
+                    ) { !Accessibility.texts(in: hako).contains("Hako") }
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides it")
+
+                    try await copy("two-copied")
+                    try await calculate(hako)
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "Enter hides the launcher")
+                    try check(onClipboard() == "25.4 cm", "it is on the clipboard")
+                    try await openHistory(hako, listing: ["25.4 cm", "two-copied", "one-copied"])
+                    try check(
+                        try Record.text()?.contains("25.4") == false, "the record has no answer")
+                }
+            }
+        }
+
+        @Test("without the permission an answer is not pasted, nor on the clipboard")
+        func answerWithoutPermission() async throws {
+            try await withHistory(allowed: false) { hako in
+                try await copy("before-copied")
+                try await TextEdit.typeInEmptyDocument("1")
+                try await calculate(hako)
+                try await Keyboard.chord(.enter, .maskCommand)
+                try await waitAsked(hako, "Command+Enter")
+                try check(onClipboard() == "before-copied", "the clipboard is as it was")
+
+                try Permission.control.give()
+                try await wait(for: "the switch turns on", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [true]
+                }
+                try PermissionsWindow.close(hako)
+                try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
+                try await TextEdit.waitInFront(in: hako)
+                try await calculate(hako)
+                try await Keyboard.chord(.enter, .maskCommand)
+                try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
+            }
+        }
+
         @Test("what was copied right before stays in the history")
         func rightBefore() async throws {
             try await withHistory { hako in
@@ -436,6 +493,16 @@ private func checkOpensNothing(_ hako: Hako) async throws {
 private func chooseHistory(_ hako: Hako) async throws {
     try await findHistory(hako)
     try await Keyboard.press(.enter)
+}
+
+/// Has the launcher convert 10 inches, which selects the answer.
+private func calculate(_ hako: Hako) async throws {
+    try await Keyboard.optionSpace()
+    try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+    try await Keyboard.type("10 inch to cm")
+    try await waitView(hako, "the answer is in the first row, and selected") {
+        $0.input == "10 inch to cm" && $0.selected == "25.4 cm"
+    }
 }
 
 /// Finds the history in the launcher.

@@ -274,6 +274,27 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
         self.end(None).map(|asked| (asked, End::Left))
     }
 
+    /// As [`Listener::stop`], by these keys, which no one else is to have.
+    pub fn leave_with(&mut self, keys: Keys) -> Heard<A, T> {
+        let asked = self.end(Some(Held {
+            hotkey: keys.hotkey,
+            together: true,
+            key: true,
+        }));
+        Heard {
+            ended: asked.map(|asked| (asked, End::Left)),
+            ..Heard::kept(true)
+        }
+    }
+
+    /// What [`Listener::choose`] was given, while a hotkey is chosen.
+    pub fn asked(&self) -> Option<&T> {
+        match &self.stage {
+            Some(Stage::Choosing(choosing)) => Some(&choosing.asked),
+            _ => None,
+        }
+    }
+
     /// Ends choosing with the last keys pressed as the hotkey, though another
     /// action had them, which has none from then on.
     pub fn replace(&mut self) -> Option<(T, End<A>)> {
@@ -1343,6 +1364,20 @@ mod tests {
             let heard = listener.key_pressed(history_keys(), false);
             assert_eq!(heard.ended, Some(("page", End::Changed)));
         }
+    }
+
+    #[test]
+    fn keys_that_leave_end_it_and_do_nothing_more_while_they_are_held() {
+        let (mac, mut listener) = choosing(mac());
+        assert_eq!(listener.asked(), Some(&"page"));
+        let heard = listener.leave_with(keys(K, "⌘"));
+        assert!(heard.kept);
+        assert_eq!(heard.ended, Some(("page", End::Left)));
+        assert_eq!(listener.asked(), None);
+        assert!(listener.key_pressed(keys(K, "⌘"), true).kept);
+        let_go(&mut listener, keys(K, "⌘"));
+        assert_given_back(&mac, Hotkey::OPTION_SPACE);
+        assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
     }
 
     #[test]

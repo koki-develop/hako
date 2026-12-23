@@ -20,7 +20,7 @@ use crate::items::Items;
 use crate::search::Searchable;
 use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, switcher, welcome};
 use apps::{App, AppHotkeys};
-use key::Hotkey;
+use key::{Hotkey, Keys};
 use listener::{End, Heard, Kept, Listener, Purpose};
 use platform::{ThisMac, Told};
 
@@ -171,10 +171,20 @@ struct AppRow {
     hotkey: Option<String>,
 }
 
+/// The hotkey of an item of the launcher.
+#[derive(Debug, Serialize)]
+pub struct OfItem {
+    /// What the page names it by when it asks for a hotkey.
+    id: Action,
+    hotkey: Option<String>,
+}
+
 #[derive(Clone)]
 struct Asked {
     action: Action,
     in_use: Channel<InUse>,
+    /// Whether it was in the launcher, and not in a window of its own.
+    in_launcher: bool,
     /// Is told once choosing ended.
     answer: Sender<Ended>,
 }
@@ -289,14 +299,21 @@ pub async fn choose_hotkey(
     let handle = app.clone();
     app.run_on_main_thread(move || {
         stop(&handle);
+        let in_launcher = window.label() == launcher::WINDOW_LABEL;
         let asked = Asked {
             action: action.clone(),
             in_use,
+            in_launcher,
             answer,
         };
         // It may have lost the keyboard since it asked, and nothing would stop
         // it then.
-        if !window.is_focused().unwrap_or(false) {
+        let has_keyboard = if in_launcher {
+            launcher::has_keyboard()
+        } else {
+            window.is_focused().unwrap_or(false)
+        };
+        if !has_keyboard {
             self::answer(&handle, asked, End::Left);
             return;
         }
@@ -336,9 +353,18 @@ pub fn remove_hotkey(app: AppHandle) {
 /// Leaves an app without a hotkey, though none is being chosen for it.
 #[tauri::command]
 pub fn remove_app_hotkey(app: AppHandle, id: App) {
+    forget(&app, id);
+}
+
+/// Leaves the app at `path` without a hotkey, as it was uninstalled. On the main thread.
+pub fn on_uninstalled(app: &AppHandle, path: &str) {
+    forget(app, App::at(path));
+}
+
+fn forget(app: &AppHandle, id: App) {
     let action = Action::App(id);
-    if listener(&app).forget(&action) {
-        keep(&app, &[action]);
+    if listener(app).forget(&action) {
+        keep(app, &[action]);
     }
 }
 
@@ -371,6 +397,20 @@ pub fn search_app_hotkeys(app: AppHandle, items: tauri::State<Items>, query: Str
     }
 }
 
+/// What the launcher shows of an item that can have a hotkey, which is an app it
+/// lists. Nothing for any other.
+#[tauri::command]
+pub fn hotkey_of_item(app: AppHandle, id: String) -> Option<OfItem> {
+    let given = App::try_from(id).ok()?;
+    name_of(&app, &given)?;
+    let action = Action::App(given);
+    let hotkey = listener(&app).hotkey(&action);
+    Some(OfItem {
+        id: action,
+        hotkey: hotkey.map(name),
+    })
+}
+
 /// A window that loses the keyboard hears no more keys. The steps to a permission
 /// never have it, and may close while a hotkey is chosen in another window.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -380,6 +420,24 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if matches!(event, WindowEvent::Focused(false) | WindowEvent::Destroyed) {
         stop(window.app_handle());
     }
+}
+
+/// The launcher hears no more keys either.
+pub fn on_launcher_hidden(app: &AppHandle) {
+    if is_choosing_in_launcher(&listener(app)) {
+        stop(app);
+    }
+}
+
+fn is_choosing_in_launcher(listener: &Listener<ThisMac, Action, Asked>) -> bool {
+    listener.asked().is_some_and(|asked| asked.in_launcher)
+}
+
+/// The keys that open and close what can be done with an item of the launcher
+/// (`OPEN_ACTIONS` in `src/launcher/keys.ts`). There they close it as well while a
+/// hotkey is chosen.
+fn closes_the_actions(keys: Keys) -> bool {
+    name(keys.hotkey) == "⌘ K"
 }
 
 fn stop(app: &AppHandle) {
@@ -399,6 +457,12 @@ fn hear(app: &AppHandle, told: Told) -> bool {
                 return true;
             }
             Told::HotkeyPressed(id) => listener.hotkey_pressed(id),
+            Told::KeyPressed {
+                keys,
+                repeated: false,
+            } if is_choosing_in_launcher(&listener) && closes_the_actions(keys) => {
+                listener.leave_with(keys)
+            }
             Told::KeyPressed { keys, repeated } => listener.key_pressed(keys, repeated),
             Told::HotkeyReleased(id) => {
                 listener.hotkey_released(id);
@@ -594,6 +658,18 @@ mod tests {
                 json!({ "how": name, "hotkeys": { "launcher": null } })
             );
         }
+    }
+
+    #[test]
+    fn tells_the_launcher_of_the_hotkey_of_an_item_by_the_names_it_knows() {
+        let of_item = OfItem {
+            id: slack(),
+            hotkey: None,
+        };
+        assert_eq!(
+            serde_json::to_value(of_item).expect("JSON"),
+            json!({ "id": "app:/Applications/Slack.app", "hotkey": null })
+        );
     }
 
     #[test]

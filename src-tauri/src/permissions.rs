@@ -2,12 +2,14 @@
 //! given, what macOS calls it there, and what pressing its switch does. macOS
 //! keeps them and tells nobody when one changes, so it is asked each time.
 
+mod asking;
 mod control;
+mod finder;
 mod platform;
 pub mod steps;
 mod waiting;
 
-pub use control::answer_if_asked;
+pub use asking::answer_if_asked;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -17,6 +19,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 use crate::system::{self, Version, on_main_thread};
 use crate::{clipboard, items, preferences, switcher, windows};
 use control::Control;
+use finder::Finder;
 use steps::Steps;
 
 /// The macOS that has the user add an app by hand to let it control others, and
@@ -48,6 +51,8 @@ pub enum Permission {
     ControlApps,
     /// To read what other apps copied without the user being asked each time.
     ReadClipboard,
+    /// To have the Finder move files.
+    ControlFinder,
     /// To take pictures of the windows of other apps, and to read their titles.
     SeeScreen,
 }
@@ -55,7 +60,7 @@ pub enum Permission {
 impl Permission {
     /// What the first start asks for. Once the user lets an app see the screen, macOS
     /// offers to open it anew, which would end the welcome halfway.
-    const AT_FIRST: [Self; 2] = [Self::ControlApps, Self::ReadClipboard];
+    const AT_FIRST: [Self; 3] = [Self::ControlApps, Self::ReadClipboard, Self::ControlFinder];
 
     /// What System Settings calls it.
     fn name(self, macos: Version) -> &'static str {
@@ -66,6 +71,7 @@ impl Permission {
             }
             Self::ControlApps => "アクセシビリティ",
             Self::ReadClipboard => "ほかのアプリからペースト",
+            Self::ControlFinder => "オートメーション",
             Self::SeeScreen => "画面収録とシステムオーディオ録音",
         }
     }
@@ -79,8 +85,23 @@ impl Permission {
             Self::ReadClipboard => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard"
             }
+            Self::ControlFinder => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"
+            }
             Self::SeeScreen => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+            }
+        }
+    }
+
+    /// Asks macOS anew what the user chose, where it only tells what is remembered
+    /// otherwise. Not on the main thread.
+    fn look(self) {
+        match self {
+            Self::ControlApps | Self::SeeScreen => control::look(),
+            Self::ReadClipboard => {}
+            Self::ControlFinder => {
+                finder::look();
             }
         }
     }
@@ -100,6 +121,7 @@ trait Mac {
     fn version(&self) -> Version;
     fn control(&self) -> Control;
     fn access(&self) -> clipboard::Access;
+    fn finder(&self) -> Finder;
     fn sees_screen(&self) -> bool;
     /// Whether macOS was ever asked for that, which it asks the user about once.
     fn has_asked_to_see_screen(&self) -> bool;
@@ -111,6 +133,8 @@ trait Mac {
     fn ask_to_control_apps(&self);
     /// Has macOS ask the user, and does what is left once they answered.
     fn ask_to_read_clipboard(&self, then: fn(&Self));
+    /// Has macOS ask the user, whose answer is all it takes.
+    fn ask_to_control_finder(&self);
     fn open_settings(&self, permission: Permission);
     /// Waits for the user to give it.
     fn wait_for(&self, permission: Permission);
@@ -119,6 +143,7 @@ trait Mac {
         match permission {
             Permission::ControlApps => self.control() == Control::All,
             Permission::ReadClipboard => self.access().lets_read(),
+            Permission::ControlFinder => self.finder() == Finder::Allowed,
             Permission::SeeScreen => self.sees_screen(),
         }
     }
@@ -163,7 +188,13 @@ fn press(mac: &impl Mac, permission: Permission) {
             mac.ask_to_see_screen();
             mac.wait_for(permission);
         }
-        Permission::ReadClipboard | Permission::SeeScreen => lead_to_settings(mac, permission),
+        // It asks once.
+        Permission::ControlFinder if mac.finder() == Finder::NotAskedYet => {
+            mac.ask_to_control_finder();
+        }
+        Permission::ReadClipboard | Permission::ControlFinder | Permission::SeeScreen => {
+            lead_to_settings(mac, permission);
+        }
     }
 }
 
@@ -181,6 +212,7 @@ fn steps_for(mac: &impl Mac, permission: Permission) -> Option<Steps> {
         Permission::ControlApps if mac.control() == Control::Some => Some(Steps::AddAgain),
         Permission::ControlApps => Some(Steps::Add),
         Permission::ReadClipboard => Some(Steps::AllowReading),
+        Permission::ControlFinder => Some(Steps::AllowFinder),
         // Hako is in the list with a switch.
         Permission::SeeScreen => None,
     }
@@ -212,6 +244,10 @@ impl Mac for Here {
 
     fn access(&self) -> clipboard::Access {
         clipboard::access()
+    }
+
+    fn finder(&self) -> Finder {
+        finder::known()
     }
 
     fn sees_screen(&self) -> bool {
@@ -254,6 +290,10 @@ impl Mac for Here {
         });
     }
 
+    fn ask_to_control_finder(&self) {
+        finder::ask();
+    }
+
     fn open_settings(&self, permission: Permission) {
         match system::open_address(permission.address()) {
             Ok(()) => log::info!("opened System Settings for {permission:?}"),
@@ -271,13 +311,13 @@ impl Mac for Here {
 #[tauri::command]
 pub async fn read_permissions(app: AppHandle, window: WebviewWindow) -> Result<Vec<State>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        look();
         let here = Here::new(&app, window.label());
         let needed = if window.label() == LABEL {
             *needed(&app)
         } else {
             &Permission::AT_FIRST
         };
+        look(needed);
         // The clipboard has to be asked there.
         on_main_thread(&app, move || {
             tell(&here.app);
@@ -302,10 +342,16 @@ pub fn leave_permissions(app: AppHandle) {
     steps::stop_waiting(&app);
 }
 
-/// Asks macOS what Hako may do now, for [`are_given`]. It takes a
+/// Asks macOS for these permissions as they are now, for [`are_given`]. It takes a
 /// moment, so not on the main thread.
-pub fn look() {
-    control::look();
+pub fn look(needed: &[Permission]) {
+    let both = needed.contains(&Permission::ControlApps) && needed.contains(&Permission::SeeScreen);
+    for permission in needed {
+        // One answer tells of the two.
+        if !(both && *permission == Permission::SeeScreen) {
+            permission.look();
+        }
+    }
 }
 
 /// Whether the user lets Hako control all apps, for a process that just started.
@@ -319,12 +365,16 @@ fn tell(app: &AppHandle) {
     switcher::permissions_read(app);
 }
 
-/// Asks macOS for the permissions as they are now, and does `then` on the main
+/// Asks macOS for these permissions as they are now, and does `then` on the main
 /// thread once it answered.
-pub fn once_read(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
+pub fn once_read(
+    app: &AppHandle,
+    needed: impl AsRef<[Permission]> + Send + 'static,
+    then: impl FnOnce(&AppHandle) + Send + 'static,
+) {
     let app = app.clone();
     std::thread::spawn(move || {
-        look();
+        look(needed.as_ref());
         let handle = app.clone();
         let asked = app.run_on_main_thread(move || {
             tell(&handle);
@@ -348,6 +398,13 @@ pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
 pub fn open(app: &AppHandle, needed: &'static [Permission]) {
     *self::needed(app) = needed;
     windows::open(app, LABEL);
+}
+
+/// Asks macOS whether the user gave these permissions now. Not on the main thread.
+pub fn read_now(app: &AppHandle, needed: &'static [Permission]) -> bool {
+    look(needed);
+    let here = app.clone();
+    on_main_thread(app, move || are_given(&here, needed)).unwrap_or(false)
 }
 
 pub fn is_open(app: &AppHandle) -> bool {
@@ -411,6 +468,7 @@ pub fn record() {
         allowed.control,
         allowed.sees_screen
     );
+    finder::start();
     if macos >= ADDED_BY_HAND && !platform::tells_all_apps_from_some() {
         log::error!("macOS cannot tell whether Hako may control all apps or some alone");
     }
@@ -422,9 +480,10 @@ mod tests {
 
     use super::*;
 
-    const ALL: [Permission; 3] = [
+    const ALL: [Permission; 4] = [
         Permission::ControlApps,
         Permission::ReadClipboard,
+        Permission::ControlFinder,
         Permission::SeeScreen,
     ];
 
@@ -432,6 +491,7 @@ mod tests {
     enum Did {
         AskToControl,
         AskToRead,
+        AskToControlFinder,
         AskToSee,
         Open(Permission),
         Wait(Permission),
@@ -441,6 +501,7 @@ mod tests {
         version: Version,
         control: Control,
         access: clipboard::Access,
+        finder: Finder,
         sees_screen: bool,
         has_asked_to_see_screen: Cell<bool>,
         did: RefCell<Vec<Did>>,
@@ -452,6 +513,7 @@ mod tests {
                 version: Version::new(major, minor),
                 control: Control::None,
                 access: clipboard::Access::NotAskedYet,
+                finder: Finder::NotAskedYet,
                 sees_screen: false,
                 has_asked_to_see_screen: Cell::new(false),
                 did: RefCell::default(),
@@ -482,6 +544,10 @@ mod tests {
             self.access
         }
 
+        fn finder(&self) -> Finder {
+            self.finder
+        }
+
         fn sees_screen(&self) -> bool {
             self.sees_screen
         }
@@ -502,6 +568,10 @@ mod tests {
         fn ask_to_read_clipboard(&self, then: fn(&Self)) {
             self.did(Did::AskToRead);
             then(self);
+        }
+
+        fn ask_to_control_finder(&self) {
+            self.did(Did::AskToControlFinder);
         }
 
         fn open_settings(&self, permission: Permission) {
@@ -542,6 +612,11 @@ mod tests {
                     "permission": "readClipboard",
                     "nameInSettings": "ほかのアプリからペースト",
                     "given": true,
+                },
+                {
+                    "permission": "controlFinder",
+                    "nameInSettings": "オートメーション",
+                    "given": false,
                 },
                 {
                     "permission": "seeScreen",
@@ -604,6 +679,23 @@ mod tests {
     }
 
     #[test]
+    fn macos_asks_about_the_finder_once_and_system_settings_opens_after_a_no() {
+        let mut mac = Fake::on(27, 2);
+        assert_eq!(
+            mac.press(Permission::ControlFinder),
+            [Did::AskToControlFinder]
+        );
+        mac.finder = Finder::Denied;
+        assert_eq!(
+            mac.press(Permission::ControlFinder),
+            [
+                Did::Open(Permission::ControlFinder),
+                Did::Wait(Permission::ControlFinder),
+            ]
+        );
+    }
+
+    #[test]
     fn macos_asks_about_the_screen_once_and_system_settings_opens_from_then_on() {
         let see = Permission::SeeScreen;
         let mac = Fake::on(26, 7);
@@ -620,6 +712,7 @@ mod tests {
                 let mac = Fake {
                     control: Control::All,
                     access: clipboard::Access::AlwaysAllowed,
+                    finder: Finder::Allowed,
                     sees_screen: true,
                     ..Fake::on(major, minor)
                 };
@@ -664,6 +757,10 @@ mod tests {
             assert_eq!(
                 steps_for(&Fake::on(major, minor), Permission::ReadClipboard),
                 Some(Steps::AllowReading)
+            );
+            assert_eq!(
+                steps_for(&Fake::on(major, minor), Permission::ControlFinder),
+                Some(Steps::AllowFinder)
             );
         }
     }

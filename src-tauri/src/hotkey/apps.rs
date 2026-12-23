@@ -24,6 +24,11 @@ pub struct App {
 }
 
 impl App {
+    /// The app at `path`, as the list of apps has it.
+    pub fn at(path: impl Into<String>) -> App {
+        App { path: path.into() }
+    }
+
     pub fn path(&self) -> &str {
         &self.path
     }
@@ -38,9 +43,7 @@ impl TryFrom<String> for App {
 
     fn try_from(id: String) -> Result<App, String> {
         match items::parse(&id)? {
-            (KIND, path) => Ok(App {
-                path: path.to_owned(),
-            }),
+            (KIND, path) => Ok(App::at(path)),
             (kind, _) => Err(format!("an item of kind {kind} is no app")),
         }
     }
@@ -79,12 +82,7 @@ impl AppHotkeys {
     }
 
     pub fn each(&self) -> impl Iterator<Item = (App, Hotkey)> {
-        self.0.iter().map(|kept| {
-            let app = App {
-                path: kept.path.clone(),
-            };
-            (app, kept.hotkey)
-        })
+        self.0.iter().map(|kept| (App::at(&kept.path), kept.hotkey))
     }
 
     /// What the app was called when it was given its hotkey, if it has one.
@@ -162,9 +160,7 @@ fn rows(apps: &[Item], hotkeys: &AppHotkeys) -> Vec<Row> {
         .iter()
         .filter(|kept| !there.contains(kept.path.as_str()));
     let listed = apps.iter().map(|app| Row {
-        app: App {
-            path: app.key().to_owned(),
-        },
+        app: App::at(app.key()),
         name: app.name().to_owned(),
         keys: app.keys().to_vec(),
         icon: Some(app.icon().to_owned()),
@@ -172,9 +168,7 @@ fn rows(apps: &[Item], hotkeys: &AppHotkeys) -> Vec<Row> {
     });
     listed
         .chain(gone.map(|kept| Row {
-            app: App {
-                path: kept.path.clone(),
-            },
+            app: App::at(&kept.path),
             name: kept.name.clone(),
             keys: vec![search::key(&kept.name)],
             icon: None,
@@ -201,9 +195,7 @@ mod tests {
     }
 
     fn at(name: &str) -> App {
-        App {
-            path: format!("/Applications/{name}.app"),
-        }
+        App::at(format!("/Applications/{name}.app"))
     }
 
     fn apps(names: &[&str]) -> Vec<Item> {

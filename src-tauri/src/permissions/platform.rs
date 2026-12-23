@@ -1,6 +1,6 @@
 //! What only macOS can do for the permissions: tell whether Hako may control
-//! other apps and see the screen, ask for it, find the window of System Settings, and keep the steps
-//! beside it from taking its place.
+//! other apps or the Finder and see the screen, ask for it, find the window of System
+//! Settings, and keep the steps beside it from taking its place.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -14,13 +14,23 @@ mod imp {
         CGPreflightScreenCaptureAccess, CGRequestPostEventAccess, CGRequestScreenCaptureAccess,
         CGWindowListOption, kCGNullWindowID,
     };
-    use objc2_foundation::ns_string;
+    use objc2_core_services::{
+        AEDeterminePermissionToAutomateTarget, errAEEventNotPermitted,
+        errAEEventWouldRequireUserConsent, typeWildCard,
+    };
+    use objc2_foundation::{NSAppleEventDescriptor, ns_string};
     use tauri::WebviewWindow;
 
+    use crate::icon::with_pool;
     use crate::permissions::control::Control;
+    use crate::permissions::finder::Finder;
     use crate::permissions::waiting::Settings;
     use crate::placement::Frame;
     use crate::system::listed;
+
+    /// What macOS answers when the user said no, and before it asked them.
+    const DENIED: i32 = errAEEventNotPermitted;
+    const NOT_ASKED_YET: i32 = errAEEventWouldRequireUserConsent;
 
     // What Hako uses of it, as its header has it (`AXUIElement.h`).
     #[link(name = "ApplicationServices", kind = "framework")]
@@ -66,6 +76,32 @@ mod imp {
 
     pub fn tells_all_apps_from_some() -> bool {
         all_apps().is_some()
+    }
+
+    /// Whether the user lets Hako have the Finder do anything, or what macOS says
+    /// instead, as while the Finder does not run. With `ask`, macOS asks a user it did
+    /// not ask yet, and answers once they did. Not on the main thread.
+    pub fn control_finder(ask: bool) -> Result<Finder, i32> {
+        let answer = with_pool(|| {
+            let finder = NSAppleEventDescriptor::descriptorWithBundleIdentifier(ns_string!(
+                "com.apple.finder"
+            ));
+            // SAFETY: the address is that of the descriptor, which outlives the call.
+            unsafe {
+                AEDeterminePermissionToAutomateTarget(
+                    finder.aeDesc(),
+                    typeWildCard,
+                    typeWildCard,
+                    ask,
+                )
+            }
+        });
+        match answer {
+            0 => Ok(Finder::Allowed),
+            DENIED => Ok(Finder::Denied),
+            NOT_ASKED_YET => Ok(Finder::NotAskedYet),
+            other => Err(other),
+        }
     }
 
     /// What is on the screen of System Settings, or nothing when it does not run.
@@ -162,6 +198,7 @@ mod imp {
     use tauri::WebviewWindow;
 
     use crate::permissions::control::Control;
+    use crate::permissions::finder::Finder;
     use crate::permissions::waiting::Settings;
 
     pub fn control() -> Control {
@@ -184,12 +221,16 @@ mod imp {
         false
     }
 
+    pub fn control_finder(_ask: bool) -> Result<Finder, i32> {
+        Ok(Finder::NotAskedYet)
+    }
+
     pub fn keep_behind_on_click(_window: &WebviewWindow) -> Result<(), String> {
         Ok(())
     }
 }
 
 pub use imp::{
-    ask_to_control_apps, ask_to_see_screen, control, keep_behind_on_click, sees_screen, settings,
-    tells_all_apps_from_some,
+    ask_to_control_apps, ask_to_see_screen, control, control_finder, keep_behind_on_click,
+    sees_screen, settings, tells_all_apps_from_some,
 };

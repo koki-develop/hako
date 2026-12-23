@@ -245,7 +245,7 @@ pub fn press(app: &AppHandle, hotkey: Hotkey) {
 
 /// Reads the permissions anew, and does `then` with them. Without, their window opens.
 fn once_allowed(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
-    permissions::once_read(app, move |app| {
+    permissions::once_read(app, NEEDED, move |app| {
         if permissions::are_given(app, &NEEDED) {
             then(app);
         } else {

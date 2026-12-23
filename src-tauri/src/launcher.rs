@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
+use crate::apps::uninstall;
 use crate::panel::{Left, Panel};
 use crate::placement::{self, Point};
-use crate::{clipboard, displays, items, system, windows};
+use crate::{clipboard, displays, hotkey, items, system, windows};
 use readiness::{Readiness, Show};
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
@@ -124,9 +125,14 @@ fn refresh(app: &AppHandle, screen: Screen) {
 /// Asks the page to turn to a screen. The history is read for as long as the
 /// page is to show it, and no longer.
 fn ask_to_turn(app: &AppHandle, turn: Turn) {
+    clipboard::take::stop(app);
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
+        Screen::Uninstall => clipboard::screen::turn_away(app),
+    }
+    if turn.to != Screen::Uninstall {
+        uninstall::turn_away(app);
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, TURN_EVENT, turn) {
         log::error!("failed to ask the webview to turn: {error}");
@@ -254,6 +260,12 @@ pub fn toggle(app: &AppHandle, screen: Screen) {
     }
 }
 
+/// Whether the launcher is showing the screen, or `None` when it is hidden. Called on
+/// the main thread.
+pub fn is_at(app: &AppHandle, screen: Screen) -> Option<bool> {
+    (is_visible() == Some(true)).then(|| turns(app).is_at(screen))
+}
+
 /// Whether the launcher is showing, or `None` when that cannot be told, which is
 /// recorded. Called on the main thread.
 pub fn is_visible() -> Option<bool> {
@@ -275,6 +287,17 @@ pub fn is_seen(app: &AppHandle) -> bool {
 /// thread, so it is called on another one (`system::on_main_thread`).
 pub fn is_shown(app: &AppHandle) -> bool {
     system::on_main_thread(app, || PANEL.is_visible().unwrap_or(true)).unwrap_or(true)
+}
+
+/// Whether the keys pressed go to the launcher. Tauri's window for it never has the
+/// keyboard, so it cannot be asked. Called on the main thread.
+pub fn has_keyboard() -> bool {
+    PANEL
+        .has_keyboard()
+        .inspect_err(|error| {
+            log::error!("failed to read whether the launcher has the keyboard: {error}");
+        })
+        .unwrap_or(false)
 }
 
 /// Hides the launcher alone, for when another app is about to take the
@@ -506,6 +529,8 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// of the history is left in it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     PANEL.hide()?;
+    hotkey::on_launcher_hidden(app);
+    clipboard::take::stop(app);
     let back = turns(app).hide();
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
@@ -513,6 +538,7 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     if let Some(turn) = back {
         ask_to_turn(app, turn);
     }
+    uninstall::launcher_hidden(app);
     Ok(())
 }
 

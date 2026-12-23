@@ -1,6 +1,6 @@
 //! Which screen the launcher's page shows, and when the window may show it. The
-//! page has one screen for the items and one for the clipboard history, in the
-//! same window. macOS shows a window with what its page drew last, so a window
+//! page has one screen for the items, one for the clipboard history and one for an app
+//! to uninstall, in the same window. macOS shows a window with what its page drew last, so a window
 //! asked for with another screen shows only once the page has turned to that
 //! screen, and has drawn it. The history is never left in a hidden window: hiding it turns
 //! the page back to the items. Pure, no Tauri types.
@@ -13,6 +13,7 @@ use serde::Serialize;
 pub enum Screen {
     Items,
     Clipboard,
+    Uninstall,
 }
 
 /// A turn of the page to a screen. The page says the number back once it has
@@ -97,6 +98,11 @@ impl Turns {
         Do::Show
     }
 
+    /// Whether the page shows the screen, or is turning to it.
+    pub fn is_at(&self, screen: Screen) -> bool {
+        self.at == screen
+    }
+
     /// The window was hidden, or is not to show any more. Gives the turn back to
     /// the items when the page does not show them.
     pub fn hide(&mut self) -> Option<Turn> {
@@ -140,7 +146,7 @@ impl Turns {
 
 #[cfg(test)]
 mod tests {
-    use super::Screen::{Clipboard, Items};
+    use super::Screen::{Clipboard, Items, Uninstall};
     use super::*;
 
     const HIDDEN: bool = false;
@@ -297,8 +303,8 @@ mod tests {
     fn hides_by_the_same_hotkey_pressed_twice_from_the_other_screen() {
         for (from, to) in [(Items, Clipboard), (Clipboard, Items)] {
             let mut turns = match from {
-                Items => Turns::default(),
                 Clipboard => showing_the_history(),
+                _ => Turns::default(),
             };
             assert!(matches!(turns.toggle(to, VISIBLE), Do::Turn(_)));
             assert_eq!(turns.toggle(to, VISIBLE), Do::Hide);
@@ -311,5 +317,20 @@ mod tests {
         assert_eq!(turns.show(Items, VISIBLE), turn(Items, 2));
         assert_eq!(turns.turned(2), Some(true));
         assert_eq!(turns.show(Items, VISIBLE), Do::Show);
+    }
+
+    #[test]
+    fn turns_to_an_app_to_uninstall_in_place_and_back_or_shows_it_by_itself() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.show(Uninstall, VISIBLE), turn(Uninstall, 1));
+        assert!(turns.is_at(Uninstall));
+        turns.turned(1);
+        assert_eq!(turns.toggle(Items, VISIBLE), turn(Items, 2));
+        turns.turned(2);
+
+        assert_eq!(turns.show(Uninstall, HIDDEN), turn(Uninstall, 3));
+        assert_eq!(turns.turned(3), Some(true));
+        assert!(turns.hide().is_some());
+        assert!(turns.is_at(Items));
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "hako",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "typecheck": "tsc",
     "tauri": "tauri",
     "licenses": "src-tauri/licenses/generate.sh",
+    "casks": "bun src-tauri/casks/generate.ts",
     "lint": "oxlint --deny-warnings",
     "doctor": "react-doctor --no-telemetry",
     "fmt": "oxfmt",

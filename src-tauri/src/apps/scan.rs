@@ -38,9 +38,24 @@ pub fn locations(home: Option<&Path>) -> Vec<Location> {
     locations
 }
 
-/// The apps in `locations`, each once, named by `display_name`, with the
-/// items they are listed as in the look the list numbers `look`. A location
-/// that does not exist is skipped. Hako itself is left out: `own` is its
+/// Where the apps in `locations` are, each once. A location that does not exist is
+/// skipped.
+pub fn places(locations: &[Location]) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let bundles = locations.iter().flat_map(|location| match location {
+        Location::Folder(folder) => bundles_in(folder),
+        Location::App(path) if is_bundle(path) => vec![path.clone()],
+        Location::App(_) => Vec::new(),
+    });
+    bundles
+        // Links to the same app, such as /Applications/Safari.app, which macOS
+        // points at the copy it keeps elsewhere, count once.
+        .filter(|path| fs::canonicalize(path).is_ok_and(|real| seen.insert(real)))
+        .collect()
+}
+
+/// The apps in `locations`, named by `display_name`, with the
+/// items they are listed as in the look the list numbers `look`. Hako itself is left out: `own` is its
 /// identifier, which tells it from any other app wherever it is, whatever its
 /// file is called and wherever the Hako that runs was started from.
 pub fn collect(
@@ -49,39 +64,19 @@ pub fn collect(
     display_name: impl Fn(&Path) -> String,
     look: u64,
 ) -> Vec<(App, Item)> {
-    let mut seen = HashSet::new();
     let mut apps = Vec::new();
-    for location in locations {
-        let bundles = match location {
-            Location::Folder(folder) => bundles_in(folder),
-            Location::App(path) if is_bundle(path) => vec![path.clone()],
-            Location::App(_) => Vec::new(),
-        };
-        for path in bundles {
-            // Links to the same app, such as /Applications/Safari.app, which
-            // macOS points at the copy it keeps elsewhere, count once.
-            let Ok(real) = fs::canonicalize(&path) else {
-                continue;
-            };
-            if !seen.insert(real) {
-                continue;
-            }
-            let info = info(&path);
-            if info.identifier.as_deref() == Some(own) {
-                continue;
-            }
-            let mut other_names = info.names;
-            if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
-                other_names.push(stem.to_owned());
-            }
-            apps.push(App::new(
-                path.clone(),
-                &display_name(&path),
-                &other_names,
-                Changed::of(&path),
-                look,
-            ));
+    for path in places(locations) {
+        let info = info(&path);
+        if info.identifier.as_deref() == Some(own) {
+            continue;
         }
+        apps.push(App::new(
+            path.clone(),
+            &display_name(&path),
+            &with_file_name(info.names, &path),
+            Changed::of(&path),
+            look,
+        ));
     }
     apps
 }
@@ -131,6 +126,20 @@ struct Info {
 /// The identifier of the app at `path`, if it says one.
 pub fn identifier(app: &Path) -> Option<String> {
     info(app).identifier
+}
+
+/// The names of the app at `path`: that of its file, and the ones it gives itself.
+pub fn names(app: &Path) -> Vec<String> {
+    with_file_name(info(app).names, app)
+}
+
+fn with_file_name(mut names: Vec<String>, app: &Path) -> Vec<String> {
+    names.extend(
+        app.file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(str::to_owned),
+    );
+    names
 }
 
 fn info(app: &Path) -> Info {

@@ -121,7 +121,7 @@ public final class Hako {
     /// the clipboard, converts an image, looks for files or asks for a permission.
     private static let helping = [
         "--read-clipboard", "--convert-image", "--find-copied-files", "--tell-control",
-        "--ask-for-control",
+        "--ask-for-control", "--tell-finder",
     ]
 
     /// The processes that are the app under check, and not one that helps it.

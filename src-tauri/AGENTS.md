@@ -6,7 +6,7 @@
 
 - **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, and each use says why it is sound.
 - **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests, as `placement.rs`, `search.rs` and `updates/status.rs` do.
-- **A class or method macOS may not have** is looked up before it is used, or Hako stops there. Some are not public, as nothing public does it: WebKit's word that the page has drawn (`once_drawn` in `windows/platform.rs`), and those of the switcher (`switcher/platform/private.rs`).
+- **A class or method macOS may not have** is looked up before it is used, or Hako stops there. Some are not public, as nothing public does it: `once_drawn` in `windows/platform.rs`, and `switcher/platform/private.rs`.
 - **The launcher and the switcher are panels** (`panel.rs`). Tauri's window for one never shows, so its position, size, visibility and focus say nothing.
 - **A window besides these and the steps to a permission** (`permissions/steps.rs`) is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and opened through `windows::open`, which has Hako in the Dock first and shows the window once its page has drawn. What its page may ask of Tauri is in `capabilities/`, a file for each window. Hako's own commands are not limited by it: any page can call them.
 - **An app is launched, never opened as a location** (`openURL`): macOS takes that for Hako changing the app and stops it. clippy forbids it. The address of a pane of System Settings is no app, and is opened so.
@@ -39,7 +39,7 @@ The key of the history is in the data protection keychain, with no way around it
 
 ## Tests
 
-Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs in CI alone. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
+Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs on a Mac alone. `check-rust.yml` runs them all there, as its first lines say. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
 
 ## Licenses
 
