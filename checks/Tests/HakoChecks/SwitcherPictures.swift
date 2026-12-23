@@ -86,7 +86,3 @@ private func openWindows(_ count: Int) async throws {
     try run("/usr/bin/open", ["-a", "System Settings"])
     try await pause(.seconds(4), while: "the windows open")
 }
-
-private func osascript(_ script: String) throws {
-    try run("/usr/bin/osascript", ["-e", script])
-}
