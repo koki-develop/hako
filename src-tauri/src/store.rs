@@ -33,22 +33,13 @@ const MIGRATIONS: &[M<'static>] = &[
     ),
 ];
 
+/// What SQLite takes for a database in memory instead of a file.
+#[cfg(test)]
+pub const IN_MEMORY: &str = ":memory:";
+
 /// How long a write waits for another connection to the file to finish, as
 /// when Hako is started twice.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Says that the first database of this process was opened, or could not be. What
-/// opens another one on a thread of its own asks for it, as SQLCipher now and then
-/// refuses the key where two threads open the first at once (DEV-532).
-pub struct AfterFirst(());
-
-impl AfterFirst {
-    /// `open` opens the first one, and returns once it is done.
-    pub fn opening(open: impl FnOnce()) -> AfterFirst {
-        open();
-        AfterFirst(())
-    }
-}
 
 /// The open database. One connection, shared.
 pub struct Store {
@@ -81,7 +72,7 @@ impl Store {
     /// A database in memory, gone when it is dropped.
     #[cfg(test)]
     pub fn in_memory() -> Store {
-        let mut connection = Connection::open_in_memory().expect("an in-memory database opens");
+        let mut connection = connect(IN_MEMORY).expect("an in-memory database opens");
         migrations()
             .to_latest(&mut connection)
             .expect("the migrations apply to an empty database");
@@ -97,7 +88,7 @@ impl Store {
         migrations: &Migrations<'static>,
         configure: impl FnOnce(&Connection) -> rusqlite::Result<()>,
     ) -> Result<Store, Failure> {
-        let mut connection = Connection::open(path)?;
+        let mut connection = connect(path)?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
         configure(&connection)?;
         migrations.to_latest(&mut connection)?;
@@ -115,6 +106,22 @@ impl Store {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+/// Opens the file at `path`, one at a time. Every database of Hako is opened
+/// here: SQLite counts as ready before SQLCipher is, and SQLCipher refuses the key
+/// where another thread is still opening the first database of the process.
+///
+/// The lock can go once SQLCipher is 4.21.0 or later (DEV-531) and is built with
+/// `SQLITE_EXTRA_INIT_MUTEXED`, with which an older one hangs.
+#[expect(clippy::disallowed_methods, reason = "the others go through this")]
+pub fn connect(path: impl AsRef<Path>) -> rusqlite::Result<Connection> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    let _alone = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Connection::open(path)
 }
 
 /// Does `open`, which opens the database at `path`. When that is broken,
@@ -261,7 +268,9 @@ mod tests {
 
     #[test]
     fn the_migrations_are_valid() {
-        migrations().validate().unwrap();
+        migrations()
+            .to_latest(&mut connect(IN_MEMORY).unwrap())
+            .unwrap();
     }
 
     #[test]
@@ -347,7 +356,7 @@ mod tests {
 
         assert!(error.contains("newer Hako"), "{error}");
         assert!(!with_suffix(&path, ".broken").exists());
-        let connection = Connection::open(&path).unwrap();
+        let connection = connect(&path).unwrap();
         let uses: i64 = connection
             .query_row("SELECT count(*) FROM item_uses", [], |row| row.get(0))
             .unwrap();
