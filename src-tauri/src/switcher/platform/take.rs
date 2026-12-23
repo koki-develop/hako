@@ -22,7 +22,7 @@ use objc2_core_video::{
     CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_32BGRA,
     kCVReturnSuccess,
 };
-use objc2_foundation::{NSDictionary, NSError};
+use objc2_foundation::{NSArray, NSDictionary, NSError};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration,
     SCStreamErrorCode, SCWindow,
@@ -77,17 +77,8 @@ unsafe impl Sync for Takeable {}
 /// Asks macOS for them, once for each list. It asks the user for the permission when
 /// Hako does not have it, so only with it. `then` runs on a thread of macOS.
 pub fn takeable(then: impl FnOnce(Result<Takeable, Failed>) + Send + 'static) {
-    let then = Cell::new(Some((then, Asked::now())));
-    let block = RcBlock::new(
-        move |content: *mut SCShareableContent, error: *mut NSError| {
-            let Some((then, _asked)) = then.take() else {
-                return;
-            };
-            // SAFETY: macOS gives one of the two, there until the block returns.
-            let (content, error) = unsafe { (content.as_ref(), error.as_ref()) };
-            let Some(content) = content else {
-                return then(Err(failed(error)));
-            };
+    look(true, |content| {
+        then(content.map(|content| {
             // SAFETY: these read what macOS filled in before.
             let windows = unsafe {
                 content
@@ -96,16 +87,35 @@ pub fn takeable(then: impl FnOnce(Result<Takeable, Failed>) + Send + 'static) {
                     .map(|window| (window.windowID(), window))
                     .collect()
             };
-            then(Ok(Takeable(windows)));
-        },
-    );
-    // SAFETY: macOS runs the block once, on a thread of its own, and all it holds is
-    // `then`, which is Send.
-    unsafe {
-        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
-            true, false, &block,
-        );
-    }
+            Takeable(windows)
+        }));
+    });
+}
+
+/// Takes a tiny picture of a display and throws it away. `then` runs on a thread of
+/// macOS.
+pub fn try_taking(then: impl FnOnce(Result<(), Failed>) + Send + 'static) {
+    const PIXELS: (usize, usize) = (16, 16);
+    /// What ScreenCaptureKit gives without a display.
+    const NO_DISPLAY: isize = -3814;
+    look(false, |content| {
+        // SAFETY: it reads what macOS filled in before.
+        let display = content.map(|content| unsafe { content.displays() }.firstObject());
+        let display = match display {
+            Ok(Some(display)) => display,
+            Ok(None) => return then(Err(Failed::Other(NO_DISPLAY))),
+            Err(failed) => return then(Err(failed)),
+        };
+        // SAFETY: the list is of windows, and is empty.
+        let filter = unsafe {
+            SCContentFilter::initWithDisplay_excludingWindows(
+                SCContentFilter::alloc(),
+                &display,
+                &NSArray::new(),
+            )
+        };
+        take(&filter, PIXELS, |taken| then(taken.map(|_| ())));
+    });
 }
 
 impl Takeable {
@@ -122,39 +132,75 @@ impl Takeable {
         let Some(window) = self.0.get(&window) else {
             return then(Err(Failed::Other(NO_SUCH_WINDOW)));
         };
-        let then = Cell::new(Some((then, Asked::now())));
-        let block = RcBlock::new(move |taken: *mut CMSampleBuffer, error: *mut NSError| {
+        // SAFETY: the window is one macOS gave.
+        let filter = unsafe {
+            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), window)
+        };
+        take(&filter, pixels, |taken| {
+            let png = objc2::rc::autoreleasepool(|_| taken.map(png));
+            then(png.and_then(|png| png.ok_or(Failed::Other(0))));
+        });
+    }
+}
+
+fn look(
+    without_the_desktop: bool,
+    then: impl FnOnce(Result<&SCShareableContent, Failed>) + Send + 'static,
+) {
+    let then = Cell::new(Some((then, Asked::now())));
+    let block = RcBlock::new(
+        move |content: *mut SCShareableContent, error: *mut NSError| {
             let Some((then, _asked)) = then.take() else {
                 return;
             };
             // SAFETY: macOS gives one of the two, there until the block returns.
-            let (taken, error) = unsafe { (taken.as_ref(), error.as_ref()) };
-            let png = objc2::rc::autoreleasepool(|_| taken.and_then(png));
-            then(png.ok_or_else(|| failed(error)));
-        });
-        // SAFETY: macOS runs the block once, on a thread of its own, and all it holds
-        // is `then`, which is Send. The format is one of those the documentation of
-        // ScreenCaptureKit names, and the colour space a constant of Core Graphics.
-        //
-        // Of the ways to take one picture, this alone does so for a full-screen
-        // window on another desktop. The others fail with -3811.
-        unsafe {
-            let filter =
-                SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), window);
-            let configuration = SCStreamConfiguration::new();
-            configuration.setWidth(pixels.0);
-            configuration.setHeight(pixels.1);
-            configuration.setPixelFormat(kCVPixelFormatType_32BGRA);
-            configuration.setColorSpaceName(kCGColorSpaceSRGB);
-            configuration.setScalesToFit(true);
-            configuration.setIgnoreShadowsSingleWindow(true);
-            configuration.setShowsCursor(false);
-            SCScreenshotManager::captureSampleBufferWithFilter_configuration_completionHandler(
-                &filter,
-                &configuration,
-                Some(&block),
-            );
-        }
+            let (content, error) = unsafe { (content.as_ref(), error.as_ref()) };
+            then(content.ok_or_else(|| failed(error)));
+        },
+    );
+    // SAFETY: macOS runs the block once, on a thread of its own, and all it holds is
+    // `then`, which is Send.
+    unsafe {
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            without_the_desktop, false, &block,
+        );
+    }
+}
+
+fn take(
+    filter: &SCContentFilter,
+    pixels: (usize, usize),
+    then: impl FnOnce(Result<&CMSampleBuffer, Failed>) + Send + 'static,
+) {
+    let then = Cell::new(Some((then, Asked::now())));
+    let block = RcBlock::new(move |taken: *mut CMSampleBuffer, error: *mut NSError| {
+        let Some((then, _asked)) = then.take() else {
+            return;
+        };
+        // SAFETY: macOS gives one of the two, there until the block returns.
+        let (taken, error) = unsafe { (taken.as_ref(), error.as_ref()) };
+        then(taken.ok_or_else(|| failed(error)));
+    });
+    // SAFETY: macOS runs the block once, on a thread of its own, and all it holds
+    // is `then`, which is Send. The format is one of those the documentation of
+    // ScreenCaptureKit names, and the colour space a constant of Core Graphics.
+    //
+    // Of the ways to take one picture, this alone does so for a full-screen
+    // window on another desktop. The others fail with -3811.
+    unsafe {
+        let configuration = SCStreamConfiguration::new();
+        configuration.setWidth(pixels.0);
+        configuration.setHeight(pixels.1);
+        configuration.setPixelFormat(kCVPixelFormatType_32BGRA);
+        configuration.setColorSpaceName(kCGColorSpaceSRGB);
+        configuration.setScalesToFit(true);
+        configuration.setIgnoreShadowsSingleWindow(true);
+        configuration.setShowsCursor(false);
+        SCScreenshotManager::captureSampleBufferWithFilter_configuration_completionHandler(
+            filter,
+            &configuration,
+            Some(&block),
+        );
     }
 }
 

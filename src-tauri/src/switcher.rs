@@ -14,6 +14,7 @@ mod order;
 mod page;
 mod pictures;
 mod platform;
+mod question;
 mod session;
 mod windows;
 mod worker;
@@ -32,7 +33,7 @@ use crate::icons::{self, Changed, Icons, Numbers, Subject, Wanted};
 use crate::panel::{Left, Panel};
 use crate::permissions::{self, Permission};
 use crate::placement::{self, Display, Frame};
-use crate::{displays, launcher};
+use crate::{displays, launcher, preferences};
 use clock::Clock;
 use flow::{Begin, Flow, Pressed, Switch};
 use keys::{Heard, Key};
@@ -41,6 +42,7 @@ use order::{App, Id, Known};
 use page::{Page, Told};
 use pictures::Pictures;
 use platform::{Failed, Takeable, Tap, Watching};
+use question::Question;
 use session::Do;
 use worker::Worker;
 
@@ -53,6 +55,10 @@ pub const NEEDED: [Permission; 2] = [Permission::ControlApps, Permission::SeeScr
 
 /// The scheme of the addresses the page asks for the pictures at.
 pub const PICTURE_SCHEME: &str = "window";
+
+/// The name under which it is kept that macOS asked the user about taking pictures
+/// (`question.rs`).
+const ASKED_TO_TAKE_PICTURES: &str = "askedToTakePictures";
 
 /// Tells the page what to draw.
 const EVENT: &str = "switcher";
@@ -105,6 +111,8 @@ struct Now {
     /// The icons of the apps in the list.
     icons: HashMap<App, Wanted>,
     look: u64,
+    /// What macOS asks the user before the first picture.
+    question: Question,
     /// What there is only once the user gave the permissions.
     works: Option<Works>,
 }
@@ -172,6 +180,7 @@ pub fn permissions_read(app: &AppHandle) {
     if !is_there() {
         return;
     }
+    ask_before_pictures(app);
     let given = permissions::are_given(app, &NEEDED);
     let works = now(app).works.is_some();
     if given && !works {
@@ -187,6 +196,34 @@ pub fn permissions_read(app: &AppHandle) {
             now.flow.left(at)
         });
         now(app).works = None;
+    }
+}
+
+/// Has macOS ask the user about taking pictures as soon as Hako may see the screen, and not
+/// over the first list.
+fn ask_before_pictures(app: &AppHandle) {
+    let given = permissions::are_given(app, &[Permission::SeeScreen]);
+    let asked = preferences::read(ASKED_TO_TAKE_PICTURES).unwrap_or(false);
+    let what = now(app).question.read(given, asked);
+    match what {
+        question::Do::Nothing => {}
+        question::Do::Forget => keep_asked(false),
+        question::Do::Ask => {
+            let app = app.clone();
+            platform::try_taking(move |tried| match tried {
+                Ok(()) => on_main_thread(&app, |_| keep_asked(true)),
+                // It is tried again when Hako next starts.
+                Err(failed) => {
+                    log::error!("macOS took no first picture of the screen: {failed:?}");
+                }
+            });
+        }
+    }
+}
+
+fn keep_asked(asked: bool) {
+    if let Err(error) = preferences::write(ASKED_TO_TAKE_PICTURES, &asked) {
+        log::error!("failed to keep that macOS asked about taking pictures: {error}");
     }
 }
 

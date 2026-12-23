@@ -15,9 +15,20 @@ public enum Permission: String, CaseIterable, Sendable {
 
     private static let record = "/Library/Application Support/com.apple.TCC/TCC.db"
 
-    public func give() throws {
+    /// `asked` is whether macOS already asked about pictures of the screen, which it does
+    /// with the first one otherwise.
+    public func give(asked: Bool = true) throws {
+        if self == .seeScreen { try Self.keep(asked: asked) }
         try write(allowed: true)
-        if self == .seeScreen { try Self.askNoMore() }
+    }
+
+    /// Whether macOS asks about the pictures now, with a button to allow them.
+    public static func isAskingAboutPictures() -> Bool {
+        (try? Desktop.alerts())?.contains("private window picker") ?? false
+    }
+
+    public static func allowPictures() throws {
+        try Desktop.press("Allow")
     }
 
     /// Turns it off, as its switch in System Settings does.
@@ -51,7 +62,7 @@ public enum Permission: String, CaseIterable, Sendable {
     /// macOS asks the user the first time an app takes a picture of the screen, and again
     /// now and then, whether it may go on, over whatever they do. It keeps when the app
     /// last did, under the place of the app.
-    private static func askNoMore() throws {
+    private static func keep(asked: Bool) throws {
         let kept = FileManager.default.homeDirectoryForCurrentUser.appending(
             path: "Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist")
         guard let app = realpath(try HakoApp.path(), nil) else {
@@ -59,14 +70,19 @@ public enum Permission: String, CaseIterable, Sendable {
         }
         defer { free(app) }
         let place = URL(fileURLWithPath: String(cString: app), isDirectory: true)
-        let now = Date().formatted(.iso8601)
-        try run(
-            "/usr/bin/defaults",
-            [
-                "write", kept.path, place.absoluteString, "-dict",
-                "kScreenCaptureApprovalLastAlerted", "-date", now,
-                "kScreenCaptureApprovalLastUsed", "-date", now,
-            ])
+        if asked {
+            let now = Date().formatted(.iso8601)
+            try run(
+                "/usr/bin/defaults",
+                [
+                    "write", kept.path, place.absoluteString, "-dict",
+                    "kScreenCaptureApprovalLastAlerted", "-date", now,
+                    "kScreenCaptureApprovalLastUsed", "-date", now,
+                ])
+        } else {
+            // It fails when there is nothing to take away.
+            _ = try? run("/usr/bin/defaults", ["delete", kept.path, place.absoluteString])
+        }
         // What keeps it reads the file only as it starts, and would write over it as it is
         // asked to end.
         _ = try? run("/usr/bin/killall", ["-9", "replayd"])

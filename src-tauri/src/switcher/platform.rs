@@ -42,7 +42,7 @@ pub use private::is_there;
 #[cfg(target_os = "macos")]
 pub use seen::{front_to_back, seen};
 #[cfg(target_os = "macos")]
-pub use take::{Takeable, are_being_taken, takeable};
+pub use take::{Takeable, are_being_taken, takeable, try_taking};
 #[cfg(target_os = "macos")]
 pub use tap::{Tap, is_down};
 #[cfg(target_os = "macos")]
