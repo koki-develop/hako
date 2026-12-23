@@ -26,9 +26,9 @@ jobs:
     env:
       LAST: 0.7.0
       PROBE_NEW: 0.8.0
-      # What main has, and the same files built once more.
-      RUNS: 51434996169 51431292489
-      PROBES: byHand
+      # What main had, with the history, before the release.
+      RUNS: 51434996169
+      PROBES: byItself withHistoryByItself
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
