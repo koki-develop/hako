@@ -14,7 +14,8 @@ public enum Pointer {
     }
 
     /// Clicks, and returns when it let go of the button, in the seconds frames
-    /// are timed by: whatever the click does comes after that.
+    /// are timed by: what letting go does, such as choosing in a menu, comes after
+    /// that.
     @discardableResult
     public static func click(at point: CGPoint, _ flags: CGEventFlags = []) async throws
         -> Double

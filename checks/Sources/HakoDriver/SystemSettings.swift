@@ -86,36 +86,38 @@ public enum SystemSettings {
     ///
     /// Now and then macOS takes a press back: the switch shows it for a second,
     /// and nothing was set. So what the switch shows is not enough, and a switch
-    /// that is not turned five seconds after a press is pressed again. One that
-    /// turns does so in about a second.
+    /// that is not turned five seconds after a press is pressed again, up to three
+    /// presses in all. One that turns does so in about a second.
     public static func setBackground(
         _ name: String, _ on: Bool, until isSet: () -> Bool
     ) async throws {
         try run(
             "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
-        let presses = 3
+        try await wait(for: "System Settings shows a switch for \(name)") {
+            isOn(backgroundSwitch(name)) != nil
+        }
         let clock = ContinuousClock()
-        var pressed: [ContinuousClock.Instant] = []
+        var presses = 0
+        var pressed = clock.now
         var shown: Bool?
         try await wait(
-            for: "the switch for \(name) in System Settings is \(on ? "on" : "off")",
-            seen: "it shows \(shown.map { $0 ? "on" : "off" } ?? "nothing")"
-                + " after \(pressed.count) presses"
+            for: "the switch for \(name) is \(on ? "on" : "off")",
+            seen:
+                "it shows \(shown.map { $0 ? "on" : "off" } ?? "nothing"), pressed \(presses) times"
         ) {
             let found = backgroundSwitch(name)
             shown = isOn(found)
             guard let found, let shown else { return false }
             if shown == on { return isSet() }
-            if let last = pressed.last {
-                guard clock.now - last >= .seconds(5) else { return false }
-                try check(
-                    pressed.count < presses,
-                    "macOS took back \(presses) presses on the switch for \(name)")
-                say("allowed: macOS took back press \(pressed.count) on the switch for \(name)")
-            }
+            if presses > 0, clock.now - pressed < .seconds(5) { return false }
+            try check(presses < 3, "\(presses) presses did not turn the switch for \(name)")
             try press(found, name)
-            pressed.append(clock.now)
+            presses += 1
+            pressed = clock.now
             return false
+        }
+        for press in 1..<max(presses, 1) {
+            sayAllowed("macOS did not keep press \(press) on the switch for \(name)")
         }
         try quit()
     }
