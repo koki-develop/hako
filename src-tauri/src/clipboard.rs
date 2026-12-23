@@ -61,7 +61,13 @@ pub fn turn_to(app: &AppHandle, round: u64) {
 }
 
 fn read(app: &AppHandle, round: u64, history: &History) {
-    let read = match history.list(usage::now()) {
+    let started = std::time::Instant::now();
+    let read = history.list(usage::now());
+    log::info!(
+        "TRIAL read in {:.1} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    let read = match read {
         Ok(read) => Some(read),
         Err(error) => {
             let error = error.into_message();
@@ -184,7 +190,14 @@ fn tidy_later(app: &AppHandle) {
         let Some(history) = state.history.get() else {
             return;
         };
-        if let Err(error) = history.tidy(usage::now()) {
+        let started = std::time::Instant::now();
+        let tidied = history.tidy(usage::now());
+        log::info!(
+            "TRIAL tidied in {:.1} ms, left over: {}",
+            started.elapsed().as_secs_f64() * 1000.0,
+            history.has_left_over()
+        );
+        if let Err(error) = tidied {
             let error = error.into_message();
             log::error!("failed to tidy the clipboard history: {error}");
         }
@@ -206,6 +219,56 @@ async fn in_the_background<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|error| format!("the clipboard history could not be asked: {error}"))
+}
+
+/// TRIAL: a history made up, as `HAKO_TRIAL` says.
+pub fn try_out(app: &AppHandle) {
+    use history::{Clip as Copied, Kind};
+
+    const HOUR: i64 = 3_600_000;
+    let now = usage::now();
+    let what = std::env::var("HAKO_TRIAL").unwrap_or_default();
+    let texts: Vec<(String, &str)> = match what.as_str() {
+        "many" => (0..5000)
+            .map(|n| (format!("{n} 番目にコピーした文字。{}", "The quick brown fox と いろはにほへと。".repeat(9)), "com.apple.TextEdit"))
+            .collect(),
+        "large" => (0..50)
+            .map(|n| (format!("{n} 番目\n{}", "0123456789 abcdefghij いろは\n".repeat(29_000)), "com.apple.TextEdit"))
+            .collect(),
+        "photo" => [
+            ("金曜の定例は 15 時からに変わりました。\n\n場所は前と同じ会議室です。資料は木曜の昼までに共有フォルダへ入れてください。", "com.apple.Safari"),
+            ("git fetch origin main && git merge --no-edit FETCH_HEAD", "com.apple.Terminal"),
+            ("https://example.com/docs/window-effects", "com.apple.Safari"),
+            ("お世話になっております。\n\n先ほどお送りした見積の件ですが、数量を 20 から 24 に直したものを改めてお送りします。金額は次のとおりです。\n\n小計 96,000 円\n消費税 9,600 円\n合計 105,600 円", "com.apple.mail"),
+            ("const height = Math.ceil(root.getBoundingClientRect().height);\nif (height === windowHeight.current) return;", "com.apple.dt.Xcode"),
+            ("牛乳 卵 バター 薄力粉", "com.apple.Notes"),
+            ("origin", "me.koki.hako.gone"),
+            ("旅行の持ち物\n\n充電器、着替え、歯ブラシ", "com.apple.Notes"),
+            ("0123-456-789", "com.apple.Safari"),
+        ]
+        .into_iter()
+        .map(|(text, from)| (text.to_owned(), from))
+        .collect(),
+        _ => std::iter::once("█".repeat(2000))
+            .chain((1..30).map(|n| format!("row {n}")))
+            .map(|text| (text, "com.apple.TextEdit"))
+            .collect(),
+    };
+    let folder = std::env::temp_dir().join("hako-trial");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("trial");
+    let history = History::trial(&folder.join("trial.db"), now);
+    let clips = texts.into_iter().zip(1..).map(|((text, from), id)| Copied {
+        kind: Kind::Text,
+        copied_at: now - (id - 1) * 5 * HOUR / 2,
+        source_app: Some(from.to_owned()),
+        text,
+    });
+    let mut clips: Vec<Copied> = clips.collect();
+    clips.reverse();
+    history.trial_add(&clips);
+    let _ = app.state::<State>().history.set(Arc::new(history));
+    log::info!("TRIAL history: {what}");
 }
 
 #[cfg(test)]
