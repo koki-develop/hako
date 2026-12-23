@@ -16,6 +16,15 @@ int main(int argc, char **argv) {
            AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightListenEventAccess(), CGPreflightScreenCaptureAccess());
     return 0;
   }
+  // Has macOS ask the user, under the name of whose permission it is.
+  if (!strcmp(argv[1], "ask")) {
+    const void *k[] = {kAXTrustedCheckOptionPrompt}, *v[] = {kCFBooleanTrue};
+    CFDictionaryRef options = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    printf("trusted=%d\n", AXIsProcessTrustedWithOptions(options));
+    fflush(stdout);
+    sleep(6);
+    return 0;
+  }
   if (argc < 3) return 2;
   posix_spawnattr_t attr;
   posix_spawnattr_init(&attr);
