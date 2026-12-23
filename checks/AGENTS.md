@@ -18,7 +18,7 @@ Then the same with `--filter IconStyle` in the place of the two `--skip`.
 
 ## Rules
 
-- A test starts Hako afresh through `withHako`, or goes through `withTidyDesktop` when it does without a running Hako, and does not depend on another test: the jobs of CI share the tests out among them.
+- A test starts Hako afresh through `withHako`, or goes through `withTidyDesktop` when it does without a running Hako, and does not depend on another test: the jobs of CI share the tests out among them, by the seconds in `times.json`. A new test counts as the average there and needs no entry: `.github/scripts/record-times.sh` makes the file anew from the last runs of main.
 - `withHako` starts a Hako that was started before. With `first`, the welcome shows in the place of the launcher.
 - What a test changes of how the Mac looks is put back at its end and at the start of the next, as `Appearance` does.
 - Wait for what is expected with `wait`, and check that something stays as it is with `holds` (`Check.swift`).
