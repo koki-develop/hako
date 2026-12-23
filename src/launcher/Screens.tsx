@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -44,7 +45,10 @@ export function Screens() {
         setScreen({ of: "items", round });
         return;
       }
+      began = performance.now();
+      steps.length = 0;
       const first = await readFirst(round, changed.current);
+      step("whole");
       if (latest.current !== round) return;
       itemsRef.current?.empty();
       setScreen({ of: "clipboard", round, first });
@@ -53,7 +57,10 @@ export function Screens() {
     const listening = Promise.all([
       onLauncherTurn((asked) => void turn(asked)),
       onLauncherShown(() => setVisible(true)),
-      onLauncherHidden(() => setVisible(false)),
+      onLauncherHidden(() => {
+        tellSteps();
+        setVisible(false);
+      }),
       onClipsChanged(() => setChanges(++changed.current)),
     ]);
     return () => void listening.then((stops) => stops.forEach((stop) => stop()));
@@ -66,8 +73,16 @@ export function Screens() {
     if (!root || round === 0) return;
     const height = Math.ceil(root.getBoundingClientRect().height);
     const pictures = Array.from(root.querySelectorAll<HTMLImageElement>(".clipboard img"));
-    if (pictures.length === 0) void launcherTurned(round, height);
-    else void loaded(pictures, PICTURE_WAIT_MS).then(() => launcherTurned(round, height));
+    step(`laid out, ${pictures.length} pictures`);
+    pictures.forEach((picture, index) => {
+      picture.onload = () => step(`loaded ${index}`);
+    });
+    const turned = () => {
+      step("turned");
+      return launcherTurned(round, height);
+    };
+    if (pictures.length === 0) void turned();
+    else void loaded(pictures, PICTURE_WAIT_MS).then(turned);
   }, [round]);
 
   return (
@@ -80,8 +95,20 @@ export function Screens() {
   );
 }
 
+// TRIAL
+let began = 0;
+const steps: string[] = [];
+function step(what: string) {
+  steps.push(`${what} ${(performance.now() - began).toFixed(0)}`);
+}
+
+function tellSteps() {
+  void invoke("record_page_error", { message: `TRIAL steps: ${steps.join(", ")}` });
+}
+
 async function readFirst(round: number, changes: number): Promise<First> {
   const clips = await firstClips(round);
+  step("list");
   const latest = clips.state === "read" ? clips.clips[0] : undefined;
   return {
     changes,
