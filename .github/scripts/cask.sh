@@ -14,11 +14,13 @@ url="$3"
 # goes by the version of the app that is installed, and `brew upgrade` leaves
 # alone one that is as new as the cask or newer.
 #
-# What Hako writes outside the app: what it remembers (store.rs), the record
-# (logging.rs), the login item
-# (tauri-plugin-autostart names it after the app), and what the web view and
-# macOS keep for it. An upgrade runs `uninstall` too, so these go in `zap`
-# alone, which leaves the login item in place across upgrades.
+# What Hako leaves outside the app: what it remembers (store.rs), the record
+# (logging.rs), its login item (autostart.rs) and the file that was it up to
+# 0.3.0, and what the web view and macOS keep for it. An upgrade runs
+# `uninstall` too, so these go in `zap` alone, which leaves the login item in
+# place across upgrades.
+#
+# The oldest macOS is `bundle.macOS.minimumSystemVersion` in tauri.conf.json.
 cat <<CASK
 # typed: strict
 # frozen_string_literal: true
@@ -34,21 +36,22 @@ cask "hako" do
 
   auto_updates true
   depends_on arch: :arm64
-  depends_on :macos
+  depends_on macos: :ventura
 
   app "Hako.app"
 
   uninstall quit: "me.koki.hako"
 
-  zap trash: [
-    "~/Library/Application Support/me.koki.hako",
-    "~/Library/Caches/me.koki.hako",
-    "~/Library/HTTPStorages/me.koki.hako",
-    "~/Library/LaunchAgents/Hako.plist",
-    "~/Library/Logs/me.koki.hako",
-    "~/Library/Preferences/me.koki.hako.plist",
-    "~/Library/Saved Application State/me.koki.hako.savedState",
-    "~/Library/WebKit/me.koki.hako",
-  ]
+  zap login_item: "Hako",
+      trash:      [
+        "~/Library/Application Support/me.koki.hako",
+        "~/Library/Caches/me.koki.hako",
+        "~/Library/HTTPStorages/me.koki.hako",
+        "~/Library/LaunchAgents/Hako.plist",
+        "~/Library/Logs/me.koki.hako",
+        "~/Library/Preferences/me.koki.hako.plist",
+        "~/Library/Saved Application State/me.koki.hako.savedState",
+        "~/Library/WebKit/me.koki.hako",
+      ]
 end
 CASK

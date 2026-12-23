@@ -5,12 +5,25 @@ import Foundation
 /// its executable, which reads the clipboard and says what it read in messages
 /// (`src-tauri/src/clipboard/message.rs`).
 public struct ReadCopy {
-    /// The first item's forms by their names.
+    /// The first item's forms by their names, of a copy that is text.
     public private(set) var forms: [String: Data] = [:]
+    /// The image of each item, of a copy that is images.
+    public private(set) var images: [Image] = []
+    /// Where each file is, of a copy that is files.
+    public private(set) var files: [URL] = []
     /// How reading ended, or nil when the process ended before it was done.
     public private(set) var end: String?
     /// How long the process took.
     public private(set) var time: Duration = .zero
+
+    public struct Image: Equatable {
+        /// The name of its form.
+        public let form: String
+        /// In pixels, as Hako says it is.
+        public let width: Int
+        public let height: Int
+        public let data: Data
+    }
 
     public var text: String? {
         forms["public.utf8-plain-text"].map { String(decoding: $0, as: UTF8.self) }
@@ -67,7 +80,17 @@ public struct ReadCopy {
             let form: String
             let length: Int
         }
+        struct Image: Decodable {
+            struct About: Decodable {
+                let form: String
+                let width: Int
+                let height: Int
+            }
+            let about: About
+            let length: Int
+        }
         let content: Content?
+        let image: Image?
         let ended: String?
     }
 
@@ -80,10 +103,23 @@ public struct ReadCopy {
             else { return }
             rest = rest[(newline + 1)...]
             if let content = message.content {
+                let data = Data(rest.prefix(content.length))
                 if content.item == 0 {
-                    forms[content.form] = Data(rest.prefix(content.length))
+                    forms[content.form] = data
+                }
+                if content.form == "public.file-url",
+                    let file = URL(string: String(decoding: data, as: UTF8.self))
+                {
+                    files.append(file)
                 }
                 rest = rest.dropFirst(content.length)
+            }
+            if let image = message.image {
+                images.append(
+                    Image(
+                        form: image.about.form, width: image.about.width,
+                        height: image.about.height, data: Data(rest.prefix(image.length))))
+                rest = rest.dropFirst(image.length)
             }
             end = message.ended ?? end
         }
@@ -93,6 +129,10 @@ public struct ReadCopy {
 extension ReadCopy: CustomStringConvertible {
     public var description: String {
         let sizes = forms.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value.count) bytes)" }
-        return "\(sizes), ended: \(end ?? "by macOS"), in \(time)"
+        let pictures = images.map {
+            "\($0.form) of \($0.width)x\($0.height) (\($0.data.count) bytes)"
+        }
+        return
+            "\(sizes), images: \(pictures), \(files.count) files, ended: \(end ?? "by macOS"), in \(time)"
     }
 }

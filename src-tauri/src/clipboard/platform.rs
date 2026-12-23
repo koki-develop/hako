@@ -1,11 +1,12 @@
 //! What only macOS can do for the clipboard: the clipboard itself, looking at
-//! it every now and then, telling which app is in front, and ending the
-//! process that reads.
+//! it every now and then, telling which app is in front and what one is
+//! called, and ending the process that reads.
 
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use std::path::PathBuf;
     use std::ptr::NonNull;
     use std::time::Duration;
 
@@ -19,8 +20,8 @@ mod imp {
         NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
-        NSActivityOptions, NSNotification, NSOperationQueue, NSProcessInfo, NSRunLoop,
-        NSRunLoopCommonModes, NSString, NSTimer,
+        NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
+        NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
     };
 
     use crate::clipboard::read::Board;
@@ -47,6 +48,24 @@ mod imp {
                             .collect()
                     })
                     .unwrap_or_default()
+            })
+        }
+
+        fn all_forms(&self) -> Vec<String> {
+            autoreleasepool(|_| {
+                NSPasteboard::generalPasteboard()
+                    .types()
+                    .map(|forms| forms.iter().map(|form| form.to_string()).collect())
+                    .unwrap_or_default()
+            })
+        }
+
+        fn path(&self, url: &str) -> Option<PathBuf> {
+            autoreleasepool(|_| {
+                NSURL::URLWithString(&NSString::from_str(url))?
+                    .filePathURL()?
+                    .path()
+                    .map(|path| PathBuf::from(path.to_string()))
             })
         }
 
@@ -90,6 +109,20 @@ mod imp {
             .and_then(|app| identifier(&app))
     }
 
+    /// The name the Finder shows for the app with a bundle identifier, or `None`
+    /// when no such app is on this Mac.
+    pub fn app_name(identifier: &str) -> Option<String> {
+        autoreleasepool(|_| {
+            let app = NSWorkspace::sharedWorkspace()
+                .URLForApplicationWithBundleIdentifier(&NSString::from_str(identifier))?;
+            let name = NSFileManager::defaultManager()
+                .displayNameAtPath(&*app.path()?)
+                .to_string();
+            // The Finder can be set to show it.
+            Some(name.strip_suffix(".app").unwrap_or(&name).to_owned())
+        })
+    }
+
     fn identifier(app: &NSRunningApplication) -> Option<String> {
         app.bundleIdentifier()
             .map(|identifier| identifier.to_string())
@@ -115,15 +148,16 @@ mod imp {
             if look() {
                 return;
             }
-            // SAFETY: the timer lives until the block returns, and the other two
-            // are what began the activity and the observing. All three end on
-            // the main thread, where they began.
+            // SAFETY: these are what began the observing and the activity, and
+            // the timer lives until the block returns. All three end on the main
+            // thread, where they began. The timer comes last, as it lets go of
+            // this block, which has the other two.
             unsafe {
-                timer.as_ref().invalidate();
                 NSWorkspace::sharedWorkspace()
                     .notificationCenter()
                     .removeObserver(observer.as_ref());
                 NSProcessInfo::processInfo().endActivity(&activity);
+                timer.as_ref().invalidate();
             }
         });
         let interval = interval.as_secs_f64();
@@ -172,11 +206,27 @@ mod imp {
                 )
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn names_an_app_by_its_identifier() {
+            assert_eq!(
+                app_name("com.apple.finder").as_deref(),
+                Some("Finder"),
+                "the runner of CI is in English"
+            );
+            assert_eq!(app_name("me.koki.hako.nothing"), None);
+        }
+    }
 }
 
 // Linux has no clipboard Hako could follow.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use std::path::PathBuf;
     use std::time::Duration;
 
     use crate::clipboard::read::Board;
@@ -193,6 +243,14 @@ mod imp {
             Vec::new()
         }
 
+        fn all_forms(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn path(&self, _url: &str) -> Option<PathBuf> {
+            None
+        }
+
         fn data(&self, _item: usize, _form: &str) -> Option<Vec<u8>> {
             None
         }
@@ -207,6 +265,10 @@ mod imp {
     }
 
     pub fn in_front() -> Option<String> {
+        None
+    }
+
+    pub fn app_name(_identifier: &str) -> Option<String> {
         None
     }
 
@@ -234,5 +296,16 @@ pub fn end_this_process_after(limit: Duration) {
         libc::sigaddset(&mut signal, libc::SIGALRM);
         libc::pthread_sigmask(libc::SIG_UNBLOCK, &signal, std::ptr::null_mut());
         libc::alarm(seconds);
+    }
+}
+
+/// Has the calling thread block signals as the ones macOS runs queued work on do.
+#[cfg(test)]
+pub fn block_every_signal() {
+    // SAFETY: the set is filled before it is used, and only this thread blocks.
+    unsafe {
+        let mut all = std::mem::zeroed();
+        libc::sigfillset(&mut all);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
     }
 }

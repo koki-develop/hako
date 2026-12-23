@@ -29,8 +29,13 @@ export function useSettings(): Settings {
     setRead(true);
   }, []);
 
+  // What macOS keeps can change in System Settings, and macOS does not say so:
+  // they are read again each time the window comes to the front.
   useEffect(() => {
-    void ask(readSettings);
+    const onFocus = () => void ask(readSettings);
+    onFocus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [ask]);
 
   const changed = useCallback((now: Partial<Values>) => {

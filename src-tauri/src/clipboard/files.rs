@@ -26,6 +26,8 @@ use super::message::{self, End, Sender};
 use super::platform::end_this_process_after;
 use super::read::FILE;
 
+pub use platform::Mac;
+
 /// What Hako is started with to say where files are now. It is told which ones
 /// through standard input, as every app can see the arguments of a process.
 const ARGUMENT: &str = "--find-copied-files";
@@ -58,7 +60,7 @@ impl fmt::Debug for File {
 }
 
 /// What macOS knows of the files on its disks. Whoever asks waits for the disk.
-trait Disk {
+pub trait Disk {
     /// The file of a URL as it was copied. The Finder copies one that has a
     /// number in place of the path, which means nothing once the Mac restarted.
     fn file(&self, url: &str) -> Option<File>;
@@ -69,11 +71,10 @@ trait Disk {
 /// The files of the URLs that were copied together, or None when one of them
 /// cannot be remembered: pasting the others would leave it out silently. Called
 /// in the process that reads the clipboard.
-pub fn remember<'a>(urls: impl IntoIterator<Item = &'a str>) -> Option<Vec<File>> {
-    remember_on(&platform::Mac, urls)
-}
-
-fn remember_on<'a>(disk: &impl Disk, urls: impl IntoIterator<Item = &'a str>) -> Option<Vec<File>> {
+pub fn remember<'a>(
+    disk: &impl Disk,
+    urls: impl IntoIterator<Item = &'a str>,
+) -> Option<Vec<File>> {
     urls.into_iter().map(|url| disk.file(url)).collect()
 }
 
@@ -102,6 +103,7 @@ fn readable(url: &str) -> String {
 /// Where each file is now, by its bookmark, or None for one that is gone or in
 /// the trash. When a disk does not answer in time, that is None for all of them:
 /// they are pasted together or not at all.
+#[expect(dead_code, reason = "pasting from the history is to use it")]
 pub fn find(bookmarks: Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>> {
     let executable = std::env::current_exe()?;
     find_with(this_executable(&executable), bookmarks, LIMIT)
@@ -177,7 +179,7 @@ pub fn find_if_asked(mut arguments: impl Iterator<Item = String>) -> bool {
     }
     end_this_process_after(LIMIT);
     // It fails when Hako is gone, and then nobody waits for it.
-    let _ = answer(&platform::Mac, io::stdin().lock(), io::stdout().lock());
+    let _ = answer(&Mac, io::stdin().lock(), io::stdout().lock());
     true
 }
 
@@ -199,25 +201,19 @@ fn find_on(disk: &impl Disk, bookmark: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs::OpenOptions;
-    use std::time::Instant;
-
-    use super::*;
-
-    /// Longer than any of these takes, unless it hangs.
-    const PATIENCE: Duration = Duration::from_secs(20);
+pub mod testing {
+    use super::{Disk, File};
 
     /// Remembers a file by its URL alone, and has some of them moved, thrown
     /// away or deleted since.
-    struct Fake;
+    pub struct Fake;
 
-    const REPORT: &str = "file:///Users/koki/Desktop/report.pdf";
-    const PHOTO: &str = "file:///Users/koki/Desktop/photo.png";
-    const FOLDER: &str = "file:///Users/koki/Desktop/bills/";
-    const MOVED: &str = "file:///Users/koki/Desktop/moved.pdf";
-    const MOVED_TO: &str = "file:///Users/koki/Documents/moved.pdf";
-    const DELETED: &str = "file:///Users/koki/Desktop/deleted.pdf";
+    pub const REPORT: &str = "file:///Users/koki/Desktop/report.pdf";
+    pub const PHOTO: &str = "file:///Users/koki/Desktop/photo.png";
+    pub const FOLDER: &str = "file:///Users/koki/Desktop/bills/";
+    pub const MOVED: &str = "file:///Users/koki/Desktop/moved.pdf";
+    pub const MOVED_TO: &str = "file:///Users/koki/Documents/moved.pdf";
+    pub const DELETED: &str = "file:///Users/koki/Desktop/deleted.pdf";
 
     impl Disk for Fake {
         fn file(&self, url: &str) -> Option<File> {
@@ -235,6 +231,18 @@ mod tests {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::OpenOptions;
+    use std::time::Instant;
+
+    use super::testing::{DELETED, FOLDER, Fake, MOVED, MOVED_TO, PHOTO, REPORT};
+    use super::*;
+
+    /// Longer than any of these takes, unless it hangs.
+    const PATIENCE: Duration = Duration::from_secs(20);
 
     fn places(files: &[File]) -> Vec<&str> {
         files.iter().map(|file| file.place.as_str()).collect()
@@ -249,13 +257,13 @@ mod tests {
 
     #[test]
     fn remembers_all_that_was_copied_together() {
-        let files = remember_on(&Fake, [REPORT, PHOTO, FOLDER]).unwrap();
+        let files = remember(&Fake, [REPORT, PHOTO, FOLDER]).unwrap();
         assert_eq!(places(&files), [REPORT, PHOTO, FOLDER]);
     }
 
     #[test]
     fn remembers_none_when_one_cannot_be() {
-        assert_eq!(remember_on(&Fake, [REPORT, DELETED, PHOTO]), None);
+        assert_eq!(remember(&Fake, [REPORT, DELETED, PHOTO]), None);
     }
 
     #[test]

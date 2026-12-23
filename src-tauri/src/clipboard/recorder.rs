@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use log::Level;
 
+use super::image::Image;
 use super::message::{self, Content, End, Received};
 use super::read;
 use super::watch::Found;
@@ -19,14 +20,24 @@ use crate::usage;
 /// Something the user copied.
 #[derive(Debug, PartialEq)]
 pub struct Copied {
-    pub contents: Vec<Content>,
-    /// Whether every form there was is in `contents`.
-    pub whole: bool,
+    pub what: What,
     /// The identifier of the app it was copied in, unless it is not known, as
     /// when it was copied on another device.
     pub source: Option<String>,
     /// In milliseconds since 1970.
     pub at: i64,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum What {
+    Text {
+        contents: Vec<Content>,
+        /// Whether every form there was is in `contents`.
+        whole: bool,
+    },
+    Images(Vec<Image>),
+    /// The place and the bookmark of each file.
+    Files(Vec<Content>),
 }
 
 pub struct Recorder {
@@ -133,21 +144,32 @@ fn read_one(
     copied(received, found.source, at)
 }
 
-/// What was read, if there is text in it.
+/// What was read, if it is worth keeping: any text, even when the rest of it
+/// did not come, but only all of the images or files that were copied together.
 fn copied(received: Received, source: Option<String>, at: i64) -> Option<Copied> {
-    if matches!(received.end, Some(End::ForAMoment | End::NotText)) {
+    if matches!(received.end, Some(End::ForAMoment | End::NotKept)) {
         return None;
     }
-    if !received
+    let whole = received.end == Some(End::Whole);
+    let says_something = |content: &Content| content.form == read::TEXT && !content.data.is_empty();
+    let what = if !received.images.is_empty() {
+        whole.then_some(What::Images(received.images))?
+    } else if received
         .contents
         .iter()
-        .any(|content| content.form == read::TEXT && !content.data.is_empty())
+        .any(|content| content.form == read::FILE)
     {
+        whole.then_some(What::Files(received.contents))?
+    } else if received.contents.iter().any(says_something) {
+        What::Text {
+            contents: received.contents,
+            whole,
+        }
+    } else {
         return None;
-    }
+    };
     Some(Copied {
-        contents: received.contents,
-        whole: received.end == Some(End::Whole),
+        what,
         source: source.filter(|_| !received.from_another_device),
         at,
     })
@@ -165,6 +187,8 @@ fn trouble(
     let mut level = Level::Error;
     let why = match received.end {
         Some(End::Partial) => "the app it was copied in did not give all of it".to_owned(),
+        Some(End::NoImage) => "an image is none that macOS can read".to_owned(),
+        Some(End::NoFile) => "macOS cannot tell where a file is".to_owned(),
         Some(_) => return None,
         None if stopped => return None,
         None => match status {
@@ -184,41 +208,23 @@ fn trouble(
     let trouble = format!(
         "did not read all that was copied: {why} (after {:.1} s, with {} forms read)",
         after.as_secs_f64(),
-        received.contents.len()
+        received.contents.len() + received.images.len()
     );
     Some((level, trouble))
 }
 
+/// A process that plays the one that reads, for the tests of what follows it.
 #[cfg(test)]
-pub mod tests {
-    use std::fs::OpenOptions;
-    use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-
-    use super::*;
-    use crate::clipboard::message::Sender as Messages;
-    use crate::clipboard::platform::end_this_process_after;
-    use crate::testing::Folder;
-
-    /// Longer than any of these takes, unless it hangs.
-    const PATIENCE: Duration = Duration::from_secs(20);
+pub mod testing {
+    use std::process::Command;
 
     /// What a process plays in the place of the one that reads, by the count of
     /// the copy.
-    const PLAYS: &str = "HAKO_TEST_PLAYS_READING";
-    /// Where a process that hangs leaves a file once it has sent its text.
-    const SENT: &str = "HAKO_TEST_SENT";
+    pub const PLAYS: &str = "HAKO_TEST_PLAYS_READING";
+    /// Reads a text.
     pub const READS: i64 = 1;
-    const SENDS_TEXT_AND_HANGS: i64 = 2;
-    const HANGS: i64 = 3;
-    const FINDS_NOTHING_IN_TIME: i64 = 4;
-    const IS_CUT_OFF: i64 = 5;
-    const FAILS: i64 = 6;
-    const FINDS_WHAT_IS_NOT_TEXT: i64 = 7;
-    const FINDS_WHAT_IS_FOR_A_MOMENT: i64 = 8;
-    const IS_FROM_ANOTHER_DEVICE: i64 = 9;
-    const FINDS_EMPTY_TEXT: i64 = 10;
 
-    /// This test starts itself again to have a process that reads: `cargo test`
+    /// The test starts itself again to have a process that reads: `cargo test`
     /// has no other. It prints to standard output on its own, so the pipe is
     /// handed on as another file.
     pub fn plays(count: i64) -> Command {
@@ -230,6 +236,40 @@ pub mod tests {
             .env(PLAYS, count.to_string());
         command
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::OpenOptions;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+
+    use super::testing::{PLAYS, READS, plays};
+    use super::*;
+    use crate::clipboard::files::BOOKMARK;
+    use crate::clipboard::files::testing::{PHOTO, REPORT};
+    use crate::clipboard::image::testing::image;
+    use crate::clipboard::message::Sender as Messages;
+    use crate::clipboard::platform::{block_every_signal, end_this_process_after};
+    use crate::testing::Folder;
+
+    /// Longer than any of these takes, unless it hangs.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    /// Where a process that hangs leaves a file once it has sent its text.
+    const SENT: &str = "HAKO_TEST_SENT";
+    const SENDS_TEXT_AND_HANGS: i64 = 2;
+    const HANGS: i64 = 3;
+    const FINDS_NOTHING_IN_TIME: i64 = 4;
+    const IS_CUT_OFF: i64 = 5;
+    const FAILS: i64 = 6;
+    const FINDS_WHAT_IS_NOT_KEPT: i64 = 7;
+    const FINDS_WHAT_IS_FOR_A_MOMENT: i64 = 8;
+    const IS_FROM_ANOTHER_DEVICE: i64 = 9;
+    const FINDS_EMPTY_TEXT: i64 = 10;
+    const READS_IMAGES: i64 = 11;
+    const READS_AN_IMAGE_AND_HANGS: i64 = 12;
+    const READS_FILES: i64 = 13;
+    const READS_A_FILE_AND_HANGS: i64 = 14;
 
     #[test]
     fn plays_the_process_that_reads() {
@@ -275,7 +315,7 @@ pub mod tests {
                 std::process::exit(3);
             }
             FAILS => std::process::exit(3),
-            FINDS_WHAT_IS_NOT_TEXT => messages.ended(End::NotText).unwrap(),
+            FINDS_WHAT_IS_NOT_KEPT => messages.ended(End::NotKept).unwrap(),
             FINDS_WHAT_IS_FOR_A_MOMENT => {
                 messages.began(false).unwrap();
                 messages.content(0, read::TEXT, b"text").unwrap();
@@ -292,8 +332,57 @@ pub mod tests {
                 messages.content(0, "public.html", b"<b>").unwrap();
                 messages.ended(End::Whole).unwrap();
             }
+            READS_IMAGES => {
+                messages.began(false).unwrap();
+                for image in images() {
+                    messages.image(&image).unwrap();
+                }
+                messages.ended(End::Whole).unwrap();
+            }
+            READS_AN_IMAGE_AND_HANGS => {
+                end_this_process_after(Duration::from_secs(1));
+                messages.began(false).unwrap();
+                messages.image(&images()[0]).unwrap();
+                hang();
+            }
+            READS_FILES => {
+                messages.began(false).unwrap();
+                for file in files() {
+                    messages.content(file.item, &file.form, &file.data).unwrap();
+                }
+                messages.ended(End::Whole).unwrap();
+            }
+            READS_A_FILE_AND_HANGS => {
+                end_this_process_after(Duration::from_secs(1));
+                messages.began(false).unwrap();
+                for file in &files()[..2] {
+                    messages.content(file.item, &file.form, &file.data).unwrap();
+                }
+                hang();
+            }
             _ => unreachable!(),
         }
+    }
+
+    fn images() -> Vec<Image> {
+        ["a cat", "a dog"]
+            .map(|shows| image("public.png", 3, 2, shows))
+            .to_vec()
+    }
+
+    /// The place and the bookmark of two files.
+    fn files() -> Vec<Content> {
+        [REPORT, PHOTO]
+            .iter()
+            .enumerate()
+            .flat_map(|(item, place)| {
+                [read::FILE, BOOKMARK].map(|form| Content {
+                    item,
+                    form: form.to_owned(),
+                    data: place.as_bytes().to_owned(),
+                })
+            })
+            .collect()
     }
 
     fn recorder() -> (Recorder, Receiver<Copied>) {
@@ -320,8 +409,11 @@ pub mod tests {
     /// The text, whether it is whole, and the app it is from.
     fn next(kept: &Receiver<Copied>) -> (Vec<u8>, bool, Option<String>) {
         let copied = kept.recv_timeout(PATIENCE).expect("a copy is kept");
-        assert_eq!(copied.contents.len(), 1, "{copied:?}");
-        (copied.contents[0].data.clone(), copied.whole, copied.source)
+        let What::Text { contents, whole } = copied.what else {
+            panic!("it is text: {copied:?}");
+        };
+        assert_eq!(contents.len(), 1, "{contents:?}");
+        (contents[0].data.clone(), whole, copied.source)
     }
 
     fn safari() -> Option<String> {
@@ -335,8 +427,19 @@ pub mod tests {
         recorder.read(found(READS));
         let copied = kept.recv_timeout(PATIENCE).unwrap();
         assert!(copied.at >= before && copied.at <= usage::now());
-        assert_eq!(copied.contents[0].data, b"text");
-        assert_eq!((copied.whole, copied.source), (true, safari()));
+        assert_eq!(copied.source, safari());
+        let text = Content {
+            item: 0,
+            form: read::TEXT.to_owned(),
+            data: b"text".to_vec(),
+        };
+        assert_eq!(
+            copied.what,
+            What::Text {
+                contents: vec![text],
+                whole: true
+            }
+        );
     }
 
     #[test]
@@ -344,6 +447,40 @@ pub mod tests {
         let (recorder, kept) = recorder();
         recorder.read(found(SENDS_TEXT_AND_HANGS));
         assert_eq!(next(&kept), (b"text".to_vec(), false, safari()));
+    }
+
+    #[test]
+    fn keeps_images_only_once_all_of_them_came() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(READS_AN_IMAGE_AND_HANGS));
+        // It ends by itself: the next copy would end it.
+        assert_eq!(
+            kept.recv_timeout(Duration::from_secs(2)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        recorder.read(found(READS_IMAGES));
+        let copied = kept.recv_timeout(PATIENCE).unwrap();
+        assert_eq!(
+            (copied.what, copied.source),
+            (What::Images(images()), safari())
+        );
+    }
+
+    #[test]
+    fn keeps_files_only_once_all_of_them_came() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(READS_A_FILE_AND_HANGS));
+        // It ends by itself: the next copy would end it.
+        assert_eq!(
+            kept.recv_timeout(Duration::from_secs(2)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        recorder.read(found(READS_FILES));
+        let copied = kept.recv_timeout(PATIENCE).unwrap();
+        assert_eq!(
+            (copied.what, copied.source),
+            (What::Files(files()), safari())
+        );
     }
 
     #[test]
@@ -384,7 +521,7 @@ pub mod tests {
         for nothing in [
             FINDS_NOTHING_IN_TIME,
             FAILS,
-            FINDS_WHAT_IS_NOT_TEXT,
+            FINDS_WHAT_IS_NOT_KEPT,
             FINDS_WHAT_IS_FOR_A_MOMENT,
             FINDS_EMPTY_TEXT,
         ] {
@@ -465,6 +602,7 @@ pub mod tests {
         );
         for (received, status) in [
             (received(Some(End::Partial)), status(0)),
+            (received(Some(End::NoFile)), status(0)),
             (received(None), exited),
             (nothing, exited),
             (Received::default(), None),
@@ -497,13 +635,7 @@ pub mod tests {
     #[test]
     fn a_process_that_hangs_ends_itself_whichever_thread_starts_it() {
         let starts = thread::spawn(|| {
-            // SAFETY: the set is filled before it is read, and only this thread
-            // blocks its signals.
-            unsafe {
-                let mut all = std::mem::zeroed();
-                libc::sigfillset(&mut all);
-                libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
-            }
+            block_every_signal();
             plays(FINDS_NOTHING_IN_TIME).spawn().unwrap()
         });
         let mut process = starts.join().unwrap();
