@@ -1,4 +1,4 @@
-//! What only macOS can do for the list of apps: the name the Finder shows for one,
+//! What only macOS can do for the apps: the name the Finder shows for one,
 //! telling which run, and quitting one.
 
 #[cfg(target_os = "macos")]
