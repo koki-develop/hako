@@ -33,10 +33,11 @@ pub use convert::convert_if_asked;
 pub use files::find_if_asked;
 pub use pictures::SCHEME as PICTURE_SCHEME;
 pub use read::read_if_asked;
+pub use watch::Access;
 
 use history::{History, TeamKeychain};
 use recorder::Recorder;
-use watch::{Access, Found, Watch};
+use watch::{Found, Watch};
 
 /// How often Hako looks whether something was copied.
 const INTERVAL: Duration = Duration::from_millis(500);
@@ -155,7 +156,21 @@ pub fn open(data_folder: &Path, now: i64) -> Result<History, String> {
 /// Records whether macOS lets Hako read what is copied. Called on the main
 /// thread.
 pub fn record_whether_allowed() {
-    record_access(platform::access());
+    record_access(access());
+}
+
+/// What macOS lets Hako do with what other apps copied. Called on the main
+/// thread.
+pub fn access() -> Access {
+    platform::access()
+}
+
+/// Reads the clipboard once in Hako itself, for macOS to ask the user whether it
+/// may: it asks for no other process, and lists Hako in System Settings only
+/// from then on. What is read is let go. Returns once the user answered, or
+/// never when the app it was copied in hangs, so not on the main thread.
+pub fn ask_by_reading() {
+    platform::read_text();
 }
 
 fn record_access(access: Access) {

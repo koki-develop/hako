@@ -11,6 +11,8 @@
   --on-ink: light-dark(#fff, #17181a);
   --line: light-dark(rgb(23 24 26 / 34%), rgb(255 255 255 / 40%));
   --square: light-dark(#ff3b1f, #ff4a2e);
+  --rule: light-dark(rgb(23 24 26 / 20%), rgb(255 255 255 / 24%));
+  --off: light-dark(rgb(23 24 26 / 30%), rgb(255 255 255 / 36%));
 
   /* The corners of the H, of the square in it and of the keys. */
   --corner: 15.4px;
@@ -33,6 +35,7 @@ body {
 .title-bar,
 .words,
 .caps,
+.permissions,
 .buttons,
 .mark {
   position: absolute;
@@ -46,6 +49,7 @@ body {
 
 .words,
 .caps,
+.permissions,
 .buttons {
   left: 48px;
   animation: appear 0.24s 0.08s ease-out both;
@@ -208,6 +212,106 @@ button:focus-visible {
   animation: blink 1.06s step-end infinite;
 }
 
+/* It grows upward from the button under it. */
+.permissions {
+  bottom: 106px;
+  box-sizing: border-box;
+  width: 384px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  list-style: none;
+}
+
+.permissions:empty {
+  border: 0;
+}
+
+.permissions li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  height: 64px;
+  padding: 0 16px 0 14px;
+  white-space: nowrap;
+}
+
+.permissions li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.permissions svg {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.permissions span {
+  flex: 1;
+  min-width: 0;
+}
+
+.permissions strong,
+.permissions small {
+  display: block;
+}
+
+.permissions strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.permissions small {
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* A switch of macOS, half as large again. */
+.switch,
+.switch:hover {
+  flex: none;
+  width: 54px;
+  height: 24px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--off);
+}
+
+.switch[aria-checked="true"] {
+  background: AccentColor;
+}
+
+.knob {
+  display: block;
+  width: 31px;
+  height: 20px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0.5px 2px rgb(0 0 0 / 25%);
+  transition: transform 0.15s;
+}
+
+.switch[aria-checked="true"] .knob {
+  transform: translateX(19px);
+}
+
+/* The whole row presses it. */
+.switch::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
 .mark {
   top: 150px;
   left: 464px;
@@ -328,6 +432,7 @@ button:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -336,6 +441,7 @@ button:focus-visible {
   :root {
     --quiet: var(--ink);
     --line: var(--ink);
+    --rule: var(--ink);
   }
 
   button {

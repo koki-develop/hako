@@ -17,8 +17,8 @@ mod imp {
     use objc2::runtime::{NSObjectProtocol, ProtocolObject};
     use objc2::sel;
     use objc2_app_kit::{
-        NSPasteboard, NSPasteboardAccessBehavior, NSRunningApplication, NSWorkspace,
-        NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
+        NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardTypeString, NSRunningApplication,
+        NSWorkspace, NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
         NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
@@ -102,8 +102,18 @@ mod imp {
         match clipboard.accessBehavior() {
             NSPasteboardAccessBehavior::AlwaysAllow => Access::AlwaysAllowed,
             NSPasteboardAccessBehavior::AlwaysDeny => Access::Denied,
+            NSPasteboardAccessBehavior::Default => Access::NotAskedYet,
             _ => Access::Asks,
         }
+    }
+
+    /// Reads the text on the clipboard and lets it go.
+    pub fn read_text() {
+        autoreleasepool(|_| {
+            // SAFETY: the name is a constant of AppKit.
+            let text = unsafe { NSPasteboardTypeString };
+            drop(NSPasteboard::generalPasteboard().stringForType(text));
+        });
     }
 
     /// The identifier of the app in front. Called on the main thread.
@@ -319,6 +329,8 @@ mod imp {
     pub fn access() -> Access {
         Access::NoSetting
     }
+
+    pub fn read_text() {}
 
     pub fn in_front() -> Option<String> {
         None

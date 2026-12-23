@@ -21,3 +21,23 @@ export function welcomeFinished(): Promise<void> {
 export function onWelcomeFinish(handler: () => void): Promise<UnlistenFn> {
   return listen("welcome-finish", handler);
 }
+
+// Something macOS lets Hako do only once the user allows it.
+export type Permission = "controlApps" | "readClipboard";
+
+export type PermissionState = {
+  permission: Permission;
+  // What this macOS calls it in System Settings.
+  nameInSettings: string;
+  given: boolean;
+};
+
+export function readPermissions(): Promise<PermissionState[]> {
+  return invoke<PermissionState[]>("read_permissions");
+}
+
+// The user pressed the switch of the permission: Rust leads them to where they
+// give it or take it back.
+export function pressPermission(permission: Permission): Promise<void> {
+  return invoke("press_permission", { permission });
+}

@@ -10,7 +10,10 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Access {
     AlwaysAllowed,
-    /// Reading asks the user, now or the first time.
+    /// The first time Hako reads, macOS asks the user, and only from then on
+    /// System Settings lists it.
+    NotAskedYet,
+    /// Reading asks the user each time.
     Asks,
     Denied,
     /// macOS before 15.4 lets every app read, and has nothing to ask it.
@@ -20,7 +23,7 @@ pub enum Access {
 impl Access {
     /// The process that reads would not make macOS ask, even where Hako itself
     /// would, so what macOS says of Hako decides.
-    fn lets_read(self) -> bool {
+    pub fn lets_read(self) -> bool {
         matches!(self, Access::AlwaysAllowed | Access::NoSetting)
     }
 }
@@ -139,6 +142,7 @@ mod tests {
         for (access, read) in [
             (Access::AlwaysAllowed, true),
             (Access::NoSetting, true),
+            (Access::NotAskedYet, false),
             (Access::Asks, false),
             (Access::Denied, false),
         ] {

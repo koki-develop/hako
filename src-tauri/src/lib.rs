@@ -16,12 +16,14 @@ mod items;
 mod launcher;
 mod logging;
 mod menu;
+mod permissions;
 mod placement;
 mod preferences;
 mod search;
 mod settings;
 mod start;
 mod store;
+mod system;
 #[cfg(test)]
 mod testing;
 mod tray;
@@ -136,6 +138,8 @@ pub fn run() {
             hotkey::stop_choosing_hotkey,
             welcome::welcome_shows,
             welcome::welcome_finished,
+            permissions::read_permissions,
+            permissions::press_permission,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
@@ -172,6 +176,7 @@ pub fn run() {
                 log::error!("failed to get the global hotkeys ready: {error}");
             }
             clipboard::record_whether_allowed();
+            permissions::record(app);
             tray::build(app)?;
             updates::start(app);
             icon_style.watch_icon_style(app);
