@@ -78,12 +78,14 @@ extension Checks {
                 }
                 return apps
             }
+            // Without it the last action says so too.
+            try FinderPermission.give()
             try await withTestApps(twins) { apps in
                 try await apps.start("HakoTwin1")
                 try await apps.start("HakoTwin2")
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
-                    try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了"])
+                    try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了", uninstall])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
@@ -95,11 +97,11 @@ extension Checks {
                         for: "the record says HakoTwin2 was stopped", in: hako,
                         lines: "\\] ForceQuit for 1 processes of .*HakoTwin2\\.app")
 
-                    try await openActions(hako, of: "HakoTwin2", ["アクションはありません"])
+                    try await openActions(hako, of: "HakoTwin2", [uninstall])
                     try await Keyboard.press(.escape)
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher")
-                    try await openActions(hako, of: "HakoTwin1", ["終了", "強制終了"])
+                    try await openActions(hako, of: "HakoTwin1", ["終了", "強制終了", uninstall])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await wait(for: "HakoTwin1 stops", in: hako) {
@@ -110,6 +112,9 @@ extension Checks {
         }
     }
 }
+
+/// The action that TextEdit lacks, as it comes with macOS.
+let uninstall = "アンインストール…"
 
 /// Runs what leaves a document in no file unsaved, and discards that document when it
 /// fails: TextEdit would ask about it at every quit, and hold up the checks that follow.
@@ -131,7 +136,12 @@ private func discardingOnFailure(_ hako: Hako? = nil, _ body: () async throws ->
 
 /// Shows the launcher, unless it shows, with the app alone in its list, and opens
 /// what can be done with it.
-private func openActions(_ hako: Hako, of app: String, _ actions: [String]) async throws {
+func openActions(_ hako: Hako, of app: String, _ actions: [String]) async throws {
+    try await openActions(hako, of: app) { $0 == actions }
+}
+
+/// Does the same, for actions of which not every word is known.
+func openActions(_ hako: Hako, of app: String, until isRight: ([String]) -> Bool) async throws {
     let typed = app.lowercased()
     if Launcher.windows(of: hako).isEmpty {
         try await Keyboard.optionSpace()
@@ -143,10 +153,10 @@ private func openActions(_ hako: Hako, of app: String, _ actions: [String]) asyn
     }
     try await Keyboard.press(.k, .maskCommand)
     try await wait(
-        for: "Command+K lists \(actions)", in: hako,
+        for: "Command+K lists what can be done", in: hako,
         seen: "\(Accessibility.actions(in: hako).map(String.init(describing:)) ?? "no list")"
     ) {
-        Accessibility.actions(in: hako) == actions
+        Accessibility.actions(in: hako).map(isRight) == true
     }
 }
 

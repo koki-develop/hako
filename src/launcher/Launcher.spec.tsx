@@ -101,7 +101,11 @@ beforeEach(() => {
           complete: said,
         }));
       }
-      if (command === "item_actions") return actions((args as { id: string }).id);
+      if (command === "item_actions") {
+        return Promise.resolve(actions((args as { id: string }).id)).then((all) =>
+          all.map((action) => ({ action, permitted: true })),
+        );
+      }
     },
     { shouldMockEvents: true },
   );

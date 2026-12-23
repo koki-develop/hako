@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::launcher;
+use crate::permissions::{self, Permission};
 use crate::search::{self, Rank, Searchable};
 use crate::usage::{self, Usage};
 
@@ -65,7 +66,8 @@ pub trait Source: Send + Sync {
     }
 
     /// Does `action` with its item with `key`, one that [`Source::actions`]
-    /// gave a moment ago. The source records its own failures.
+    /// gave a moment ago. The source records its own failures, and opens the window
+    /// with what the action needs of the user where that is not given.
     fn act(&self, _app: &AppHandle, _key: &str, action: Action) -> Outcome {
         Outcome::now(Err(format!(
             "items of kind {} have no {action:?}",
@@ -80,6 +82,26 @@ pub trait Source: Send + Sync {
 pub enum Action {
     Quit,
     ForceQuit,
+    /// Asks first, on a screen of its own.
+    Uninstall,
+}
+
+impl Action {
+    /// What the user has to give Hako for it.
+    pub fn needs(self) -> &'static [Permission] {
+        match self {
+            Action::Quit | Action::ForceQuit => &[],
+            Action::Uninstall => &[Permission::ControlFinder],
+        }
+    }
+}
+
+/// An action as the page lists it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Offer {
+    action: Action,
+    /// Whether the user gave what it needs, as macOS said last.
+    permitted: bool,
 }
 
 /// The items of a source as they are now, and whether the source has listed
@@ -180,7 +202,7 @@ impl Item {
             }
         }
         Item {
-            id: format!("{kind}:{key}"),
+            id: id(kind, key),
             name,
             place: None,
             keys,
@@ -211,12 +233,10 @@ impl Item {
         Item { rank, ..self }
     }
 
-    #[cfg(test)]
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    #[cfg(test)]
     pub fn icon(&self) -> &str {
         &self.icon
     }
@@ -274,6 +294,11 @@ impl From<&Item> for Hit {
             icon: item.icon.clone(),
         }
     }
+}
+
+/// The id of the item of `kind` that its source knows by `key`.
+pub fn id(kind: &str, key: &str) -> String {
+    format!("{kind}:{key}")
 }
 
 /// The kind and the key in an item's id. The key may hold ':' itself.
@@ -428,11 +453,15 @@ pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Re
 /// What else can be done with the item with `id`, which has to be one a search
 /// returned.
 #[tauri::command]
-pub fn item_actions(items: State<Items>, id: String) -> Result<Vec<Action>, String> {
+pub fn item_actions(app: AppHandle, items: State<Items>, id: String) -> Result<Vec<Offer>, String> {
     let (source, key) = items.route(&id).inspect_err(|error| {
         log::error!("failed to list what can be done with an item: {error}");
     })?;
-    Ok(source.actions(key))
+    let offer = |action: Action| Offer {
+        action,
+        permitted: permissions::are_given(&app, action.needs()),
+    };
+    Ok(source.actions(key).into_iter().map(offer).collect())
 }
 
 /// Does `action` with the item with `id`, and answers once it is over. It is no
@@ -709,13 +738,29 @@ mod tests {
 
     #[test]
     fn gives_the_page_an_action_by_the_name_it_says_back() {
-        for (action, name) in [(Action::Quit, "quit"), (Action::ForceQuit, "forceQuit")] {
+        for (action, name) in [
+            (Action::Quit, "quit"),
+            (Action::ForceQuit, "forceQuit"),
+            (Action::Uninstall, "uninstall"),
+        ] {
             assert_eq!(serde_json::to_value(action).unwrap(), name);
             assert_eq!(
                 serde_json::from_value::<Action>(name.into()).unwrap(),
                 action
             );
         }
+    }
+
+    #[test]
+    fn tells_the_page_whether_an_action_is_permitted() {
+        let offer = Offer {
+            action: Action::Uninstall,
+            permitted: false,
+        };
+        assert_eq!(
+            serde_json::to_value(offer).unwrap(),
+            serde_json::json!({ "action": "uninstall", "permitted": false })
+        );
     }
 
     #[test]

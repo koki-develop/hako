@@ -91,6 +91,27 @@ public final class TestApps {
             [.posixPermissions: 0o755], ofItemAtPath: executable.path)
     }
 
+    /// Makes an app that runs until it is asked to quit, as the apps of people do.
+    public func makeOneThatQuits(_ name: String, identifier: String) throws {
+        let bundle = Self.place(of: name)
+        bundles.append(bundle)
+        staying.append(name)
+        try FileManager.default.createDirectory(
+            at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let marker = markers.appending(path: "opened-\(name)")
+        try run(
+            "/usr/bin/osacompile",
+            [
+                "-s", "-o", bundle.path, "-e",
+                "do shell script \"echo $PPID >'\(marker.path)'\"",
+            ])
+        let plist = bundle.appending(path: "Contents/Info.plist").path
+        for (key, value) in ["CFBundleIdentifier": identifier, "CFBundleName": name] {
+            try run("/usr/bin/plutil", ["-replace", key, "-string", value, plist])
+        }
+        try run("/usr/bin/codesign", ["--force", "--sign", "-", bundle.path])
+    }
+
     /// Puts a copy of the Hako under check among the apps, as if it were
     /// installed there.
     public func installHako() throws {
@@ -118,6 +139,11 @@ public final class TestApps {
         let marker = markers.appending(path: "opened-\(name)")
         let text = try? String(contentsOf: marker, encoding: .utf8)
         return text.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
+    /// Whether the app is where it was made.
+    public func isThere(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: Self.place(of: name).path)
     }
 
     /// Removes one app, as if it were deleted while Hako listed it.

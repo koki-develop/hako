@@ -1,8 +1,9 @@
 //! The apps the launcher can open, as one source of its items: having the list
 //! of them rebuilt in the look macOS draws their icons in, opening one and
-//! quitting one. The list is in `catalog`, looking for the apps on disk is in
-//! `scan`, which of the running apps is one of the list is in `running`, and what
-//! only macOS can do is in `platform`.
+//! quitting or uninstalling one. The list is in `catalog`, looking for the apps
+//! on disk is in `scan`, which of the running apps is one of the list is in
+//! `running`, uninstalling one is in `uninstall`, and what only macOS can do is in
+//! `platform`.
 
 mod catalog;
 mod platform;
@@ -10,6 +11,7 @@ mod running;
 mod scan;
 #[cfg(test)]
 mod testing;
+pub mod uninstall;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -115,10 +117,16 @@ impl Source for Apps {
         opening::open(app, listed(&self.0, path).map(Target::App))
     }
 
-    /// An app that runs can be made to quit.
+    /// An app that runs can be made to quit, and one the user installed can go.
     fn actions(&self, path: &str) -> Vec<Action> {
         match listed(&self.0, path) {
-            Ok(path) => running::actions(&path, !running_as(&path).is_empty()),
+            Ok(path) => {
+                let mut actions = running::actions(&path, !running_as(&path).is_empty());
+                if uninstall::is_possible(&path) {
+                    actions.push(Action::Uninstall);
+                }
+                actions
+            }
             Err(error) => {
                 log::error!("failed to list what can be done with an app: {error}");
                 Vec::new()
@@ -126,20 +134,27 @@ impl Source for Apps {
         }
     }
 
-    /// Hides the launcher and asks macOS to quit the app at `path`. An app asked
-    /// to quit can ask the user about what is not saved and stay, so the outcome
-    /// does not wait for it to be gone: it comes to the front later.
+    /// Shows what goes with the app at `path` when it is uninstalled, or hides the
+    /// launcher and asks macOS to quit the app. An app asked to quit can ask the
+    /// user about what is not saved and stay, so the outcome does not wait for it
+    /// to be gone: it comes to the front later.
     fn act(&self, app: &AppHandle, path: &str, action: Action) -> Outcome {
+        let item = self.0.item(path);
         let path = match listed(&self.0, path) {
             Ok(path) => path,
             Err(error) => {
-                log::error!("failed to quit an app: {error}");
+                log::error!("failed to act on an app: {error}");
                 return Outcome::now(Err(error));
             }
         };
         let (outcome, report) = Outcome::later();
         let handle = app.clone();
         let asked = app.run_on_main_thread(move || {
+            if let (Action::Uninstall, Some(item)) = (action, &item) {
+                uninstall::open(&handle, &path, item);
+                report.send(Ok(()));
+                return;
+            }
             // The app that had the keyboard has it again first, so that what it
             // asks of the user can be answered.
             launcher::hide(&handle);

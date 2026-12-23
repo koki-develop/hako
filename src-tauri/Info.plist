@@ -10,5 +10,8 @@
 	</array>
 	<key>LSUIElement</key>
 	<true/>
+	<!-- What macOS shows as it asks the user whether Hako may control the Finder. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>アプリをゴミ箱に入れるために使います。</string>
 </dict>
 </plist>

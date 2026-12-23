@@ -133,6 +133,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
 objc2-core-services = { version = "=0.3.2", default-features = false, features = [
   "std",
   "AE",
+  "AEDataModel",
   "AERegistry",
   "AppleEvents",
 ] }

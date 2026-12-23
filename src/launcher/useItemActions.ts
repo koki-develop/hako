@@ -3,11 +3,11 @@ import { useCallback, useRef, useState } from "react";
 // react-doctor-disable-next-line react-doctor/no-flush-sync
 import { flushSync } from "react-dom";
 
-import { type Hit, type ItemAction, itemActions } from "./backend";
+import { type Hit, itemActions, type Offer } from "./backend";
 
 // The actions that are open, and the item they are for. It is the selected one for
 // as long as they are open, whatever the list does under them.
-export type OpenActions = { hit: Hit; actions: ItemAction[] };
+export type OpenActions = { hit: Hit; actions: Offer[] };
 
 // What can be done with the selected item besides running it, which Rust is asked
 // for as it is opened.

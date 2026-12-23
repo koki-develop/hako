@@ -118,6 +118,7 @@ pub fn run() {
             ],
             usage,
         ))
+        .manage(apps::uninstall::State::default())
         .manage(clipboard::screen::State::default())
         .manage(clipboard::take::State::default())
         .manage(hotkey::State::new())
@@ -160,6 +161,9 @@ pub fn run() {
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            apps::uninstall::read_uninstall,
+            apps::uninstall::uninstall,
+            apps::uninstall::leave_uninstall,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,

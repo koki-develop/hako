@@ -13,6 +13,8 @@ export type Action = {
   danger?: boolean;
   // Has a line above it, between it and the actions before.
   apart?: boolean;
+  // False without a permission it needs: running it leads to where that is given.
+  permitted?: boolean;
   run: () => void;
 };
 
@@ -107,11 +109,20 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
           role="menuitem"
           tabIndex={-1}
           data-selected={index === selected ? "" : undefined}
-          data-danger={action.danger ? "" : undefined}
-          data-apart={action.apart ? "" : undefined}
+          data-danger={action.danger && action.permitted !== false ? "" : undefined}
+          data-forbidden={action.permitted === false ? "" : undefined}
+          data-apart={action.apart && index > 0 ? "" : undefined}
           onClick={action.run}
         >
           <span className="action-name">{action.name}</span>
+          {action.permitted === false && (
+            <span className="action-needs">
+              許可が必要
+              <svg viewBox="0 0 8 14" aria-hidden="true">
+                <path d="M1.500 1.500L7 7l-5.500 5.500" />
+              </svg>
+            </span>
+          )}
           {action.shortcut && <span className="action-key">{action.shortcut.name}</span>}
         </div>
       ))}

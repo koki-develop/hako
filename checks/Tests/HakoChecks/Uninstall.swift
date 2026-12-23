@@ -1,0 +1,180 @@
+import Foundation
+import HakoDriver
+import Testing
+
+extension Checks {
+    /// Moving an app and its files to the Trash, with Command+K.
+    @Suite struct Uninstall {
+        /// One that Homebrew tells the folder of, which is not on the runners.
+        private static let identifier = "md.obsidian"
+
+        @Test("an app that runs quits and goes to the Trash with its files alone")
+        func uninstalls() async throws {
+            let library = try TestLibrary()
+            defer { library.removeAll() }
+            let its = [
+                "Preferences/\(Self.identifier).plist",
+                "Caches/\(Self.identifier)",
+                "Saved Application State/\(Self.identifier).savedState",
+                "Application Support/obsidian",
+                "Containers/\(Self.identifier)",
+            ]
+            // Of apps whose name and identifier begin as those of the app.
+            let others = ["Application Support/Obsidian Too", "Caches/\(Self.identifier)Too"]
+            for name in its + others { try library.make(name) }
+            try FinderPermission.give()
+
+            try await withTestApps(TestApps.init) { apps in
+                try apps.makeOneThatQuits("Obsidian", identifier: Self.identifier)
+                try await apps.start("Obsidian")
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await openFiles(hako)
+                    let names = ["Obsidian.app"] + its.map { ($0 as NSString).lastPathComponent }
+                    let words = Accessibility.words(in: hako)
+                    try check(
+                        names.allSatisfy(words.contains) && !words.contains("Obsidian Too")
+                            && !words.contains("\(Self.identifier)Too"),
+                        "the app and its files are listed, and no others (read: \(words))")
+
+                    try await Keyboard.press(.escape)
+                    try await waitView(hako, "Escape goes back to the text typed") {
+                        $0.input == "obsidian" && $0.names == ["Obsidian"]
+                    }
+                    try check(
+                        apps.isRunning("Obsidian") && (its + others).allSatisfy(library.has),
+                        "nothing happened to the app and its files")
+
+                    try await openFiles(hako)
+                    let trashed = try countInTrash()
+                    // A key pressed as the files show does nothing.
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.enter)
+                    try await wait(
+                        for: "the app goes", in: hako,
+                        seen: "words: \(Accessibility.words(in: hako))"
+                    ) {
+                        !apps.isThere("Obsidian")
+                    }
+                    try await Launcher.waitHidden(hako, "the launcher hides once all went")
+                    try check(!apps.isRunning("Obsidian"), "the app was quit")
+                    try check(!its.contains(where: library.has), "its files went with it")
+                    let now = try countInTrash()
+                    try check(
+                        now >= trashed + names.count,
+                        "they are in the Trash (it had \(trashed) things, and has \(now))")
+                    try check(others.allSatisfy(library.has), "the files of others are there still")
+                    try await Record.wait(
+                        for: "the record says they went", in: hako,
+                        lines: "\\] moved .*Obsidian\\.app to the Trash, 0 files stayed")
+
+                    try await Keyboard.optionSpace()
+                    try await Launcher.waitShown(hako, "the launcher shows")
+                    try await Keyboard.type("obsidian")
+                    try await waitView(hako, "the app is not listed any more") {
+                        $0.input == "obsidian" && $0.drawn == 0
+                    }
+                }
+            }
+        }
+
+        @Test("without the permission it leads to where that is given, and asks for no more then")
+        func leadsToThePermission() async throws {
+            try FinderPermission.forget()
+            try await withTestApps(TestApps.init) { apps in
+                try apps.make("Obsidian")
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    try await openActions(hako, of: "Obsidian") {
+                        $0.count == 1 && $0[0].hasPrefix(uninstall) && $0[0].hasSuffix("許可が必要")
+                    }
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "the launcher hides")
+                    try await PermissionsWindow.waitInFront(hako, "the permission shows")
+                    try check(
+                        PermissionsWindow.switches(in: hako) == [false], "it is not given yet")
+
+                    try FinderPermission.give()
+                    try await wait(
+                        for: "the switch turns on", in: hako,
+                        seen: "switches: \(PermissionsWindow.switches(in: hako))"
+                    ) {
+                        PermissionsWindow.switches(in: hako) == [true]
+                    }
+                    try await PermissionsWindow.press("閉じる", in: hako)
+                    try await PermissionsWindow.waitClosed(hako, "its button closes it")
+
+                    try await openActions(hako, of: "Obsidian") { $0 == [uninstall] }
+                    try await Keyboard.press(.enter)
+                    try await wait(
+                        for: "the launcher asks before it uninstalls", in: hako,
+                        seen: "words: \(Accessibility.words(in: hako))"
+                    ) {
+                        Accessibility.words(in: hako).contains("Obsidian をアンインストールしますか？")
+                    }
+                    try await Keyboard.press(.escape)
+                    try await waitView(hako, "Escape goes back to the text typed") {
+                        $0.input == "obsidian"
+                    }
+                    try check(apps.isThere("Obsidian"), "nothing happened to the app")
+                }
+            }
+        }
+    }
+}
+
+/// Opens what goes with Obsidian, from its actions.
+private func openFiles(_ hako: Hako) async throws {
+    if Accessibility.view(of: hako)?.input.isEmpty == false {
+        try await Keyboard.press(.k, .maskCommand)
+        try await wait(for: "Command+K lists the actions", in: hako) {
+            Accessibility.actions(in: hako) != nil
+        }
+    } else {
+        try await openActions(hako, of: "Obsidian", ["終了", "強制終了", uninstall])
+    }
+    try await Keyboard.press(.down)
+    try await Keyboard.press(.down)
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the launcher asks before it uninstalls", in: hako,
+        seen: "words: \(Accessibility.words(in: hako))"
+    ) {
+        Accessibility.words(in: hako).contains("Obsidian を終了してアンインストールしますか？")
+    }
+}
+
+private func countInTrash() throws -> Int {
+    let count = try osascript("tell application \"Finder\" to count (items of trash)")
+    guard let count = Int(count) else { throw CheckFailure("the Trash has \(count) things") }
+    return count
+}
+
+/// Files in the Library of the user, as apps leave them.
+private final class TestLibrary {
+    private let library: URL
+    private var made: [URL] = []
+
+    init() throws {
+        try HakoApp.requireCI()
+        library = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library")
+    }
+
+    /// Makes a file when the name is of a plist, or a folder with a file in it.
+    func make(_ name: String) throws {
+        let place = library.appending(path: name)
+        let file = name.hasSuffix(".plist") ? place : place.appending(path: "file")
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 4096).write(to: file)
+        made.append(place)
+    }
+
+    func has(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: library.appending(path: name).path)
+    }
+
+    func removeAll() {
+        for place in made { try? FileManager.default.removeItem(at: place) }
+    }
+}

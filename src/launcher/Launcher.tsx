@@ -44,7 +44,7 @@ const INPUT_HEIGHT = 60;
 const SIZED = Promise.resolve();
 const LIST_ID = "hits";
 
-export type LauncherHandle = { empty: () => void };
+export type LauncherHandle = { empty: () => void; closeActions: () => void };
 
 // The input and the list under it. It searches as the text changes and as Rust
 // says the items changed, runs the item chosen or opens what else can be done with
@@ -54,8 +54,8 @@ export type LauncherHandle = { empty: () => void };
 // https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
 //
 // While the page shows another screen (`showing` is false), this one stays in it
-// out of sight, emptied as the page turns, so that it is there at once with its
-// list and its icons when the page turns back.
+// out of sight, so that it is there at once with its list and its icons when the
+// page turns back. The page empties it as it turns to the history.
 function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<LauncherHandle> }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
@@ -117,7 +117,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     search("");
     settle();
   }, [search, settle, close]);
-  useImperativeHandle(ref, () => ({ empty }), [empty]);
+  useImperativeHandle(ref, () => ({ empty, closeActions: close }), [empty, close]);
 
   useEffect(() => {
     // macOS shows the window again with what it drew last, so the page empties
