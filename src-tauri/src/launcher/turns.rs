@@ -12,10 +12,6 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub enum Screen {
     Items,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no hotkey asks for it yet (DEV-420)")
-    )]
     Clipboard,
 }
 

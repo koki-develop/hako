@@ -57,7 +57,13 @@ pub fn turn_to(app: &AppHandle, round: u64) {
 }
 
 fn read(app: &AppHandle, round: u64, history: &History) {
-    let read = match read_all(history, usage::now()) {
+    let started = std::time::Instant::now();
+    let read = read_all(history, usage::now());
+    log::info!(
+        "TRIAL read in {:.1} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    let read = match read {
         Ok(read) => Some(read),
         Err(error) => {
             let error = error.into_message();
@@ -89,7 +95,6 @@ fn read_all(history: &History, now: i64) -> Result<Vec<Read>, Failure> {
 }
 
 /// A clip has a new smaller image, which the page shows if it shows the clip.
-#[expect(dead_code, reason = "the clipboard history is to tell it")]
 pub fn converted(app: &AppHandle, id: i64) {
     let state = app.state::<State>();
     let Some(history) = state.history.get() else {
@@ -168,6 +173,7 @@ pub struct Found {
 #[tauri::command]
 pub async fn find_files(app: AppHandle, id: i64) -> Result<Vec<Option<Found>>, String> {
     in_the_background(move || {
+        let started = std::time::Instant::now();
         let state = app.state::<State>();
         let history = state.history.get().ok_or("the history is not open")?;
         let mut contents = history.contents(id).map_err(Failure::into_message)?;
@@ -175,6 +181,10 @@ pub async fn find_files(app: AppHandle, id: i64) -> Result<Vec<Option<Found>>, S
         contents.sort_by_key(|content| content.item);
         let bookmarks = contents.into_iter().map(|content| content.data).collect();
         let places = files::find(bookmarks).map_err(|error| error.to_string())?;
+        log::info!(
+            "TRIAL found files in {:.1} ms",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
         let home = home(&app);
         Ok(places
             .into_iter()
@@ -302,7 +312,14 @@ fn tidy_later(app: &AppHandle) {
         let Some(history) = state.history.get() else {
             return;
         };
-        if let Err(error) = history.tidy(usage::now()) {
+        let started = std::time::Instant::now();
+        let tidied = history.tidy(usage::now());
+        log::info!(
+            "TRIAL tidied in {:.1} ms, left over: {}",
+            started.elapsed().as_secs_f64() * 1000.0,
+            history.has_left_over()
+        );
+        if let Err(error) = tidied {
             let error = error.into_message();
             log::error!("failed to tidy the clipboard history: {error}");
         }
@@ -324,4 +341,220 @@ async fn in_the_background<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|error| format!("the clipboard history could not be asked: {error}"))
+}
+
+/// TRIAL: a history made up, as `HAKO_TRIAL` says.
+pub fn try_out(app: &AppHandle) {
+    use super::convert::{self, Converted};
+    use super::history::{Clip as Copied, Digest};
+    use super::image::{About, Image, PNG};
+    use super::message::Content;
+    use super::read::FILE;
+
+    const HOUR: i64 = 3_600_000;
+    let now = usage::now();
+    let what = std::env::var("HAKO_TRIAL").unwrap_or_default();
+    let folder = std::env::temp_dir().join("hako-trial");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("trial");
+    let history = Arc::new(History::trial(&folder.join("trial.db"), now));
+    let at = std::cell::Cell::new(now);
+    let clip = |kind, text: &str, from: &str| {
+        at.set(at.get() - 5 * HOUR / 2);
+        Copied {
+            kind,
+            copied_at: at.get(),
+            source_app: Some(from.to_owned()),
+            text: text.to_owned(),
+        }
+    };
+    let text = |text: &str, from: &str| {
+        let content = |form: &str, data: Vec<u8>| Content {
+            item: 0,
+            form: form.into(),
+            data,
+        };
+        let styled =
+            format!("<p style=\"margin: 0\">{text}</p>").repeat(4096 / (text.len() + 30) + 1);
+        let contents = [
+            content("public.utf8-plain-text", text.into()),
+            content("public.html", styled.clone().into_bytes()),
+            content("public.rtf", styled.into_bytes()),
+        ];
+        let digest = Digest::of(Kind::Text, &contents);
+        history
+            .keep(&clip(Kind::Text, text, from), &contents, digest, true)
+            .unwrap_or_else(|_| unreachable!());
+    };
+    let picture = |data: &[u8], width, height, nth: usize| Image {
+        about: About {
+            form: PNG.to_owned(),
+            width,
+            height,
+        },
+        // Something behind the end of a PNG is not looked at.
+        data: [data, &nth.to_le_bytes()].concat(),
+    };
+    let images = |from: &str, images: Vec<Image>| {
+        history
+            .keep_images(&clip(Kind::Image, "", from), images)
+            .unwrap_or_else(|_| unreachable!())
+    };
+    let made = |id: i64, small: &[u8]| {
+        for image in history.images(id).unwrap_or_else(|_| unreachable!()) {
+            let converted = Converted {
+                small: small.to_vec(),
+                png: None,
+            };
+            let _ = history.converted(image.id, converted);
+        }
+    };
+    let place = folder.join("files");
+    std::fs::create_dir_all(place.join("moved")).expect("trial");
+    let copied_files = |names: &[&str]| {
+        let urls: Vec<String> = names
+            .iter()
+            .map(|name| {
+                let path = place.join(name);
+                if name.ends_with('/') {
+                    std::fs::create_dir_all(&path).expect("trial");
+                } else {
+                    std::fs::write(&path, name).expect("trial");
+                }
+                format!("file://{}", path.display())
+            })
+            .collect();
+        let Some(remembered) = files::remember(&files::Mac, urls.iter().map(String::as_str)) else {
+            log::info!("TRIAL could not remember {names:?}");
+            return;
+        };
+        let names: Vec<_> = remembered
+            .iter()
+            .map(|file| files::name(&file.place))
+            .collect();
+        let contents: Vec<_> = remembered
+            .into_iter()
+            .enumerate()
+            .flat_map(|(item, file)| {
+                [(FILE, file.place.into_bytes()), (BOOKMARK, file.bookmark)].map(|(form, data)| {
+                    Content {
+                        item,
+                        form: form.to_owned(),
+                        data,
+                    }
+                })
+            })
+            .collect();
+        let digest = Digest::of(Kind::Files, &contents);
+        let copied = clip(Kind::Files, &names.join("\n"), "com.apple.finder");
+        history
+            .keep(&copied, &contents, digest, true)
+            .unwrap_or_else(|_| unreachable!());
+    };
+    let shot = include_bytes!("../../trial/shot.png");
+    let photo = include_bytes!("../../trial/photo.png");
+    let small = include_bytes!("../../trial/small.png");
+    match what.as_str() {
+        "many" => {
+            for n in 0..5000 {
+                if n % 10 == 0 {
+                    made(
+                        images("com.apple.Preview", vec![picture(shot, 1512, 982, n)]),
+                        small,
+                    );
+                } else if n % 20 == 1 {
+                    copied_files(&[&format!("{n}.pdf")]);
+                } else {
+                    text(
+                        &format!(
+                            "{n} 番目にコピーした文字。{}",
+                            "The quick brown fox と いろはにほへと。".repeat(9)
+                        ),
+                        "com.apple.TextEdit",
+                    );
+                }
+            }
+        }
+        "pictures" => {
+            for n in 0..300 {
+                made(
+                    images("com.apple.Preview", vec![picture(shot, 1512, 982, n)]),
+                    small,
+                );
+            }
+        }
+        "black" => {
+            let black = include_bytes!("../../trial/black.png");
+            made(
+                images("com.apple.Preview", vec![picture(black, 1512, 982, 0)]),
+                include_bytes!("../../trial/black-small.png"),
+            );
+            for n in 1..30 {
+                made(
+                    images("com.apple.Preview", vec![picture(shot, 1512, 982, n)]),
+                    small,
+                );
+            }
+        }
+        _ => {
+            images(
+                "com.apple.screencaptureui",
+                vec![picture(shot, 1512, 982, 0)],
+            );
+            text(
+                "金曜の定例は 15 時からに変わりました。\n\n場所は前と同じ会議室です。",
+                "com.apple.Safari",
+            );
+            images(
+                "com.apple.Safari",
+                vec![picture(
+                    include_bytes!("../../trial/tall.png"),
+                    1200,
+                    9000,
+                    0,
+                )],
+            );
+            images(
+                "com.apple.Terminal",
+                vec![picture(include_bytes!("../../trial/wide.png"), 2400, 72, 0)],
+            );
+            images(
+                "com.apple.Photos",
+                vec![
+                    picture(photo, 1200, 900, 0),
+                    picture(include_bytes!("../../trial/phone.png"), 1179, 2556, 0),
+                ],
+            );
+            copied_files(&["見積書.pdf"]);
+            copied_files(&["IMG_0412.jpg", "請求.xlsx", "bills/", "Hako.app/", "memo"]);
+            copied_files(&["議事録.pdf"]);
+            copied_files(&["移した.key"]);
+            copied_files(&["動画.mov", "なくなった.zip"]);
+            copied_files(&["folder/"]);
+            text("git fetch origin main", "com.apple.Terminal");
+            std::fs::remove_file(place.join("議事録.pdf")).expect("trial");
+            std::fs::remove_file(place.join("なくなった.zip")).expect("trial");
+            std::fs::rename(
+                place.join("移した.key"),
+                place.join("moved/名前も変えた.key"),
+            )
+            .expect("trial");
+        }
+    }
+    if what == "shown" {
+        let handle = app.clone();
+        let executable = std::env::current_exe().expect("trial");
+        let convert = convert::convert_all(
+            Arc::clone(&history),
+            move || convert::this_executable(&executable),
+            move |id| {
+                log::info!("TRIAL converted {id}");
+                converted(&handle, id);
+            },
+        );
+        // It ends once this is dropped.
+        std::mem::forget(convert);
+    }
+    let _ = app.state::<State>().history.set(history);
+    log::info!("TRIAL history: {what}");
 }

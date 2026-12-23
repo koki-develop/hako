@@ -235,6 +235,11 @@ impl History {
         )
     }
 
+    pub fn trial(path: &Path, now: i64) -> History {
+        let key = Key::from_bytes(&[7; 32]).unwrap_or_else(|_| unreachable!());
+        History::try_open(path, Some(&key), now).unwrap_or_else(|_| unreachable!())
+    }
+
     /// Without a key the file is not encrypted, which only the tests that look
     /// for what is left in it want.
     fn try_open(path: &Path, key: Option<&Key>, now: i64) -> Result<History, Failure> {
