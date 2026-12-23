@@ -1,6 +1,6 @@
 # Runs the Rust tests on one Mac, for a change that is not ready for all of CI.
-# Those that only macOS compiles run nowhere before that otherwise, and one that
-# fails there has everything run again. To start it:
+# One that fails only on a Mac shows nowhere else before that, and has everything
+# run again. To start it:
 #
 #   gh api repos/koki-develop/hako/actions/workflows/check-rust.yml/dispatches \
 #     -f ref=<branch> -F return_run_details=true

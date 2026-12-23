@@ -39,7 +39,7 @@ The key of the history is in the data protection keychain, with no way around it
 
 ## Tests
 
-Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs on a Mac alone: start `check-rust.yml`. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
+Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs on a Mac alone. `check-rust.yml` runs them all there, as its first lines say. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
 
 ## Licenses
 

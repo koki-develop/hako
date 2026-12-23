@@ -12,7 +12,7 @@
 - The account runs five macOS jobs at once, and one run of CI takes up to five, so another macOS job makes every pull request wait.
 - A pull request runs the macOS jobs only when it is ready for review and changes something other than an `AGENTS.md`, a `CLAUDE.md` or the `README.md` of the root (`scripts/documents.sh`). Of a stack, the top alone does.
 - `check-named.yml` runs the checks someone names, on one Mac and for a draft too (`checks/AGENTS.md`).
-- `check-rust.yml` (`cargo test` on one Mac) has to pass on a branch that changes Rust before its pull request is marked ready. In a stack, the top one alone.
+- Before a pull request that changes Rust is marked ready, `check-rust.yml` (`cargo test` on one Mac) has passed once on it, or on the top of its stack.
 - When the same files passed in the pull request already (`scripts/passed-in-pull-request.sh`), a push to main only builds and signs the app, and makes the caches that changed: take the results from the pull request. `daily.yml` checks main every morning, for what fails only now and then.
 - A newer commit on main stops CI on those before it, and a release stops CI on its own commit (`scripts/stop-ci.sh`): take the results and the disk image from the newer commit or the Release run. Until a Release run that failed passes, nothing has checked its commit.
 - A push to main of those documents alone has no disk image: take it from the last commit that changed anything else.
