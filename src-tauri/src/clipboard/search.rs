@@ -38,6 +38,25 @@ fn push_folded(letter: &str, folded: &mut String) {
         folded.extend(letter.chars().map(|c| c.to_ascii_lowercase()));
         return;
     }
+    if is_folded(letter) {
+        folded.push_str(letter);
+        return;
+    }
+    push_folded_slowly(letter, folded);
+}
+
+/// Whether a letter is one of those most of a Japanese text is made of that fold
+/// to themselves. Told apart, a month of texts is ready for a search before
+/// someone has typed.
+fn is_folded(letter: &str) -> bool {
+    let mut chars = letter.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some('ぁ'..='ん' | '一'..='\u{9fff}' | '、'..='。'), None)
+    )
+}
+
+fn push_folded_slowly(letter: &str, folded: &mut String) {
     for c in key(letter).chars().flat_map(char::to_lowercase) {
         let mut parts = std::iter::once(c).nfd();
         match parts.next() {
@@ -250,6 +269,17 @@ mod tests {
         ] {
             assert!(finds(query, text), "{query} in {text}");
         }
+    }
+
+    #[test]
+    fn takes_as_folded_only_letters_that_fold_to_themselves() {
+        let letters = ('\u{80}'..=char::MAX).map(String::from);
+        for letter in letters.filter(|letter| is_folded(letter)) {
+            let mut folded = String::new();
+            push_folded_slowly(&letter, &mut folded);
+            assert_eq!(folded, letter);
+        }
+        assert!(!is_folded("か\u{3099}"));
     }
 
     #[test]
