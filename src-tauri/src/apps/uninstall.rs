@@ -10,7 +10,7 @@ mod platform;
 mod removing;
 mod zap;
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -125,7 +125,10 @@ pub fn open(handle: &AppHandle, path: &Path, item: &Item) {
 
         on_main_thread(&handle, move |handle| {
             // Not when the user went back, or hid the launcher, meanwhile.
-            let is_wanted = desk(handle).is_at(number);
+            let is_wanted = {
+                let desk = desk(handle);
+                desk.is_at(number) && desk.is_asked(number)
+            };
             if is_wanted && launcher::is_at(handle, Screen::Items) == Some(true) {
                 launcher::show(handle, Screen::Uninstall);
             }
@@ -281,15 +284,15 @@ pub fn uninstall(app: AppHandle, by_force: bool) {
         let ended = {
             let state = handle.state::<State>();
             let _one_after_the_other = state.moving.lock();
-            // Before the app quits for nothing: the user may have taken it back.
-            match is_permitted_now(&handle) {
-                true => remove(&handle, &going, by_force),
-                false => {
-                    on_main_thread(&handle, |handle| {
-                        permissions::open(handle, Action::Uninstall.needs());
-                    });
-                    Ended::Forbidden
-                }
+            // Before the app quits for nothing: the user may have taken it back. And they
+            // may have called it off while another app was waited for.
+            if going.is_called_off() || is_permitted_now(&handle) {
+                remove(&handle, &going, by_force)
+            } else {
+                on_main_thread(&handle, |handle| {
+                    permissions::open(handle, Action::Uninstall.needs());
+                });
+                Ended::Forbidden
             }
         };
         let state = handle.state::<State>();
@@ -351,7 +354,11 @@ fn remove(handle: &AppHandle, going: &Going, by_force: bool) -> Ended {
         looked_at.inspect_err(|why| leave(place, *why)).is_ok()
     };
     let ended = removing::remove(
-        &Real(handle),
+        &Real {
+            app: handle,
+            number: going.number(),
+            front: Cell::default(),
+        },
         &going.shown(),
         by_force,
         || going.is_called_off(),
@@ -371,6 +378,7 @@ fn remove(handle: &AppHandle, going: &Going, by_force: bool) -> Ended {
         }
         Ended::AppStays(why) => log::error!("failed to move {shown} to the Trash: {why}"),
         Ended::StillRuns => log::info!("{shown} did not quit"),
+        Ended::Gone => log::info!("{shown} is gone already"),
         Ended::Forbidden | Ended::CalledOff | Ended::Cancelled => {
             log::info!("uninstalling {shown} was called off")
         }
@@ -419,24 +427,77 @@ fn processes(app: &Path) -> Vec<i32> {
     processes
 }
 
-/// The Mac Hako runs on.
-struct Real<'a>(&'a AppHandle);
+/// How often it is looked whether an app came to the front.
+const LOOKS_IN_FRONT: usize = 10;
 
-impl Mac for Real<'_> {
-    fn processes(&self, app: &Path) -> Vec<i32> {
+/// The Mac Hako runs on.
+struct Real<'a> {
+    app: &'a AppHandle,
+    /// The number of the app that is uninstalled.
+    number: u64,
+    /// The process of the app that was in front as the app was asked to quit.
+    front: Cell<Option<i32>>,
+}
+
+impl Real<'_> {
+    /// Asks on the main thread.
+    fn on_main_thread<Answer: Default + Send + 'static>(
+        &self,
+        ask: impl FnOnce(&AppHandle) -> Answer + Send + 'static,
+    ) -> Answer {
         let (tell, told) = mpsc::channel();
-        let app = app.to_owned();
-        on_main_thread(self.0, move |_| {
+        on_main_thread(self.app, move |app| {
             // The one who asked waits for it.
-            let _ = tell.send(processes(&app));
+            let _ = tell.send(ask(app));
         });
         told.recv().unwrap_or_default()
     }
+}
+
+impl Mac for Real<'_> {
+    fn processes(&self, app: &Path) -> Vec<i32> {
+        let app = app.to_owned();
+        self.on_main_thread(move |_| processes(&app))
+    }
 
     fn quit(&self, processes: &[i32], by_force: bool) {
+        self.front
+            .set(self.on_main_thread(|_| super::platform::in_front()));
         for &process in processes {
             super::platform::quit(process, by_force);
         }
+    }
+
+    fn bring_forward(&self, processes: &[i32]) {
+        let (front, stay) = (self.front.get(), processes.to_vec());
+        self.on_main_thread(move |_| {
+            if super::platform::in_front() == front {
+                // The app itself last, which its helpers come after.
+                stay.into_iter()
+                    .rev()
+                    .for_each(super::platform::bring_forward);
+            }
+        });
+        for _ in 0..LOOKS_IN_FRONT {
+            thread::sleep(removing::LOOK_EVERY);
+            let (stay, number) = (processes.to_vec(), self.number);
+            let is_there = self.on_main_thread(move |app| {
+                let is_there = super::platform::in_front().is_some_and(|one| stay.contains(&one));
+                // It may have been in front all along, with the launcher over it.
+                if is_there && is_watched(app, number) {
+                    launcher::hide(app);
+                }
+                is_there
+            });
+            if is_there {
+                break;
+            }
+        }
+    }
+
+    fn is_watched(&self) -> bool {
+        let number = self.number;
+        self.on_main_thread(move |app| is_watched(app, number))
     }
 
     fn runs(&self, processes: &[i32]) -> bool {
@@ -458,6 +519,12 @@ impl Mac for Real<'_> {
         platform::trash(places)
             .inspect_err(|error| log::info!("the Finder did not move them: {error:?}"))
     }
+}
+
+/// Whether the launcher shows how far the app is that was asked for as `number`. Called on
+/// the main thread.
+fn is_watched(app: &AppHandle, number: u64) -> bool {
+    launcher::is_at(app, Screen::Uninstall) == Some(true) && desk(app).is_at(number)
 }
 
 fn home(app: &AppHandle) -> Option<PathBuf> {

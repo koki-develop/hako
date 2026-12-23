@@ -150,10 +150,11 @@ impl Source for Apps {
         let (outcome, report) = Outcome::later();
         let handle = app.clone();
         let asked = app.run_on_main_thread(move || {
-            if let (Action::Uninstall, Some(item)) = (action, &item) {
-                uninstall::open(&handle, &path, item);
-                report.send(Ok(()));
-                return;
+            if action == Action::Uninstall {
+                let asked = item
+                    .map(|item| uninstall::open(&handle, &path, &item))
+                    .ok_or_else(|| format!("{} is not listed any more", path.display()));
+                return report.send(asked);
             }
             // The app that had the keyboard has it again first, so that what it
             // asks of the user can be answered.

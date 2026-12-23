@@ -110,7 +110,7 @@ function check(rows: Row[]) {
   for (const [app, place, edition] of EXPECTED) {
     const row = rows.find((row) => row.app === app && row.places.includes(place));
     if (!row) throw new Error(`the table does not have ${place} of ${app}`);
-    if (edition && !row.editions.includes(edition)) {
+    if (edition && !row.editions.some(({ identifiers }) => identifiers.includes(edition))) {
       throw new Error(`the table does not say that ${edition} has ${place} too`);
     }
   }
@@ -129,7 +129,9 @@ function compare(old: Row[], now: Row[]) {
         rows.flatMap(({ app, identifiers, places, editions }) => [
           ...places.map((place) => `${app}: ${place}`),
           ...identifiers.map((one) => `${app}: is ${one}`),
-          ...editions.map((one) => `${app}: shares with ${one}`),
+          ...editions.flatMap(({ apps, identifiers }) =>
+            identifiers.map((one) => `${app}: shares with ${one} (${apps.join(", ")})`),
+          ),
         ]),
       ),
   );

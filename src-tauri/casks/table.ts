@@ -28,8 +28,15 @@ export type Row = {
   identifiers: string[];
   // From ~/Library on.
   places: string[];
-  // The identifiers of its other editions.
-  editions: string[];
+  editions: Edition[];
+};
+
+// Another edition of an app, such as a beta, which may use the same places.
+export type Edition = {
+  // The names of the files of its apps, or none when the cask does not tell them. They
+  // tell the edition from the updater that all of them share.
+  apps: string[];
+  identifiers: string[];
 };
 
 const IDENTIFIER = /^[\w-]+(\.[\w-]+)+$/;
@@ -128,14 +135,23 @@ export function table(casks: Cask[], commands: Set<string>): Row[] {
       );
     });
     if (places.length === 0) return [];
-    const editions = casks.filter((other) => other !== cask && appOf(other) === appOf(cask));
+    const editions = casks
+      .filter((other) => other !== cask && appOf(other) === appOf(cask))
+      .map(edition)
+      .filter(({ identifiers }) => identifiers.length > 0);
     return {
       app,
       identifiers: [...cask.identifiers].sort(),
       places: places.map((path) => path.slice("Library/".length)),
-      editions: [...new Set(editions.flatMap((other) => [...other.identifiers]))].sort(),
+      // Casks of older versions say the same.
+      editions: [...new Map(editions.map((one) => [JSON.stringify(one), one])).values()],
     };
   });
+}
+
+function edition({ apps, identifiers }: Cask): Edition {
+  const isTold = !apps.some((app) => app.includes("#{"));
+  return { apps: isTold ? apps : [], identifiers: [...identifiers].sort() };
 }
 
 // What the editions of an app share of their names.

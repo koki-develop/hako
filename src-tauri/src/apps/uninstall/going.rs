@@ -76,6 +76,10 @@ impl Going {
         }
     }
 
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
     pub fn is_called_off(&self) -> bool {
         self.called_off.load(Ordering::Relaxed)
     }
@@ -240,8 +244,10 @@ impl Desk {
                 going.files.all.retain(|file| left.contains(&file.place));
                 Stage::Left
             }
-            Ended::Moved { .. } if is_shown => return Next::HideLauncher,
-            Ended::Moved { .. } | Ended::CalledOff | Ended::Forbidden => return Next::Nothing,
+            Ended::Moved { .. } | Ended::Gone if is_shown => return Next::HideLauncher,
+            Ended::Moved { .. } | Ended::Gone | Ended::CalledOff | Ended::Forbidden => {
+                return Next::Nothing;
+            }
         };
         if is_shown {
             self.now = Some(going);

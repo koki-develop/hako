@@ -20,9 +20,15 @@ pub struct Cask {
     pub identifiers: Vec<String>,
     /// The folders and files, from ~/Library on.
     pub places: Vec<String>,
-    /// The identifiers of other editions of the app, such as a beta, which may use the
-    /// same places.
-    pub editions: Vec<String>,
+    pub editions: Vec<Edition>,
+}
+
+/// Another edition of an app, such as a beta, which may use the same places.
+#[derive(Debug, Deserialize)]
+pub struct Edition {
+    /// The names of the files of its apps, or none when the cask does not tell them.
+    pub apps: Vec<String>,
+    pub identifiers: Vec<String>,
 }
 
 /// The places of `app` under `home` that `casks` tell of. `installed` are the apps
@@ -50,11 +56,14 @@ pub fn of(
         .filter(|cask| file.is_some_and(|file| is_alike(file, &cask.app)))
         .filter(|cask| has(&cask.identifiers, identifier))
         .filter(|cask| {
-            !cask
-                .editions
-                .iter()
-                .filter(|edition| !edition.eq_ignore_ascii_case(identifier))
-                .any(|edition| registry.places(edition).iter().any(|place| is_other(place)))
+            !cask.editions.iter().any(|edition| {
+                edition
+                    .identifiers
+                    .iter()
+                    .filter(|other| !other.eq_ignore_ascii_case(identifier))
+                    .flat_map(|other| registry.places(other))
+                    .any(|place| is_other(&place) && !is_updater(&place, edition, home))
+            })
         })
         .flat_map(|cask| &cask.places)
         .filter(|place| {
@@ -72,6 +81,16 @@ pub fn of(
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// Whether the app at `place`, which has an identifier that the cask of `edition` names, is
+/// not that edition but what updates it: Chrome and Edge have one in ~/Library that is of
+/// all their editions, and stays when the last of them goes. The edition itself is told
+/// by its name there, should someone have put it there.
+fn is_updater(place: &Path, edition: &Edition, home: &Path) -> bool {
+    let is_kept = place.starts_with(home.join("Library")) || place.starts_with("/Library");
+    let file = name(place).unwrap_or_default();
+    is_kept && !edition.apps.is_empty() && !edition.apps.iter().any(|app| is_alike(app, file))
 }
 
 fn has(identifiers: &[String], identifier: &str) -> bool {
@@ -116,13 +135,29 @@ mod tests {
     use super::super::leftovers::tests::Mac;
     use super::*;
 
-    fn cask(app: &str, identifiers: &[&str], places: &[&str], editions: &[&str]) -> Cask {
+    /// `editions` are the file of each app, or nothing, and its identifiers.
+    fn cask(
+        app: &str,
+        identifiers: &[&str],
+        places: &[&str],
+        editions: &[(&str, &[&str])],
+    ) -> Cask {
         let owned = |all: &[&str]| all.iter().map(|one| (*one).to_owned()).collect();
         Cask {
             app: app.to_owned(),
             identifiers: owned(identifiers),
             places: owned(places),
-            editions: owned(editions),
+            editions: editions
+                .iter()
+                .map(|(app, identifiers)| Edition {
+                    apps: owned(if app.is_empty() {
+                        &[]
+                    } else {
+                        std::slice::from_ref(app)
+                    }),
+                    identifiers: owned(identifiers),
+                })
+                .collect(),
         }
     }
 
@@ -132,19 +167,22 @@ mod tests {
                 "Slack.app",
                 &["com.tinyspeck.slackmacgap"],
                 &["Application Support/Slack", "Logs/Slack"],
-                &["com.tinyspeck.slackmacgap"],
+                &[("Slack.app", &["com.tinyspeck.slackmacgap"])],
             ),
             cask(
                 "Slack.app",
                 &["com.tinyspeck.slackmacgap"],
                 &["Application Support/Slack"],
-                &["com.tinyspeck.slackmacgap"],
+                &[("Slack.app", &["com.tinyspeck.slackmacgap"])],
             ),
             cask(
                 "Visual Studio Code.app",
                 &["com.microsoft.VSCode"],
                 &["Application Support/Code"],
-                &["com.microsoft.VSCodeInsiders"],
+                &[(
+                    "Visual Studio Code - Insiders.app",
+                    &["com.microsoft.VSCodeInsiders"],
+                )],
             ),
             cask(
                 "Google Chrome.app",
@@ -153,19 +191,25 @@ mod tests {
                     "Application Support/Google/Chrome",
                     "Logs/GoogleSoftwareUpdateAgent.log",
                 ],
-                &["com.google.Chrome.canary"],
+                &[(
+                    "Google Chrome Canary.app",
+                    &["com.google.Chrome.canary", "com.google.Keystone"],
+                )],
             ),
             cask(
                 "Firefox.app",
                 &["org.mozilla.firefox"],
                 &["Application Support/Firefox"],
-                &["org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition"],
+                &[
+                    ("Firefox.app", &["org.mozilla.firefox"]),
+                    ("", &["org.mozilla.firefoxdeveloperedition"]),
+                ],
             ),
             cask(
                 "Firefox Developer Edition.app",
                 &["org.mozilla.firefoxdeveloperedition"],
                 &["Application Support/Firefox"],
-                &["org.mozilla.firefox"],
+                &[("Firefox.app", &["org.mozilla.firefox"])],
             ),
             cask(
                 "Zed.app",
@@ -294,6 +338,52 @@ mod tests {
         developer.names.push("Firefox".to_owned());
         assert!(found(&mac, &firefox, &[]).is_empty());
         assert!(found(&mac, &developer, &[]).is_empty());
+    }
+
+    /// As the updaters of Chrome and Edge are.
+    #[test]
+    fn takes_an_updater_in_a_library_for_no_edition() {
+        let support = "Application Support/Google/Chrome";
+        for (path, identifier, is_left) in [
+            (
+                "Library/Application Support/Google/GoogleUpdater/1/GoogleUpdater.app",
+                "com.google.Keystone",
+                false,
+            ),
+            // Put there as the apps that Steam and JetBrains Toolbox install are.
+            (
+                "Library/Application Support/Toolbox/Google Chrome Canary.app",
+                "com.google.Chrome.canary",
+                true,
+            ),
+            (
+                "Library/Mine/google chrome canary.app",
+                "com.google.Chrome.canary",
+                true,
+            ),
+            // Elsewhere it counts under any name.
+            ("Applications/Canary.app", "com.google.Chrome.canary", true),
+            ("Downloads/Updater.app", "com.google.Keystone", true),
+        ] {
+            let mut mac = Mac::new();
+            let mut chrome = mac.install("Applications/Google Chrome.app", "com.google.Chrome");
+            chrome.names.push("Chrome".to_owned());
+            mac.has(&[&format!("{support}/x")]);
+            assert_eq!(found(&mac, &chrome, &[]), [support]);
+
+            mac.install(path, identifier);
+            assert_eq!(found(&mac, &chrome, &[]).is_empty(), is_left, "{path}");
+        }
+
+        // One of which the cask tells no name.
+        let mut mac = Mac::new();
+        let firefox = mac.install("Applications/Firefox.app", "org.mozilla.firefox");
+        mac.has(&["Application Support/Firefox/x"]);
+        mac.install(
+            "Library/Mine/Firefox Developer Edition.app",
+            "org.mozilla.firefoxdeveloperedition",
+        );
+        assert!(found(&mac, &firefox, &[]).is_empty());
     }
 
     #[test]

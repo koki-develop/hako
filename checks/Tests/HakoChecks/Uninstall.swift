@@ -23,14 +23,18 @@ extension Checks {
             defer { library.removeAll() }
             // macOS itself removes the state it saved of an app as that starts or quits.
             let its =
-                Self.byIdentifier.filter { !$0.hasSuffix(".savedState") } + [Self.byName]
+                Self.byIdentifier.filter { !$0.hasSuffix(".savedState") }
+                + [Self.byName, "Preferences/\(Self.identifier).helper.plist"]
             // Of apps whose name and identifier begin as those of the app.
             let others = ["Application Support/Obsidian Too", "Caches/\(Self.identifier)Too"]
             try FinderPermission.give()
 
             try await withTestApps(TestApps.init) { apps in
                 try apps.makeOneThatQuits("Obsidian", identifier: Self.identifier)
+                try apps.makeOneThatQuits(
+                    "HakoHelper", identifier: "\(Self.identifier).helper", helping: "Obsidian")
                 try await apps.start("Obsidian")
+                try await apps.start("HakoHelper")
                 for name in its + others { try library.make(name) }
                 try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
@@ -62,7 +66,9 @@ extension Checks {
                         !apps.isThere("Obsidian")
                     }
                     try await Launcher.waitHidden(hako, "the launcher hides once all went")
-                    try check(!apps.isRunning("Obsidian"), "the app was quit")
+                    try check(
+                        !apps.isRunning("Obsidian") && !apps.isRunning("HakoHelper"),
+                        "the app and its helper were quit")
                     try check(!its.contains(where: library.has), "its files went with it")
                     let now = try countInTrash()
                     try check(
@@ -78,6 +84,44 @@ extension Checks {
                     try await Keyboard.type("obsidian")
                     try await waitView(hako, "the app is not listed any more") {
                         $0.input == "obsidian" && $0.drawn == 0
+                    }
+                }
+            }
+        }
+
+        /// macOS leaves its question behind the windows of the app in front.
+        @Test("an app that asks before it quits comes to the front, and nothing goes until then")
+        func waitsForTheAnswer() async throws {
+            let library = try TestLibrary()
+            defer { library.removeAll() }
+            try FinderPermission.give()
+
+            try await withTestApps(TestApps.init) { apps in
+                try apps.makeOneThatQuits("Obsidian", identifier: Self.identifier, asks: true)
+                try await apps.start("Obsidian")
+                try library.make(Self.byName)
+                try await withHako(japanese, start: Self.start) { hako in
+                    _ = try await showAgain(hako)
+                    try await openFiles(hako)
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "the launcher makes way for the app")
+                    // Its name, or that of the file it runs from.
+                    let isInFront = {
+                        ["Obsidian", "applet"].contains(where: Desktop.isInFront)
+                    }
+                    try await wait(for: "the app comes to the front", in: hako, until: isInFront)
+                    // Longer than it would get if the launcher showed it.
+                    try await holds(
+                        "nothing goes while the app asks", in: hako, for: .seconds(12)
+                    ) {
+                        apps.isRunning("Obsidian") && apps.isThere("Obsidian")
+                            && library.has(Self.byName) && Launcher.windows(of: hako).isEmpty
+                    }
+
+                    try await Keyboard.press(.enter)
+                    try await wait(for: "the app and its files go", in: hako) {
+                        !apps.isThere("Obsidian") && !library.has(Self.byName)
                     }
                 }
             }

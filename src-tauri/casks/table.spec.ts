@@ -151,10 +151,23 @@ test("names the other editions that share a place, unless one cannot be told", (
     cask("firefox@beta", "Firefox.app", "org.firefox", support),
     cask("firefox@dev", "Firefox Dev.app", "org.firefox.dev", support),
   ];
+  const firefox = { apps: ["Firefox.app"], identifiers: ["org.firefox"] };
+  const dev = { apps: ["Firefox Dev.app"], identifiers: ["org.firefox.dev"] };
   expect(table(casks, new Set()).map(({ app, editions }) => [app, editions])).toEqual([
-    ["Firefox.app", ["org.firefox", "org.firefox.dev"]],
-    ["Firefox.app", ["org.firefox", "org.firefox.dev"]],
-    ["Firefox Dev.app", ["org.firefox"]],
+    ["Firefox.app", [firefox, dev]],
+    ["Firefox.app", [firefox, dev]],
+    ["Firefox Dev.app", [firefox]],
+  ]);
+
+  // An installer, and a name that is put together.
+  const installer = read(
+    "firefox@esr",
+    'cask "firefox@esr" do\n  pkg "Firefox.pkg"\n  uninstall quit: "org.firefox.esr"\nend\n',
+  );
+  const built = cask("firefox@old", "Firefox #{version}.app", "org.firefox.old", []);
+  expect(table([casks[0], installer, built], new Set())[0].editions).toEqual([
+    { apps: [], identifiers: ["org.firefox.esr"] },
+    { apps: [], identifiers: ["org.firefox.old"] },
   ]);
 
   const untold = cask("firefox@old", "Firefox Old.app", "Firefox", support);

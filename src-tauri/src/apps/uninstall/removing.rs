@@ -7,8 +7,15 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How long an app gets to quit.
+/// How long an app gets to quit before it comes to the front. Most are gone by then. One
+/// that is not may ask about what is not saved, which macOS leaves behind the windows of
+/// the app in front, and the user is not to force it before they saw that.
+const TO_QUIT_UNSEEN: Duration = Duration::from_secs(1);
+/// How long it gets while the launcher shows it, and then says that it did not quit.
 pub const TO_QUIT: Duration = Duration::from_secs(10);
+/// How long it gets once the launcher made way for it, and the user may be answering it.
+/// After that they have gone on with it, so it stays, also when it quits later.
+pub const TO_ANSWER: Duration = Duration::from_secs(60);
 /// How often it is looked whether it did.
 pub const LOOK_EVERY: Duration = Duration::from_millis(100);
 
@@ -18,6 +25,11 @@ pub trait Mac {
     fn processes(&self, app: &Path) -> Vec<i32>;
     /// Asks `processes` to quit, or stops them at once.
     fn quit(&self, processes: &[i32], by_force: bool);
+    /// Brings what still runs of `processes` to the front, unless the user went to another
+    /// app. The launcher makes way for it once it is there.
+    fn bring_forward(&self, processes: &[i32]);
+    /// Whether the user sees in the launcher how far it is.
+    fn is_watched(&self) -> bool;
     /// Whether any of `processes` still runs.
     fn runs(&self, processes: &[i32]) -> bool;
     /// Waits for `time`.
@@ -59,6 +71,8 @@ pub enum Ended {
     CalledOff,
     /// The user did not type the password for the app. Nothing was moved.
     Cancelled,
+    /// The app is not there any more, as when it was uninstalled twice. Nothing was moved.
+    Gone,
     /// macOS did not move the app, nor was anything else moved.
     AppStays(String),
     /// The app is in the Trash. `left` is what was to go there too and did not.
@@ -93,8 +107,11 @@ pub fn remove(
             if called_off() {
                 return Ended::CalledOff;
             }
-            if waited >= TO_QUIT {
+            if waited >= TO_ANSWER || waited >= TO_QUIT && (by_force || mac.is_watched()) {
                 return Ended::StillRuns;
+            }
+            if waited == TO_QUIT_UNSEEN && !by_force {
+                mac.bring_forward(&processes);
             }
             mac.wait(LOOK_EVERY);
             waited += LOOK_EVERY;
@@ -107,7 +124,10 @@ pub fn remove(
     // The user may have moved it meanwhile, or it may have put its next version there
     // as it quit, which its files are for.
     let app = there([&shown.app]);
-    if app.is_empty() || app[0].identity != shown.identity.unwrap_or_default() {
+    if app.is_empty() {
+        return Ended::Gone;
+    }
+    if app[0].identity != shown.identity.unwrap_or_default() {
         return Ended::AppStays("it is not the one that was shown".to_owned());
     }
     let moved = mac.trash(&paths(&app));
@@ -224,6 +244,9 @@ mod tests {
         updates: bool,
         clock: Cell<Duration>,
         forced: Cell<bool>,
+        /// Whether it comes to the front when asked to, which the launcher makes way for.
+        comes_forward: bool,
+        watched: Cell<bool>,
         /// What was asked, in order.
         asked: RefCell<Vec<String>>,
     }
@@ -252,6 +275,8 @@ mod tests {
                 updates: false,
                 clock: Cell::default(),
                 forced: Cell::default(),
+                comes_forward: false,
+                watched: Cell::new(true),
                 asked: RefCell::default(),
             }
         }
@@ -296,6 +321,15 @@ mod tests {
             assert_eq!(processes, [1, 2]);
             self.forced.set(by_force);
             self.ask("quit", &[]);
+        }
+        fn bring_forward(&self, _processes: &[i32]) {
+            self.ask("bring forward", &[]);
+            if self.comes_forward {
+                self.watched.set(false);
+            }
+        }
+        fn is_watched(&self) -> bool {
+            self.watched.get()
         }
         fn runs(&self, _processes: &[i32]) -> bool {
             !self.forced.get() && self.quits_after.is_some_and(|time| self.clock.get() < time)
@@ -353,7 +387,38 @@ mod tests {
         let mut mac = Pretend::new();
         mac.quits_after = Some(TO_QUIT);
         assert_eq!(mac.remove(), Ended::Moved { left: Vec::new() });
+        assert_eq!(
+            mac.asked()[..3],
+            ["quit ", "bring forward ", "trash Tool.app"]
+        );
+
+        // One that quits as most do is not seen again.
+        let mut mac = Pretend::new();
+        mac.quits_after = Some(TO_QUIT_UNSEEN);
+        assert_eq!(mac.remove(), Ended::Moved { left: Vec::new() });
         assert_eq!(mac.asked()[..2], ["quit ", "trash Tool.app"]);
+    }
+
+    #[test]
+    fn waits_for_the_answer_to_an_app_that_came_to_the_front() {
+        let mut mac = Pretend::new();
+        mac.comes_forward = true;
+        mac.quits_after = Some(TO_ANSWER);
+        assert_eq!(mac.remove(), Ended::Moved { left: Vec::new() });
+    }
+
+    #[test]
+    fn leaves_an_app_whose_user_saves_and_quits_it_later() {
+        let mut mac = Pretend::new();
+        mac.comes_forward = true;
+        mac.quits_after = Some(TO_ANSWER + LOOK_EVERY);
+        assert_eq!(mac.remove(), Ended::StillRuns);
+        assert_eq!(mac.asked(), ["quit ", "bring forward "]);
+
+        // It quits, and nothing goes on for it.
+        mac.clock.set(TO_ANSWER * 2);
+        assert!(!mac.runs(&[1, 2]));
+        assert_eq!(mac.stay(), EVERYTHING);
     }
 
     #[test]
@@ -445,7 +510,7 @@ mod tests {
     fn touches_nothing_when_the_app_is_not_the_one_that_was_shown() {
         let mac = Pretend::new();
         fs::rename(&mac.shown.app, mac.trash.join("moved")).unwrap();
-        assert!(matches!(mac.remove(), Ended::AppStays(_)));
+        assert_eq!(mac.remove(), Ended::Gone);
 
         fs::write(&mac.shown.app, "another").unwrap();
         assert!(matches!(mac.remove(), Ended::AppStays(_)));
