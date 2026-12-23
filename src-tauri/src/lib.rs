@@ -1,5 +1,6 @@
 mod apps;
 mod autostart;
+mod clipboard;
 mod commands;
 mod displays;
 mod hotkey;
@@ -8,6 +9,7 @@ mod launcher;
 mod logging;
 mod menu;
 mod placement;
+mod preferences;
 mod search;
 mod settings;
 mod store;
@@ -53,6 +55,10 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
+    // Before anything of an app: this process is there to read the clipboard.
+    if clipboard::read_if_asked(std::env::args()) {
+        return;
+    }
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();
@@ -63,13 +69,13 @@ pub fn run() {
     let remembered = Arc::clone(&usage);
     let builder = tauri::Builder::default()
         .plugin(autostart::plugin())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(
             vec![Box::new(apps), Box::new(commands::Commands::new())],
             usage,
         ))
+        .manage(hotkey::State::new())
         .manage(launcher::State::new())
         .manage(settings::window::State::default())
         .manage(windows::State::default())
@@ -89,9 +95,12 @@ pub fn run() {
             settings::read_settings,
             settings::change_settings,
             settings::open_repository,
+            hotkey::choose_hotkey,
+            hotkey::stop_choosing_hotkey,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
+            hotkey::on_window_event(window, event);
             launcher::on_window_event(window, event);
             settings::window::on_window_event(window, event);
             windows::on_window_event(window, event);
@@ -111,10 +120,11 @@ pub fn run() {
                 log::info!("took the place of an older Hako");
             }
             // Without the hotkey Hako still opens from the Finder or Spotlight.
-            match hotkey::register(app) {
+            match hotkey::start(app) {
                 Ok(()) => log::info!("registered the global hotkeys"),
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
+            clipboard::record_whether_allowed();
             tray::build(app)?;
             updates::start(app);
             icon_style.watch_icon_style(app);

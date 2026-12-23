@@ -15,7 +15,6 @@ tauri-build = { version = "=2.8.1", features = [] }
 [dependencies]
 tauri = { version = "=2.13.1", features = ["tray-icon"] }
 tauri-plugin-autostart = "=2.7.0"
-tauri-plugin-global-shortcut = "=2.4.1"
 nucleo-matcher = "=0.3.1"
 percent-encoding = "=2.3.2"
 plist = "=1.10.5"
@@ -30,6 +29,8 @@ log = "=0.4.35"
 # search, whichever macOS it runs on.
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 rusqlite_migration = "=2.9.0"
+# The limit of the process that reads the clipboard (clipboard/platform.rs).
+libc = "=0.2.191"
 
 # objc2 does not build for targets other than Apple's.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -49,7 +50,9 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSProcessInfo",
   "NSRunLoop",
   "NSString",
+  "NSTimer",
   "NSURL",
+  "NSUserDefaults",
   "block2",
   "objc2-core-foundation",
 ] }
@@ -69,6 +72,8 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSImageRep",
   "NSMenu",
   "NSPanel",
+  "NSPasteboard",
+  "NSPasteboardItem",
   "NSResponder",
   "NSRunningApplication",
   "NSScreen",
@@ -86,6 +91,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CFArray",
+  "CFData",
   "CFDate",
   "CFDictionary",
   "CFNumber",
