@@ -15,9 +15,8 @@ export function ignoreRightClicks(): () => void {
     if (!inTextField(event)) event.preventDefault();
   };
   const onClick = (event: MouseEvent) => {
-    if (!ctrlPressed) return;
-    // A key clicks a button with no press before, so a press counts for one click.
-    ctrlPressed = false;
+    // A key clicks a button too, with no press before it, and says 0 in `detail`.
+    if (!ctrlPressed || event.detail === 0) return;
     event.preventDefault();
     event.stopPropagation();
   };

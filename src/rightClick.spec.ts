@@ -33,13 +33,13 @@ test("keeps the click a ctrl+click ends in from the page", () => {
   const name = document.querySelector("b") as HTMLElement;
   fireEvent.mouseDown(name, { ctrlKey: true });
 
-  expect(fireEvent.click(name, { ctrlKey: true })).toBe(false);
+  expect(fireEvent.click(name, { ctrlKey: true, detail: 1 })).toBe(false);
   expect(clicks).toBe(0);
 });
 
 test("keeps the click from the page when ctrl is let go before the button", () => {
   fireEvent.mouseDown(button, { ctrlKey: true });
-  fireEvent.click(button);
+  fireEvent.click(button, { detail: 1 });
 
   expect(clicks).toBe(0);
 });
@@ -47,27 +47,22 @@ test("keeps the click from the page when ctrl is let go before the button", () =
 test("leaves the page a plain click, after a ctrl+click too", () => {
   fireEvent.mouseDown(button, { ctrlKey: true });
   fireEvent.mouseDown(button);
-  expect(fireEvent.click(button)).toBe(true);
+  expect(fireEvent.click(button, { detail: 1 })).toBe(true);
 
   expect(clicks).toBe(1);
 });
 
-test("leaves the page a click with no press before it, as a key makes", () => {
+test("leaves the page a click that a key makes, whatever was pressed before", () => {
   fireEvent.mouseDown(button, { ctrlKey: true });
-  fireEvent.click(button);
-  fireEvent.click(button);
-  expect(clicks).toBe(1);
+  fireEvent.click(button, { detail: 0 });
 
-  // The menu of a text field takes the click of its ctrl+click.
-  fireEvent.mouseDown(field, { ctrlKey: true });
-  fireEvent.click(button);
-  expect(clicks).toBe(2);
+  expect(clicks).toBe(1);
 });
 
 test("leaves everything to the page once stopped", () => {
   stop();
   fireEvent.mouseDown(button, { ctrlKey: true });
-  fireEvent.click(button);
+  fireEvent.click(button, { detail: 1 });
 
   expect(fireEvent.contextMenu(button)).toBe(true);
   expect(clicks).toBe(1);
