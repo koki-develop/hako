@@ -14,6 +14,7 @@ set -euo pipefail
 
 dmg="$1"
 notarized="${NOTARIZED:-}"
+signing="$(cd "$(dirname "$0")/../.." && pwd)/src-tauri/signing"
 workdir="$(mktemp -d)"
 mountpoint="$workdir/mount"
 mkdir "$mountpoint"
@@ -88,6 +89,22 @@ if grep -q '^Timestamp=' <<<"$details"; then
   echo "ok: the signature of the app has a secure timestamp"
 else
   fail "the signature of the app has no secure timestamp"
+fi
+
+# The place of Hako in the keychain, where the key of the clipboard history
+# is: a build without it could not read the history of the one before.
+plutil -convert xml1 -o "$workdir/expected.entitlements" "$signing/Hako.entitlements"
+if codesign --display --entitlements - --xml "$app" 2>/dev/null |
+  plutil -convert xml1 -o "$workdir/actual.entitlements" - &&
+  cmp "$workdir/expected.entitlements" "$workdir/actual.entitlements"; then
+  echo "ok: the app has the entitlements of Hako"
+else
+  fail "the app does not have the entitlements of Hako"
+fi
+if cmp "$signing/Hako.provisionprofile" "$app/Contents/embedded.provisionprofile"; then
+  echo "ok: the app has the profile of Hako"
+else
+  fail "the app does not have the profile of Hako"
 fi
 
 # Whether Gatekeeper assesses at all on this Mac, for whoever reads the log:
