@@ -146,6 +146,10 @@ echo "== the one inside alone (it still has them)"; "$w/command" disclaim "$P" p
 echo "== a command of the copy (want 0 0)"; "$w/command" "${chain[@]}" "$w/command" report
 echo "== what it was changed to, in its place (want 0 0)"
 cp "$w/command" "$w/changed"; "$w/command" disclaim "$P" plain "$inside" become "$w/changed" report
+echo "== the one inside, opened by macOS (does it have what Hako has?)"
+open -g -n -a "$app/Contents/Helpers/Hako Bot.app" --stdout "$w/opened" --args report; sleep 3; cat "$w/opened"
+echo "== the one inside, become itself"
+"$w/command" become "$inside" report
 "$w/command" "${chain[@]}" "${finder[@]}" >"$w/said" 2>&1 & answer "$!" "finder"
 "$w/command" "${chain[@]}" "${documents[@]}" >"$w/said" 2>&1 & answer "$!" "documents"
 rows
