@@ -340,6 +340,10 @@ func arrows(to index: Int) {
     pause(1800)
   }
 }
+func missionControlShows() -> Bool {
+  let front = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+  return front.contains { $0[kCGWindowOwnerName as String] as? String == "WindowManager" && $0[kCGWindowLayer as String] as? Int == 14 }
+}
 /// Goes to the desktop with this place in Mission Control.
 func goToDesktop(_ index: Int) {
   let before = activeSpace()
@@ -348,6 +352,11 @@ func goToDesktop(_ index: Int) {
   if index < all.count {
     let pressed = AXUIElementPerformAction(all[index], "AXPress" as CFString).rawValue
     pause(1500)
+    if all.count == desktops().count, activeSpace() != desktops()[index].id {
+      print("  still on \(activeSpace()) after pressing, so with the arrows")
+      pause(500)
+      if !missionControlShows() { arrows(to: index) } else { toggleMissionControl(); arrows(to: index) }
+    }
     print("  to desktop \(index) of \(all.count), pressed \(pressed): \(before) → \(activeSpace())")
   } else {
     toggleMissionControl()
@@ -368,7 +377,10 @@ func focusPublicly(_ pid: pid_t, _ id: UInt32) {
   if let element { AXUIElementPerformAction(element, "AXRaise" as CFString) }
 }
 /// As AltTab does it.
-func focusPrivately(_ pid: pid_t, _ id: UInt32) {
+func focusPrivately(_ pid: pid_t, _ id: UInt32) { focusPrivately(pid, id, asking: false) }
+/// The same, but a window the app does not list is the one it says it uses once it is in front.
+func focusAsking(_ pid: pid_t, _ id: UInt32) { focusPrivately(pid, id, asking: true) }
+func focusPrivately(_ pid: pid_t, _ id: UInt32, asking: Bool) {
   let element = listed(pid)[id]
   if let element, value(element, "AXMinimized") as? Bool == true {
     AXUIElementSetAttributeValue(element, "AXMinimized" as CFString, kCFBooleanFalse)
@@ -388,7 +400,15 @@ func focusPrivately(_ pid: pid_t, _ id: UInt32) {
     record[0x08] = kind
     _ = postRecord?(&serial, &record)
   }
-  if let element = element ?? searched(pid, id, within: 250)?.0 {
+  var found = element
+  if found == nil, asking {
+    let since = now(), app = AXUIElementCreateApplication(pid)
+    while found == nil, now() - since < 600 {
+      if let used = value(app, "AXFocusedWindow"), window(used as! AXUIElement) == id { found = (used as! AXUIElement) } else { pause(5) }
+    }
+    print("  asked the app: \(found != nil) after \(text(now() - since)) ms")
+  }
+  if let element = found ?? (asking ? nil : searched(pid, id, within: 250)?.0) {
     AXUIElementPerformAction(element, "AXRaise" as CFString)
   }
 }
@@ -673,7 +693,7 @@ func focus() {
     return there || frontApp() == "One One a"
   }
   for name in ["One/b", "Two/c", "Two/d", "Two/e", "Two/f"] {
-    for (way, bring) in [("public", focusPublicly), ("as AltTab", focusPrivately)] {
+    for (way, bring) in [("public", focusPublicly), ("asking", focusAsking), ("as AltTab", { focusPrivately($0, $1) })] {
       if name == "Two/d" {
         tell("Two", "minimize d")
         pause(1200)
