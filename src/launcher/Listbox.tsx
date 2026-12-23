@@ -1,13 +1,7 @@
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
-import { drawn, MAX_HEIGHT, PADDING_TOP, ROW_HEIGHT, type View } from "./list";
-
-// The sizes the list is drawn with come from where its scrolling is worked out.
-const LIST_SIZES = {
-  "--list-height": `${MAX_HEIGHT}px`,
-  "--list-padding-top": `${PADDING_TOP}px`,
-  "--row-height": `${ROW_HEIGHT}px`,
-} as CSSProperties;
+import { drawn, type View } from "./list";
+import { LIST_SIZES } from "./sizes";
 
 // A row: the id it has in the page, which comes from what it stands for and not
 // from its place (a new first row has to be another id, or assistive technology is

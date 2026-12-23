@@ -21,9 +21,9 @@ use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::{launcher, tray, windows};
+use crate::dialog::{self, Choice, Dialog};
+use crate::{bundle, launcher, tray, windows};
 use in_use::Signs;
-use platform::{Choice, Dialog};
 use status::{Answer, Look, Release};
 
 pub use status::{Icon, Shown};
@@ -194,7 +194,7 @@ fn look(app: &AppHandle) {
 
 fn newer(app: &AppHandle) -> Result<Option<Release<Update>>, String> {
     // What `tauri dev` runs is no app, and must not be replaced.
-    bundle()?;
+    bundle::path()?;
     let updater = app
         .updater_builder()
         .configure_client(|client| {
@@ -235,7 +235,7 @@ fn tell(app: &AppHandle, answer: Answer) {
             decline: None,
         },
     };
-    let choice = platform::show(&dialog);
+    let choice = dialog::show(&dialog);
     app.state::<State>().lock().answered();
     refresh(app);
     if dialog.decline.is_some() && choice == Choice::Accept {
@@ -266,7 +266,7 @@ fn carry_out(app: &AppHandle, step: Step) {
             let app = app.clone();
             // Hako goes on looking while the dialog is on the screen.
             thread::spawn(move || {
-                platform::show(&failure);
+                dialog::show(&failure);
                 app.state::<State>().lock().failure_read();
             });
         }
@@ -306,7 +306,7 @@ fn take(app: &AppHandle, step: Step) -> Result<Option<Step>, Dialog> {
         Step::Open => {
             // The newer Hako takes over from an icon at rest.
             tray::stop_moving(app);
-            bundle()
+            bundle::path()
                 .and_then(|bundle| open(&bundle))
                 .map_err(|error| failed_to_open(&error))?;
             log::info!("quitting for the newer Hako");
@@ -348,25 +348,9 @@ fn download(update: &Update) -> Result<Download, String> {
 /// Where it cannot write, it has macOS ask for the password of an
 /// administrator.
 fn can_replace() -> bool {
-    bundle().is_ok_and(|bundle| {
+    bundle::path().is_ok_and(|bundle| {
         platform::can_write(&bundle) && bundle.parent().is_some_and(platform::can_write)
     })
-}
-
-/// The app this Hako runs from.
-fn bundle() -> Result<std::path::PathBuf, String> {
-    let executable = std::env::current_exe()
-        .map_err(|error| format!("could not find where Hako runs from: {error}"))?;
-    bundle_of(&executable)
-        .map(Path::to_path_buf)
-        .ok_or_else(|| "Hako does not run from an app".to_owned())
-}
-
-/// The app an executable is in: `Hako.app/Contents/MacOS/hako`.
-fn bundle_of(executable: &Path) -> Option<&Path> {
-    let contents = executable.parent()?.parent()?;
-    let bundle = contents.parent()?;
-    (contents.ends_with("Contents") && bundle.extension()? == "app").then_some(bundle)
 }
 
 /// Opens the newer Hako beside this one, without bringing it to the front.
@@ -402,17 +386,5 @@ mod tests {
         assert!(started_by_update(args(&["hako", "--updated"])));
         assert!(!started_by_update(args(&["hako"])));
         assert!(!started_by_update(args(&["hako", "--login"])));
-    }
-
-    #[test]
-    fn only_a_hako_that_runs_from_an_app_has_one_to_replace() {
-        assert_eq!(
-            bundle_of(Path::new("/Applications/Hako.app/Contents/MacOS/hako")),
-            Some(Path::new("/Applications/Hako.app"))
-        );
-        assert_eq!(
-            bundle_of(Path::new("/src/hako/src-tauri/target/debug/hako")),
-            None
-        );
     }
 }
