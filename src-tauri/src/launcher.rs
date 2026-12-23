@@ -1,7 +1,7 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
 mod panel;
-pub mod platform;
+mod platform;
 mod readiness;
 mod turns;
 
