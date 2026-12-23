@@ -1,7 +1,7 @@
 // Takes a long text apart, so that the page lays out only what is near its window
 // of it. Nothing here draws.
 
-import type { WholeClip } from "../backend";
+import type { Mark } from "../backend";
 
 // About how many letters fit in a line of the window.
 const FIT = 40;
@@ -14,15 +14,13 @@ export const LONG_LINE = 10_000;
 // How far before that place a word can start for it to go there.
 const WORD = 50;
 
-type Marks = WholeClip["marks"];
-
 // `start` is where in the whole text the part is, and `lines` about how many it
 // takes.
-export type Part = { start: number; text: string; marks: Marks; lines: number };
+export type Part = { start: number; text: string; marks: Mark[]; lines: number };
 
 // The text in parts of whole lines, each with the marks in it, counted from its
 // start.
-export function partsOf(text: string, marks: Marks): Part[] {
+export function partsOf(text: string, marks: Mark[]): Part[] {
   const parts: Part[] = [];
   let start = 0;
   let mark = 0;
@@ -37,7 +35,7 @@ export function partsOf(text: string, marks: Marks): Part[] {
       lines += taken;
     } while (end < text.length);
 
-    const inPart: Marks = [];
+    const inPart: Mark[] = [];
     for (; mark < marks.length && marks[mark].start < end; mark++) {
       const { start: from, end: to } = marks[mark];
       inPart.push({ start: Math.max(from, start) - start, end: Math.min(to, end) - start });

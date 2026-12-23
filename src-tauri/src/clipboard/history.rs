@@ -11,10 +11,11 @@
 //! [`tidy`]: History::tidy
 
 mod files;
-mod images;
+pub mod images;
 pub mod key;
 mod platform;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -374,6 +375,31 @@ impl History {
                 ))
             })?
             .collect::<Result<_, _>>()?)
+    }
+
+    /// Where the files were when they were copied, of all that
+    /// [`list`](History::list) gives, by the number of the clip.
+    pub fn list_places(&self, now: i64) -> Result<HashMap<i64, Vec<String>>, Failure> {
+        let mut places: HashMap<i64, Vec<String>> = HashMap::new();
+        for place in self
+            .store
+            .connection()
+            .prepare(
+                // The clips first, which CROSS JOIN is for: SQLite would read every
+                // format of every clip.
+                "SELECT clip, data
+                FROM clips CROSS JOIN clip_contents ON clip = clips.id
+                WHERE kind = 'files' AND copied_at >= ?1 AND type = ?2 ORDER BY item",
+            )?
+            .query_map(params![now - KEPT, read::FILE], |row| {
+                Ok((row.get(0)?, row.get::<_, Vec<u8>>(1)?))
+            })?
+        {
+            let (clip, place) = place?;
+            let place = String::from_utf8_lossy(&place).into_owned();
+            places.entry(clip).or_default().push(place);
+        }
+        Ok(places)
     }
 
     /// Every format of what was copied, in the order they were read in.
@@ -933,6 +959,39 @@ mod tests {
         let (styled, contents) = copied(vec![plain(), html("<b>Hako</b>")], NOW);
 
         assert_ne!(keep(&history, &styled, &contents), id);
+    }
+
+    #[test]
+    fn lists_where_the_files_of_each_clip_were() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let copy = |copied_at, places: &[&str]| {
+            let of_each = |(item, place): (usize, &&str)| {
+                [
+                    content(item, read::FILE, place.as_bytes()),
+                    content(item, "me.koki.hako.bookmark", b"where it is"),
+                ]
+            };
+            let contents: Vec<_> = places.iter().enumerate().flat_map(of_each).collect();
+            let clip = Clip {
+                kind: Kind::Files,
+                ..text(copied_at, "names").0
+            };
+            keep(&history, &clip, &contents)
+        };
+        let two = copy(NOW, &["file:///a/b.txt", "file:///a/c/"]);
+        let old = copy(NOW - KEPT - 1, &["file:///old"]);
+        // The place of a file that came with a text is not listed.
+        let with_text = keep(
+            &history,
+            &text(NOW, "Hako").0,
+            &[plain(), content(0, read::FILE, b"file:///hako")],
+        );
+
+        let places = history.list_places(NOW).unwrap();
+
+        assert_eq!(places[&two], ["file:///a/b.txt", "file:///a/c/"]);
+        assert!(!places.contains_key(&old) && !places.contains_key(&with_text));
     }
 
     #[test]

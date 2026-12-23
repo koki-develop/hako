@@ -82,9 +82,18 @@ export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("items-changed", handler);
 }
 
+// An image that was copied: where the page gets it, once there is one it can show,
+// and its size in pixels.
+export type Picture = { address: string | null; width: number; height: number };
+
 // Something that was copied, as the list shows it. It was copied at a time in
-// milliseconds since 1970.
-export type Clip = { id: number; line: string; copiedAt: number };
+// milliseconds since 1970. Of images or files copied at once it shows one, and how
+// many others there are.
+export type Clip = { id: number; copiedAt: number } & (
+  | { kind: "text"; line: string }
+  | { kind: "images"; picture: Picture; others: number }
+  | { kind: "files"; name: string; icon: string; others: number }
+);
 
 // What was copied that a search found, the latest first, and how many there are
 // in all; or that the history is still being read, or could not be.
@@ -93,13 +102,22 @@ export type Clips =
   | { state: "reading" }
   | { state: "failed" };
 
-// The whole of what was copied, where the words searched for are in it, and the
-// name of the app it was copied from, unless that is gone.
-export type WholeClip = {
-  text: string;
-  marks: { start: number; end: number }[];
-  app: string | null;
-};
+// Where in a text the words searched for are.
+export type Mark = { start: number; end: number };
+
+// The whole of what was copied, and the name of the app it was copied from, unless
+// that is gone.
+export type WholeClip = { app: string | null } & (
+  | { kind: "text"; text: string; marks: Mark[] }
+  | { kind: "images"; pictures: Picture[] }
+  | { kind: "files"; files: File[] }
+);
+
+// A file as it was when it was copied, with the address of its icon.
+export type File = { name: string; marks: Mark[]; icon: string; folder: string };
+
+// Where a file is now, or null when it is gone.
+export type Found = { name: string; folder: string } | null;
 
 // What to show of the history first, for the turn with this number. It comes
 // within a moment, even when the history takes longer to read.
@@ -114,6 +132,11 @@ export function searchClips(query: string): Promise<Clips> {
 // Gives null when it is not there any more.
 export function readClip(id: number, query: string): Promise<WholeClip | null> {
   return invoke<WholeClip | null>("read_clip", { id, query });
+}
+
+// Where each file of a clip is now. It can take a few seconds.
+export function findFiles(id: number): Promise<Found[]> {
+  return invoke<Found[]>("find_files", { id });
 }
 
 export function deleteClip(id: number): Promise<void> {

@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::http::header::CONTENT_TYPE;
 use tauri::http::{Response, StatusCode};
 
-use super::icons::{self, Appearance, Changed, Icons, Look, Png};
+use super::icons::{self, Changed, Icons, Look, Png};
 use super::{KIND, platform};
+use crate::icon::{Appearance, with_pool};
 use crate::items::Item;
 
 /// An app the launcher can open. What it is called and found by is in the
@@ -108,9 +109,7 @@ pub struct Catalog {
 
 impl Default for Catalog {
     fn default() -> Catalog {
-        Catalog::new(|path, appearance| {
-            platform::with_pool(|| platform::icon_png(path, appearance))
-        })
+        Catalog::new(|path, appearance| with_pool(|| platform::icon_png(path, appearance)))
     }
 }
 
