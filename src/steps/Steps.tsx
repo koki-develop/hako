@@ -68,6 +68,10 @@ const says: Record<StepsTo, Said> = {
     heading: "システム設定で Hako を許可",
     line: "「ほかのアプリからペースト」で許可してください。",
   },
+  allowFinder: {
+    heading: "システム設定で Hako を許可",
+    line: "「オートメーション」で許可してください。",
+  },
 };
 
 // The small window beside System Settings: the steps to a permission, and then

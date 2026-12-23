@@ -298,26 +298,6 @@ button:focus-visible {
   right: 5px;
 }
 
-.cross {
-  display: block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: color-mix(in srgb, CanvasText 14%, transparent);
-}
-
-.cross svg {
-  display: block;
-  width: 12px;
-  height: 12px;
-  margin: auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-}
-
 /* A line of its own under the name and the hotkey. */
 .in-use {
   display: flex;
@@ -528,7 +508,6 @@ svg.app-icon rect {
 
   .group,
   .hotkey,
-  .cross,
   .replace,
   .search,
   .switch {

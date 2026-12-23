@@ -145,6 +145,7 @@ objc2-application-services = { version = "=0.3.2", default-features = false, fea
 objc2-core-services = { version = "=0.3.2", default-features = false, features = [
   "std",
   "AE",
+  "AEDataModel",
   "AERegistry",
   "AppleEvents",
 ] }
