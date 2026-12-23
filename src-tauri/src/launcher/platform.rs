@@ -22,7 +22,7 @@ mod imp {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, NSObject, NSObjectProtocol};
-    use objc2::{MainThreadMarker, msg_send};
+    use objc2::{MainThreadMarker, msg_send, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSColor,
         NSGlassEffectView, NSView,
@@ -37,12 +37,21 @@ mod imp {
     /// Calls `then` on the main thread once the page has drawn what it holds
     /// now, also while its window is hidden. What the page itself hears of its
     /// frames stops while nobody sees it, and the API of WebKit has nothing for
-    /// this, so it asks with a method that is not part of it.
+    /// this, so it asks with a method that is not part of it. That is looked up
+    /// first, as calling it where macOS does not have it would stop Hako: `then`
+    /// is called at once there, and the window can show a frame too early.
     pub fn once_drawn(
         window: &WebviewWindow,
         then: impl FnOnce() + Send + 'static,
     ) -> tauri::Result<()> {
         window.with_webview(move |webview| {
+            // SAFETY: Tauri hands out its WKWebView, on the main thread.
+            let webview: &NSObject = unsafe { &*webview.inner().cast() };
+            if !webview.respondsToSelector(sel!(_doAfterNextPresentationUpdate:)) {
+                log::error!("WebKit cannot tell when the page has drawn");
+                then();
+                return;
+            }
             // WebKit calls the block once.
             let then = Cell::new(Some(then));
             let block = RcBlock::new(move || {
@@ -50,12 +59,9 @@ mod imp {
                     then();
                 }
             });
-            // SAFETY: Tauri hands out its WKWebView on the main thread. The
-            // method takes a block without arguments, which it keeps.
-            unsafe {
-                let webview: &NSObject = &*webview.inner().cast();
-                let () = msg_send![webview, _doAfterNextPresentationUpdate: &*block];
-            }
+            // SAFETY: the method takes a block without arguments, which it keeps,
+            // and returns nothing.
+            let () = unsafe { msg_send![webview, _doAfterNextPresentationUpdate: &*block] };
         })
     }
 
