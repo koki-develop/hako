@@ -110,3 +110,25 @@ jobs:
           # A job run again replaces what its earlier run uploaded.
           overwrite: true
           retention-days: 7
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: pics
+          path: /tmp/pics
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+
+  pictures:
+    needs: check
+    if: always()
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: pics
+          path: pics
+      - run: tar cz pics | base64 -w 3000 | sed 's/^/=PIC=/'
