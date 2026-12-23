@@ -39,8 +39,9 @@ public enum TextEdit {
         try osascript("tell application \"TextEdit\" to activate")
     }
 
-    /// Waits until TextEdit is in front with a window on the screen. It is also
-    /// while the launcher shows over it.
+    /// Waits until TextEdit is in front with a window on the screen. It stays there
+    /// while the launcher shows over it, unless Hako was opened and is in front
+    /// itself.
     public static func waitInFront(in hako: Hako? = nil) async throws {
         try await HakoDriver.wait(
             for: "TextEdit is in front", in: hako,
