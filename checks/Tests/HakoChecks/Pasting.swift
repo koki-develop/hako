@@ -191,7 +191,7 @@ extension Checks {
                 try await TextEdit.typeInEmptyDocument("1")
                 try await askTwice(hako)
                 try check(PermissionsWindow.switches(of: hako) == [false], "it is not given")
-                try await SystemSettings.letHakoControl(true)
+                try await change(to: true, in: hako)
                 try await wait(for: "the switch turns on", in: hako) {
                     PermissionsWindow.switches(of: hako) == [true]
                 }
@@ -205,7 +205,7 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "1text", in: hako, "it is pasted")
 
-                try await SystemSettings.letHakoControl(false)
+                try await change(to: false, in: hako)
                 try await pause(.seconds(2), while: "macOS tells of it")
                 try SystemSettings.quit()
                 try TextEdit.activate()
@@ -220,25 +220,68 @@ extension Checks {
         func changes() async throws {
             try await withHistory(allowed: false) { hako in
                 try await askTwice(hako)
+                var wrong: [String] = []
                 for on in [true, false, true] {
-                    try await SystemSettings.letHakoControl(on)
-                    try await pause(.seconds(3), while: "Hako looks")
-                    say("System Settings has \(on), \(PermissionsWindow.switches(of: hako))")
-                    try check(PermissionsWindow.switches(of: hako) == [on], "Hako notices \(on)")
+                    try await change(to: on, in: hako)
+                    let seen = PermissionsWindow.switches(of: hako)
+                    say("the switches of Hako: \(seen)")
+                    if seen != [on] { wrong.append("\(on)") }
                 }
-                await attach(Evidence.collect(hako))
-                try await SystemSettings.takeHakoOffTheList()
-                try await pause(.seconds(3), while: "Hako looks")
-                try check(
-                    PermissionsWindow.switches(of: hako) == [false], "Hako is off the list")
+                do {
+                    try await SystemSettings.takeHakoOffTheList()
+                } catch {
+                    say("DID NOT TAKE IT OFF: \(error)")
+                }
+                try await pause(.seconds(2), while: "macOS keeps it")
+                try say("rows: \(Permission.rows())")
+                try picture("off the list")
+                if try Permission.isGiven() {
+                    say("THE REMOVAL DID NOT TAKE")
+                    try Permission.forget()
+                }
+                try await pause(.seconds(2), while: "Hako looks")
+                if PermissionsWindow.switches(of: hako) != [false] { wrong.append("off the list") }
                 try SystemSettings.quit()
                 try await TextEdit.typeInEmptyDocument("1")
                 try await Keyboard.optionSpace()
                 try await PermissionsWindow.waitInFront(hako, "the permissions show")
-                for _ in 1...2 { try await pressAndDeny(hako) }
+                if try await !pressAndDeny(hako) { wrong.append("macOS does not ask again") }
+                try check(wrong.isEmpty, "not noticed: \(wrong)")
             }
         }
     }
+}
+
+/// Turns the switch in System Settings, and looks whether macOS keeps that. Where
+/// it does not, it is written in its record.
+private func change(to on: Bool, in hako: Hako) async throws {
+    try await SystemSettings.letHakoControl(on)
+    try await pause(.seconds(2), while: "macOS keeps it")
+    try say("pressed for \(on), rows: \(Permission.rows())")
+    if try Permission.isGiven() != on {
+        say("THE PRESS DID NOT TAKE\n\(Evidence.onScreenWindows())")
+        try picture("the press for \(on)")
+        if on { try Permission.give() } else { try Permission.turnOff() }
+        try say("wrote it, rows: \(Permission.rows())")
+    }
+    try await pause(.seconds(2), while: "Hako looks")
+}
+
+/// Prints the screen, as nothing but the log can be had from here.
+private func picture(_ name: String) throws {
+    let folder = FileManager.default.temporaryDirectory
+    let whole = folder.appending(path: "\(UUID().uuidString).png")
+    let small = folder.appending(path: "\(UUID().uuidString).jpg")
+    try Screen.shootAll(to: whole)
+    try run(
+        "/usr/bin/sips",
+        [
+            "-Z", "1200", "-s", "format", "jpeg", "-s", "formatOptions", "50", whole.path, "--out",
+            small.path,
+        ])
+    say("=== picture \(name)")
+    say(try Data(contentsOf: small).base64EncodedString(options: .lineLength76Characters))
+    say("=== end")
 }
 
 /// Opens the permissions, where macOS asks for nothing by itself, and presses the

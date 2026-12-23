@@ -29,6 +29,23 @@ public enum Permission {
             ])
     }
 
+    /// What macOS keeps for Hako.
+    public static func rows() throws -> String {
+        try HakoApp.requireCI()
+        return try run(
+            "/usr/bin/sudo",
+            [
+                "/usr/bin/sqlite3", record,
+                "select client, client_type, auth_value, auth_reason, hex(csreq), flags"
+                    + " from access where service = '\(service)' and client like '%hako%'",
+            ])
+    }
+
+    /// Whether macOS keeps that it is given.
+    public static func isGiven() throws -> Bool {
+        try rows().contains("|0|2|")
+    }
+
     /// Lets System Settings change the permission without a password.
     public static func letSettingsChangeIt() throws {
         try HakoApp.requireCI()

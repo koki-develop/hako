@@ -369,7 +369,12 @@ mod imp {
                     .collect::<Vec<_>>()
             };
             let expected = vec![kept(0), kept(1)];
-            assert_eq!(read_back(&Put::Contents(contents)), expected);
+            let mut read = read_back(&Put::Contents(contents));
+            // macOS adds other forms of the text.
+            for (forms, put) in read.iter_mut().zip(&expected) {
+                forms.retain(|(form, _)| put.iter().any(|(name, _)| name == form));
+            }
+            assert_eq!(read, expected);
         }
 
         #[test]

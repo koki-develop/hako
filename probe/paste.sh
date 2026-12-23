@@ -7,7 +7,7 @@ codesign --force --sign - "$HAKO_APP"
 source .github/scripts/swift-checks.sh
 tar -czf "$evidence/app.tar.gz" -C "$(dirname "$HAKO_APP")" Hako.app
 tests=()
-while IFS= read -r id; do tests+=("$id"); done < <(list_tests | grep /Pasting/)
+while IFS= read -r id; do tests+=("$id"); done < <(list_tests | grep -E '/Pasting/(permission|changes)')
 ((${#tests[@]} > 0)) || fail "there are no tests of pasting"
 restart_finder
 failed=0
