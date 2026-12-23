@@ -150,6 +150,34 @@ public enum SettingsWindow: OrdinaryWindow {
         }
     }
 
+    /// How long the clipboard history is kept, by its name in the menu. Nil while
+    /// another category shows.
+    public static func period(in hako: Hako) -> String? {
+        periodMenu(in: hako).flatMap { Accessibility.attribute($0, "AXValue") as? String }
+    }
+
+    /// Where that is, in points from the top left of the screens.
+    public static func periodFrame(in hako: Hako) throws -> CGRect {
+        guard let menu = periodMenu(in: hako) else {
+            throw CheckFailure("the settings do not say how long the history is kept")
+        }
+        return Accessibility.frame(menu)
+    }
+
+    /// Whether the keyboard works on it.
+    public static func isOnPeriod(in hako: Hako) -> Bool {
+        periodMenu(in: hako).flatMap { Accessibility.attribute($0, "AXFocused") as? Bool } == true
+    }
+
+    /// Clicks it, which opens its menu.
+    public static func pressPeriod(in hako: Hako) async throws {
+        try await click(try periodFrame(in: hako))
+    }
+
+    private static func periodMenu(in hako: Hako) -> AXUIElement? {
+        window(of: hako).flatMap { Accessibility.find("AXPopUpButton", in: $0) }
+    }
+
     public static func pressRepository(in hako: Hako) async throws {
         try await press("GitHub", in: hako)
     }

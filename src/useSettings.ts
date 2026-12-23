@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Change, changeSettings, type Hotkeys, readSettings, type Values } from "./backend";
+import {
+  type Change,
+  changeSettings,
+  type Hotkeys,
+  type Period,
+  readSettings,
+  type Values,
+} from "./backend";
 
 export type Settings = {
   // Whether they were read, or could not be.
@@ -11,6 +18,8 @@ export type Settings = {
   change: (change: Change) => Promise<boolean>;
   // Shows the hotkeys as they are now, which Rust has kept.
   hotkeysChosen: (hotkeys: Hotkeys) => void;
+  // Shows how long the clipboard history is kept now, which Rust has kept.
+  periodChosen: (period: Period) => void;
 };
 
 // The settings as Rust has them. A change shows at once, and what Rust answers
@@ -44,6 +53,10 @@ export function useSettings(): Settings {
     setValues((shown) => shown && { ...shown, hotkeys });
   }, []);
 
+  const periodChosen = useCallback((keepClipsFor: Period) => {
+    setValues((shown) => shown && { ...shown, keepClipsFor });
+  }, []);
+
   const change = useCallback(
     async (wanted: Change) => {
       setValues((shown) => shown && { ...shown, ...wanted });
@@ -60,5 +73,5 @@ export function useSettings(): Settings {
     [ask],
   );
 
-  return { read, values, change, hotkeysChosen };
+  return { read, values, change, hotkeysChosen, periodChosen };
 }

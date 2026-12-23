@@ -43,20 +43,20 @@ impl View {
         }
     }
 
-    pub fn opened(&self, history: Arc<History>, now: i64) -> bool {
+    pub fn opened(&self, history: Arc<History>, since: i64) -> bool {
         *lock(&self.history) = Opened::Open(history);
-        self.read(now)
+        self.read(since)
     }
 
     /// Nothing can be read or kept until Hako starts again.
-    pub fn broke(&self, now: i64) -> bool {
+    pub fn broke(&self, since: i64) -> bool {
         *lock(&self.history) = Opened::Broken;
-        self.read(now)
+        self.read(since)
     }
 
     /// Reads the history, if the page shows it. One that is not open yet is read
     /// once it is.
-    pub fn read(&self, now: i64) -> bool {
+    pub fn read(&self, since: i64) -> bool {
         let shows_already = {
             let _alone = lock(&self.one_at_a_time);
             let Some(round) = self.shown.round() else {
@@ -67,7 +67,7 @@ impl View {
             let read = match opened {
                 Opened::NotYet => return false,
                 Opened::Broken => None,
-                Opened::Open(history) => match read_all(&history, now) {
+                Opened::Open(history) => match read_all(&history, since) {
                     Ok(read) => Some(read),
                     Err(error) => {
                         let error = error.into_message();
@@ -106,6 +106,34 @@ impl View {
         self.delete_with(History::delete_all, Shown::deleted_all)
     }
 
+    /// Has the history keep what was copied since `to`, and no longer since `from`,
+    /// and `write` the choice that says so. What the user can see goes only if it
+    /// `may`: otherwise nothing is changed when there is any, and this gives how
+    /// many clips there are.
+    pub fn change_since(
+        &self,
+        from: i64,
+        to: i64,
+        may: bool,
+        write: impl FnOnce() -> Result<(), String>,
+    ) -> Result<usize, String> {
+        let _counted = self.on_the_way.count();
+        let _alone = lock(&self.one_at_a_time);
+        let history = self.history().ok_or("the history is not open")?;
+        if !may {
+            let going = history.count(from, to).map_err(Failure::into_message)?;
+            if going > 0 {
+                return Ok(going);
+            }
+        }
+        // What was too old already would be seen again after a longer time.
+        history
+            .delete_before(from.max(to))
+            .map_err(Failure::into_message)?;
+        write()?;
+        Ok(0)
+    }
+
     fn delete_with(
         &self,
         delete: impl FnOnce(&History) -> Result<(), Failure>,
@@ -120,9 +148,9 @@ impl View {
     }
 
     /// Takes what is too old and what was deleted out of the file of `history`.
-    pub fn tidy(&self, history: &History, now: i64) -> Result<(), Failure> {
+    pub fn tidy(&self, history: &History, since: i64) -> Result<(), Failure> {
         let _counted = self.on_the_way.count();
-        history.tidy(now)
+        history.tidy(since)
     }
 
     /// Whether something that was deleted may still be in the history.
@@ -131,10 +159,10 @@ impl View {
     }
 }
 
-fn read_all(history: &History, now: i64) -> Result<Vec<Read>, Failure> {
-    let clips = history.list(now)?;
-    let mut images = history.list_images(now)?;
-    let mut places = history.list_places(now)?;
+fn read_all(history: &History, since: i64) -> Result<Vec<Read>, Failure> {
+    let clips = history.list(since)?;
+    let mut images = history.list_images(since)?;
+    let mut places = history.list_places(since)?;
     let read = clips.into_iter().filter_map(|(id, clip)| {
         let what = match clip.kind {
             Kind::Text => What::Text,
@@ -166,10 +194,13 @@ mod tests {
 
     const NOW: i64 = 1_797_000_000_000;
 
+    /// Nothing is too old for the history.
+    const SINCE: i64 = 0;
+
     const ROUND: u64 = 1;
 
     fn history(folder: &Folder) -> Arc<History> {
-        Arc::new(History::open(folder.path(), &Memory::default(), NOW).unwrap())
+        Arc::new(History::open(folder.path(), &Memory::default(), SINCE).unwrap())
     }
 
     fn clip(kind: Kind, text: &str, at: i64) -> Clip {
@@ -196,7 +227,7 @@ mod tests {
     /// The page shows the history, and has got its first answer.
     fn shows(view: &View) -> Answer {
         view.shown.open(ROUND, Appearance::Light);
-        view.read(NOW);
+        view.read(SINCE);
         view.shown.first(ROUND)
     }
 
@@ -219,7 +250,7 @@ mod tests {
         let view = View::default();
         assert_eq!(shows(&view), Answer::Reading);
 
-        assert!(view.opened(history, NOW));
+        assert!(view.opened(history, SINCE));
 
         assert_eq!(lines(view.shown.search("")), ["one"]);
     }
@@ -229,7 +260,7 @@ mod tests {
         let view = View::default();
         assert_eq!(shows(&view), Answer::Reading);
 
-        assert!(view.broke(NOW));
+        assert!(view.broke(SINCE));
 
         assert_eq!(view.shown.search(""), Answer::Failed);
         assert_eq!(shows(&view), Answer::Failed);
@@ -242,14 +273,14 @@ mod tests {
         let history = history(&folder);
         copy(&history, "one", NOW);
         let view = View::default();
-        view.opened(history, NOW);
+        view.opened(history, SINCE);
         assert_eq!(lines(shows(&view)), ["one"]);
 
         let path = folder.join("history.db");
         let size = std::fs::metadata(&path).unwrap().len();
         std::fs::write(&path, vec![b'x'; usize::try_from(size).unwrap()]).unwrap();
 
-        assert!(view.read(NOW));
+        assert!(view.read(SINCE));
         assert_eq!(view.shown.search(""), Answer::Failed);
     }
 
@@ -259,13 +290,13 @@ mod tests {
         let history = history(&folder);
         copy(&history, "red apple", NOW);
         let view = View::default();
-        view.opened(Arc::clone(&history), NOW);
+        view.opened(Arc::clone(&history), SINCE);
         shows(&view);
 
         copy(&history, "green apple", NOW + 1);
-        assert!(view.read(NOW + 1));
+        assert!(view.read(SINCE));
         copy(&history, "banana", NOW + 2);
-        assert!(view.read(NOW + 2));
+        assert!(view.read(SINCE));
 
         assert_eq!(
             lines(view.shown.search("apple")),
@@ -278,13 +309,13 @@ mod tests {
         let folder = Folder::new();
         let history = history(&folder);
         let view = View::default();
-        view.opened(Arc::clone(&history), NOW);
+        view.opened(Arc::clone(&history), SINCE);
         copy(&history, "one", NOW);
         copy(&history, "two", NOW + 1);
         shows(&view);
 
         copy(&history, "one", NOW + 2);
-        assert!(view.read(NOW + 2));
+        assert!(view.read(SINCE));
 
         assert_eq!(lines(view.shown.search("")), ["one", "two"]);
     }
@@ -296,11 +327,11 @@ mod tests {
         copy(&history, "one", NOW);
         let view = View::default();
 
-        assert!(!view.opened(history, NOW));
+        assert!(!view.opened(history, SINCE));
         shows(&view);
         view.shown.close();
 
-        assert!(!view.read(NOW));
+        assert!(!view.read(SINCE));
         assert_eq!(view.shown.search(""), Answer::Reading);
     }
 
@@ -309,13 +340,13 @@ mod tests {
         let folder = Folder::new();
         let history = history(&folder);
         let view = View::default();
-        view.opened(Arc::clone(&history), NOW);
+        view.opened(Arc::clone(&history), SINCE);
         shows(&view);
         let images = vec![image("public.png", 3, 2, "a cat")];
         let id = history
             .keep_images(&clip(Kind::Image, "", NOW), images)
             .unwrap();
-        assert!(view.read(NOW));
+        assert!(view.read(SINCE));
 
         let small = Converted {
             small: b"small".to_vec(),
@@ -352,9 +383,9 @@ mod tests {
                 assert_eq!(deleting.join().unwrap().is_ok(), !opened);
             });
             assert!(!view.is_deleting());
-            view.opened(Arc::clone(&history), NOW);
+            view.opened(Arc::clone(&history), SINCE);
         }
-        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.list(SINCE).unwrap().is_empty());
     }
 
     /// What was read before a deletion would bring it back.
@@ -367,16 +398,113 @@ mod tests {
             .map(|nth| copy(&history, &format!("{nth}"), NOW))
             .collect();
         let view = View::default();
-        view.opened(Arc::clone(&history), NOW);
+        view.opened(Arc::clone(&history), SINCE);
         shows(&view);
 
         for id in ids.into_iter().take(20) {
             std::thread::scope(|scope| {
-                scope.spawn(|| view.read(NOW));
+                scope.spawn(|| view.read(SINCE));
                 scope.spawn(|| view.delete(id).unwrap());
             });
             assert!(view.shown.whole(id, "", None).is_none());
         }
+    }
+
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+
+    /// One clip of today, two of the days before, and one that the history kept
+    /// for 30 days does not show any more.
+    fn with_old_ones(folder: &Folder) -> (View, Arc<History>) {
+        let history = history(folder);
+        copy(&history, "today", NOW);
+        copy(&history, "two days ago", NOW - 2 * DAY);
+        history
+            .keep_images(
+                &clip(Kind::Image, "", NOW - 3 * DAY),
+                vec![image("public.png", 3, 2, "a cat")],
+            )
+            .unwrap();
+        copy(&history, "too old", NOW - 40 * DAY);
+        let view = View::default();
+        view.opened(Arc::clone(&history), SINCE);
+        (view, history)
+    }
+
+    fn how_many(history: &History) -> usize {
+        history.list(SINCE).unwrap().len()
+    }
+
+    #[test]
+    fn says_how_many_clips_a_shorter_period_would_delete_and_changes_nothing() {
+        let folder = Folder::new();
+        let (view, history) = with_old_ones(&folder);
+
+        let going = view.change_since(NOW - 30 * DAY, NOW - DAY, false, || {
+            panic!("nothing is chosen yet")
+        });
+
+        assert_eq!(going, Ok(2));
+        assert_eq!(how_many(&history), 4);
+    }
+
+    #[test]
+    fn a_shorter_period_deletes_what_is_too_old_for_it_once_it_may() {
+        let folder = Folder::new();
+        let (view, history) = with_old_ones(&folder);
+        let images = || std::fs::read_dir(folder.join("images")).unwrap().count();
+        assert_eq!(images(), 1);
+        // While the user was asked.
+        copy(&history, "two days ago", NOW);
+        let mut is_written = false;
+
+        let going = view.change_since(NOW - 30 * DAY, NOW - DAY, true, || {
+            is_written = true;
+            Ok(())
+        });
+
+        assert_eq!(going, Ok(0));
+        assert!(is_written);
+        assert_eq!(images(), 0);
+        assert_eq!(lines(shows(&view)), ["two days ago", "today"]);
+    }
+
+    #[test]
+    fn a_period_that_deletes_nothing_the_user_can_see_is_changed_at_once() {
+        // To 7 days, and to 90.
+        for days in [7, 90] {
+            let folder = Folder::new();
+            let (view, history) = with_old_ones(&folder);
+            let mut is_written = false;
+
+            let going = view.change_since(NOW - 30 * DAY, NOW - days * DAY, false, || {
+                is_written = true;
+                Ok(())
+            });
+
+            assert_eq!(going, Ok(0));
+            assert!(is_written);
+            // The one that was hidden already does not come back.
+            assert_eq!(how_many(&history), 3, "{days}");
+        }
+    }
+
+    #[test]
+    fn the_period_stays_when_what_is_too_old_cannot_be_deleted() {
+        let folder = Folder::new();
+        let (view, history) = with_old_ones(&folder);
+        history
+            .connection()
+            .execute_batch("PRAGMA query_only = ON")
+            .unwrap();
+        let change = |view: &View| {
+            view.change_since(NOW - 30 * DAY, NOW - DAY, true, || {
+                panic!("it stays as it was")
+            })
+        };
+
+        assert!(change(&view).is_err());
+        assert!(change(&View::default()).is_err());
+        assert!(!view.is_deleting());
     }
 
     #[test]
@@ -385,12 +513,12 @@ mod tests {
         let history = history(&folder);
         copy(&history, "one", NOW);
         let view = View::default();
-        view.opened(Arc::clone(&history), NOW);
+        view.opened(Arc::clone(&history), SINCE);
         shows(&view);
 
         view.delete_all().unwrap();
 
         assert!(lines(view.shown.search("")).is_empty());
-        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.list(SINCE).unwrap().is_empty());
     }
 }

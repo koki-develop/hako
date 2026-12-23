@@ -217,10 +217,17 @@ extension Checks {
                 try await Keyboard.press(.space)
                 try await SettingsWindow.waitShown(
                     .clipboardHistory, hako, "Space is pressed on it")
-                for name in ["GitHub", "履歴を開く ⇧ ⌘ V"] {
-                    try await Keyboard.press(.tab)
-                    try await waitFocused(name, hako, "Tab is pressed")
+                try await Keyboard.press(.tab)
+                try await waitFocused("GitHub", hako, "Tab is pressed")
+                try await Keyboard.press(.tab)
+                try await wait(
+                    for: "Tab goes on to how long the history is kept", in: hako,
+                    seen: "it is on \(SettingsWindow.focused(in: hako))"
+                ) {
+                    SettingsWindow.isOnPeriod(in: hako)
                 }
+                try await Keyboard.press(.tab)
+                try await waitFocused("履歴を開く ⇧ ⌘ V", hako, "Tab is pressed")
                 try await Keyboard.press(.space)
                 try await waitChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.press(.delete)
@@ -432,7 +439,7 @@ private func checkTexts(
     let picture = try await settledPicture(hako, of: SettingsWindow.frame)
     let selected = try SettingsWindow.buttonFrame(category.rawValue, in: hako)
     let (setting, hotkey) = try firstSetting(of: category, hako)
-    let texts: [(String, CGRect)] = [
+    var texts: [(String, CGRect)] = [
         // The name of the category, right of its icon and inside the round
         // corners of what marks it.
         (
@@ -446,6 +453,20 @@ private func checkTexts(
         ("the setting", setting),
         ("the hotkey", hotkey),
     ]
+    if category == .clipboardHistory {
+        let period = try SettingsWindow.periodFrame(in: hako)
+        texts += [
+            // Left of its arrows.
+            (
+                "the period",
+                CGRect(x: period.minX + 8, y: period.minY + 5, width: 36, height: 14)
+            ),
+            (
+                "what the period does",
+                try SettingsWindow.textFrame("期間を過ぎた履歴は自動で削除されます", in: hako)
+            ),
+        ]
+    }
     // Each is measured before any fails the check, for the log to say how all of
     // them read.
     var unread: [String] = []

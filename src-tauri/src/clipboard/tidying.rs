@@ -1,5 +1,5 @@
-//! When the file of the history is made again, without what is older than 30 days
-//! and what was deleted. Pure, no Tauri types.
+//! When the file of the history is made again, without what is too old and what
+//! was deleted. Pure, no Tauri types.
 
 /// How long nothing old is looked for, in milliseconds: a day. It is taken from
 /// the clock, as waiting stands still while the Mac sleeps.

@@ -68,6 +68,55 @@ export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
   );
 }
 
+type SelectRowProps<Value extends string> = {
+  name: string;
+  description: string;
+  // The name of each.
+  options: Record<Value, string>;
+  // Nothing when it is not known: none can be chosen then.
+  value: Value | undefined;
+  onChange: (value: Value) => void;
+};
+
+// The menu it opens is the one of macOS.
+export function SelectRow<Value extends string>(props: SelectRowProps<Value>) {
+  const { name, description, options, value, onChange } = props;
+  const id = useId();
+  const descriptionId = useId();
+  return (
+    <div className="row">
+      <span>
+        <label htmlFor={id}>{name}</label>
+        <small id={descriptionId} className="description">
+          {description}
+        </small>
+      </span>
+      <span className="select">
+        <select
+          id={id}
+          aria-describedby={descriptionId}
+          value={value}
+          disabled={value === undefined}
+          onChange={({ currentTarget }) => {
+            // WebKit does not focus one that is clicked, and Tab goes on from here.
+            currentTarget.focus();
+            onChange(currentTarget.value as Value);
+          }}
+        >
+          {Object.entries<string>(options).map(([option, called]) => (
+            <option key={option} value={option}>
+              {called}
+            </option>
+          ))}
+        </select>
+        <svg viewBox="0 0 10 14" aria-hidden="true">
+          <path d="M2.5 5L5 2.5L7.5 5M2.5 9L5 11.5L7.5 9" />
+        </svg>
+      </span>
+    </div>
+  );
+}
+
 type HotkeyRowProps = {
   name: string;
   action: Action;

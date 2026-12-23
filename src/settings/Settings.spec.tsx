@@ -3,12 +3,11 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Hotkeys, How, InUse } from "../backend";
+import type { Hotkeys, How, InUse, Values } from "../backend";
 import Settings from "./Settings";
 
 import "./style.css";
 
-type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -49,7 +48,11 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { hotkeys: { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" }, launchAtLogin };
+  return {
+    hotkeys: { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" },
+    launchAtLogin,
+    keepClipsFor: "month",
+  };
 }
 
 async function settle() {
@@ -74,7 +77,9 @@ function launchAtLogin(): HTMLButtonElement {
 
 // The names of the settings, from the top.
 function settingsShown(): (string | null)[] {
-  return [...document.querySelectorAll(".row > :first-child")].map((name) => name.textContent);
+  return [...document.querySelectorAll(".row > :first-child")].map(
+    (name) => (name.querySelector("label") ?? name).textContent,
+  );
 }
 
 function isOn(): boolean {
@@ -128,7 +133,7 @@ test("opens with the general settings, and shows those of the category that is p
   await start();
   expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
   await show("クリップボード履歴");
-  expect(settingsShown()).toEqual(["履歴を開く"]);
+  expect(settingsShown()).toEqual(["保存期間", "履歴を開く"]);
   await show("一般");
   expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
 });
