@@ -27,10 +27,10 @@ commit() {
   git commit --quiet --allow-empty --message check
 }
 
-mkdir -p checks src docs
+mkdir -p .github checks src src-tauri docs
 echo '# Hako' | tee README.md AGENTS.md checks/AGENTS.md docs/README.md >/dev/null
 echo '@AGENTS.md' | tee CLAUDE.md checks/CLAUDE.md >/dev/null
-echo 'code' | tee src/main.ts src/old.ts >/dev/null
+echo 'code' | tee .github/ci.yml checks/Checks.swift src/main.ts src/old.ts src-tauri/main.rs >/dev/null
 commit
 if "$script" 2>/dev/null; then fail "a commit without a parent to compare with counts as documents alone"; fi
 base="$(git rev-parse HEAD)"
@@ -48,11 +48,14 @@ expect() {
 expect documents "a change to each document" \
   'echo more | tee -a README.md AGENTS.md CLAUDE.md checks/AGENTS.md checks/CLAUDE.md'
 expect documents "a new AGENTS.md in a new folder" 'mkdir new && echo new >new/AGENTS.md'
-expect more "a change to a document and to the code" 'echo more | tee -a README.md src/main.ts'
+for file in .github/ci.yml checks/Checks.swift src/main.ts src-tauri/main.rs; do
+  expect more "a change to a document and to $file" "echo more | tee -a README.md $file"
+done
 expect more "code deleted along with a change to a document" 'rm src/old.ts && echo more >>README.md'
 expect more "code renamed to a document" 'mv src/old.ts src/AGENTS.md'
 expect more "a README.md in a folder" 'echo more >>docs/README.md'
-expect more "a file whose name ends like a document" 'echo new >src/MY_AGENTS.md'
+expect more "a file whose name ends like AGENTS.md" 'echo new >src/MY_AGENTS.md'
+expect more "a file whose name ends like CLAUDE.md" 'echo new >src/MY_CLAUDE.md'
 
 # A pull request is checked as its merge commit, whose first parent is the
 # branch it goes into: what that branch changed since does not count.
