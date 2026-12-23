@@ -1,6 +1,5 @@
 import Foundation
 import HakoDriver
-import Synchronization
 import Testing
 
 extension Checks {
@@ -13,8 +12,7 @@ extension Checks {
 
         @Test("Hako started shows the launcher whole from its first frame", arguments: 1...2)
         func started(_ time: Int) async throws {
-            try await keepIcons(for: Self.look)
-            try await withHako(look: Self.look) { hako in
+            try await startingHako { hako in
                 let looks = try await ShowLook.film {
                     try await Launcher.waitShown(hako, "starting Hako shows the launcher")
                     return try await settled(hako)
@@ -26,8 +24,7 @@ extension Checks {
 
         @Test("Option+Space shows the launcher whole the first time after a start at login")
         func atLogin() async throws {
-            try await keepIcons(for: Self.look)
-            try await withHako(["--login"], look: Self.look) { hako in
+            try await startingHako(["--login"]) { hako in
                 try await Record.wait(
                     for: "the page draws out of sight after a start at login", in: hako,
                     lines: "the launcher's page has drawn")
@@ -44,41 +41,23 @@ extension Checks {
     }
 }
 
-private let iconsKept = Mutex(false)
-
-/// Has macOS make the icons in the launcher before Hako is filmed, by starting
-/// Hako until its page gets them in time. The first time an icon is asked for in
-/// a look, macOS can take many seconds to make it, and Hako rightly shows without
-/// it after `ICON_WAIT_MS` (`src/launcher/useReady.ts`). macOS keeps what it made
-/// for whoever asks next, so once is enough for all the tests of a run.
-///
-/// The record says when the page was ready from the start of Hako on, which is
-/// before the page begins to wait: a page ready within the limit had every icon.
-private func keepIcons(for look: MacLook) async throws {
-    if iconsKept.withLock({ $0 }) { return }
-    let limit = 3000
-    var waits: [Int] = []
-    while waits.count < 5 {
-        var ready: Int?
-        try await withHako(look: look) { hako in
-            try await Launcher.waitShown(hako, "starting Hako unfilmed shows the launcher")
-            ready = try Record.pageReady()
-            _ = try await settled(hako)
-        }
-        guard let ready else {
-            throw CheckFailure("the record does not say when the launcher's page was ready")
-        }
-        waits.append(ready)
-        if ready < limit {
-            say("ok: macOS has the icons, the page was ready after \(waits) ms")
-            iconsKept.withLock { $0 = true }
-            return
-        }
+/// Starts Hako and runs the check, and again when it failed because macOS was
+/// slow to make the icons.
+private func startingHako(
+    _ arguments: [String] = [], _ body: (Hako) async throws -> Void
+) async throws {
+    try await allowing("macOS was slow to make the icons", when: gaveUpOnIcons) {
+        try await withHako(arguments, look: Checks.FirstShow.look, body)
     }
-    throw CheckFailure(
-        "the check could not get ready, so it filmed nothing and says nothing about the first"
-            + " frame of Hako: macOS may not have the icons yet, as in \(waits.count) starts the"
-            + " launcher's page was never ready within \(limit) ms (\(waits) ms)")
+}
+
+/// Whether Hako showed the launcher without all of its icons once it had waited
+/// for them as long as it should (`ICON_WAIT_MS` in `src/launcher/useReady.ts`),
+/// as macOS can take many seconds to make one the first time in a look. A Hako
+/// that waits less is at fault itself.
+private func gaveUpOnIcons() throws -> Bool {
+    guard let waited = try Record.waitForIcons() else { return false }
+    return waited >= 3000
 }
 
 /// Waits for the launcher to settle, and returns where it is: its icons and list

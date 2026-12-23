@@ -47,10 +47,10 @@ public enum Record {
         }.max() ?? -1
     }
 
-    /// How many milliseconds after the start of Hako the page of the launcher was
-    /// ready to show, or nil before that.
-    public static func pageReady() throws -> Int? {
-        let regex = /the launcher's page is ready, ([0-9]+) ms after the start/
+    /// How many milliseconds the launcher waited for its icons when it showed
+    /// without them all, or nil when it had them.
+    public static func waitForIcons() throws -> Int? {
+        let regex = /stopped waiting for its icons after ([0-9]+) ms/
         return try (text() ?? "").firstMatch(of: regex).flatMap { Int($0.1) }
     }
 

@@ -346,11 +346,16 @@ pub fn return_keyboard(app: &AppHandle) {
 /// The page has its first full list, sized the window to it and has the
 /// icons of its rows: the launcher puts its panel, unseen, where it shows,
 /// so that the page draws once. A page that says so again changes nothing.
+/// `gave_up_after` is how many milliseconds the page waited for the icons, when
+/// it stopped before it had them all.
 #[tauri::command]
-pub fn launcher_ready(app: AppHandle) {
+pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
     let started = readiness(&app).page_ready();
     if !started {
         return;
+    }
+    if let Some(waited) = gave_up_after {
+        log::info!("the launcher's page stopped waiting for its icons after {waited} ms");
     }
     let state = app.state::<State>();
     log::info!(
