@@ -20,10 +20,18 @@ export type Hit = {
   inside: boolean;
 };
 
-// The items the text finds, best first, and whether every kind of item had
-// been listed: while Hako starts, some may not be yet. With no text, the kinds
-// the launcher shows without do not count.
-export type Answer = { hits: Hit[]; complete: boolean };
+// How the text reads as a calculation or a conversion of units: not as one, as one
+// that may have an answer once more is typed, or as one with this answer, which is
+// copied without what makes it easier to read.
+export type Calculation =
+  | { state: "other" }
+  | { state: "unfinished" }
+  | { state: "answer"; shown: string; copied: string };
+
+// The items the text finds, best first, whether every kind of item had been
+// listed, and the text as a calculation. While Hako starts, some kinds may not be
+// listed yet. With no text, the kinds the launcher shows without do not count.
+export type Answer = { hits: Hit[]; complete: boolean; calculation: Calculation };
 
 export function searchItems(query: string): Promise<Answer> {
   return invoke<Answer>("search_items", { query });
@@ -47,6 +55,11 @@ export function itemActions(id: string): Promise<ItemAction[]> {
 // Does it, which also hides the launcher.
 export function actOnItem(id: string, action: ItemAction): Promise<void> {
   return invoke("act_on_item", { id, action });
+}
+
+// Copies the answer to a calculation, and hides the launcher.
+export function copyAnswer(answer: string): Promise<void> {
+  return invoke("copy_answer", { answer });
 }
 
 export function hideLauncher(): Promise<void> {
