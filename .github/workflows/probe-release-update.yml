@@ -19,7 +19,7 @@ concurrency:
 jobs:
   update:
     permissions: {}
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 15
     env:
       OLD: 0.5.0
