@@ -345,31 +345,36 @@ extension Checks {
 
         @Test("the answer to a calculation is pasted, and is in the history once, from Hako")
         func answer() async throws {
-            try await withHistory { hako in
-                try await copy("one-copied")
-                try await TextEdit.typeInEmptyDocument("1")
-                try await calculate(hako)
-                try await Keyboard.chord(.enter, .maskCommand)
-                try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
-                try await openHistory(hako, listing: ["25.4 cm", "one-copied"])
-                try await wait(
-                    for: "it is from Hako", in: hako, seen: "\(Accessibility.texts(in: hako))"
-                ) { Accessibility.texts(in: hako).contains("Hako") }
-                try await Keyboard.press(.down)
-                try await wait(
-                    for: "the other is not", in: hako, seen: "\(Accessibility.texts(in: hako))"
-                ) { !Accessibility.texts(in: hako).contains("Hako") }
-                try await Keyboard.press(.escape)
-                try await Launcher.waitHidden(hako, "Escape hides it")
+            // macOS does not find the Hako in the disk image by its identifier, which its
+            // name comes from.
+            try await withTestApps(TestApps.init) { apps in
+                try apps.installHako()
+                try await withHistory { hako in
+                    try await copy("one-copied")
+                    try await TextEdit.typeInEmptyDocument("1")
+                    try await calculate(hako)
+                    try await Keyboard.chord(.enter, .maskCommand)
+                    try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
+                    try await openHistory(hako, listing: ["25.4 cm", "one-copied"])
+                    try await wait(
+                        for: "it is from Hako", in: hako, seen: "\(Accessibility.texts(in: hako))"
+                    ) { Accessibility.texts(in: hako).contains("Hako") }
+                    try await Keyboard.press(.down)
+                    try await wait(
+                        for: "the other is not", in: hako, seen: "\(Accessibility.texts(in: hako))"
+                    ) { !Accessibility.texts(in: hako).contains("Hako") }
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides it")
 
-                try await copy("two-copied")
-                try await calculate(hako)
-                try await Keyboard.press(.enter)
-                try await Launcher.waitHidden(hako, "Enter hides the launcher")
-                try check(onClipboard() == "25.4 cm", "it is on the clipboard")
-                try await openHistory(hako, listing: ["25.4 cm", "two-copied", "one-copied"])
-                try check(
-                    try Record.text()?.contains("25.4") == false, "the record has no answer")
+                    try await copy("two-copied")
+                    try await calculate(hako)
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "Enter hides the launcher")
+                    try check(onClipboard() == "25.4 cm", "it is on the clipboard")
+                    try await openHistory(hako, listing: ["25.4 cm", "two-copied", "one-copied"])
+                    try check(
+                        try Record.text()?.contains("25.4") == false, "the record has no answer")
+                }
             }
         }
 
