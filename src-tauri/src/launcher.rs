@@ -37,7 +37,7 @@ const HIDDEN_EVENT: &str = "launcher-hidden";
 const DRAW_EVENT: &str = "launcher-draw";
 
 /// Tells the webview to turn to another screen, with the number it says back
-/// with `launcher_turned` once it has.
+/// with `launcher_turned` once what it shows is there, though not drawn yet.
 const TURN_EVENT: &str = "launcher-turn";
 
 /// How long the launcher waits for the page to draw out of sight before it
@@ -125,14 +125,7 @@ fn act(app: &AppHandle, asked: Do) {
             }
         }
         Do::Hide => hide(app),
-        Do::Turn(mut turn) => {
-            // TRIAL
-            if mode() == "unseen" && is_visible() == Some(false) {
-                turn.draw = true;
-                let _ = place(app).and_then(|()| panel::show_unseen());
-            }
-            ask_to_turn(app, turn);
-        }
+        Do::Turn(turn) => ask_to_turn(app, turn),
         Do::Wait => {}
     }
 }
@@ -157,39 +150,27 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
     }
 }
 
-/// The page has turned, and is `height` points tall now. The window takes that
-/// height before it shows.
+/// The page has what the screen shows, `height` points tall, and the window
+/// takes that height. The page has turned once it has drawn that too: shown any
+/// sooner, the window could have the screen before in its first frame.
 #[tauri::command]
 pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
-    trial(&format!("the page says {round}"));
-    if mode() == "after" {
-        let handle = app.clone();
-        let asked = window(&app).with_webview(move |webview| {
-            panel::after_drawing(&webview, move || turned(&handle, round, height));
-        });
-        if let Err(error) = asked {
-            log::error!("TRIAL no webview: {error}");
-        }
+    if !turns(&app).is_turning(round) {
         return;
-    }
-    turned(&app, round, height);
-}
-
-/// TRIAL: how the window is kept until the page has drawn.
-fn mode() -> String {
-    std::fs::read_to_string("/tmp/hako-trial-mode").unwrap_or_default()
-}
-
-fn turned(app: &AppHandle, round: u64, height: f64) {
-    let Some(wanted) = turns(app).turned(round) else {
-        return;
-    };
-    trial(&format!("turned {round}, show {wanted}, {}", mode()));
-    if wanted {
-        let _ = panel::seen();
     }
     resize_launcher(height);
-    if wanted && let Err(error) = try_show(app) {
+    let handle = app.clone();
+    let asked = platform::once_drawn(&window(&app), move || turned(&handle, round));
+    if let Err(error) = asked {
+        log::error!("failed to wait for the page to draw: {error}");
+    }
+}
+
+fn turned(app: &AppHandle, round: u64) {
+    let wanted = turns(app).turned(round);
+    if wanted == Some(true)
+        && let Err(error) = try_show(app)
+    {
         log::error!("failed to show the launcher: {error}");
     }
 }
@@ -209,21 +190,9 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
-static TRIAL: Mutex<Option<Instant>> = Mutex::new(None);
-
-fn trial(what: &str) {
-    if let Some(at) = *TRIAL.lock().expect("trial") {
-        log::info!(
-            "TRIAL {what}: {:.1} ms",
-            at.elapsed().as_secs_f64() * 1000.0
-        );
-    }
-}
-
 /// Shows the launcher with the screen, or hides it when it is showing that
 /// screen. Until it is ready, nothing is on the screen to hide, so it is shown.
 pub fn toggle(app: &AppHandle, screen: Screen) {
-    *TRIAL.lock().expect("trial") = Some(Instant::now());
     let ready = readiness(app).is_ready();
     if !ready {
         show(app, screen);
@@ -401,7 +370,6 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
         platform::unhide();
     }
     panel::show()?;
-    trial("shown");
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
         .map_err(|error| error.to_string())

@@ -48,7 +48,7 @@ export function launcherDrawn(): Promise<void> {
 }
 
 // The screen the page is to show, and the number to say back once it does.
-export type Turn = { to: "items" | "clipboard"; round: number; draw?: boolean };
+export type Turn = { to: "items" | "clipboard"; round: number };
 
 // Rust asks the page to turn to a screen.
 export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
@@ -56,7 +56,7 @@ export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenF
 }
 
 // Says the page has turned, and how tall it is now, in points: the window takes
-// that height, and shows if it was waiting for the page.
+// that height, and once this is drawn it shows, if it was waiting for the page.
 export function launcherTurned(round: number, height: number): Promise<void> {
   return invoke("launcher_turned", { round, height });
 }

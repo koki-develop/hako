@@ -1,8 +1,8 @@
 //! Which screen the launcher's page shows, and when the window may show it. The
 //! page has one screen for the items and one for the clipboard history, in the
 //! same window. macOS shows a window with what its page drew last, so a window
-//! asked for with another screen shows only once the page says it has turned to
-//! that screen. The history is never left in a hidden window: hiding it turns
+//! asked for with another screen shows only once the page has turned to that
+//! screen, and has drawn it. The history is never left in a hidden window: hiding it turns
 //! the page back to the items. Pure, no Tauri types.
 
 use serde::Serialize;
@@ -12,6 +12,10 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub enum Screen {
     Items,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no hotkey asks for it yet (DEV-420)")
+    )]
     Clipboard,
 }
 
@@ -21,8 +25,6 @@ pub enum Screen {
 pub struct Turn {
     pub to: Screen,
     pub round: u64,
-    /// TRIAL: whether the page draws, unseen, before it says it has turned.
-    pub draw: bool,
 }
 
 /// What to do with a request.
@@ -77,10 +79,6 @@ impl Turns {
         }
         if self.turning && !visible {
             self.wanted = true;
-            // TRIAL
-            if super::mode() == "unseen" {
-                return Do::Turn(self.turn(screen));
-            }
             return Do::Wait;
         }
         Do::Show
@@ -93,10 +91,15 @@ impl Turns {
         (self.at != Screen::Items).then(|| self.turn(Screen::Items))
     }
 
-    /// The page has turned. Gives whether to show the window now, or None when
+    /// Whether the page is on this turn, which is the latest and not over yet.
+    pub fn is_turning(&self, round: u64) -> bool {
+        self.turning && round == self.round
+    }
+
+    /// The page has turned, and drawn. Gives whether to show the window now, or None when
     /// it was not the latest turn, which changes nothing.
     pub fn turned(&mut self, round: u64) -> Option<bool> {
-        if !self.turning || round != self.round {
+        if !self.is_turning(round) {
             return None;
         }
         self.turning = false;
@@ -110,7 +113,6 @@ impl Turns {
         Turn {
             to,
             round: self.round,
-            draw: false,
         }
     }
 }
@@ -124,11 +126,7 @@ mod tests {
     const VISIBLE: bool = true;
 
     fn turn(to: Screen, round: u64) -> Do {
-        Do::Turn(Turn {
-            to,
-            round,
-            draw: false,
-        })
+        Do::Turn(Turn { to, round })
     }
 
     /// The history is on the screen, after the first turn.
@@ -165,8 +163,7 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2,
-                draw: false
+                round: 2
             })
         );
         // Hiding is heard of twice at times.
@@ -202,8 +199,7 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2,
-                draw: false
+                round: 2
             })
         );
         assert_eq!(turns.turned(1), None);
@@ -244,8 +240,7 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2,
-                draw: false
+                round: 2
             })
         );
         assert_eq!(turns.turned(1), None);

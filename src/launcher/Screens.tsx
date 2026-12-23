@@ -16,8 +16,8 @@ type Screen = { of: "items"; round: number } | { of: "clipboard"; round: number;
 
 // The screens of the launcher, one at a time in its window: the items, which the
 // page starts with, and the clipboard history. Rust says when to turn to one. The
-// page turns once it has what that screen shows first, and says so once it has:
-// Rust shows the window then, which macOS shows with what the page drew last.
+// page turns once it has what that screen shows first, and says so: Rust shows the
+// window once that is drawn, as macOS shows it with what the page drew last.
 export function Screens() {
   const [screen, setScreen] = useState<Screen>({ of: "items", round: 0 });
   const [visible, setVisible] = useState(false);
@@ -25,12 +25,9 @@ export function Screens() {
   const itemsRef = useRef<LauncherHandle>(null);
   // The latest turn asked for. An earlier one that comes to its end is dropped.
   const latest = useRef(0);
-  // TRIAL
-  const drawRef = useRef(false);
 
   useEffect(() => {
-    async function turn({ to, round, draw = false }: Turn) {
-      drawRef.current = draw;
+    async function turn({ to, round }: Turn) {
       latest.current = round;
       if (to === "items") {
         setScreen({ of: "items", round });
@@ -55,12 +52,7 @@ export function Screens() {
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || round === 0) return;
-    const height = Math.ceil(root.getBoundingClientRect().height);
-    if (drawRef.current) {
-      requestAnimationFrame(() => requestAnimationFrame(() => void launcherTurned(round, height)));
-      return;
-    }
-    void launcherTurned(round, height);
+    void launcherTurned(round, Math.ceil(root.getBoundingClientRect().height));
   }, [round]);
 
   return (
