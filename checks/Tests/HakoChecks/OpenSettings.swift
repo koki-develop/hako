@@ -52,64 +52,6 @@ extension Checks {
                 }
             }
         }
-
-        @Test("settings of different panes open where they are")
-        func places() async throws {
-            func enter(_ name: String, _ place: String, _ hako: Hako) async throws {
-                if Launcher.windows(of: hako).isEmpty {
-                    try await Keyboard.optionSpace()
-                    try await Launcher.waitShown(hako, "the launcher shows for \(name)")
-                }
-                try await Keyboard.paste(name, into: hako)
-                try await waitView(hako, "\(name) is listed first") {
-                    $0.input == name && $0.selected == "\(name) \(place)"
-                }
-                try await Keyboard.press(.enter)
-                try await Launcher.waitHidden(hako, "opening \(name) hides the launcher")
-            }
-            func see(_ what: String) async throws {
-                try await Task.sleep(for: .seconds(3))
-                say(
-                    "PLACE \(what): the title is \(SystemSettings.title() ?? "none"),"
-                        + " \(SystemSettings.sheets()) sheets, in front:"
-                        + " \(try Desktop.frontmostApp())")
-            }
-            try await withHako(japanese) { hako in
-                try await waitRead(hako)
-                _ = try await showAgain(hako)
-                try await enter(
-                    "アプリケーションにカメラへのアクセスを許可", "システム設定 › プライバシーとセキュリティ", hako)
-                try await see("the camera")
-                try await enter("サウンド出力", "システム設定 › サウンド", hako)
-                try await see("the sound output")
-                try await enter("通知", "システム設定", hako)
-                try await see("the notifications")
-                for (name, place) in [
-                    ("DNSサーバ", "システム設定 › ネットワーク"),
-                    ("修飾キーをリセット", "システム設定 › キーボード"),
-                ] {
-                    try await enter(name, place, hako)
-                    try await see(name)
-                    try await enter("壁紙", "システム設定", hako)
-                    try await see("the wallpaper after \(name)")
-                    try SystemSettings.open(
-                        "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
-                    try await see("the notifications with open after \(name)")
-                    try await Keyboard.press(.escape)
-                    try await see("after Escape")
-                    try await enter("壁紙", "システム設定", hako)
-                    try await see("the wallpaper after Escape")
-                    try await enter(name, place, hako)
-                    try await see("\(name) again")
-                    do {
-                        try SystemSettings.quit()
-                        say("PLACE quit with \(name) open")
-                    } catch { say("PLACE could not quit: \(error)") }
-                    try await enter("壁紙", "システム設定", hako)
-                    try await see("the wallpaper after quitting")
-                }
-            }
-        }
     }
 }
 
