@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use tauri::AppHandle;
 
+use crate::clipboard;
 use crate::items::{Item, Listed, Outcome, Source};
+use crate::permissions::Permission;
 use crate::{logging, settings};
 
 const KIND: &str = "command";
@@ -25,10 +27,21 @@ struct Command {
     other_names: &'static [&'static str],
     /// The address of its icon, a file in `public/`.
     icon: &'static str,
+    /// The permissions it cannot do without.
+    needed: &'static [Permission],
     run: fn(&AppHandle) -> Outcome,
 }
 
 const COMMANDS: &[Command] = &[
+    Command {
+        key: "clipboard-history",
+        name: "クリップボード履歴",
+        full_name: "クリップボード履歴",
+        other_names: &["Clipboard History"],
+        icon: "/clipboard-history.svg",
+        needed: &clipboard::NEEDED,
+        run: open_clipboard_history,
+    },
     Command {
         key: "settings",
         name: "設定",
@@ -38,6 +51,7 @@ const COMMANDS: &[Command] = &[
         // "Hako" puts the settings first when that is typed.
         other_names: &["Hako Settings", "Hako"],
         icon: "/settings.svg",
+        needed: &[],
         run: |app| {
             settings::open(app);
             Outcome::now(Ok(()))
@@ -51,9 +65,21 @@ const COMMANDS: &[Command] = &[
         // items of the Mac.
         other_names: &["ログ", "Log", "Logs", "Hako Logs"],
         icon: "/log.svg",
+        needed: &[],
         run: logging::show_file,
     },
 ];
+
+/// The launcher, which the user is in, turns to it.
+fn open_clipboard_history(app: &AppHandle) -> Outcome {
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || clipboard::screen::open_from_launcher(&handle));
+    Outcome::now(asked.map_err(|error| {
+        let error = format!("failed to open the clipboard history: {error}");
+        log::error!("{error}");
+        error
+    }))
+}
 
 pub struct Commands {
     items: Arc<[Item]>,
@@ -76,6 +102,7 @@ impl Commands {
             )
             .shown_as(command.name.to_owned())
             .at(PLACE.to_owned())
+            .needing(command.needed)
         });
         Commands {
             items: items.collect(),
@@ -147,15 +174,21 @@ mod tests {
             .collect();
         assert_eq!(
             shown,
-            [("設定", Some("Hako")), ("ログの書き出し", Some("Hako"))]
+            [
+                ("クリップボード履歴", Some("Hako")),
+                ("設定", Some("Hako")),
+                ("ログの書き出し", Some("Hako")),
+            ]
         );
     }
 
     #[test]
     fn finds_the_settings_first_by_the_name_of_hako() {
-        for query in ["h", "ha", "hako"] {
+        for query in ["ha", "hako"] {
             assert_eq!(found(query), ["設定", "ログの書き出し"], "{query}");
         }
+        // Also the history of the clipboard, by its name in English.
+        assert_eq!(found("h"), ["設定", "ログの書き出し", "クリップボード履歴"]);
         for query in ["Hako の設定", "hako settings", "設定 hako"] {
             assert_eq!(found(query), ["設定"], "{query}");
         }
@@ -175,6 +208,13 @@ mod tests {
             "ログの書き出し hako",
         ] {
             assert_eq!(found(query)[0], "ログの書き出し", "{query}");
+        }
+    }
+
+    #[test]
+    fn finds_the_clipboard_history_by_what_it_is_called() {
+        for query in ["クリップ", "くりっぷ", "clip", "履歴", "clipboard history"] {
+            assert_eq!(found(query), ["クリップボード履歴"], "{query}");
         }
     }
 

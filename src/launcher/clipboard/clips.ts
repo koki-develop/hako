@@ -19,10 +19,16 @@ export function fresh(query: string, answer: Clips): Listed {
 }
 
 // The answer to `query` in the place of what is listed. The list starts over when
-// the text is new to it. Otherwise it stays on what is selected, or, when that is
-// gone, on what took its place.
-export function answered(current: Listed, query: string, answer: Clips): Listed {
-  if (current.query !== query) return fresh(query, answer);
+// the text is new to it, or when the latest was copied by `lateUntil`. Otherwise it
+// stays on what is selected, or, when that is gone, on what took its place.
+export function answered(
+  current: Listed,
+  query: string,
+  answer: Clips,
+  lateUntil = -Infinity,
+): Listed {
+  const [latest] = clipsOf(answer);
+  if (current.query !== query || latest?.copiedAt <= lateUntil) return fresh(query, answer);
   const id = selectedClip(current)?.id;
   const clips = clipsOf(answer);
   const at = clips.findIndex((clip) => clip.id === id);

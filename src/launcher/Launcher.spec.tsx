@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, configure, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
 import type { Calculation } from "./backend";
@@ -15,7 +15,14 @@ import style from "./style.css?raw";
 // hidden, as it is from the start. A test looks at the list all the same.
 configure({ defaultHidden: true });
 
-type Hit = { id: string; name: string; icon: string; place: string | null; inside: boolean };
+type Hit = {
+  id: string;
+  name: string;
+  icon: string;
+  place: string | null;
+  inside: boolean;
+  lacksPermission?: boolean;
+};
 type Call = { command: string; args: Record<string, unknown> };
 
 // An app says nothing of where it is.
@@ -84,6 +91,8 @@ let calculation: (query: string) => Calculation;
 let complete: boolean;
 // What item_actions answers. A test can hand back a promise to decide when.
 let actions: (id: string) => string[] | Promise<string[]>;
+// What take_answer answers, once the answer is taken.
+let taking: () => Promise<void> | void;
 
 // Each test gets a fresh mock. The previous one is left in place rather than
 // cleared, because the component stops listening through it after unmount.
@@ -94,6 +103,7 @@ beforeEach(() => {
   calculation = () => ({ state: "other" });
   complete = true;
   actions = () => ["quit", "forceQuit"];
+  taking = () => {};
   mockIPC(
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
@@ -103,6 +113,7 @@ beforeEach(() => {
         const said = { complete, calculation: calculation(query) };
         return Promise.resolve(answer(query)).then((hits) => ({ hits, ...said }));
       }
+      if (command === "take_answer") return taking();
       if (command === "item_actions") return actions((args as { id: string }).id);
     },
     { shouldMockEvents: true },
@@ -112,7 +123,7 @@ beforeEach(() => {
   // and 40 more for each app listed, up to the eight the list shows at once, or
   // for the line that says nothing is found.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const rows = this.querySelectorAll('[role="option"], [role="status"] > *').length;
+    const rows = this.querySelectorAll('[role="option"], .nothing-found').length;
     return DOMRect.fromRect({ width: 720, height: 60 + 40 * Math.min(rows, 8) });
   });
 });
@@ -161,9 +172,18 @@ function pointedAt(): string | undefined {
   return row?.textContent;
 }
 
-// What the page says of its list to the eye and to assistive technology.
-function told(): string | null {
-  return screen.getByRole("status", { hidden: false }).textContent;
+// What the page shows in the place of its list, which assistive technology can read there.
+function told(): string {
+  return screen.queryByText("見つかりません", { ignore: "[aria-hidden] *" })?.textContent ?? "";
+}
+
+// What Rust was asked to have macOS announce.
+function announced(): unknown[] {
+  return callsOf("announce").map(({ args }) => args.text);
+}
+
+async function pass(milliseconds: number) {
+  await act(() => vi.advanceTimersByTimeAsync(milliseconds));
 }
 
 function callsOf(command: string): Call[] {
@@ -607,6 +627,28 @@ test("keeps the selected item by its id when two items share a name", async () =
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: second.id } }]);
 });
 
+test("an item that lacks a permission says so, and running it is left to Rust", async () => {
+  const history = {
+    id: "command:clipboard-history",
+    name: "クリップボード履歴",
+    icon: "/a.svg",
+    ...alone,
+  };
+  answer = () => [{ ...history, lacksPermission: true }, notes];
+  await start();
+  expect(listed()).toEqual(["クリップボード履歴 許可が必要", "メモ"]);
+
+  press({ key: "Enter" });
+  expect(calls.filter(({ command }) => command === "run_item")).toEqual([
+    { command: "run_item", args: { id: history.id } },
+  ]);
+
+  // The user gave it, and Rust says that the items changed.
+  answer = () => [{ ...history, lacksPermission: false }, notes];
+  await act(() => emit("items-changed"));
+  expect(listed()).toEqual(["クリップボード履歴", "メモ"]);
+});
+
 test("names the list of items for assistive technology", async () => {
   await start();
   await show();
@@ -639,15 +681,12 @@ test("says so when nothing is found, until something is", async () => {
   await start();
   await show();
   expect(told()).toBe("");
-  // Assistive technology hears what comes into a status that is there already.
-  const status = screen.getByRole("status");
 
   await type("zz");
   expect(told()).toBe("");
 
   await type("zzz");
   expect(told()).toBe("見つかりません");
-  expect(screen.getByRole("status")).toBe(status);
 
   await type("zz");
   expect(told()).toBe("");
@@ -706,6 +745,66 @@ test.each(["", "メモ"])(
   },
 );
 
+// VoiceOver says what was typed for a second after it.
+describe("has macOS announce that nothing is found", () => {
+  beforeEach(async () => {
+    answer = (query) => (/z|めm/.test(query) ? [] : [notes]);
+    await start();
+    await show();
+    vi.useFakeTimers();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  test("once, a moment after the last letter", async () => {
+    await type("z");
+    await pass(1000);
+    await type("zz");
+    await pass(1399);
+    expect(announced()).toEqual([]);
+
+    await pass(1);
+    expect(announced()).toEqual(["見つかりません"]);
+    await pass(10_000);
+    expect(announced()).toHaveLength(1);
+
+    await type("zzz");
+    await pass(1400);
+    expect(announced()).toHaveLength(2);
+  });
+
+  test.each([
+    ["something is found", () => type("m")],
+    ["the input is emptied", () => type("")],
+    ["the launcher is hidden", () => hide()],
+  ])("but not when %s meanwhile", async (_what, change) => {
+    await type("z");
+    await pass(1399);
+    await change();
+    await pass(10_000);
+    expect(announced()).toEqual([]);
+  });
+
+  test("but not while the search for the next letter runs", async () => {
+    await type("z");
+    await pass(1399);
+    answer = () => new Promise(() => {});
+    await type("");
+    await pass(1399);
+    expect(announced()).toEqual([]);
+  });
+
+  test("but not of what is being composed, until it is done", async () => {
+    fireEvent.compositionStart(searchInput());
+    await type("めm");
+    await pass(10_000);
+    expect(announced()).toEqual([]);
+
+    await act(async () => void fireEvent.compositionEnd(searchInput()));
+    await pass(1400);
+    expect(announced()).toEqual(["見つかりません"]);
+  });
+});
+
 test("keeps the window as it is when the next composition starts as one ends", async () => {
   answer = (query) => (query === "" ? everyApp : []);
   await start();
@@ -752,6 +851,8 @@ function calculate(text: string) {
       : { state: query === "" ? "other" : "unfinished" };
 }
 
+const taken = () => callsOf("take_answer").map((call) => call.args);
+
 test("lists what a calculation comes to above the apps, selected, and copies it on Enter", async () => {
   calculate("128*30");
   answer = () => [notes];
@@ -765,22 +866,104 @@ test("lists what a calculation comes to above the apps, selected, and copies it 
     searchInput().getAttribute("aria-activedescendant"),
   );
   press({ key: "Enter" });
-  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+  expect(taken()).toEqual([{ answer: "3840", how: "copy" }]);
 
   press({ key: "ArrowDown" });
   press({ key: "Enter" });
-  expect(callsOf("copy_answer")).toHaveLength(1);
+  expect(taken()).toHaveLength(1);
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
 });
 
-test("copies what a calculation comes to on ⌘Enter too", async () => {
+test("pastes what a calculation comes to on ⌘Enter, which opens an app as Enter does", async () => {
   calculate("128*30");
+  answer = () => [notes];
   await start();
   await type("128*30");
 
   press({ key: "Enter", metaKey: true });
+  expect(taken()).toEqual([{ answer: "3840", how: "paste" }]);
 
-  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+  press({ key: "ArrowDown" });
+  press({ key: "Enter", metaKey: true });
+  expect(taken()).toHaveLength(1);
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
+});
+
+test("takes an answer once however long Enter is held, and opens nothing after it", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+
+  press({ key: "Enter" });
+  await act(async () => {});
+  press({ key: "Enter", repeat: true });
+  // The text typed before is found only now.
+  calculation = () => ({ state: "other" });
+  await act(async () => void emit("items-changed"));
+  press({ key: "Enter", repeat: true });
+
+  expect(taken()).toHaveLength(1);
+  expect(callsOf("run_item")).toEqual([]);
+});
+
+test("pastes an answer no more once the user does something else before", async () => {
+  calculate("128*30");
+  taking = () => new Promise(() => {});
+  await start();
+  await type("128*30");
+  const ways = [
+    async () => void press({ key: "ArrowDown" }),
+    () => type("128*301"),
+    async () => void fireEvent.click(screen.getByRole("option", { name: "Nova" })),
+    async () => void press({ key: "k", metaKey: true }),
+  ];
+  for (const [index, leave] of ways.entries()) {
+    await type("");
+    await type("128*30");
+    press({ key: "Enter", metaKey: true });
+    // Letting go of the keys is part of the press.
+    press({ key: "Meta" });
+    expect(callsOf("stop_taking")).toHaveLength(index);
+
+    await leave();
+    expect(taken()).toHaveLength(index + 1);
+    expect(callsOf("stop_taking")).toHaveLength(index + 1);
+  }
+});
+
+test("copies an answer whatever is pressed before Enter is up, as Command+V can be", async () => {
+  calculate("128*30");
+  taking = () => new Promise(() => {});
+  await start();
+  await type("128*30");
+
+  press({ key: "Enter" });
+  press({ key: "v", metaKey: true });
+  await type("128*30 pasted");
+
+  expect(taken()).toEqual([{ answer: "3840", how: "copy" }]);
+  expect(callsOf("stop_taking")).toEqual([]);
+});
+
+test.each([
+  [
+    "nothing came of it",
+    () => (taking = () => Promise.reject(new Error("not now"))),
+    async () => {},
+  ],
+  ["the launcher was hidden before", () => (taking = () => new Promise(() => {})), hide],
+])("can take an answer again after %s", async (_, fail, leave) => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+  fail();
+  press({ key: "Enter" });
+  await act(leave);
+
+  await type("128*30");
+  press({ key: "Enter" });
+
+  expect(taken()).toHaveLength(2);
 });
 
 test("copies what a calculation comes to on a click", async () => {
@@ -790,7 +973,7 @@ test("copies what a calculation comes to on a click", async () => {
 
   fireEvent.click(screen.getByRole("option", { name: "3,840" }));
 
-  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+  expect(taken()).toEqual([{ answer: "3840", how: "copy" }]);
 });
 
 test("copies the answer that shows when the next one has not come", async () => {
@@ -802,7 +985,7 @@ test("copies the answer that shows when the next one has not come", async () => 
 
   press({ key: "Enter" });
 
-  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+  expect(taken()).toEqual([{ answer: "3840", how: "copy" }]);
 });
 
 test("shows the input alone while a calculation is typed that finds no app", async () => {
@@ -1824,6 +2007,41 @@ test("lists what can be done with the selected app on ⌘K, with the first selec
 });
 
 test.each([
+  { name: "copies on Enter", keys: [{ key: "Enter" }], how: "copy" },
+  { name: "pastes on Enter", keys: [{ key: "ArrowDown" }, { key: "Enter" }], how: "paste" },
+  { name: "pastes on ⌘Enter", keys: [{ key: "Enter", metaKey: true }], how: "paste" },
+])("lists what can be done with an answer on ⌘K, and $name", async ({ keys, how }) => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+  await pressCommandK();
+  expect(menuItems()).toEqual(["コピー↵", "貼り付け⌘↵"]);
+  expect(document.activeElement?.textContent).toBe("コピー↵");
+  expect(callsOf("item_actions")).toEqual([]);
+
+  for (const key of keys) await pressInMenu(key);
+
+  expect(taken()).toEqual([{ answer: "3840", how }]);
+  // Nothing may come of it, as when a window of Hako is in front.
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(searchInput());
+});
+
+test("keeps the actions of an answer until it is taken, and takes nothing once they close", async () => {
+  calculate("128*30");
+  taking = () => new Promise(() => {});
+  await start();
+  await type("128*30");
+  await pressCommandK();
+  await pressInMenu({ key: "Enter", metaKey: true });
+  expect(menu()).not.toBeNull();
+
+  await pressInMenu({ key: "Escape" });
+  expect(menu()).toBeNull();
+  expect(callsOf("stop_taking")).toHaveLength(1);
+});
+
+test.each([
   ["quit", 0],
   ["forceQuit", 1],
 ])("asks Rust for %s, once however long Enter is held", async (action, steps) => {
@@ -1977,18 +2195,6 @@ test("opens no actions when text was typed before they are there", async () => {
   expect(menu()).toBeNull();
   press({ key: "Enter" });
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
-});
-
-test("opens no actions for what a calculation comes to, and still copies it", async () => {
-  calculate("128*30");
-  await start();
-  await type("128*30");
-
-  await pressCommandK();
-  expect(menu()).toBeNull();
-  press({ key: "Enter" });
-  expect(callsOf("item_actions")).toEqual([]);
-  expect(callsOf("copy_answer")).toHaveLength(1);
 });
 
 test("opens no actions with no app selected, and none while an input method composes", async () => {

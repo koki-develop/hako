@@ -3,15 +3,13 @@ import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { hotkeyOf, usedBy } from "../actions";
 import type { InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
-import { isPressed, OPEN_ACTIONS } from "./keys";
+import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
 import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./hotkey.css";
 
 // How long the hotkey that was chosen is shown, for the user to see that it was.
 const CHOSEN_MS = 1000;
-// These alone do nothing: another key comes with them.
-const MODIFIERS = ["Meta", "Control", "Alt", "Shift"];
 
 type Props = {
   // What the app is called.
@@ -46,7 +44,7 @@ export function ChooseHotkey(props: Props) {
     // Before the input hears of the key, which does there what it always does, but for
     // those that only close this.
     function closeOnKey(event: KeyboardEvent) {
-      if (MODIFIERS.includes(event.key)) return;
+      if (isModifier(event)) return;
       if (["Escape", "Enter"].includes(event.key) || isPressed(event, OPEN_ACTIONS)) {
         event.preventDefault();
         event.stopPropagation();

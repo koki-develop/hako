@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { selectionStep } from "../keys";
-import { isPressed, OPEN_ACTIONS, type Shortcut } from "./keys";
+import { ENTER, isPressed, OPEN_ACTIONS, type Shortcut } from "./keys";
 import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./actions.css";
@@ -13,7 +13,7 @@ export type Action = {
   shortcut?: Shortcut;
   // What it does cannot be taken back.
   danger?: boolean;
-  // A line sets it apart from the one before.
+  // Has a line above it, between it and the actions before.
   apart?: boolean;
   run: () => void;
 };
@@ -65,10 +65,9 @@ export function Actions({ actions, question, first = 0, onBack, onClose }: Props
     }
 
     const opens = isPressed(event, OPEN_ACTIONS);
-    const pressed =
-      event.key === "Enter"
-        ? actions[selected]
-        : actions.find(({ shortcut }) => shortcut && isPressed(event, shortcut));
+    const pressed = isPressed(event, ENTER)
+      ? actions[selected]
+      : actions.find(({ shortcut }) => shortcut && isPressed(event, shortcut));
     if (!opens && !pressed) return;
     event.preventDefault();
     // A key held down does what it does once.

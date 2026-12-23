@@ -5,6 +5,8 @@ import Foundation
 public struct LauncherView: CustomStringConvertible {
     /// What the input holds.
     public let input: String
+    /// What the input says while it is empty, which tells the screens apart.
+    public let placeholder: String
     /// The names in the rows the page has drawn.
     public let names: [String]
     /// How many of them are in the window from top to bottom.
@@ -25,7 +27,7 @@ public struct LauncherView: CustomStringConvertible {
     public var drawn: Int { names.count }
 
     public var description: String {
-        "input=\(input) drawn=\(drawn) names=\(names) whole=\(whole) first=\(first) selected=\(selected)"
+        "input=\(input) placeholder=\(placeholder) drawn=\(drawn) names=\(names) whole=\(whole) first=\(first) selected=\(selected)"
             + " selected_whole=\(selectedWhole ? 1 : 0)"
             + " points_at_selected=\(pointsAtSelected ? 1 : 0) expanded=\(expanded ? 1 : 0)"
     }
@@ -41,6 +43,7 @@ public enum Accessibility {
         let pointedAt = attribute(launcher.input, "AXSelectedChildren") as? [AXUIElement] ?? []
         return LauncherView(
             input: attribute(launcher.input, "AXValue") as? String ?? "",
+            placeholder: attribute(launcher.input, "AXPlaceholderValue") as? String ?? "",
             names: launcher.rows.map(name),
             whole: whole.count,
             first: whole.first.map(name) ?? "",
@@ -77,6 +80,27 @@ public enum Accessibility {
         guard let launcher = read(hako), let row = launcher.rows.first(where: launcher.isWhole)
         else { return nil }
         return CGPoint(x: launcher.bounds.minX + 4, y: frame(row).midY)
+    }
+
+    /// Whether the words are anywhere in the launcher, on their own or with others.
+    public static func launcher(of hako: Hako, says words: String) -> Bool {
+        func says(_ element: AXUIElement) -> Bool {
+            ["AXTitle", "AXValue", "AXDescription"].contains {
+                (attribute(element, $0) as? String)?.contains(words) == true
+            } || children(element).contains(where: says)
+        }
+        return window(of: hako).map(says) ?? false
+    }
+
+    /// The texts the launcher draws, each by itself. The title of its page is none.
+    public static func texts(in hako: Hako) -> [String] {
+        func texts(_ element: AXUIElement) -> [String] {
+            if attribute(element, "AXRole") as? String == "AXStaticText" {
+                return [attribute(element, "AXValue") as? String ?? ""]
+            }
+            return children(element).flatMap(texts)
+        }
+        return window(of: hako).map(texts) ?? []
     }
 
     /// What the list of actions says, one action to an element, or nil while it is

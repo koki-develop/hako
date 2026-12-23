@@ -5,7 +5,7 @@
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use log::Level;
 
 use super::image::Image;
 use super::message::{self, Content, End, Received};
+use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::watch::Found;
 use crate::usage;
@@ -42,7 +43,17 @@ pub enum What {
 
 pub struct Recorder {
     reading: Arc<Mutex<Reading>>,
-    found: Sender<(Found, i64)>,
+    on_the_way: OnTheWay,
+    unread: Arc<Unread>,
+    next: Sender<Next>,
+}
+
+/// What gets into the history next, in the order it came.
+enum Next {
+    /// A copy to read, found at that time.
+    Read(Found, i64, Counted),
+    /// What is known already.
+    Keep(Copied, Counted),
 }
 
 #[derive(Default)]
@@ -52,27 +63,64 @@ struct Reading {
     process: Option<Child>,
 }
 
+/// How many copies were found and are not read yet. Each is gone from the
+/// clipboard once something else is put there.
+#[derive(Default)]
+pub struct Unread {
+    count: Mutex<usize>,
+    changed: Condvar,
+}
+
+impl Unread {
+    /// Waits until every copy is read, or not worth reading any more, but not
+    /// longer than `limit`.
+    pub fn wait(&self, limit: Duration) {
+        let count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = self
+            .changed
+            .wait_timeout_while(count, limit, |count| *count > 0);
+    }
+
+    fn change(&self, change: impl FnOnce(&mut usize)) {
+        change(&mut self.count.lock().unwrap_or_else(PoisonError::into_inner));
+        self.changed.notify_all();
+    }
+}
+
 impl Recorder {
     /// `command` starts the process that reads the copy with a count, and
     /// `keep` gets what was read. It holds up the copies after it, so it is to
-    /// hand on what takes long.
+    /// hand on what takes long. A copy is counted in `on_the_way` until then.
     pub fn new(
         command: impl Fn(i64) -> Command + Send + 'static,
+        on_the_way: OnTheWay,
         mut keep: impl FnMut(Copied) + Send + 'static,
     ) -> Recorder {
         let reading = Arc::new(Mutex::new(Reading::default()));
-        let (sender, copies) = mpsc::channel::<(Found, i64)>();
+        let (sender, copies) = mpsc::channel();
         let shared = Arc::clone(&reading);
+        let unread = Arc::<Unread>::default();
+        let left = Arc::clone(&unread);
         thread::spawn(move || {
-            for (found, at) in copies {
+            for next in copies {
+                let (found, at, _counted) = match next {
+                    Next::Read(found, at, counted) => (found, at, counted),
+                    Next::Keep(copied, _counted) => {
+                        keep(copied);
+                        continue;
+                    }
+                };
                 if let Some(copied) = read_one(&shared, command(found.count), found, at) {
                     keep(copied);
                 }
+                left.change(|count| *count -= 1);
             }
         });
         Recorder {
             reading,
-            found: sender,
+            on_the_way,
+            unread,
+            next: sender,
         }
     }
 
@@ -87,8 +135,29 @@ impl Recorder {
                 log::error!("could not stop reading the copy before: {error}");
             }
         }
+        self.unread.change(|count| *count += 1);
         // It fails only once the thread panicked, which is in the record.
-        let _ = self.found.send((found, usage::now()));
+        let counted = self.on_the_way.count();
+        let _ = self.next.send(Next::Read(found, usage::now(), counted));
+    }
+
+    /// Keeps text that needs no reading, after every copy made before it.
+    pub fn keep(&self, text: &str, source: &str) {
+        let copied = Copied {
+            what: What::Text {
+                contents: vec![Content::text(text)],
+                whole: true,
+            },
+            source: Some(source.to_owned()),
+            at: usage::now(),
+        };
+        let counted = self.on_the_way.count();
+        // As above.
+        let _ = self.next.send(Next::Keep(copied, counted));
+    }
+
+    pub fn unread(&self) -> Arc<Unread> {
+        Arc::clone(&self.unread)
     }
 }
 
@@ -394,7 +463,7 @@ mod tests {
         command: impl Fn(i64) -> Command + Send + 'static,
     ) -> (Recorder, Receiver<Copied>) {
         let (keep, kept) = channel();
-        let recorder = Recorder::new(command, move |copied| {
+        let recorder = Recorder::new(command, OnTheWay::default(), move |copied| {
             let _ = keep.send(copied);
         });
         (recorder, kept)
@@ -440,6 +509,40 @@ mod tests {
                 contents: vec![text],
                 whole: true
             }
+        );
+    }
+
+    #[test]
+    fn keeps_text_of_hako_without_reading_after_the_copies_before_it() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(READS));
+        recorder.keep("25.4 cm", "me.koki.hako");
+        assert_eq!(next(&kept), (b"text".to_vec(), true, safari()));
+        let hako = Some("me.koki.hako".to_owned());
+        assert_eq!(next(&kept), (b"25.4 cm".to_vec(), true, hako));
+    }
+
+    #[test]
+    fn a_copy_is_waited_for_until_it_is_read_but_not_longer() {
+        let (recorder, kept) = recorder();
+        let unread = recorder.unread();
+        // There is nothing to wait for.
+        unread.wait(PATIENCE);
+
+        recorder.read(found(READS));
+        unread.wait(PATIENCE);
+        assert!(kept.try_recv().is_ok());
+
+        recorder.read(found(HANGS));
+        let started = Instant::now();
+        unread.wait(Duration::from_millis(50));
+        assert!(started.elapsed() < PATIENCE);
+        // The next copy ends the one that hangs, and is read then.
+        recorder.read(found(READS));
+        unread.wait(PATIENCE);
+        assert_eq!(
+            kept.try_iter().last().map(|copied| copied.source),
+            Some(safari())
         );
     }
 

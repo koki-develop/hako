@@ -5,6 +5,7 @@ import type { ComponentType } from "react";
 
 import type { Settings } from "../useSettings";
 import Apps from "./Apps";
+import ClipboardHistory from "./ClipboardHistory";
 import General from "./General";
 
 // What the page of a category gets: its name, the settings, and how to change them.
@@ -33,5 +34,11 @@ export const categories: readonly [Category, ...Category[]] = [
     name: "アプリ",
     icon: "M3.2 2h2.4a1.2 1.2 0 0 1 1.2 1.2v2.4a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 5.6V3.2A1.2 1.2 0 0 1 3.2 2M10.4 2h2.4A1.2 1.2 0 0 1 14 3.2v2.4a1.2 1.2 0 0 1-1.2 1.2h-2.4a1.2 1.2 0 0 1-1.2-1.2V3.2A1.2 1.2 0 0 1 10.4 2M3.2 9.2h2.4a1.2 1.2 0 0 1 1.2 1.2v2.4A1.2 1.2 0 0 1 5.6 14H3.2A1.2 1.2 0 0 1 2 12.8v-2.4a1.2 1.2 0 0 1 1.2-1.2M10.4 9.2h2.4a1.2 1.2 0 0 1 1.2 1.2v2.4a1.2 1.2 0 0 1-1.2 1.2h-2.4a1.2 1.2 0 0 1-1.2-1.2v-2.4a1.2 1.2 0 0 1 1.2-1.2",
     Page: Apps,
+  },
+  {
+    key: "clipboardHistory",
+    name: "クリップボード履歴",
+    icon: "M5.6 2.9H4.4A1.4 1.4 0 0 0 3 4.3v8.3A1.4 1.4 0 0 0 4.4 14h7.2a1.4 1.4 0 0 0 1.4-1.4V4.3a1.4 1.4 0 0 0-1.4-1.4h-1.2M6.6 1.7h2.8a1 1 0 0 1 1 1v.7a1 1 0 0 1-1 1H6.6a1 1 0 0 1-1-1v-.7a1 1 0 0 1 1-1M5.7 7.6h4.6M5.7 10.4h4.6",
+    Page: ClipboardHistory,
   },
 ];

@@ -3,17 +3,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { How } from "../backend";
 import { useChoosing } from "../useChoosing";
 import { type Action, Actions } from "./Actions";
-import { actOnItem, hotkeyOfItem, type ItemAction, type ItemHotkey } from "./backend";
+import { hotkeyOfItem, type ItemHotkey } from "./backend";
 import { ChooseHotkey } from "./ChooseHotkey";
-import type { OpenActions } from "./useItemActions";
-
-const ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger">> = {
-  quit: { name: "終了" },
-  forceQuit: { name: "強制終了", danger: true },
-};
 
 type Props = {
-  open: OpenActions;
+  // What the app is called.
+  name: string;
+  hotkey: ItemHotkey;
+  // What else can be done with it.
+  others: Action[];
   onClose: () => void;
   // Has the keyboard go back to the search while the hotkey chosen is shown.
   onChosen: () => void;
@@ -21,25 +19,9 @@ type Props = {
   onResize: () => void;
 };
 
-// What can be done with an item of the launcher. Rust hides the launcher as it does
-// one, which closes the list. The hotkey alone is chosen here.
-export function ItemActions({ open: { hit, actions, hotkey }, ...props }: Props) {
-  const { onClose } = props;
-  const listed = actions.map((action) => ({
-    ...ACTIONS[action],
-    run: () => void actOnItem(hit.id, action),
-  }));
-  if (hotkey) return <WithHotkey name={hit.name} hotkey={hotkey} listed={listed} {...props} />;
-  return <Actions actions={listed} onBack={onClose} onClose={onClose} />;
-}
-
-type WithHotkeyProps = Omit<Props, "open"> & {
-  name: string;
-  hotkey: ItemHotkey;
-  listed: Action[];
-};
-
-function WithHotkey({ name, hotkey: { id, hotkey }, listed, ...props }: WithHotkeyProps) {
+// What can be done with an app, its hotkey among it, which is chosen in the place of
+// the list.
+export function HotkeyActions({ name, hotkey: { id, hotkey }, others, ...props }: Props) {
   const { onClose, onChosen, onResize } = props;
   const [now, setNow] = useState(hotkey);
   const [step, setStep] = useState<"list" | "choosing" | "chosen">("list");
@@ -77,7 +59,7 @@ function WithHotkey({ name, hotkey: { id, hotkey }, listed, ...props }: WithHotk
   }
 
   if (step === "list") {
-    const apart = listed.length > 0;
+    const apart = others.length > 0;
     const last = {
       name: now === null ? "ホットキーを設定…" : "ホットキーを変更…",
       apart,
@@ -85,8 +67,8 @@ function WithHotkey({ name, hotkey: { id, hotkey }, listed, ...props }: WithHotk
     };
     return (
       <Actions
-        actions={[...listed, last]}
-        first={back ? listed.length : 0}
+        actions={[...others, last]}
+        first={back ? others.length : 0}
         onBack={onClose}
         onClose={onClose}
       />

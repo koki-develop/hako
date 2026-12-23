@@ -5,8 +5,7 @@
 //! What was read is written in the history (`history.rs`) by `keeper.rs`, and
 //! images are made smaller for the list after that (`convert.rs`). Of a file
 //! it is kept where it is, and what `files.rs` finds it with once it was moved.
-//! Nothing starts it yet: the history begins once there is a window to see it
-//! in and remove from, which `screen.rs` is for.
+//! `screen.rs` starts it, and shows what is kept.
 
 mod convert;
 mod files;
@@ -15,13 +14,19 @@ mod image;
 mod keeper;
 mod kind;
 mod message;
+mod on_the_way;
 mod pictures;
 mod platform;
+mod put;
 mod read;
 mod recorder;
 pub mod screen;
 mod search;
 mod shown;
+pub mod take;
+mod taking;
+mod tidying;
+mod view;
 mod watch;
 
 use std::path::Path;
@@ -36,8 +41,15 @@ pub use read::read_if_asked;
 pub use watch::Access;
 
 use history::{History, TeamKeychain};
-use recorder::Recorder;
+use keeper::News;
+use on_the_way::OnTheWay;
+use recorder::{Recorder, Unread};
 use watch::{Found, Watch};
+
+use crate::permissions::Permission;
+
+/// What the history cannot be used without.
+pub const NEEDED: [Permission; 2] = [Permission::ControlApps, Permission::ReadClipboard];
 
 /// How often Hako looks whether something was copied.
 const INTERVAL: Duration = Duration::from_millis(500);
@@ -46,49 +58,62 @@ const INTERVAL: Duration = Duration::from_millis(500);
 const FOLDER: &str = "clipboard";
 
 /// Following what is copied, from when it was made.
-#[expect(dead_code, reason = "the clipboard history is to start it")]
-pub struct Clipboard(Arc<Mutex<Following>>);
+pub struct Clipboard {
+    following: Arc<Mutex<Following>>,
+    on_the_way: OnTheWay,
+}
 
 struct Following {
     /// Set once nothing can be kept any more.
     stopped: Arc<AtomicBool>,
     watch: Watch,
     recorder: Recorder,
-    access: Access,
+    /// Whether macOS lets Hako read what is copied, and whether it did at the last
+    /// copy.
+    is_allowed: Box<dyn Fn() -> bool + Send>,
+    was_allowed: bool,
 }
 
-#[expect(dead_code, reason = "the clipboard history is to start it")]
 impl Clipboard {
-    /// Keeps each copy made from now on in the history that `open` opens, on a
-    /// thread of its own, and tells `converted` the number of each clip that has
-    /// a new smaller image. Called on the main thread.
+    /// Keeps each copy made from now on in the history that `open` opens, while
+    /// `is_allowed`, and tells what becomes of it. The history is opened and told of
+    /// on threads of their own, and the rest is on the main thread, as this is.
     pub fn follow(
         open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
-        converted: impl Fn(i64) + Send + 'static,
+        is_allowed: impl Fn() -> bool + Send + 'static,
+        tell: impl Fn(News) + Send + Sync + 'static,
     ) -> std::io::Result<Clipboard> {
         let executable = std::env::current_exe()?;
         let stopped = Arc::new(AtomicBool::new(false));
-        let stop = {
+        let tell = {
             let stopped = Arc::clone(&stopped);
-            move || stopped.store(true, Ordering::Relaxed)
+            move |news| {
+                if matches!(news, News::Broke) {
+                    stopped.store(true, Ordering::Relaxed);
+                }
+                tell(news);
+            }
         };
+        let on_the_way = OnTheWay::default();
         let recorder = Recorder::new(
             {
                 let executable = executable.clone();
                 move |count| recorder::this_executable(&executable, count)
             },
+            on_the_way.clone(),
             keeper::keep_in(
                 open,
                 move || convert::this_executable(&executable),
-                converted,
-                stop,
+                on_the_way.clone(),
+                tell,
             ),
         );
         let following = Arc::new(Mutex::new(Following {
             stopped,
             watch: Watch::new(platform::count(), platform::in_front()),
             recorder,
-            access: platform::access(),
+            was_allowed: is_allowed(),
+            is_allowed: Box::new(is_allowed),
         }));
         let (looked, came) = (Arc::clone(&following), Arc::clone(&following));
         platform::follow(
@@ -96,13 +121,35 @@ impl Clipboard {
             move || lock(&looked).look(),
             move |app| lock(&came).came_to_front(app),
         );
-        Ok(Clipboard(following))
+        Ok(Clipboard {
+            following,
+            on_the_way,
+        })
+    }
+
+    /// Whether something that was copied is yet to be written.
+    pub fn is_keeping(&self) -> bool {
+        self.on_the_way.is_any()
+    }
+
+    /// Finds a copy that was just made, and not only at the next time to look, and
+    /// gives what tells when it is read. Called on the main thread.
+    pub fn look(&self) -> Arc<Unread> {
+        let mut following = lock(&self.following);
+        following.look();
+        following.recorder.unread()
     }
 
     /// Hako put something on the clipboard itself, which left it at `count`.
     /// Called on the main thread, before it does anything else.
     pub fn put(&self, count: i64) {
-        lock(&self.0).watch.put(count);
+        lock(&self.following).watch.put(count);
+    }
+
+    /// Keeps text that Hako put on the clipboard and that is not from the history, like
+    /// a copy made in the app `source`, which is Hako. Called on the main thread.
+    pub fn keep(&self, text: &str, source: &str) {
+        lock(&self.following).keep(text, source);
     }
 }
 
@@ -112,18 +159,24 @@ impl Following {
         if self.stopped.load(Ordering::Relaxed) {
             return false;
         }
-        let found = self
-            .watch
-            .look(platform::count(), || access_now(&mut self.access));
+        let found = self.watch.look(platform::count(), || {
+            is_allowed_now(&self.is_allowed, &mut self.was_allowed)
+        });
         self.read(found);
         true
     }
 
     fn came_to_front(&mut self, app: Option<String>) {
-        let found = self
-            .watch
-            .came_to_front(app, platform::count(), || access_now(&mut self.access));
+        let found = self.watch.came_to_front(app, platform::count(), || {
+            is_allowed_now(&self.is_allowed, &mut self.was_allowed)
+        });
         self.read(found);
+    }
+
+    fn keep(&mut self, text: &str, source: &str) {
+        if is_allowed_now(&self.is_allowed, &mut self.was_allowed) {
+            self.recorder.keep(text, source);
+        }
     }
 
     fn read(&self, found: Option<Found>) {
@@ -133,14 +186,15 @@ impl Following {
     }
 }
 
-/// What macOS says now, which is recorded when it is not what it said before.
-fn access_now(before: &mut Access) -> Access {
-    let access = platform::access();
-    if access != *before {
-        record_access(access);
-        *before = access;
+/// Whether what is copied is read now, which is recorded when it was not before,
+/// or no longer is.
+fn is_allowed_now(is_allowed: impl Fn() -> bool, before: &mut bool) -> bool {
+    let now = is_allowed();
+    if now != *before {
+        log::info!("macOS lets Hako read what is copied from now on: {now}");
+        *before = now;
     }
-    access
+    now
 }
 
 fn lock(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
@@ -148,15 +202,16 @@ fn lock(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
 }
 
 /// Opens the history in Hako's data folder. It reads the whole file, which
-/// takes a second or two when much was copied, so not on the main thread.
-pub fn open(data_folder: &Path, now: i64) -> Result<History, String> {
+/// takes a second or two when much was copied, so not on the main thread, and only
+/// after the first database (`store::AfterFirst`).
+fn open(data_folder: &Path, now: i64) -> Result<History, String> {
     History::open(&data_folder.join(FOLDER), &TeamKeychain::HISTORY, now)
 }
 
 /// Records whether macOS lets Hako read what is copied. Called on the main
 /// thread.
 pub fn record_whether_allowed() {
-    record_access(access());
+    log::info!("reading what other apps copied: {:?}", access());
 }
 
 /// What macOS lets Hako do with what other apps copied. Called on the main
@@ -173,10 +228,6 @@ pub fn ask_by_reading() {
     platform::read_any();
 }
 
-fn record_access(access: Access) {
-    log::info!("reading what other apps copied: {access:?}");
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,12 +239,36 @@ mod tests {
         let mut following = Following {
             stopped: Arc::clone(&stopped),
             watch: Watch::new(platform::count(), None),
-            recorder: Recorder::new(recorder::testing::plays, |_| {}),
-            access: Access::NoSetting,
+            recorder: Recorder::new(recorder::testing::plays, OnTheWay::default(), |_| {}),
+            is_allowed: Box::new(|| true),
+            was_allowed: true,
         };
         assert!(following.look());
         stopped.store(true, Ordering::Relaxed);
         assert!(!following.look());
+    }
+
+    #[test]
+    fn keeps_text_of_hako_only_while_it_may_read_what_is_copied() {
+        let (send, kept) = std::sync::mpsc::channel();
+        let allowed = Arc::new(AtomicBool::new(false));
+        let is_allowed = Arc::clone(&allowed);
+        let mut following = Following {
+            stopped: Arc::default(),
+            watch: Watch::new(platform::count(), None),
+            recorder: Recorder::new(
+                recorder::testing::plays,
+                OnTheWay::default(),
+                move |copied| send.send(copied.source).unwrap(),
+            ),
+            is_allowed: Box::new(move || is_allowed.load(Ordering::Relaxed)),
+            was_allowed: false,
+        };
+        following.keep("25.4 cm", "not allowed");
+        allowed.store(true, Ordering::Relaxed);
+        following.keep("25.4 cm", "allowed");
+        let source = kept.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(source.as_deref(), Some("allowed"));
     }
 
     // The tests are not signed with Hako's profile, and nor is a build made by

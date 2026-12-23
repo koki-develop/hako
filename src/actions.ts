@@ -1,7 +1,10 @@
 import type { Action, InUse } from "./backend";
 
 // What each action is called beside a hotkey it has.
-const names: Record<Action, string> = { launcher: "ランチャー" };
+const names: Record<Action, string> = {
+  launcher: "ランチャー",
+  clipboardHistory: "クリップボード履歴",
+};
 
 // Says why the keys that were pressed did not become the hotkey, with the name of
 // what has them apart from the text around it. A name in the letters of Japanese has

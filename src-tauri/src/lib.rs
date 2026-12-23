@@ -3,26 +3,20 @@ mod autostart;
 mod beep;
 mod bundle;
 mod calculation;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing starts the clipboard history yet (DEV-420)"
-    )
-)]
 mod clipboard;
 mod commands;
-mod copying;
 mod dialog;
 mod displays;
 mod hotkey;
 mod icon;
 mod icons;
 mod items;
+mod keyboard;
 mod launcher;
 mod logging;
 mod menu;
 mod opening;
+mod panel;
 mod permissions;
 mod placement;
 mod preferences;
@@ -121,8 +115,11 @@ pub fn run() {
             usage,
         ))
         .manage(clipboard::screen::State::default())
+        .manage(clipboard::take::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
+        .manage(permissions::AfterClosing::default())
+        .manage(permissions::Needed::default())
         .manage(permissions::steps::State::default())
         .manage(welcome::State::default())
         .manage(windows::State::default())
@@ -144,6 +141,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
+            launcher::announce,
             launcher::launcher_ready,
             launcher::launcher_drawn,
             launcher::launcher_turned,
@@ -153,12 +151,14 @@ pub fn run() {
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::take::take_clip,
+            clipboard::take::take_answer,
+            clipboard::take::stop_taking,
             items::search_items,
             items::run_item,
             items::item_actions,
             items::act_on_item,
             items::refresh_items,
-            copying::copy_answer,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,
@@ -176,6 +176,7 @@ pub fn run() {
             permissions::read_permissions,
             permissions::press_permission,
             permissions::leave_permissions,
+            permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
             permissions::steps::steps_finished,
@@ -186,6 +187,7 @@ pub fn run() {
             launcher::on_window_event(window, event);
             windows::on_window_event(window, event);
             welcome::on_window_event(window, event);
+            permissions::on_window_event(window, event);
         })
         .setup(move |app| {
             let app = app.handle();
@@ -219,7 +221,8 @@ pub fn run() {
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);
-            remember(app, &remembered);
+            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
+            clipboard::screen::start(app, &after_first);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.

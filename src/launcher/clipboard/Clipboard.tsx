@@ -9,14 +9,18 @@ import {
   deleteAllClips,
   deleteClip,
   hideLauncher,
+  type How,
   onLauncherShown,
   searchClips,
+  takeClip,
 } from "../backend";
-import { isPressed, OPEN_ACTIONS, type Shortcut } from "../keys";
+import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "../keys";
 import { Listbox } from "../Listbox";
+import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
 import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
+import { useTaking } from "../useTaking";
 import { answered, clipsOf, fresh, type Listed, selectedClip } from "./clips";
 import { Line } from "./Line";
 import { copiedAt } from "./time";
@@ -28,13 +32,23 @@ import "./style.css";
 
 const LIST_ID = "clips";
 const DELETE: Shortcut = { key: "x", name: "⌘X" };
+// What takes a clip out of the history, in the order the actions list it.
+const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
+  { how: "paste", name: "貼り付け", shortcut: ENTER },
+  {
+    how: "pasteTextAlone",
+    name: "文字だけ貼り付け",
+    shortcut: { key: "enter", held: "shift", name: "⇧↵" },
+  },
+  { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
+];
 // How much of the text in sight stays there when it is scrolled by a page.
 const PAGE = 0.9;
 
 // The actions that are open: what can be done with a clip, which stays the one
-// that was selected as they opened, or whether to delete everything, however much
-// that was then.
-type Open = { of: "clip"; clip: Clip } | { of: "all"; clip: Clip; total: number };
+// that was selected as they opened, styled or not, or whether to delete everything,
+// however much that was then.
+type Open = { clip: Clip; styled: boolean } & ({ of: "clip" } | { of: "all"; total: number });
 
 type Props = { first: First; changes: number; visible: boolean };
 
@@ -44,6 +58,8 @@ type Props = { first: First; changes: number; visible: boolean };
 // `changes` counts how often the history has changed.
 export function Clipboard({ first, changes, visible }: Props) {
   const [query, setQuery] = useState("");
+  // Whether an input method is composing what is typed.
+  const [composing, setComposing] = useState(false);
   const [listed, setListed] = useState<Listed>(() => fresh("", first.clips));
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -54,8 +70,15 @@ export function Clipboard({ first, changes, visible }: Props) {
   const queryRef = useRef("");
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
+  const { take, stop } = useTaking();
   // Whether something is being deleted, until the list is without it.
   const deleting = useRef(false);
+  // Whether the user has done anything here. Until then, what was copied just before
+  // the page turned is selected once it is kept, as it is most likely what they want.
+  const touched = useRef(false);
+  const touch = () => {
+    touched.current = true;
+  };
 
   const search = useCallback(
     async (text: string) => {
@@ -64,9 +87,10 @@ export function Clipboard({ first, changes, visible }: Props) {
       const answer = await searchClips(text);
       if (asked !== searchCount.current) return;
       see();
-      setListed((current) => answered(current, text, answer));
+      const lateUntil = touched.current ? undefined : first.turnedAt;
+      setListed((current) => answered(current, text, answer, lateUntil));
     },
-    [see],
+    [see, first],
   );
 
   useEffect(() => {
@@ -125,28 +149,48 @@ export function Clipboard({ first, changes, visible }: Props) {
     if (open.of === "all") {
       return [
         { name: "すべて削除", danger: true, run: removeAll },
-        { name: "キャンセル", run: () => setOpen({ of: "clip", clip: open.clip }) },
+        { name: "キャンセル", run: () => setOpen({ ...open, of: "clip" }) },
       ];
     }
-    const { clip } = open;
+    const { clip, styled } = open;
+    const takes = TAKES.filter(({ how }) => how !== "pasteTextAlone" || styled);
     return [
-      { name: "削除", shortcut: DELETE, danger: true, run: () => removeClip(clip) },
+      ...takes.map(({ how, name, shortcut }) => ({
+        name,
+        shortcut,
+        run: () => {
+          close();
+          void take(() => takeClip(clip.id, how));
+        },
+      })),
+      { name: "削除", shortcut: DELETE, danger: true, apart: true, run: () => removeClip(clip) },
       {
         name: "すべて削除…",
         danger: true,
-        run: () => setOpen({ of: "all", clip, total: totalOf(listed.answer) }),
+        run: () => setOpen({ ...open, of: "all", total: totalOf(listed.answer) }),
       },
     ];
   }
 
   function toggleActions() {
+    touched.current = true;
+    stop();
     if (open) close();
-    else if (selected) setOpen({ of: "clip", clip: selected });
+    else if (selected) setOpen({ of: "clip", clip: selected, styled: whole?.styled ?? false });
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     settle();
+    touched.current = true;
     if (isComposing(event.nativeEvent)) return;
+
+    const pressed = TAKES.find(({ shortcut }) => isPressed(event, shortcut));
+    if (pressed) {
+      event.preventDefault();
+      if (!event.repeat && selected) void take(() => takeClip(selected.id, pressed.how));
+      return;
+    }
+    if (event.key !== "Enter" && !isModifier(event)) stop();
 
     if (event.key === "Escape") {
       event.preventDefault();
@@ -184,6 +228,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   const pointedAt = visible && selected ? rowId(selected) : undefined;
   usePointAt(inputRef, pointedAt);
   const nothing = nothingToShow(listed.answer);
+  useAnnounce(visible && !composing ? nothing : undefined, query);
 
   return (
     <div className="launcher clipboard" data-pointer={pointerMoved ? "" : undefined}>
@@ -199,9 +244,13 @@ export function Clipboard({ first, changes, visible }: Props) {
         placeholder="クリップボード履歴"
         value={query}
         onChange={(event) => {
+          touched.current = true;
+          stop();
           setQuery(event.target.value);
           void search(event.target.value);
         }}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
         onKeyDown={handleKeyDown}
         // The history is searched by typing into this input.
         // react-doctor-disable-next-line react-doctor/no-autofocus
@@ -212,9 +261,7 @@ export function Clipboard({ first, changes, visible }: Props) {
         autoCapitalize="off"
       />
       <div className="clipboard-body" aria-hidden={!visible}>
-        <p className="nothing" role="status">
-          {nothing}
-        </p>
+        {nothing && <p className="nothing">{nothing}</p>}
         {selected && (
           <>
             <Listbox
@@ -223,10 +270,17 @@ export function Clipboard({ first, changes, visible }: Props) {
               visible={visible}
               view={listed.view}
               listRef={listRef}
-              onScroll={() => see()}
+              onScroll={() => {
+                touched.current = true;
+                see();
+              }}
               row={(index) => ({
                 id: rowId(clips[index]),
-                onClick: () => see(index - listed.view.selected),
+                onClick: () => {
+                  touched.current = true;
+                  stop();
+                  see(index - listed.view.selected);
+                },
                 content: (
                   <Line
                     clip={clips[index]}
@@ -235,7 +289,7 @@ export function Clipboard({ first, changes, visible }: Props) {
                 ),
               })}
             />
-            <div className="selected">
+            <div className="selected" onWheel={touch} onPointerDown={touch}>
               {/* Each clip has its own, so that it starts at its top. */}
               <Whole
                 key={selected.id}
@@ -269,7 +323,7 @@ export function Clipboard({ first, changes, visible }: Props) {
             question={
               open.of === "all" ? `${open.total} 件の履歴をすべて削除しますか？` : undefined
             }
-            onBack={() => (open.of === "all" ? setOpen({ of: "clip", clip: open.clip }) : close())}
+            onBack={() => (open.of === "all" ? setOpen({ ...open, of: "clip" }) : close())}
             onClose={close}
           />
         )}
