@@ -61,10 +61,7 @@ extension Checks {
                     try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
-                    try await wait(for: "TextEdit comes to the front", in: hako) {
-                        (try? Desktop.frontmostApp()) == "TextEdit"
-                    }
-                    try check(TextEdit.process() != nil, "TextEdit waits for an answer")
+                    try await TextEdit.waitToAskInFront(in: hako)
                     try await Keyboard.press(.delete, .maskCommand)
                     try await waitGone(hako, "TextEdit takes the answer from the keyboard")
                 }
@@ -126,6 +123,7 @@ private func discardingOnFailure(_ hako: Hako? = nil, _ body: () async throws ->
         try? TextEdit.activate()
         // Asks when it did not yet.
         try? await Keyboard.press(.w, .maskCommand)
+        try? await TextEdit.waitToAskInFront()
         try? await Keyboard.press(.delete, .maskCommand)
         throw error
     }
