@@ -85,10 +85,10 @@ extension Checks {
         func opened() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(start: .opened, before: before) { hako in
-                try await Launcher.waitShownInFront(hako, "opening Hako shows the launcher")
+                try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
                 try await escapeAndType("2", hako, holding: "12")
                 try hako.openAgain()
-                try await Launcher.waitShownInFront(
+                try await Launcher.waitShownOnceOpened(
                     hako, "opening Hako again shows the launcher")
                 try await escapeAndType("3", hako, holding: "123")
                 try await showAndType(hako)
@@ -106,7 +106,7 @@ extension Checks {
                 try TextEdit.place(try await Desktop.usableArea())
             }
             try await withHako(start: .opened, before: before) { hako in
-                try await Launcher.waitShownInFront(hako, "opening Hako shows the launcher")
+                try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
                 switch click {
                 case .menuBar: try await Pointer.click(at: Desktop.emptyMenuBar())
                 case .command: try await Pointer.click(at: besideTheLauncher(hako), .maskCommand)

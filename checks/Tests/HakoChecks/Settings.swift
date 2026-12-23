@@ -156,7 +156,7 @@ extension Checks {
         func hiddenWhenOpened() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, start: .opened, before: before) { hako in
-                try await Launcher.waitShownInFront(hako, "opening Hako shows the launcher")
+                try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
                 try await Keyboard.press(.comma, .maskCommand)
                 try await SettingsWindow.waitInFront(
                     hako, "Command+comma shows the settings in front, with the keyboard")
