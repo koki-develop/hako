@@ -1,7 +1,6 @@
-# A probe, not for merge: whether the settings made in the Hako people have stay
-# once the next one has taken its place. With a run in NEXT_RUN, the app of that
-# run is put there by hand. Without one, the old Hako updates itself from the
-# release, from where every installed Hako looks.
+# A probe, not for merge: whether what a person has in the last release of Hako
+# stays once the next one has taken its place, and the clipboard history from one
+# Hako to the next.
 name: Probe
 
 permissions: {}
@@ -21,38 +20,44 @@ concurrency:
 jobs:
   update:
     permissions:
-      actions: read # for the app of another run
+      actions: read # for the apps of other runs
     runs-on: xcode-27
     timeout-minutes: 25
     env:
-      PROBE_OLD: 0.6.0
-      PROBE_NEW: 0.7.0
-      NEXT_RUN: ""
+      LAST: 0.7.0
+      PROBE_NEW: 0.8.0
+      # What main has, and the same files built once more.
+      RUNS: 51434996169 51431292489
+      PROBES: byHand
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
-      - name: Install the old Hako from its release
-        run: |
-          sw_vers
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/old.dmg" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$PROBE_OLD/Hako_${PROBE_OLD}_aarch64.dmg"
-          mkdir "$RUNNER_TEMP/old"
-          diskutil image attach --readOnly --nobrowse --mountPoint "$RUNNER_TEMP/old" "$RUNNER_TEMP/old.dmg" >/dev/null
-          cp -R "$RUNNER_TEMP/old/Hako.app" /Applications/
-          diskutil eject "$RUNNER_TEMP/old" >/dev/null
-          spctl --assess --verbose=2 --type execute /Applications/Hako.app
-      - name: Get the next Hako
-        if: env.NEXT_RUN != ''
+      - name: Get each Hako
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$NEXT_RUN" -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D "$RUNNER_TEMP/dmg"
-          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/next"
-          diskutil image attach --readOnly --nobrowse --mountPoint "$RUNNER_TEMP/new" "$RUNNER_TEMP"/dmg/*.dmg >/dev/null
-          cp -R "$RUNNER_TEMP/new/Hako.app" "$RUNNER_TEMP/next/"
-          diskutil eject "$RUNNER_TEMP/new" >/dev/null
-          echo "PROBE_NEXT=$RUNNER_TEMP/next/Hako.app" >>"$GITHUB_ENV"
-      - name: Choose settings in the old one, and look for them in the next
-        run: .github/scripts/probe-settings.sh
+          sw_vers
+          # Copies the app in the disk image to a folder.
+          take() {
+            local mounted
+            mounted="$(mktemp -d)"
+            diskutil image attach --readOnly --nobrowse --mountPoint "$mounted" "$1" >/dev/null
+            mkdir -p "$2"
+            cp -R "$mounted/Hako.app" "$2/"
+            diskutil eject "$mounted" >/dev/null
+          }
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/last.dmg" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$LAST/Hako_${LAST}_aarch64.dmg"
+          take "$RUNNER_TEMP/last.dmg" "$RUNNER_TEMP/apps/last"
+          echo "PROBE_LAST=$RUNNER_TEMP/apps/last/Hako.app" >>"$GITHUB_ENV"
+          builds=()
+          for run in $RUNS; do
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n hako-macos-arm64 -D "$RUNNER_TEMP/dmg/$run"
+            take "$RUNNER_TEMP/dmg/$run/"*.dmg "$RUNNER_TEMP/apps/$run"
+            builds+=("$RUNNER_TEMP/apps/$run/Hako.app")
+          done
+          (IFS=:; echo "PROBE_BUILDS=${builds[*]}") >>"$GITHUB_ENV"
+      - name: Go from one to the next
+        run: read -r -a names <<<"$PROBES" && .github/scripts/probe-settings.sh "${names[@]}"
       - name: Show what it said and the screen
         if: failure()
         run: |
