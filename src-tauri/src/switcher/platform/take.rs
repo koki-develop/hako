@@ -1,0 +1,188 @@
+//! Pictures of windows, wherever they are: also on another desktop, in the Dock and
+//! of a hidden app.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+
+use block2::RcBlock;
+use objc2::AllocAnyThread;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+use objc2_core_foundation::{CFData, CFRetained};
+use objc2_core_graphics::{
+    CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
+    CGImageByteOrderInfo, kCGColorSpaceSRGB,
+};
+use objc2_core_media::CMSampleBuffer;
+use objc2_core_video::{
+    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
+    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_32BGRA,
+    kCVReturnSuccess,
+};
+use objc2_foundation::{NSDictionary, NSError};
+use objc2_screen_capture_kit::{
+    SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration,
+    SCStreamErrorCode, SCWindow,
+};
+
+use crate::switcher::order::Id;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failed {
+    /// Hako may not see the screen.
+    NotAllowed,
+    /// Such as a window that closed. The number is that of ScreenCaptureKit.
+    Other(isize),
+}
+
+/// The windows macOS can take pictures of.
+pub struct Takeable(HashMap<Id, Retained<SCWindow>>);
+
+// SAFETY: a window of ScreenCaptureKit only says what a window was like, and never
+// changes. ScreenCaptureKit itself gives it to whichever thread.
+unsafe impl Send for Takeable {}
+
+/// Asks macOS for them, once for each list. It asks the user for the permission when
+/// Hako does not have it, so only with it. `then` runs on a thread of macOS.
+pub fn takeable(then: impl FnOnce(Result<Takeable, Failed>) + Send + 'static) {
+    let then = Cell::new(Some(then));
+    let block = RcBlock::new(
+        move |content: *mut SCShareableContent, error: *mut NSError| {
+            let Some(then) = then.take() else { return };
+            // SAFETY: macOS gives one of the two, there until the block returns.
+            let (content, error) = unsafe { (content.as_ref(), error.as_ref()) };
+            let Some(content) = content else {
+                return then(Err(failed(error)));
+            };
+            // SAFETY: these read what macOS filled in before.
+            let windows = unsafe {
+                content
+                    .windows()
+                    .iter()
+                    .map(|window| (window.windowID(), window))
+                    .collect()
+            };
+            then(Ok(Takeable(windows)));
+        },
+    );
+    // SAFETY: macOS runs the block once, on a thread of its own, and all it holds is
+    // `then`, which is Send.
+    unsafe {
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            true, false, &block,
+        );
+    }
+}
+
+impl Takeable {
+    /// A PNG of the window, as large as `pixels` allows and clear where its corners
+    /// are round. `then` runs on a thread of macOS.
+    pub fn take(
+        &self,
+        window: Id,
+        pixels: (usize, usize),
+        then: impl FnOnce(Result<Vec<u8>, Failed>) + Send + 'static,
+    ) {
+        /// What ScreenCaptureKit gives for a window it does not have.
+        const NO_SUCH_WINDOW: isize = -3815;
+        let Some(window) = self.0.get(&window) else {
+            return then(Err(Failed::Other(NO_SUCH_WINDOW)));
+        };
+        let then = Cell::new(Some(then));
+        let block = RcBlock::new(move |taken: *mut CMSampleBuffer, error: *mut NSError| {
+            let Some(then) = then.take() else { return };
+            // SAFETY: macOS gives one of the two, there until the block returns.
+            let (taken, error) = unsafe { (taken.as_ref(), error.as_ref()) };
+            let png = objc2::rc::autoreleasepool(|_| taken.and_then(png));
+            then(png.ok_or_else(|| failed(error)));
+        });
+        // SAFETY: macOS runs the block once, on a thread of its own, and all it holds
+        // is `then`, which is Send. The format is one of those the documentation of
+        // ScreenCaptureKit names, and the colour space a constant of Core Graphics.
+        //
+        // Of the ways to take one picture, this alone does so for a full-screen
+        // window on another desktop. The others fail with -3811.
+        unsafe {
+            let filter =
+                SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), window);
+            let configuration = SCStreamConfiguration::new();
+            configuration.setWidth(pixels.0);
+            configuration.setHeight(pixels.1);
+            configuration.setPixelFormat(kCVPixelFormatType_32BGRA);
+            configuration.setColorSpaceName(kCGColorSpaceSRGB);
+            configuration.setScalesToFit(true);
+            configuration.setIgnoreShadowsSingleWindow(true);
+            configuration.setShowsCursor(false);
+            SCScreenshotManager::captureSampleBufferWithFilter_configuration_completionHandler(
+                &filter,
+                &configuration,
+                Some(&block),
+            );
+        }
+    }
+}
+
+fn failed(error: Option<&NSError>) -> Failed {
+    match error.map(|error| error.code()) {
+        Some(code) if code == SCStreamErrorCode::UserDeclined.0 => Failed::NotAllowed,
+        code => Failed::Other(code.unwrap_or_default()),
+    }
+}
+
+fn png(taken: &CMSampleBuffer) -> Option<Vec<u8>> {
+    // SAFETY: it reads the picture in it, if there is one.
+    let pixels = unsafe { taken.image_buffer() }?;
+    let image = image(&pixels)?;
+    let bitmap = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
+    // SAFETY: no properties are given, so none has a value of the wrong type.
+    let png = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    }?;
+    Some(png.to_vec())
+}
+
+fn image(pixels: &CVPixelBuffer) -> Option<CFRetained<CGImage>> {
+    let (width, height) = (
+        CVPixelBufferGetWidth(pixels),
+        CVPixelBufferGetHeight(pixels),
+    );
+    let row = CVPixelBufferGetBytesPerRow(pixels);
+    // SAFETY: the pixels are read between the two calls alone, and there are as many
+    // bytes as the rows take together.
+    let copy = unsafe {
+        if CVPixelBufferLockBaseAddress(pixels, CVPixelBufferLockFlags::ReadOnly)
+            != kCVReturnSuccess
+        {
+            return None;
+        }
+        let first = CVPixelBufferGetBaseAddress(pixels).cast::<u8>();
+        let copy = (!first.is_null())
+            .then(|| CFData::from_bytes(std::slice::from_raw_parts(first, row * height)));
+        CVPixelBufferUnlockBaseAddress(pixels, CVPixelBufferLockFlags::ReadOnly);
+        copy
+    }?;
+    let provider = CGDataProvider::with_cf_data(Some(&copy))?;
+    // SAFETY: the name is a constant of Core Graphics.
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
+    let blue_first = CGBitmapInfo(
+        CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0,
+    );
+    // SAFETY: 8 bits for each of four colours, in the order asked for in
+    // `Takeable::take`, and no pointer to values to decode with.
+    unsafe {
+        CGImage::new(
+            width,
+            height,
+            8,
+            32,
+            row,
+            Some(&space),
+            blue_first,
+            Some(&provider),
+            std::ptr::null(),
+            false,
+            CGColorRenderingIntent::RenderingIntentDefault,
+        )
+    }
+}
