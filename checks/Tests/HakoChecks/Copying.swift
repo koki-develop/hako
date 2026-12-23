@@ -66,18 +66,20 @@ extension Checks {
             }
         }
 
-        /// In which form is for the browser to say, and a newer one may give the
-        /// image as the page has it.
+        /// In which form is for the browser to say: Safari gives a TIFF, and a newer
+        /// one may give the image as it was.
         @Test("an image copied in the browser is read as an image")
         func imageInBrowser() async throws {
             try await withTidyDesktop {
-                try await Browser.open(html: try pageWithAnImage, ready: "Hako has an image")
-                let copy = try await ReadCopy.after("a copy of an image in the browser", copyAll)
+                try await Browser.open(png: try image())
+                let copy = try await ReadCopy.after("a copy of an image in the browser") {
+                    try await Keyboard.press(.c, .maskCommand)
+                }
                 try check(copy.end == "whole", "it is read whole, not \(copy)")
                 try check(copy.images.count == 1, "it is one image, not \(copy)")
                 try check(
                     copy.images[0].width == 40 && copy.images[0].height == 30,
-                    "it is as large as the page has it, not \(copy)")
+                    "it is as large as the browser shows it, not \(copy)")
             }
         }
 
@@ -159,15 +161,6 @@ private let pageThatCopies = """
     }, 100);
     </script>
     """
-
-private var pageWithAnImage: String {
-    get throws {
-        """
-        <meta charset="utf-8"><title>Hako has an image</title>
-        <img src="data:image/png;base64,\(try image().base64EncodedString())">
-        """
-    }
-}
 
 /// A PNG of 40 by 30 pixels.
 private func image() throws -> Data {

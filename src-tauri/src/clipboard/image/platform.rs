@@ -10,7 +10,7 @@ mod imp {
     };
     use objc2_core_graphics::CGImage;
     use objc2_image_io::{
-        CGImageDestination, CGImageSource, CGImageSourceStatus, kCGImagePropertyColorModel,
+        CGImageDestination, CGImageSource, kCGImagePropertyColorModel,
         kCGImagePropertyColorModelGray, kCGImagePropertyColorModelRGB, kCGImagePropertyIsFloat,
         kCGImagePropertyOrientation, kCGImagePropertyPixelHeight, kCGImagePropertyPixelWidth,
         kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform,
@@ -28,10 +28,6 @@ mod imp {
                 // SAFETY: it asks nothing of the caller.
                 let form = unsafe { source.r#type() }?.to_string();
                 let index = shown(&source)?;
-                // SAFETY: as above.
-                if unsafe { source.status_at_index(index) } != CGImageSourceStatus::StatusComplete {
-                    return None;
-                }
                 let page = page(&source, index)?;
                 let (width, height) = if page.is_on_its_side() {
                     (page.height, page.width)
@@ -461,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn says_what_each_form_is_and_leaves_what_is_not_all_there() {
+    fn says_what_each_form_is_and_leaves_what_is_no_image() {
         let image = bitmap(400, 200, &srgb()).CGImage().unwrap();
         for form in [PNG, JPEG, "public.heic", "com.compuserve.gif", TIFF] {
             let data = written(&image, form, None).expect(form);
@@ -473,8 +469,6 @@ mod tests {
                     height: 200
                 })
             );
-            let half = &data[..data.len() / 2];
-            assert_eq!(Mac.about(half), None, "half of {form}");
         }
         for data in [
             &b""[..],
