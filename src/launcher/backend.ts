@@ -11,13 +11,16 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 // other item, and the page passes it back as it came, reading nothing in it. Its
 // icon is the address the picture is asked for at, which Rust answers. Its place
 // says where it is when the name alone does not, and an item is inside when it is
-// a part of something that is listed too, as a setting is of its pane.
+// a part of something that is listed too, as a setting is of its pane. One that
+// lacks a permission cannot run: running it has Rust ask the user for what is
+// missing.
 export type Hit = {
   id: string;
   name: string;
   icon: string;
   place: string | null;
   inside: boolean;
+  lacksPermission: boolean;
 };
 
 // How the text reads as a calculation or a conversion of units: not as one, as one
@@ -74,6 +77,12 @@ export function resizeLauncher(height: number): Promise<void> {
   return invoke("resize_launcher", { height });
 }
 
+// Has macOS announce the text through assistive technology, which does nothing while
+// none is on.
+export function announce(text: string): Promise<void> {
+  return invoke("announce", { text });
+}
+
 // Says the page has its first full list, sized the window to it and has the
 // icons of its rows, so that Rust can have it draw once out of sight.
 export function launcherReady(): Promise<void> {
@@ -112,12 +121,6 @@ export function onLauncherShown(handler: () => void): Promise<UnlistenFn> {
 // Rust says so each time it hides the launcher, however it was hidden.
 export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-hidden", handler);
-}
-
-// Rust says so each time the items of a kind have changed, such as when it has
-// rebuilt the list of apps.
-export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
-  return listen("items-changed", handler);
 }
 
 // An image that was copied: where the page gets it, once there is one it can show,

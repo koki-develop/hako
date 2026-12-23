@@ -6,7 +6,9 @@ import { type ComponentType, useRef } from "react";
 
 import { usedBy } from "../actions";
 import { Button, Buttons, Words } from "../parts";
+import { Permissions } from "../Permissions";
 import { type Choosing, useChoosing } from "../useChoosing";
+import { usePermissions } from "../usePermissions";
 import type { Settings } from "../useSettings";
 import { Caps, EmptyCaps } from "./Caps";
 import { keysOf } from "./keys";
@@ -23,11 +25,18 @@ type Screen = {
   Page: ComponentType<ScreenProps>;
 };
 
-export const screens: readonly [Screen, ...Screen[]] = [
-  { key: "hello", asksForHotkey: false, Page: Hello },
-  { key: "login", asksForHotkey: false, Page: Login },
-  { key: "hotkey", asksForHotkey: true, Page: Hotkey },
-];
+const permissions: Screen = { key: "permissions", asksForHotkey: false, Page: Allow };
+
+// How many there are is decided as the window opens, and does not change: the mark
+// says how far the user is.
+export function screensFor(lacksPermission: boolean): readonly [Screen, ...Screen[]] {
+  return [
+    { key: "hello", asksForHotkey: false, Page: Hello },
+    { key: "login", asksForHotkey: false, Page: Login },
+    ...(lacksPermission ? [permissions] : []),
+    { key: "hotkey", asksForHotkey: true, Page: Hotkey },
+  ];
+}
 
 function Hello({ next }: ScreenProps) {
   return (
@@ -64,6 +73,15 @@ function Login({ change, next }: ScreenProps) {
   );
 }
 
+const GO_ON = { given: "次へ", missing: "あとで" };
+
+function Allow({ next }: ScreenProps) {
+  const { read, shown, press } = usePermissions();
+  // It takes a moment, and everything appears at once then.
+  if (!read) return null;
+  return <Permissions shown={shown} press={press} button={GO_ON} leave={next} />;
+}
+
 function Hotkey({ values, hotkeysChosen }: ScreenProps) {
   const choosing = useChoosing("launcher", hotkeysChosen);
   if (choosing.choosing) return <ChooseHotkey {...choosing} />;
@@ -89,7 +107,7 @@ function ChooseHotkey({ inUse, stop, replace }: Choosing) {
         新しいキーの組み合わせを押してください。
         {inUse && (
           <span className="in-use" role="alert">
-            {usedBy(inUse)}
+            {usedBy(inUse).join("")}
           </span>
         )}
       </Words>

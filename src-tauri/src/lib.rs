@@ -1,14 +1,8 @@
 mod apps;
 mod autostart;
+mod beep;
 mod bundle;
 mod calculation;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing starts the clipboard history yet (DEV-420)"
-    )
-)]
 mod clipboard;
 mod commands;
 mod dialog;
@@ -22,6 +16,7 @@ mod launcher;
 mod logging;
 mod menu;
 mod opening;
+mod panel;
 mod permissions;
 mod placement;
 mod preferences;
@@ -146,6 +141,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
+            launcher::announce,
             launcher::launcher_ready,
             launcher::launcher_drawn,
             launcher::launcher_turned,
@@ -162,6 +158,7 @@ pub fn run() {
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            items::refresh_items,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,
@@ -171,6 +168,8 @@ pub fn run() {
             hotkey::stop_choosing_hotkey,
             hotkey::replace_hotkey,
             hotkey::remove_hotkey,
+            hotkey::remove_app_hotkey,
+            hotkey::search_app_hotkeys,
             welcome::welcome_shows,
             welcome::welcome_finished,
             permissions::read_permissions,
@@ -221,7 +220,8 @@ pub fn run() {
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);
-            remember(app, &remembered);
+            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
+            clipboard::screen::start(app, &after_first);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.

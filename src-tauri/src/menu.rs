@@ -4,7 +4,7 @@
 //! shows or not: without the Edit menu, ⌘C, ⌘V, ⌘Z and the like do nothing in
 //! the search input, and without the Window menu ⌘W closes no window. The
 //! launcher can neither be closed nor put away in the Dock, so in it ⌘W and ⌘M
-//! do nothing. It keeps ⌘Q and ⌘H from the menu itself (`launcher/panel.rs`).
+//! do nothing. It keeps ⌘Q and ⌘H from the menu itself (`panel.rs`).
 
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};

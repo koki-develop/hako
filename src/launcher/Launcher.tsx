@@ -10,12 +10,14 @@ import {
   useState,
 } from "react";
 
+import { onItemsChanged } from "../backend";
+import { isComposing, selectionStep } from "../keys";
+import { usePointAt } from "../usePointAt";
 import {
   type Answer,
   type Hit,
   hideLauncher,
   launcherDrawn,
-  onItemsChanged,
   onLauncherDraw,
   onLauncherHidden,
   onLauncherShown,
@@ -26,20 +28,12 @@ import {
   takeAnswer,
 } from "./backend";
 import { EntryActions } from "./EntryActions";
-import {
-  isComposing,
-  isModifier,
-  isPressed,
-  OPEN_ACTIONS,
-  selectionStep,
-  WITH_COMMAND,
-} from "./keys";
+import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
 import { answered, type Entry, findsNothing, fresh, type Results, selectedEntry } from "./results";
 import { useEntryActions } from "./useEntryActions";
 import { useKeepFocus } from "./useKeepFocus";
-import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
 import { useScrolled } from "./useScrolled";
@@ -340,7 +334,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           }}
         />
       )}
-      <NothingFound shown={nothing} />
+      <NothingFound shown={nothing} typed={query} />
       {open && <EntryActions open={open} takeOut={takeOut} onClose={leaveActions} />}
     </div>
   );
@@ -364,6 +358,17 @@ function Item({ hit }: { hit: Hit }) {
         <>
           {/* Drawn as nothing, and read as the space between the two. */}{" "}
           <span className="hit-place">{hit.place}</span>
+        </>
+      )}
+      {hit.lacksPermission && (
+        <>
+          {/* Drawn as nothing, and read as the space between the two. */}{" "}
+          <span className="hit-lacks">
+            許可が必要
+            <svg viewBox="0 0 8 12" aria-hidden="true">
+              <path d="M2 2l4 4-4 4" />
+            </svg>
+          </span>
         </>
       )}
     </>

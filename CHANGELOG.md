@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0](https://github.com/koki-develop/hako/compare/v0.6.0...v0.7.0) (2026-12-23)
+
+
+### Features
+
+* calculate and convert units in the launcher ([#122](https://github.com/koki-develop/hako/issues/122)) ([b4204ad](https://github.com/koki-develop/hako/commit/b4204ad939c334483863a528002d31d22a02e024))
+* give apps a hotkey that brings them to the front ([#117](https://github.com/koki-develop/hako/issues/117)) ([3480967](https://github.com/koki-develop/hako/commit/348096776770fa79aced6fb17e31e7fa47c22af7))
+* give the items of Hako in the launcher short names ([#121](https://github.com/koki-develop/hako/issues/121)) ([91872eb](https://github.com/koki-develop/hako/commit/91872eb4fc17edd32695ef615e7e80fb1a0ffc77))
+
 ## [0.6.0](https://github.com/koki-develop/hako/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 

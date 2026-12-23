@@ -550,11 +550,11 @@ mod tests {
     #[test]
     fn puts_a_name_typed_in_full_before_those_of_an_earlier_list() {
         let panes = [item("ログイン項目と機能拡張", &["Login Items"])];
-        let commands = [item("Hako のログ", &["ログ", "Log"])];
+        let commands = [item("ログの書き出し", &["ログ", "Log"])];
         for query in ["ログ", "log"] {
             assert_eq!(
                 listed(&[&panes, &commands], query)[0],
-                "Hako のログ",
+                "ログの書き出し",
                 "{query}"
             );
         }
@@ -562,7 +562,7 @@ mod tests {
         let panes = [ranked(Rank::Inside, "ログ", &[])];
         assert_eq!(
             listed(&[&panes, &commands], "ログ"),
-            ["Hako のログ", "ログ"]
+            ["ログの書き出し", "ログ"]
         );
     }
 

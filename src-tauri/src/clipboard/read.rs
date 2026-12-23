@@ -17,6 +17,7 @@ use super::image::{self, Image, Images};
 use super::kind::{self, LooksLike};
 use super::message::{End, Sender};
 use super::platform;
+use crate::permissions;
 use crate::system::end_this_process_after;
 
 /// What Hako is started with to read the clipboard, followed by the count the
@@ -101,6 +102,11 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
         return false;
     };
     end_this_process_after(LIMIT);
+    // Hako itself does not know at once that the user gave this or took it back.
+    if !permissions::may_control_apps() {
+        let _ = Sender::new(io::stdout().lock()).ended(End::NotKept);
+        return true;
+    }
     // It fails when Hako is gone, and then nobody waits for it.
     let _ = read(
         &platform::General,

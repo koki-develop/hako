@@ -250,6 +250,9 @@ function callsOf(command: string): Record<string, unknown>[] {
   return calls.filter((call) => call.command === command).map((call) => call.args);
 }
 
+// What is shown in the place of the list.
+const said = () => document.querySelector(".nothing")?.textContent ?? "";
+const announced = () => callsOf("announce").map(({ text }) => text);
 const last = (command: string) => callsOf(command).slice(-1)[0];
 const deleted = () => callsOf("delete_clip").map(({ id }) => id);
 const taken = () => callsOf("take_clip");
@@ -400,7 +403,7 @@ test("shows without the history when it takes long to read, and lists it once it
   await openHistory();
   expect(callsOf("launcher_turned")).toHaveLength(1);
   expect(rows()).toEqual([]);
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(said()).toBe("");
 
   state = "read";
   await tell("clips-changed");
@@ -427,7 +430,7 @@ test("lists a history that was read while the page turned", async () => {
 test("says so in few words when there is nothing to show", async () => {
   history = [];
   await openHistory();
-  expect(screen.getByRole("status").textContent).toBe("履歴はありません");
+  expect(said()).toBe("履歴はありません");
   await press(COMMAND_K);
   await press(COMMAND_X);
   expect(actions()).toEqual([]);
@@ -437,11 +440,66 @@ test("says so in few words when there is nothing to show", async () => {
 test("says so when nothing is found, or the history cannot be opened", async () => {
   await openHistory();
   await type("領収書");
-  expect(screen.getByRole("status").textContent).toBe("見つかりません");
+  expect(said()).toBe("見つかりません");
 
   state = "failed";
   await type("");
-  expect(screen.getByRole("status").textContent).toBe("履歴を開けません");
+  expect(said()).toBe("履歴を開けません");
+});
+
+test("has macOS announce it a moment after the last letter, unless a clip is found meanwhile", async () => {
+  await openHistory();
+  await type("領収");
+  await pass(1000);
+  await type("領収書");
+  await pass(1399);
+  expect(announced()).toEqual([]);
+  await pass(1);
+  expect(announced()).toEqual(["見つかりません"]);
+
+  await type("領収");
+  await pass(1000);
+  await type("");
+  await pass(10_000);
+  expect(announced()).toHaveLength(1);
+});
+
+test("has macOS announce an empty history once it is on the screen, and not once it is hidden", async () => {
+  history = [];
+  await start();
+  await turn("clipboard", 1);
+  await pass(10_000);
+  expect(announced()).toEqual([]);
+
+  await tell("launcher-shown");
+  await pass(1000);
+  await tell("launcher-hidden");
+  await pass(10_000);
+  expect(announced()).toEqual([]);
+
+  await turn("clipboard", 2);
+  await tell("launcher-shown");
+  await pass(1400);
+  expect(announced()).toEqual(["履歴はありません"]);
+});
+
+test("has macOS announce that the history cannot be opened", async () => {
+  state = "failed";
+  await openHistory();
+  await pass(1400);
+  expect(announced()).toEqual(["履歴を開けません"]);
+});
+
+test("has macOS announce nothing while an input method composes, until it is done", async () => {
+  await openHistory();
+  fireEvent.compositionStart(input());
+  await type("領収書");
+  await pass(10_000);
+  expect(announced()).toEqual([]);
+
+  await act(async () => void fireEvent.compositionEnd(input()));
+  await pass(1400);
+  expect(announced()).toEqual(["見つかりません"]);
 });
 
 test("says the app it was copied from and when, or when alone once the app is gone", async () => {
@@ -618,7 +676,40 @@ test("keeps the whole in sight while what is found in it changes", async () => {
 
 test("stays on the selected clip when something is copied", async () => {
   await openHistory();
-  history = [copied(4, "いまコピーした"), ...history];
+  await pass(500);
+  history = [copied(4, "いまコピーした", -500), ...history];
+
+  await tell("clips-changed");
+
+  expect(rows()).toHaveLength(4);
+  expect(selected()).toBe("金曜の定例は 15 時から");
+});
+
+test("selects what was copied just before it was opened, once that is kept", async () => {
+  await openHistory();
+  await pass(500);
+  history = [copied(4, "直前にコピーした", 10), ...history];
+
+  await tell("clips-changed");
+
+  expect(selected()).toBe("直前にコピーした");
+  expect(whole()).toBe("直前にコピーした");
+});
+
+test.each<[string, () => unknown]>([
+  ["a key is pressed", () => press({ key: "Shift" })],
+  ["the list is scrolled", () => fireEvent.scroll(screen.getByRole("listbox").parentElement!)],
+  ["a clip is clicked", () => fireEvent.click(screen.getAllByRole("option")[0])],
+  ["the whole is scrolled", () => fireEvent.wheel(screen.getByRole("region"))],
+  ["the whole is pressed", () => fireEvent.pointerDown(screen.getByRole("region"))],
+  [
+    "the actions are opened",
+    () => fireEvent.click(screen.getByRole("button", { name: /アクション/ })),
+  ],
+])("leaves the selection to the user once %s", async (_what, act) => {
+  await openHistory();
+  await act();
+  history = [copied(4, "直前にコピーした", 10), ...history];
 
   await tell("clips-changed");
 
@@ -1154,7 +1245,7 @@ test("asks before it deletes everything, with how many there are in all", async 
   await press({ key: "Enter" });
   expect(callsOf("delete_all_clips")).toHaveLength(1);
   expect(input().value).toBe("");
-  expect(screen.getByRole("status").textContent).toBe("履歴はありません");
+  expect(said()).toBe("履歴はありません");
 });
 
 test("goes back to the actions from the question on Escape or by its answer", async () => {

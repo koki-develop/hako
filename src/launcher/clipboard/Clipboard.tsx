@@ -1,5 +1,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { isComposing, selectionStep } from "../../keys";
+import { usePointAt } from "../../usePointAt";
 import { type Action, Actions } from "../Actions";
 import {
   type Clip,
@@ -12,19 +14,10 @@ import {
   searchClips,
   takeClip,
 } from "../backend";
-import {
-  ENTER,
-  isComposing,
-  isModifier,
-  isPressed,
-  OPEN_ACTIONS,
-  selectionStep,
-  type Shortcut,
-  WITH_COMMAND,
-} from "../keys";
+import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "../keys";
 import { Listbox } from "../Listbox";
+import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
-import { usePointAt } from "../usePointAt";
 import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
 import { useTaking } from "../useTaking";
@@ -65,6 +58,8 @@ type Props = { first: First; changes: number; visible: boolean };
 // `changes` counts how often the history has changed.
 export function Clipboard({ first, changes, visible }: Props) {
   const [query, setQuery] = useState("");
+  // Whether an input method is composing what is typed.
+  const [composing, setComposing] = useState(false);
   const [listed, setListed] = useState<Listed>(() => fresh("", first.clips));
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -78,6 +73,12 @@ export function Clipboard({ first, changes, visible }: Props) {
   const { take, stop } = useTaking();
   // Whether something is being deleted, until the list is without it.
   const deleting = useRef(false);
+  // Whether the user has done anything here. Until then, what was copied just before
+  // the page turned is selected once it is kept, as it is most likely what they want.
+  const touched = useRef(false);
+  const touch = () => {
+    touched.current = true;
+  };
 
   const search = useCallback(
     async (text: string) => {
@@ -86,9 +87,10 @@ export function Clipboard({ first, changes, visible }: Props) {
       const answer = await searchClips(text);
       if (asked !== searchCount.current) return;
       see();
-      setListed((current) => answered(current, text, answer));
+      const lateUntil = touched.current ? undefined : first.turnedAt;
+      setListed((current) => answered(current, text, answer, lateUntil));
     },
-    [see],
+    [see, first],
   );
 
   useEffect(() => {
@@ -171,6 +173,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   }
 
   function toggleActions() {
+    touched.current = true;
     stop();
     if (open) close();
     else if (selected) setOpen({ of: "clip", clip: selected, styled: whole?.styled ?? false });
@@ -178,6 +181,7 @@ export function Clipboard({ first, changes, visible }: Props) {
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     settle();
+    touched.current = true;
     if (isComposing(event.nativeEvent)) return;
 
     const pressed = TAKES.find(({ shortcut }) => isPressed(event, shortcut));
@@ -224,6 +228,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   const pointedAt = visible && selected ? rowId(selected) : undefined;
   usePointAt(inputRef, pointedAt);
   const nothing = nothingToShow(listed.answer);
+  useAnnounce(visible && !composing ? nothing : undefined, query);
 
   return (
     <div className="launcher clipboard" data-pointer={pointerMoved ? "" : undefined}>
@@ -239,10 +244,13 @@ export function Clipboard({ first, changes, visible }: Props) {
         placeholder="クリップボード履歴"
         value={query}
         onChange={(event) => {
+          touched.current = true;
           stop();
           setQuery(event.target.value);
           void search(event.target.value);
         }}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
         onKeyDown={handleKeyDown}
         // The history is searched by typing into this input.
         // react-doctor-disable-next-line react-doctor/no-autofocus
@@ -253,9 +261,7 @@ export function Clipboard({ first, changes, visible }: Props) {
         autoCapitalize="off"
       />
       <div className="clipboard-body" aria-hidden={!visible}>
-        <p className="nothing" role="status">
-          {nothing}
-        </p>
+        {nothing && <p className="nothing">{nothing}</p>}
         {selected && (
           <>
             <Listbox
@@ -264,10 +270,14 @@ export function Clipboard({ first, changes, visible }: Props) {
               visible={visible}
               view={listed.view}
               listRef={listRef}
-              onScroll={() => see()}
+              onScroll={() => {
+                touched.current = true;
+                see();
+              }}
               row={(index) => ({
                 id: rowId(clips[index]),
                 onClick: () => {
+                  touched.current = true;
                   stop();
                   see(index - listed.view.selected);
                 },
@@ -279,7 +289,7 @@ export function Clipboard({ first, changes, visible }: Props) {
                 ),
               })}
             />
-            <div className="selected">
+            <div className="selected" onWheel={touch} onPointerDown={touch}>
               {/* Each clip has its own, so that it starts at its top. */}
               <Whole
                 key={selected.id}
