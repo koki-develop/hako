@@ -7,9 +7,10 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(3)))
 struct Checks {}
 
-/// Starts Hako from nothing on a tidy desktop, runs the check, then checks the record and stops
-/// Hako, whether the check failed or not. A check that failed leaves what the
-/// screen and Hako looked like as attachments.
+/// Starts Hako from nothing on a tidy desktop, runs the check, then checks the
+/// record, stops Hako and tidies up, whether the check failed or not. A check
+/// that failed, or never got to start Hako, leaves what the screen and Hako
+/// looked like as attachments.
 ///
 /// With `look`, the Mac looks like that while Hako runs, and as it did before
 /// once the check is done (see `Appearance`). `before` runs once the record is
@@ -26,32 +27,36 @@ func withHako(
     _ body: (Hako) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
-    try await Appearance.restore()
-    tidyDesktop()
     try Record.clear()
-    if !remembering {
-        try Remembered.clear()
-    }
-    if let look {
-        say("--- the Mac is \(look)")
-        try await Appearance.set(look)
-    }
-    try await before()
-    try await Pointer.park()
-    say("--- starting Hako \(arguments.joined(separator: " "))")
-    let hako = try await Hako.start(arguments, start)
+    var started: Hako?
     var failure: (any Error)?
     do {
+        try await Appearance.restore()
+        tidyDesktop()
+        if !remembering {
+            try Remembered.clear()
+        }
+        if let look {
+            say("--- the Mac is \(look)")
+            try await Appearance.set(look)
+        }
+        try await before()
+        try await Pointer.park()
+        say("--- starting Hako \(arguments.joined(separator: " "))")
+        let hako = try await Hako.start(arguments, start)
+        started = hako
         try await body(hako)
         try hako.checkRecord(from: record)
     } catch {
         failure = error
         say("FAILED: \(error)")
-        await attach(Evidence.collect(hako))
+        await attach(Evidence.collect(started))
     }
-    hako.printRecord(from: record)
-    say("--- stopping Hako")
-    hako.stop()
+    if let started {
+        started.printRecord(from: record)
+        say("--- stopping Hako")
+        started.stop()
+    }
     say("--- tidying the desktop")
     tidyDesktop()
     do {
@@ -91,26 +96,18 @@ func attach(_ files: [URL]) async {
 /// Closes what a check may have opened, so that the next check starts with the
 /// dark desktop, and leaves nothing for macOS to start at login.
 func tidyDesktop() {
-    do {
-        try Desktop.closeAlerts()
-        try Desktop.closeFinderWindows()
-        try Desktop.quit("TextEdit")
-    } catch {
-        say("could not tidy the desktop: \(error)")
-    }
-    // Apart, so that it quits whatever else failed: the checks of the icon
-    // style open it, which it does not do while it quits.
-    do {
-        try SystemSettings.quit()
-    } catch {
-        say("could not quit System Settings: \(error)")
+    let steps: [() throws -> Void] = [
+        { try Desktop.closeAlerts() }, Desktop.closeFinderWindows, TextEdit.quit,
+        SystemSettings.quit, StartAtLogin.remove,
+    ]
+    for step in steps {
+        do {
+            try step()
+        } catch {
+            say("could not tidy the desktop: \(error)")
+        }
     }
     Browser.quit()
-    do {
-        try StartAtLogin.remove()
-    } catch {
-        say("could not keep Hako from starting at login: \(error)")
-    }
 }
 
 /// Starts Hako as at login, without the launcher, and once it listens for

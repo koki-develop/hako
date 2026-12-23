@@ -70,11 +70,20 @@ public enum Desktop {
         try osascript("tell application \"Finder\" to close every window")
     }
 
-    /// Quits the app when it is running. Asking an app that is not running to
-    /// quit would start it first.
-    public static func quit(_ app: String) throws {
-        try osascript(
-            "if application \"\(app)\" is running then tell application \"\(app)\" to quit")
+    /// Quits the app with the bundle identifier when it runs, and waits until it
+    /// is gone: asked to open something while it quits, an app takes it along.
+    /// AppleScript would start an app that does not run, even to ask whether it
+    /// does.
+    static func quit(_ identifier: String) throws {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        for app in running {
+            app.terminate()
+        }
+        let end = Date().addingTimeInterval(10)
+        while running.contains(where: { kill($0.processIdentifier, 0) == 0 }) {
+            try check(Date() < end, "\(identifier) did not quit")
+            Thread.sleep(forTimeInterval: 0.1)
+        }
     }
 
     /// What the windows macOS shows for itself say, such as an alert that an app

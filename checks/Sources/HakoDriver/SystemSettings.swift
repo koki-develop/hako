@@ -104,15 +104,8 @@ public enum SystemSettings {
         }
     }
 
-    /// Quits System Settings and waits until it has quit: asked to open while
-    /// it quits, it does not open.
     public static func quit() throws {
-        try Desktop.quit("System Settings")
-        let end = Date().addingTimeInterval(10)
-        while process() != nil {
-            try check(Date() < end, "System Settings did not quit")
-            Thread.sleep(forTimeInterval: 0.2)
-        }
+        try Desktop.quit(identifier)
     }
 
     /// Shows or hides System Settings, without giving it the keyboard.
