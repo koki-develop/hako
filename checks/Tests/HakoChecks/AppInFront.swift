@@ -103,7 +103,7 @@ extension Checks {
         func clickWhenOpened(_ click: ClickInPlace) async throws {
             let before = {
                 try await TextEdit.typeInEmptyDocument("1")
-                try TextEdit.place(try await Desktop.usableArea())
+                try TextEdit.place(Desktop.usableArea())
             }
             try await withHako(start: .opened, before: before) { hako in
                 try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
@@ -124,7 +124,7 @@ extension Checks {
         @Test("a click away from the launcher hides it", arguments: ClickAway.allCases)
         func clickAway(_ away: ClickAway) async throws {
             try await withHakoOverTextEdit { hako in
-                try TextEdit.place(try await Desktop.usableArea())
+                try TextEdit.place(Desktop.usableArea())
                 try await showAndType(hako)
                 try await Pointer.click(at: try away.point(hako))
                 try await Launcher.waitHidden(
@@ -143,7 +143,7 @@ extension Checks {
         func agentInFront() async throws {
             try await withHakoOverTextEdit { hako in
                 try await showAndType(hako)
-                let area = try await Desktop.usableArea()
+                let area = try Desktop.usableArea()
                 let launcher = try Launcher.frame(of: hako)
                 let frame = CGRect(
                     x: area.midX - 100, y: launcher.maxY + 20, width: 200,
@@ -172,7 +172,7 @@ extension Checks {
             arguments: ShownOver.allCases)
         func overlay(_ shown: ShownOver) async throws {
             try await withHakoOverTextEdit { hako in
-                try TextEdit.place(try await Desktop.usableArea())
+                try TextEdit.place(Desktop.usableArea())
                 try await showAndType(hako)
                 let point = try besideTheLauncher(hako)
                 let overlay = try AgentWindow(
