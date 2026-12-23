@@ -9,7 +9,6 @@ pub use platform::*;
 
 /// The side of an icon in a row of the launcher, in pixels: the 28 points it is
 /// shown at, on a display with two pixels to a point.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const IN_A_ROW: u8 = 56;
 
 /// Whether macOS draws in light or in dark. An icon in some of the styles of

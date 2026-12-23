@@ -69,6 +69,7 @@ trait Disk {
 /// The files of the URLs that were copied together, or None when one of them
 /// cannot be remembered: pasting the others would leave it out silently. Called
 /// in the process that reads the clipboard.
+#[expect(dead_code, reason = "reading a copy is to use it")]
 pub fn remember<'a>(urls: impl IntoIterator<Item = &'a str>) -> Option<Vec<File>> {
     remember_on(&platform::Mac, urls)
 }
@@ -81,6 +82,22 @@ fn remember_on<'a>(disk: &impl Disk, urls: impl IntoIterator<Item = &'a str>) ->
 pub fn name(place: &str) -> String {
     let place = place.trim_end_matches('/');
     readable(place.rsplit('/').next().unwrap_or(place))
+}
+
+/// The folder the file at the place is in, as someone writes it who is at home in
+/// the folder `home`.
+pub fn folder(place: &str, home: Option<&str>) -> String {
+    let path = readable(place.strip_prefix("file://").unwrap_or(place));
+    let path = path.trim_end_matches('/');
+    let folder = match path.rsplit_once('/') {
+        Some(("", _)) | None => "/",
+        Some((folder, _)) => folder,
+    };
+    let at_home = home.and_then(|home| folder.strip_prefix(home));
+    match at_home {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
+        _ => folder.to_owned(),
+    }
 }
 
 /// What is the same for the same files copied again, in any order. Apps write
@@ -245,6 +262,22 @@ mod tests {
             .iter()
             .map(|place| place.as_bytes().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn says_which_folder_a_file_is_in() {
+        for (place, folder_of_it) in [
+            (REPORT, "~/Desktop"),
+            (FOLDER, "~/Desktop"),
+            ("file:///Users/koki/a.txt", "~"),
+            ("file:///Users/koki/%E8%A6%8B%E7%A9%8D/a%20b.pdf", "~/見積"),
+            ("file:///Users/kokichi/a.txt", "/Users/kokichi"),
+            ("file:///Volumes/USB/", "/Volumes"),
+            ("file:///Applications", "/"),
+        ] {
+            assert_eq!(folder(place, Some("/Users/koki")), folder_of_it, "{place}");
+        }
+        assert_eq!(folder(REPORT, None), "/Users/koki/Desktop");
     }
 
     #[test]

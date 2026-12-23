@@ -23,9 +23,12 @@ mod imp {
         NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
         NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
     };
+    use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeDirectory, UTTypeFolder};
 
+    use crate::clipboard::pictures::Icon;
     use crate::clipboard::read::Board;
     use crate::clipboard::watch::Access;
+    use crate::icon::png_of;
 
     /// The clipboard every app copies to. Reading what is in it belongs in the
     /// process that is there for it (`read.rs`); the count is no part of that,
@@ -107,6 +110,28 @@ mod imp {
         NSWorkspace::sharedWorkspace()
             .frontmostApplication()
             .and_then(|app| identifier(&app))
+    }
+
+    /// The icon macOS has for a kind of file, as a PNG.
+    pub fn icon_png(icon: &Icon) -> Option<Vec<u8>> {
+        // SAFETY: these are constants of the framework.
+        let (any, conforms_to) = unsafe {
+            if icon.is_folder {
+                (UTTypeFolder, UTTypeDirectory)
+            } else {
+                (UTTypeData, UTTypeData)
+            }
+        };
+        let kind = UTType::typeWithFilenameExtension_conformingToType(
+            &NSString::from_str(&icon.extension),
+            conforms_to,
+        );
+        // A kind that no app on this Mac knows is not declared, and has the icon of
+        // a file that could be anything. A folder with such a name is one still.
+        let kind = kind.filter(|kind| kind.isDeclared());
+        let image =
+            NSWorkspace::sharedWorkspace().iconForContentType(kind.as_deref().unwrap_or(any));
+        png_of(&image, icon.appearance, icon.side)
     }
 
     /// The name the Finder shows for the app with a bundle identifier, or `None`
@@ -210,6 +235,30 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::icon::Appearance;
+        use crate::icon::testing::png_size;
+
+        fn icon(place: &str) -> Vec<u8> {
+            let name = place.trim_end_matches('/');
+            let icon = Icon::of(place, name, Appearance::Light);
+            icon_png(&icon).expect("an icon")
+        }
+
+        #[test]
+        fn gives_the_icon_of_a_kind_of_file_by_its_name() {
+            let (file, folder) = (icon("file"), icon("folder/"));
+            assert_ne!(file, folder);
+            assert_eq!(png_size(&file), (56, 56));
+            // Nobody declares these.
+            assert_eq!(icon("file.hako-nothing"), file);
+            assert_eq!(icon("folder.hako-nothing/"), folder);
+            for known in ["a.pdf", "a.png", "a.zip", "Hako.app/"] {
+                assert_ne!(icon(known), file, "{known}");
+                assert_ne!(icon(known), folder, "{known}");
+            }
+            // A folder can have the name of a file.
+            assert_eq!(icon("a.pdf/"), folder);
+        }
 
         #[test]
         fn names_an_app_by_its_identifier() {
@@ -229,6 +278,7 @@ mod imp {
     use std::path::PathBuf;
     use std::time::Duration;
 
+    use crate::clipboard::pictures::Icon;
     use crate::clipboard::read::Board;
     use crate::clipboard::watch::Access;
 
@@ -265,6 +315,10 @@ mod imp {
     }
 
     pub fn in_front() -> Option<String> {
+        None
+    }
+
+    pub fn icon_png(_icon: &Icon) -> Option<Vec<u8>> {
         None
     }
 

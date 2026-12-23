@@ -126,6 +126,11 @@ impl Words {
         self.0.iter().all(|word| folded.contains(word.as_str()))
     }
 
+    /// Whether a text, made with [`fold`], has one of the words.
+    pub fn any_is_in(&self, folded: &str) -> bool {
+        self.0.iter().any(|word| folded.contains(word.as_str()))
+    }
+
     /// Where the words are in a text, in order and apart from each other.
     pub fn marks(&self, text: &str) -> Vec<Mark> {
         if self.is_empty() {

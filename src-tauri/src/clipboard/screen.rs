@@ -6,13 +6,17 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use tauri::http::{Request, Response, StatusCode};
+use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder};
 
-use super::history::History;
+use super::files::{self, BOOKMARK};
+use super::history::{History, Kind};
+use super::pictures::{Asked, asked_at};
 use super::platform;
-use super::search::Mark;
-use super::shown::{Answer, Shown};
-use crate::launcher::WINDOW_LABEL;
+use super::shown::{Answer, Read, Shown, What, WholeOf};
+use crate::icon::{Appearance, with_pool};
+use crate::launcher::{self, WINDOW_LABEL};
 use crate::store::Failure;
 use crate::usage;
 
@@ -37,7 +41,14 @@ pub struct State {
 pub fn turn_to(app: &AppHandle, round: u64) {
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
-    state.shown.open(round);
+    let appearance = launcher::theme(app).map_or_else(
+        |error| {
+            log::error!("failed to read the appearance: {error}");
+            Appearance::default()
+        },
+        Into::into,
+    );
+    state.shown.open(round, appearance);
     let Some(history) = state.history.get().cloned() else {
         return;
     };
@@ -46,7 +57,7 @@ pub fn turn_to(app: &AppHandle, round: u64) {
 }
 
 fn read(app: &AppHandle, round: u64, history: &History) {
-    let read = match history.list(usage::now()) {
+    let read = match read_all(history, usage::now()) {
         Ok(read) => Some(read),
         Err(error) => {
             let error = error.into_message();
@@ -59,6 +70,42 @@ fn read(app: &AppHandle, round: u64, history: &History) {
         changed(app);
     }
     shown.prepare();
+}
+
+fn read_all(history: &History, now: i64) -> Result<Vec<Read>, Failure> {
+    let clips = history.list(now)?;
+    let mut images = history.list_images(now)?;
+    let mut places = history.list_places(now)?;
+    let read = clips.into_iter().filter_map(|(id, clip)| {
+        let what = match clip.kind {
+            Kind::Text => What::Text,
+            // It has none when it was deleted meanwhile.
+            Kind::Image => What::Images(images.remove(&id)?),
+            Kind::Files => What::Files(places.remove(&id)?),
+        };
+        Some(Read { id, clip, what })
+    });
+    Ok(read.collect())
+}
+
+/// A clip has a new smaller image, which the page shows if it shows the clip.
+#[expect(dead_code, reason = "the clipboard history is to tell it")]
+pub fn converted(app: &AppHandle, id: i64) {
+    let state = app.state::<State>();
+    let Some(history) = state.history.get() else {
+        return;
+    };
+    match history.images(id) {
+        Ok(images) => {
+            if state.shown.put_images(id, images) {
+                changed(app);
+            }
+        }
+        Err(error) => {
+            let error = error.into_message();
+            log::error!("failed to read the images of a clip: {error}");
+        }
+    }
 }
 
 /// The page turns away from the history.
@@ -84,8 +131,8 @@ pub async fn search_clips(app: AppHandle, query: String) -> Result<Answer, Strin
 /// The whole of what was copied, as the page gets it.
 #[derive(Debug, Serialize)]
 pub struct Clip {
-    text: String,
-    marks: Vec<Mark>,
+    #[serde(flatten)]
+    shows: WholeOf,
     /// The name of the app it was copied from, unless macOS does not know it any
     /// more.
     app: Option<String>,
@@ -96,14 +143,100 @@ pub struct Clip {
 #[tauri::command]
 pub async fn read_clip(app: AppHandle, id: i64, query: String) -> Result<Option<Clip>, String> {
     in_the_background(move || {
-        let whole = app.state::<State>().shown.whole(id, &query)?;
+        let home = home(&app);
+        let whole = app
+            .state::<State>()
+            .shown
+            .whole(id, &query, home.as_deref())?;
         Some(Clip {
-            text: whole.text,
-            marks: whole.marks,
+            shows: whole.shows,
             app: whole.source_app.as_deref().and_then(platform::app_name),
         })
     })
     .await
+}
+
+/// Where a file that was copied is now.
+#[derive(Debug, Serialize)]
+pub struct Found {
+    name: String,
+    folder: String,
+}
+
+/// Where each file of a clip is now, or nothing for one that is gone. It asks the
+/// disks the files are on, which can take a few seconds.
+#[tauri::command]
+pub async fn find_files(app: AppHandle, id: i64) -> Result<Vec<Option<Found>>, String> {
+    in_the_background(move || {
+        let state = app.state::<State>();
+        let history = state.history.get().ok_or("the history is not open")?;
+        let mut contents = history.contents(id).map_err(Failure::into_message)?;
+        contents.retain(|content| content.form == BOOKMARK);
+        contents.sort_by_key(|content| content.item);
+        let bookmarks = contents.into_iter().map(|content| content.data).collect();
+        let places = files::find(bookmarks).map_err(|error| error.to_string())?;
+        let home = home(&app);
+        Ok(places
+            .into_iter()
+            .map(|place| {
+                place.map(|place| Found {
+                    name: files::name(&place),
+                    folder: files::folder(&place, home.as_deref()),
+                })
+            })
+            .collect())
+    })
+    .await?
+    .inspect_err(|error| log::error!("failed to look for copied files: {error}"))
+}
+
+fn home(app: &AppHandle) -> Option<String> {
+    let home = app.path().home_dir().ok()?;
+    Some(home.to_string_lossy().into_owned())
+}
+
+/// Answers the page asking for a picture of the history. What is in it stays out of
+/// every cache on the disk.
+pub fn serve_picture(app: &AppHandle, request: &Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let asked = asked_at(request.uri().path());
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        with_pool(|| {
+            let png = match asked {
+                Some(Asked::Image(id)) => small_image(&app, id),
+                Some(Asked::Icon(icon)) => platform::icon_png(&icon),
+                None => None,
+            };
+            responder.respond(picture_response(png));
+        });
+    });
+}
+
+fn small_image(app: &AppHandle, id: i64) -> Option<Vec<u8>> {
+    let state = app.state::<State>();
+    state
+        .history
+        .get()?
+        .small_image(id)
+        .unwrap_or_else(|error| {
+            let error = error.into_message();
+            log::error!("failed to read an image of the clipboard history: {error}");
+            None
+        })
+}
+
+/// The PNG, or "not found" without one.
+fn picture_response(png: Option<Vec<u8>>) -> Response<Vec<u8>> {
+    let response = match png {
+        Some(png) => Response::builder()
+            .header(CONTENT_TYPE, "image/png")
+            .header(CACHE_CONTROL, "no-store")
+            .body(png),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Vec::new()),
+    };
+    response.expect("a status and headers that are constants make a response")
 }
 
 /// Deletes one thing that was copied.

@@ -9,13 +9,13 @@
 //! in and remove from, which `screen.rs` is for.
 
 mod convert;
-#[expect(dead_code, reason = "the clipboard history is to use it")]
 mod files;
 mod history;
 mod image;
 mod keeper;
 mod kind;
 mod message;
+mod pictures;
 mod platform;
 mod read;
 mod recorder;
@@ -31,6 +31,7 @@ use std::time::Duration;
 
 pub use convert::convert_if_asked;
 pub use files::find_if_asked;
+pub use pictures::SCHEME as PICTURE_SCHEME;
 pub use read::read_if_asked;
 
 use history::{History, TeamKeychain};
