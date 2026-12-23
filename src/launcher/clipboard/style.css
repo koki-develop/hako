@@ -160,18 +160,22 @@
   opacity: 0.5;
 }
 
-/* The one that is longer than the window begins at its start. */
 .pictures {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 100%;
+}
+
+/* One that is wider than the window begins at its start. */
+.pictures.wide {
   width: max-content;
   min-width: 100%;
-  min-height: 100%;
 }
 
 .picture {
   flex: none;
+  max-width: 100%;
   margin: 0 auto;
   border-radius: 5px;
 }
