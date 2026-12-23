@@ -295,13 +295,15 @@ extension Checks {
                 let looks = try await ShowLook.film {
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
+                    // What the page has last, which the frames are held against.
+                    _ = try SettingsWindow.textFrame("Hako \(HakoApp.version())", in: hako)
+                    try check(
+                        SettingsWindow.hotkey(in: hako) == "⌥ Space",
+                        "the settings show the hotkey: \(SettingsWindow.hotkey(in: hako) ?? "none")"
+                    )
                     return try SettingsWindow.frame(of: hako)
                 }
-                let problems = FirstShowVerdict(looks).problems(of: "the settings")
-                try check(
-                    problems.isEmpty,
-                    "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
-                say("ok: the settings showed with all of it from the first frame")
+                try await judge(FirstShowVerdict(looks, still: true), of: "the settings")
             }
         }
 

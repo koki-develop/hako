@@ -63,11 +63,7 @@ extension Checks {
                 }
                 return frame
             }.filter { (from..<to).contains($0.time) }
-            let problems = FirstShowVerdict(looks).problems(of: "the window")
-            try check(
-                problems.isEmpty,
-                "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
-            say("ok: the window showed with all of it from the first frame")
+            try await judge(FirstShowVerdict(looks), of: "the welcome")
         }
 
         @Test("the hotkey does nothing before it is asked for, but one chosen in the settings does")
