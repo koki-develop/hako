@@ -257,11 +257,7 @@ fn ended_with(app: &AppHandle, ended: Option<(Asked, End<Action>)>) {
 }
 
 fn answer(app: &AppHandle, asked: Asked, end: End<Action>) {
-    match end {
-        End::Unchanged => {}
-        End::Changed => keep(app, &[asked.action]),
-        End::TakenFrom(other) => keep(app, &[asked.action, other]),
-    }
+    keep(app, &end.to_keep(&asked.action));
     // A page that is gone waits for no answer.
     let _ = asked.answer.try_send(names(app));
 }

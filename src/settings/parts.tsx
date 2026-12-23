@@ -87,7 +87,10 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
           data-none={hotkey === null}
           aria-labelledby={`${nameId} ${hotkeyId}`}
           disabled={hotkeys === undefined}
-          onClick={focusAnd(start)}
+          // The second click of a double click on the button in it lands here.
+          onClick={(event) => {
+            if (event.detail < 2) focusAnd(start)();
+          }}
         >
           {choosing ? "キーを押してください" : (hotkey ?? "なし")}
         </button>

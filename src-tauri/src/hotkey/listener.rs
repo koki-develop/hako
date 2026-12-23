@@ -50,6 +50,19 @@ pub enum End<A> {
     TakenFrom(A),
 }
 
+impl<A: Clone> End<A> {
+    /// The actions whose hotkeys are to be kept anew once choosing the one of
+    /// `chosen` ended so. The one that lost its hotkey comes first: Hako can stop
+    /// in between, and two actions would have the same one at the next start.
+    pub fn to_keep(&self, chosen: &A) -> Vec<A> {
+        match self {
+            End::Unchanged => vec![],
+            End::Changed => vec![chosen.clone()],
+            End::TakenFrom(other) => vec![other.clone(), chosen.clone()],
+        }
+    }
+}
+
 /// Keys that were pressed to become a hotkey and are one already.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InUse<A> {
@@ -1086,6 +1099,17 @@ mod tests {
             assert_given_back(&mac, history_keys().hotkey);
             assert_works(&mac, &mut listener, history_keys().hotkey);
         }
+    }
+
+    #[test]
+    fn what_changed_is_kept_and_the_one_that_lost_its_hotkey_first() {
+        let chosen = Action::Launcher;
+        assert_eq!(End::Unchanged.to_keep(&chosen), []);
+        assert_eq!(End::Changed.to_keep(&chosen), [Action::Launcher]);
+        assert_eq!(
+            End::TakenFrom(Action::History).to_keep(&chosen),
+            [Action::History, Action::Launcher]
+        );
     }
 
     /// Registering them anew could fail with neither action left with them.

@@ -74,6 +74,15 @@ test("the hotkey can be removed while it waits for keys", () => {
   expect(document.activeElement).toBe(field());
 });
 
+test("the second click of a double click on the button does not choose again", async () => {
+  show("⇧ ⌘ V");
+  press(field());
+  press(button("なしにする")!);
+  await end({ launcher: null });
+  fireEvent.click(field(), { detail: 2 });
+  expect(calls).toEqual(["choose_hotkey", "remove_hotkey"]);
+});
+
 test.each<[string, string | null, boolean]>([
   ["there is none", null, false],
   ["the action always has one", "⇧ ⌘ V", true],
