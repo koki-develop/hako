@@ -28,7 +28,7 @@ extension Checks {
                 try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
                 try await Record.wait(
                     for: "the record says Option+Space was pressed", in: hako,
-                    lines: "Option\\+Space pressed")
+                    lines: "the hotkey of the launcher was pressed")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher")
             }
