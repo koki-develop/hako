@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import HakoDriver
@@ -108,6 +110,40 @@ private func shoot(_ name: String, window: CGWindowID? = nil) async {
     } catch { say("TRIAL no picture: \(error)") }
 }
 
+private struct Hand {
+    let window: AXUIElement
+
+    init() throws {
+        guard
+            let app = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.TextEdit"
+            ).first
+        else {
+            throw CheckFailure("no TextEdit")
+        }
+        var value: CFTypeRef?
+        AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow" as CFString,
+            &value)
+        guard let value else { throw CheckFailure("no window") }
+        window = value as! AXUIElement
+    }
+
+    func at(_ x: Double, _ y: Double) -> String {
+        var point = CGPoint(x: x, y: y)
+        let status = AXUIElementSetAttributeValue(
+            window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &point)!)
+        return "corner \(x) \(y) (\(status.rawValue)) -> \((try? TextEdit.frame()) ?? .null)"
+    }
+
+    func size(_ width: Double, _ height: Double) -> String {
+        var size = CGSize(width: width, height: height)
+        let status = AXUIElementSetAttributeValue(
+            window, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!)
+        return "size \(width) \(height) (\(status.rawValue)) -> \((try? TextEdit.frame()) ?? .null)"
+    }
+}
+
 extension Checks {
     @Suite struct Trial {
         private func over(_ body: (Hako) async throws -> Void) async throws {
@@ -118,6 +154,22 @@ extension Checks {
                     for: "it listens", in: hako, lines: "registered the global hotkeys")
                 try await TextEdit.typeInEmptyDocument("1")
                 try await body(hako)
+            }
+        }
+
+        @Test func page() async throws {
+            for look in [MacLook(.light, .white), MacLook(.dark, .black)] {
+                try await withHako(japanese + ["--login"], look: look) { hako in
+                    try await Record.wait(
+                        for: "it listens", in: hako, lines: "registered the global hotkeys")
+                    try await WayIn.menuBar.open(hako)
+                    try await SettingsWindow.show(.windows, in: hako)
+                    try await pause(.seconds(1))
+                    await shoot(
+                        "page-\("\(look)".contains("dark") ? "dark" : "light")",
+                        window: SettingsWindow.windows(of: hako).first?.id)
+                    await shoot("page-screen-\("\(look)".contains("dark") ? "dark" : "light")")
+                }
             }
         }
 
@@ -138,6 +190,55 @@ extension Checks {
                 // From the search of the launcher, as DEV-496 will leave it.
                 try await showLauncher(hako)
                 try await timed(.right, "right over the launcher")
+            }
+        }
+
+        @Test func steps() async throws {
+            try await over { hako in
+                let hand = try Hand()
+                func from(
+                    _ x: Double, _ y: Double, _ width: Double, _ height: Double, _ what: String,
+                    _ steps: [() -> String]
+                ) async throws {
+                    try TextEdit.place(CGRect(x: 100, y: 100, width: 400, height: 300))
+                    try TextEdit.place(CGRect(x: x, y: y, width: width, height: height))
+                    try await pause(.milliseconds(500))
+                    say("TRIAL steps \(what), from \(try TextEdit.frame())")
+                    for step in steps { say("TRIAL   \(step())") }
+                    try await pause(.milliseconds(500))
+                    say("TRIAL   later \(try TextEdit.frame())")
+                }
+                let (tall, low) = ([512.0, 31, 512, 676], [0.0, 369, 1024, 338])
+                try await from(
+                    tall[0], tall[1], tall[2], tall[3], "corner, size, size",
+                    [
+                        { hand.at(0, 369) }, { hand.size(1024, 338) }, { hand.size(1024, 338) },
+                    ])
+                try await from(
+                    tall[0], tall[1], tall[2], tall[3], "size, corner, size",
+                    [
+                        { hand.size(1024, 338) }, { hand.at(0, 369) }, { hand.size(1024, 338) },
+                    ])
+                try await from(
+                    tall[0], tall[1], tall[2], tall[3], "corner, height only",
+                    [
+                        { hand.at(512, 369) }, { hand.size(512, 338) }, { hand.size(512, 200) },
+                    ])
+                try await from(
+                    low[0], low[1], low[2], low[3], "low to tall, size, corner, size",
+                    [
+                        { hand.size(512, 676) }, { hand.at(0, 31) }, { hand.size(512, 676) },
+                    ])
+                try await from(
+                    200, 500, 600, 400, "out of the bottom, size, corner, size",
+                    [
+                        { hand.size(1024, 338) }, { hand.at(0, 31) }, { hand.size(1024, 338) },
+                    ])
+                try await from(
+                    700, 100, 600, 400, "out of the right, size, corner, size",
+                    [
+                        { hand.size(512, 676) }, { hand.at(0, 31) }, { hand.size(512, 676) },
+                    ])
             }
         }
 
@@ -244,23 +345,6 @@ extension Checks {
                     "TRIAL the other heard: \((try? String(contentsOf: heardSecond, encoding: .utf8)) ?? "nothing")"
                 )
                 say("TRIAL Hako was told \(try Record.count(pressedLine)) times in all")
-            }
-        }
-
-        @Test func page() async throws {
-            for look in [MacLook(.light, .white), MacLook(.dark, .black)] {
-                try await withHako(japanese + ["--login"], look: look) { hako in
-                    try await Record.wait(
-                        for: "it listens", in: hako, lines: "registered the global hotkeys")
-                    try await WayIn.menuBar.open(hako)
-                    try await SettingsWindow.show(.windows, in: hako)
-                    try await pause(.seconds(1))
-                    await shoot(
-                        "page-\("\(look)".contains("dark") ? "dark" : "light")",
-                        window: SettingsWindow.windows(of: hako).first?.id)
-                    await shoot(
-                        "page-screen-\("\(look)".contains("dark") ? "dark" : "light")")
-                }
             }
         }
 
