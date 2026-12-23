@@ -89,7 +89,8 @@ rows() {
 }
 forget() {
   pkill -x UserNotificationCenter
-  for i in test.hako test.hako.bot; do tccutil reset All "$i"; done
+  for db in "$system" "$user"; do sudo sqlite3 "$db" "DELETE FROM access WHERE client LIKE '%hako%'"; done
+  sleep 1
 }
 windows() { # Every window there is, to see who shows the question
   osascript -e 'tell application "System Events"
@@ -109,12 +110,12 @@ documents=("$w/command" tcc kTCCServiceSystemPolicyDocumentsFolder)
 n=0
 # Answers the question of a command that runs, if one comes.
 answer() { # <pid> <what>
-  local run="$1" text="" i; n=$((n + 1))
-  for i in $(seq 12); do text="$(asked)"; [[ -n "$text" ]] && break; kill -0 "$run" 2>/dev/null || break; sleep 0.5; done
+  local run="$1" text=""; n=$((n + 1))
+  for _ in $(seq 12); do text="$(asked)"; [[ -n "$text" ]] && break; kill -0 "$run" 2>/dev/null || break; sleep 0.5; done
   if [[ -n "$text" ]]; then shot "$n"; echo "$n $2: ASKED [$(cut -c1-90 <<<"$text")] $(allow | cut -c1-60)"
   elif kill -0 "$run" 2>/dev/null; then shot "$n"; echo "$n $2: waits, windows: $(windows)"
   else echo "$n $2: not asked"; fi
-  for i in $(seq 16); do kill -0 "$run" 2>/dev/null || break; sleep 0.5; done
+  for _ in $(seq 16); do kill -0 "$run" 2>/dev/null || break; sleep 0.5; done
   kill "$run" 2>/dev/null; pkill -x UserNotificationCenter
   echo "$n $2: says $(tr '\n' ' ' <"$w/said")"
 }
@@ -129,30 +130,14 @@ copy() { # <where> : Hako Bot of the Hako there is now, as Hako would put it the
 }
 run_in() { echo "$1/Hako Bot.app/Contents/MacOS/probe"; }
 
-echo "== Hako itself, which is allowed first"
-"$w/command" disclaim "$P" plain "${finder[@]}" >"$w/said" 2>&1 & answer "$!" "finder, Hako"
-"$w/command" disclaim "$P" plain "${documents[@]}" >"$w/said" 2>&1 & answer "$!" "documents, Hako"
-echo "== a copy outside, for the first time"
-copy "$w/S"; both first "$(run_in "$w/S")"; rows
-echo "== the same again"; both again "$(run_in "$w/S")"
-echo "== the next build in its place"
-hako "$app" 2 yes ""; copy "$w/S"; both "build 2" "$(run_in "$w/S")"
-echo "== the next build beside it"
-hako "$app" 3 yes ""; copy "$w/S/3"; both "build 3" "$(run_in "$w/S/3")"
-# The script expands it.
-# shellcheck disable=SC2016
-printf '#!/bin/sh\nwhile [ ! -e "$1" ]; do sleep 0.2; done\nosascript -e '"'"'tell application "Finder" to get name of startup disk'"'"'\nexec %q tcc kTCCServiceSystemPolicyDocumentsFolder\n' "$w/command" >"$w/later"; chmod +x "$w/later"
-echo "== it runs while Hako.app is replaced"
-"$w/command" disclaim "$P" disclaim "$(run_in "$w/S/3")" plain "$w/later" "$w/go1" >"$w/said" 2>&1 & run=$!
-sleep 1; mv "$app" "$w/old.app"; hako "$app" 4 yes ""; rm -rf "$w/old.app"; touch "$w/go1"; answer "$run" "Hako replaced"
-echo "== it runs while itself is replaced"
-"$w/command" disclaim "$P" disclaim "$(run_in "$w/S/3")" plain "$w/later" "$w/go2" >"$w/said" 2>&1 & run=$!
-sleep 1; copy "$w/S/3"; touch "$w/go2"; answer "$run" "itself replaced"
+words="<key>NSDocumentsFolderUsageDescription</key><string>Bot の作業に使います。</string>"
+echo "== the folder, across an update"
+hako "$app" 2 yes "$words"; copy "$w/S"; try "documents" "$(run_in "$w/S")" "${documents[@]}"
+hako "$app" 3 yes "$words"; copy "$w/S"; try "documents, next build" "$(run_in "$w/S")" "${documents[@]}"
 echo "== without the entitlement"
-forget; hako "$app" 5 no ""; copy "$w/S"; try "finder" "$(run_in "$w/S")" "${finder[@]}"
-echo "== with words of its own"
-forget; hako "$app" 6 yes "<key>NSAppleEventsUsageDescription</key><string>Bot の作業に使います。</string><key>NSDocumentsFolderUsageDescription</key><string>Bot の作業に使います。</string>"
-copy "$w/S"; both words "$(run_in "$w/S")"
+forget; hako "$app" 4 no ""; copy "$w/S"; try "finder" "$(run_in "$w/S")" "${finder[@]}"
+echo "== with the entitlement and the words"
+forget; hako "$app" 5 yes "<key>NSAppleEventsUsageDescription</key><string>Bot の作業に使います。</string>"; copy "$w/S"; try "finder" "$(run_in "$w/S")" "${finder[@]}"
 echo "== other places inside Hako.app"
 for place in Library/LoginItems Resources MacOS; do
   forget; mkdir -p "$app/Contents/$place"; mv "$app/Contents/Helpers/Hako Bot.app" "$app/Contents/$place/"
@@ -160,11 +145,15 @@ for place in Library/LoginItems Resources MacOS; do
   mv "$app/Contents/$place/Hako Bot.app" "$app/Contents/Helpers/"
 done
 echo "== opened by macOS, inside Hako.app"
-forget
-open -g -n -a "$app/Contents/Helpers/Hako Bot.app" --stdout "$w/said" --args plain "${finder[@]}"; sleep 1
+forget; : >"$w/said"
+open -g -n -a "$app/Contents/Helpers/Hako Bot.app" --stdout "$w/said" --args plain "${finder[@]}"
 sleep 8 & answer "$!" "finder, open"
+echo "== opened by macOS, outside"
+forget; : >"$w/said"
+open -g -n -a "$w/S/Hako Bot.app" --stdout "$w/said" --args plain "${finder[@]}"
+sleep 8 & answer "$!" "finder, open outside"
 rows
 sudo pkill -x log
 echo "== what macOS says"
-grep -E 'AUTHREQ_PROMPTING|entitle|AUTHREQ_ERROR' "$w/tcc.log" | grep -i hako | sed "s|$w||g" | cut -c1-330 | head -40
+grep -E 'AUTHREQ_PROMPTING|ntitle|AUTHREQ_ERROR|efus|sage' "$w/tcc.log" | grep -i hako | sed "s|$w||g" | cut -c1-330 | head -40
 rm -rf "$w"
