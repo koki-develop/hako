@@ -16,7 +16,6 @@ use super::keeper::News;
 use super::pictures::{Asked, asked_at};
 use super::platform;
 use super::shown::{Answer, WholeOf};
-use super::take;
 use super::tidying::{Tidying, Use};
 use super::view::View;
 use super::{Clipboard, NEEDED};
@@ -112,7 +111,7 @@ pub fn toggle(app: &AppHandle) {
         launcher::toggle(app, screen);
         return;
     }
-    permissions::once_read(app, move |app| {
+    permissions::once_read(app, NEEDED, move |app| {
         if !permissions::are_given(app, &NEEDED) {
             permissions::open(app, &NEEDED);
         } else if permissions::is_open(app) {
@@ -165,7 +164,6 @@ pub fn turn_to(app: &AppHandle, round: u64) {
 
 /// The page turns away from the history.
 pub fn turn_away(app: &AppHandle) {
-    take::stop(app);
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.view.shown.close();

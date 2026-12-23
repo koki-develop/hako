@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0](https://github.com/koki-develop/hako/compare/v0.7.0...v0.8.0) (2026-12-23)
+
+
+### Features
+
+* open the clipboard history with Shift+Command+V and from the launcher ([#126](https://github.com/koki-develop/hako/issues/126)) ([cafb593](https://github.com/koki-develop/hako/commit/cafb5930d2d12179a44ada781642bb7b38fccc84))
+
+
+### Bug Fixes
+
+* have VoiceOver say that nothing is found ([#131](https://github.com/koki-develop/hako/issues/131)) ([5a73585](https://github.com/koki-develop/hako/commit/5a73585e11262588cde533cc9a3426e8bcbce969))
+
 ## [0.7.0](https://github.com/koki-develop/hako/compare/v0.6.0...v0.7.0) (2026-12-23)
 
 

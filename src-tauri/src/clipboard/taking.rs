@@ -1,5 +1,5 @@
-//! Whether what the user takes out of the history is still wanted once it was
-//! read, which can take seconds. Pure, no Tauri types.
+//! Whether what the user takes from the launcher is still wanted once it is ready,
+//! which can take seconds. Pure, no Tauri types.
 
 /// One thing is taken at a time.
 #[derive(Debug, Default)]
