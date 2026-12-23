@@ -17,6 +17,7 @@ use super::image::{self, Image, Images};
 use super::kind::{self, LooksLike};
 use super::message::{End, Sender};
 use super::platform;
+use crate::system::end_this_process_after;
 
 /// What Hako is started with to read the clipboard, followed by the count the
 /// clipboard had when the copy was found.
@@ -99,7 +100,7 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
     let Some(copied) = copied(arguments) else {
         return false;
     };
-    platform::end_this_process_after(LIMIT);
+    end_this_process_after(LIMIT);
     // It fails when Hako is gone, and then nobody waits for it.
     let _ = read(
         &platform::General,

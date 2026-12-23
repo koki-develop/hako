@@ -1,0 +1,43 @@
+// What the steps are written with: buttons of System Settings as they look
+// there, though smaller, so that nobody presses them here.
+
+import type { ReactNode } from "react";
+
+export function Press({ alarming = false, children }: { alarming?: boolean; children: ReactNode }) {
+  return <span className={alarming ? "press alarming" : "press"}>{children}</span>;
+}
+
+const signs = {
+  plus: { name: "＋", stroke: "M8 3v10M3 8h10" },
+  minus: { name: "−", stroke: "M3 8h10" },
+};
+
+export function Sign({ of }: { of: keyof typeof signs }) {
+  const { name, stroke } = signs[of];
+  return (
+    <svg className="press sign" viewBox="0 0 22 22" role="img" aria-label={name}>
+      <path d={stroke} transform="translate(5.7 5.7) scale(0.66)" />
+    </svg>
+  );
+}
+
+export function Then() {
+  return (
+    <svg className="then" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 8h10M9 4l4 4-4 4" />
+    </svg>
+  );
+}
+
+// Hako as System Settings lists it.
+export function Hako() {
+  return (
+    <>
+      <svg className="hako" viewBox="112 112 800 800" aria-hidden="true">
+        <path d="M236.3 265.8a29.5 29.5 0 0 1 29.5-29.5h59.1a29.5 29.5 0 0 1 29.6 29.5v216.7a68.9 68.9 0 0 0 68.9 68.9h177.2a68.9 68.9 0 0 0 68.9-68.9V265.8a29.5 29.5 0 0 1 29.6-29.5h59.1a29.5 29.5 0 0 1 29.5 29.5v492.4a29.5 29.5 0 0 1-29.5 29.5h-59.1a29.5 29.5 0 0 1-29.6-29.5v-69a29.5 29.5 0 0 0-29.5-29.5H384a29.5 29.5 0 0 0-29.5 29.5v69a29.5 29.5 0 0 1-29.6 29.5h-59.1a29.5 29.5 0 0 1-29.5-29.5Z" />
+        <rect className="square" x="393.8" y="275.7" width="236.4" height="236.4" rx="29.5" />
+      </svg>
+      Hako
+    </>
+  );
+}

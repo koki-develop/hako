@@ -249,7 +249,8 @@ mod tests {
     use crate::clipboard::files::testing::{PHOTO, REPORT};
     use crate::clipboard::image::testing::image;
     use crate::clipboard::message::Sender as Messages;
-    use crate::clipboard::platform::{block_every_signal, end_this_process_after};
+    use crate::clipboard::platform::block_every_signal;
+    use crate::system::end_this_process_after;
     use crate::testing::Folder;
 
     /// Longer than any of these takes, unless it hangs.

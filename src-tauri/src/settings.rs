@@ -2,16 +2,13 @@
 //! where each choice is kept. The page of the settings reads and changes them
 //! here and keeps none of its own.
 
-mod platform;
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::autostart::{self, Status};
-use crate::hotkey;
-use crate::windows;
+use crate::{hotkey, system, windows};
 
 /// The label `tauri.conf.json` gives the window of the settings.
 const LABEL: &str = "settings";
@@ -109,7 +106,7 @@ pub fn change_settings(app: AppHandle, change: Change) -> Result<Settings, Strin
 /// Opens Hako's repository in the user's browser.
 #[tauri::command]
 pub fn open_repository() {
-    match platform::browse(REPOSITORY) {
+    match system::open_address(REPOSITORY) {
         Ok(()) => log::info!("opened Hako's repository"),
         Err(error) => log::error!("failed to open Hako's repository: {error}"),
     }

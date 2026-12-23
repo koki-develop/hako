@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
 use crate::placement::{self, Point};
-use crate::{clipboard, displays, items, windows};
+use crate::{clipboard, displays, items, system, windows};
 use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
@@ -84,7 +84,7 @@ pub fn finish(app: &AppHandle) {
     if let Err(error) = made {
         log::error!("failed to make the launcher's panel: {error}");
     }
-    let tint = glass_tint(platform::macos_version());
+    let tint = glass_tint(system::version().major);
     match platform::finish(corner_radius(app), tint) {
         Ok(Material::LiquidGlass) => {
             log::info!(
