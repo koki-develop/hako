@@ -1484,7 +1484,8 @@ mod tests {
 
     #[test]
     fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
-        for _ in 0..20 {
+        // On a Mac, an exit that runs the handlers crashes only some of the times.
+        for _ in 0..80 {
             let folder = Folder::new();
             let ended = Command::new(std::env::current_exe().unwrap())
                 .args([
