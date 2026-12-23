@@ -1,7 +1,7 @@
 //! What was copied, kept for 30 days in a file of its own: `history.db`, in
 //! the folder `clipboard` of Hako's data folder. Passwords are copied too, so
 //! the file is encrypted (`key.rs`), and what was deleted is not left in it.
-//! No Tauri types.
+//! The images are in files beside it (`images.rs`). No Tauri types.
 //!
 //! SQLite leaves what it deletes in the file, even where it writes zeros over
 //! it (`secure_delete`), so the file is made again without it: `VACUUM`. That
@@ -10,31 +10,38 @@
 //!
 //! [`tidy`]: History::tidy
 
+mod files;
+mod images;
 pub mod key;
 mod platform;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::{Connection, OptionalExtension, Params, params};
+use rusqlite::{Connection, OptionalExtension, Params, Transaction, TransactionBehavior, params};
 use rusqlite_migration::{M, Migrations};
 
+use files::Files;
 use key::{Key, Keychain};
 pub use platform::TeamKeychain;
 use ring::digest;
 
+use super::image::Image;
 use super::message::Content;
 use super::read;
 use crate::store::{Failure, Store, open_or_start_again};
 
 const FILE_NAME: &str = "history.db";
 
+/// The name of the folder of the images, beside it.
+const IMAGES: &str = "images";
+
 /// How long what was copied is kept, in milliseconds: 30 days.
 const KEPT: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Every change to the tables, oldest first, as in `store.rs`. Nothing keeps a
 /// history yet, so until something does (DEV-420), a change to the tables is
-/// made in the one that makes them, and `fixtures/history.db` is made again.
+/// made in the one that makes them, and `fixtures/history` is made again.
 const MIGRATIONS: &[M<'static>] = &[
     // What was copied at one time is a row of `clips`, and each format it was
     // copied in a row of `clip_contents`: a text can come with its styles, and
@@ -47,6 +54,12 @@ const MIGRATIONS: &[M<'static>] = &[
     // - whole: whether all it was copied in is there, or an app was too slow
     // - digest: the same for what counts as the same (`Digest`)
     // - type: the type of the format, such as public.utf8-plain-text
+    //
+    // An image is a row of `clip_images`, and in a file of its own (`images.rs`).
+    //
+    // - type: the type of what is in the file, such as public.png
+    // - width, height: in pixels, as it is shown
+    // - small_file, small_key: the smaller image, once it is made
     M::up(
         "CREATE TABLE clips (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,7 +79,19 @@ const MIGRATIONS: &[M<'static>] = &[
             type TEXT NOT NULL,
             data BLOB NOT NULL
         ) STRICT;
-        CREATE INDEX clip_contents_clip ON clip_contents (clip);",
+        CREATE INDEX clip_contents_clip ON clip_contents (clip);
+        CREATE TABLE clip_images (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            clip INTEGER NOT NULL REFERENCES clips (id) ON DELETE CASCADE,
+            type TEXT NOT NULL,
+            width INTEGER NOT NULL,
+            height INTEGER NOT NULL,
+            file TEXT NOT NULL,
+            key BLOB NOT NULL,
+            small_file TEXT,
+            small_key BLOB
+        ) STRICT;
+        CREATE INDEX clip_images_clip ON clip_images (clip);",
     ),
 ];
 
@@ -118,6 +143,41 @@ pub struct Digest([u8; 32]);
 
 impl Digest {
     pub fn of<'a>(kind: Kind, contents: impl IntoIterator<Item = &'a Content>) -> Digest {
+        Digest::of_parts(
+            kind,
+            contents
+                .into_iter()
+                .filter(is_seen)
+                .map(|content| (content.item, content.form.as_str(), content.data.as_slice())),
+        )
+    }
+
+    /// Of images, before any is converted.
+    pub fn of_images(images: &[Image]) -> Digest {
+        Digest::of_parts(
+            Kind::Image,
+            images
+                .iter()
+                .enumerate()
+                .map(|(item, image)| (item, image.about.form.as_str(), image.data.as_slice())),
+        )
+    }
+
+    /// Of files that are where these say, whichever bookmarks they have.
+    pub fn of_files(identity: &[String]) -> Digest {
+        Digest::of_parts(
+            Kind::Files,
+            identity
+                .iter()
+                .enumerate()
+                .map(|(item, place)| (item, read::FILE, place.as_bytes())),
+        )
+    }
+
+    fn of_parts<'a>(
+        kind: Kind,
+        parts: impl IntoIterator<Item = (usize, &'a str, &'a [u8])>,
+    ) -> Digest {
         let mut context = digest::Context::new(&digest::SHA256);
         // With the length of each part, or two could run into each other.
         let mut add = |part: &[u8]| {
@@ -126,12 +186,12 @@ impl Digest {
         };
         add(kind.name().as_bytes());
         // The order they were read in differs from time to time.
-        let mut contents: Vec<_> = contents.into_iter().filter(is_seen).collect();
-        contents.sort_by_key(|content| (content.item, &content.form));
-        for content in contents {
-            add(&content.item.to_le_bytes());
-            add(content.form.as_bytes());
-            add(&content.data);
+        let mut parts: Vec<_> = parts.into_iter().collect();
+        parts.sort_by_key(|(item, form, _)| (*item, *form));
+        for (item, form, data) in parts {
+            add(&item.to_le_bytes());
+            add(form.as_bytes());
+            add(data);
         }
         let mut digest = [0; 32];
         digest.copy_from_slice(context.finish().as_ref());
@@ -142,6 +202,8 @@ impl Digest {
 /// The open history.
 pub struct History {
     store: Store,
+    /// Those of the images.
+    files: Files,
     /// Whether something was deleted or replaced that may still be in the file.
     left_over: AtomicBool,
 }
@@ -180,12 +242,15 @@ impl History {
         })?;
         let history = History {
             store,
+            files: Files::new(path.with_file_name(IMAGES)),
             left_over: AtomicBool::new(false),
         };
         // First, as it reads the whole file, and says when a part is damaged.
         // Deleting what is in such a part fails as if memory had run out.
         history.make_file_again()?;
         history.tidy(now)?;
+        // Hako may have stopped before it did.
+        history.clean();
         Ok(history)
     }
 
@@ -204,14 +269,8 @@ impl History {
         whole: bool,
     ) -> Result<i64, Failure> {
         let mut connection = self.store.connection();
-        let transaction = connection.transaction()?;
-        let same: Option<(i64, bool)> = transaction
-            .query_row(
-                "SELECT id, whole FROM clips WHERE digest = ?1",
-                [digest.0],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
+        let transaction = begin(&mut connection)?;
+        let same = same_as(&transaction, digest)?;
         let parts = if whole {
             parts_of(&transaction, clip, contents)?
         } else {
@@ -220,47 +279,68 @@ impl History {
         let id = match same.or_else(|| parts.first().map(|part| (*part, false))) {
             // Even with the same digest: what does not count in it can be missing.
             Some((id, false)) if whole => {
-                transaction.execute(
-                    "UPDATE clips SET copied_at = ?2, whole = 1, digest = ?3, text = ?4
-                    WHERE id = ?1",
-                    params![id, clip.copied_at, digest.0, clip.text],
-                )?;
-                transaction.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
-                self.left_over.store(true, Ordering::Relaxed);
-                add_contents(&transaction, id, contents)?;
+                self.replace(&transaction, id, clip, contents, digest)?;
                 id
             }
             Some((id, _)) => {
-                transaction.execute(
-                    "UPDATE clips SET copied_at = ?2 WHERE id = ?1",
-                    params![id, clip.copied_at],
-                )?;
+                was_copied_again(&transaction, id, clip.copied_at)?;
                 id
             }
             None => {
-                transaction.execute(
-                    "INSERT INTO clips (kind, copied_at, source_app, whole, digest, text)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        clip.kind.name(),
-                        clip.copied_at,
-                        clip.source_app,
-                        whole,
-                        digest.0,
-                        clip.text
-                    ],
-                )?;
-                let id = transaction.last_insert_rowid();
+                let id = add_clip(&transaction, clip, digest, whole)?;
                 add_contents(&transaction, id, contents)?;
                 id
             }
         };
         for part in parts.into_iter().filter(|part| *part != id) {
             transaction.execute("DELETE FROM clips WHERE id = ?1", [part])?;
-            self.left_over.store(true, Ordering::Relaxed);
+            self.mark_left_over();
         }
         transaction.commit()?;
         Ok(id)
+    }
+
+    /// Keeps the places and the bookmarks of files that were copied at once, and
+    /// gives the number of the clip. For files that are there already, these take
+    /// the place of the ones from before: macOS finds a file best by its newest
+    /// bookmark.
+    pub fn keep_files(
+        &self,
+        clip: &Clip,
+        contents: &[Content],
+        digest: Digest,
+    ) -> Result<i64, Failure> {
+        let mut connection = self.store.connection();
+        let transaction = begin(&mut connection)?;
+        let id = if let Some((id, _)) = same_as(&transaction, digest)? {
+            self.replace(&transaction, id, clip, contents, digest)?;
+            id
+        } else {
+            let id = add_clip(&transaction, clip, digest, true)?;
+            add_contents(&transaction, id, contents)?;
+            id
+        };
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// Has a clip hold all that was copied now, and no more what it held.
+    fn replace(
+        &self,
+        connection: &Connection,
+        id: i64,
+        clip: &Clip,
+        contents: &[Content],
+        digest: Digest,
+    ) -> rusqlite::Result<()> {
+        connection.execute(
+            "UPDATE clips SET copied_at = ?2, whole = 1, digest = ?3, text = ?4
+            WHERE id = ?1",
+            params![id, clip.copied_at, digest.0, clip.text],
+        )?;
+        connection.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
+        self.mark_left_over();
+        add_contents(connection, id, contents)
     }
 
     /// Moves a clip to `now`, as Hako pasted it. One that was deleted meanwhile
@@ -339,9 +419,15 @@ impl History {
             .connection()
             .execute(&format!("DELETE FROM clips WHERE {condition}"), values)?;
         if deleted > 0 {
-            self.left_over.store(true, Ordering::Relaxed);
+            self.mark_left_over();
+            self.clean();
         }
         Ok(())
+    }
+
+    /// Something was deleted or replaced that is still in the file.
+    fn mark_left_over(&self) {
+        self.left_over.store(true, Ordering::Relaxed);
     }
 
     fn make_file_again(&self) -> Result<(), Failure> {
@@ -350,6 +436,56 @@ impl History {
         self.left_over.store(false, Ordering::Relaxed);
         Ok(())
     }
+}
+
+/// Begins a change that no other Hako can write during. One that begins with
+/// reading is refused at once while another writes, and this one waits.
+fn begin(connection: &mut Connection) -> Result<Transaction<'_>, Failure> {
+    Ok(connection.transaction_with_behavior(TransactionBehavior::Immediate)?)
+}
+
+/// The clip with the digest, and whether it came whole.
+///
+/// A change asks this first: once a damaged file was read anywhere, SQLite tells
+/// whoever begins with writing to it that it is read-only, and not that it is
+/// damaged.
+fn same_as(connection: &Connection, digest: Digest) -> rusqlite::Result<Option<(i64, bool)>> {
+    connection
+        .query_row(
+            "SELECT id, whole FROM clips WHERE digest = ?1",
+            [digest.0],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+}
+
+fn was_copied_again(connection: &Connection, id: i64, copied_at: i64) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE clips SET copied_at = ?2 WHERE id = ?1",
+        params![id, copied_at],
+    )?;
+    Ok(())
+}
+
+fn add_clip(
+    connection: &Connection,
+    clip: &Clip,
+    digest: Digest,
+    whole: bool,
+) -> rusqlite::Result<i64> {
+    connection.execute(
+        "INSERT INTO clips (kind, copied_at, source_app, whole, digest, text)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            clip.kind.name(),
+            clip.copied_at,
+            clip.source_app,
+            whole,
+            digest.0,
+            clip.text
+        ],
+    )?;
+    Ok(connection.last_insert_rowid())
 }
 
 fn add_contents(connection: &Connection, id: i64, contents: &[Content]) -> rusqlite::Result<()> {
@@ -437,6 +573,9 @@ mod tests {
 
     use super::key::testing::Memory;
     use super::*;
+    use crate::clipboard::convert::Converted;
+    use crate::clipboard::image::TIFF;
+    use crate::clipboard::image::testing::image;
     use crate::testing::Folder;
 
     /// Some time in December 2026.
@@ -1001,8 +1140,8 @@ mod tests {
 
     /// Checks that Hako starts a new history, and leaves nothing of the old.
     fn starts_again(folder: &Folder, keychain: &Memory) {
-        // A picture of a clip will be in the folder as well (DEV-418).
-        std::fs::write(folder.join("picture"), b"old").unwrap();
+        std::fs::create_dir_all(folder.join(IMAGES)).unwrap();
+        std::fs::write(folder.join(IMAGES).join("old"), b"old").unwrap();
 
         let history = History::open(folder.path(), keychain, NOW + 1).unwrap();
 
@@ -1168,31 +1307,63 @@ mod tests {
 
     /// A history made by the SQLCipher of a Hako before this one, 4.20.0: one
     /// that a later one cannot read would be deleted.
-    const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/history.db");
+    const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/history");
+
+    /// Copies the files of the history in one folder to another.
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to.join(IMAGES)).unwrap();
+        std::fs::copy(from.join(FILE_NAME), to.join(FILE_NAME)).unwrap();
+        for name in files(&from.join(IMAGES)) {
+            let name = Path::new(IMAGES).join(name);
+            std::fs::copy(from.join(&name), to.join(&name)).unwrap();
+        }
+    }
+
+    fn picture(copied_at: i64) -> (Clip, Image) {
+        let clip = Clip {
+            kind: Kind::Image,
+            text: String::new(),
+            ..text(copied_at, "").0
+        };
+        (clip, image(TIFF, 300, 200, "from before"))
+    }
 
     #[test]
     fn reads_the_history_of_a_hako_before_this_one() {
         let folder = Folder::new();
-        std::fs::copy(FIXTURE, folder.join(FILE_NAME)).unwrap();
+        copy(FIXTURE.as_ref(), folder.path());
 
         let history = History::open(folder.path(), &keychain_with(1), NOW).unwrap();
 
         let (clip, contents) = text(NOW, "from before");
         let list = history.list(NOW).unwrap();
-        assert_eq!(list, [(1, clip)]);
+        let (pictured, tiff) = picture(NOW - 1);
+        assert_eq!(list, [(1, clip), (2, pictured)]);
         assert_eq!(history.contents(1).unwrap(), contents);
+        let id = history.images(2).unwrap()[0].id;
+        assert_eq!(history.image(id).unwrap(), Some(tiff));
+        assert_eq!(history.small_image(id).unwrap().unwrap(), b"small");
     }
 
     /// Makes the file again, after a change to the tables made before anything
     /// keeps a history: `cargo test make_the_fixture -- --ignored`.
     #[test]
-    #[ignore = "writes fixtures/history.db"]
+    #[ignore = "writes fixtures/history"]
     fn make_the_fixture() {
         let folder = Folder::new();
         let history = History::open(folder.path(), &keychain_with(1), NOW).unwrap();
         add(&history, NOW, "from before");
+        let (clip, tiff) = picture(NOW - 1);
+        let clip = history.keep_images(&clip, vec![tiff]).unwrap();
+        let converted = Converted {
+            small: b"small".to_vec(),
+            png: None,
+        };
+        let id = history.images(clip).unwrap()[0].id;
+        history.converted(id, converted).unwrap();
         drop(history);
-        std::fs::copy(folder.join(FILE_NAME), FIXTURE).unwrap();
+        let _ = std::fs::remove_dir_all(FIXTURE);
+        copy(folder.path(), FIXTURE.as_ref());
     }
 
     #[test]

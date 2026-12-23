@@ -9,8 +9,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::time::Duration;
 
+use super::files::{self, BOOKMARK, Disk, File};
+use super::image::{self, Image, Images};
+use super::kind::{self, LooksLike};
 use super::message::{End, Sender};
 use super::platform;
 
@@ -49,11 +53,11 @@ const FORMS: [&str; 6] = [
     OF_WEB_APPS[2],
 ];
 
-/// The path of a file. The Finder copies the name of a file as text too.
-const FILE: &str = "public.file-url";
+/// The URL of a file. The Finder copies the name of a file as text too.
+pub const FILE: &str = "public.file-url";
 
 /// macOS adds this to what was copied on another device, such as an iPhone.
-const FROM_ANOTHER_DEVICE: &str = "com.apple.is-remote-clipboard";
+pub const FROM_ANOTHER_DEVICE: &str = "com.apple.is-remote-clipboard";
 
 /// What an app that puts something on the clipboard for a moment, as to paste
 /// it, marks it with (nspasteboard.org): it is about to go, or the user did not
@@ -74,8 +78,13 @@ pub trait Board {
     fn count(&self) -> i64;
     /// The forms of each item.
     fn forms(&self) -> Vec<Vec<String>>;
+    /// The forms of the clipboard as a whole. macOS adds some there that no item
+    /// has.
+    fn all_forms(&self) -> Vec<String>;
     /// Waits for as long as the app takes to make it.
     fn data(&self, item: usize, form: &str) -> Option<Vec<u8>>;
+    /// Where the file of a URL is.
+    fn path(&self, url: &str) -> Option<PathBuf>;
 }
 
 /// The count Hako was started with to read the clipboard, when it was.
@@ -94,6 +103,8 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
     // It fails when Hako is gone, and then nobody waits for it.
     let _ = read(
         &platform::General,
+        &image::Mac,
+        &files::Mac,
         copied,
         std::thread::sleep,
         io::stdout().lock(),
@@ -104,90 +115,260 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
 /// Reads what was copied when the count became `copied`.
 pub fn read(
     board: &impl Board,
+    images: &impl Images,
+    disk: &impl Disk,
     copied: i64,
     pause: impl Fn(Duration),
     to: impl Write,
 ) -> io::Result<()> {
     let mut sender = Sender::new(to);
-    let end = read_forms(board, copied, pause, &mut sender)?;
+    let reader = Reader {
+        board,
+        images,
+        disk,
+        copied,
+        pause,
+    };
+    let end = match reader.read(&mut sender) {
+        Ok(()) => End::Whole,
+        Err(Stop::At(end)) => end,
+        Err(Stop::Failed(error)) => return Err(error),
+    };
     sender.ended(end)
 }
 
-fn read_forms(
-    board: &impl Board,
+/// Why reading stops before all is read.
+enum Stop {
+    At(End),
+    /// Nobody takes what is read.
+    Failed(io::Error),
+}
+
+impl From<End> for Stop {
+    fn from(end: End) -> Stop {
+        Stop::At(end)
+    }
+}
+
+impl From<io::Error> for Stop {
+    fn from(error: io::Error) -> Stop {
+        Stop::Failed(error)
+    }
+}
+
+struct Reader<'a, B, I, D, P> {
+    board: &'a B,
+    images: &'a I,
+    disk: &'a D,
     copied: i64,
-    pause: impl Fn(Duration),
-    sender: &mut Sender<impl Write>,
-) -> io::Result<End> {
-    let mut began = false;
-    let mut read = HashSet::new();
-    // How often each form that is not read yet was asked for.
-    let mut missing: HashMap<(usize, &str), u8> = HashMap::new();
-    loop {
-        let Some(items) = settled(board, copied, &pause) else {
-            return Ok(End::Replaced);
-        };
-        if is_for_a_moment(&items) {
-            return Ok(End::ForAMoment);
+    pause: P,
+}
+
+/// What is sent only once all of it is there.
+enum Found {
+    Images(Vec<Image>),
+    Files(Vec<File>),
+}
+
+impl<B: Board, I: Images, D: Disk, P: Fn(Duration)> Reader<'_, B, I, D, P> {
+    fn read(&self, sender: &mut Sender<impl Write>) -> Result<(), Stop> {
+        let mut began = false;
+        let mut text = Text::default();
+        loop {
+            let items = self.settled()?;
+            if is_for_a_moment(&items) {
+                return Err(End::ForAMoment.into());
+            }
+            let looks_like = kind::of(&items, &self.board.all_forms());
+            if looks_like == LooksLike::Other {
+                return Err(End::NotKept.into());
+            }
+            if !began {
+                sender.began(has(&items, FROM_ANOTHER_DEVICE))?;
+                began = true;
+            }
+            let looks_like = match looks_like {
+                LooksLike::TextUnlessBlank(images) if self.is_blank(&items)? => *images,
+                LooksLike::TextUnlessBlank(_) => LooksLike::Text,
+                other => other,
+            };
+            let found = match looks_like {
+                LooksLike::Images(forms) => Found::Images(self.read_images(&forms)?),
+                LooksLike::FilesOfAnotherDevice => {
+                    Found::Images(self.read_images_in_files(&items)?)
+                }
+                LooksLike::Files => Found::Files(self.read_files(&items)?),
+                LooksLike::Text => {
+                    if self.read_text(&items, &mut text, sender)? && self.board.forms() == items {
+                        return if text.missing.is_empty() {
+                            Ok(())
+                        } else {
+                            Err(End::Partial.into())
+                        };
+                    }
+                    continue;
+                }
+                LooksLike::Other | LooksLike::TextUnlessBlank(_) => {
+                    return Err(End::NotKept.into());
+                }
+            };
+            // Something can have come meanwhile that makes it another kind.
+            if self.board.forms() == items {
+                match &found {
+                    Found::Images(images) => {
+                        for image in images {
+                            sender.image(image)?;
+                        }
+                    }
+                    Found::Files(files) => {
+                        for (item, file) in files.iter().enumerate() {
+                            sender.content(item, FILE, file.place.as_bytes())?;
+                            sender.content(item, BOOKMARK, &file.bookmark)?;
+                        }
+                    }
+                }
+                return Ok(());
+            }
         }
-        if has(&items, FILE) || !has(&items, TEXT) {
-            return Ok(End::NotText);
+    }
+
+    /// The forms of each item once there are some and they stay the same.
+    fn settled(&self) -> Result<Vec<Vec<String>>, End> {
+        let mut before = Vec::new();
+        loop {
+            let items = self.board.forms();
+            self.check_it_is_the_same_copy()?;
+            if !items.is_empty() && items == before {
+                return Ok(items);
+            }
+            before = items;
+            (self.pause)(SETTLED);
         }
-        if !began {
-            sender.began(has(&items, FROM_ANOTHER_DEVICE))?;
-            began = true;
+    }
+
+    /// Asked after what was read, or that could be of the next copy.
+    fn check_it_is_the_same_copy(&self) -> Result<(), End> {
+        if self.board.count() == self.copied {
+            Ok(())
+        } else {
+            Err(End::Replaced)
         }
-        let mut ask_again = false;
+    }
+
+    /// Reads the forms of text that are not read yet, each once more at most
+    /// when it is not there, and says whether nothing is to be asked for again.
+    fn read_text(
+        &self,
+        items: &[Vec<String>],
+        text: &mut Text,
+        sender: &mut Sender<impl Write>,
+    ) -> Result<bool, Stop> {
+        let mut done = true;
         for form in FORMS {
             for (item, forms) in items.iter().enumerate() {
                 let key = (item, form);
                 if !forms.iter().any(|name| name == form)
-                    || read.contains(&key)
-                    || missing.get(&key).is_some_and(|tries| *tries == TRIES)
+                    || text.read.contains(&key)
+                    || text.missing.get(&key).is_some_and(|tries| *tries == TRIES)
                 {
                     continue;
                 }
-                let data = board.data(item, form);
-                // Asked after it, or the data could be of the next copy.
-                if board.count() != copied {
-                    return Ok(End::Replaced);
-                }
+                let data = self.board.data(item, form);
+                self.check_it_is_the_same_copy()?;
                 if let Some(data) = data {
                     sender.content(item, form, &data)?;
-                    missing.remove(&key);
-                    read.insert(key);
+                    text.missing.remove(&key);
+                    text.read.insert(key);
                 } else {
-                    let tries = missing.entry(key).or_default();
+                    let tries = text.missing.entry(key).or_default();
                     *tries += 1;
-                    ask_again |= *tries < TRIES;
+                    done &= *tries == TRIES;
                 }
             }
         }
-        if !ask_again && board.forms() == items {
-            return Ok(if missing.is_empty() {
-                End::Whole
-            } else {
-                End::Partial
-            });
+        Ok(done)
+    }
+
+    /// Whether no item has a text that says something.
+    fn is_blank(&self, items: &[Vec<String>]) -> Result<bool, End> {
+        for (item, forms) in items.iter().enumerate() {
+            if forms.iter().any(|form| form == TEXT)
+                && let Some(text) = self.data(item, TEXT)?
+                && !kind::is_blank(&text)
+            {
+                return Ok(false);
+            }
         }
+        Ok(true)
+    }
+
+    /// The image of each item, in the form given for it.
+    fn read_images(&self, forms: &[String]) -> Result<Vec<Image>, End> {
+        forms
+            .iter()
+            .enumerate()
+            .map(|(item, form)| {
+                let data = self.data(item, form)?.ok_or(End::Partial)?;
+                image::read(self.images, data).ok_or(End::NoImage)
+            })
+            .collect()
+    }
+
+    /// The image in the file of each item. Of other files, only the name is
+    /// looked at.
+    fn read_images_in_files(&self, items: &[Vec<String>]) -> Result<Vec<Image>, End> {
+        (0..items.len())
+            .map(|item| {
+                let url = self.data(item, FILE)?.ok_or(End::NotKept)?;
+                let path = String::from_utf8(url)
+                    .ok()
+                    .and_then(|url| self.board.path(&url))
+                    .filter(|path| image::is_named_as_one(path))
+                    .ok_or(End::NotKept)?;
+                let data = std::fs::read(path).map_err(|_| End::Partial)?;
+                self.check_it_is_the_same_copy()?;
+                image::read(self.images, data).ok_or(End::NotKept)
+            })
+            .collect()
+    }
+
+    /// Where the file of each item is. What is in it is not looked at.
+    fn read_files(&self, items: &[Vec<String>]) -> Result<Vec<File>, End> {
+        let urls = items
+            .iter()
+            .enumerate()
+            .map(|(item, forms)| {
+                if !forms.iter().any(|form| form == FILE) {
+                    return Err(End::NotKept);
+                }
+                let url = self.data(item, FILE)?.ok_or(End::Partial)?;
+                String::from_utf8(url).map_err(|_| End::NoFile)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        files::remember(self.disk, urls.iter().map(String::as_str)).ok_or(End::NoFile)
+    }
+
+    fn data(&self, item: usize, form: &str) -> Result<Option<Vec<u8>>, End> {
+        for tries in 1..=TRIES {
+            let data = self.board.data(item, form);
+            self.check_it_is_the_same_copy()?;
+            if data.is_some() {
+                return Ok(data);
+            }
+            if tries < TRIES {
+                (self.pause)(SETTLED);
+            }
+        }
+        Ok(None)
     }
 }
 
-/// The forms of each item once there are some and they stay the same, or None
-/// once something else was copied.
-fn settled(board: &impl Board, copied: i64, pause: &impl Fn(Duration)) -> Option<Vec<Vec<String>>> {
-    let mut before = Vec::new();
-    loop {
-        let items = board.forms();
-        if board.count() != copied {
-            return None;
-        }
-        if !items.is_empty() && items == before {
-            return Some(items);
-        }
-        before = items;
-        pause(SETTLED);
-    }
+/// How far the forms of a text are read.
+#[derive(Default)]
+struct Text {
+    read: HashSet<(usize, &'static str)>,
+    /// How often each form that is not read yet was asked for.
+    missing: HashMap<(usize, &'static str), u8>,
 }
 
 fn has(items: &[Vec<String>], form: &str) -> bool {
@@ -205,7 +386,11 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::clipboard::files::testing::{DELETED, FOLDER, Fake as Disk, PHOTO, REPORT};
+    use crate::clipboard::image::testing::{Fake as Images, image};
+    use crate::clipboard::kind::OF_THE_FINDER;
     use crate::clipboard::message::{Content, Received, receive};
+    use crate::testing::Folder;
 
     const COPIED: i64 = 7;
     const HTML: &str = "public.html";
@@ -241,6 +426,8 @@ mod tests {
         acts: RefCell<Vec<(Duration, Act)>>,
         items: RefCell<Vec<Vec<(&'static str, Form)>>>,
         count: Cell<i64>,
+        /// What is listed for the clipboard alone.
+        marks: Vec<&'static str>,
     }
 
     /// The system ends the process.
@@ -257,6 +444,7 @@ mod tests {
                 ),
                 items: RefCell::default(),
                 count: Cell::new(COPIED),
+                marks: Vec::new(),
             };
             fake.wait(Duration::ZERO);
             fake
@@ -297,6 +485,16 @@ mod tests {
                 .iter()
                 .map(|forms| forms.iter().map(|(name, _)| (*name).to_owned()).collect())
                 .collect()
+        }
+
+        fn all_forms(&self) -> Vec<String> {
+            let mut all = self.forms().concat();
+            all.extend(self.marks.iter().map(|mark| (*mark).to_owned()));
+            all
+        }
+
+        fn path(&self, url: &str) -> Option<PathBuf> {
+            url.strip_prefix("file://").map(PathBuf::from)
         }
 
         fn data(&self, item: usize, form: &str) -> Option<Vec<u8>> {
@@ -348,10 +546,21 @@ mod tests {
     /// What Hako gets of a clipboard on which that is done, each act after as
     /// many milliseconds, and how long it took.
     fn reading(acts: impl IntoIterator<Item = (u64, Act)>) -> (Received, Duration) {
-        let fake = Fake::new(acts);
+        reading_from(&Fake::new(acts))
+    }
+
+    fn reading_from(fake: &Fake) -> (Received, Duration) {
         let pipe = Pipe::default();
         let done = panic::catch_unwind(AssertUnwindSafe(|| {
-            read(&fake, COPIED, |time| fake.wait(time), pipe.clone()).unwrap();
+            read(
+                fake,
+                &Images,
+                &Disk,
+                COPIED,
+                |time| fake.wait(time),
+                pipe.clone(),
+            )
+            .unwrap();
         }));
         if let Err(cause) = done
             && !cause.is::<Ended>()
@@ -404,6 +613,7 @@ mod tests {
                     content(0, "com.apple.WebKit.custom-pasteboard-data", "w"),
                     content(0, "org.mozilla.custom-clipdata", "m"),
                 ],
+                images: vec![],
                 end: Some(End::Whole),
             }
         );
@@ -516,18 +726,234 @@ mod tests {
         assert_eq!((received.contents, received.end), (vec![], None));
     }
 
-    #[test]
-    fn leaves_what_is_not_text() {
-        for forms in [
-            // The Finder copies the name along with the file.
-            vec![FILE, TEXT],
-            vec!["public.png", "public.tiff"],
-            vec![HTML],
-            vec!["public.url"],
-        ] {
-            let acts = forms.iter().map(|form| (0, Add(0, form, is("x"))));
-            assert_eq!(got(acts), (vec![], Some(End::NotText)), "{forms:?}");
+    const PNG: &str = "public.png";
+    const TIFF: &str = "public.tiff";
+
+    fn given(image: &Image) -> Form {
+        Form::Is(image.data.clone())
+    }
+
+    /// The images Hako gets, or how it ended without.
+    fn images(acts: impl IntoIterator<Item = (u64, Act)>) -> Result<Vec<Image>, Option<End>> {
+        images_from(&Fake::new(acts))
+    }
+
+    fn images_from(fake: &Fake) -> Result<Vec<Image>, Option<End>> {
+        let (received, _) = reading_from(fake);
+        assert_eq!(received.contents, [], "{received:?}");
+        if received.end == Some(End::Whole) {
+            Ok(received.images)
+        } else {
+            assert_eq!(received.images, [], "{received:?}");
+            Err(received.end)
         }
+    }
+
+    #[test]
+    fn reads_an_image_in_one_form_as_it_is() {
+        for form in [PNG, "public.jpeg", "public.heic", "com.compuserve.gif"] {
+            let cat = image(form, 300, 200, "a cat");
+            for tiff in [None, Some(Form::Hangs)] {
+                let tiff = tiff.map(|tiff| (0, Add(0, TIFF, tiff)));
+                let acts = [(0, Add(0, form, given(&cat)))].into_iter().chain(tiff);
+                assert_eq!(images(acts), Ok(vec![cat.clone()]), "{form}");
+            }
+        }
+        let cat = image(TIFF, 300, 200, "a cat");
+        assert_eq!(images([(0, Add(0, TIFF, given(&cat)))]), Ok(vec![cat]));
+    }
+
+    #[test]
+    fn an_image_in_blank_text_or_with_its_place_is_read() {
+        let cat = image(PNG, 300, 200, "a cat");
+        for (form, data) in [
+            (TEXT, " \n"),
+            (TEXT, "\u{fffc}"),
+            (FILE, "file:///a.png"),
+            (HTML, "<img src='a.png'>"),
+        ] {
+            let acts = [(0, Add(0, form, is(data))), (0, Add(0, PNG, given(&cat)))];
+            assert_eq!(images(acts), Ok(vec![cat.clone()]), "{form}");
+        }
+    }
+
+    #[test]
+    fn the_image_of_a_text_is_left_out() {
+        let acts = [
+            (0, Add(0, PNG, Form::Hangs)),
+            (0, Add(0, HTML, is("<table>"))),
+            (0, Add(0, TEXT, is("1\t2"))),
+        ];
+        assert_eq!(
+            got(acts),
+            (
+                vec![content(0, TEXT, "1\t2"), content(0, HTML, "<table>")],
+                Some(End::Whole)
+            )
+        );
+        // The text comes while the image is read.
+        let slow = Form::Takes(Duration::from_millis(300), image(PNG, 3, 2, "a table").data);
+        let (received, _) = reading([(0, Add(0, PNG, slow)), (250, Add(0, TEXT, is("1\t2")))]);
+        assert_eq!(received.contents, [content(0, TEXT, "1\t2")]);
+        assert_eq!(received.images, []);
+    }
+
+    #[test]
+    fn blank_text_alone_is_text() {
+        assert_eq!(
+            got([(0, Add(0, TEXT, is(" ")))]),
+            (vec![content(0, TEXT, " ")], Some(End::Whole))
+        );
+    }
+
+    #[test]
+    fn images_copied_at_once_are_read_together() {
+        let [one, two, three] = [(PNG, "1"), (TIFF, "2"), ("public.jpeg", "3")]
+            .map(|(form, shows)| (form, image(form, 3, 2, shows)));
+        let acts = [&one, &two, &three]
+            .into_iter()
+            .enumerate()
+            .map(|(item, (form, image))| (0, Add(item, form, given(image))));
+        assert_eq!(
+            images(acts),
+            Ok(vec![one.1.clone(), two.1.clone(), three.1.clone()])
+        );
+    }
+
+    #[test]
+    fn images_of_which_one_cannot_be_read_are_not_kept() {
+        let cat = || given(&image(PNG, 3, 2, "a cat"));
+        for (other, end) in [
+            (Form::IsLate(u8::MAX, Vec::new()), Some(End::Partial)),
+            (is("no image"), Some(End::NoImage)),
+            (Form::Hangs, None),
+        ] {
+            let acts = [(0, Add(0, PNG, cat())), (0, Add(1, PNG, other))];
+            assert_eq!(images(acts), Err(end));
+        }
+        let late = Form::IsLate(1, image(PNG, 3, 2, "late").data);
+        assert_eq!(
+            images([(0, Add(0, PNG, late))]),
+            Ok(vec![image(PNG, 3, 2, "late")])
+        );
+    }
+
+    #[test]
+    fn an_image_is_left_when_something_else_is_copied_while_it_is_read() {
+        let slow = Form::Takes(Duration::from_millis(200), image(PNG, 3, 2, "a cat").data);
+        assert_eq!(
+            images([(0, Add(0, PNG, slow)), (150, CopyAgain)]),
+            Err(Some(End::Replaced))
+        );
+    }
+
+    /// A clipboard with the files, as another device or the Finder copies them.
+    fn files(folder: &Folder, names: &[&str], mark: Option<&'static str>) -> Fake {
+        let acts = names.iter().enumerate().flat_map(|(item, name)| {
+            let url = format!("file://{}", folder.join(name).display());
+            // The Finder of another Mac sends the icon along.
+            let icon = given(&image(TIFF, 32, 32, "an icon"));
+            let mark = mark.map(|mark| (0, Add(item, mark, is(""))));
+            [(0, Add(item, FILE, is(&url))), (0, Add(item, TIFF, icon))]
+                .into_iter()
+                .chain(mark)
+        });
+        Fake {
+            marks: vec![OF_THE_FINDER],
+            ..Fake::new(acts)
+        }
+    }
+
+    #[test]
+    fn an_image_copied_on_another_device_is_in_its_file() {
+        let folder = Folder::new();
+        let [cat, dog] = ["a cat", "a dog"].map(|shows| image("public.heic", 3, 2, shows));
+        std::fs::write(folder.join("IMG_1.HEIC"), &cat.data).unwrap();
+        std::fs::write(folder.join("IMG_2.HEIC"), &dog.data).unwrap();
+        // Whatever its name says.
+        std::fs::write(folder.join("a.png"), &cat.data).unwrap();
+        std::fs::write(folder.join("broken.png"), b"no image").unwrap();
+        std::fs::write(folder.join("a.pdf"), &cat.data).unwrap();
+        let read = |names: &[&str]| images_from(&files(&folder, names, Some(FROM_ANOTHER_DEVICE)));
+
+        assert_eq!(
+            read(&["IMG_1.HEIC", "IMG_2.HEIC"]),
+            Ok(vec![cat.clone(), dog])
+        );
+        assert_eq!(read(&["a.png"]), Ok(vec![cat]));
+        for names in [&["broken.png"][..], &["a.pdf"], &["a.png", "a.pdf"]] {
+            assert_eq!(read(names), Err(Some(End::NotKept)), "{names:?}");
+        }
+        assert_eq!(read(&["gone.png"]), Err(Some(End::Partial)));
+    }
+
+    #[test]
+    fn an_image_file_the_finder_copied_is_not_looked_into() {
+        let folder = Folder::new();
+        std::fs::write(folder.join("a.png"), image(PNG, 3, 2, "a cat").data).unwrap();
+        let (received, _) = reading_from(&files(&folder, &["a.png"], None));
+        let place = format!("file://{}", folder.join("a.png").display());
+        assert_eq!(received.contents, remembered(&[&place]));
+        assert_eq!((received.images, received.end), (vec![], Some(End::Whole)));
+    }
+
+    /// What Hako gets of files at these places, as the disk of the tests
+    /// remembers them.
+    fn remembered(places: &[&str]) -> Vec<Content> {
+        let places = places.iter().enumerate();
+        places
+            .flat_map(|(item, place)| [FILE, BOOKMARK].map(|form| content(item, form, place)))
+            .collect()
+    }
+
+    #[test]
+    fn files_copied_at_once_are_remembered_together() {
+        let all = [REPORT, PHOTO, FOLDER];
+        for forms in [&[][..], &[TEXT], &[HTML, "com.apple.icns"]] {
+            let acts = all.iter().enumerate().flat_map(|(item, place)| {
+                [(0, Add(item, FILE, is(place)))].into_iter().chain(
+                    forms
+                        .iter()
+                        .map(move |form| (0, Add(item, form, Form::Hangs))),
+                )
+            });
+            assert_eq!(got(acts), (remembered(&all), Some(End::Whole)), "{forms:?}");
+        }
+    }
+
+    #[test]
+    fn files_of_which_one_cannot_be_remembered_are_not_kept() {
+        for (other, end) in [
+            (is(DELETED), Some(End::NoFile)),
+            (Form::Is(vec![0xff]), Some(End::NoFile)),
+            (Form::IsLate(u8::MAX, Vec::new()), Some(End::Partial)),
+            (Form::Hangs, None),
+        ] {
+            let acts = [(0, Add(0, FILE, is(REPORT))), (0, Add(1, FILE, other))];
+            assert_eq!(got(acts), (vec![], end));
+        }
+        // Something that is no file.
+        let acts = [(0, Add(0, FILE, is(REPORT))), (0, Add(1, TEXT, is("text")))];
+        assert_eq!(got(acts), (vec![], Some(End::NotKept)));
+    }
+
+    #[test]
+    fn files_are_left_when_something_else_is_copied_while_they_are_read() {
+        let slow = Form::Takes(Duration::from_millis(200), REPORT.into());
+        assert_eq!(
+            got([(0, Add(0, FILE, slow)), (150, CopyAgain)]),
+            (vec![], Some(End::Replaced))
+        );
+    }
+
+    #[test]
+    fn leaves_what_hako_does_not_keep() {
+        for forms in [vec![HTML], vec!["public.url"]] {
+            let acts = forms.iter().map(|form| (0, Add(0, form, is("x"))));
+            assert_eq!(got(acts), (vec![], Some(End::NotKept)), "{forms:?}");
+        }
+        let mixed = [(0, Add(0, PNG, is("x"))), (0, Add(1, FILE, is("x")))];
+        assert_eq!(images(mixed), Err(Some(End::NotKept)));
     }
 
     #[test]
@@ -553,6 +979,8 @@ mod tests {
             };
             assert_eq!(got(acts), expected, "{marks:?}");
         }
+        let acts = [(0, Add(0, transient, is(""))), (0, Add(0, PNG, is("x")))];
+        assert_eq!(images(acts), Err(Some(End::ForAMoment)));
     }
 
     #[test]

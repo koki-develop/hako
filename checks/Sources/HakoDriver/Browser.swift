@@ -13,13 +13,34 @@ public enum Browser {
         let file = FileManager.default.temporaryDirectory
             .appending(path: "hako-page-\(UUID().uuidString).html")
         try Data(html.utf8).write(to: file)
+        try open(file)
+        try await wait(for: "the page in the browser has the keyboard") {
+            isInFront() && ScreenWindow.onScreen().contains { $0.title == title }
+        }
+    }
+
+    /// Opens the image in it, alone, and gives it the keyboard with a click.
+    public static func open(png: Data) async throws {
+        let name = "hako-image-\(UUID().uuidString)"
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
+        try png.write(to: file)
+        try open(file)
+        var window: ScreenWindow?
+        try await wait(for: "the browser shows the image") {
+            // The size of the image is in the title as well.
+            window = ScreenWindow.onScreen().first { $0.title.hasPrefix(name) }
+            return isInFront() && window != nil
+        }
+        if let frame = window?.frame {
+            try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+        }
+    }
+
+    private static func open(_ file: URL) throws {
         guard let identifier = identifier() else {
             throw CheckFailure("macOS has no browser")
         }
         try run("/usr/bin/open", ["-b", identifier, file.path])
-        try await wait(for: "the page in the browser has the keyboard") {
-            isInFront() && ScreenWindow.onScreen().contains { $0.title == title }
-        }
     }
 
     public static func quit() {
