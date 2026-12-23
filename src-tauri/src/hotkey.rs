@@ -22,21 +22,25 @@ use platform::{ThisMac, Told};
 pub enum Action {
     /// Shows the launcher, or hides it when it is showing.
     Launcher,
+    /// TRIAL
+    Clipboard,
 }
 
 impl Action {
-    const ALL: [Action; 1] = [Action::Launcher];
+    const ALL: [Action; 2] = [Action::Launcher, Action::Clipboard];
 
     /// The name its hotkey is kept under.
     fn setting(self) -> &'static str {
         match self {
             Action::Launcher => "launcherHotkey",
+            Action::Clipboard => "clipboardHotkey",
         }
     }
 
     fn default_hotkey(self) -> Hotkey {
         match self {
             Action::Launcher => Hotkey::OPTION_SPACE,
+            Action::Clipboard => Hotkey::SHIFT_COMMAND_V,
         }
     }
 
@@ -45,6 +49,10 @@ impl Action {
             Action::Launcher => {
                 log::info!("the hotkey of the launcher was pressed");
                 launcher::toggle(app, launcher::Screen::Items);
+            }
+            Action::Clipboard => {
+                log::info!("the hotkey of the clipboard was pressed");
+                launcher::toggle(app, launcher::Screen::Clipboard);
             }
         }
     }

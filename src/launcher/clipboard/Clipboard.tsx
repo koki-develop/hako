@@ -21,6 +21,7 @@ import { answered, clipsOf, fresh, type Listed, selectedClip } from "./clips";
 import { Line } from "./Line";
 import { copiedAt } from "./time";
 import { useFound } from "./useFound";
+import { useTrial } from "./useTrial";
 import { type First, useWhole } from "./useWhole";
 import { Whole } from "./Whole";
 
@@ -88,6 +89,7 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
   const selected = selectedClip(listed);
   const whole = useWhole(listed, first);
   const found = useFound(selected);
+  useTrial(listed, whole);
 
   const close = useCallback(() => {
     setOpen(undefined);

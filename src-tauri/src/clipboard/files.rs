@@ -69,7 +69,6 @@ trait Disk {
 /// The files of the URLs that were copied together, or None when one of them
 /// cannot be remembered: pasting the others would leave it out silently. Called
 /// in the process that reads the clipboard.
-#[expect(dead_code, reason = "reading a copy is to use it")]
 pub fn remember<'a>(urls: impl IntoIterator<Item = &'a str>) -> Option<Vec<File>> {
     remember_on(&platform::Mac, urls)
 }
