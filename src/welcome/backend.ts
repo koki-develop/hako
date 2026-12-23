@@ -41,3 +41,8 @@ export function readPermissions(): Promise<PermissionState[]> {
 export function pressPermission(permission: Permission): Promise<void> {
   return invoke("press_permission", { permission });
 }
+
+// The page no longer shows the permissions: Rust closes the steps to one.
+export function leavePermissions(): Promise<void> {
+  return invoke("leave_permissions");
+}

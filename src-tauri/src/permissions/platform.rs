@@ -1,14 +1,18 @@
 //! What only macOS can do for the permissions: tell whether Hako may control
-//! other apps, ask for it, and find the window of System Settings.
+//! other apps, ask for it, find the window of System Settings, and keep the steps
+//! beside it from taking its place.
 
 #[cfg(target_os = "macos")]
 mod imp {
     use std::ffi::CStr;
 
-    use objc2_app_kit::NSRunningApplication;
+    use objc2::runtime::NSObjectProtocol;
+    use objc2::{msg_send, sel};
+    use objc2_app_kit::{NSRunningApplication, NSWindow};
     use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
     use objc2_core_graphics::{CGRequestPostEventAccess, CGWindowListOption, kCGNullWindowID};
     use objc2_foundation::ns_string;
+    use tauri::WebviewWindow;
 
     use crate::permissions::Control;
     use crate::permissions::waiting::Settings;
@@ -68,6 +72,24 @@ mod imp {
         Some(Settings { window })
     }
 
+    /// Has a click on the window, its title bar too, leave Hako where it is and
+    /// the keyboard with System Settings. macOS has that for a panel alone, which
+    /// Tauri does not make, or with a method that is not part of its API: Wine
+    /// uses it for the same. That is looked up first, as calling it where macOS
+    /// does not have it would stop Hako.
+    pub fn keep_behind_on_click(window: &WebviewWindow) -> Result<(), String> {
+        let pointer = window.ns_window().map_err(|error| error.to_string())?;
+        // SAFETY: Tauri hands out the NSWindow, which is there for as long as
+        // this call, on the main thread.
+        let window: &NSWindow = unsafe { &*pointer.cast() };
+        if !window.respondsToSelector(sel!(_setPreventsActivation:)) {
+            return Err("macOS cannot keep Hako behind on a click".to_owned());
+        }
+        // SAFETY: the method takes a BOOL and returns nothing.
+        let () = unsafe { msg_send![window, _setPreventsActivation: true] };
+        Ok(())
+    }
+
     /// Whether the user lets Hako control the apps, or any app at all without
     /// `apps`. With `ask`, macOS asks them when they do not, and answers without
     /// waiting for it.
@@ -122,6 +144,8 @@ mod imp {
 /// Linux builds are for checking and testing the code, and control no app.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use tauri::WebviewWindow;
+
     use crate::permissions::Control;
     use crate::permissions::waiting::Settings;
 
@@ -140,8 +164,13 @@ mod imp {
     pub fn tells_all_apps_from_some() -> bool {
         false
     }
+
+    pub fn keep_behind_on_click(_window: &WebviewWindow) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub use imp::{
-    ask_to_control_apps, control, request_to_control_apps, settings, tells_all_apps_from_some,
+    ask_to_control_apps, control, keep_behind_on_click, request_to_control_apps, settings,
+    tells_all_apps_from_some,
 };

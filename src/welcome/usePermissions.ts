@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { type Permission, type PermissionState, pressPermission, readPermissions } from "./backend";
+import {
+  leavePermissions,
+  type Permission,
+  type PermissionState,
+  pressPermission,
+  readPermissions,
+} from "./backend";
 
 // macOS does not say when a permission changes, and the user is in System
 // Settings as it does.
@@ -36,6 +42,7 @@ export function usePermissions(): Permissions {
     return () => {
       stopped = true;
       clearInterval(timer);
+      void leavePermissions();
     };
   }, []);
 

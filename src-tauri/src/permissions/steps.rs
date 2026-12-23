@@ -57,13 +57,15 @@ struct Now {
     height: Option<f64>,
     /// What the window goes beside, once it is to show.
     beside: Option<Option<Frame>>,
+    /// Whether the page is showing that the permission is given.
+    given: bool,
 }
 
 /// Waits until the user gives the permission, with the steps to it beside System
 /// Settings where there are any, and brings the window they asked from forward
 /// then. On the main thread.
 pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
-    let steps = steps_for(&Here(app.clone()), permission);
+    let steps = steps_for(&Here::new(app, asker), permission);
     let wait = {
         let mut now = now(app);
         *now = Now {
@@ -104,6 +106,18 @@ pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
     });
 }
 
+/// Waits for no permission any more.
+pub fn stop_waiting(app: &AppHandle) {
+    {
+        let mut now = now(app);
+        *now = Now {
+            wait: now.wait + 1,
+            ..Now::default()
+        };
+    }
+    close(app);
+}
+
 /// Looks once, and says whether the wait is over.
 fn look(app: &AppHandle, permission: Permission, wait: u64, waiting: &mut Waiting) -> bool {
     let (is_last, asker) = {
@@ -113,7 +127,7 @@ fn look(app: &AppHandle, permission: Permission, wait: u64, waiting: &mut Waitin
     if !is_last {
         return true;
     }
-    let mac = Here(app.clone());
+    let mac = Here::new(app, &asker);
     let seen = Seen {
         given: super::Mac::is_given(&mac, permission),
         asker_open: app.get_webview_window(&asker).is_some(),
@@ -143,7 +157,10 @@ fn look(app: &AppHandle, permission: Permission, wait: u64, waiting: &mut Waitin
 /// the window the user asked from comes forward.
 fn finish(app: &AppHandle, asker: &str) {
     match window(app) {
-        Some(window) if window.is_visible().unwrap_or(false) => tell(&window, GIVEN_EVENT),
+        Some(window) if window.is_visible().unwrap_or(false) => {
+            now(app).given = true;
+            tell(&window, GIVEN_EVENT);
+        }
         _ => {
             close(app);
             windows::bring_forward(app, asker);
@@ -178,11 +195,18 @@ pub fn steps_drawn(app: AppHandle, height: f64) {
     arrange(&app);
 }
 
-/// The page has shown that the permission is given.
+/// The page has shown that the permission is given. It may say so a moment after
+/// the user went on to another one, whose steps stay.
 #[tauri::command]
 pub fn steps_finished(app: AppHandle) {
+    let asker = {
+        let now = now(&app);
+        if !now.given {
+            return;
+        }
+        now.asker.clone()
+    };
     close(&app);
-    let asker = now(&app).asker.clone();
     windows::bring_forward(&app, &asker);
 }
 
@@ -220,7 +244,9 @@ fn try_arrange(
 /// Makes the window out of sight: it shows once its page has drawn.
 fn make(app: &AppHandle) {
     let made = WebviewWindowBuilder::from_config(app, windows::config(app, WINDOW_LABEL))
-        .and_then(WebviewWindowBuilder::build);
+        .and_then(WebviewWindowBuilder::build)
+        .map_err(|error| error.to_string())
+        .and_then(|window| platform::keep_behind_on_click(&window));
     if let Err(error) = made {
         log::error!("failed to make the window of {WINDOW_LABEL}: {error}");
     }

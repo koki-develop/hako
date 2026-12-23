@@ -143,11 +143,11 @@ test("shows what it had when the permissions cannot be read", async () => {
   expect(switches()).toEqual([["ほかのアプリの操作", true]]);
 });
 
-test("stops asking once it is gone", async () => {
+test("stops asking once it is gone, and says that nobody waits for one", async () => {
   const page = await start();
+  const asked: string[] = [];
+  mockIPC((command) => void asked.push(command));
   page.unmount();
-  const read = vi.fn();
-  mockIPC(read);
   await pass(5000);
-  expect(read).not.toHaveBeenCalled();
+  expect(asked).toEqual(["leave_permissions"]);
 });

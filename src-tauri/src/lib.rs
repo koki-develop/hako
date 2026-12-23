@@ -141,6 +141,7 @@ pub fn run() {
             welcome::welcome_finished,
             permissions::read_permissions,
             permissions::press_permission,
+            permissions::leave_permissions,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
             permissions::steps::steps_finished,
@@ -180,7 +181,7 @@ pub fn run() {
                 log::error!("failed to get the global hotkeys ready: {error}");
             }
             clipboard::record_whether_allowed();
-            permissions::record(app);
+            permissions::record();
             tray::build(app)?;
             updates::start(app);
             icon_style.watch_icon_style(app);
