@@ -2,8 +2,6 @@
 //! it every now and then, telling which app is in front and what one is
 //! called, and ending the process that reads.
 
-use std::time::Duration;
-
 #[cfg(target_os = "macos")]
 mod imp {
     use std::path::PathBuf;
@@ -355,23 +353,6 @@ mod imp {
 }
 
 pub use imp::*;
-
-/// Has the system end this process that long from now, whatever it waits for by
-/// then: a thread of its own could not end one that hangs in macOS cleanly.
-pub fn end_this_process_after(limit: Duration) {
-    let seconds = libc::c_uint::try_from(limit.as_secs()).unwrap_or(libc::c_uint::MAX);
-    // SAFETY: the set is emptied before it is used, and nothing here handles
-    // the signal, which ends the process.
-    unsafe {
-        // The process has what the thread that started it blocks, and the ones
-        // macOS runs queued work on block this too.
-        let mut signal = std::mem::zeroed();
-        libc::sigemptyset(&mut signal);
-        libc::sigaddset(&mut signal, libc::SIGALRM);
-        libc::pthread_sigmask(libc::SIG_UNBLOCK, &signal, std::ptr::null_mut());
-        libc::alarm(seconds);
-    }
-}
 
 /// Has the calling thread block signals as the ones macOS runs queued work on do.
 #[cfg(test)]

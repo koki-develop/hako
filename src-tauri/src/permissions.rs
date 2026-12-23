@@ -10,7 +10,7 @@ mod waiting;
 pub use control::answer_if_asked;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::clipboard;
 use crate::system::{self, Version, on_main_thread};
@@ -182,10 +182,19 @@ impl Mac for Here {
 
     fn ask_to_read_clipboard(&self, then: fn(&Self)) {
         let here = Self::new(&self.app, &self.asker);
+        let asked_at = steps::turn(&self.app);
         std::thread::spawn(move || {
             clipboard::ask_by_reading();
             let app = here.app.clone();
-            if let Err(error) = app.run_on_main_thread(move || then(&here)) {
+            let asked = app.run_on_main_thread(move || {
+                // The user may have gone on without an answer, or pressed again.
+                if steps::turn(&here.app) == asked_at
+                    && here.app.get_webview_window(&here.asker).is_some()
+                {
+                    then(&here);
+                }
+            });
+            if let Err(error) = asked {
                 log::error!("failed to open System Settings: {error}");
             }
         });

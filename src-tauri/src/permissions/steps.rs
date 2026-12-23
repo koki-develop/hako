@@ -103,6 +103,12 @@ pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
     });
 }
 
+/// Which wait there was last. It is another one once the user asks for a
+/// permission again, and once they leave the switches.
+pub fn turn(app: &AppHandle) -> u64 {
+    now(app).wait
+}
+
 /// Waits for no permission any more.
 pub fn stop_waiting(app: &AppHandle) {
     {
@@ -242,10 +248,11 @@ fn try_arrange(
 fn make(app: &AppHandle) {
     let made = WebviewWindowBuilder::from_config(app, windows::config(app, WINDOW_LABEL))
         .and_then(WebviewWindowBuilder::build)
-        .map_err(|error| error.to_string())
-        .and_then(|window| platform::keep_behind_on_click(&window));
-    if let Err(error) = made {
-        log::error!("failed to make the window of {WINDOW_LABEL}: {error}");
+        .map_err(|error| error.to_string());
+    match made.map(|window| platform::keep_behind_on_click(&window)) {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => log::error!("a click on the window of {WINDOW_LABEL} is taken: {error}"),
+        Err(error) => log::error!("failed to make the window of {WINDOW_LABEL}: {error}"),
     }
 }
 

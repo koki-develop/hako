@@ -5,14 +5,19 @@
 
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use super::platform;
+use crate::system::end_this_process_after;
 
 /// Has the process say which apps they are, by what it ends with.
 const TELL: &str = "--tell-control";
 
 /// Has the process ask the user for all apps.
 const ASK: &str = "--ask-for-control";
+
+/// The process ends by itself this long after it started, done or not.
+const LIMIT: Duration = Duration::from_secs(5);
 
 /// The apps the user lets Hako control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,14 +104,13 @@ fn run(argument: &str) -> std::io::Result<ExitStatus> {
 /// Does what this process was started for, if it was for one of these, and gives
 /// what it is to end with.
 pub fn answer_if_asked(mut arguments: impl Iterator<Item = String>) -> Option<i32> {
-    arguments.find_map(|argument| match argument.as_str() {
-        TELL => Some(platform::control().code()),
-        ASK => {
-            platform::ask_to_control_apps();
-            Some(0)
-        }
-        _ => None,
-    })
+    let asked = arguments.find(|argument| argument == TELL || argument == ASK)?;
+    end_this_process_after(LIMIT);
+    if asked == TELL {
+        return Some(platform::control().code());
+    }
+    platform::ask_to_control_apps();
+    Some(0)
 }
 
 #[cfg(all(test, unix))]
@@ -130,10 +134,7 @@ mod tests {
 
     #[test]
     fn answers_only_when_it_was_started_for_that() {
-        let answer = |arguments: &[&str]| {
-            answer_if_asked(arguments.iter().map(|argument| (*argument).to_owned()))
-        };
-        assert_eq!(answer(&["hako", TELL]), Some(platform::control().code()));
-        assert_eq!(answer(&["hako", "--login"]), None);
+        let arguments = ["hako", "--login"].map(str::to_owned);
+        assert_eq!(answer_if_asked(arguments.into_iter()), None);
     }
 }

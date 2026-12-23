@@ -1,9 +1,11 @@
 //! What several parts of Hako ask of macOS itself: which version it is, to
-//! open an address, which windows there are, and a turn on the main thread.
+//! open an address, which windows there are, a turn on the main thread, and to
+//! end a process that takes too long.
 
 mod platform;
 
 use std::sync::mpsc;
+use std::time::Duration;
 
 use tauri::AppHandle;
 
@@ -27,6 +29,23 @@ pub fn on_main_thread<T: Send + 'static>(
         return None;
     }
     told.recv().ok()
+}
+
+/// Has the system end this process that long from now, whatever it waits for by
+/// then: a thread of its own could not end one that hangs in macOS cleanly.
+pub fn end_this_process_after(limit: Duration) {
+    let seconds = libc::c_uint::try_from(limit.as_secs()).unwrap_or(libc::c_uint::MAX);
+    // SAFETY: the set is emptied before it is used, and nothing here handles
+    // the signal, which ends the process.
+    unsafe {
+        // The process has what the thread that started it blocks, and the ones
+        // macOS runs queued work on block this too.
+        let mut signal = std::mem::zeroed();
+        libc::sigemptyset(&mut signal);
+        libc::sigaddset(&mut signal, libc::SIGALRM);
+        libc::pthread_sigmask(libc::SIG_UNBLOCK, &signal, std::ptr::null_mut());
+        libc::alarm(seconds);
+    }
 }
 
 /// A version of macOS, without the number of what only fixes it.
