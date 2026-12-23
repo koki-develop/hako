@@ -88,8 +88,30 @@ extension Checks {
             }
         }
 
+        /// Whether the Hako macOS starts when the switch is turned on is what kept
+        /// the launcher from showing: with it, and once it is stopped.
+        @Test("leftover", arguments: [true, false])
+        func leftover(_ stays: Bool) async throws {
+            try await withTidyDesktop {
+                defer { if !stays { Probing.end() } }
+                try await Probing.writeFile()
+                if Probing.oldIsOn { try await OldLoginItem.write(on: false) }
+                try await SystemSettings.setBackground(developer, true) { Probing.oldStatus != 2 }
+                try await pause(.seconds(3))
+            }
+            say("probe: running before: \(Probing.running())")
+            defer { Probing.end() }
+            try await withHakoOverTextEdit(japanese) { hako in
+                say("probe: running with the one under check (\(hako.pid)): \(Probing.running())")
+                try await expecting(!stays, "the launcher, the other Hako stays: \(stays)") {
+                    try await WayIn.launcherShortcut.open(hako)
+                }
+            }
+        }
+
         @Test("github", arguments: 1...20)
         func github(_ time: Int) async throws {
+            say("probe: running before: \(Probing.running())")
             try await withHakoOverTextEdit(japanese) { hako in
                 try await busy(time % 2 == 0) {
                     try await expecting(true, "20x github \(time), busy \(time % 2 == 0)") {

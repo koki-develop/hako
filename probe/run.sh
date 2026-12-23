@@ -28,6 +28,7 @@ diskutil image attach --readOnly --nobrowse --mountPoint "$workdir/mount" got/ha
 export HAKO_APP="$workdir/mount/Hako.app"
 probe Probe/unread 200
 probe Probe/github 400
+probe Probe/leftover 150
 probe Probe/taken 240
 probe Probe/turned 480
 echo "--- end ($(date +%T))"

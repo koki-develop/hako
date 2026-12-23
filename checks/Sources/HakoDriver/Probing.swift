@@ -55,6 +55,12 @@ public enum Probing {
         }
     }
 
+    /// The processes of Hako, with their arguments.
+    public static func running() -> String {
+        ((try? run("/usr/bin/pgrep", ["-fl", "MacOS/hako"])) ?? "none")
+            .replacingOccurrences(of: "\n", with: " | ")
+    }
+
     public static func end() {
         OldLoginItem.stop()
         _ = try? run("/usr/bin/pkill", ["-x", "hako"])
