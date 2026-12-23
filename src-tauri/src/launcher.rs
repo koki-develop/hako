@@ -140,8 +140,9 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
 }
 
 /// The page has what the screen shows, `height` points tall and `below` points
-/// under that, and the window takes that size. The page has turned once it has drawn that too: shown any
-/// sooner, the window could have the screen before in its first frame.
+/// under that, and the window takes that size. The page has turned once it has
+/// drawn that too: shown any sooner, the window could have the screen before in
+/// its first frame.
 #[tauri::command]
 pub fn launcher_turned(app: AppHandle, round: u64, height: f64, below: f64) {
     if !turns(&app).is_turning(round) {
