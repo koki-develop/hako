@@ -19,4 +19,12 @@ public enum Remembered {
         // It fails when there are none.
         _ = try? run("/usr/bin/defaults", ["delete", try HakoApp.identifier()])
     }
+
+    /// Puts an empty database there, which holds nothing but tells Hako that it
+    /// was started before.
+    public static func startBefore() throws {
+        let folder = try folder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "hako.db"))
+    }
 }

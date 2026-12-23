@@ -179,6 +179,27 @@ fn turned(app: &AppHandle, round: u64) {
     }
 }
 
+/// Shows the launcher once a window of Hako that is closing is gone. When it is
+/// the last, macOS gives the front and the keyboard to another app then, and the
+/// launcher would lose the keyboard to it and hide.
+pub fn show_after_a_window(app: &AppHandle) {
+    let handle = app.clone();
+    // Off the main thread and back, as macOS is still closing the window.
+    std::thread::spawn(move || {
+        let app = handle.clone();
+        let asked = handle.run_on_main_thread(move || {
+            if windows::is_any_open(&app) {
+                show(&app, Screen::Items);
+            } else {
+                platform::once_not_in_front(move || show(&app, Screen::Items));
+            }
+        });
+        if let Err(error) = asked {
+            log::error!("failed to show the launcher: {error}");
+        }
+    });
+}
+
 /// Hides the launcher and hands the keyboard back to the app that had it.
 /// Until the launcher is ready its panel is left alone: nothing of it is seen,
 /// and its page cannot draw off the screen.
