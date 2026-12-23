@@ -13,6 +13,7 @@ workflows:
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/daily.yml': []
     '.github/workflows/delete-stale-branches.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/release.yml':
