@@ -187,7 +187,7 @@ extension Checks {
                 say(
                     "TRIAL held for 20 repeats: told \(try Record.count(pressedLine) - count) times"
                 )
-                // From the search of the launcher, as DEV-496 will leave it.
+                // From the search of the launcher, as choosing one there will leave it.
                 try await showLauncher(hako)
                 try await timed(.right, "right over the launcher")
             }
@@ -219,6 +219,16 @@ extension Checks {
                     [
                         { hand.size(1024, 338) }, { hand.at(0, 369) }, { hand.size(1024, 338) },
                     ])
+                for height in [338.0, 339] {
+                    try await Keyboard.press(.left, held)
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.right, held)
+                    try await pause(.seconds(1))
+                    say("TRIAL steps corner, size after Hako, from \(try TextEdit.frame())")
+                    say("TRIAL   \(hand.at(0, 369))")
+                    say("TRIAL   \(hand.size(1024, height))")
+                    say("TRIAL   \(hand.size(1024, height))")
+                }
                 try await from(
                     tall[0], tall[1], tall[2], tall[3], "corner, height only",
                     [
@@ -239,6 +249,21 @@ extension Checks {
                     [
                         { hand.size(512, 676) }, { hand.at(0, 31) }, { hand.size(512, 676) },
                     ])
+            }
+        }
+
+        @Test func leastWindow() async throws {
+            try await over { hako in
+                let app = try OneWindowApp(least: CGSize(width: 614, height: 300))
+                defer { app.quit() }
+                try await app.waitInFront()
+                for _ in 0..<3 {
+                    try await Keyboard.press(.right, held)
+                    try await pause(.milliseconds(300))
+                    say("TRIAL least \(try app.frame()), usable \(await area())")
+                }
+                try await pause(.seconds(1))
+                say("TRIAL least later \(try app.frame()), usable \(await area())")
             }
         }
 
