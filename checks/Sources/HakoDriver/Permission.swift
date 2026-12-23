@@ -45,21 +45,36 @@ public enum Permission: String, CaseIterable, Sendable {
         try run("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record, statement])
     }
 
-    /// macOS asks the user now and then whether an app that may take pictures of the
-    /// screen may go on, over whatever they do. It keeps when it last did.
+    /// Takes it from a Hako that runs, which macOS tells at once. What is changed in its
+    /// record counts only for what asks anew.
+    public func takeBack() throws {
+        try HakoApp.requireCI()
+        let service = rawValue.replacing("kTCCService", with: "")
+        try run("/usr/bin/tccutil", ["reset", service, try HakoApp.identifier()])
+    }
+
+    /// macOS asks the user the first time an app takes a picture of the screen, and again
+    /// now and then, whether it may go on, over whatever they do. It keeps when the app
+    /// last did, under the place of the app.
     private static func askNoMore() throws {
-        let asked = FileManager.default.homeDirectoryForCurrentUser.appending(
+        let kept = FileManager.default.homeDirectoryForCurrentUser.appending(
             path: "Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist")
+        guard let app = realpath(try HakoApp.path(), nil) else {
+            throw CheckFailure("the app is not there")
+        }
+        defer { free(app) }
+        let place = URL(fileURLWithPath: String(cString: app), isDirectory: true)
         let now = Date().formatted(.iso8601)
         try run(
             "/usr/bin/defaults",
             [
-                "write", asked.path, try HakoApp.identifier(), "-dict",
+                "write", kept.path, place.absoluteString, "-dict",
                 "kScreenCaptureApprovalLastAlerted", "-date", now,
                 "kScreenCaptureApprovalLastUsed", "-date", now,
             ])
-        // It reads the file as it starts, which macOS has it do when it is next needed.
-        _ = try? run("/usr/bin/killall", ["replayd"])
+        // What keeps it reads the file only as it starts, and would write over it as it is
+        // asked to end.
+        _ = try? run("/usr/bin/killall", ["-9", "replayd"])
     }
 }
 
