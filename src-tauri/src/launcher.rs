@@ -16,7 +16,7 @@ use panel::Left;
 use platform::Material;
 use readiness::{Readiness, Show};
 pub use turns::Screen;
-use turns::{Do, Turn, Turns};
+use turns::{Do, Turn, Turns, Way};
 
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "launcher";
@@ -233,8 +233,8 @@ pub fn toggle(app: &AppHandle, screen: Screen) {
 }
 
 /// Whether the launcher is showing, or `None` when that cannot be told, which is
-/// recorded.
-fn is_visible() -> Option<bool> {
+/// recorded. Called on the main thread.
+pub fn is_visible() -> Option<bool> {
     panel::is_visible()
         .inspect_err(|error| {
             log::error!("failed to read whether the launcher is showing: {error}");
@@ -265,6 +265,22 @@ pub fn is_shown(app: &AppHandle) -> bool {
 pub fn hide_window(app: &AppHandle) {
     if let Err(error) = try_hide_window(app) {
         log::error!("failed to hide the launcher: {error}");
+    }
+}
+
+/// Another app was asked to the front, though not from the launcher. It hides alone
+/// when it shows, and does not show any more when it was about to, over that app.
+/// One that is out of sight is left as it is.
+pub fn give_way(app: &AppHandle) {
+    let ready = readiness(app).hide();
+    if !ready {
+        return;
+    }
+    let way = turns(app).give_way(is_visible() != Some(false));
+    match way {
+        Way::Clear => {}
+        Way::Hide => hide_window(app),
+        Way::TurnBack(turn) => ask_to_turn(app, turn),
     }
 }
 
