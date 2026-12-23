@@ -14,16 +14,10 @@ struct ScreenFrame {
     let rowBytes: Int
     let width: Int
     let height: Int
-
-    /// How bright a pixel is, from 0 to 255 in thousandths.
-    func brightness(_ x: Int, _ y: Int) -> Int {
-        let pixel = pixels + y * rowBytes + x * 4
-        return Int(pixel[2]) * 299 + Int(pixel[1]) * 587 + Int(pixel[0]) * 114
-    }
 }
 
 /// The frames of the main display as macOS shows them, handed one by one to
-/// what measures or keeps them (see `Film`).
+/// what measures or keeps them. What `Recording` and `Filming` share.
 final class ScreenStream: NSObject, SCStreamOutput, @unchecked Sendable {
     /// What the frames are for, in the errors: "the film".
     private let name: String

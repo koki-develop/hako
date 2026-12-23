@@ -16,7 +16,8 @@ public func check(_ condition: Bool, _ message: @autoclosure () -> String) throw
     }
 }
 
-/// How long a check waits for what it expects.
+/// How long a check waits for what it expects. The script these checks replace
+/// waited 30 times for half a second, and each look took a moment more.
 public let patience: Duration = .seconds(30)
 
 /// Waits until `done` holds, looking every half second. Fails when it does not

@@ -69,17 +69,12 @@ public enum Launcher {
         }
     }
 
-    /// Where the launcher is while it shows, in points from the top left of the
-    /// screens.
-    public static func frame(of hako: Hako) throws -> CGRect {
-        guard let window = window(of: hako) else {
-            throw CheckFailure("the launcher is not showing")
-        }
-        return window.frame
-    }
-
+    /// Where the launcher is.
     public static func placement(of hako: Hako) throws -> Placement {
-        Placement(top: try frame(of: hako).minY)
+        guard let frame = window(of: hako)?.frame else {
+            throw CheckFailure("the launcher is not showing to be measured")
+        }
+        return Placement(top: frame.minY)
     }
 
     /// Whether the launcher is as tall as that, with its top where it was: it

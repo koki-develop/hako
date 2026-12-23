@@ -15,32 +15,36 @@ public struct Picture {
     /// screen that many points wide from its top left, and its pixels are told
     /// apart from points; without it, a pixel is a point.
     public init(contentsOf url: URL, pointsWide: Double? = nil) throws {
-        let drawn = try DrawnPicture(url, order: CGImageAlphaInfo.premultipliedLast.rawValue)
-        self.width = drawn.width
-        self.height = drawn.height
-        self.scale = pointsWide.map { Double(drawn.width) / $0 } ?? 1
-        self.pixels = drawn.pixels
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { throw CheckFailure("cannot read \(url.path)") }
+        let (width, height) = (image.width, image.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        try check(drawn, "cannot read the pixels of \(url.path)")
+        self.width = width
+        self.height = height
+        self.scale = pointsWide.map { Double(width) / $0 } ?? 1
+        self.pixels = pixels
     }
 
     /// A picture of the main display, with what it has to a point.
     public static func screen() throws -> Picture {
-        try shoot(
-            pointsWide: Double(CGDisplayBounds(CGMainDisplayID()).width), Screen.shootAll)
-    }
-
-    /// A picture of one window, without its shadow.
-    public static func window(_ window: ScreenWindow) throws -> Picture {
-        try shoot(pointsWide: Double(window.frame.width)) {
-            try Screen.shoot(window: window.id, to: $0)
-        }
-    }
-
-    private static func shoot(pointsWide: Double, _ shoot: (URL) throws -> Void) throws -> Picture {
         let file = FileManager.default.temporaryDirectory
-            .appending(path: "hako-picture-\(UUID().uuidString).png")
+            .appending(path: "hako-screen-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }
-        try shoot(file)
-        return try Picture(contentsOf: file, pointsWide: pointsWide)
+        try Screen.shootAll(to: file)
+        return try Picture(
+            contentsOf: file, pointsWide: Double(CGDisplayBounds(CGMainDisplayID()).width))
     }
 
     /// The colour of a pixel, from 0 to 1, with the alpha taken out.
@@ -53,41 +57,6 @@ public struct Picture {
         let green = Double(pixels[at + 1]) / alpha
         let blue = Double(pixels[at + 2]) / alpha
         return (red, green, blue)
-    }
-
-    /// How many pixels have the test icon's colour, and the box they are in.
-    public func magenta() -> (count: Int, box: String) {
-        var count = 0
-        var (left, top, right, bottom) = (Int.max, Int.max, -1, -1)
-        for y in 0..<height {
-            for x in 0..<width {
-                guard let (red, green, blue) = color(x: x, y: y) else { continue }
-                // The screen and the glass shift a colour a little, so near enough counts.
-                guard red > 0.75, green < 0.35, blue > 0.75 else { continue }
-                count += 1
-                (left, top, right, bottom) = (
-                    min(left, x), min(top, y), max(right, x), max(bottom, y)
-                )
-            }
-        }
-        return (count, count > 0 ? "\(left),\(top) to \(right),\(bottom)" : "nowhere")
-    }
-
-    /// The pixels inside `box`, given in pixels from the top left, as red, green
-    /// and blue from 0 to 1. A box partly outside the picture gives the pixels
-    /// inside it.
-    public func colours(in box: CGRect) -> [(Double, Double, Double)] {
-        let box = box.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
-        guard !box.isNull, !box.isEmpty else { return [] }
-        var colours: [(Double, Double, Double)] = []
-        for y in Int(box.minY)..<Int(box.maxY) {
-            for x in Int(box.minX)..<Int(box.maxX) {
-                if let (red, green, blue) = color(x: x, y: y) {
-                    colours.append((red, green, blue))
-                }
-            }
-        }
-        return colours
     }
 
     /// The relative luminance of each pixel in the rectangle, given in points:
@@ -137,36 +106,4 @@ public func median(_ values: [Double]) -> Double {
     guard !sorted.isEmpty else { return 0 }
     let middle = sorted.count / 2
     return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
-}
-
-/// The picture in a file, drawn into sRGB pixels of 8 bits a part, row by row
-/// from the top.
-struct DrawnPicture {
-    let width: Int
-    let height: Int
-    let pixels: [UInt8]
-
-    /// Draws it at its own size unless one is given. `order` is where the alpha
-    /// and the colours are in a pixel, as the bitmap info of a `CGContext`.
-    init(_ url: URL, size: (width: Int, height: Int)? = nil, order: UInt32) throws {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { throw CheckFailure("cannot read \(url.path)") }
-        let (width, height) = size ?? (image.width, image.height)
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer in
-            guard
-                let context = CGContext(
-                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: order)
-            else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        try check(drawn, "cannot read the pixels of \(url.path)")
-        self.width = width
-        self.height = height
-        self.pixels = pixels
-    }
 }

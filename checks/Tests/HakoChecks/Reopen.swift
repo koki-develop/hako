@@ -80,33 +80,49 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
             ) {
                 $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 8
             }
-            let frame = try Launcher.frame(of: hako)
-            let (left, top, width) = (Int(frame.minX), Int(placement.top), Int(frame.width))
+            guard let frame = Launcher.window(of: hako)?.frame else {
+                throw CheckFailure("the launcher is not showing to be recorded")
+            }
+            let recording = try await Recording.start(
+                left: Int(frame.minX), top: Int(placement.top), width: Int(frame.width))
             // What is where the launcher was, while it is hidden.
             let hidden = FileManager.default.temporaryDirectory.appending(
                 path: "hidden-\(way).png")
-            let (frames, times) = try await Frame.record(left: left, top: top, width: width) {
+            let frames: [Frame]
+            let hidingAt: Double
+            let pictureAt: Double
+            let pressedAt: Double
+            let whileHidden: Look
+            do {
                 let started = ContinuousClock.now
                 try await pause(.seconds(2))
-                let hidingAt = Frame.now()
+                hidingAt = Recording.now()
                 try await way.hide()
                 try await Launcher.waitHidden(
                     hako, "\(name) hides the launcher while it shows typed text")
                 try await pause(.seconds(1))
                 try Screen.shootAll(to: hidden)
-                let pictureAt = Frame.now()
+                pictureAt = Recording.now()
+                whileHidden = try Look.measure(
+                    picture: hidden, left: Int(frame.minX), top: Int(placement.top),
+                    width: Int(frame.width))
                 try await pause(.seconds(1))
-                let pressedAt = Frame.now()
+                pressedAt = Recording.now()
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(
                     hako, "Option+Space shows the launcher again after \(name)")
                 try await pause(.seconds(15) - (ContinuousClock.now - started))
-                return (hiding: hidingAt, picture: pictureAt, pressed: pressedAt)
+                frames = try await recording.stop()
+            } catch {
+                // A recording left running would measure every frame for
+                // the checks after this one.
+                _ = try? await recording.stop()
+                throw error
             }
 
             let verdict = ReopenVerdict(
-                frames, hidingAt: times.hiding, pictureAt: times.picture, pressedAt: times.pressed,
-                whileHidden: try Look.measure(picture: hidden, left: left, top: top, width: width))
+                frames, hidingAt: hidingAt, pictureAt: pictureAt, pressedAt: pressedAt,
+                whileHidden: whileHidden)
             let problems = verdict.problems(hiddenBy: name)
             if !problems.isEmpty {
                 let text =

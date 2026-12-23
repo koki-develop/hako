@@ -274,10 +274,16 @@ extension Checks {
             try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
                 try await Record.wait(
                     for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
-                let looks = try await ShowLook.film {
+                let filming = try await Filming.start()
+                let looks: [ShowLook]
+                do {
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
-                    return try SettingsWindow.frame(of: hako)
+                    looks = try await filming.stop(
+                        measuring: try SettingsWindow.frame(of: hako))
+                } catch {
+                    await filming.cancel()
+                    throw error
                 }
                 let problems = FirstShowVerdict(looks).problems(of: "the settings")
                 try check(

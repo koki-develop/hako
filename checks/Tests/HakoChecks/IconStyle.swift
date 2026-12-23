@@ -282,8 +282,9 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
     guard let window = Launcher.window(of: hako),
         let row = Accessibility.frame(ofRow: name, in: hako), row.height > 0
     else { return nil }
-    let picture = try Picture.window(window)
-    let scale = picture.scale
+    let picture = FileManager.default.temporaryDirectory.appending(path: "icon-style.png")
+    try Screen.shoot(window: window.id, to: picture)
+    let scale = try Double(pictureWidth(picture)) / window.frame.width
     // A row is 12 points of padding, the icon of 28, and the name; the icon is
     // in the middle of the row's height. The glass is sampled at the other end
     // of the row, past the name.
@@ -293,9 +294,9 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
             y: (row.midY - side / 2 - window.frame.minY) * scale,
             width: side * scale, height: side * scale)
     }
-    let icon = picture.colours(in: box(x: row.minX + 12))
-    let middle = picture.colours(in: box(x: row.minX + 12 + 7, side: 14))
-    let glass = picture.colours(in: box(x: row.maxX - 12 - 28))
+    let icon = try Screen.colours(in: picture, box: box(x: row.minX + 12))
+    let middle = try Screen.colours(in: picture, box: box(x: row.minX + 12 + 7, side: 14))
+    let glass = try Screen.colours(in: picture, box: box(x: row.maxX - 12 - 28))
     guard !icon.isEmpty, !middle.isEmpty, !glass.isEmpty else { return nil }
     let mean = { (pixels: [(Double, Double, Double)]) -> (Double, Double, Double) in
         let count = Double(pixels.count)
@@ -313,9 +314,16 @@ private func iconShot(of name: String, in hako: Hako) throws -> IconShot? {
             }.count) / Double(icon.count)
     return IconShot(
         drawn: unlike > 0.2,
-        magenta: picture.magenta().count,
+        magenta: try Screen.magenta(in: picture).count,
         middle: middle,
         unlike: unlike)
+}
+
+private func pictureWidth(_ url: URL) throws -> Int {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw CheckFailure("cannot read \(url.path)") }
+    return image.width
 }
 
 /// The last picture that shows the icon drawn.
