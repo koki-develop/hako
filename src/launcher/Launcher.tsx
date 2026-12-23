@@ -205,7 +205,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // item, or copies the answer.
   function run(entry: Entry) {
     if (entry.kind === "answer") {
-      takeOut(entry.copied, "copy");
+      void takeOut(entry.copied, "copy");
       return;
     }
     stop();
@@ -213,10 +213,15 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   }
 
   // A copy goes through whatever is pressed next: Command+V can come before Enter is
-  // up.
-  function takeOut(copied: string, how: TakeAnswer) {
+  // up. The actions stay open until the launcher hides, or nothing came of it: the
+  // window would get smaller before the eyes of the user.
+  async function takeOut(copied: string, how: TakeAnswer) {
+    if (await take(() => takeAnswer(copied, how), { surely: how === "copy" })) close();
+  }
+
+  function leaveActions() {
     close();
-    void take(() => takeAnswer(copied, how), { surely: how === "copy" });
+    stop();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -249,7 +254,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       // by then.
       if (event.repeat) return;
       if (selected.kind === "answer" && isPressed(event, WITH_COMMAND))
-        takeOut(selected.copied, "paste");
+        void takeOut(selected.copied, "paste");
       else run(selected);
       return;
     }
@@ -336,7 +341,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
       <NothingFound shown={nothing} />
-      {open && <EntryActions open={open} takeOut={takeOut} onClose={close} />}
+      {open && <EntryActions open={open} takeOut={takeOut} onClose={leaveActions} />}
     </div>
   );
 }

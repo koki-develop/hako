@@ -1932,6 +1932,20 @@ test.each([
   expect(document.activeElement).toBe(searchInput());
 });
 
+test("keeps the actions of an answer until it is taken, and takes nothing once they close", async () => {
+  calculate("128*30");
+  taking = () => new Promise(() => {});
+  await start();
+  await type("128*30");
+  await pressCommandK();
+  await pressInMenu({ key: "Enter", metaKey: true });
+  expect(menu()).not.toBeNull();
+
+  await pressInMenu({ key: "Escape" });
+  expect(menu()).toBeNull();
+  expect(callsOf("stop_taking")).toHaveLength(1);
+});
+
 test.each([
   ["quit", 0],
   ["forceQuit", 1],

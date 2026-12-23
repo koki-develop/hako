@@ -9,12 +9,15 @@ export function useTaking() {
   // What is being taken, until it is or the user does something else.
   const taking = useRef<{ surely: boolean }>(undefined);
 
-  async function take(ask: () => Promise<void>, { surely = false } = {}) {
-    if (taking.current) return;
+  // Says whether it is over without the user having done something else.
+  async function take(ask: () => Promise<void>, { surely = false } = {}): Promise<boolean> {
+    if (taking.current) return false;
     const mine = { surely };
     taking.current = mine;
     await ask().catch(() => {});
-    if (taking.current === mine) taking.current = undefined;
+    const isOver = taking.current === mine;
+    if (isOver) taking.current = undefined;
+    return isOver;
   }
 
   // The user did something else, which what is taken `surely` goes through.
