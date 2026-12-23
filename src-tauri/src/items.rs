@@ -68,7 +68,8 @@ pub trait Source: Send + Sync {
     }
 
     /// Does `action` with its item with `key`, one that [`Source::actions`]
-    /// gave a moment ago. The source records its own failures.
+    /// gave a moment ago. The source records its own failures, and opens the window
+    /// with what the action needs of the user where that is not given.
     fn act(&self, _app: &AppHandle, _key: &str, action: Action) -> Outcome {
         Outcome::now(Err(format!(
             "items of kind {} have no {action:?}",
@@ -83,6 +84,26 @@ pub trait Source: Send + Sync {
 pub enum Action {
     Quit,
     ForceQuit,
+    /// Asks first, on a screen of its own.
+    Uninstall,
+}
+
+impl Action {
+    /// What the user has to give Hako for it.
+    pub fn needs(self) -> &'static [Permission] {
+        match self {
+            Action::Quit | Action::ForceQuit => &[],
+            Action::Uninstall => &[Permission::ControlFinder],
+        }
+    }
+}
+
+/// An action as the page lists it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Offer {
+    action: Action,
+    /// Whether the user gave what it needs, as macOS said last.
+    permitted: bool,
 }
 
 /// The items of a source as they are now, and whether the source has listed
@@ -456,6 +477,19 @@ impl Items {
         self.answered.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The permissions there are items that need, each once.
+    fn need(&self) -> Vec<Permission> {
+        let mut need = Vec::new();
+        for source in &self.sources {
+            for permission in source.listed().items.iter().flat_map(|item| item.needed) {
+                if !need.contains(permission) {
+                    need.push(*permission);
+                }
+            }
+        }
+        need
+    }
+
     /// The permissions the item with `id` needs.
     fn needed(&self, id: &str) -> Result<&'static [Permission], String> {
         let listed = self.route(id)?.0.listed();
@@ -480,7 +514,7 @@ pub fn refresh(app: &AppHandle) {
     for source in &items.sources {
         source.refresh(app);
     }
-    permissions::once_read(app, |_| {});
+    permissions::once_read(app, items.need(), |_| {});
 }
 
 /// The permissions were read. Where one is not as the page has it, the page lists
@@ -545,11 +579,15 @@ pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Re
 /// What else can be done with the item with `id`, which has to be one a search
 /// returned.
 #[tauri::command]
-pub fn item_actions(items: State<Items>, id: String) -> Result<Vec<Action>, String> {
+pub fn item_actions(app: AppHandle, items: State<Items>, id: String) -> Result<Vec<Offer>, String> {
     let (source, key) = items.route(&id).inspect_err(|error| {
         log::error!("failed to list what can be done with an item: {error}");
     })?;
-    Ok(source.actions(key))
+    let offer = |action: Action| Offer {
+        action,
+        permitted: permissions::are_given(&app, action.needs()),
+    };
+    Ok(source.actions(key).into_iter().map(offer).collect())
 }
 
 /// Does `action` with the item with `id`, and answers once it is over. It is no
@@ -572,7 +610,7 @@ pub async fn act_on_item(
 async fn is_allowed(app: &AppHandle, needed: &'static [Permission]) -> bool {
     let app = app.clone();
     let asked = tauri::async_runtime::spawn_blocking(move || {
-        permissions::look();
+        permissions::look(needed);
         let handle = app.clone();
         on_main_thread(&app, move || {
             let given = permissions::are_given(&handle, needed);
@@ -847,13 +885,29 @@ mod tests {
 
     #[test]
     fn gives_the_page_an_action_by_the_name_it_says_back() {
-        for (action, name) in [(Action::Quit, "quit"), (Action::ForceQuit, "forceQuit")] {
+        for (action, name) in [
+            (Action::Quit, "quit"),
+            (Action::ForceQuit, "forceQuit"),
+            (Action::Uninstall, "uninstall"),
+        ] {
             assert_eq!(serde_json::to_value(action).unwrap(), name);
             assert_eq!(
                 serde_json::from_value::<Action>(name.into()).unwrap(),
                 action
             );
         }
+    }
+
+    #[test]
+    fn tells_the_page_whether_an_action_is_permitted() {
+        let offer = Offer {
+            action: Action::Uninstall,
+            permitted: false,
+        };
+        assert_eq!(
+            serde_json::to_value(offer).unwrap(),
+            serde_json::json!({ "action": "uninstall", "permitted": false })
+        );
     }
 
     #[test]
@@ -934,6 +988,14 @@ mod tests {
     /// Only this permission is given.
     fn only(given: Permission) -> impl Fn(&[Permission]) -> bool {
         move |needed| needed.iter().all(|&permission| permission == given)
+    }
+
+    #[test]
+    fn tells_the_permissions_the_items_need_once_each() {
+        assert_eq!(
+            needing().need(),
+            [Permission::ControlApps, Permission::ReadClipboard]
+        );
     }
 
     #[test]

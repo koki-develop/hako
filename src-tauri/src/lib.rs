@@ -5,7 +5,6 @@ mod bundle;
 mod calculation;
 mod clipboard;
 mod commands;
-mod copying;
 mod dialog;
 mod displays;
 mod hotkey;
@@ -115,6 +114,7 @@ pub fn run() {
             ],
             usage,
         ))
+        .manage(apps::uninstall::State::default())
         .manage(clipboard::screen::State::default())
         .manage(clipboard::take::State::default())
         .manage(hotkey::State::new())
@@ -154,13 +154,16 @@ pub fn run() {
             clipboard::screen::delete_all_clips,
             clipboard::screen::keep_clips_for,
             clipboard::take::take_clip,
+            clipboard::take::take_answer,
             clipboard::take::stop_taking,
             items::search_items,
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            apps::uninstall::read_uninstall,
+            apps::uninstall::uninstall,
+            apps::uninstall::leave_uninstall,
             items::refresh_items,
-            copying::copy_answer,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,
@@ -171,6 +174,7 @@ pub fn run() {
             hotkey::replace_hotkey,
             hotkey::remove_hotkey,
             hotkey::remove_app_hotkey,
+            hotkey::hotkey_of_item,
             hotkey::search_app_hotkeys,
             welcome::welcome_shows,
             welcome::welcome_finished,

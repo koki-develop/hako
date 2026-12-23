@@ -58,15 +58,26 @@
 
 .action[data-apart] {
   position: relative;
-  margin-top: 13px;
+  margin-top: 11px;
 }
 
 .action[data-apart]::before {
   position: absolute;
-  inset: -7px 4px auto;
+  top: -6px;
+  right: 10px;
+  left: 10px;
   height: 1px;
   background: color-mix(in srgb, CanvasText 14%, transparent);
   content: "";
+}
+
+/* The one that is a button in the page. */
+button.action {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
 }
 
 .action-name {
@@ -80,6 +91,35 @@
 .action-key {
   flex: none;
   color: color-mix(in srgb, CanvasText 72%, transparent);
+}
+
+.action[data-forbidden] .action-name {
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.action-needs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in srgb, CanvasText 74%, transparent);
+  font-size: 13px;
+}
+
+.action-needs svg {
+  width: 7px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-color-scheme: dark) {
+  .action[data-forbidden] .action-name {
+    color: color-mix(in srgb, CanvasText 68%, transparent);
+  }
 }
 
 .action:hover {

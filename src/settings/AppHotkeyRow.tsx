@@ -1,9 +1,10 @@
 import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 
 import type { Hotkeys, How } from "../backend";
+import { CrossButton } from "../CrossButton";
 import { useChoosing } from "../useChoosing";
 import type { AppRow } from "./backend";
-import { CrossButton, HotkeyText, InUseLine } from "./parts";
+import { HotkeyText, InUseLine } from "./parts";
 import { useStopElsewhere } from "./useStopElsewhere";
 
 export type AppHotkeyRowHandle = { choose: () => Promise<How | undefined> };
