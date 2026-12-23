@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use log::Level;
 
+use super::image::Image;
 use super::message::{self, Content, End, Received};
 use super::read;
 use super::watch::Found;
@@ -19,14 +20,22 @@ use crate::usage;
 /// Something the user copied.
 #[derive(Debug, PartialEq)]
 pub struct Copied {
-    pub contents: Vec<Content>,
-    /// Whether every form there was is in `contents`.
-    pub whole: bool,
+    pub what: What,
     /// The identifier of the app it was copied in, unless it is not known, as
     /// when it was copied on another device.
     pub source: Option<String>,
     /// In milliseconds since 1970.
     pub at: i64,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum What {
+    Text {
+        contents: Vec<Content>,
+        /// Whether every form there was is in `contents`.
+        whole: bool,
+    },
+    Images(Vec<Image>),
 }
 
 pub struct Recorder {
@@ -133,21 +142,26 @@ fn read_one(
     copied(received, found.source, at)
 }
 
-/// What was read, if there is text in it.
+/// What was read, if it is worth keeping: any text, even when the rest of it
+/// did not come, but only all of the images that were copied together.
 fn copied(received: Received, source: Option<String>, at: i64) -> Option<Copied> {
-    if matches!(received.end, Some(End::ForAMoment | End::NotText)) {
+    if matches!(received.end, Some(End::ForAMoment | End::NotKept)) {
         return None;
     }
-    if !received
-        .contents
-        .iter()
-        .any(|content| content.form == read::TEXT && !content.data.is_empty())
-    {
+    let whole = received.end == Some(End::Whole);
+    let says_something = |content: &Content| content.form == read::TEXT && !content.data.is_empty();
+    let what = if !received.images.is_empty() {
+        whole.then_some(What::Images(received.images))?
+    } else if received.contents.iter().any(says_something) {
+        What::Text {
+            contents: received.contents,
+            whole,
+        }
+    } else {
         return None;
-    }
+    };
     Some(Copied {
-        contents: received.contents,
-        whole: received.end == Some(End::Whole),
+        what,
         source: source.filter(|_| !received.from_another_device),
         at,
     })
@@ -165,6 +179,7 @@ fn trouble(
     let mut level = Level::Error;
     let why = match received.end {
         Some(End::Partial) => "the app it was copied in did not give all of it".to_owned(),
+        Some(End::NoImage) => "an image is none that macOS can read".to_owned(),
         Some(_) => return None,
         None if stopped => return None,
         None => match status {
@@ -184,7 +199,7 @@ fn trouble(
     let trouble = format!(
         "did not read all that was copied: {why} (after {:.1} s, with {} forms read)",
         after.as_secs_f64(),
-        received.contents.len()
+        received.contents.len() + received.images.len()
     );
     Some((level, trouble))
 }
@@ -195,6 +210,7 @@ pub mod tests {
     use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 
     use super::*;
+    use crate::clipboard::image::testing::image;
     use crate::clipboard::message::Sender as Messages;
     use crate::clipboard::platform::end_this_process_after;
     use crate::testing::Folder;
@@ -213,10 +229,12 @@ pub mod tests {
     const FINDS_NOTHING_IN_TIME: i64 = 4;
     const IS_CUT_OFF: i64 = 5;
     const FAILS: i64 = 6;
-    const FINDS_WHAT_IS_NOT_TEXT: i64 = 7;
+    const FINDS_WHAT_IS_NOT_KEPT: i64 = 7;
     const FINDS_WHAT_IS_FOR_A_MOMENT: i64 = 8;
     const IS_FROM_ANOTHER_DEVICE: i64 = 9;
     const FINDS_EMPTY_TEXT: i64 = 10;
+    const READS_IMAGES: i64 = 11;
+    const READS_AN_IMAGE_AND_HANGS: i64 = 12;
 
     /// This test starts itself again to have a process that reads: `cargo test`
     /// has no other. It prints to standard output on its own, so the pipe is
@@ -275,7 +293,7 @@ pub mod tests {
                 std::process::exit(3);
             }
             FAILS => std::process::exit(3),
-            FINDS_WHAT_IS_NOT_TEXT => messages.ended(End::NotText).unwrap(),
+            FINDS_WHAT_IS_NOT_KEPT => messages.ended(End::NotKept).unwrap(),
             FINDS_WHAT_IS_FOR_A_MOMENT => {
                 messages.began(false).unwrap();
                 messages.content(0, read::TEXT, b"text").unwrap();
@@ -292,8 +310,27 @@ pub mod tests {
                 messages.content(0, "public.html", b"<b>").unwrap();
                 messages.ended(End::Whole).unwrap();
             }
+            READS_IMAGES => {
+                messages.began(false).unwrap();
+                for image in images() {
+                    messages.image(&image).unwrap();
+                }
+                messages.ended(End::Whole).unwrap();
+            }
+            READS_AN_IMAGE_AND_HANGS => {
+                end_this_process_after(Duration::from_secs(1));
+                messages.began(false).unwrap();
+                messages.image(&images()[0]).unwrap();
+                hang();
+            }
             _ => unreachable!(),
         }
+    }
+
+    fn images() -> Vec<Image> {
+        ["a cat", "a dog"]
+            .map(|shows| image("public.png", 3, 2, shows))
+            .to_vec()
     }
 
     fn recorder() -> (Recorder, Receiver<Copied>) {
@@ -320,8 +357,11 @@ pub mod tests {
     /// The text, whether it is whole, and the app it is from.
     fn next(kept: &Receiver<Copied>) -> (Vec<u8>, bool, Option<String>) {
         let copied = kept.recv_timeout(PATIENCE).expect("a copy is kept");
-        assert_eq!(copied.contents.len(), 1, "{copied:?}");
-        (copied.contents[0].data.clone(), copied.whole, copied.source)
+        let What::Text { contents, whole } = copied.what else {
+            panic!("it is text: {copied:?}");
+        };
+        assert_eq!(contents.len(), 1, "{contents:?}");
+        (contents[0].data.clone(), whole, copied.source)
     }
 
     fn safari() -> Option<String> {
@@ -335,8 +375,19 @@ pub mod tests {
         recorder.read(found(READS));
         let copied = kept.recv_timeout(PATIENCE).unwrap();
         assert!(copied.at >= before && copied.at <= usage::now());
-        assert_eq!(copied.contents[0].data, b"text");
-        assert_eq!((copied.whole, copied.source), (true, safari()));
+        assert_eq!(copied.source, safari());
+        let text = Content {
+            item: 0,
+            form: read::TEXT.to_owned(),
+            data: b"text".to_vec(),
+        };
+        assert_eq!(
+            copied.what,
+            What::Text {
+                contents: vec![text],
+                whole: true
+            }
+        );
     }
 
     #[test]
@@ -344,6 +395,23 @@ pub mod tests {
         let (recorder, kept) = recorder();
         recorder.read(found(SENDS_TEXT_AND_HANGS));
         assert_eq!(next(&kept), (b"text".to_vec(), false, safari()));
+    }
+
+    #[test]
+    fn keeps_images_only_once_all_of_them_came() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(READS_AN_IMAGE_AND_HANGS));
+        // It ends by itself: the next copy would end it.
+        assert_eq!(
+            kept.recv_timeout(Duration::from_secs(2)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        recorder.read(found(READS_IMAGES));
+        let copied = kept.recv_timeout(PATIENCE).unwrap();
+        assert_eq!(
+            (copied.what, copied.source),
+            (What::Images(images()), safari())
+        );
     }
 
     #[test]
@@ -384,7 +452,7 @@ pub mod tests {
         for nothing in [
             FINDS_NOTHING_IN_TIME,
             FAILS,
-            FINDS_WHAT_IS_NOT_TEXT,
+            FINDS_WHAT_IS_NOT_KEPT,
             FINDS_WHAT_IS_FOR_A_MOMENT,
             FINDS_EMPTY_TEXT,
         ] {

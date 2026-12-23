@@ -6,6 +6,7 @@ use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use std::path::PathBuf;
     use std::ptr::NonNull;
     use std::time::Duration;
 
@@ -20,7 +21,7 @@ mod imp {
     };
     use objc2_foundation::{
         NSActivityOptions, NSNotification, NSOperationQueue, NSProcessInfo, NSRunLoop,
-        NSRunLoopCommonModes, NSString, NSTimer,
+        NSRunLoopCommonModes, NSString, NSTimer, NSURL,
     };
 
     use crate::clipboard::read::Board;
@@ -47,6 +48,24 @@ mod imp {
                             .collect()
                     })
                     .unwrap_or_default()
+            })
+        }
+
+        fn all_forms(&self) -> Vec<String> {
+            autoreleasepool(|_| {
+                NSPasteboard::generalPasteboard()
+                    .types()
+                    .map(|forms| forms.iter().map(|form| form.to_string()).collect())
+                    .unwrap_or_default()
+            })
+        }
+
+        fn path(&self, url: &str) -> Option<PathBuf> {
+            autoreleasepool(|_| {
+                NSURL::URLWithString(&NSString::from_str(url))?
+                    .filePathURL()?
+                    .path()
+                    .map(|path| PathBuf::from(path.to_string()))
             })
         }
 
@@ -177,6 +196,7 @@ mod imp {
 // Linux has no clipboard Hako could follow.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use std::path::PathBuf;
     use std::time::Duration;
 
     use crate::clipboard::read::Board;
@@ -191,6 +211,14 @@ mod imp {
 
         fn forms(&self) -> Vec<Vec<String>> {
             Vec::new()
+        }
+
+        fn all_forms(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn path(&self, _url: &str) -> Option<PathBuf> {
+            None
         }
 
         fn data(&self, _item: usize, _form: &str) -> Option<Vec<u8>> {

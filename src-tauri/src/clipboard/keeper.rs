@@ -1,25 +1,28 @@
 //! Writes each copy in the history, on a thread of its own: opening the history
 //! reads all of it, and what is copied until then waits in line. No Tauri types.
 
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
 
+use super::convert;
 use super::history::{Clip, Digest, History, Kind};
 use super::message::Content;
 use super::read;
-use super::recorder::Copied;
+use super::recorder::{Copied, What};
 use crate::store::Failure;
 
 /// Gives what takes each copy, to be written in the history that `open` opens.
-/// `stop` is called once nothing can be written until Hako starts again.
+/// `convert` starts the process that converts an image of it. `stop` is called once nothing can be written until Hako starts again.
 pub fn keep_in(
     open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
+    convert: impl Fn() -> Command + Send + 'static,
     stop: impl FnOnce() + Send + 'static,
 ) -> impl FnMut(Copied) + Send + 'static {
     let (sender, copies) = mpsc::channel();
     thread::spawn(move || {
-        if let Err(error) = write_all(open, copies) {
+        if let Err(error) = write_all(open, convert, copies) {
             log::error!("nothing more is kept in the clipboard history: {error}");
             stop();
         }
@@ -34,37 +37,55 @@ pub fn keep_in(
 /// next one is tried: the disk may have room again.
 fn write_all(
     open: impl FnOnce() -> Result<Arc<History>, String>,
+    convert: impl Fn() -> Command + Send + 'static,
     copies: impl IntoIterator<Item = Copied>,
 ) -> Result<(), String> {
     let history = open()?;
+    let convert_new = convert::convert_all(Arc::clone(&history), convert);
     for copied in copies {
-        match write(&history, &copied) {
+        let is_images = matches!(copied.what, What::Images(_));
+        match write(&history, copied) {
+            Ok(_) if is_images => convert_new(),
             Ok(_) => {}
             Err(Failure::Broken(error)) => return Err(error),
-            Err(Failure::Other(error)) => log::error!("could not keep what was copied: {error}"),
+            Err(Failure::Other(error)) => {
+                log::error!("could not keep what was copied: {error}");
+                // Whoever meets the damage first is told of it. After that,
+                // SQLite calls the file read-only for those that write.
+                if let Err(Failure::Broken(error)) = history.check() {
+                    return Err(error);
+                }
+            }
         }
     }
     Ok(())
 }
 
-fn write(history: &History, copied: &Copied) -> Result<i64, Failure> {
-    let texts: Vec<_> = copied
-        .contents
+fn write(history: &History, copied: Copied) -> Result<i64, Failure> {
+    let clip = |kind, text| Clip {
+        kind,
+        copied_at: copied.at,
+        source_app: copied.source.clone(),
+        text,
+    };
+    let (contents, whole) = match copied.what {
+        What::Text { contents, whole } => (contents, whole),
+        // Nothing in an image can be searched for.
+        What::Images(images) => {
+            return history.keep_images(&clip(Kind::Image, String::new()), images);
+        }
+    };
+    let texts: Vec<_> = contents
         .iter()
         .filter(|content| content.form == read::TEXT)
         .map(|content| String::from_utf8_lossy(&content.data))
         .collect();
-    let clip = Clip {
-        kind: Kind::Text,
-        copied_at: copied.at,
-        source_app: copied.source.clone(),
-        text: texts.join("\n"),
-    };
+    let clip = clip(Kind::Text, texts.join("\n"));
     // What a web app copies for itself is not seen, so two copies that differ
     // in nothing else would look like the same one twice.
     let seen = |content: &&Content| !read::OF_WEB_APPS.contains(&content.form.as_str());
-    let digest = Digest::of(Kind::Text, copied.contents.iter().filter(seen));
-    history.keep(&clip, &copied.contents, digest, copied.whole)
+    let digest = Digest::of(Kind::Text, contents.iter().filter(seen));
+    history.keep(&clip, &contents, digest, whole)
 }
 
 #[cfg(test)]
@@ -74,6 +95,8 @@ mod tests {
 
     use super::*;
     use crate::clipboard::history::key::testing::Memory;
+    use crate::clipboard::image::TIFF;
+    use crate::clipboard::image::testing::image;
     use crate::clipboard::recorder::Recorder;
     use crate::clipboard::recorder::tests::{READS, plays};
     use crate::clipboard::watch::{Access, Watch};
@@ -96,8 +119,10 @@ mod tests {
 
     fn copied(contents: Vec<Content>) -> Copied {
         Copied {
-            contents,
-            whole: true,
+            what: What::Text {
+                contents,
+                whole: true,
+            },
             source: Some("com.apple.Safari".to_owned()),
             at: usage::now(),
         }
@@ -120,6 +145,11 @@ mod tests {
         }
     }
 
+    /// For a history without images.
+    fn nothing() -> Command {
+        Command::new("/there/is/no/such/file")
+    }
+
     /// What tells when keeping stopped.
     fn stopped() -> (impl FnOnce() + Send, Receiver<()>) {
         let (stop, stopped) = channel();
@@ -131,7 +161,7 @@ mod tests {
         let folder = Folder::new();
         let history = open(&folder);
         let opened = Arc::clone(&history);
-        let recorder = Recorder::new(plays, keep_in(move || Ok(opened), || {}));
+        let recorder = Recorder::new(plays, keep_in(move || Ok(opened), nothing, || {}));
         let mut watch = Watch::new(READS - 1, Some("com.apple.Safari".to_owned()));
 
         let found = watch.look(READS, || Access::AlwaysAllowed).unwrap();
@@ -145,6 +175,44 @@ mod tests {
     }
 
     #[test]
+    fn everything_is_kept_at_once_however_long_an_image_takes_to_convert() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        let opened = Arc::clone(&history);
+        // It converts nothing until the test ends it.
+        let hangs = || {
+            let mut command = Command::new("sleep");
+            command.arg(PATIENCE.as_secs().to_string());
+            command
+        };
+        let mut keep = keep_in(move || Ok(opened), hangs, || {});
+        let images = |shows: &str| Copied {
+            what: What::Images(vec![image(TIFF, 3, 2, shows)]),
+            ..text("")
+        };
+
+        for copied in [
+            images("slow"),
+            text("one"),
+            text("two"),
+            images("1"),
+            images("2"),
+            images("3"),
+        ] {
+            keep(copied);
+        }
+
+        let kinds = || -> Vec<Kind> {
+            let list = history.list(usage::now()).unwrap();
+            list.into_iter().map(|(_, clip)| clip.kind).collect()
+        };
+        wait("all are kept", || kinds().len() == 6);
+        let (image, text) = (Kind::Image, Kind::Text);
+        assert_eq!(kinds(), [image, image, image, text, text, image]);
+        assert_eq!(history.unconverted().unwrap().len(), 4);
+    }
+
+    #[test]
     fn what_is_copied_before_the_history_is_open_is_kept_once_it_is() {
         let folder = Folder::new();
         let history = open(&folder);
@@ -155,6 +223,7 @@ mod tests {
                 wait_for_it.recv().unwrap();
                 Ok(opened)
             },
+            nothing,
             || {},
         );
         keep(text("first"));
@@ -174,13 +243,13 @@ mod tests {
         for own in read::OF_WEB_APPS {
             for data in ["1", "2"] {
                 let contents = vec![content(read::TEXT, "page"), content(own, data)];
-                write(&history, &copied(contents)).unwrap();
+                write(&history, copied(contents)).unwrap();
             }
         }
         assert_eq!(texts(&history), ["page"]);
 
         let styled = vec![content(read::TEXT, "page"), content("public.html", "<b>")];
-        write(&history, &copied(styled)).unwrap();
+        write(&history, copied(styled)).unwrap();
         assert_eq!(texts(&history), ["page", "page"]);
     }
 
@@ -192,7 +261,7 @@ mod tests {
             item: 1,
             ..content(read::TEXT, "two")
         };
-        write(&history, &copied(vec![content(read::TEXT, "one"), second])).unwrap();
+        write(&history, copied(vec![content(read::TEXT, "one"), second])).unwrap();
         assert_eq!(texts(&history), ["one\ntwo"]);
     }
 
@@ -210,12 +279,13 @@ mod tests {
         // It is not made less than there are, so the disk is as good as full.
         pages(1);
 
+        let small = text("small");
         let copies = [large, text("small")].into_iter().inspect(|copied| {
-            if copied.contents[0].data == b"small" {
+            if *copied == small {
                 pages(1_000_000);
             }
         });
-        write_all(|| Ok(Arc::clone(&history)), copies).unwrap();
+        write_all(|| Ok(Arc::clone(&history)), nothing, copies).unwrap();
 
         assert_eq!(texts(&history), ["small"]);
     }
@@ -224,9 +294,9 @@ mod tests {
     fn stops_when_the_history_is_damaged() {
         let folder = Folder::new();
         let history = open(&folder);
-        write(&history, &text("before")).unwrap();
+        write(&history, text("before")).unwrap();
         let (stop, stopped) = stopped();
-        let mut keep = keep_in(move || Ok(history), stop);
+        let mut keep = keep_in(move || Ok(history), nothing, stop);
         let path = folder.join("history.db");
         let size = std::fs::metadata(&path).unwrap().len();
         std::fs::write(&path, vec![b'x'; usize::try_from(size).unwrap()]).unwrap();
@@ -241,7 +311,7 @@ mod tests {
     #[test]
     fn stops_when_the_history_cannot_be_opened() {
         let (stop, stopped) = stopped();
-        let mut keep = keep_in(|| Err("no key".to_owned()), stop);
+        let mut keep = keep_in(|| Err("no key".to_owned()), nothing, stop);
         stopped.recv_timeout(PATIENCE).unwrap();
         keep(text("lost"));
     }

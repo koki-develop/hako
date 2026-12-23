@@ -2,12 +2,16 @@
 //!
 //! Hako itself looks only at how often the clipboard changed (`watch.rs`), and a
 //! process of its own reads each copy (`read.rs`, started by `recorder.rs`).
-//! What was read is written in the history (`history.rs`) by `keeper.rs`.
+//! What was read is written in the history (`history.rs`) by `keeper.rs`, and
+//! images are made smaller for the list after that (`convert.rs`).
 //! Nothing starts it yet: the history begins once there is a window to see it
 //! in and remove from.
 
+mod convert;
 mod history;
+mod image;
 mod keeper;
+mod kind;
 mod message;
 mod platform;
 mod read;
@@ -19,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+pub use convert::convert_if_asked;
 pub use read::read_if_asked;
 
 use history::{History, TeamKeychain};
@@ -57,8 +62,11 @@ impl Clipboard {
             move || stopped.store(true, Ordering::Relaxed)
         };
         let recorder = Recorder::new(
-            move |count| recorder::this_executable(&executable, count),
-            keeper::keep_in(open, stop),
+            {
+                let executable = executable.clone();
+                move |count| recorder::this_executable(&executable, count)
+            },
+            keeper::keep_in(open, move || convert::this_executable(&executable), stop),
         );
         let following = Arc::new(Mutex::new(Following {
             stopped,
