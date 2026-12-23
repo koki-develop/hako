@@ -35,6 +35,7 @@ jobs:
       draft: ${{ steps.draft.outputs.draft }}
       only-docs: ${{ steps.only-docs.outputs.only }}
       passed: ${{ steps.passed.outputs.passed }}
+      claude-code: ${{ steps.claude-code.outputs.changed }}
     steps:
       # As it is now, and not as the event has it. Of a push and marking it ready
       # just after, GitHub can start the run of the push last: that one stops the
@@ -70,6 +71,12 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+      # Whether what gets Claude Code changed, or the version it gets.
+      - id: claude-code
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- src-tauri/src/bots/claude_code.rs src-tauri/src/bots/claude_code; then
+            echo "changed=true" >>"$GITHUB_OUTPUT"
+          fi
 
   verify:
     needs: decide
@@ -81,6 +88,7 @@ jobs:
       # The app is built and signed on main even so, for its disk image and the
       # caches, which a pull request takes from main alone.
       check-app: ${{ needs.decide.outputs.passed != 'true' }}
+      claude-code: ${{ needs.decide.outputs.claude-code == 'true' }}
     # Not the key to notarize with: that is for release.yml alone.
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

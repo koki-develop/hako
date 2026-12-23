@@ -33,6 +33,10 @@ on:
         description: Check the app that is built, and not only build and sign it
         type: boolean
         default: true
+      claude-code:
+        description: Get Claude Code from Anthropic as Hako does, which is 330 MB
+        type: boolean
+        default: false
     # None is required, so that a pull request without the secrets (from a
     # fork or from Dependabot) still runs lint, test and build, and only sign
     # fails, saying why.
@@ -97,6 +101,26 @@ jobs:
           install_args: swift
           cache: false
       - run: swift format lint --strict --recursive checks/Sources checks/Tests checks/Package.swift
+
+  # Hako without the Bots (src-tauri/Cargo.toml), which nothing builds until it
+  # is needed. It checks the code for macOS, as the clippy-macos hook does
+  # (lefthook.yml), and needs no Mac for it.
+  without-bots:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: rustup target add aarch64-apple-darwin
+      - run: cargo clippy --target aarch64-apple-darwin --no-default-features --all-targets -- -D warnings
+        working-directory: src-tauri
+        env:
+          CC_aarch64_apple_darwin: "true"
+          AR_aarch64_apple_darwin: "true"
 
   # The app alone, so that sign and the checks of the app start as soon as it
   # is built. clippy and the Rust tests are in test, beside it. Xcode makes the
@@ -184,6 +208,9 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
       - run: cargo test
+        working-directory: src-tauri
+      - if: inputs.claude-code
+        run: cargo test -- --ignored
         working-directory: src-tauri
 
   # The signing key is used here alone, by Apple's tools and sign.sh. Nothing
