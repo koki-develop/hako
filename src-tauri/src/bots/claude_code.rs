@@ -589,9 +589,7 @@ mod tests {
     #[test]
     fn nobody_who_answers_is_an_error() {
         let (folder, mut server) = (Folder::new(), Server::new());
-        let gone = TcpListener::bind("127.0.0.1:0").unwrap();
-        server.releases = format!("http://{}/releases", gone.local_addr().unwrap());
-        drop(gone);
+        server.releases = "http://127.0.0.1:1/releases".to_owned();
 
         copies(&folder, &server, FakeMac::default())
             .executable()
@@ -610,11 +608,12 @@ mod tests {
         ] {
             let (folder, server) = (Folder::new(), Server::with_manifest(manifest));
 
-            copies(&folder, &server, FakeMac::default())
+            let error = copies(&folder, &server, FakeMac::default())
                 .executable()
                 .unwrap_err();
 
-            assert_eq!(names(&folder), [""; 0], "{manifest}");
+            assert!(error.contains("manifest"), "{error}");
+            assert_eq!(names(&folder), [""; 0]);
         }
     }
 
@@ -635,31 +634,41 @@ mod tests {
 
     #[test]
     fn one_that_the_mac_does_not_accept_is_not_kept() {
-        let other_signer = FakeMac {
-            signature: Err("signed by someone else".to_owned()),
+        let version = |version: String| FakeMac {
+            version: Ok(version),
             ..FakeMac::default()
         };
-        let does_not_run = FakeMac {
-            version: Err("it does not run".to_owned()),
-            ..FakeMac::default()
-        };
-        let other_versions = [
-            format!("{OLDER} (Claude Code)"),
-            format!("{VERSION}0 (Claude Code)"),
-            String::new(),
+        let cases = [
+            (
+                FakeMac {
+                    signature: Err("signed by someone else".to_owned()),
+                    ..FakeMac::default()
+                },
+                "signed by someone else",
+            ),
+            (
+                FakeMac {
+                    version: Err("it does not run".to_owned()),
+                    ..FakeMac::default()
+                },
+                "it does not run",
+            ),
+            (
+                version(format!("{OLDER} (Claude Code)")),
+                "it says that it is",
+            ),
+            (
+                version(format!("{VERSION}0 (Claude Code)")),
+                "it says that it is",
+            ),
+            (version(String::new()), "it says that it is"),
         ];
-        let macs = other_versions
-            .map(|version| FakeMac {
-                version: Ok(version),
-                ..FakeMac::default()
-            })
-            .into_iter()
-            .chain([other_signer, does_not_run]);
-        for mac in macs {
+        for (mac, expected) in cases {
             let (folder, server) = (Folder::new(), Server::new());
 
-            copies(&folder, &server, mac).executable().unwrap_err();
+            let error = copies(&folder, &server, mac).executable().unwrap_err();
 
+            assert!(error.contains(expected), "{error}");
             assert_eq!(names(&folder), [""; 0]);
         }
     }
@@ -755,14 +764,6 @@ mod tests {
                 "it was got again"
             );
 
-            let answer = Command::new("/usr/bin/tmutil")
-                .arg("isexcluded")
-                .arg(&path)
-                .output()
-                .unwrap();
-            let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
-            assert!(answer.starts_with("[Excluded]"), "{answer}");
-
             // The requirement is one that can fail.
             let other_team = REQUIREMENT.replace("Q6L2SF6YDW", "39PPNBH292");
             let error = platform::check_signature(&path, &other_team).unwrap_err();
@@ -801,6 +802,25 @@ mod tests {
             let error = ThisMac.check_signature(Path::new("/bin/ls")).unwrap_err();
 
             assert!(error.contains(REQUIREMENT_FAILED), "{error}");
+        }
+
+        /// It looks for the mark itself, as Time Machine may leave out the folder
+        /// of the tests without one.
+        #[test]
+        fn marks_the_folder_as_out_of_the_backups() {
+            let (folder, server) = (Folder::new(), Server::new());
+
+            copies(&folder, &server, FakeMac::default())
+                .executable()
+                .unwrap();
+
+            let marks = |path: &Path| {
+                let output = Command::new("/usr/bin/xattr").arg(path).output().unwrap();
+                String::from_utf8(output.stdout).unwrap()
+            };
+            let mark = "com.apple.metadata:com_apple_backup_excludeItem";
+            assert!(marks(&folder.join("claude-code")).contains(mark));
+            assert!(!marks(folder.path()).contains(mark));
         }
 
         #[test]
