@@ -8,6 +8,22 @@ extension Checks {
     /// launcher, and the ways out of it.
     @Suite struct Welcome {
         /// With motion, as most Macs have it, and with the keyboard alone.
+        @Test("probe") func probeFilm() async throws {
+            let name = ProcessInfo.processInfo.environment["PROBE_NAME"] ?? "x"
+            let look =
+                name.hasPrefix("dark")
+                ? MacLook(.dark, .white, reduceMotion: false)
+                : MacLook(.light, .black, reduceMotion: false)
+            let film = try await ProbeFilm.start()
+            try await withHako(
+                japanese, first: true, look: look, start: .opened, before: film.open
+            ) { hako in
+                try await WelcomeWindow.waitInFront(hako, "the window shows")
+                try await pause(.seconds(3))
+                try await film.stop(name, window: try WelcomeWindow.frame(of: hako))
+            }
+        }
+
         @Test(
             "opened for the first time, Hako asks for the settings and ends with the launcher",
             arguments: [
