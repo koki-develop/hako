@@ -1,0 +1,285 @@
+import CoreGraphics
+import Foundation
+import HakoDriver
+import Testing
+
+private let held: CGEventFlags = [.maskControl, .maskAlternate]
+private let pressedLine = "the hotkey to move a window was pressed"
+
+/// Presses a hotkey and says how long the window took to stop moving.
+private func timed(_ key: Key, _ what: String) async throws {
+    let before = try? TextEdit.frame()
+    let start = ContinuousClock.now
+    try await Keyboard.press(key, held)
+    let pressed = ContinuousClock.now
+    var last = before
+    var changed: ContinuousClock.Instant?
+    while ContinuousClock.now - pressed < .seconds(1.5) {
+        let now = try? TextEdit.frame()
+        if now != last {
+            changed = .now
+            last = now
+        }
+        usleep(2_000)
+    }
+    say(
+        "TRIAL \(what): \(before ?? .null) -> \(last ?? .null), \(changed.map { "\($0 - start)" } ?? "no change") from before the 150 ms pause"
+    )
+}
+
+private func menu(_ names: [String]) throws -> String {
+    // The items of the submenu that moves and resizes, by the place they have.
+    try osascript(
+        """
+        tell application "System Events" to tell process "TextEdit"
+            set found to ""
+            repeat with m in menu bar items of menu bar 1
+                try
+                    repeat with i in menu items of menu 1 of m
+                        set n to name of i
+                        if n is in {\(names.map { "\"\($0)\"" }.joined(separator: ", "))} then
+                            click i
+                            return "clicked " & n
+                        end if
+                        try
+                            repeat with j in menu items of menu 1 of i
+                                set k to name of j
+                                if k is in {\(names.map { "\"\($0)\"" }.joined(separator: ", "))} then
+                                    click j
+                                    return "clicked " & k
+                                end if
+                            end repeat
+                        end try
+                    end repeat
+                end try
+            end repeat
+            return "not found"
+        end tell
+        """)
+}
+
+private func names() throws -> String {
+    try osascript(
+        """
+        tell application "System Events" to tell process "TextEdit"
+            set found to ""
+            repeat with m in menu bar items of menu bar 1
+                if name of m is in {"Window", "ウインドウ", "ウィンドウ"} then
+                    repeat with i in menu items of menu 1 of m
+                        set found to found & (name of i as text) & " | "
+                        try
+                            repeat with j in menu items of menu 1 of i
+                                set found to found & ">" & (name of j as text) & " | "
+                            end repeat
+                        end try
+                    end repeat
+                end if
+            end repeat
+            return found
+        end tell
+        """)
+}
+
+private let fill = ["Fill", "フィル", "画面いっぱい", "塗りつぶし"]
+private let back = ["Return to Previous Size", "前のサイズに戻す", "以前のサイズに戻す"]
+
+private func defaults(_ arguments: String...) {
+    do { try run("/usr/bin/defaults", arguments) } catch { say("TRIAL defaults: \(error)") }
+}
+
+private func area() async -> CGRect { (try? await Desktop.usableArea()) ?? .null }
+
+private func shoot(_ name: String) async {
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
+    try? Screen.shootAll(to: file)
+    await attach([file])
+}
+
+extension Checks {
+    @Suite struct Trial {
+        private func over(_ body: (Hako) async throws -> Void) async throws {
+            try Permission.give()
+            defer { try? Permission.forget() }
+            try await withHako(japanese + ["--login"], start: .opened) { hako in
+                try await Record.wait(
+                    for: "it listens", in: hako, lines: "registered the global hotkeys")
+                try await TextEdit.typeInEmptyDocument("1")
+                try await body(hako)
+            }
+        }
+
+        @Test func timesAndRepeats() async throws {
+            try await over { hako in
+                for (key, name) in [
+                    (Key.left, "left"), (.right, "right"), (.down, "down"), (.up, "up"),
+                    (.enter, "max"),
+                ] {
+                    try await timed(key, name)
+                }
+                let count = try Record.count(pressedLine)
+                try await Keyboard.chord(.left, held, repeats: 20)
+                try await pause(.seconds(1))
+                say(
+                    "TRIAL held for 20 repeats: told \(try Record.count(pressedLine) - count) times"
+                )
+                // From the search of the launcher, as DEV-496 will leave it.
+                try await showLauncher(hako)
+                try await timed(.right, "right over the launcher")
+            }
+        }
+
+        @Test func previousSize() async throws {
+            try await over { hako in
+                say("TRIAL menus: \(try names())")
+                try TextEdit.place(CGRect(x: 200, y: 150, width: 700, height: 500))
+                try await pause(.seconds(1))
+                say("TRIAL before: \(try TextEdit.frame())")
+                try await timed(.left, "left")
+                say("TRIAL back: \(try menu(back))")
+                try await pause(.seconds(2))
+                say("TRIAL after macOS put it back: \(try TextEdit.frame())")
+                say("TRIAL fill: \(try menu(fill))")
+                try await pause(.seconds(2))
+                say(
+                    "TRIAL after the fill of macOS: \(try TextEdit.frame()), usable \(await area())"
+                )
+            }
+        }
+
+        @Test func dock() async throws {
+            try await over { hako in
+                defer {
+                    _ = try? osascript(
+                        "tell application \"System Events\" to set autohide of dock preferences to false"
+                    )
+                }
+                say("TRIAL usable with the Dock: \(await area())")
+                try await timed(.enter, "max with the Dock")
+                try osascript(
+                    "tell application \"System Events\" to set autohide of dock preferences to true"
+                )
+                try await timed(.left, "left at once after the Dock hides")
+                try await pause(.seconds(2))
+                try await timed(.enter, "max 2 s later")
+                try osascript(
+                    "tell application \"System Events\" to set autohide of dock preferences to false"
+                )
+                try await timed(.left, "left at once after the Dock shows")
+                try await pause(.seconds(2))
+                try await timed(.enter, "max 2 s later")
+                say("TRIAL usable at the end: \(await area())")
+            }
+        }
+
+        @Test func stageManager() async throws {
+            try await over { hako in
+                let set = { (on: Bool, hides: Bool) in
+                    defaults(
+                        "write", "com.apple.WindowManager", "GloballyEnabled", "-bool",
+                        on ? "true" : "false")
+                    defaults(
+                        "write", "com.apple.WindowManager", "AutoHide", "-bool",
+                        hides ? "true" : "false")
+                }
+                defer {
+                    defaults("delete", "com.apple.WindowManager", "GloballyEnabled")
+                    defaults("delete", "com.apple.WindowManager", "AutoHide")
+                }
+                defaults("read", "com.apple.WindowManager")
+                for (hides, others) in [(false, false), (false, true), (true, true)] {
+                    if others {
+                        try Desktop.activateFinder()
+                        try osascript("tell application \"Finder\" to make new Finder window")
+                        try TextEdit.activate()
+                    }
+                    set(true, hides)
+                    try await pause(.seconds(3))
+                    try TextEdit.activate()
+                    try await pause(.seconds(2))
+                    say(
+                        "TRIAL stage, hides the list: \(hides), another app: \(others), usable \(await area())"
+                    )
+                    say("TRIAL fill: \(try menu(fill))")
+                    try await pause(.seconds(2))
+                    say("TRIAL stage fill of macOS: \(try TextEdit.frame())")
+                    try await timed(.left, "stage left")
+                    try await timed(.enter, "stage max")
+                    await shoot("stage-\(hides)-\(others)")
+                }
+                set(false, false)
+                try await pause(.seconds(2))
+                try await timed(.enter, "max after stage")
+            }
+        }
+
+        /// A process that has the same keys.
+        private func other() throws -> (Process, URL) {
+            let folder = FileManager.default.temporaryDirectory.appending(
+                path: "other-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let source = folder.appending(path: "other.swift")
+            let heard = folder.appending(path: "heard")
+            try """
+            import AppKit
+            import Carbon
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+                let file = CommandLine.arguments[1]
+                let old = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+                try? (old + "pressed\\n").write(toFile: file, atomically: true, encoding: .utf8)
+                return noErr
+            }, 1, &type, nil, nil)
+            var hotkey: EventHotKeyRef?
+            let status = RegisterEventHotKey(123, UInt32(controlKey | optionKey), EventHotKeyID(signature: 1, id: 1), GetApplicationEventTarget(), 0, &hotkey)
+            try? "status \\(status)\\n".write(toFile: CommandLine.arguments[1], atomically: true, encoding: .utf8)
+            app.run()
+            """.write(to: source, atomically: true, encoding: .utf8)
+            let binary = folder.appending(path: "other")
+            try run("/usr/bin/xcrun", ["swiftc", source.path, "-o", binary.path])
+            let process = Process()
+            process.executableURL = binary
+            process.arguments = [heard.path]
+            try process.run()
+            return (process, heard)
+        }
+
+        @Test func sameKeys() async throws {
+            let (first, heardFirst) = try other()
+            defer { first.terminate() }
+            try await pause(.seconds(1))
+            try await over { hako in
+                try TextEdit.place(CGRect(x: 300, y: 150, width: 700, height: 500))
+                try await timed(.left, "left, another app had the keys first")
+                say(
+                    "TRIAL the other heard: \((try? String(contentsOf: heardFirst, encoding: .utf8)) ?? "nothing")"
+                )
+                say("TRIAL Hako was told \(try Record.count(pressedLine)) times")
+                first.terminate()
+                let (second, heardSecond) = try other()
+                defer { second.terminate() }
+                try await pause(.seconds(1))
+                try TextEdit.place(CGRect(x: 300, y: 150, width: 700, height: 500))
+                try await timed(.left, "left, another app took the keys after")
+                say(
+                    "TRIAL the other heard: \((try? String(contentsOf: heardSecond, encoding: .utf8)) ?? "nothing")"
+                )
+                say("TRIAL Hako was told \(try Record.count(pressedLine)) times in all")
+            }
+        }
+
+        @Test func page() async throws {
+            for look in [MacLook(.light, .white), MacLook(.dark, .black)] {
+                try await withHako(japanese + ["--login"], look: look) { hako in
+                    try await Record.wait(
+                        for: "it listens", in: hako, lines: "registered the global hotkeys")
+                    try await WayIn.menuBar.open(hako)
+                    try await SettingsWindow.show(.windows, in: hako)
+                    try await pause(.seconds(1))
+                    await shoot("page-\(look)")
+                }
+            }
+        }
+    }
+}
