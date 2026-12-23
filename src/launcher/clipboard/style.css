@@ -1,7 +1,6 @@
 /* The clipboard history: the list on the left and the whole of the selected clip on the right,
    as tall as the launcher's list at its tallest, however few there are. */
 .clipboard {
-  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
   --panel: rgb(255 255 255 / 50%);
   --found: rgb(255 204 0 / 50%);
   --edge: rgb(0 0 0 / 25%);
