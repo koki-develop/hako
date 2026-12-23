@@ -14,6 +14,7 @@ type Copied = {
   app: string | null;
   row?: object;
   whole?: object;
+  styled?: boolean;
 };
 
 const HOUR = 3_600_000;
@@ -56,7 +57,8 @@ function answerWhole(id: number, query: string) {
   if (!clip) return null;
   const start = query === "" ? -1 : clip.text.indexOf(query);
   const marks = start < 0 ? [] : [{ start, end: start + query.length }];
-  return { app: clip.app, ...(clip.whole ?? { kind: "text", text: clip.text, marks }) };
+  const { app, styled = false } = clip;
+  return { app, styled, ...(clip.whole ?? { kind: "text", text: clip.text, marks }) };
 }
 
 type Picture = { address: string | null; width: number; height: number };
@@ -143,6 +145,8 @@ function answerOf(command: string, { query, id }: { query: string; id: number })
       return null;
     case "delete_all_clips":
       history = [];
+      return null;
+    case "take_clip":
       return null;
   }
 }
@@ -235,12 +239,20 @@ function chosen(): string | null | undefined {
     ?.textContent;
 }
 
+// Opens the actions and goes down to one.
+async function openActionsAt(name: string) {
+  await press(COMMAND_K);
+  const at = actions().findIndex((action) => action?.startsWith(name));
+  for (let step = 0; step < at; step++) await press({ key: "ArrowDown" });
+}
+
 function callsOf(command: string): Record<string, unknown>[] {
   return calls.filter((call) => call.command === command).map((call) => call.args);
 }
 
 const last = (command: string) => callsOf(command).slice(-1)[0];
 const deleted = () => callsOf("delete_clip").map(({ id }) => id);
+const taken = () => callsOf("take_clip");
 
 // ---- Turning
 
@@ -478,12 +490,96 @@ test("selects a row that is clicked, and does nothing else", async () => {
   expect(callsOf("hide_launcher")).toEqual([]);
 });
 
-test("does nothing on Enter", async () => {
-  await openHistory();
-  await press({ key: "Enter" });
+// ---- Taking a clip out of it
 
+const PASTE = { key: "Enter" };
+const PASTE_TEXT_ALONE = { key: "Enter", shiftKey: true };
+const COPY = { key: "Enter", metaKey: true };
+
+test("takes the selected clip by Enter, with what is held saying how", async () => {
+  await openHistory();
+  await press({ key: "ArrowDown" });
+
+  await press(PASTE);
+  await press(PASTE_TEXT_ALONE);
+  await press(COPY);
+
+  expect(taken()).toEqual([
+    { id: 2, how: "paste" },
+    { id: 2, how: "pasteTextAlone" },
+    { id: 2, how: "copy" },
+  ]);
+  // Rust hides the launcher once it has read the clip.
   expect(callsOf("run_item")).toEqual([]);
   expect(callsOf("hide_launcher")).toEqual([]);
+  expect(rows()).toHaveLength(3);
+});
+
+test("takes a clip once however long a key is held", async () => {
+  await openHistory();
+  for (const key of [PASTE, PASTE_TEXT_ALONE, COPY]) {
+    await press(key);
+    await press({ ...key, repeat: true });
+  }
+
+  expect(taken()).toHaveLength(3);
+});
+
+test("takes nothing where nothing is selected", async () => {
+  await openHistory();
+  await type("領収書");
+  await press(PASTE);
+
+  expect(taken()).toEqual([]);
+});
+
+test("does nothing on Enter again while a clip is read, and can take one after", async () => {
+  await openHistory();
+  const release = hold("take_clip");
+  await press(PASTE);
+  await press(PASTE);
+  await press({ key: "Shift", shiftKey: true });
+  await press(PASTE_TEXT_ALONE);
+  expect(taken()).toHaveLength(1);
+  expect(callsOf("stop_taking")).toEqual([]);
+
+  await release();
+  await press(PASTE);
+  expect(taken()).toHaveLength(2);
+});
+
+test("takes a clip no more once the user does something else while it is read", async () => {
+  await openHistory();
+  const ways = [
+    () => press({ key: "ArrowDown" }),
+    () => type("件"),
+    async () => void fireEvent.click(screen.getAllByRole("option")[0]),
+    async () => void fireEvent.click(screen.getByRole("button", { name: /アクション/ })),
+  ];
+  const release = hold("take_clip");
+  for (const [index, leave] of ways.entries()) {
+    await press(PASTE);
+    expect(taken()).toHaveLength(index + 1);
+    await leave();
+    expect(callsOf("stop_taking")).toHaveLength(index + 1);
+  }
+
+  // What was left does not hold up the next, nor end it.
+  await press({ key: "Escape" });
+  await press(PASTE);
+  await release();
+  expect(taken()).toHaveLength(ways.length + 1);
+  expect(callsOf("stop_taking")).toHaveLength(ways.length);
+});
+
+test("stays as it is when nothing comes of taking a clip", async () => {
+  await openHistory();
+  failing.add("take_clip");
+  await press(PASTE);
+
+  failing.clear();
+  await press(PASTE);
+  expect(taken()).toHaveLength(2);
   expect(rows()).toHaveLength(3);
 });
 
@@ -573,7 +669,9 @@ test("hides on Escape", async () => {
 test("leaves the keys to an input method while it composes", async () => {
   await openHistory();
   for (const key of [
-    { key: "Enter" },
+    PASTE,
+    PASTE_TEXT_ALONE,
+    COPY,
     { key: "Escape" },
     { key: "ArrowDown" },
     COMMAND_K,
@@ -584,6 +682,7 @@ test("leaves the keys to an input method while it composes", async () => {
   }
 
   expect(callsOf("hide_launcher")).toEqual([]);
+  expect(taken()).toEqual([]);
   expect(deleted()).toEqual([]);
   expect(actions()).toEqual([]);
   expect(selected()).toBe("金曜の定例は 15 時から");
@@ -779,14 +878,68 @@ test("opens the actions on Command+K, with the first chosen", async () => {
   await openHistory();
   await press(COMMAND_K);
 
-  expect(actions()).toEqual(["削除⌘X", "すべて削除…"]);
-  expect(chosen()).toBe("削除⌘X");
+  expect(actions()).toEqual(["貼り付け↵", "コピー⌘↵", "削除⌘X", "すべて削除…"]);
+  expect(chosen()).toBe("貼り付け↵");
+});
+
+test("offers to paste the text alone only of a text with styles", async () => {
+  history[1].styled = true;
+  await openHistory();
+  await press({ key: "ArrowDown" });
+  await press(COMMAND_K);
+
+  expect(actions()).toEqual([
+    "貼り付け↵",
+    "文字だけ貼り付け⇧↵",
+    "コピー⌘↵",
+    "削除⌘X",
+    "すべて削除…",
+  ]);
+});
+
+test("takes the clip with the actions, by Enter on one, by its key or by a click", async () => {
+  history[0].styled = true;
+  await openHistory();
+  const ways: [() => Promise<unknown>, string][] = [
+    [() => press(PASTE), "paste"],
+    [() => press(PASTE_TEXT_ALONE), "pasteTextAlone"],
+    [() => press(COPY), "copy"],
+    [
+      async () => {
+        await press({ key: "ArrowDown" });
+        await press(PASTE);
+      },
+      "pasteTextAlone",
+    ],
+    [async () => void fireEvent.click(screen.getByText("コピー")), "copy"],
+  ];
+  for (const [take, how] of ways) {
+    await press(COMMAND_K);
+    await take();
+    await settle();
+    expect(last("take_clip")).toEqual({ id: 3, how });
+    expect(actions()).toEqual([]);
+    expect(document.activeElement).toBe(input());
+  }
+  expect(callsOf("stop_taking")).toEqual([]);
+});
+
+test("deletes nothing by the keys that take a clip while deleting is chosen", async () => {
+  await openHistory();
+  for (const key of [PASTE_TEXT_ALONE, COPY]) {
+    await openActionsAt("削除");
+    await press(key);
+    await press({ key: "Escape" });
+  }
+
+  expect(deleted()).toEqual([]);
+  expect(taken()).toEqual([{ id: 3, how: "copy" }]);
 });
 
 test("deletes the selected clip with the actions, by Enter or a click", async () => {
   await openHistory();
   await press({ key: "ArrowDown" });
-  await press(COMMAND_K);
+  await openActionsAt("削除");
   await press({ key: "Enter" });
 
   expect(deleted()).toEqual([2]);
@@ -806,8 +959,10 @@ test("chooses an action by the keys that move a selection, and stops at the ends
   await press(COMMAND_K);
 
   await press({ key: "ArrowUp" });
-  expect(chosen()).toBe("削除⌘X");
+  expect(chosen()).toBe("貼り付け↵");
   await press({ key: "ArrowDown" });
+  await press({ key: "ArrowDown" });
+  await press({ key: "n", ctrlKey: true });
   await press({ key: "n", ctrlKey: true });
   expect(chosen()).toBe("すべて削除…");
   await press({ key: "p", ctrlKey: true });
@@ -824,7 +979,7 @@ test("closes the actions alone on Command+K, Escape or a press elsewhere", async
   ];
   for (const close of ways) {
     await press(COMMAND_K);
-    expect(actions()).toHaveLength(2);
+    expect(actions()).toHaveLength(4);
     await close();
     await settle();
     expect(actions()).toEqual([]);
@@ -854,7 +1009,7 @@ test("only closes the actions on a press on another clip", async () => {
 test("opens and closes the actions with their button", async () => {
   await openHistory();
   const button = screen.getByRole("button", { name: /アクション/ });
-  for (const count of [2, 0]) {
+  for (const count of [4, 0]) {
     fireEvent.mouseDown(button);
     fireEvent.click(button);
     await settle();
@@ -866,9 +1021,10 @@ test("does a key held down once", async () => {
   await openHistory();
   await press(COMMAND_K);
   await press({ ...COMMAND_K, repeat: true });
-  expect(actions()).toHaveLength(2);
+  expect(actions()).toHaveLength(4);
   await press({ key: "Enter", repeat: true });
-  expect(deleted()).toEqual([]);
+  await press({ ...COPY, repeat: true });
+  expect(taken()).toEqual([]);
 
   await press({ key: "Escape" });
   await press(COMMAND_X);
@@ -980,8 +1136,7 @@ test("does not list again what was deleted when an earlier search answers late",
 test("asks before it deletes everything, with how many there are in all", async () => {
   await openHistory();
   await type("件");
-  await press(COMMAND_K);
-  await press({ key: "ArrowDown" });
+  await openActionsAt("すべて削除…");
   await press({ key: "Enter" });
 
   expect(screen.getByRole("menu", { name: "3 件の履歴をすべて削除しますか？" })).toBeDefined();
@@ -989,8 +1144,10 @@ test("asks before it deletes everything, with how many there are in all", async 
 
   // Nothing is chosen yet, and the key that deletes one deletes nothing.
   await press({ key: "Enter" });
+  await press(COPY);
   await press(COMMAND_X);
   expect(callsOf("delete_all_clips")).toEqual([]);
+  expect(taken()).toEqual([]);
   expect(deleted()).toEqual([]);
 
   await press({ key: "ArrowDown" });
@@ -1010,13 +1167,13 @@ test("goes back to the actions from the question on Escape or by its answer", as
       await press({ key: "Enter" });
     },
   ];
-  await press(COMMAND_K);
   for (const goBack of ways) {
-    await press({ key: "ArrowDown" });
+    await openActionsAt("すべて削除…");
     await press({ key: "Enter" });
     await goBack();
-    expect(actions()).toEqual(["削除⌘X", "すべて削除…"]);
-    expect(chosen()).toBe("削除⌘X");
+    expect(actions()).toEqual(["貼り付け↵", "コピー⌘↵", "削除⌘X", "すべて削除…"]);
+    expect(chosen()).toBe("貼り付け↵");
+    await press({ key: "Escape" });
   }
   expect(callsOf("delete_all_clips")).toEqual([]);
 });

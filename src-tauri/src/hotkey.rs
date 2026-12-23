@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 use crate::beep::beep;
 use crate::items::Items;
 use crate::search::Searchable;
-use crate::{launcher, opening, permissions, preferences, welcome};
+use crate::{keyboard, launcher, opening, permissions, preferences, welcome};
 use apps::{App, AppHotkeys};
 use key::Hotkey;
 use listener::{End, Heard, Kept, Listener, Purpose};
@@ -219,7 +219,7 @@ pub fn names(app: &AppHandle) -> Names {
 
 /// On the main thread.
 fn name(hotkey: Hotkey) -> String {
-    hotkey.name(platform::printed)
+    hotkey.name(keyboard::printed)
 }
 
 /// Has the next key the user presses in the window become the hotkey of the

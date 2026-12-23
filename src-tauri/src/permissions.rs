@@ -9,11 +9,13 @@ mod waiting;
 
 pub use control::answer_if_asked;
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::clipboard;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
+
 use crate::system::{self, Version, on_main_thread};
+use crate::{clipboard, windows};
 use control::Control;
 use steps::Steps;
 
@@ -21,8 +23,21 @@ use steps::Steps;
 /// lets them allow it for some apps alone.
 const ADDED_BY_HAND: Version = Version::new(27, 3);
 
+/// The label `tauri.conf.json` gives the window with the permissions alone.
+const LABEL: &str = "permissions";
+
+/// What to do once the window with the permissions is gone.
+#[derive(Default)]
+pub struct AfterClosing(Mutex<Option<Next>>);
+
+/// What the window with the permissions asks for.
+#[derive(Default)]
+pub struct Needed(Mutex<&'static [Permission]>);
+
+type Next = Box<dyn FnOnce(&AppHandle) + Send>;
+
 /// Something macOS lets an app do only once the user allows it. One is added
-/// here, in what follows and in the page (`src/welcome/Permissions.tsx`).
+/// here, in what follows and in the page (`src/Permissions.tsx`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
@@ -92,10 +107,10 @@ trait Mac {
     }
 }
 
-fn read(mac: &impl Mac) -> Vec<State> {
-    Permission::ALL
-        .into_iter()
-        .map(|permission| State {
+fn read(mac: &impl Mac, permissions: &[Permission]) -> Vec<State> {
+    permissions
+        .iter()
+        .map(|&permission| State {
             permission,
             name_in_settings: permission.name(mac.version()),
             given: mac.is_given(permission),
@@ -212,14 +227,20 @@ impl Mac for Here {
     }
 }
 
-/// Every permission as it is.
+/// The permissions the window asks for as they are: what is needed where one is
+/// missing, and all of them on the first start.
 #[tauri::command]
 pub async fn read_permissions(app: AppHandle, window: WebviewWindow) -> Result<Vec<State>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         control::look();
         let here = Here::new(&app, window.label());
+        let needed = if window.label() == LABEL {
+            *needed(&app)
+        } else {
+            &Permission::ALL
+        };
         // The clipboard has to be asked there.
-        on_main_thread(&app, move || read(&here))
+        on_main_thread(&app, move || read(&here, needed))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -237,6 +258,83 @@ pub fn press_permission(app: AppHandle, window: WebviewWindow, permission: Permi
 #[tauri::command]
 pub fn leave_permissions(app: AppHandle) {
     steps::stop_waiting(&app);
+}
+
+/// Asks macOS for the permissions as they are now, and does `then` on the main
+/// thread once it answered.
+pub fn once_read(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        control::look();
+        let handle = app.clone();
+        if let Err(error) = app.run_on_main_thread(move || then(&handle)) {
+            log::error!("failed to go on once the permissions were read: {error}");
+        }
+    });
+}
+
+/// Whether the user gave these permissions, as macOS said when Hako last asked
+/// ([`once_read`]). On the main thread.
+pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
+    let here = Here::new(app, LABEL);
+    needed.iter().all(|&permission| here.is_given(permission))
+}
+
+/// Opens the window with the permissions something needs, in the place of the
+/// launcher. On the main thread.
+pub fn open(app: &AppHandle, needed: &'static [Permission]) {
+    *self::needed(app) = needed;
+    windows::open(app, LABEL);
+}
+
+pub fn is_open(app: &AppHandle) -> bool {
+    app.get_webview_window(LABEL).is_some()
+}
+
+/// Closes the window with the permissions, and does `next` once it is gone.
+pub fn close_and(app: &AppHandle, next: impl FnOnce(&AppHandle) + Send + 'static) {
+    after_closing(app, Some(Box::new(next)));
+    close(app);
+}
+
+/// The user is done with the window with the permissions.
+#[tauri::command]
+pub fn permissions_finished(app: AppHandle) {
+    close(&app);
+}
+
+/// To be called once Hako has left the Dock for a window that closed
+/// (`windows.rs`), or it would take the keyboard from the launcher.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == LABEL
+        && matches!(event, WindowEvent::Destroyed)
+        && let Some(next) = after_closing(window.app_handle(), None)
+    {
+        next(window.app_handle());
+    }
+}
+
+fn close(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL)
+        && let Err(error) = window.close()
+    {
+        log::error!("failed to close the window of {LABEL}: {error}");
+    }
+}
+
+/// Sets what to do once the window is gone, and gives what was set before.
+fn after_closing(app: &AppHandle, next: Option<Next>) -> Option<Next> {
+    let state = app.state::<AfterClosing>();
+    let mut set = state.0.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::replace(&mut set, next)
+}
+
+fn needed(app: &AppHandle) -> MutexGuard<'_, &'static [Permission]> {
+    app.state::<Needed>()
+        .inner()
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Records which permissions Hako has, once as it starts.
@@ -344,7 +442,7 @@ mod tests {
             ..Fake::on(27, 2)
         };
         assert_eq!(
-            serde_json::to_value(read(&mac)).expect("JSON"),
+            serde_json::to_value(read(&mac, &Permission::ALL)).expect("JSON"),
             serde_json::json!([
                 {
                     "permission": "controlApps",
@@ -358,6 +456,13 @@ mod tests {
                 },
             ])
         );
+    }
+
+    #[test]
+    fn gives_the_page_what_is_needed_alone() {
+        let shown = read(&Fake::on(26, 7), &[Permission::ReadClipboard]);
+        let permissions: Vec<_> = shown.iter().map(|state| state.permission).collect();
+        assert_eq!(permissions, [Permission::ReadClipboard]);
     }
 
     #[test]

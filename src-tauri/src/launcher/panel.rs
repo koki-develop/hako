@@ -248,6 +248,15 @@ mod imp {
             .ok_or_else(|| "the launcher's panel has no content view".to_string())
     }
 
+    /// The panel itself, which macOS tells of losing the keyboard.
+    pub fn window() -> Result<Retained<NSWindow>, String> {
+        with(|launcher| Retained::into_super(Retained::into_super(launcher.panel.clone())))
+    }
+
+    pub fn has_keyboard() -> Result<bool, String> {
+        with(|launcher| launcher.panel.isKeyWindow())
+    }
+
     /// Shows the launcher and gives it the keyboard.
     pub fn show() -> Result<(), String> {
         with(|launcher| {
@@ -477,7 +486,7 @@ mod imp {
 }
 
 #[cfg(target_os = "macos")]
-pub use imp::content;
+pub use imp::{content, has_keyboard, window};
 pub use imp::{
     hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show, show_unseen, width,
 };

@@ -9,6 +9,11 @@ publish = false
 name = "hako_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# It has to run on the main thread, where the tests of Rust never do.
+[[test]]
+name = "layouts"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
 
@@ -121,6 +126,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGEventTypes",
   "CGGeometry",
   "CGImage",
+  "CGRemoteOperation",
   "CGSession",
   "CGWindow",
   "libc",

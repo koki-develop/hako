@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Hotkeys, InUse } from "../backend";
-import { Mark } from "./Mark";
+import { Mark } from "../Mark";
 import Welcome from "./Welcome";
 
 type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };

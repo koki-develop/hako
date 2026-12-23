@@ -81,7 +81,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             let finished = flow(app).closed();
             hotkey::listen(app);
             if finished {
-                launcher::show_after_a_window(app);
+                launcher::show_after_a_window(app, launcher::Screen::Items);
             }
         }
         _ => {}

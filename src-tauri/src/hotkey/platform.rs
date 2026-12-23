@@ -1,7 +1,7 @@
 //! What only macOS can do for the hotkeys: tell of keys pressed in any app
 //! (the hot keys of Carbon, which has no successor), of keys pressed in the
-//! windows of Hako, which keys its own shortcuts are, and what is printed on a
-//! key. All of it on the main thread.
+//! windows of Hako, and which keys its own shortcuts are. All of it on the main
+//! thread.
 
 use super::key::Keys;
 
@@ -35,16 +35,16 @@ mod imp {
     use objc2::runtime::AnyObject;
     use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
     use objc2_core_foundation::{
-        CFArray, CFBoolean, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType,
+        CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
     };
 
     use super::Told;
     use crate::hotkey::key::{Hotkey, Keys};
     use crate::hotkey::listener::Mac;
+    use crate::keyboard::modifiers::{COMMAND, CONTROL, OPTION, SHIFT};
 
     // What Hako uses of Carbon, as its headers have it (`CarbonEvents.h`,
-    // `CarbonEventsCore.h`, `TextInputSources.h`, `UnicodeUtilities.h`).
-    // objc2 has no bindings for it.
+    // `CarbonEventsCore.h`). objc2 has no bindings for it.
     type Status = i32;
     type Handler = extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> Status;
 
@@ -63,8 +63,6 @@ mod imp {
 
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
-        static kTISPropertyUnicodeKeyLayoutData: &'static CFString;
-
         fn GetApplicationEventTarget() -> *mut c_void;
         fn InstallEventHandler(
             target: *mut c_void,
@@ -94,21 +92,6 @@ mod imp {
         ) -> Status;
         fn UnregisterEventHotKey(registered: *mut c_void) -> Status;
         fn CopySymbolicHotKeys(shortcuts: *mut *const CFArray) -> Status;
-        fn TISCopyCurrentASCIICapableKeyboardLayoutInputSource() -> *const CFType;
-        fn TISGetInputSourceProperty(source: &CFType, property: &CFString) -> *const c_void;
-        fn LMGetKbdType() -> u8;
-        fn UCKeyTranslate(
-            layout: *const u8,
-            key: u16,
-            action: u16,
-            modifiers: u32,
-            keyboard: u32,
-            options: u32,
-            dead_key: *mut u32,
-            size: usize,
-            length: *mut usize,
-            text: *mut u16,
-        ) -> Status;
     }
 
     const NO_ERROR: Status = 0;
@@ -122,18 +105,10 @@ mod imp {
     const HOT_KEY_ID: u32 = u32::from_be_bytes(*b"hkid");
     /// What tells the hotkeys of Hako from others in its process.
     const SIGNATURE: u32 = u32::from_be_bytes(*b"hako");
-    /// `cmdKey`, `shiftKey`, `optionKey`, `controlKey` and
     /// `kEventKeyModifierFnMask`.
-    const COMMAND: u32 = 1 << 8;
-    const SHIFT: u32 = 1 << 9;
-    const OPTION: u32 = 1 << 11;
-    const CONTROL: u32 = 1 << 12;
     const FUNCTION: u32 = 1 << 17;
     /// A shortcut of macOS that has no key.
     const NO_KEY: i64 = 0xffff;
-    /// `kUCKeyActionDisplay` and `kUCKeyTranslateNoDeadKeysMask`.
-    const DISPLAY: u16 = 3;
-    const NO_DEAD_KEYS: u32 = 1;
 
     thread_local! {
         /// Who is told, set once on the main thread.
@@ -363,48 +338,6 @@ mod imp {
         })
     }
 
-    /// What is printed on a key, in the layout the user types letters with: the
-    /// one beside an input method such as Japanese. `None` when nothing is.
-    pub fn printed(key: u16) -> Option<String> {
-        MainThreadMarker::new()?;
-        // SAFETY: the caller owns what a function with "Copy" in its name gives,
-        // and this one is called on the main thread, as it asks for.
-        let source = unsafe {
-            let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
-            CFRetained::from_raw(NonNull::new(source.cast_mut())?)
-        };
-        // SAFETY: the property is a CFData, which lives as long as the source.
-        let layout = unsafe {
-            TISGetInputSourceProperty(&source, kTISPropertyUnicodeKeyLayoutData)
-                .cast::<CFData>()
-                .as_ref()?
-        };
-        let mut dead_key = 0;
-        let mut length = 0;
-        let mut text = [0u16; 4];
-        // SAFETY: the layout is what the property holds, and it lives until the
-        // call returns. The rest is written to variables of the types it takes,
-        // and no more of the text than there is room for.
-        let status = unsafe {
-            UCKeyTranslate(
-                layout.byte_ptr(),
-                key,
-                DISPLAY,
-                0,
-                LMGetKbdType().into(),
-                NO_DEAD_KEYS,
-                &mut dead_key,
-                text.len(),
-                &mut length,
-                text.as_mut_ptr(),
-            )
-        };
-        succeeded(status).ok()?;
-        let text = String::from_utf16_lossy(text.get(..length)?);
-        let shown = !text.is_empty() && !text.contains(|c: char| c.is_control() || c == ' ');
-        shown.then_some(text)
-    }
-
     fn succeeded(status: Status) -> Result<(), String> {
         if status == NO_ERROR {
             Ok(())
@@ -458,10 +391,6 @@ mod imp {
     pub fn start(_told: impl Fn(Told) -> bool + 'static) -> Result<(), String> {
         Ok(())
     }
-
-    pub fn printed(_key: u16) -> Option<String> {
-        None
-    }
 }
 
-pub use imp::{ThisMac, printed, start};
+pub use imp::{ThisMac, start};

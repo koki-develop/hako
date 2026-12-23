@@ -135,8 +135,8 @@ export type Clips =
 export type Mark = { start: number; end: number };
 
 // The whole of what was copied, and the name of the app it was copied from, unless
-// that is gone.
-export type WholeClip = { app: string | null } & (
+// that is gone. A text can be styled, and pasted without its styles.
+export type WholeClip = { app: string | null; styled: boolean } & (
   | { kind: "text"; text: string; marks: Mark[] }
   | { kind: "images"; pictures: Picture[] }
   | { kind: "files"; files: File[] }
@@ -166,6 +166,21 @@ export function readClip(id: number, query: string): Promise<WholeClip | null> {
 // Where each file of a clip is now. It can take a few seconds.
 export function findFiles(id: number): Promise<Found[]> {
   return invoke<Found[]>("find_files", { id });
+}
+
+// What to do with a clip: paste it into the app the user came from, or only leave it
+// on the clipboard.
+export type How = "paste" | "pasteTextAlone" | "copy";
+
+// Takes a clip out of the history, which hides the launcher. It answers once that is
+// done, or once nothing comes of it: reading it can take a few seconds.
+export function takeClip(id: number, how: How): Promise<void> {
+  return invoke("take_clip", { id, how });
+}
+
+// The user did something else before the clip was taken: it is not any more.
+export function stopTaking(): Promise<void> {
+  return invoke("stop_taking");
 }
 
 export function deleteClip(id: number): Promise<void> {
