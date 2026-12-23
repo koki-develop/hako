@@ -249,10 +249,6 @@ mod imp {
             .ok_or_else(|| "the launcher's panel has no content view".to_string())
     }
 
-    pub fn show_without_keyboard() -> Result<(), String> {
-        with(|launcher| launcher.panel.orderFrontRegardless())
-    }
-
     /// Shows the launcher and gives it the keyboard.
     pub fn show() -> Result<(), String> {
         with(|launcher| {
@@ -488,10 +484,6 @@ mod imp {
         Ok(())
     }
 
-    pub fn show_without_keyboard() -> Result<(), String> {
-        Ok(())
-    }
-
     pub fn show() -> Result<(), String> {
         Ok(())
     }
@@ -532,8 +524,7 @@ mod imp {
 #[cfg(target_os = "macos")]
 pub use imp::content;
 pub use imp::{
-    hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show, show_unseen,
-    show_without_keyboard, width,
+    hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show, show_unseen, width,
 };
 
 #[cfg(test)]
