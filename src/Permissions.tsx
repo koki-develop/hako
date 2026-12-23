@@ -1,6 +1,6 @@
 import type { Permission, PermissionState } from "./backend";
 import { Button, Buttons, Words } from "./parts";
-import { usePermissions } from "./usePermissions";
+import type { PermissionsNow } from "./usePermissions";
 
 type Looks = { name: string; icon: string };
 
@@ -17,10 +17,15 @@ const looks: Record<Permission, Looks> = {
   },
 };
 
+type Props = Pick<PermissionsNow, "shown" | "press"> & {
+  // What the button says once every one is given, and until then.
+  button: { given: string; missing: string };
+  leave: () => void;
+};
+
 // The permissions Hako needs of macOS, whatever it needs them for: more parts of
 // Hako come to need the same ones. Every one of them can wait.
-export function Permissions({ next }: { next: () => void }) {
-  const { shown, press } = usePermissions();
+export function Permissions({ shown, press, button, leave }: Props) {
   const all = shown.length > 0 && shown.every(({ given }) => given);
   return (
     <>
@@ -31,8 +36,8 @@ export function Permissions({ next }: { next: () => void }) {
         ))}
       </ul>
       <Buttons>
-        <Button main={all} onPress={next}>
-          {all ? "次へ" : "あとで"}
+        <Button main={all} onPress={leave}>
+          {all ? button.given : button.missing}
         </Button>
       </Buttons>
     </>

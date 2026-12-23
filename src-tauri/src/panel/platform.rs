@@ -194,6 +194,15 @@ mod imp {
                 .ok_or_else(|| format!("the panel of the {} has no content view", self.label))
         }
 
+        /// The panel itself, which macOS tells of losing the keyboard.
+        pub fn window(self) -> Result<Retained<NSWindow>, String> {
+            self.with(|made| Retained::into_super(Retained::into_super(made.panel.clone())))
+        }
+
+        pub fn has_keyboard(self) -> Result<bool, String> {
+            self.with(|made| made.panel.isKeyWindow())
+        }
+
         /// Shows the panel and gives it the keyboard.
         pub fn show(self) -> Result<(), String> {
             self.with(|made| {

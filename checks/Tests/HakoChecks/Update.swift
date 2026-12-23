@@ -15,9 +15,18 @@ extension Checks {
     /// `check-update.sh` runs these, as they need that old Hako.
     @Suite struct Update {
         /// TextEdit is what the user is typing in meanwhile.
-        @Test("the item in the menu bar updates Hako, which goes on without taking the keyboard")
+        @Test(
+            "the item in the menu bar updates Hako, which goes on with the clipboard history and without taking the keyboard"
+        )
         func fromTheMenuBar() async throws {
-            try await withOldHako { hako, server in
+            // The new Hako is opened by macOS, and has what it allows Hako alone. It
+            // is given once the old one is there, which says what Hako is called.
+            defer { try? Permission.forget() }
+            let before = { try Permission.give() }
+            try await withOldHako(before: before) { hako, server in
+                try await Record.wait(
+                    for: "the history is open", in: hako, lines: "opened the clipboard history")
+                try await copy("before")
                 try await TextEdit.typeInEmptyDocument("1")
                 // Then the rest takes less than a second.
                 try await Record.wait(
@@ -29,6 +38,7 @@ extension Checks {
                 }
                 try checkMoved(looks, onceAfter: chosen)
                 try await checkGoesOn(hako, server.version)
+                try await openHistory(hako, listing: ["before"])
             }
         }
 

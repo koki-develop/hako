@@ -16,7 +16,7 @@ export function windowReady(): Promise<void> {
 }
 
 // What a hotkey does.
-export type Action = "launcher";
+export type Action = "launcher" | "clipboardHistory";
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
 export type Hotkeys = Record<Action, string | null>;
@@ -65,4 +65,29 @@ export function replaceHotkey(): Promise<void> {
 // Leaves the action whose hotkey is being chosen without one.
 export function removeHotkey(): Promise<void> {
   return invoke("remove_hotkey");
+}
+
+// Something macOS lets Hako do only once the user allows it.
+export type Permission = "controlApps" | "readClipboard";
+
+export type PermissionState = {
+  permission: Permission;
+  // What this macOS calls it in System Settings.
+  nameInSettings: string;
+  given: boolean;
+};
+
+export function readPermissions(): Promise<PermissionState[]> {
+  return invoke<PermissionState[]>("read_permissions");
+}
+
+// The user pressed the switch of the permission: Rust leads them to where they
+// give it or take it back.
+export function pressPermission(permission: Permission): Promise<void> {
+  return invoke("press_permission", { permission });
+}
+
+// The page no longer shows the permissions: Rust closes the steps to one.
+export function leavePermissions(): Promise<void> {
+  return invoke("leave_permissions");
 }

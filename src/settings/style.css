@@ -156,6 +156,18 @@ button:focus-visible {
   background: light-dark(#f6f6f6, #282828);
 }
 
+/* In line with the names of the rows under it. */
+.group-heading {
+  margin: 14px 12px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.group + .group-heading {
+  margin-top: 24px;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

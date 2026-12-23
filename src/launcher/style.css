@@ -132,6 +132,36 @@ body,
   font-size: 13px;
 }
 
+/* What cannot run until the user gives a permission is faint, and says so at the end of the row
+   in text that is not: at 4.5:1 or more, on the selected row too. */
+.hit-lacks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: color-mix(in srgb, CanvasText 75%, transparent);
+  font-size: 13px;
+}
+
+.hit-lacks svg {
+  width: 8px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.hit:has(.hit-lacks) .hit-icon {
+  opacity: 0.45;
+}
+
+.hit:has(.hit-lacks) .hit-name {
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
 /* The selected row stands out at a glance on the glass and on the opaque
    launcher of less transparency: at 1.4:1 to 1.55:1 from a plain row in
    light mode, where more reads as a row being pressed, and at 1.5:1 or more

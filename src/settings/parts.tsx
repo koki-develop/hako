@@ -7,8 +7,15 @@ import { usedBy } from "../actions";
 import type { Action, Hotkeys } from "../backend";
 import { useChoosing } from "../useChoosing";
 
-export function Group({ children }: { children: ReactNode }) {
-  return <div className="group">{children}</div>;
+// Only rows whose names leave open what they are have a heading, and their group
+// comes after the ones without.
+export function Group({ heading, children }: { heading?: string; children: ReactNode }) {
+  return (
+    <>
+      {heading && <h2 className="group-heading">{heading}</h2>}
+      <div className="group">{children}</div>
+    </>
+  );
 }
 
 type SwitchRowProps = {

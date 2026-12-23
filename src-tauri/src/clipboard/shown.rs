@@ -140,8 +140,9 @@ enum Now {
         /// What the icons of files are drawn in.
         appearance: Appearance,
         clips: Clips,
-        /// Whether the page shows without the history, as it took long to read.
-        late: bool,
+        /// Whether the page has asked for it and got an answer, so that it is to
+        /// be told when there is another.
+        answered: bool,
     },
 }
 
@@ -244,7 +245,7 @@ impl Shown {
             round,
             appearance,
             clips: Clips::Reading,
-            late: false,
+            answered: false,
         };
     }
 
@@ -255,24 +256,32 @@ impl Shown {
     }
 
     pub fn is_open(&self) -> bool {
-        matches!(*self.now(), Now::Open { .. })
+        self.round().is_some()
+    }
+
+    /// The turn the page shows the history for, if it does.
+    pub fn round(&self) -> Option<u64> {
+        match *self.now() {
+            Now::Open { round, .. } => Some(round),
+            Now::Closed => None,
+        }
     }
 
     /// Takes what was read of the history for the turn `round`, None when it
     /// could not be read, unless the page turned away meanwhile. Gives whether
-    /// the page shows without it already.
+    /// the page shows what was there before, or shows without it.
     pub fn put(&self, round: u64, read: Option<Vec<Read>>) -> bool {
         let shows_already = match &mut *self.now() {
             Now::Open {
                 round: at,
                 clips,
-                late,
+                answered,
                 ..
             } if *at == round => {
                 *clips = read.map_or(Clips::Failed, |read| {
                     Clips::Read(read.into_iter().map(Entry::new).collect())
                 });
-                *late
+                *answered
             }
             _ => return false,
         };
@@ -305,16 +314,16 @@ impl Shown {
         let mut now = self.now();
         while let Now::Open {
             round: at,
-            clips: Clips::Reading,
-            late,
+            clips,
+            answered,
             ..
         } = &mut *now
             && *at == round
         {
             let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                *late = true;
-                return Answer::Reading;
+            if left.is_zero() || !matches!(clips, Clips::Reading) {
+                *answered = true;
+                break;
             }
             now = self
                 .changed
@@ -372,25 +381,12 @@ impl Shown {
     }
 
     /// The images of a clip are now as given. Gives whether the page may show
-    /// them. While the history is being read it waits, as what is read can be from
-    /// before.
+    /// them.
     pub fn put_images(&self, id: i64, images: Vec<Stored>) -> bool {
-        let mut now = self
-            .changed
-            .wait_while(self.now(), |now| {
-                matches!(
-                    now,
-                    Now::Open {
-                        clips: Clips::Reading,
-                        ..
-                    }
-                )
-            })
-            .expect("what the page shows is never poisoned");
         let Now::Open {
             clips: Clips::Read(entries),
             ..
-        } = &mut *now
+        } = &mut *self.now()
         else {
             return false;
         };
@@ -676,26 +672,6 @@ mod tests {
     }
 
     #[test]
-    fn has_the_picture_of_an_image_that_was_made_while_the_history_was_read() {
-        let shown = Arc::new(Shown::default());
-        shown.open(1, Appearance::Light);
-        let made = {
-            let shown = Arc::clone(&shown);
-            std::thread::spawn(move || shown.put_images(1, vec![image(7, true)]))
-        };
-        std::thread::sleep(Duration::from_millis(50));
-
-        // As it was before that.
-        shown.put(1, Some(vec![images(1, vec![image(7, false)])]));
-
-        assert!(made.join().unwrap());
-        let RowOf::Images { picture, .. } = rows(shown.search("")).remove(0) else {
-            panic!("no images");
-        };
-        assert!(picture.address.is_some());
-    }
-
-    #[test]
     fn shows_the_file_that_was_found_with_the_icon_of_its_kind() {
         let shown = open_with(vec![files(
             1,
@@ -809,6 +785,10 @@ mod tests {
             assert!(!shown.put(1, copied(&["one"])));
             assert_eq!(lines(first.join().unwrap()), ["one"]);
         });
+
+        // From then on the page is to be told of what is read anew.
+        assert!(shown.put(1, copied(&["two", "one"])));
+        assert_eq!(lines(shown.search("")), ["two", "one"]);
     }
 
     #[test]
