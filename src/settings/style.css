@@ -135,12 +135,66 @@ button:focus-visible {
   background: light-dark(#fff, #1e1e1e);
 }
 
-.page-name {
+/* Stays while the settings under it scroll. */
+.page-top {
+  display: flex;
   flex: none;
+  align-items: center;
+  padding-right: 20px;
+}
+
+.page-name {
+  flex: 1;
   margin: 0;
   padding: 0 20px;
   font-size: 15px;
   line-height: 52px;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 170px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, CanvasText 7%, transparent);
+}
+
+.search:focus-within {
+  outline: 2px solid var(--on);
+  outline-offset: -2px;
+}
+
+.search > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--quiet);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.search input::placeholder {
+  color: var(--quiet);
 }
 
 /* Scrolls when a category has more settings than the window has room for. */
@@ -214,22 +268,26 @@ button:focus-visible {
 }
 
 /* Room for the button in it that removes the hotkey. */
-.hotkey:has(+ .remove) {
+.hotkey:has(+ .cross) {
   padding-right: 27px;
 }
 
-.remove {
+.hotkey-field .cross {
   position: absolute;
   top: 4.5px;
   right: 5px;
+}
+
+.cross {
   display: block;
+  flex: none;
   width: 15px;
   height: 15px;
   border-radius: 50%;
   background: color-mix(in srgb, CanvasText 14%, transparent);
 }
 
-.remove svg {
+.cross svg {
   display: block;
   width: 12px;
   height: 12px;
@@ -244,6 +302,7 @@ button:focus-visible {
 .in-use {
   display: flex;
   flex: 0 0 100%;
+  min-width: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
@@ -253,6 +312,18 @@ button:focus-visible {
   line-height: 20px;
 }
 
+/* A long name gives way to the text around it. */
+.used-by {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.used-by-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .replace {
   flex: none;
   height: 20px;
@@ -260,6 +331,135 @@ button:focus-visible {
   border-radius: 5px;
   background: color-mix(in srgb, CanvasText 9%, transparent);
   color: CanvasText;
+}
+
+/* The button in it takes the whole row, and what is over the button is beside it in the page. */
+.app {
+  position: relative;
+  gap: 0;
+  padding: 0;
+
+  /* Scrolled to, the first row brings the heading with it. */
+  scroll-margin: 44px 0 20px;
+}
+
+.app:first-child {
+  border-radius: 12px 12px 0 0;
+}
+
+.app:last-child {
+  border-radius: 0 0 12px 12px;
+}
+
+.app:only-child {
+  border-radius: 12px;
+}
+
+.app[data-selected="true"] {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+}
+
+.app-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: inherit;
+  text-align: left;
+}
+
+button.app-line:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The hotkey in it says that it waits. */
+.app[data-choosing="true"] .app-line {
+  outline: 0;
+}
+
+.app-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* The name gives way to the hotkey, which stays beside it. */
+.app-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app .hotkey {
+  flex: none;
+  box-sizing: border-box;
+  line-height: 24px;
+  text-align: center;
+}
+
+/* Under the pointer, what can be pressed looks like it. */
+.app-line:hover .hotkey[data-none="true"]:not([data-choosing="true"]) {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+  color: CanvasText;
+}
+
+/* In the hotkey, with room for it there. */
+.app > .cross {
+  position: absolute;
+  top: 12.5px;
+  right: 17px;
+}
+
+.app:has(> .cross) .hotkey {
+  padding-right: 27px;
+}
+
+.app .in-use {
+  box-sizing: border-box;
+  padding: 0 12px 7px;
+}
+
+.app[data-gone] .app-line {
+  color: var(--quiet);
+}
+
+.app[data-gone] .hotkey {
+  background: color-mix(in srgb, CanvasText 4%, transparent);
+}
+
+.app[data-gone] .app-name {
+  flex: 0 1 auto;
+}
+
+.app-gone {
+  flex: 1;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+/* The mark in the place of an icon. */
+svg.app-icon {
+  opacity: 0.25;
+  fill: none;
+  stroke: Canvas;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg.app-icon rect {
+  fill: CanvasText;
+  stroke: none;
+}
+
+.nothing-found {
+  margin: 14px 12px;
+  color: var(--quiet);
 }
 
 .switch {
@@ -308,8 +508,9 @@ button:focus-visible {
 
   .group,
   .hotkey,
-  .remove,
+  .cross,
   .replace,
+  .search,
   .switch {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 60%, transparent);
   }

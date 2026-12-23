@@ -8,8 +8,9 @@ public enum SettingsWindow: OrdinaryWindow {
 
     /// The categories, each by its name in the list on the left. The settings
     /// open with the first.
-    public enum Category: String, Sendable {
+    public enum Category: String, CaseIterable, Sendable {
         case general = "一般"
+        case apps = "アプリ"
         case clipboardHistory = "クリップボード履歴"
     }
 
@@ -20,7 +21,7 @@ public enum SettingsWindow: OrdinaryWindow {
     }
 
     public static func isWhole(_ hako: Hako) -> Bool {
-        shows(.general, in: hako) || shows(.clipboardHistory, in: hako)
+        Category.allCases.contains { shows($0, in: hako) }
     }
 
     /// Clicks the category in the list, and waits for its page.
@@ -39,8 +40,52 @@ public enum SettingsWindow: OrdinaryWindow {
     private static func shows(_ category: Category, in hako: Hako) -> Bool {
         switch category {
         case .general: launchAtLogin(in: hako) != nil
+        case .apps: !apps(in: hako).isEmpty
         case .clipboardHistory: hotkey(.clipboardHistory, in: hako) != nil
         }
+    }
+
+    /// The rows of the apps, from the top, each as its name and what its hotkey
+    /// reads as. Empty while another category shows.
+    public static func apps(in hako: Hako) -> [String] {
+        rows(in: hako).map(words)
+    }
+
+    /// What the hotkey of the app reads as, or what it says while it waits for keys.
+    /// Nil while the app is not listed.
+    public static func hotkey(ofApp name: String, in hako: Hako) -> String? {
+        row(of: name, in: hako).map {
+            words(of: $0).dropFirst(name.count).trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    /// Where the first row is, in points from the top left of the screens.
+    public static func firstAppFrame(in hako: Hako) -> CGRect? {
+        rows(in: hako).first.map(Accessibility.frame)
+    }
+
+    /// Where the row of the app is, in points from the top left of the screens.
+    public static func appFrame(_ name: String, in hako: Hako) throws -> CGRect {
+        guard let row = row(of: name, in: hako) else {
+            throw CheckFailure("the settings do not list \(name), only \(apps(in: hako))")
+        }
+        return Accessibility.frame(row)
+    }
+
+    /// Clicks the row of the app.
+    public static func pressApp(_ name: String, in hako: Hako) async throws {
+        try await click(try appFrame(name, in: hako))
+    }
+
+    private static func row(of name: String, in hako: Hako) -> AXUIElement? {
+        rows(in: hako).first { words(of: $0).hasPrefix("\(name) ") }
+    }
+
+    /// The buttons of the group that lists the apps.
+    private static func rows(in hako: Hako) -> [AXUIElement] {
+        let groups = window(of: hako).map { all("AXGroup", in: $0) } ?? []
+        let list = groups.first { words(of: $0) == Category.apps.rawValue }
+        return list.map { all("AXButton", in: $0) } ?? []
     }
 
     /// Whether the switch for starting Hako at login is on, or nil while there is

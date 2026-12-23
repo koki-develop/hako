@@ -13,12 +13,17 @@ use crate::{logging, settings};
 
 const KIND: &str = "command";
 
+/// Where each of them is, which the launcher shows after its name.
+const PLACE: &str = "Hako";
+
 /// A thing Hako can do. One is added to [`COMMANDS`].
 struct Command {
     /// What it is known by in what Hako remembers, so it never changes.
     key: &'static str,
-    /// The name shown for it, and the others it is found by.
+    /// The name shown for it.
     name: &'static str,
+    /// The name it is found by, which says whose it is, and the others.
+    full_name: &'static str,
     other_names: &'static [&'static str],
     /// The address of its icon, a file in `public/`.
     icon: &'static str,
@@ -31,6 +36,7 @@ const COMMANDS: &[Command] = &[
     Command {
         key: "clipboard-history",
         name: "クリップボード履歴",
+        full_name: "クリップボード履歴",
         other_names: &["Clipboard History"],
         icon: "/clipboard-history.svg",
         needed: &clipboard::NEEDED,
@@ -38,7 +44,10 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         key: "settings",
-        name: "Hako の設定",
+        name: "設定",
+        // With "設定" among the names it is found by, it would come before the
+        // settings of the Mac.
+        full_name: "Hako の設定",
         // "Hako" puts the settings first when that is typed.
         other_names: &["Hako Settings", "Hako"],
         icon: "/settings.svg",
@@ -50,7 +59,8 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         key: "log",
-        name: "Hako のログ",
+        name: "ログの書き出し",
+        full_name: "Hako のログの書き出し",
         // "ログ" and "Log" put it before what only starts so, such as the login
         // items of the Mac.
         other_names: &["ログ", "Log", "Logs", "Hako Logs"],
@@ -86,10 +96,12 @@ impl Commands {
             Item::new(
                 KIND,
                 command.key,
-                command.name.to_owned(),
+                command.full_name.to_owned(),
                 &other_names,
                 command.icon.to_owned(),
             )
+            .shown_as(command.name.to_owned())
+            .at(PLACE.to_owned())
             .needing(command.needed)
         });
         Commands {
@@ -153,22 +165,49 @@ mod tests {
     }
 
     #[test]
+    fn shows_each_command_with_the_name_of_hako_beside_it() {
+        let commands = Commands::new();
+        let shown: Vec<_> = commands
+            .items
+            .iter()
+            .map(|item| (item.name(), item.place()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("クリップボード履歴", Some("Hako")),
+                ("設定", Some("Hako")),
+                ("ログの書き出し", Some("Hako")),
+            ]
+        );
+    }
+
+    #[test]
     fn finds_the_settings_first_by_the_name_of_hako() {
         for query in ["ha", "hako"] {
-            assert_eq!(found(query), ["Hako の設定", "Hako のログ"], "{query}");
+            assert_eq!(found(query), ["設定", "ログの書き出し"], "{query}");
         }
         // Also the history of the clipboard, by its name in English.
-        let all = ["Hako の設定", "Hako のログ", "クリップボード履歴"];
-        assert_eq!(found("h"), all);
-        for query in ["Hako の設定", "hako settings"] {
-            assert_eq!(found(query), ["Hako の設定"], "{query}");
+        assert_eq!(found("h"), ["設定", "ログの書き出し", "クリップボード履歴"]);
+        for query in ["Hako の設定", "hako settings", "設定 hako"] {
+            assert_eq!(found(query), ["設定"], "{query}");
         }
     }
 
     #[test]
     fn finds_the_record_first_by_the_names_of_a_log() {
-        for query in ["ログ", "ろぐ", "log", "logs", "Hako のログ", "hako logs"] {
-            assert_eq!(found(query)[0], "Hako のログ", "{query}");
+        for query in [
+            "ログ",
+            "ろぐ",
+            "log",
+            "logs",
+            "Hako のログ",
+            "hako logs",
+            "ログの書き出し",
+            "書き出し",
+            "ログの書き出し hako",
+        ] {
+            assert_eq!(found(query)[0], "ログの書き出し", "{query}");
         }
     }
 
@@ -182,7 +221,7 @@ mod tests {
     #[test]
     fn puts_the_settings_of_the_mac_before_those_of_hako() {
         for query in ["設定", "settings"] {
-            assert_eq!(found(query), ["システム設定", "Hako の設定"], "{query}");
+            assert_eq!(found(query), ["システム設定", "設定"], "{query}");
         }
     }
 

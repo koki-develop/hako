@@ -1,8 +1,11 @@
 mod apps;
 mod autostart;
+mod beep;
 mod bundle;
+mod calculation;
 mod clipboard;
 mod commands;
+mod copying;
 mod dialog;
 mod displays;
 mod hotkey;
@@ -154,6 +157,8 @@ pub fn run() {
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            items::refresh_items,
+            copying::copy_answer,
             logging::record_page_error,
             windows::window_ready,
             settings::read_settings,
@@ -163,6 +168,8 @@ pub fn run() {
             hotkey::stop_choosing_hotkey,
             hotkey::replace_hotkey,
             hotkey::remove_hotkey,
+            hotkey::remove_app_hotkey,
+            hotkey::search_app_hotkeys,
             welcome::welcome_shows,
             welcome::welcome_finished,
             permissions::read_permissions,

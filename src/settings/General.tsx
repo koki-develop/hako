@@ -1,9 +1,9 @@
 import type { CategoryProps } from "./categories";
-import { Group, HotkeyRow, SwitchRow } from "./parts";
+import { Group, HotkeyRow, Page, SwitchRow } from "./parts";
 
-export default function General({ values, change, hotkeysChosen }: CategoryProps) {
+export default function General({ name, values, change, hotkeysChosen }: CategoryProps) {
   return (
-    <>
+    <Page name={name}>
       <Group>
         <SwitchRow
           name="ログイン時に起動"
@@ -20,6 +20,6 @@ export default function General({ values, change, hotkeysChosen }: CategoryProps
           onChosen={hotkeysChosen}
         />
       </Group>
-    </>
+    </Page>
   );
 }

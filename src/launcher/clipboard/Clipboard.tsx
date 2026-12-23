@@ -1,5 +1,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { isComposing, selectionStep } from "../../keys";
+import { usePointAt } from "../../usePointAt";
 import { type Action, Actions } from "../Actions";
 import {
   type Clip,
@@ -13,19 +15,10 @@ import {
   stopTaking,
   takeClip,
 } from "../backend";
-import {
-  ENTER,
-  isComposing,
-  isModifier,
-  isPressed,
-  OPEN_ACTIONS,
-  selectionStep,
-  type Shortcut,
-} from "../keys";
+import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut } from "../keys";
 import { Listbox } from "../Listbox";
 import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
-import { usePointAt } from "../usePointAt";
 import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
 import { answered, clipsOf, fresh, type Listed, selectedClip } from "./clips";

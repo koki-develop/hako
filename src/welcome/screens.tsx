@@ -107,7 +107,7 @@ function ChooseHotkey({ inUse, stop, replace }: Choosing) {
         新しいキーの組み合わせを押してください。
         {inUse && (
           <span className="in-use" role="alert">
-            {usedBy(inUse)}
+            {usedBy(inUse).join("")}
           </span>
         )}
       </Words>

@@ -60,6 +60,15 @@ public enum TextEdit {
         }
     }
 
+    /// Waits until TextEdit is in front and asks about a document that is not saved,
+    /// as keys go there only then.
+    public static func waitToAskInFront(in hako: Hako? = nil) async throws {
+        try await waitInFront(in: hako)
+        try await HakoDriver.wait(for: "TextEdit asks about what is not saved", in: hako) {
+            app().flatMap { Accessibility.find("AXSheet", in: $0) } != nil
+        }
+    }
+
     /// The process of TextEdit, or nil while it does not run.
     public static func process() -> pid_t? {
         NSRunningApplication.runningApplications(withBundleIdentifier: identifier)

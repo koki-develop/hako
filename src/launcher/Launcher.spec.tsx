@@ -5,6 +5,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
+import type { Calculation } from "./backend";
 import Launcher from "./Launcher";
 import { PADDING_TOP, ROW_HEIGHT } from "./list";
 
@@ -83,6 +84,8 @@ let commands: string[];
 // What search_items answers. A test can hand back a promise to decide when the
 // answer arrives.
 let answer: (query: string) => Hit[] | Promise<Hit[]>;
+// What search_items says the text is as a calculation.
+let calculation: (query: string) => Calculation;
 // Whether every kind of item had been listed, which search_items says with
 // each answer.
 let complete: boolean;
@@ -95,6 +98,7 @@ beforeEach(() => {
   calls = [];
   commands = [];
   answer = (query) => (query.trim() === "" ? everyApp : [notes, numbers, nova]);
+  calculation = () => ({ state: "other" });
   complete = true;
   actions = () => ["quit", "forceQuit"];
   mockIPC(
@@ -102,11 +106,9 @@ beforeEach(() => {
       calls.push({ command, args: args as Record<string, unknown> });
       commands.push(command);
       if (command === "search_items") {
-        const said = complete;
-        return Promise.resolve(answer((args as { query: string }).query)).then((hits) => ({
-          hits,
-          complete: said,
-        }));
+        const { query } = args as { query: string };
+        const said = { complete, calculation: calculation(query) };
+        return Promise.resolve(answer(query)).then((hits) => ({ hits, ...said }));
       }
       if (command === "item_actions") return actions((args as { id: string }).id);
     },
@@ -835,6 +837,94 @@ test("says nothing of the text the launcher was hidden with, even while it was c
 
   await type("zzz");
   expect(told()).toBe("見つかりません");
+});
+
+// Rust says that this text comes to 3,840, which is copied without the comma.
+function calculate(text: string) {
+  calculation = (query) =>
+    query === text
+      ? { state: "answer", shown: "3,840", copied: "3840" }
+      : { state: query === "" ? "other" : "unfinished" };
+}
+
+test("lists what a calculation comes to above the apps, selected, and copies it on Enter", async () => {
+  calculate("128*30");
+  answer = () => [notes];
+  await start();
+  await show();
+
+  await type("128*30");
+  expect(listed()).toEqual(["=3,840", "メモ"]);
+  // The sign says nothing that the answer does not.
+  expect(screen.getByRole("option", { name: "3,840", hidden: false }).id).toBe(
+    searchInput().getAttribute("aria-activedescendant"),
+  );
+  press({ key: "Enter" });
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+
+  press({ key: "ArrowDown" });
+  press({ key: "Enter" });
+  expect(callsOf("copy_answer")).toHaveLength(1);
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
+});
+
+test("copies what a calculation comes to on ⌘Enter too", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+
+  press({ key: "Enter", metaKey: true });
+
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+});
+
+test("copies what a calculation comes to on a click", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+
+  fireEvent.click(screen.getByRole("option", { name: "3,840" }));
+
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+});
+
+test("copies the answer that shows when the next one has not come", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+  answer = () => new Promise(() => {});
+  await type("128*301");
+
+  press({ key: "Enter" });
+
+  expect(callsOf("copy_answer").map((call) => call.args)).toEqual([{ answer: "3840" }]);
+});
+
+test("shows the input alone while a calculation is typed that finds no app", async () => {
+  calculate("128*30");
+  answer = (query) => (query === "" ? everyApp : []);
+  await start();
+  await show();
+
+  await type("128*");
+  expect(told()).toBe("");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  await type("128*30");
+  expect(listed()).toEqual(["=3,840"]);
+
+  expect(callsOf("resize_launcher").map((call) => call.args.height)).toEqual([220, 60, 100]);
+});
+
+test("leaves nothing of a calculation once the launcher hides", async () => {
+  calculate("128*30");
+  await start();
+  await show();
+  await type("128*30");
+  answer = () => new Promise(() => {});
+
+  await hide();
+
+  expect(listed()).toEqual(everyName);
 });
 
 test.each([
@@ -1777,7 +1867,9 @@ test("says it is ready only once the window has been sized", async () => {
     (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
       commands.push(command);
-      if (command === "search_items") return { hits: everyApp, complete: true };
+      if (command === "search_items") {
+        return { hits: everyApp, complete: true, calculation: { state: "other" } };
+      }
       if (command === "resize_launcher") return resizing;
     },
     { shouldMockEvents: true },
@@ -1980,6 +2072,18 @@ test("opens no actions when text was typed before they are there", async () => {
   expect(menu()).toBeNull();
   press({ key: "Enter" });
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
+});
+
+test("opens no actions for what a calculation comes to, and still copies it", async () => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+
+  await pressCommandK();
+  expect(menu()).toBeNull();
+  press({ key: "Enter" });
+  expect(callsOf("item_actions")).toEqual([]);
+  expect(callsOf("copy_answer")).toHaveLength(1);
 });
 
 test("opens no actions with no app selected, and none while an input method composes", async () => {

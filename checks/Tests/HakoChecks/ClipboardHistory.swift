@@ -6,8 +6,9 @@ import Testing
 
 private let bold = #"{\rtf1\ansi {\b styled}}"#
 
-/// What the row of the history is called in the launcher.
-private let row = "クリップボード履歴"
+/// What the history is called where the text is typed, and its row in the launcher.
+private let placeholder = "クリップボード履歴"
+private let row = "\(placeholder) Hako"
 
 extension Checks {
     /// Keeping what is copied, and opening it with Shift+Command+V and from the
@@ -466,7 +467,8 @@ func waitListed(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
         seen: "\(Accessibility.view(of: hako) as Any), \(Launcher.windows(of: hako).count) windows"
     ) {
         Launcher.windows(of: hako).count == 1
-            && Accessibility.view(of: hako).map { $0.placeholder == row && lists($0) } == true
+            && Accessibility.view(of: hako).map { $0.placeholder == placeholder && lists($0) }
+                == true
     }
 }
 
