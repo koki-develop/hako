@@ -94,6 +94,35 @@ extension Checks {
             }
         }
 
+        /// As Xcode and its beta have.
+        @Test("of two apps with one identifier, the hotkey opens its own while the other runs")
+        func twins() async throws {
+            let twins = {
+                let apps = try TestApps()
+                for name in ["HakoTwin1", "HakoTwin2"] {
+                    try apps.make(name, running: "com.example.HakoTwin")
+                }
+                return apps
+            }
+            let pressed = Pressed.controlOptionK
+            try await withTestApps(twins) { apps in
+                try await apps.start("HakoTwin1")
+                try await withHako(["--login"] + japanese) { hako in
+                    try await WayIn.menuBar.open(hako)
+                    try await SettingsWindow.show(.apps, in: hako)
+                    try await find("hakotwin2", "HakoTwin2", hako)
+                    try await Keyboard.press(.enter)
+                    try await waitHotkey(waiting, of: "HakoTwin2", hako)
+                    try await pressed.press()
+                    try await waitHotkey(pressed.name, of: "HakoTwin2", hako)
+                    try await pressed.press()
+                    try await apps.waitOpened(
+                        "HakoTwin1 HakoTwin2",
+                        "the hotkey of HakoTwin2 opens it while HakoTwin1 runs")
+                }
+            }
+        }
+
         @Test("with the keyboard alone, one app after another gets keys, also from another app")
         func takes() async throws {
             let two = {
