@@ -47,7 +47,6 @@ func withHako(
         }
         try await before()
         try await Pointer.park()
-        say("--- ready to start")
         say("--- starting Hako \(arguments.joined(separator: " "))")
         let hako = try await Hako.start(arguments, start)
         started = hako
@@ -72,7 +71,6 @@ func withHako(
         failure = failure ?? error
     }
     say("--- done")
-    say(Ledger.line())
     if let failure {
         throw failure
     }
