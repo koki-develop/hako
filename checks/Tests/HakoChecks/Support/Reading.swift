@@ -21,9 +21,6 @@ func settledPicture(
         defer { (last, picture) = (mean, shot) }
         return last.map { abs($0 - mean) < 0.01 } ?? false
     }
-    try? FileManager.default.createDirectory(atPath: "/tmp/pics", withIntermediateDirectories: true)
-    try? Screen.shootAll(
-        to: URL(filePath: "/tmp/pics/\(Int(Date().timeIntervalSince1970))-settled.png"))
     return picture!
 }
 
