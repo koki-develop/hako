@@ -77,6 +77,21 @@ func withTestApps(_ make: () throws -> TestApps, _ body: (TestApps) async throws
     try await body(apps)
 }
 
+/// Runs a check of what Hako does without its windows, on a desktop that is tidy
+/// before and after. A check that failed leaves what the screen looked like.
+func withTidyDesktop(_ body: () async throws -> Void) async throws {
+    try HakoApp.requireCI()
+    tidyDesktop()
+    defer { tidyDesktop() }
+    do {
+        try await body()
+    } catch {
+        say("FAILED: \(error)")
+        await attach(Evidence.collect(nil))
+        throw error
+    }
+}
+
 /// Attaches files to the check that is running.
 func attach(_ files: [URL]) async {
     for file in files {

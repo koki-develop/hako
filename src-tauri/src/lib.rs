@@ -59,6 +59,10 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
+    // Before anything of an app: this process is there to read the clipboard.
+    if clipboard::read_if_asked(std::env::args()) {
+        return;
+    }
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();
@@ -68,7 +72,6 @@ pub fn run() {
     let usage = Arc::new(usage::Usage::default());
     let remembered = Arc::clone(&usage);
     let builder = tauri::Builder::default()
-        .plugin(autostart::plugin())
         .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(
@@ -119,11 +122,13 @@ pub fn run() {
             if after_update {
                 log::info!("took the place of an older Hako");
             }
+            autostart::start(app);
             // Without the hotkey Hako still opens from the Finder or Spotlight.
             match hotkey::start(app) {
                 Ok(()) => log::info!("registered the global hotkeys"),
                 Err(error) => log::error!("failed to register the global hotkeys: {error}"),
             }
+            clipboard::record_whether_allowed();
             tray::build(app)?;
             updates::start(app);
             icon_style.watch_icon_style(app);

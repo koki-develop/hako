@@ -2,8 +2,9 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-/// The look of the Mac in System Settings: light or dark, and the style of the
-/// icons. The checks run on a runner in English, whose words these are.
+/// The look of the Mac in System Settings (light or dark, and the style of the
+/// icons), and what may run in the background. The checks run on a runner in
+/// English, whose words these are.
 public enum SystemSettings {
     private static let identifier = "com.apple.systempreferences"
 
@@ -76,6 +77,39 @@ public enum SystemSettings {
         }
         try press(choice, "\(variant) of \(name)")
         say("ok: chose the icon style \(name), \(variant)")
+    }
+
+    /// Turns the switch with the name under App Background Activity, in the Login
+    /// Items pane, on or off, and quits System Settings. macOS keeps what the
+    /// switch was even when what it is for is gone.
+    public static func setBackground(_ name: String, _ on: Bool) async throws {
+        try run(
+            "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
+        try await wait(for: "System Settings shows a switch for \(name)") {
+            backgroundSwitch(name) != nil
+        }
+        if isOn(backgroundSwitch(name)) != on, let found = backgroundSwitch(name) {
+            try press(found, name)
+        }
+        try await wait(for: "the switch for \(name) is \(on ? "on" : "off")") {
+            isOn(backgroundSwitch(name)) == on
+        }
+        try quit()
+    }
+
+    private static func isOn(_ element: AXUIElement?) -> Bool? {
+        guard let element else { return nil }
+        return (Accessibility.attribute(element, "AXValue") as? NSNumber)?.boolValue
+    }
+
+    private static func backgroundSwitch(_ name: String) -> AXUIElement? {
+        guard let app = process() else { return nil }
+        // The button that shows the file in the Finder has the same identifier.
+        return find(in: AXUIElementCreateApplication(app)) { element in
+            Accessibility.attribute(element, "AXIdentifier") as? String
+                == "background-switch-\(name)"
+                && Accessibility.attribute(element, "AXSubrole") as? String == "AXSwitch"
+        }
     }
 
     /// Puts the Mac back in the Default icon style, which a runner starts in,
