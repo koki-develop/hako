@@ -278,6 +278,10 @@ mod imp {
         with(|launcher| launcher.panel.isVisible())
     }
 
+    pub fn has_keyboard() -> Result<bool, String> {
+        with(|launcher| launcher.panel.isKeyWindow())
+    }
+
     /// Puts the panel in front of the others but out of sight: clear, letting
     /// clicks through, and without the keyboard, so that its page draws
     /// without anyone seeing it.
@@ -451,6 +455,10 @@ mod imp {
         Ok(false)
     }
 
+    pub fn has_keyboard() -> Result<bool, String> {
+        Ok(false)
+    }
+
     pub fn show_unseen() -> Result<(), String> {
         Ok(())
     }
@@ -479,7 +487,8 @@ mod imp {
 #[cfg(target_os = "macos")]
 pub use imp::content;
 pub use imp::{
-    hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show, show_unseen, width,
+    has_keyboard, hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show,
+    show_unseen, width,
 };
 
 #[cfg(test)]

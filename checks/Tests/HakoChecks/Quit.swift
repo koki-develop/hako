@@ -6,20 +6,20 @@ extension Checks {
     /// Quitting an app from its row, with Command+K.
     @Suite struct Quit {
         /// The input and its line, the space above the list, one row, and the list of
-        /// two actions with the space around it.
-        private static let withTwoActions: CGFloat = 203
+        /// three actions with the line in it and the space around it.
+        private static let withThreeActions: CGFloat = 248
 
         @Test("Command+K quits the app in front, which then has nothing more to quit")
         func quits() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, before: before) { hako in
                 _ = try await showAgain(hako)
-                try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
+                try await openActions(hako, of: "TextEdit", ["終了", "強制終了", "ホットキーを設定…"])
                 try await wait(
                     for: "the launcher is as tall as the actions need", in: hako,
                     seen: "\(Launcher.window(of: hako)?.frame ?? .null)"
                 ) {
-                    Launcher.window(of: hako)?.frame.height == Self.withTwoActions
+                    Launcher.window(of: hako)?.frame.height == Self.withThreeActions
                 }
                 try await Keyboard.press(.enter)
                 try await waitGone(hako, "Enter quits TextEdit")
@@ -27,7 +27,7 @@ extension Checks {
                     for: "the record says TextEdit was asked to quit", in: hako,
                     lines: "\\] Quit for 1 processes of .*TextEdit\\.app")
 
-                try await openActions(hako, of: "TextEdit", ["アクションはありません"])
+                try await openActions(hako, of: "TextEdit", ["ホットキーを設定…"])
                 try await Keyboard.press(.escape)
                 try await wait(for: "Escape closes the list of actions", in: hako) {
                     Accessibility.actions(in: hako) == nil
@@ -58,7 +58,7 @@ extension Checks {
                 try await discardingOnFailure(hako) {
                     _ = try await showAgain(hako)
                     try check(try Desktop.frontmostApp() == "Finder", "the Finder is in front")
-                    try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
+                    try await openActions(hako, of: "TextEdit", ["終了", "強制終了", "ホットキーを設定…"])
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
                     try await TextEdit.waitToAskInFront(in: hako)
@@ -83,7 +83,7 @@ extension Checks {
                 try await apps.start("HakoTwin2")
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
-                    try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了"])
+                    try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了", "ホットキーを設定…"])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
@@ -95,11 +95,11 @@ extension Checks {
                         for: "the record says HakoTwin2 was stopped", in: hako,
                         lines: "\\] ForceQuit for 1 processes of .*HakoTwin2\\.app")
 
-                    try await openActions(hako, of: "HakoTwin2", ["アクションはありません"])
+                    try await openActions(hako, of: "HakoTwin2", ["ホットキーを設定…"])
                     try await Keyboard.press(.escape)
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher")
-                    try await openActions(hako, of: "HakoTwin1", ["終了", "強制終了"])
+                    try await openActions(hako, of: "HakoTwin1", ["終了", "強制終了", "ホットキーを設定…"])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await wait(for: "HakoTwin1 stops", in: hako) {
@@ -131,7 +131,7 @@ private func discardingOnFailure(_ hako: Hako? = nil, _ body: () async throws ->
 
 /// Shows the launcher, unless it shows, with the app alone in its list, and opens
 /// what can be done with it.
-private func openActions(_ hako: Hako, of app: String, _ actions: [String]) async throws {
+func openActions(_ hako: Hako, of app: String, _ actions: [String]) async throws {
     let typed = app.lowercased()
     if Launcher.windows(of: hako).isEmpty {
         try await Keyboard.optionSpace()

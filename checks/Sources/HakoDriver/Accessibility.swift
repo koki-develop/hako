@@ -85,6 +85,18 @@ public enum Accessibility {
         window(of: hako).flatMap { find("AXMenu", in: $0) }.map { children($0).map(name) }
     }
 
+    /// What the launcher says while the hotkey of an app is chosen, or nil while
+    /// none is. Its texts are put together without the spaces in them.
+    public static func hotkeyChoice(in hako: Hako) -> String? {
+        window(of: hako).flatMap { find("AXApplicationDialog", as: "AXSubrole", in: $0) }
+            .map { texts(in: $0).joined().filter { $0 != " " } }
+    }
+
+    private static func texts(in element: AXUIElement) -> [String] {
+        if attribute(element, "AXRole") as? String == "AXStaticText" { return [name(element)] }
+        return children(element).flatMap(texts)
+    }
+
     private struct Read {
         let input: AXUIElement
         let rows: [AXUIElement]
@@ -137,13 +149,13 @@ public enum Accessibility {
         return CGRect(origin: position, size: size)
     }
 
-    static func find(_ role: String, in element: AXUIElement, depth: Int = 0)
-        -> AXUIElement?
-    {
-        if attribute(element, "AXRole") as? String == role { return element }
+    static func find(
+        _ role: String, as kind: String = "AXRole", in element: AXUIElement, depth: Int = 0
+    ) -> AXUIElement? {
+        if attribute(element, kind) as? String == role { return element }
         if depth == 20 { return nil }
         for child in children(element) {
-            if let found = find(role, in: child, depth: depth + 1) { return found }
+            if let found = find(role, as: kind, in: child, depth: depth + 1) { return found }
         }
         return nil
     }

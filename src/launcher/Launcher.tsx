@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   type KeyboardEvent,
   type Ref,
   useCallback,
@@ -167,13 +166,12 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // until the list is as tall as it gets and scrolls. When the page turns to this
   // screen, the window takes its height with the turn (Screens.tsx).
   const count = results.entries.length;
-  const actionCount = open && Math.max(open.actions.length, 1);
   // Whether the page says that nothing is found. A kana being typed ends in a letter
   // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
   // of text that was done when it was looked for. And VoiceOver would say it over the
   // app in front while the launcher is hidden.
   const nothing = visible && findsNothing(results) && !composed;
-  useLayoutEffect(() => {
+  const fit = useCallback(() => {
     const root = rootRef.current;
     if (!root || !showing) return;
     const height = Math.ceil(root.getBoundingClientRect().height);
@@ -181,18 +179,20 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     windowHeight.current = height;
     if (shown.current) sized.current = resizeLauncher(height);
-  }, [count, actionCount, nothing, showing]);
+  }, [showing]);
+  useLayoutEffect(fit, [fit, count, open, nothing]);
 
   useLayoutEffect(() => {
     shown.current = showing;
   }, [showing]);
 
+  const focusInput = useCallback(() => inputRef.current?.focus(), []);
   // The keyboard is in the input again once the page turned back to this screen, and
   // once the actions closed.
   const hasKeyboard = showing && !open;
   useLayoutEffect(() => {
-    if (hasKeyboard) inputRef.current?.focus();
-  }, [hasKeyboard]);
+    if (hasKeyboard) focusInput();
+  }, [hasKeyboard, focusInput]);
 
   // Does what a row is for, the selected one on Enter or the one clicked: opens the
   // item, or copies the answer.
@@ -259,7 +259,6 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       hidden={!showing}
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open ? "" : undefined}
-      style={{ "--actions": actionCount } as CSSProperties}
     >
       <input
         ref={inputRef}
@@ -311,7 +310,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
       <NothingFound shown={nothing} />
-      {open && <ItemActions open={open} onClose={close} />}
+      {open && <ItemActions open={open} onClose={close} onChosen={focusInput} onResize={fit} />}
     </div>
   );
 }

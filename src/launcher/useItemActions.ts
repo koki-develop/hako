@@ -3,11 +3,11 @@ import { useCallback, useRef, useState } from "react";
 // react-doctor-disable-next-line react-doctor/no-flush-sync
 import { flushSync } from "react-dom";
 
-import { type Hit, type ItemAction, itemActions } from "./backend";
+import { type Hit, hotkeyOfItem, type ItemAction, itemActions, type ItemHotkey } from "./backend";
 
 // The actions that are open, and the item they are for. It is the selected one for
 // as long as they are open, whatever the list does under them.
-export type OpenActions = { hit: Hit; actions: ItemAction[] };
+export type OpenActions = { hit: Hit; actions: ItemAction[]; hotkey: ItemHotkey | null };
 
 // What can be done with the selected item besides running it, which Rust is asked
 // for as it is opened.
@@ -22,11 +22,11 @@ export function useItemActions(selected: Hit | undefined) {
 
   async function openFor(hit: Hit) {
     asking.current = hit;
-    const actions = await itemActions(hit.id);
+    const [actions, hotkey] = await Promise.all([itemActions(hit.id), hotkeyOfItem(hit.id)]);
     if (asking.current !== hit) return;
     asking.current = undefined;
     // At once: a key pressed before the list has the keyboard would open the app.
-    flushSync(() => setOpen({ hit, actions }));
+    flushSync(() => setOpen({ hit, actions, hotkey }));
   }
 
   // Closes them, and those that were about to open.

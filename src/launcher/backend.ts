@@ -7,6 +7,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import type { AppId } from "../backend";
+
 // An item as Rust lists it, whatever its kind. Its id tells it apart from every
 // other item, and the page passes it back as it came, reading nothing in it. Its
 // icon is the address the picture is asked for at, which Rust answers. Its place
@@ -60,6 +62,14 @@ export function actOnItem(id: string, action: ItemAction): Promise<void> {
 // Copies the answer to a calculation, and hides the launcher.
 export function copyAnswer(answer: string): Promise<void> {
   return invoke("copy_answer", { answer });
+}
+
+// An app that can have a hotkey, and what it reads as when it has one.
+export type ItemHotkey = { id: AppId; hotkey: string | null };
+
+// The hotkey of an item, or null for an item that can have none.
+export function hotkeyOfItem(id: string): Promise<ItemHotkey | null> {
+  return invoke("hotkey_of_item", { id });
 }
 
 export function hideLauncher(): Promise<void> {

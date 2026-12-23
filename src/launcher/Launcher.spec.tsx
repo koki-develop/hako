@@ -2016,14 +2016,12 @@ test("closes the actions as the launcher is hidden, also those Rust still lists"
 
 test("has the window as tall as the actions need, and sizes it anew as they open and close", async () => {
   await start();
-  const root = searchInput().parentElement;
   const measured = vi.mocked(Element.prototype.getBoundingClientRect);
   measured.mockImplementation(() =>
     DOMRect.fromRect({ width: 720, height: menu() === null ? 107 : 203 }),
   );
 
   await pressCommandK();
-  expect(root?.style.getPropertyValue("--actions")).toBe("2");
   await pressInMenu({ key: "Escape" });
 
   const heights = callsOf("resize_launcher").map((call) => call.args.height);

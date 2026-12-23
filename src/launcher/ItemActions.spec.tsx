@@ -1,0 +1,307 @@
+import type { Channel } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { How, InUse } from "../backend";
+import Launcher from "./Launcher";
+
+// The hotkey of an app, chosen from its actions. What else the actions do is in
+// Launcher.spec.tsx.
+
+const slack = "app:/Applications/Slack.app";
+const mail = "app:/System/Applications/Mail.app";
+const names: Record<string, string> = { [slack]: "Slack", [mail]: "メール" };
+
+let calls: { command: string; args: Record<string, unknown> }[];
+let actions: string[];
+let hotkeys: Record<string, string | null>;
+// Ends choosing.
+let end: (how: How) => Promise<void>;
+let refuse: (inUse: InUse) => void;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  calls = [];
+  actions = ["quit", "forceQuit"];
+  hotkeys = { [slack]: null, [mail]: "⌥ M" };
+  mockIPC(
+    (command, args) => {
+      calls.push({ command, args: args as Record<string, unknown> });
+      const { id, inUse } = args as { id: string; inUse: Channel<InUse> };
+      if (command === "search_items") {
+        const hits = Object.entries(names).map(([id, name]) => ({
+          id,
+          name,
+          icon: `icon://localhost/${name}`,
+          place: null,
+          inside: false,
+        }));
+        return { hits, complete: true, calculation: { state: "other" } };
+      }
+      if (command === "item_actions") return actions;
+      if (command === "hotkey_of_item") return { id, hotkey: hotkeys[id] };
+      if (command !== "choose_hotkey") return;
+      refuse = (told) => act(() => inUse.onmessage(told));
+      return new Promise((resolve) => {
+        end = async (how) => {
+          await act(async () => resolve({ how, hotkeys: { launcher: "⌥ Space" } }));
+          await settle();
+        };
+      });
+    },
+    { shouldMockEvents: true },
+  );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function settle() {
+  await act(() => vi.advanceTimersByTimeAsync(0));
+}
+
+async function start() {
+  render(<Launcher />);
+  await settle();
+  await act(() => emit("launcher-shown"));
+}
+
+// Presses a key where the keyboard is.
+async function press(init: KeyboardEventInit) {
+  fireEvent.keyDown(document.activeElement!, init);
+  await settle();
+}
+
+const COMMAND_K = { key: "k", metaKey: true };
+
+async function openActions(steps = 0) {
+  for (let step = 0; step < steps; step++) await press({ key: "ArrowDown" });
+  await press(COMMAND_K);
+}
+
+// Goes to the hotkey, which is the last of the actions.
+async function choose() {
+  await press({ key: "ArrowDown" });
+  await press({ key: "ArrowDown" });
+  await press({ key: "Enter" });
+}
+
+const input = () => screen.getByRole("combobox");
+const menu = () => screen.queryByRole("menu");
+const items = () => screen.queryAllByRole("menuitem").map((item) => item.textContent);
+const dialog = () => screen.queryByRole("dialog");
+
+function callsOf(command: string) {
+  return calls.filter((call) => call.command === command).map((call) => call.args);
+}
+
+const usedBySafari: InUse = {
+  hotkey: "⌥ S",
+  by: "app:/Applications/Safari.app",
+  app: "Safari",
+  replaceable: true,
+};
+
+test("the hotkey of an app comes after quitting it, and by what there is to do", async () => {
+  await start();
+  await openActions();
+  expect(items()).toEqual(["終了", "強制終了", "ホットキーを設定…"]);
+  await press({ key: "Escape" });
+  await openActions(1);
+  expect(items()).toEqual(["終了", "強制終了", "ホットキーを変更…"]);
+});
+
+test("an app that does not run can have one too, with nothing before it", async () => {
+  actions = [];
+  await start();
+  await openActions();
+  expect(items()).toEqual(["ホットキーを設定…"]);
+  expect(screen.getByRole("menuitem").dataset.apart).toBeUndefined();
+});
+
+test("chosen, it is shown for a moment, and then the search goes on", async () => {
+  await start();
+  await openActions();
+  await choose();
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(dialog());
+  expect(screen.getByRole("dialog", { name: "Slack のホットキー" }).textContent).toBe(
+    "Slack のホットキーキーを押してください",
+  );
+  expect(callsOf("choose_hotkey").map(({ action }) => action)).toEqual([slack]);
+
+  hotkeys[slack] = "⌥ S";
+  await end("chosen");
+  expect(dialog()?.textContent).toBe("Slack のホットキー⌥ S");
+  expect(dialog()?.querySelector("svg")).not.toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(999));
+  expect(dialog()).not.toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(dialog()).toBeNull();
+  expect(document.activeElement).toBe(input());
+  expect(callsOf("run_item")).toEqual([]);
+  expect(callsOf("hide_launcher")).toEqual([]);
+});
+
+async function showChosen() {
+  await start();
+  await openActions();
+  await choose();
+  hotkeys[slack] = "⌥ S";
+  await end("chosen");
+  expect(document.activeElement).toBe(input());
+}
+
+test("a letter pressed while it is shown is the search's, and closes it at once", async () => {
+  await showChosen();
+  expect(fireEvent.keyDown(input(), { key: "z" })).toBe(true);
+  expect(dialog()).toBeNull();
+});
+
+test("Command alone leaves it shown, and Command+K then only closes it", async () => {
+  await showChosen();
+  await press({ key: "Meta", metaKey: true });
+  expect(dialog()).not.toBeNull();
+  await press(COMMAND_K);
+  expect(dialog()).toBeNull();
+  expect(menu()).toBeNull();
+});
+
+test.each(["Enter", "Escape"])("%s while it is shown only closes it", async (key) => {
+  await showChosen();
+  await press({ key });
+  expect(dialog()).toBeNull();
+  expect(callsOf("run_item")).toEqual([]);
+  expect(callsOf("hide_launcher")).toEqual([]);
+});
+
+test("a press on it while it is shown closes it", async () => {
+  await showChosen();
+  fireEvent.mouseDown(dialog()!.firstElementChild!);
+  expect(dialog()).toBeNull();
+});
+
+test("the hotkey there is stays in view while another is chosen, and can go", async () => {
+  await start();
+  await openActions(1);
+  await choose();
+  expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを押してください");
+  fireEvent.click(screen.getByRole("button", { name: "なしにする" }));
+  expect(callsOf("remove_hotkey")).toHaveLength(1);
+
+  hotkeys[mail] = null;
+  await end("chosen");
+  expect(dialog()?.textContent).toBe("メールのホットキーなし");
+  expect(dialog()?.querySelector("svg")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(dialog()).toBeNull();
+});
+
+test("an app without one has nothing to take away", async () => {
+  await start();
+  await openActions();
+  await choose();
+  expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
+});
+
+test("keys in use are said with what has them, and can be taken", async () => {
+  await start();
+  await openActions();
+  await choose();
+  refuse(usedBySafari);
+  expect(screen.getByRole("alert").textContent).toBe("⌥ S は Safari で使用中");
+  fireEvent.click(screen.getByRole("button", { name: "置き換える" }));
+  expect(callsOf("replace_hotkey")).toHaveLength(1);
+
+  refuse({ hotkey: "⌥ Space", by: "launcher", app: null, replaceable: false });
+  expect(screen.getByRole("alert").textContent).toBe("⌥ Space はランチャーで使用中");
+  expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
+});
+
+test.each<How>(["stopped", "refused"])("%s, it goes back to the actions", async (how) => {
+  await start();
+  await openActions();
+  await choose();
+  await end(how);
+  expect(dialog()).toBeNull();
+  expect(items()).toHaveLength(3);
+  expect(document.activeElement?.textContent).toBe("ホットキーを設定…");
+});
+
+test("left with Command+K, it closes", async () => {
+  await start();
+  await openActions();
+  await choose();
+  await end("left");
+  expect(dialog()).toBeNull();
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(input());
+});
+
+test("a press elsewhere closes it and does nothing to what it lands on", async () => {
+  await start();
+  await openActions();
+  await choose();
+  const row = screen.getAllByRole("option")[1];
+  fireEvent.mouseDown(row);
+  fireEvent.click(row);
+  expect(dialog()).toBeNull();
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+  expect(callsOf("run_item")).toEqual([]);
+});
+
+test.each<How>(["left", "chosen"])(
+  "hidden meanwhile, it leaves alone what is open next: %s",
+  async (how) => {
+    await start();
+    await openActions();
+    await choose();
+    await act(() => emit("launcher-hidden"));
+    expect(dialog()).toBeNull();
+    expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+    const before = end;
+    await act(() => emit("launcher-shown"));
+    await openActions();
+    await before(how);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(items()).toHaveLength(3);
+  },
+);
+
+test("hidden while the hotkey is shown, the next actions stay open", async () => {
+  await start();
+  await openActions();
+  await choose();
+  await end("chosen");
+  await act(() => emit("launcher-hidden"));
+  await act(() => emit("launcher-shown"));
+  await openActions();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(items()).toHaveLength(3);
+});
+
+test("the window is sized to what is shown at each step", async () => {
+  await start();
+  const heights = { menu: 248, dialog: 203, used: 275 };
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => {
+    const height = menu()
+      ? heights.menu
+      : screen.queryByRole("alert")
+        ? heights.used
+        : dialog()
+          ? heights.dialog
+          : 147;
+    return DOMRect.fromRect({ width: 720, height });
+  });
+  calls = [];
+  await openActions();
+  await choose();
+  refuse(usedBySafari);
+  await end("chosen");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(callsOf("resize_launcher").map(({ height }) => height)).toEqual([248, 203, 275, 203, 147]);
+  vi.restoreAllMocks();
+});
