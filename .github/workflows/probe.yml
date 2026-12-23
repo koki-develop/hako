@@ -1,0 +1,46 @@
+name: Probe
+
+on:
+  push:
+    branches:
+      - claude/refactor-checks-ci-r8pzw7
+
+permissions: {}
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [before, after]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      BEFORE: 5cceb92294f2a99dc959a3d5fd2599335c68cf9d
+      HAKO_COMMIT: ${{ matrix.app == 'before' && '5cceb92294f2a99dc959a3d5fd2599335c68cf9d' || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: matrix.app == 'before'
+        run: git checkout "$BEFORE" -- src src-tauri
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: bun run tauri build --no-sign --bundles app
+      - run: swift build --package-path checks -c release --build-tests
+      - name: Try the windows
+        run: |
+          mkdir -p "$RUNNER_TEMP/probe"
+          export HAKO_APP="$GITHUB_WORKSPACE/src-tauri/target/release/bundle/macos/Hako.app" PROBE_FOLDER="$RUNNER_TEMP/probe"
+          swift test --package-path checks -c release --skip-build --no-parallel --filter 'Probe/'
+        timeout-minutes: 25
+      - name: Print the pictures
+        if: "!cancelled()"
+        run: |
+          echo "PICTURES-START"
+          tar -cz -C "$RUNNER_TEMP/probe" . | base64 -b 4000
+          echo "PICTURES-END"
