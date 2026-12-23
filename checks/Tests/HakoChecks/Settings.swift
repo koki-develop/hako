@@ -255,6 +255,24 @@ extension Checks {
             }
         }
 
+        @Test("a right click opens no menu, and a ctrl+click does not press the hotkey")
+        func rightClick() async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.menuBar.open(hako)
+                let window = try SettingsWindow.frame(of: hako)
+                let hotkey = try SettingsWindow.hotkeyFrame(in: hako)
+                for (name, point) in [
+                    ("the hotkey", CGPoint(x: hotkey.midX, y: hotkey.midY)),
+                    ("the empty page", CGPoint(x: hotkey.midX, y: window.maxY - 20)),
+                ] {
+                    try await checkRightClicks(on: name, at: point, hako) {
+                        SettingsWindow.hotkey(in: hako) == "⌥ Space"
+                    }
+                }
+                try await startChoosing(hako)
+            }
+        }
+
         @Test("GitHub opens in the browser, and the settings stay as they are")
         func repository() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
