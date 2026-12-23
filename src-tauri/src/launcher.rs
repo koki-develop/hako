@@ -157,6 +157,7 @@ pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
     let Some(wanted) = turns(&app).turned(round) else {
         return;
     };
+    trial(&format!("turned {round}, show {wanted}"));
     resize_launcher(height);
     if wanted && let Err(error) = try_show(&app) {
         log::error!("failed to show the launcher: {error}");
@@ -178,9 +179,21 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
+static TRIAL: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn trial(what: &str) {
+    if let Some(at) = *TRIAL.lock().expect("trial") {
+        log::info!(
+            "TRIAL {what}: {:.1} ms",
+            at.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+}
+
 /// Shows the launcher with the screen, or hides it when it is showing that
 /// screen. Until it is ready, nothing is on the screen to hide, so it is shown.
 pub fn toggle(app: &AppHandle, screen: Screen) {
+    *TRIAL.lock().expect("trial") = Some(Instant::now());
     let ready = readiness(app).is_ready();
     if !ready {
         show(app, screen);
@@ -358,6 +371,7 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
         platform::unhide();
     }
     panel::show()?;
+    trial("shown");
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
         .map_err(|error| error.to_string())
