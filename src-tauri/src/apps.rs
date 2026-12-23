@@ -232,12 +232,12 @@ mod tests {
     fn opens_an_app_by_the_key_in_the_id_a_search_returned() {
         // A name whose voiced mark is kept apart, as macOS writes file names.
         let path = "/Applications/ク\u{3099}ラフ.app";
-        let catalog = Catalog::new(|_, _| None);
-        catalog.list(vec![app(path, 0)]);
-        let found = catalog.search("グラフ");
+        let apps = Apps(Arc::new(Catalog::new(|_, _| None)));
+        apps.0.list(vec![app(path, 0)]);
+        let found = apps.0.search("グラフ");
         let (kind, key) = items::parse(found[0].id()).unwrap();
-        assert_eq!(kind, KIND);
+        assert_eq!(kind, apps.kind());
 
-        assert_eq!(listed(&catalog, key), Ok(PathBuf::from(path)));
+        assert_eq!(listed(&apps.0, key), Ok(PathBuf::from(path)));
     }
 }
