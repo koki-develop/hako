@@ -97,11 +97,7 @@ export function SelectRow<Value extends string>(props: SelectRowProps<Value>) {
           aria-describedby={descriptionId}
           value={value}
           disabled={value === undefined}
-          onChange={({ currentTarget }) => {
-            // WebKit does not focus one that is clicked, and Tab goes on from here.
-            currentTarget.focus();
-            onChange(currentTarget.value as Value);
-          }}
+          onChange={({ currentTarget }) => onChange(currentTarget.value as Value)}
         >
           {Object.entries<string>(options).map(([option, called]) => (
             <option key={option} value={option}>

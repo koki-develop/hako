@@ -155,6 +155,7 @@ test.each([
 test("the keyboard is on no button at first, stays in the question, and goes back to the period", async () => {
   keepFor = () => 1;
   await start();
+  period().focus();
   await choose("1日");
   expect(document.activeElement).toBe(question());
 
@@ -171,6 +172,18 @@ test("the keyboard is on no button at first, stays in the question, and goes bac
 
   await press("キャンセル");
   expect(document.activeElement).toBe(period());
+});
+
+test("the ring of the keyboard is around the period, but not once it is clicked", async () => {
+  await start();
+  const ring = () => {
+    period().focus();
+    return getComputedStyle(period()).outlineWidth;
+  };
+  fireEvent.keyDown(period(), { key: "Tab" });
+  expect(ring()).toBe("3px");
+  fireEvent.pointerDown(period());
+  expect(ring()).not.toBe("3px");
 });
 
 test("a press beside the question leaves it, and the keyboard where it is", async () => {

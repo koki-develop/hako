@@ -40,6 +40,10 @@ select:focus-visible {
   outline-offset: 1px;
 }
 
+.settings[data-uses-pointer="true"] select:focus-visible {
+  outline: 0;
+}
+
 .settings {
   display: flex;
   height: 100%;
