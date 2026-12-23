@@ -551,35 +551,42 @@ mod tests {
     }
 
     #[test]
-    fn a_hako_that_starts_leaves_the_file_that_another_one_is_writing() {
+    fn leaves_the_file_that_another_hako_is_writing() {
         let folder = Folder::new();
         let history = open_in_the_clear(&folder);
-        let (written, wait_for_it) = channel();
         let path = folder.join(FILE_NAME);
-        let starting = thread::spawn(move || {
-            wait_for_it.recv().unwrap();
-            History::try_open(&path, None, NOW).unwrap();
-        });
+        let running = open_in_the_clear(&folder);
         let clip = keep(&history, NOW, &[&png("kept")]);
         let id = only(&history, clip);
+        let deletes: [Box<dyn FnOnce() + Send>; 2] = [
+            Box::new(move || running.clean()),
+            Box::new(move || drop(History::try_open(&path, None, NOW).unwrap())),
+        ];
+        for deletes in deletes {
+            let (written, wait_for_it) = channel();
+            let deleting = thread::spawn(move || {
+                wait_for_it.recv().unwrap();
+                deletes();
+            });
 
-        let sealed = Sealed::new(b"small".to_vec()).unwrap();
-        history
-            .change_with_files(|transaction| {
-                history.write(&sealed)?;
-                written.send(()).unwrap();
-                // It would have deleted the file by now.
-                thread::sleep(Duration::from_millis(300));
-                transaction.execute(
-                    "UPDATE clip_images SET small_file = ?2, small_key = ?3 WHERE id = ?1",
-                    params![id, sealed.name, sealed.key],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        starting.join().unwrap();
+            let sealed = Sealed::new(b"small".to_vec()).unwrap();
+            history
+                .change_with_files(|transaction| {
+                    history.write(&sealed)?;
+                    written.send(()).unwrap();
+                    // It would have deleted the file by now.
+                    thread::sleep(Duration::from_millis(300));
+                    transaction.execute(
+                        "UPDATE clip_images SET small_file = ?2, small_key = ?3 WHERE id = ?1",
+                        params![id, sealed.name, sealed.key],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            deleting.join().unwrap();
 
-        assert_eq!(history.small_image(id).unwrap().unwrap(), b"small");
+            assert_eq!(history.small_image(id).unwrap().unwrap(), b"small");
+        }
     }
 
     #[test]
