@@ -4,7 +4,7 @@
 
 ## Rules
 
-- **What only macOS can do** goes in a `platform.rs` (or `launcher/panel.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, and each use says why it is sound.
+- **What only macOS can do** goes in a `platform.rs` (or `launcher/panel.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files and `runner/src/process.rs`, and each use says why it is sound.
 - **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests, as `placement.rs`, `search.rs` and `updates/status.rs` do.
 - **A class or method macOS may not have** is looked up before it is used, or Hako stops there. One is not public, as nothing public does it: WebKit's word that the page has drawn (`once_drawn` in `launcher/platform.rs`).
 - **The launcher's window is the panel** (`launcher/panel.rs`). Tauri's window for it never shows, so its position, size, visibility and focus say nothing.
@@ -14,6 +14,7 @@
 - **A file copied on this Mac** is never opened, as macOS would ask the user first. Its disk is asked only in a process of its own too (`clipboard/files.rs`).
 - **Hako quits and reopens itself** to update while nobody uses it. Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`.
 - **What is for the Bots alone** goes in `bots/`, as a build can leave them out (the feature `bots`): `cargo clippy --no-default-features` has to pass too.
+- **What runs Claude Code** (`runner/`) is a package of its own, to move to a process of its own as it is: messages in and out (`runner/src/messages.rs`), and no new library.
 - **Settings** are read from where they are kept each time. One that macOS keeps itself, such as the start at login, is asked of macOS, and any other goes in the user defaults through `preferences.rs`, not in `hako.db`.
 - **A hotkey** is an `Action` in `hotkey.rs`. While one is chosen, Hako registers the shortcuts of macOS to hear of them, and macOS acts on them too (`hotkey/listener.rs`). macOS does not say which keys other apps have.
 - **The content security policy** (`tauri.conf.json`) allows only what the pages load today. Something new needs its own allowance there. `bun run tauri dev` runs without the policy, so only the built app shows a mistake, in the record.

@@ -1,0 +1,185 @@
+//! One conversation: its process, while it runs, and what happened in it.
+
+use std::mem;
+
+use crate::claude::{self, Says};
+use crate::kept::Kept;
+use crate::messages::{Ended, Event, NotStarted, Numbered, Unread, What};
+use crate::process::Process;
+
+#[derive(Default)]
+pub struct Conversation {
+    kept: Kept,
+    run: Option<Run>,
+}
+
+struct Run {
+    process: Process,
+    phase: Phase,
+    at_work: AtWork,
+    /// The questions that wait for an answer, by their IDs.
+    unanswered: Vec<(String, Numbered)>,
+    /// How it was doing when it was asked to stop. It says that all is done
+    /// while it stops.
+    asked: Option<AtWork>,
+}
+
+enum Phase {
+    /// It is not known yet whether it could read its settings. What was sent
+    /// meanwhile waits here, so that no tool runs without what the user does not
+    /// allow.
+    Starting(Vec<String>),
+    Refused(NotStarted),
+    Started,
+}
+
+#[derive(Clone, Default)]
+struct AtWork {
+    busy: bool,
+    background: bool,
+    /// What was said and Claude Code has not got to, by ID. It is `idle` for a
+    /// moment before it does.
+    unreached: Vec<String>,
+}
+
+impl Conversation {
+    pub fn is_running(&self) -> bool {
+        self.run.is_some()
+    }
+
+    pub fn started(&mut self, process: Process) {
+        process.send(claude::settings_question());
+        self.run = Some(Run {
+            process,
+            phase: Phase::Starting(Vec::new()),
+            at_work: AtWork::default(),
+            unanswered: Vec::new(),
+            asked: None,
+        });
+    }
+
+    pub fn did_not_start(&mut self, why: String) -> What {
+        self.happened(Event::NotStarted(NotStarted::Other(why)))
+    }
+
+    /// Whether it runs, so that the line can get there.
+    pub fn send(&mut self, line: String) -> bool {
+        let Some(run) = &mut self.run else {
+            return false;
+        };
+        if let Some(id) = claude::answered(&line) {
+            run.unanswered.retain(|(asked, _)| *asked != id);
+        }
+        run.at_work.unreached.extend(claude::said(&line));
+        match &mut run.phase {
+            Phase::Starting(waiting) => waiting.push(line),
+            Phase::Refused(_) => {}
+            Phase::Started => run.process.send(line),
+        }
+        true
+    }
+
+    /// Whether it runs, so that it is to be killed if it does not stop.
+    pub fn stop(&mut self) -> bool {
+        let Some(run) = &mut self.run else {
+            return false;
+        };
+        if run.asked.is_none() {
+            run.asked = Some(run.at_work.clone());
+        }
+        run.process.ask_to_stop();
+        true
+    }
+
+    pub fn kill(&mut self) {
+        if let Some(run) = &mut self.run {
+            run.process.kill();
+        }
+    }
+
+    pub fn catch_up(&self, after: u64) -> What {
+        What::CaughtUp {
+            running: self.is_running(),
+            newest: self.kept.newest(),
+            forgotten: self.kept.forgotten(),
+            kept: self.kept.after(after),
+            unanswered: self
+                .run
+                .iter()
+                .flat_map(|run| &run.unanswered)
+                .map(|(_, question)| question.clone())
+                .collect(),
+        }
+    }
+
+    pub fn forget(&mut self, through: u64) {
+        self.kept.forget(through);
+    }
+
+    /// Takes in a line of Claude Code, and says what there is to tell.
+    pub fn line(&mut self, line: String) -> Option<What> {
+        let run = self.run.as_mut()?;
+        let says = Says::read(&line);
+        if let Some(Says::Settings(settings)) = says {
+            return self.settings(settings);
+        }
+        let numbered = self.kept.add(Event::Output { line });
+        match says {
+            Some(Says::Idle(idle)) => run.at_work.busy = !idle,
+            Some(Says::Background(runs)) => run.at_work.background = runs,
+            Some(Says::Reached(id)) => run.at_work.unreached.retain(|said| *said != id),
+            Some(Says::Asks(id)) => run.unanswered.push((id, numbered.clone())),
+            Some(Says::TakesBack(id)) => run.unanswered.retain(|(asked, _)| *asked != id),
+            Some(Says::Settings(_)) | None => {}
+        }
+        Some(What::Happened(numbered))
+    }
+
+    fn settings(&mut self, settings: Result<Vec<Unread>, String>) -> Option<What> {
+        let run = self.run.as_mut()?;
+        let why = match settings {
+            Ok(unread) if unread.is_empty() => {
+                if let Phase::Starting(waiting) = mem::replace(&mut run.phase, Phase::Started) {
+                    for line in waiting {
+                        run.process.send(line);
+                    }
+                }
+                return Some(self.happened(Event::Started));
+            }
+            Ok(unread) => NotStarted::Settings(unread),
+            Err(error) => NotStarted::Other(error),
+        };
+        // It is told once the process is gone, when it can be started again.
+        run.phase = Phase::Refused(why);
+        run.process.ask_to_stop();
+        None
+    }
+
+    /// The process is at its end.
+    pub fn closed(&mut self, error: String) -> Option<What> {
+        let run = self.run.take()?;
+        let status = run.process.end();
+        let event = match run.phase {
+            Phase::Refused(why) => Event::NotStarted(why),
+            Phase::Starting(_) if run.asked.is_none() => {
+                Event::NotStarted(NotStarted::Other(format!("{status}\n{error}")))
+            }
+            _ => {
+                let asked = run.asked.is_some();
+                let at_work = run.asked.unwrap_or(run.at_work);
+                Event::Ended(Ended {
+                    asked,
+                    cut_off: at_work.busy || !at_work.unreached.is_empty(),
+                    background: at_work.background,
+                    status,
+                    error,
+                })
+            }
+        };
+        Some(self.happened(event))
+    }
+
+    fn happened(&mut self, event: Event) -> What {
+        What::Happened(self.kept.add(event))
+    }
+}

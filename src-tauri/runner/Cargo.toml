@@ -1,0 +1,19 @@
+# Runs Claude Code. A package of its own, so that it cannot call Hako or Tauri:
+# it is to move to a process of its own as it is, and that breaks the build
+# before it breaks the move. See src/lib.rs.
+[package]
+name = "hako-runner"
+description = "Runs the Claude Code of the Bots of Hako"
+authors = ["Koki Sato"]
+edition = "2024"
+publish = false
+
+# These three alone, which a test holds (src/lib.rs).
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The signal that asks Claude Code to stop.
+libc = { workspace = true }
+
+[lints]
+workspace = true

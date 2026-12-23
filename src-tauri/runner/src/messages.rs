@@ -1,0 +1,145 @@
+//! All that goes between the runner and whoever asks it. Every one can be
+//! written as JSON, so that the two can be in processes of their own.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// Something the runner is asked to do.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    /// The name of the conversation. Whoever asks chooses it, and it stays the
+    /// same, unlike the ID that Claude Code has for the conversation: that is a
+    /// new one after `/clear`.
+    pub conversation: String,
+    pub ask: Ask,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Ask {
+    /// Does nothing when the conversation runs already: two Claude Codes in one
+    /// conversation would mix up what is kept of it, and Claude Code does not
+    /// stop that itself.
+    Start(Start),
+    /// A line of JSON for Claude Code, as it is. What is said has a `uuid`, or
+    /// the runner cannot tell whether Claude Code got to it.
+    Send {
+        line: String,
+    },
+    /// All that came after this number once more, and what comes from now on.
+    CatchUp {
+        after: u64,
+    },
+    /// What came up to this number is not asked for again.
+    Forget {
+        through: u64,
+    },
+    Stop,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Start {
+    /// The Claude Code to run.
+    pub program: PathBuf,
+    /// The folder to work in.
+    pub folder: PathBuf,
+    /// The `PATH` that Claude Code and its commands get. An app gets a short one
+    /// from macOS, without the tools the user installed.
+    pub path: String,
+    pub session: Session,
+    /// More arguments, such as the model.
+    pub arguments: Vec<String>,
+}
+
+/// The conversation as Claude Code knows it, by the ID it has there, a UUID.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Session {
+    New(String),
+    Resume(String),
+}
+
+/// Something the runner says.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Message {
+    pub conversation: String,
+    pub what: What,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum What {
+    Happened(Numbered),
+    /// The answer to [`Ask::CatchUp`]. What happens after it comes by itself,
+    /// from the number after `newest`.
+    CaughtUp {
+        running: bool,
+        /// The newest number there is. One that was asked for and is higher is
+        /// of another runner.
+        newest: u64,
+        /// The highest number that was forgotten. Below it, something is missing.
+        forgotten: u64,
+        kept: Vec<Numbered>,
+        /// The questions of Claude Code that wait for an answer, also those that
+        /// are in `kept` or were forgotten.
+        unanswered: Vec<Numbered>,
+    },
+    /// What was asked for needs a conversation that runs, or, to catch up, one
+    /// that ran.
+    NotRunning,
+}
+
+/// What happens in a conversation is numbered from 1, with no number left out.
+/// The numbers go on when the conversation is started again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Numbered {
+    pub number: u64,
+    pub event: Event,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Event {
+    /// Claude Code read its settings, and gets what was sent to it.
+    Started,
+    /// What was sent to it is lost.
+    NotStarted(NotStarted),
+    /// A line of Claude Code, as it is. It is text, as some are not JSON to
+    /// everyone: cut inside an emoji, a line has half of it, and `serde_json`
+    /// does not read that.
+    Output {
+        line: String,
+    },
+    Ended(Ended),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum NotStarted {
+    /// Claude Code leaves out the whole file when it cannot read one setting in
+    /// it, and with it what the user does not allow.
+    Settings(Vec<Unread>),
+    /// Why, in the words of macOS or of Claude Code.
+    Other(String),
+}
+
+/// A setting that Claude Code cannot read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Unread {
+    pub file: String,
+    /// Which setting, as in `permissions.defaultMode`. Empty when the file as a
+    /// whole cannot be read.
+    pub path: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Ended {
+    /// By [`Ask::Stop`].
+    pub asked: bool,
+    /// It was cut off: Claude Code was at work on an answer, waited for one, or
+    /// had not begun with something that was said.
+    pub cut_off: bool,
+    /// A command that Claude Code left running went with it.
+    pub background: bool,
+    /// How the process ended, in words, and the last of what it wrote to
+    /// standard error.
+    pub status: String,
+    pub error: String,
+}

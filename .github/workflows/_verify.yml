@@ -212,6 +212,16 @@ jobs:
       - if: inputs.claude-code
         run: cargo test bots::claude_code -- --ignored
         working-directory: src-tauri
+      # The same one, for the messages between it and Hako. The tests above
+      # leave none behind.
+      - if: inputs.claude-code
+        run: |
+          version="$(sed -n 's/^const VERSION: &str = "\(.*\)";$/\1/p' src/bots/claude_code.rs)"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/claude" \
+            "https://downloads.claude.ai/claude-code-releases/$version/darwin-arm64/claude"
+          chmod +x "$RUNNER_TEMP/claude"
+          HAKO_CLAUDE_CODE="$RUNNER_TEMP/claude" cargo test --package hako-runner real -- --ignored
+        working-directory: src-tauri
 
   # The signing key is used here alone, by Apple's tools and sign.sh. Nothing
   # of the build's dependencies runs in this job.
