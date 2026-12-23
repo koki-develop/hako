@@ -1,7 +1,7 @@
 //! What was copied, kept for 30 days in a file of its own: `history.db`, in
 //! the folder `clipboard` of Hako's data folder. Passwords are copied too, so
 //! the file is encrypted (`key.rs`), and what was deleted is not left in it.
-//! No Tauri types.
+//! The images are in files beside it (`images.rs`). No Tauri types.
 //!
 //! SQLite leaves what it deletes in the file, even where it writes zeros over
 //! it (`secure_delete`), so the file is made again without it: `VACUUM`. That
@@ -10,47 +10,68 @@
 //!
 //! [`tidy`]: History::tidy
 
-mod key;
+mod files;
+mod images;
+pub mod key;
 mod platform;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, Params, Transaction, TransactionBehavior, params};
 use rusqlite_migration::{M, Migrations};
 
+use files::Files;
 use key::{Key, Keychain};
 pub use platform::TeamKeychain;
+use ring::digest;
 
+use super::image::Image;
+use super::message::Content;
+use super::read;
 use crate::store::{Failure, Store, open_or_start_again};
 
 const FILE_NAME: &str = "history.db";
+
+/// The name of the folder of the images, beside it.
+const IMAGES: &str = "images";
 
 /// How long what was copied is kept, in milliseconds: 30 days.
 const KEPT: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Every change to the tables, oldest first, as in `store.rs`. Nothing keeps a
 /// history yet, so until something does (DEV-420), a change to the tables is
-/// made in the one that makes them, and `fixtures/history.db` is made again.
+/// made in the one that makes them, and `fixtures/history` is made again.
 const MIGRATIONS: &[M<'static>] = &[
     // What was copied at one time is a row of `clips`, and each format it was
     // copied in a row of `clip_contents`: a text can come with its styles, and
     // several files can be copied at once, each an item. The formats of an
-    // item are in the order they were given in, the best first.
+    // item are in the order they were read in, not the best first.
     //
     // - copied_at: in milliseconds since 1970
     // - source_app: the bundle identifier of the app it was copied from
     // - text: what the list shows and a search looks in
+    // - whole: whether all it was copied in is there, or an app was too slow
+    // - digest: the same for what counts as the same (`Digest`)
     // - type: the type of the format, such as public.utf8-plain-text
+    //
+    // An image is a row of `clip_images`, and in a file of its own (`images.rs`).
+    //
+    // - type: the type of what is in the file, such as public.png
+    // - width, height: in pixels, as it is shown
+    // - small_file, small_key: the smaller image, once it is made
     M::up(
         "CREATE TABLE clips (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             kind TEXT NOT NULL CHECK (kind IN ('text', 'image', 'files')),
             copied_at INTEGER NOT NULL,
             source_app TEXT,
+            whole INTEGER NOT NULL CHECK (whole IN (0, 1)),
+            digest BLOB NOT NULL,
             text TEXT NOT NULL
         ) STRICT;
         CREATE INDEX clips_copied_at ON clips (copied_at);
+        CREATE INDEX clips_digest ON clips (digest);
         CREATE TABLE clip_contents (
             id INTEGER PRIMARY KEY,
             clip INTEGER NOT NULL REFERENCES clips (id) ON DELETE CASCADE,
@@ -58,7 +79,19 @@ const MIGRATIONS: &[M<'static>] = &[
             type TEXT NOT NULL,
             data BLOB NOT NULL
         ) STRICT;
-        CREATE INDEX clip_contents_clip ON clip_contents (clip);",
+        CREATE INDEX clip_contents_clip ON clip_contents (clip);
+        CREATE TABLE clip_images (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            clip INTEGER NOT NULL REFERENCES clips (id) ON DELETE CASCADE,
+            type TEXT NOT NULL,
+            width INTEGER NOT NULL,
+            height INTEGER NOT NULL,
+            file TEXT NOT NULL,
+            key BLOB NOT NULL,
+            small_file TEXT,
+            small_key BLOB
+        ) STRICT;
+        CREATE INDEX clip_images_clip ON clip_images (clip);",
     ),
 ];
 
@@ -103,20 +136,75 @@ pub struct Clip {
     pub text: String,
 }
 
-/// One format of what was copied.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Content {
-    /// Which of the things copied at once it is a format of, from 0.
-    pub item: i64,
-    /// The type of the format, such as `public.utf8-plain-text`.
-    pub format: String,
-    pub data: Vec<u8>,
+/// Tells whether two clips are the same: it is, when all that counts for that
+/// is. What counts is for each kind to say, but what is not seen never does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Digest([u8; 32]);
+
+impl Digest {
+    pub fn of<'a>(kind: Kind, contents: impl IntoIterator<Item = &'a Content>) -> Digest {
+        Digest::of_parts(
+            kind,
+            contents
+                .into_iter()
+                .filter(is_seen)
+                .map(|content| (content.item, content.form.as_str(), content.data.as_slice())),
+        )
+    }
+
+    /// Of images, before any is converted.
+    pub fn of_images(images: &[Image]) -> Digest {
+        Digest::of_parts(
+            Kind::Image,
+            images
+                .iter()
+                .enumerate()
+                .map(|(item, image)| (item, image.about.form.as_str(), image.data.as_slice())),
+        )
+    }
+
+    /// Of files that are where these say, whichever bookmarks they have.
+    pub fn of_files(identity: &[String]) -> Digest {
+        Digest::of_parts(
+            Kind::Files,
+            identity
+                .iter()
+                .enumerate()
+                .map(|(item, place)| (item, read::FILE, place.as_bytes())),
+        )
+    }
+
+    fn of_parts<'a>(
+        kind: Kind,
+        parts: impl IntoIterator<Item = (usize, &'a str, &'a [u8])>,
+    ) -> Digest {
+        let mut context = digest::Context::new(&digest::SHA256);
+        // With the length of each part, or two could run into each other.
+        let mut add = |part: &[u8]| {
+            context.update(&(part.len() as u64).to_le_bytes());
+            context.update(part);
+        };
+        add(kind.name().as_bytes());
+        // The order they were read in differs from time to time.
+        let mut parts: Vec<_> = parts.into_iter().collect();
+        parts.sort_by_key(|(item, form, _)| (*item, *form));
+        for (item, form, data) in parts {
+            add(&item.to_le_bytes());
+            add(form.as_bytes());
+            add(data);
+        }
+        let mut digest = [0; 32];
+        digest.copy_from_slice(context.finish().as_ref());
+        Digest(digest)
+    }
 }
 
 /// The open history.
 pub struct History {
     store: Store,
-    /// Whether something was deleted that may still be in the file.
+    /// Those of the images.
+    files: Files,
+    /// Whether something was deleted or replaced that may still be in the file.
     left_over: AtomicBool,
 }
 
@@ -154,33 +242,114 @@ impl History {
         })?;
         let history = History {
             store,
+            files: Files::new(path.with_file_name(IMAGES)),
             left_over: AtomicBool::new(false),
         };
         // First, as it reads the whole file, and says when a part is damaged.
         // Deleting what is in such a part fails as if memory had run out.
         history.make_file_again()?;
         history.tidy(now)?;
+        // Hako may have stopped before it did.
+        history.clean();
         Ok(history)
     }
 
     /// Keeps what was copied, with every format it was copied in, and gives
-    /// its number.
-    pub fn add(&self, clip: &Clip, contents: &[Content]) -> Result<i64, Failure> {
+    /// its number. `whole` says whether these are all the formats there were.
+    ///
+    /// What is there already is not kept twice: it only moves to the time it
+    /// was copied again, and stays with the app it was first copied from. A
+    /// clip that did not come whole gives way to one that did and has all that
+    /// is in it.
+    pub fn keep(
+        &self,
+        clip: &Clip,
+        contents: &[Content],
+        digest: Digest,
+        whole: bool,
+    ) -> Result<i64, Failure> {
         let mut connection = self.store.connection();
-        let transaction = connection.transaction()?;
-        transaction.execute(
-            "INSERT INTO clips (kind, copied_at, source_app, text) VALUES (?1, ?2, ?3, ?4)",
-            params![clip.kind.name(), clip.copied_at, clip.source_app, clip.text],
-        )?;
-        let id = transaction.last_insert_rowid();
-        for content in contents {
-            transaction.execute(
-                "INSERT INTO clip_contents (clip, item, type, data) VALUES (?1, ?2, ?3, ?4)",
-                params![id, content.item, content.format, content.data],
-            )?;
+        let transaction = begin(&mut connection)?;
+        let same = same_as(&transaction, digest)?;
+        let parts = if whole {
+            parts_of(&transaction, clip, contents)?
+        } else {
+            Vec::new()
+        };
+        let id = match same.or_else(|| parts.first().map(|part| (*part, false))) {
+            // Even with the same digest: what does not count in it can be missing.
+            Some((id, false)) if whole => {
+                self.replace(&transaction, id, clip, contents, digest)?;
+                id
+            }
+            Some((id, _)) => {
+                was_copied_again(&transaction, id, clip.copied_at)?;
+                id
+            }
+            None => {
+                let id = add_clip(&transaction, clip, digest, whole)?;
+                add_contents(&transaction, id, contents)?;
+                id
+            }
+        };
+        for part in parts.into_iter().filter(|part| *part != id) {
+            transaction.execute("DELETE FROM clips WHERE id = ?1", [part])?;
+            self.mark_left_over();
         }
         transaction.commit()?;
         Ok(id)
+    }
+
+    /// Keeps the places and the bookmarks of files that were copied at once, and
+    /// gives the number of the clip. For files that are there already, these take
+    /// the place of the ones from before: macOS finds a file best by its newest
+    /// bookmark.
+    pub fn keep_files(
+        &self,
+        clip: &Clip,
+        contents: &[Content],
+        digest: Digest,
+    ) -> Result<i64, Failure> {
+        let mut connection = self.store.connection();
+        let transaction = begin(&mut connection)?;
+        let id = if let Some((id, _)) = same_as(&transaction, digest)? {
+            self.replace(&transaction, id, clip, contents, digest)?;
+            id
+        } else {
+            let id = add_clip(&transaction, clip, digest, true)?;
+            add_contents(&transaction, id, contents)?;
+            id
+        };
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// Has a clip hold all that was copied now, and no more what it held.
+    fn replace(
+        &self,
+        connection: &Connection,
+        id: i64,
+        clip: &Clip,
+        contents: &[Content],
+        digest: Digest,
+    ) -> rusqlite::Result<()> {
+        connection.execute(
+            "UPDATE clips SET copied_at = ?2, whole = 1, digest = ?3, text = ?4
+            WHERE id = ?1",
+            params![id, clip.copied_at, digest.0, clip.text],
+        )?;
+        connection.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
+        self.mark_left_over();
+        add_contents(connection, id, contents)
+    }
+
+    /// Moves a clip to `now`, as Hako pasted it. One that was deleted meanwhile
+    /// does not come back.
+    pub fn used(&self, id: i64, now: i64) -> Result<(), Failure> {
+        self.store
+            .connection()
+            .execute("UPDATE clips SET copied_at = ?2 WHERE id = ?1", [id, now])?;
+        Ok(())
     }
 
     /// What was copied in the 30 days before `now`, with its number, the
@@ -207,47 +376,58 @@ impl History {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Every format of what was copied, in the order they were given in.
+    /// Every format of what was copied, in the order they were read in.
     pub fn contents(&self, id: i64) -> Result<Vec<Content>, Failure> {
-        Ok(self
-            .store
-            .connection()
-            .prepare("SELECT item, type, data FROM clip_contents WHERE clip = ?1 ORDER BY id")?
-            .query_map([id], |row| {
-                Ok(Content {
-                    item: row.get(0)?,
-                    format: row.get(1)?,
-                    data: row.get(2)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?)
+        Ok(contents_of(&self.store.connection(), id)?)
     }
 
     /// Deletes what was copied. It is out of the file after the next
     /// [`tidy`](History::tidy), or when Hako starts again.
     pub fn delete(&self, id: i64) -> Result<(), Failure> {
-        self.delete_where("id = ?1", id)
+        self.delete_where("id = ?1", [id])
+    }
+
+    /// Deletes everything that was copied, as [`delete`](History::delete) does.
+    pub fn delete_all(&self) -> Result<(), Failure> {
+        self.delete_where("TRUE", [])
+    }
+
+    /// Whether something was deleted that may still be in the file.
+    pub fn has_left_over(&self) -> bool {
+        self.left_over.load(Ordering::Relaxed)
     }
 
     /// Deletes what is older than 30 days at `now`, and makes the file again
     /// when something was deleted since the last time.
     pub fn tidy(&self, now: i64) -> Result<(), Failure> {
-        self.delete_where("copied_at < ?1", now - KEPT)?;
-        if self.left_over.load(Ordering::Relaxed) {
+        self.delete_where("copied_at < ?1", [now - KEPT])?;
+        if self.has_left_over() {
             self.make_file_again()?;
         }
         Ok(())
     }
 
-    fn delete_where(&self, condition: &str, value: i64) -> Result<(), Failure> {
+    /// For the tests that have writing fail.
+    #[cfg(test)]
+    pub fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.store.connection()
+    }
+
+    fn delete_where(&self, condition: &str, values: impl Params) -> Result<(), Failure> {
         let deleted = self
             .store
             .connection()
-            .execute(&format!("DELETE FROM clips WHERE {condition}"), [value])?;
+            .execute(&format!("DELETE FROM clips WHERE {condition}"), values)?;
         if deleted > 0 {
-            self.left_over.store(true, Ordering::Relaxed);
+            self.mark_left_over();
+            self.clean();
         }
         Ok(())
+    }
+
+    /// Something was deleted or replaced that is still in the file.
+    fn mark_left_over(&self) {
+        self.left_over.store(true, Ordering::Relaxed);
     }
 
     fn make_file_again(&self) -> Result<(), Failure> {
@@ -256,6 +436,112 @@ impl History {
         self.left_over.store(false, Ordering::Relaxed);
         Ok(())
     }
+}
+
+/// Begins a change that no other Hako can write during. One that begins with
+/// reading is refused at once while another writes, and this one waits.
+fn begin(connection: &mut Connection) -> Result<Transaction<'_>, Failure> {
+    Ok(connection.transaction_with_behavior(TransactionBehavior::Immediate)?)
+}
+
+/// The clip with the digest, and whether it came whole.
+///
+/// A change asks this first: once a damaged file was read anywhere, SQLite tells
+/// whoever begins with writing to it that it is read-only, and not that it is
+/// damaged.
+fn same_as(connection: &Connection, digest: Digest) -> rusqlite::Result<Option<(i64, bool)>> {
+    connection
+        .query_row(
+            "SELECT id, whole FROM clips WHERE digest = ?1",
+            [digest.0],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+}
+
+fn was_copied_again(connection: &Connection, id: i64, copied_at: i64) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE clips SET copied_at = ?2 WHERE id = ?1",
+        params![id, copied_at],
+    )?;
+    Ok(())
+}
+
+fn add_clip(
+    connection: &Connection,
+    clip: &Clip,
+    digest: Digest,
+    whole: bool,
+) -> rusqlite::Result<i64> {
+    connection.execute(
+        "INSERT INTO clips (kind, copied_at, source_app, whole, digest, text)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            clip.kind.name(),
+            clip.copied_at,
+            clip.source_app,
+            whole,
+            digest.0,
+            clip.text
+        ],
+    )?;
+    Ok(connection.last_insert_rowid())
+}
+
+fn add_contents(connection: &Connection, id: i64, contents: &[Content]) -> rusqlite::Result<()> {
+    let mut insert = connection
+        .prepare("INSERT INTO clip_contents (clip, item, type, data) VALUES (?1, ?2, ?3, ?4)")?;
+    for content in contents {
+        insert.execute(params![id, content.item, content.form, content.data])?;
+    }
+    Ok(())
+}
+
+fn contents_of(connection: &Connection, id: i64) -> rusqlite::Result<Vec<Content>> {
+    connection
+        .prepare("SELECT item, type, data FROM clip_contents WHERE clip = ?1 ORDER BY id")?
+        .query_map([id], |row| {
+            Ok(Content {
+                item: row.get(0)?,
+                form: row.get(1)?,
+                data: row.get(2)?,
+            })
+        })?
+        .collect()
+}
+
+/// What a web app copies for itself is not: two copies that differ in nothing
+/// else would look like the same one twice.
+fn is_seen(content: &&Content) -> bool {
+    !read::OF_WEB_APPS.contains(&content.form.as_str())
+}
+
+/// The clips that did not come whole, and have nothing to see that is not in
+/// `contents`, oldest first.
+fn parts_of(
+    connection: &Connection,
+    clip: &Clip,
+    contents: &[Content],
+) -> rusqlite::Result<Vec<i64>> {
+    // Their text rules most out before all they were copied in is read.
+    let ids: Vec<i64> = connection
+        .prepare(
+            "SELECT id FROM clips WHERE whole = 0 AND kind = ?1 AND instr(?2, text) > 0
+            ORDER BY id",
+        )?
+        .query_map(params![clip.kind.name(), clip.text], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut parts = Vec::new();
+    for id in ids {
+        if contents_of(connection, id)?
+            .iter()
+            .filter(is_seen)
+            .all(|content| contents.contains(content))
+        {
+            parts.push(id);
+        }
+    }
+    Ok(parts)
 }
 
 /// Makes `folder` when it is not there, out of the backups of Time Machine:
@@ -287,6 +573,9 @@ mod tests {
 
     use super::key::testing::Memory;
     use super::*;
+    use crate::clipboard::convert::Converted;
+    use crate::clipboard::image::TIFF;
+    use crate::clipboard::image::testing::image;
     use crate::testing::Folder;
 
     /// Some time in December 2026.
@@ -317,17 +606,25 @@ mod tests {
         )
     }
 
-    fn content(item: i64, format: &str, data: &[u8]) -> Content {
+    fn content(item: usize, form: &str, data: &[u8]) -> Content {
         Content {
             item,
-            format: format.to_owned(),
+            form: form.to_owned(),
             data: data.to_vec(),
         }
     }
 
+    fn keep(history: &History, clip: &Clip, contents: &[Content]) -> i64 {
+        try_to_keep(history, clip, contents).unwrap()
+    }
+
+    fn try_to_keep(history: &History, clip: &Clip, contents: &[Content]) -> Result<i64, Failure> {
+        history.keep(clip, contents, Digest::of(clip.kind, contents), true)
+    }
+
     fn add(history: &History, copied_at: i64, content: &str) -> i64 {
         let (clip, contents) = text(copied_at, content);
-        history.add(&clip, &contents).unwrap()
+        keep(history, &clip, &contents)
     }
 
     fn texts(history: &History, now: i64) -> Vec<String> {
@@ -401,17 +698,256 @@ mod tests {
             content(2, "public.file-url", b"file:///c"),
         ];
 
-        let styled_id = history.add(&text(NOW, "Hako").0, &styled).unwrap();
+        let styled_id = keep(&history, &text(NOW, "Hako").0, &styled);
         let files_clip = Clip {
             kind: Kind::Files,
             source_app: None,
             ..text(NOW, "a b c").0
         };
-        let files_id = history.add(&files_clip, &files).unwrap();
+        let files_id = keep(&history, &files_clip, &files);
 
         assert_eq!(history.contents(styled_id).unwrap(), styled);
         assert_eq!(history.contents(files_id).unwrap(), files);
         assert_eq!(history.list(NOW).unwrap()[0].1, files_clip);
+    }
+
+    fn copied(contents: Vec<Content>, copied_at: i64) -> (Clip, Vec<Content>) {
+        (text(copied_at, "Hako").0, contents)
+    }
+
+    fn plain() -> Content {
+        content(0, "public.utf8-plain-text", b"Hako")
+    }
+
+    fn html(data: &str) -> Content {
+        content(0, "public.html", data.as_bytes())
+    }
+
+    #[test]
+    fn what_is_copied_again_moves_to_the_top_and_keeps_where_it_is_from() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let (first, contents) = copied(vec![plain(), html("<b>Hako</b>")], NOW - 2);
+        let id = keep(&history, &first, &contents);
+        add(&history, NOW - 1, "another");
+
+        let again = Clip {
+            source_app: Some("com.apple.Safari".to_owned()),
+            copied_at: NOW,
+            ..first.clone()
+        };
+        assert_eq!(keep(&history, &again, &contents), id);
+
+        assert_eq!(texts(&history, NOW), ["Hako", "another"]);
+        let moved = Clip {
+            copied_at: NOW,
+            ..first
+        };
+        assert_eq!(history.list(NOW).unwrap()[0], (id, moved));
+        assert_eq!(history.contents(id).unwrap(), contents);
+    }
+
+    #[test]
+    fn the_same_text_with_other_styles_is_another_clip() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        for contents in [
+            vec![plain()],
+            vec![plain(), html("<a href='/a'>Hako</a>")],
+            vec![plain(), html("<a href='/b'>Hako</a>")],
+        ] {
+            keep(&history, &text(NOW, "Hako").0, &contents);
+        }
+
+        assert_eq!(texts(&history, NOW), ["Hako", "Hako", "Hako"]);
+    }
+
+    #[test]
+    fn a_whole_clip_takes_the_place_of_the_part_of_it_that_came_before() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let keep = |contents: &[Content], copied_at, whole| {
+            let digest = Digest::of(Kind::Text, contents);
+            let clip = text(copied_at, "Hako").0;
+            history.keep(&clip, contents, digest, whole).unwrap()
+        };
+        let whole = [plain(), html("<b>Hako</b>")];
+        // It has styles the whole one does not.
+        let other = keep(&[plain(), html("<i>Hako</i>")], NOW - 3, false);
+        let part = keep(&[plain()], NOW - 2, false);
+
+        assert_eq!(keep(&whole, NOW - 1, true), part);
+
+        assert_eq!(history.contents(part).unwrap(), whole);
+        let ids = |history: &History| -> Vec<i64> {
+            let list = history.list(NOW).unwrap();
+            list.into_iter().map(|(id, _)| id).collect()
+        };
+        assert_eq!(ids(&history), [part, other]);
+        // A whole one gives way to nothing.
+        let more = keep(
+            &[
+                plain(),
+                html("<b>Hako</b>"),
+                content(0, "public.rtf", b"{}"),
+            ],
+            NOW,
+            true,
+        );
+        assert_eq!(ids(&history), [more, part, other]);
+    }
+
+    #[test]
+    fn a_whole_clip_takes_the_place_of_every_part_of_it() {
+        let whole = [plain(), html("<b>Hako</b>")];
+        let rtf = content(0, "public.rtf", b"{}");
+        let more = [plain(), rtf.clone(), html("<b>Hako</b>")];
+        // Each time what was copied, and whether it came whole. Nothing but the
+        // last is left.
+        for copies in [
+            vec![(&whole[..1], false), (&more[..2], false), (&more[..], true)],
+            // The whole one was there before.
+            vec![(&whole[..], true), (&whole[..1], false), (&whole[..], true)],
+        ] {
+            let folder = Folder::new();
+            let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+            for (time, (contents, whole)) in (NOW - 9..).zip(&copies) {
+                let clip = Clip {
+                    source_app: Some(format!("app {}", time - (NOW - 9))),
+                    ..text(time, "Hako").0
+                };
+                let digest = Digest::of(Kind::Text, *contents);
+                history.keep(&clip, contents, digest, *whole).unwrap();
+            }
+
+            let list = history.list(NOW).unwrap();
+            assert_eq!(list.len(), 1, "{copies:?}");
+            assert_eq!(list[0].1.source_app.as_deref(), Some("app 0"));
+            assert_eq!(
+                history.contents(list[0].0).unwrap(),
+                copies.last().unwrap().0
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_part_that_came_after_the_whole_clip() {
+        let folder = Folder::new();
+        let path = folder.join(FILE_NAME);
+        let history = History::try_open(&path, None, NOW).unwrap();
+        let clip = text(NOW, "Hako").0;
+        let whole = [plain(), html("<b>Hako</b>")];
+        keep(&history, &clip, &whole);
+        history.tidy(NOW).unwrap();
+        let part = Clip {
+            source_app: Some("the app of the part".to_owned()),
+            ..text(NOW, "Hako").0
+        };
+        let digest = Digest::of(Kind::Text, &whole[..1]);
+        history.keep(&part, &whole[..1], digest, false).unwrap();
+        assert!(holds(&path, "the app of the part"));
+
+        keep(&history, &clip, &whole);
+        history.tidy(NOW).unwrap();
+
+        assert!(!holds(&path, "the app of the part"));
+    }
+
+    /// Some web apps copy something else for themselves each time.
+    #[test]
+    fn what_a_web_app_copies_for_itself_does_not_keep_a_part() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let own = |data: &str| content(0, read::OF_WEB_APPS[0], data.as_bytes());
+        let clip = text(NOW, "Hako").0;
+        let part = [plain(), own("1")];
+        let digest = Digest::of(Kind::Text, &part);
+        history.keep(&clip, &part, digest, false).unwrap();
+
+        keep(&history, &clip, &[plain(), html("<b>Hako</b>"), own("2")]);
+
+        assert_eq!(texts(&history, NOW), ["Hako"]);
+    }
+
+    #[test]
+    fn a_whole_clip_of_two_items_takes_the_place_of_the_first_alone() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let second = content(1, "public.utf8-plain-text", b"two");
+        let part = [plain()];
+        let digest = Digest::of(Kind::Text, &part);
+        history
+            .keep(&text(NOW, "Hako").0, &part, digest, false)
+            .unwrap();
+
+        keep(&history, &text(NOW, "Hako\ntwo").0, &[plain(), second]);
+
+        assert_eq!(texts(&history, NOW), ["Hako\ntwo"]);
+    }
+
+    #[test]
+    fn the_same_clip_read_in_another_order_is_the_same() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let clip = text(NOW, "Hako").0;
+
+        let id = keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
+
+        let again = keep(&history, &clip, &[html("<b>Hako</b>"), plain()]);
+        assert_eq!(again, id);
+    }
+
+    /// What does not count for being the same is of the whole one too.
+    #[test]
+    fn a_whole_clip_brings_all_of_its_own_and_leaves_nothing_of_the_part() {
+        let folder = Folder::new();
+        let path = folder.join(FILE_NAME);
+        let history = History::try_open(&path, None, NOW).unwrap();
+        let clip = text(NOW, "Hako").0;
+        let digest = Digest::of(Kind::Text, &[plain()]);
+        let with = |own: &str| [plain(), content(0, "of a web app", own.as_bytes())];
+        let id = history
+            .keep(&clip, &with("the old blocks"), digest, false)
+            .unwrap();
+
+        history
+            .keep(&clip, &with("the new blocks"), digest, true)
+            .unwrap();
+        history.tidy(NOW).unwrap();
+
+        assert_eq!(history.contents(id).unwrap(), with("the new blocks"));
+        assert!(holds(&path, "the new blocks"));
+        assert!(!holds(&path, "the old blocks"));
+    }
+
+    #[test]
+    fn a_clip_that_comes_whole_the_second_time_is_whole() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let (clip, contents) = copied(vec![plain()], NOW);
+        let digest = Digest::of(Kind::Text, &contents);
+        let id = history.keep(&clip, &contents, digest, false).unwrap();
+        history.keep(&clip, &contents, digest, true).unwrap();
+        history.keep(&clip, &contents, digest, false).unwrap();
+
+        let (styled, contents) = copied(vec![plain(), html("<b>Hako</b>")], NOW);
+
+        assert_ne!(keep(&history, &styled, &contents), id);
+    }
+
+    #[test]
+    fn a_clip_pasted_from_the_history_moves_to_the_top_unless_it_was_deleted() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let pasted = add(&history, NOW - 3, "pasted");
+        add(&history, NOW - 2, "another");
+        let deleted = add(&history, NOW - 1, "deleted");
+        history.delete(deleted).unwrap();
+
+        history.used(pasted, NOW).unwrap();
+        history.used(deleted, NOW).unwrap();
+
+        assert_eq!(texts(&history, NOW), ["pasted", "another"]);
     }
 
     #[test]
@@ -527,6 +1063,33 @@ mod tests {
     }
 
     #[test]
+    fn deletes_everything_and_leaves_nothing_of_it_in_the_file_once_tidied() {
+        let folder = Folder::new();
+        let path = folder.join(FILE_NAME);
+        let (history, _) = with_deleted(&path);
+
+        history.delete_all().unwrap();
+
+        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.has_left_over());
+        assert!(!numbers_in(&path).is_empty());
+        history.tidy(NOW).unwrap();
+        assert!(!history.has_left_over());
+        assert!(numbers_in(&path).is_empty());
+    }
+
+    #[test]
+    fn deletes_what_is_not_there_any_more_without_a_word() {
+        let folder = Folder::new();
+        let (history, _) = with_deleted(&folder.join(FILE_NAME));
+        history.tidy(NOW).unwrap();
+
+        history.delete(i64::MAX).unwrap();
+
+        assert!(!history.has_left_over());
+    }
+
+    #[test]
     fn leaves_nothing_of_what_was_deleted_in_the_file_when_hako_starts_again() {
         let folder = Folder::new();
         let path = folder.join(FILE_NAME);
@@ -577,8 +1140,8 @@ mod tests {
 
     /// Checks that Hako starts a new history, and leaves nothing of the old.
     fn starts_again(folder: &Folder, keychain: &Memory) {
-        // A picture of a clip will be in the folder as well (DEV-418).
-        std::fs::write(folder.join("picture"), b"old").unwrap();
+        std::fs::create_dir_all(folder.join(IMAGES)).unwrap();
+        std::fs::write(folder.join(IMAGES).join("old"), b"old").unwrap();
 
         let history = History::open(folder.path(), keychain, NOW + 1).unwrap();
 
@@ -718,7 +1281,8 @@ mod tests {
         // Few enough that SQLite writes to the file before the end.
         connection.pragma_update(None, "cache_size", 5).unwrap();
         for change in [
-            "INSERT INTO clips (kind, copied_at, text) VALUES ('text', 1797000000000, 'half');
+            "INSERT INTO clips (kind, copied_at, whole, digest, text)
+            VALUES ('text', 1797000000000, 1, x'00', 'half');
             UPDATE clips SET text = 'changed' || text;",
             "DELETE FROM clips;",
         ] {
@@ -743,31 +1307,63 @@ mod tests {
 
     /// A history made by the SQLCipher of a Hako before this one, 4.20.0: one
     /// that a later one cannot read would be deleted.
-    const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/history.db");
+    const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/history");
+
+    /// Copies the files of the history in one folder to another.
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to.join(IMAGES)).unwrap();
+        std::fs::copy(from.join(FILE_NAME), to.join(FILE_NAME)).unwrap();
+        for name in files(&from.join(IMAGES)) {
+            let name = Path::new(IMAGES).join(name);
+            std::fs::copy(from.join(&name), to.join(&name)).unwrap();
+        }
+    }
+
+    fn picture(copied_at: i64) -> (Clip, Image) {
+        let clip = Clip {
+            kind: Kind::Image,
+            text: String::new(),
+            ..text(copied_at, "").0
+        };
+        (clip, image(TIFF, 300, 200, "from before"))
+    }
 
     #[test]
     fn reads_the_history_of_a_hako_before_this_one() {
         let folder = Folder::new();
-        std::fs::copy(FIXTURE, folder.join(FILE_NAME)).unwrap();
+        copy(FIXTURE.as_ref(), folder.path());
 
         let history = History::open(folder.path(), &keychain_with(1), NOW).unwrap();
 
         let (clip, contents) = text(NOW, "from before");
         let list = history.list(NOW).unwrap();
-        assert_eq!(list, [(1, clip)]);
+        let (pictured, tiff) = picture(NOW - 1);
+        assert_eq!(list, [(1, clip), (2, pictured)]);
         assert_eq!(history.contents(1).unwrap(), contents);
+        let id = history.images(2).unwrap()[0].id;
+        assert_eq!(history.image(id).unwrap(), Some(tiff));
+        assert_eq!(history.small_image(id).unwrap().unwrap(), b"small");
     }
 
     /// Makes the file again, after a change to the tables made before anything
     /// keeps a history: `cargo test make_the_fixture -- --ignored`.
     #[test]
-    #[ignore = "writes fixtures/history.db"]
+    #[ignore = "writes fixtures/history"]
     fn make_the_fixture() {
         let folder = Folder::new();
         let history = History::open(folder.path(), &keychain_with(1), NOW).unwrap();
         add(&history, NOW, "from before");
+        let (clip, tiff) = picture(NOW - 1);
+        let clip = history.keep_images(&clip, vec![tiff]).unwrap();
+        let converted = Converted {
+            small: b"small".to_vec(),
+            png: None,
+        };
+        let id = history.images(clip).unwrap()[0].id;
+        history.converted(id, converted).unwrap();
         drop(history);
-        std::fs::copy(folder.join(FILE_NAME), FIXTURE).unwrap();
+        let _ = std::fs::remove_dir_all(FIXTURE);
+        copy(folder.path(), FIXTURE.as_ref());
     }
 
     #[test]
@@ -785,7 +1381,7 @@ mod tests {
         let (clip, mut contents) = text(NOW, "two");
         contents.push(content(1, "public.utf8-plain-text", b"two"));
 
-        assert!(history.add(&clip, &contents).is_err());
+        assert!(try_to_keep(&history, &clip, &contents).is_err());
 
         assert!(history.list(NOW).unwrap().is_empty());
         let left: i64 = history

@@ -1,3 +1,4 @@
+import CoreGraphics
 import HakoDriver
 import Testing
 
@@ -21,7 +22,7 @@ extension Checks {
                     try Desktop.frontmostApp() == "TextEdit"
                 }
                 try await Launcher.waitHidden(hako, "opening an app hides the launcher")
-                try Desktop.quit("TextEdit")
+                try TextEdit.quit()
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(
                     hako, "Option+Space shows the launcher after an app was opened")
@@ -60,6 +61,71 @@ extension Checks {
                 try await Record.wait(
                     for: "the record says the Finder opened", in: hako,
                     lines: "opened .*Finder\\.app")
+            }
+        }
+
+        @Test("Tab leaves the keyboard in the input")
+        func tab() async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                try await Keyboard.type("f")
+                try await Keyboard.press(.tab)
+                try await Keyboard.type("i")
+                try await waitView(hako, "typing reaches the input after Tab") {
+                    $0.input == "fi"
+                }
+                try await Keyboard.press(.tab, .maskShift)
+                try await Keyboard.type("n")
+                try await waitView(hako, "typing reaches the input after Shift+Tab") {
+                    $0.input == "fin"
+                }
+                try await Keyboard.press(.tab)
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher after Tab")
+            }
+        }
+
+        @Test("a right click on a row does nothing, and one on the input opens its menu")
+        func rightClick() async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                try await Keyboard.type("finder")
+                try await waitView(hako, "the Finder is listed") {
+                    $0.input == "finder" && $0.whole > 0
+                }
+                let name = Accessibility.view(of: hako)?.first ?? ""
+                let row = try point(
+                    Accessibility.middle(ofRow: name, in: hako), "the row of \(name)")
+                func nothing(_ what: String) async throws {
+                    try await holds(
+                        "\(what) on a row opens no menu and no app", in: hako, for: .seconds(2)
+                    ) {
+                        !Launcher.showsMenu(hako) && !Launcher.windows(of: hako).isEmpty
+                    }
+                }
+                try await Pointer.rightClick(at: row)
+                try await nothing("a right click")
+                try await Pointer.click(at: row, .maskControl)
+                try await nothing("a ctrl+click")
+                try await Keyboard.type("x")
+                try await waitView(hako, "typing still reaches the input") {
+                    $0.input == "finderx"
+                }
+
+                // Last, as WebKit selects the word a right click in the input is near.
+                let input = try point(
+                    Accessibility.inputFrame(in: hako).map { CGPoint(x: $0.midX, y: $0.midY) },
+                    "the input")
+                try await Pointer.rightClick(at: input)
+                try await wait(for: "a right click on the input opens its menu", in: hako) {
+                    Launcher.showsMenu(hako)
+                }
+                try await Keyboard.press(.escape)
+                try await wait(for: "Escape closes the menu", in: hako) {
+                    !Launcher.showsMenu(hako)
+                }
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher after the menu")
             }
         }
 
