@@ -44,7 +44,7 @@ public enum MenuBar {
         _ what: String, in hako: Hako, _ read: () -> Read?
     ) async throws -> Read {
         var last: Read?
-        try await wait(for: "\(what) is there and stays in place", in: hako) {
+        try await wait(for: "\(what) is there and stays in place", in: hako, steady: true) {
             let now = read()
             defer { last = now }
             return now != nil && now == last

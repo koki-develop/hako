@@ -36,12 +36,12 @@ public enum Key: CGKeyCode, Sendable {
 /// keyboard.
 public enum Keyboard {
     /// A moment after the window has changed, as a person presses.
-    static let beforePress: Duration = .seconds(1)
+    static let beforePress: Duration = fast ? .milliseconds(150) : .seconds(1)
     /// As fast as a held key repeats.
     static let repeatInterval: Duration = .milliseconds(30)
 
     public static func press(_ key: Key, _ flags: CGEventFlags = []) async throws {
-        try await pause(beforePress)
+        try await pause(beforePress, while: "a press")
         post(key, flags)
     }
 
@@ -52,7 +52,7 @@ public enum Keyboard {
 
     /// Presses a key as many times, as fast as a held key repeats.
     public static func press(_ key: Key, _ flags: CGEventFlags = [], times: Int) async throws {
-        try await pause(beforePress)
+        try await pause(beforePress, while: "a press")
         for _ in 0..<times {
             post(key, flags)
             try await pause(repeatInterval)
@@ -81,7 +81,7 @@ public enum Keyboard {
             (CGEventFlags.maskControl, CGKeyCode(59)), (.maskAlternate, 58), (.maskShift, 56),
             (.maskCommand, 55),
         ].filter { flags.contains($0.0) }
-        try await pause(beforePress)
+        try await pause(beforePress, while: "a press")
         var held: CGEventFlags = []
         for (flag, code) in modifiers {
             held.insert(flag)
@@ -105,7 +105,7 @@ public enum Keyboard {
     /// Types text a character at a time, each with its own key down and up, as
     /// System Events' keystroke does: the page searches for every one.
     public static func type(_ text: String) async throws {
-        try await pause(beforePress)
+        try await pause(beforePress, while: "a press")
         let source = CGEventSource(stateID: .hidSystemState)
         for unit in text.utf16 {
             var character = unit

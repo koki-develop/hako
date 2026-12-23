@@ -27,11 +27,13 @@ public func wait(
     for what: String,
     in hako: Hako? = nil,
     timeout: Duration = patience,
+    every: Duration = .milliseconds(500), steady: Bool = false,
     seen: @autoclosure () -> String = "",
     until done: () throws -> Bool
 ) async throws {
     let clock = ContinuousClock()
     let end = clock.now + timeout
+    var interval: Duration = steady ? every : .milliseconds(50)
     while true {
         if let hako, !hako.isRunning {
             throw CheckFailure("\(what): Hako is no longer running")
@@ -45,7 +47,12 @@ public func wait(
             throw CheckFailure(
                 "\(what) (not within \(timeout)\(instead.isEmpty ? "" : "; \(instead)"))")
         }
-        try await pause(.milliseconds(500), while: what)
+        let step = fast ? min(every, interval) : every
+        interval = interval * 1.5
+        Ledger.add("wait", step)
+        do { try await Task.sleep(for: step) } catch {
+            throw CheckFailure("stopped while waiting for: \(what)")
+        }
     }
 }
 
@@ -62,13 +69,17 @@ public func holds(
     while clock.now < end {
         try check(hako.isRunning, "\(what): Hako is no longer running")
         try check(try condition(), what)
-        try await pause(interval, while: what)
+        Ledger.add("holds", interval)
+        do { try await Task.sleep(for: interval) } catch {
+            throw CheckFailure("stopped while waiting for: \(what)")
+        }
     }
     say("ok: \(what)")
 }
 
 /// Sleeps, and says what it was waiting for when the test is stopped meanwhile.
 public func pause(_ duration: Duration, while what: String = "a pause") async throws {
+    Ledger.add(what == "a press" ? "press" : "pause", duration)
     do {
         try await Task.sleep(for: duration)
     } catch {
@@ -76,11 +87,42 @@ public func pause(_ duration: Duration, while what: String = "a pause") async th
     }
 }
 
+/// Probe: whether to wait as short as it goes.
+public let fast = ProcessInfo.processInfo.environment["HAKO_PROBE_FAST"] == "1"
+
+/// Probe: where the time goes.
+public enum Ledger {
+    nonisolated(unsafe) static var seconds: [String: Double] = [:]
+    nonisolated(unsafe) static var counts: [String: Int] = [:]
+    static let lock = NSLock()
+    static let start = Date()
+    static func add(_ name: String, _ duration: Duration) {
+        add(
+            name,
+            Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18)
+    }
+    static func add(_ name: String, _ value: Double) {
+        lock.withLock {
+            seconds[name, default: 0] += value
+            counts[name, default: 0] += 1
+        }
+    }
+    public static func line() -> String {
+        lock.withLock {
+            "LEDGER " + String(format: "%.1f", Date().timeIntervalSince(start)) + " "
+                + seconds.keys.sorted().map {
+                    "\($0)=" + String(format: "%.1f", seconds[$0]!) + "/\(counts[$0]!)"
+                }.joined(separator: " ")
+        }
+    }
+}
+
 /// Writes a line to standard error, and to the file `HAKO_CHECKS_PROGRESS` names
 /// when it names one: `swift test` shows what the tests write only once they
 /// end, and nothing when they are stopped.
 public func say(_ line: String) {
-    let data = Data((line + "\n").utf8)
+    let data = Data(
+        (String(format: "[%.2f] ", Date().timeIntervalSince(Ledger.start)) + line + "\n").utf8)
     FileHandle.standardError.write(data)
     if let path = ProcessInfo.processInfo.environment["HAKO_CHECKS_PROGRESS"] {
         if !FileManager.default.fileExists(atPath: path) {

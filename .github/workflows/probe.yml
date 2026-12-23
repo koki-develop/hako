@@ -1,0 +1,76 @@
+# A probe, not for merge: where the time of the checks of the app goes, and
+# whether checks built on one Mac run on another.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-ovvryr]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: probe/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-checks
+          path: checks.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  run:
+    needs: build
+    name: run (${{ matrix.shard }}, fast ${{ matrix.fast }})
+    permissions:
+      contents: read
+      actions: read # for the app of another run
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { shard: 2, fast: 0, rounds: 1 }
+          - { shard: 2, fast: 1, rounds: 2 }
+          - { shard: 3, fast: 1, rounds: 2 }
+    env:
+      HAKO_PROBE_FAST: ${{ matrix.fast }}
+      HAKO_COMMIT: b33adfba28acb4f9891a140d4a335e54ba9547fa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: probe-checks
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-macos-arm64
+          path: dmg
+          run-id: 51336144292
+          github-token: ${{ github.token }}
+      - run: probe/run.sh "$SHARD" "$ROUNDS"
+        timeout-minutes: 22
+        env:
+          SHARD: ${{ matrix.shard }}
+          ROUNDS: ${{ matrix.rounds }}

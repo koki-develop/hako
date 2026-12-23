@@ -4,6 +4,11 @@ import Foundation
 /// with an error.
 @discardableResult
 public func run(_ tool: String, _ arguments: [String], input: String? = nil) throws -> String {
+    let began = Date()
+    defer {
+        Ledger.add(
+            tool.hasSuffix("osascript") ? "osascript" : "tool", Date().timeIntervalSince(began))
+    }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: tool)
     process.arguments = arguments
