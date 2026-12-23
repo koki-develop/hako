@@ -137,6 +137,7 @@ pub fn run() {
             remember(app, &remembered);
             items::refresh(app);
             launcher::finish(app);
+            clipboard::try_out(app);
             // The user who opens Hako wants the launcher. One who updates it
             // is at work in another app.
             if !at_login && !after_update {

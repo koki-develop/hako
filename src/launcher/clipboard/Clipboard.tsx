@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { type Action, Actions } from "../Actions";
@@ -91,6 +92,25 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
   }, [first, search]);
 
   useKeepFocus(inputRef, true);
+
+  // TRIAL
+  const since = useRef(0);
+  const say = useRef((what: string) => {
+    const from = since.current;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const ms = (performance.now() - from).toFixed(1);
+        void invoke("record_page_error", { message: `TRIAL ${what}: ${ms} ms` });
+      }),
+    );
+  });
+  useEffect(() => say.current(`listed after a key, text of ${listed.query.length}`), [listed]);
+  useEffect(() => say.current(`read after a key, ${read?.clip?.text.length}`), [read]);
+  useEffect(() => {
+    const stamp = () => (since.current = performance.now());
+    document.addEventListener("keydown", stamp, true);
+    return () => document.removeEventListener("keydown", stamp, true);
+  }, []);
 
   // Reads the whole of the selected clip, with what the text finds in it marked.
   const selected = selectedClip(listed);

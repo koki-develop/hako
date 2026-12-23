@@ -82,6 +82,15 @@ impl Hotkey {
         command: false,
     };
 
+    /// TRIAL
+    pub const SHIFT_COMMAND_V: Hotkey = Hotkey {
+        key: 9,
+        control: false,
+        option: false,
+        shift: true,
+        command: true,
+    };
+
     pub fn has_modifiers(&self) -> bool {
         self.control || self.option || self.shift || self.command
     }
