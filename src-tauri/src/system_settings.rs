@@ -273,13 +273,41 @@ mod tests {
         // The one whose name says whether the Mac has a battery.
         assert!(has("Battery") || has("Energy"), "{names:?}");
 
+        // One nobody drew has the icon macOS gives any extension.
+        let mut pictures = std::collections::HashSet::new();
         for wanted in settings.listing().unwrap().icons() {
             let subject = wanted.subject.clone();
             let (done, said) = std::sync::mpsc::channel();
             icons.answer(Some(wanted), move |response| {
-                let _ = done.send(response.status().is_success());
+                let _ = done.send(response);
             });
-            assert_eq!(said.recv(), Ok(true), "the icon of {subject:?}");
+            let response = said.recv().unwrap();
+            assert!(response.status().is_success(), "no icon of {subject:?}");
+            assert!(
+                pictures.insert(response.into_body()),
+                "{subject:?} has the icon of another pane"
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finds_the_name_of_each_pane_in_japanese_and_in_english() {
+        // As the runner is in English, the language of Hako there is too.
+        let prefer = |available: &[String], language| match language {
+            read::Language::Own => available.iter().find(|name| *name == "ja").cloned(),
+            read::Language::English => platform::preferred(available, language),
+        };
+        let panes = with_pool(|| read::panes(Path::new(PANES), &prefer));
+        assert!(!panes.is_empty());
+        for pane in &panes {
+            let named = pane.faces.iter().filter_map(|face| face.name.as_ref());
+            assert!(
+                named.chain([&pane.name]).any(|name| name.english.is_some()),
+                "{} is only {:?}",
+                pane.id,
+                pane.name
+            );
         }
     }
 }

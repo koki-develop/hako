@@ -375,10 +375,8 @@ pub fn changed(app: &AppHandle) {
 /// The items `query` finds, best first, and whether they were looked for among
 /// all there are.
 #[tauri::command]
-pub fn search_items(items: State<Items>, query: String) -> Answer {
-    // When it cannot be told, the list is left as if it were seen.
-    let seen = launcher::is_visible().unwrap_or(true);
-    items.search(&query, usage::now(), seen)
+pub fn search_items(app: AppHandle, items: State<Items>, query: String) -> Answer {
+    items.search(&query, usage::now(), launcher::is_seen(&app))
 }
 
 /// Runs the item with `id`, which has to be one a search returned, and

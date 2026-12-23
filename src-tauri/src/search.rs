@@ -2,6 +2,7 @@
 //! order, not necessarily next to each other (slk finds Slack). Pure, no Tauri
 //! types.
 
+use nucleo_matcher::chars::{normalize, to_lower_case};
 use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization, Pattern};
 use std::cmp::Reverse;
 
@@ -185,15 +186,13 @@ impl NameOrder {
     }
 }
 
-/// The words of a query, each to be found on its own, in the three ways a word
-/// is found.
+/// The words of a query, each to be found on its own: by its letters in order,
+/// not necessarily next to each other, or as it is.
 struct Words {
-    /// Its letters in order, not necessarily next to each other.
     letters: Pattern,
-    /// The word as it is, anywhere.
-    whole: Pattern,
-    /// The word as it is, at the start.
-    start: Pattern,
+    /// Each word, in lower case. The matcher has a way to find one as it is, but
+    /// it misses one that ends a name with other than ASCII letters.
+    whole: Vec<Vec<char>>,
     matcher: Matcher,
     buf: Vec<char>,
 }
@@ -202,14 +201,16 @@ impl Words {
     /// The words of `query`, or nothing when it has none.
     fn new(query: &str) -> Option<Words> {
         let query = key(query);
-        let letters = pattern(&query, AtomKind::Fuzzy);
+        let letters = pattern(&query);
         if letters.atoms.is_empty() {
             return None;
         }
         Some(Words {
             letters,
-            whole: pattern(&query, AtomKind::Substring),
-            start: pattern(&query, AtomKind::Prefix),
+            whole: query
+                .split_whitespace()
+                .map(|word| word.chars().map(to_lower_case).collect())
+                .collect(),
             matcher: Matcher::new(Config::DEFAULT),
             buf: Vec::new(),
         })
@@ -218,15 +219,19 @@ impl Words {
     /// Where `item` comes and how well it matches, if it does. `used` says
     /// whether it was used lately.
     fn find(&mut self, item: &impl Searchable, used: bool) -> Option<(Tier, u32)> {
-        let (way, tier, by_word) = match item.rank() {
-            Rank::First => (&self.letters, Tier::First, Tier::ByWord),
-            Rank::Inside => (&self.whole, Tier::Inside, Tier::ByWord),
-            Rank::FarInside => (&self.whole, Tier::FarInside, Tier::FarByWord),
+        let (as_it_is, tier, by_word) = match item.rank() {
+            Rank::First => (false, Tier::First, Tier::ByWord),
+            Rank::Inside => (true, Tier::Inside, Tier::ByWord),
+            Rank::FarInside => (true, Tier::FarInside, Tier::FarByWord),
         };
         let score = item
             .keys()
             .iter()
-            .filter_map(|key| way.score(Utf32Str::new(key, &mut self.buf), &mut self.matcher))
+            .filter(|key| !as_it_is || self.whole.iter().all(|word| contains(key, word)))
+            .filter_map(|key| {
+                let key = Utf32Str::new(key, &mut self.buf);
+                self.letters.score(key, &mut self.matcher)
+            })
             .max();
         if let Some(score) = score {
             return Some((if used { Tier::First } else { tier }, score));
@@ -236,32 +241,47 @@ impl Words {
 
     /// Whether each word is in a name of `item` or starts one of its words. No
     /// score tells such items apart: they come by use and by name.
-    fn found_by_words(&mut self, item: &impl Searchable) -> bool {
-        let (matcher, buf) = (&mut self.matcher, &mut self.buf);
-        let mut any = |atom: &Atom, texts: &[String]| {
-            texts
-                .iter()
-                .any(|text| atom.score(Utf32Str::new(text, buf), matcher).is_some())
-        };
+    fn found_by_words(&self, item: &impl Searchable) -> bool {
         !item.words().is_empty()
-            && self
-                .whole
-                .atoms
-                .iter()
-                .zip(&self.start.atoms)
-                .all(|(whole, start)| any(start, item.words()) || any(whole, item.keys()))
+            && self.whole.iter().all(|word| {
+                item.words().iter().any(|text| starts_with(text, word))
+                    || item.keys().iter().any(|key| contains(key, word))
+            })
     }
 }
 
-/// The words of `query`, a key, each to be found in one way.
+/// Whether `word` is somewhere in `text`, a key, letter by letter.
+fn contains(text: &str, word: &[char]) -> bool {
+    text.char_indices()
+        .any(|(start, _)| starts_with(&text[start..], word))
+}
+
+/// Whether `text`, a key, starts with `word`. Case does not matter, and an accent
+/// matters only when it was typed, as for the matcher.
+fn starts_with(text: &str, word: &[char]) -> bool {
+    let mut letters = text.chars().map(to_lower_case);
+    word.iter().all(|&typed| {
+        letters
+            .next()
+            .is_some_and(|letter| letter == typed || normalize(letter) == typed)
+    })
+}
+
+/// The words of `query`, a key, each to be found by its letters.
 ///
 /// They are split here and not by `Pattern::new`, which splits at spaces
 /// alone and takes a backslash before one to join two words.
-fn pattern(query: &str, way: AtomKind) -> Pattern {
+fn pattern(query: &str) -> Pattern {
     let word = |word| {
         // The `false` keeps a backslash a letter, where `true` makes it an
         // escape.
-        Atom::new(word, CaseMatching::Ignore, Normalization::Smart, way, false)
+        Atom::new(
+            word,
+            CaseMatching::Ignore,
+            Normalization::Smart,
+            AtomKind::Fuzzy,
+            false,
+        )
     };
     let mut pattern = Pattern::default();
     pattern.atoms.extend(query.split_whitespace().map(word));
@@ -598,6 +618,46 @@ mod tests {
         let items = vec![item("Wi\u{2011}Fi", &[])];
         for query in ["wi-fi", "wifi", "Wi\u{2011}Fi", "Wi\u{2010}Fi"] {
             assert_eq!(names(&items, query), ["Wi\u{2011}Fi"], "{query}");
+        }
+    }
+
+    #[test]
+    fn finds_what_is_inside_by_a_word_wherever_it_is_in_the_name() {
+        for name in [
+            "Bluetooth共有",
+            "共有プリンタ",
+            "画面共有の設定",
+            "共有",
+            "Night Shiftのオプション",
+            "ダークノイズ",
+            "Use 802.1X",
+            "Wi‑Fi",
+            "Café",
+        ] {
+            for rank in [Rank::First, Rank::Inside, Rank::FarInside] {
+                let items = [ranked(rank, name, &[])];
+                let letters: Vec<char> = name.chars().collect();
+                for start in 0..letters.len() {
+                    for end in start + 1..=letters.len() {
+                        let part: String = letters[start..end].iter().collect();
+                        if part.trim().is_empty() {
+                            continue;
+                        }
+                        for query in [part.to_lowercase(), part.to_uppercase(), key(&part)] {
+                            assert_eq!(names(&items, &query), [name], "{query} {rank:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finds_accents_by_plain_letters_and_not_the_other_way() {
+        for rank in [Rank::First, Rank::Inside] {
+            let items = [ranked(rank, "Café", &[]), ranked(rank, "Cafe", &[])];
+            assert_eq!(names(&items, "cafe").len(), 2, "{rank:?}");
+            assert_eq!(names(&items, "CAFÉ"), ["Café"], "{rank:?}");
         }
     }
 

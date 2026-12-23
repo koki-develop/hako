@@ -234,12 +234,18 @@ pub fn toggle(app: &AppHandle, screen: Screen) {
 
 /// Whether the launcher is showing, or `None` when that cannot be told, which is
 /// recorded.
-pub fn is_visible() -> Option<bool> {
+fn is_visible() -> Option<bool> {
     panel::is_visible()
         .inspect_err(|error| {
             log::error!("failed to read whether the launcher is showing: {error}");
         })
         .ok()
+}
+
+/// Whether the user sees the launcher, or it cannot be told: while its page draws
+/// out of sight, its panel is on the screen as well. Called on the main thread.
+pub fn is_seen(app: &AppHandle) -> bool {
+    readiness(app).is_ready() && is_visible().unwrap_or(true)
 }
 
 /// Whether the launcher is showing, or cannot be told. It waits for the main
