@@ -82,18 +82,38 @@ extension Checks {
                 try await waitListed(hako) {
                     $0.names == ["two-copied"] && $0.selected == "two-copied"
                 }
-                let announcements = try await Announcements.start(hako)
                 try await Keyboard.press(.x, .maskCommand)
+                try await waitListed(hako) { $0.names.isEmpty }
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
+                try await openHistory(hako, listing: ["three-copied", "one-copied"])
+            }
+        }
+
+        @Test("that nothing is there, or found, is announced")
+        func announcesNothing() async throws {
+            try await withHistory { hako in
+                let announcements = try await Announcements.start(hako)
+                try await openHistory(hako, listing: [])
+                try await wait(
+                    for: "macOS is told that the history is empty", in: hako,
+                    seen: "\(announcements.texts)"
+                ) {
+                    announcements.texts == ["履歴はありません"]
+                }
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
+
+                try await copy("one-copied")
+                try await openHistory(hako, listing: ["one-copied"])
+                try await Keyboard.type("z")
                 try await waitListed(hako) { $0.names.isEmpty }
                 try await wait(
                     for: "macOS is told that nothing is found", in: hako,
                     seen: "\(announcements.texts)"
                 ) {
-                    announcements.texts == ["見つかりません"]
+                    announcements.texts == ["履歴はありません", "見つかりません"]
                 }
-                try await Keyboard.press(.escape)
-                try await Launcher.waitHidden(hako, "Escape hides it")
-                try await openHistory(hako, listing: ["three-copied", "one-copied"])
             }
         }
 

@@ -3,10 +3,10 @@ import { useAnnounce } from "./useAnnounce";
 
 const TEXT = "見つかりません";
 
-// Says that `query` finds nothing, in the place of the list and as tall as a list of
+// Says that nothing is found for what is `typed`, in the place of the list and as tall as a list of
 // one row.
-export function NothingFound({ shown, query }: { shown: boolean; query: string }) {
-  useAnnounce(shown ? TEXT : undefined, query);
+export function NothingFound({ shown, typed }: { shown: boolean; typed: string }) {
+  useAnnounce(shown ? TEXT : undefined, typed);
 
   return (
     shown && (

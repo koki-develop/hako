@@ -65,6 +65,8 @@ type Props = { first: First; changes: number; visible: boolean };
 // `changes` counts how often the history has changed.
 export function Clipboard({ first, changes, visible }: Props) {
   const [query, setQuery] = useState("");
+  // Whether an input method is composing what is typed.
+  const [composing, setComposing] = useState(false);
   const [listed, setListed] = useState<Listed>(() => fresh("", first.clips));
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -250,7 +252,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   const pointedAt = visible && selected ? rowId(selected) : undefined;
   usePointAt(inputRef, pointedAt);
   const nothing = nothingToShow(listed.answer);
-  useAnnounce(visible ? nothing : undefined, listed.query);
+  useAnnounce(visible && !composing ? nothing : undefined, query);
 
   return (
     <div className="launcher clipboard" data-pointer={pointerMoved ? "" : undefined}>
@@ -271,6 +273,8 @@ export function Clipboard({ first, changes, visible }: Props) {
           setQuery(event.target.value);
           void search(event.target.value);
         }}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
         onKeyDown={handleKeyDown}
         // The history is searched by typing into this input.
         // react-doctor-disable-next-line react-doctor/no-autofocus

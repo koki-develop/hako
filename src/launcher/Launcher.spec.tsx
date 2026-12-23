@@ -778,6 +778,15 @@ describe("has macOS announce that nothing is found", () => {
     expect(announced()).toEqual([]);
   });
 
+  test("but not while the search for the next letter runs", async () => {
+    await type("z");
+    await pass(1399);
+    answer = () => new Promise(() => {});
+    await type("");
+    await pass(1399);
+    expect(announced()).toEqual([]);
+  });
+
   test("but not of what is being composed, until it is done", async () => {
     fireEvent.compositionStart(searchInput());
     await type("めm");

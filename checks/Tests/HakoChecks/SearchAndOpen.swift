@@ -41,7 +41,7 @@ extension Checks {
                 try await waitView(hako, "the Finder is listed") {
                     $0.input == "finder" && $0.selected == "Finder"
                 }
-                try await Keyboard.type("zz")
+                try await Keyboard.type("z")
                 try await wait(
                     for: "macOS is told that nothing is found", in: hako,
                     seen: "\(announcements.texts)"

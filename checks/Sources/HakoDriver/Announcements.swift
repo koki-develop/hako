@@ -48,7 +48,9 @@ public final class Announcements: Sendable {
                 let added = AXObserverAddNotification(
                     observer, app, "AXAnnouncementRequested" as CFString,
                     Unmanaged.passUnretained(self).toOpaque())
-                heard.withLock { $0.hears = added == .success }
+                heard.withLock {
+                    $0.hears = added == .success || added == .notificationAlreadyRegistered
+                }
             }
             CFRunLoopRunInMode(.defaultMode, 0.2, false)
         }

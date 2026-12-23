@@ -482,6 +482,25 @@ test("has macOS announce an empty history once it is on the screen, and not once
   expect(announced()).toEqual(["履歴はありません"]);
 });
 
+test("has macOS announce that the history cannot be opened", async () => {
+  state = "failed";
+  await openHistory();
+  await pass(1400);
+  expect(announced()).toEqual(["履歴を開けません"]);
+});
+
+test("has macOS announce nothing while an input method composes, until it is done", async () => {
+  await openHistory();
+  fireEvent.compositionStart(input());
+  await type("領収書");
+  await pass(10_000);
+  expect(announced()).toEqual([]);
+
+  await act(async () => void fireEvent.compositionEnd(input()));
+  await pass(1400);
+  expect(announced()).toEqual(["見つかりません"]);
+});
+
 test("says the app it was copied from and when, or when alone once the app is gone", async () => {
   history[1].app = null;
   await openHistory();
