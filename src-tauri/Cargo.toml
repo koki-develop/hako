@@ -114,6 +114,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGEventSource",
   "CGEventTypes",
   "CGGeometry",
+  "CGImage",
   "CGSession",
   "CGWindow",
   "libc",
@@ -124,6 +125,13 @@ objc2-core-services = { version = "=0.3.2", default-features = false, features =
   "AE",
   "AERegistry",
   "AppleEvents",
+] }
+objc2-image-io = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CGImageDestination",
+  "CGImageProperties",
+  "CGImageSource",
+  "objc2-core-graphics",
 ] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
   "std",
@@ -146,7 +154,10 @@ objc2-security = { version = "=0.3.2", default-features = false, features = [
 
 # What only the tests on macOS draw with.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSColor"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSColor",
+  "NSColorSpace",
+] }
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to
 # standard output or error, where nothing keeps them.

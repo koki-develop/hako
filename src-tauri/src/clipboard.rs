@@ -2,16 +2,23 @@
 //!
 //! Hako itself looks only at how often the clipboard changed (`watch.rs`), and a
 //! process of its own reads each copy (`read.rs`, started by `recorder.rs`).
-//! What was read is written in the history (`history.rs`) by `keeper.rs`.
+//! What was read is written in the history (`history.rs`) by `keeper.rs`, and
+//! images are made smaller for the list after that (`convert.rs`).
 //! Nothing starts it yet: the history begins once there is a window to see it
-//! in and remove from.
+//! in and remove from, which `screen.rs` is for.
 
+mod convert;
 mod history;
+mod image;
 mod keeper;
+mod kind;
 mod message;
 mod platform;
 mod read;
 mod recorder;
+pub mod screen;
+mod search;
+mod shown;
 mod watch;
 
 use std::path::Path;
@@ -19,6 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+pub use convert::convert_if_asked;
 pub use read::read_if_asked;
 
 use history::{History, TeamKeychain};
@@ -46,9 +54,11 @@ struct Following {
 #[expect(dead_code, reason = "the clipboard history is to start it")]
 impl Clipboard {
     /// Keeps each copy made from now on in the history that `open` opens, on a
-    /// thread of its own. Called on the main thread.
+    /// thread of its own, and tells `converted` the number of each clip that has
+    /// a new smaller image. Called on the main thread.
     pub fn follow(
         open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
+        converted: impl Fn(i64) + Send + 'static,
     ) -> std::io::Result<Clipboard> {
         let executable = std::env::current_exe()?;
         let stopped = Arc::new(AtomicBool::new(false));
@@ -57,8 +67,16 @@ impl Clipboard {
             move || stopped.store(true, Ordering::Relaxed)
         };
         let recorder = Recorder::new(
-            move |count| recorder::this_executable(&executable, count),
-            keeper::keep_in(open, stop),
+            {
+                let executable = executable.clone();
+                move |count| recorder::this_executable(&executable, count)
+            },
+            keeper::keep_in(
+                open,
+                move || convert::this_executable(&executable),
+                converted,
+                stop,
+            ),
         );
         let following = Arc::new(Mutex::new(Following {
             stopped,

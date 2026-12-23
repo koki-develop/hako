@@ -44,7 +44,7 @@ impl Action {
         match self {
             Action::Launcher => {
                 log::info!("the hotkey of the launcher was pressed");
-                launcher::toggle(app);
+                launcher::toggle(app, launcher::Screen::Items);
             }
         }
     }

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import HakoDriver
 import Testing
 
@@ -46,8 +46,46 @@ extension Checks {
             }
         }
 
-        /// The Finder copies the names of the files as text too.
-        @Test("files copied in the Finder are not text")
+        @Test("a picture of the screen that macOS copies is read as an image")
+        func screenshot() async throws {
+            try await withTidyDesktop {
+                let copy = try await ReadCopy.after("a picture of the screen") {
+                    try run("/usr/sbin/screencapture", ["-c", "-x"])
+                }
+                try check(copy.end == "whole", "it is read whole, not \(copy)")
+                try check(copy.images.count == 1, "it is one image, not \(copy)")
+                // What the clipboard has, and not what macOS makes of it.
+                let copied = NSPasteboard.general.pasteboardItems?.first?
+                    .data(forType: .init(copy.images[0].form))
+                try check(copy.images[0].data == copied, "it is not as it was copied: \(copy)")
+                let screen = try #require(CGDisplayCopyDisplayMode(CGMainDisplayID()))
+                try check(
+                    copy.images[0].width == screen.pixelWidth
+                        && copy.images[0].height == screen.pixelHeight,
+                    "it is as large as the screen, not \(copy)")
+            }
+        }
+
+        /// In which form is for the browser to say: Safari gives a TIFF, and a newer
+        /// one may give the image as it was.
+        @Test("an image copied in the browser is read as an image")
+        func imageInBrowser() async throws {
+            try await withTidyDesktop {
+                try await Browser.open(png: try image())
+                let copy = try await ReadCopy.after("a copy of an image in the browser") {
+                    try await Keyboard.press(.c, .maskCommand)
+                }
+                try check(copy.end == "whole", "it is read whole, not \(copy)")
+                try check(copy.images.count == 1, "it is one image, not \(copy)")
+                try check(
+                    copy.images[0].width == 40 && copy.images[0].height == 30,
+                    "it is as large as the browser shows it, not \(copy)")
+            }
+        }
+
+        /// The Finder copies the names of the files as text too, and on some Macs
+        /// the icon of a file as an image.
+        @Test("files copied in the Finder are neither text nor images")
         func finder() async throws {
             try await withTidyDesktop {
                 let folder = FileManager.default.temporaryDirectory
@@ -57,14 +95,17 @@ extension Checks {
                 for name in ["one.txt", "two.txt"] {
                     try Data(name.utf8).write(to: folder.appending(path: name))
                 }
+                try image().write(to: folder.appending(path: "three.png"))
                 try run("/usr/bin/open", [folder.path])
                 try await wait(for: "the Finder shows the folder with the files") {
                     Desktop.finderWindows() > 0
                 }
                 try Desktop.activateFinder()
                 let copy = try await ReadCopy.after("a copy in the Finder", copyAll)
-                try check(copy.end == "not_text", "the files are left, not \(copy)")
-                try check(copy.forms.isEmpty, "nothing of them is read, not \(copy)")
+                try check(copy.end == "not_kept", "the files are left, not \(copy)")
+                try check(
+                    copy.forms.isEmpty && copy.images.isEmpty,
+                    "nothing of them is read, not \(copy)")
             }
         }
 
@@ -124,6 +165,15 @@ private let pageThatCopies = """
     }, 100);
     </script>
     """
+
+/// A PNG of 40 by 30 pixels.
+private func image() throws -> Data {
+    let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)
+    return try #require(bitmap?.representation(using: .png, properties: [:]))
+}
 
 /// Selects and copies all there is in the app in front.
 private func copyAll() async throws {

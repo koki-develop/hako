@@ -2,7 +2,10 @@ mod apps;
 mod autostart;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "nothing records what is copied yet (DEV-420)")
+    expect(
+        dead_code,
+        reason = "nothing starts the clipboard history yet (DEV-420)"
+    )
 )]
 mod clipboard;
 mod commands;
@@ -59,8 +62,9 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
-    // Before anything of an app: this process is there to read the clipboard.
-    if clipboard::read_if_asked(std::env::args()) {
+    // Before anything of an app: this process is there to read the clipboard, or
+    // to convert an image from it.
+    if clipboard::read_if_asked(std::env::args()) || clipboard::convert_if_asked(std::env::args()) {
         return;
     }
     // Every source of the launcher's items is registered here.
@@ -78,6 +82,7 @@ pub fn run() {
             vec![Box::new(apps), Box::new(commands::Commands::new())],
             usage,
         ))
+        .manage(clipboard::screen::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
         .manage(settings::window::State::default())
@@ -91,6 +96,12 @@ pub fn run() {
             launcher::resize_launcher,
             launcher::launcher_ready,
             launcher::launcher_drawn,
+            launcher::launcher_turned,
+            clipboard::screen::first_clips,
+            clipboard::screen::search_clips,
+            clipboard::screen::read_clip,
+            clipboard::screen::delete_clip,
+            clipboard::screen::delete_all_clips,
             items::search_items,
             items::run_item,
             logging::record_page_error,
@@ -138,7 +149,7 @@ pub fn run() {
             // The user who opens Hako wants the launcher. One who updates it
             // is at work in another app.
             if !at_login && !after_update {
-                launcher::show(app);
+                launcher::show(app, launcher::Screen::Items);
             }
             Ok(())
         });
@@ -163,7 +174,7 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::come_forward(app)
         {
-            launcher::show(app);
+            launcher::show(app, launcher::Screen::Items);
         }
     });
     #[cfg(not(target_os = "macos"))]
