@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.0](https://github.com/koki-develop/hako/compare/v0.3.0...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* add an encrypted place for the clipboard history ([#82](https://github.com/koki-develop/hako/issues/82)) ([e4c22be](https://github.com/koki-develop/hako/commit/e4c22be6c9774cf665f1019f71155dacceb64180))
+* choose the hotkey of the launcher in the settings ([#65](https://github.com/koki-develop/hako/issues/65)) ([c2de8d0](https://github.com/koki-develop/hako/commit/c2de8d029a8b22b37bf1d1c4bbdeab71549eb3a2))
+* tell VoiceOver which item the launcher has selected ([#64](https://github.com/koki-develop/hako/issues/64)) ([563553d](https://github.com/koki-develop/hako/commit/563553d546c1811004e39a109bd676231441fc8f))
+* welcome the user on the first start ([#86](https://github.com/koki-develop/hako/issues/86)) ([93b36a6](https://github.com/koki-develop/hako/commit/93b36a67ffee1cbe6584817f6b0d4ebad6330552))
+
+
+### Bug Fixes
+
+* **deps:** update tauri monorepo ([#40](https://github.com/koki-develop/hako/issues/40)) ([3f9d0ef](https://github.com/koki-develop/hako/commit/3f9d0ef187c811c65570eeebc92ba7b8b818f7d8))
+* keep the keyboard in the launcher on Tab and ignore right clicks ([#85](https://github.com/koki-develop/hako/issues/85)) ([b238bb2](https://github.com/koki-develop/hako/commit/b238bb25c6eaf02d63b9d0009d47e85c5b9c9431))
+* show whether macOS starts Hako at login as macOS has it ([#83](https://github.com/koki-develop/hako/issues/83)) ([c33c1f6](https://github.com/koki-develop/hako/commit/c33c1f6be6889724a6468134af3317667b32c0bd))
+
 ## [0.3.0](https://github.com/koki-develop/hako/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
