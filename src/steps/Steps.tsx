@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { onStepsChanged, readSteps, stepsDrawn, type StepsTo } from "./backend";
-import { Hako, Press, Sign, Then } from "./parts";
+import { Hako, Press, Sign, Warnings } from "./parts";
 
 type Step = { key: string; shows: ReactNode };
 type Said = { heading: string; line?: string; steps?: Step[] };
@@ -15,30 +15,49 @@ const add: Step[] = [
     shows: (
       <>
         <Sign of="plus" />
-        <Then />
-        <Hako />
+        を押して
+        <Hako /> を選ぶ
       </>
     ),
   },
-  { key: "all apps", shows: <Press>システム保護を上書き</Press> },
+  {
+    key: "all apps",
+    shows: (
+      <>
+        <Press>システム保護を上書き</Press>
+        を押す
+      </>
+    ),
+  },
   {
     key: "each warning",
     shows: (
       <>
-        <Press alarming>OK</Press>5回
+        5つの項目の
+        <Press alarming>OK</Press>
+        をすべて押す
+        <Warnings />
       </>
     ),
   },
-  { key: "allow", shows: <Press alarming>システムとアプリの保護の上書きを許可</Press> },
+  {
+    key: "allow",
+    shows: (
+      <>
+        <Press alarming>システムとアプリの保護の上書きを許可</Press>
+        を押す
+      </>
+    ),
+  },
 ];
 
 const remove: Step = {
   key: "remove",
   shows: (
     <>
-      <Hako />
-      <Then />
+      <Hako /> を選んで
       <Sign of="minus" />
+      を押す
     </>
   ),
 };
