@@ -166,7 +166,9 @@ export function Clipboard({ first, changes, visible }: Props) {
         { name: "キャンセル", run: () => setOpen({ ...open, of: "clip" }) },
       ];
     }
-    const { clip, styled } = open;
+    const { clip } = open;
+    // It may be read only once the actions are open.
+    const styled = open.styled || (selected?.id === clip.id && whole?.styled === true);
     const takes = TAKES.filter(({ how }) => how !== "pasteTextAlone" || styled);
     return [
       ...takes.map(({ how, name, shortcut }) => ({

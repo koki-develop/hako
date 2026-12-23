@@ -80,6 +80,10 @@ pub fn run() {
     {
         return;
     }
+    // Or to ask macOS about a permission.
+    if let Some(code) = permissions::answer_if_asked(std::env::args()) {
+        std::process::exit(code);
+    }
     // Every source of the launcher's items is registered here.
     let apps = apps::Apps::default();
     let icons = apps.clone();

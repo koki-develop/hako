@@ -2,9 +2,12 @@
 //! given, what macOS calls it there, and what pressing its switch does. macOS
 //! keeps them and tells nobody when one changes, so it is asked each time.
 
+mod control;
 mod platform;
 pub mod steps;
 mod waiting;
+
+pub use control::answer_if_asked;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -12,12 +15,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::system::{self, Version};
-use crate::{clipboard, preferences, windows};
+use crate::system::{self, Version, on_main_thread};
+use crate::{clipboard, windows};
+use control::Control;
 use steps::Steps;
-
-/// Where Hako keeps that it had macOS ask for [`Permission::ControlApps`] once.
-const ASKED: &str = "askedToControlApps";
 
 /// The macOS that has the user add an app by hand to let it control others, and
 /// lets them allow it for some apps alone.
@@ -40,7 +41,7 @@ pub struct Needed(Mutex<&'static [Permission]>);
 type Next = Box<dyn FnOnce(&AppHandle) + Send>;
 
 /// Something macOS lets an app do only once the user allows it. One is added
-/// here, in what follows and in the page (`src/welcome/Permissions.tsx`).
+/// here, in what follows and in the page (`src/Permissions.tsx`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
@@ -87,29 +88,15 @@ pub struct State {
     given: bool,
 }
 
-/// The apps the user lets Hako control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-enum Control {
-    None,
-    /// Some alone, which macOS allows from [`ADDED_BY_HAND`] on. Hako pastes into
-    /// any, so it does with that as with none.
-    Some,
-    All,
-}
-
-/// What macOS does with permissions, and what Hako remembers of it.
+/// What macOS does with permissions.
 trait Mac {
     fn version(&self) -> Version;
     fn control(&self) -> Control;
     fn access(&self) -> clipboard::Access;
-    /// Has macOS ask the user, unless Hako is in its list already.
+    /// Has macOS ask the user, which leads them to System Settings before
+    /// [`ADDED_BY_HAND`]. From then on it lists Hako among the apps that asked
+    /// lately, for the user to add from there.
     fn ask_to_control_apps(&self);
-    fn asked_to_control_apps(&self) -> bool;
-    fn remember_asking(&self);
-    /// Has macOS list Hako among the apps that asked lately, for the user to
-    /// add from there.
-    fn request_to_control_apps(&self);
     /// Has macOS ask the user, and does what is left once they answered.
     fn ask_to_read_clipboard(&self, then: fn(&Self));
     fn open_settings(&self, permission: Permission);
@@ -144,18 +131,13 @@ fn press(mac: &impl Mac, permission: Permission) {
     }
     match permission {
         Permission::ControlApps if mac.version() >= ADDED_BY_HAND => {
-            mac.request_to_control_apps();
+            mac.ask_to_control_apps();
             lead_to_settings(mac, permission);
         }
         Permission::ControlApps => {
-            // Asked again too: macOS asks once more when the user has taken Hako
-            // off its list, and otherwise does nothing.
+            // It asks each time until the permission is given, also a user who
+            // said no.
             mac.ask_to_control_apps();
-            if mac.asked_to_control_apps() {
-                mac.open_settings(permission);
-            } else {
-                mac.remember_asking();
-            }
             mac.wait_for(permission);
         }
         Permission::ReadClipboard if mac.access() == clipboard::Access::NotAskedYet => {
@@ -206,7 +188,7 @@ impl Mac for Here {
     }
 
     fn control(&self) -> Control {
-        platform::control()
+        control::known()
     }
 
     fn access(&self) -> clipboard::Access {
@@ -214,21 +196,7 @@ impl Mac for Here {
     }
 
     fn ask_to_control_apps(&self) {
-        platform::ask_to_control_apps();
-    }
-
-    fn asked_to_control_apps(&self) -> bool {
-        preferences::read(ASKED).unwrap_or(false)
-    }
-
-    fn remember_asking(&self) {
-        if let Err(error) = preferences::write(ASKED, &true) {
-            log::error!("failed to remember that macOS asked for a permission: {error}");
-        }
-    }
-
-    fn request_to_control_apps(&self) {
-        platform::request_to_control_apps();
+        control::ask();
     }
 
     fn ask_to_read_clipboard(&self, then: fn(&Self)) {
@@ -255,16 +223,23 @@ impl Mac for Here {
 }
 
 /// The permissions the window asks for as they are: what is needed where one is
-/// missing, and all of them on the first start. On the main thread, as the
-/// clipboard has to be asked there.
+/// missing, and all of them on the first start.
 #[tauri::command]
-pub fn read_permissions(app: AppHandle, window: WebviewWindow) -> Vec<State> {
-    let needed = if window.label() == LABEL {
-        *needed(&app)
-    } else {
-        &Permission::ALL
-    };
-    read(&Here::new(&app, window.label()), needed)
+pub async fn read_permissions(app: AppHandle, window: WebviewWindow) -> Result<Vec<State>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        control::look();
+        let here = Here::new(&app, window.label());
+        let needed = if window.label() == LABEL {
+            *needed(&app)
+        } else {
+            &Permission::ALL
+        };
+        // The clipboard has to be asked there.
+        on_main_thread(&app, move || read(&here, needed))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "Hako is quitting".to_owned())
 }
 
 /// The user pressed the switch of the permission in the window.
@@ -280,7 +255,21 @@ pub fn leave_permissions(app: AppHandle) {
     steps::stop_waiting(&app);
 }
 
-/// Whether the user gave these permissions. On the main thread.
+/// Asks macOS for the permissions as they are now, and does `then` on the main
+/// thread once it answered.
+pub fn once_read(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        control::look();
+        let handle = app.clone();
+        if let Err(error) = app.run_on_main_thread(move || then(&handle)) {
+            log::error!("failed to go on once the permissions were read: {error}");
+        }
+    });
+}
+
+/// Whether the user gave these permissions, as macOS said when Hako last asked
+/// ([`once_read`]). On the main thread.
 pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
     let here = Here::new(app, LABEL);
     needed.iter().all(|&permission| here.is_given(permission))
@@ -350,7 +339,7 @@ pub fn record() {
         "on macOS {}.{}, the apps Hako may control: {:?}",
         macos.major,
         macos.minor,
-        platform::control()
+        control::start()
     );
     if macos >= ADDED_BY_HAND && !platform::tells_all_apps_from_some() {
         log::error!("macOS cannot tell whether Hako may control all apps or some alone");
@@ -359,14 +348,13 @@ pub fn record() {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     use super::*;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Did {
         AskToControl,
-        RequestToControl,
         AskToRead,
         Open(Permission),
         Wait(Permission),
@@ -376,7 +364,6 @@ mod tests {
         version: Version,
         control: Control,
         access: clipboard::Access,
-        asked_to_control: Cell<bool>,
         did: RefCell<Vec<Did>>,
     }
 
@@ -386,7 +373,6 @@ mod tests {
                 version: Version::new(major, minor),
                 control: Control::None,
                 access: clipboard::Access::NotAskedYet,
-                asked_to_control: Cell::new(false),
                 did: RefCell::default(),
             }
         }
@@ -417,18 +403,6 @@ mod tests {
 
         fn ask_to_control_apps(&self) {
             self.did(Did::AskToControl);
-        }
-
-        fn asked_to_control_apps(&self) -> bool {
-            self.asked_to_control.get()
-        }
-
-        fn remember_asking(&self) {
-            self.asked_to_control.set(true);
-        }
-
-        fn request_to_control_apps(&self) {
-            self.did(Did::RequestToControl);
         }
 
         fn ask_to_read_clipboard(&self, then: fn(&Self)) {
@@ -487,17 +461,15 @@ mod tests {
     }
 
     #[test]
-    fn macos_asks_first_and_system_settings_opens_from_the_second_time_on() {
+    fn macos_asks_and_leads_to_system_settings_each_time() {
         for (major, minor) in [(26, 7), (27, 2)] {
             let mac = Fake::on(major, minor);
-            let wait = Did::Wait(Permission::ControlApps);
-            assert_eq!(
-                mac.press(Permission::ControlApps),
-                [Did::AskToControl, wait]
-            );
-            let again = [Did::AskToControl, Did::Open(Permission::ControlApps), wait];
-            assert_eq!(mac.press(Permission::ControlApps), again);
-            assert_eq!(mac.press(Permission::ControlApps), again);
+            for _ in 0..2 {
+                assert_eq!(
+                    mac.press(Permission::ControlApps),
+                    [Did::AskToControl, Did::Wait(Permission::ControlApps)]
+                );
+            }
         }
     }
 
@@ -507,7 +479,7 @@ mod tests {
             assert_eq!(
                 Fake::on(major, minor).press(Permission::ControlApps),
                 [
-                    Did::RequestToControl,
+                    Did::AskToControl,
                     Did::Open(Permission::ControlApps),
                     Did::Wait(Permission::ControlApps),
                 ]
@@ -556,7 +528,7 @@ mod tests {
         assert_eq!(
             mac.press(Permission::ControlApps),
             [
-                Did::RequestToControl,
+                Did::AskToControl,
                 Did::Open(Permission::ControlApps),
                 Did::Wait(Permission::ControlApps),
             ]

@@ -253,6 +253,10 @@ mod imp {
         with(|launcher| Retained::into_super(Retained::into_super(launcher.panel.clone())))
     }
 
+    pub fn has_keyboard() -> Result<bool, String> {
+        with(|launcher| launcher.panel.isKeyWindow())
+    }
+
     /// Shows the launcher and gives it the keyboard.
     pub fn show() -> Result<(), String> {
         with(|launcher| {
@@ -482,7 +486,7 @@ mod imp {
 }
 
 #[cfg(target_os = "macos")]
-pub use imp::{content, window};
+pub use imp::{content, has_keyboard, window};
 pub use imp::{
     hide, hide_unseen, is_visible, make, place, redraw_shadow, set_height, show, show_unseen, width,
 };

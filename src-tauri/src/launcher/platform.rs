@@ -27,8 +27,8 @@ mod imp {
     use objc2::{MainThreadMarker, msg_send, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
-        NSApplicationDidResignActiveNotification, NSColor, NSGlassEffectView, NSView,
-        NSWindowDidResignKeyNotification, NSWorkspace,
+        NSApplicationDidResignActiveNotification, NSColor, NSGlassEffectView, NSRunningApplication,
+        NSView, NSWindowDidResignKeyNotification, NSWorkspace,
         NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSNotificationName};
@@ -41,67 +41,49 @@ mod imp {
     /// What adding an observer returns.
     type Observer = Retained<ProtocolObject<dyn NSObjectProtocol>>;
 
-    /// Hears one notification of macOS, once.
-    struct Once {
+    /// Hears one notification of macOS, for as long as this is kept.
+    struct Hearing {
         center: Retained<NSNotificationCenter>,
-        observer: Rc<RefCell<Option<Observer>>>,
+        observer: Observer,
     }
 
-    impl Once {
-        /// Calls `then` when `center` tells of it, on the main thread, where
+    impl Hearing {
+        /// Calls `then` each time `center` tells of it, on the main thread, where
         /// AppKit posts all that Hako asks for here.
-        fn new(
+        fn start(
             center: Retained<NSNotificationCenter>,
             name: &NSNotificationName,
             of: Option<&AnyObject>,
-            then: impl FnOnce() + 'static,
-        ) -> Once {
-            let then = Cell::new(Some(then));
-            let observer: Rc<RefCell<Option<Observer>>> = Rc::default();
-            let once = Once {
-                center: center.clone(),
-                observer: Rc::clone(&observer),
-            };
-            let heard = Once {
-                center: center.clone(),
-                observer: Rc::clone(&observer),
-            };
-            let block = RcBlock::new(move |_: NonNull<NSNotification>| {
-                // First, as the block may go with the observer.
-                let then = then.take();
-                heard.stop();
-                if let Some(then) = then {
-                    then();
-                }
-            });
+            then: impl Fn() + 'static,
+        ) -> Hearing {
+            let block = RcBlock::new(move |_: NonNull<NSNotification>| then());
             // SAFETY: the block runs on the main thread, as no queue is given,
             // and the object is of the type the notification is about.
-            let token = unsafe {
+            let observer = unsafe {
                 center.addObserverForName_object_queue_usingBlock(Some(name), of, None, &block)
             };
-            observer.replace(Some(token));
-            once
+            Hearing { center, observer }
         }
+    }
 
-        fn stop(&self) {
-            if let Some(observer) = self.observer.take() {
-                // SAFETY: it is what adding the observer returned.
-                unsafe { self.center.removeObserver((*observer).as_ref()) };
-            }
+    impl Drop for Hearing {
+        fn drop(&mut self) {
+            // SAFETY: it is what adding the observer returned.
+            unsafe { self.center.removeObserver((*self.observer).as_ref()) };
         }
     }
 
     /// Waiting for the app the user came from to have the keyboard.
     struct Leaving {
-        waits: Vec<Once>,
-        /// How many of them are not over.
-        left: usize,
+        number: u64,
+        _hears: Vec<Hearing>,
         then: Box<dyn FnOnce()>,
     }
 
     thread_local! {
         /// Used on the main thread alone.
         static LEAVING: RefCell<Option<Leaving>> = const { RefCell::new(None) };
+        static LEFT: Cell<u64> = const { Cell::new(0) };
     }
 
     /// Calls `then` on the main thread once the page has drawn what it holds
@@ -177,17 +159,28 @@ mod imp {
             then();
             return;
         }
+        let then = Cell::new(Some(then));
+        let hearing: Rc<RefCell<Option<Hearing>>> = Rc::default();
+        let heard = Rc::clone(&hearing);
         // SAFETY: the name is a constant of AppKit.
         let name = unsafe { NSApplicationDidResignActiveNotification };
-        Once::new(NSNotificationCenter::defaultCenter(), name, None, then);
+        let center = NSNotificationCenter::defaultCenter();
+        let started = Hearing::start(center, name, None, move || {
+            // First, as the block goes with it.
+            let then = then.take();
+            drop(heard.take());
+            if let Some(then) = then {
+                then();
+            }
+        });
+        hearing.replace(Some(started));
     }
 
-    /// Calls `then` once the launcher, which is about to hide, has lost the
-    /// keyboard: the app in front has it then. Where Hako itself is in front, as
-    /// when the user opened it from the Finder, another app has to come there
-    /// first.
-    pub fn once_left(then: impl FnOnce() + 'static) -> Result<(), String> {
-        stop_waiting_to_leave();
+    /// Calls `then` once another app has the keyboard after the launcher hid, which
+    /// is now unless Hako itself is in front, as when the user opened it from the
+    /// Finder: another app has to come there first then. Gives the number of the
+    /// wait.
+    pub fn once_left(then: impl FnOnce() + 'static) -> Result<u64, String> {
         let panel = panel::window()?;
         // SAFETY: the names are constants of AppKit.
         let (lost, came) = unsafe {
@@ -196,43 +189,55 @@ mod imp {
                 NSWorkspaceDidActivateApplicationNotification,
             )
         };
-        let center = NSNotificationCenter::defaultCenter();
-        let mut waits = vec![Once::new(center, lost, Some(&panel), one_is_over)];
-        if is_in_front() {
-            let center = NSWorkspace::sharedWorkspace().notificationCenter();
-            waits.push(Once::new(center, came, None, one_is_over));
-        }
+        let own = NSNotificationCenter::defaultCenter();
+        let of_apps = NSWorkspace::sharedWorkspace().notificationCenter();
+        let number = LEFT.get() + 1;
+        LEFT.set(number);
         LEAVING.replace(Some(Leaving {
-            left: waits.len(),
-            waits,
+            number,
+            _hears: vec![
+                Hearing::start(own, lost, Some(&panel), go_on_once_left),
+                Hearing::start(of_apps, came, None, go_on_once_left),
+            ],
             then: Box::new(then),
         }));
-        Ok(())
+        go_on_once_left();
+        Ok(number)
     }
 
-    fn one_is_over() {
-        let over = LEAVING.with_borrow_mut(|leaving| {
-            leaving.take_if(|leaving| {
-                leaving.left -= 1;
-                leaving.left == 0
-            })
-        });
-        if let Some(over) = over {
-            if is_in_front() {
-                log::error!("Hako is still in front after the launcher");
-            } else {
-                (over.then)();
-            }
+    fn go_on_once_left() {
+        log::info!(
+            "probe left: the launcher has the keyboard {:?}, Hako is frontmost {}, active {}",
+            panel::has_keyboard(),
+            is_frontmost(),
+            is_in_front()
+        );
+        if panel::has_keyboard().unwrap_or(true) || is_frontmost() {
+            return;
+        }
+        if let Some(leaving) = LEAVING.take() {
+            (leaving.then)();
         }
     }
 
-    /// Says whether it was still waiting.
-    pub fn stop_waiting_to_leave() -> bool {
-        let Some(leaving) = LEAVING.take() else {
-            return false;
-        };
-        leaving.waits.iter().for_each(Once::stop);
-        true
+    /// Whether Hako is the app macOS has in front. Hako itself counts as active for
+    /// as long as the launcher has the keyboard, and for a moment after.
+    pub fn is_frontmost() -> bool {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .is_none_or(|app| app == NSRunningApplication::currentApplication())
+    }
+
+    /// Says whether the wait with the number was still going on.
+    pub fn stop_leaving(number: u64) -> bool {
+        LEAVING
+            .with_borrow_mut(|leaving| leaving.take_if(|leaving| leaving.number == number))
+            .is_some()
+    }
+
+    /// The user is back in Hako.
+    pub fn stay() {
+        LEAVING.take();
     }
 
     /// Has macOS take Hako as an app that is not hidden, without bringing it to
@@ -304,6 +309,10 @@ mod imp {
         Ok(Material::None)
     }
 
+    pub fn is_frontmost() -> bool {
+        false
+    }
+
     pub fn is_in_front() -> bool {
         false
     }
@@ -312,17 +321,20 @@ mod imp {
         then();
     }
 
-    pub fn once_left(_then: impl FnOnce() + 'static) -> Result<(), String> {
-        Ok(())
+    pub fn once_left(_then: impl FnOnce() + 'static) -> Result<u64, String> {
+        Ok(0)
     }
 
-    pub fn stop_waiting_to_leave() -> bool {
+    pub fn stop_leaving(_number: u64) -> bool {
         false
     }
+
+    pub fn stay() {}
 
     pub fn unhide() {}
 }
 
 pub use imp::{
-    finish, is_in_front, once_drawn, once_left, once_not_in_front, stop_waiting_to_leave, unhide,
+    finish, is_frontmost, is_in_front, once_drawn, once_left, once_not_in_front, stay,
+    stop_leaving, unhide,
 };

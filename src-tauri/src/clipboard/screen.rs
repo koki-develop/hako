@@ -46,15 +46,19 @@ pub struct State {
 /// are given: Hako would be the app that what they take is pasted into.
 pub fn toggle(app: &AppHandle) {
     let screen = launcher::Screen::Clipboard;
-    if launcher::shows(app, screen)
-        || permissions::are_given(app, &NEEDED) && !permissions::is_open(app)
-    {
+    if launcher::shows(app, screen) {
         launcher::toggle(app, screen);
-    } else if permissions::are_given(app, &NEEDED) {
-        permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
-    } else {
-        permissions::open(app, &NEEDED);
+        return;
     }
+    permissions::once_read(app, move |app| {
+        if !permissions::are_given(app, &NEEDED) {
+            permissions::open(app, &NEEDED);
+        } else if permissions::is_open(app) {
+            permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
+        } else {
+            launcher::toggle(app, screen);
+        }
+    });
 }
 
 /// For a try on CI alone: keeps a history with a key that anyone can read here.

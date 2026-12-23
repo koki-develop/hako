@@ -60,30 +60,40 @@ mod imp {
     /// the main thread.
     pub fn printed(key: u16) -> Option<String> {
         MainThreadMarker::new()?;
-        // SAFETY: it is called on the main thread, as it asks for.
-        typed(
-            unsafe { TISCopyCurrentASCIICapableKeyboardLayoutInputSource() },
-            key,
-            0,
-        )
+        // SAFETY: it is called on the main thread, as it asks for, and the caller
+        // owns what a function with "Copy" in its name gives.
+        unsafe {
+            typed(
+                TISCopyCurrentASCIICapableKeyboardLayoutInputSource(),
+                key,
+                0,
+            )
+        }
     }
 
     /// What a key types while ⌘ is held, in the layout there is now. On the main
     /// thread.
     pub fn typed_with_command(key: u16) -> Option<String> {
         MainThreadMarker::new()?;
-        // SAFETY: it is called on the main thread, as it asks for.
-        typed(
-            unsafe { TISCopyCurrentKeyboardLayoutInputSource() },
-            key,
-            modifiers::COMMAND,
-        )
+        // SAFETY: it is called on the main thread, as it asks for, and the caller
+        // owns what a function with "Copy" in its name gives.
+        unsafe {
+            typed(
+                TISCopyCurrentKeyboardLayoutInputSource(),
+                key,
+                modifiers::COMMAND,
+            )
+        }
     }
 
     /// What a key types in the layout, which this lets go of, or nothing for one
     /// that types no letter. On the main thread.
-    fn typed(layout: *const CFType, key: u16, modifiers: u32) -> Option<String> {
-        // SAFETY: the caller owns what a function with "Copy" in its name gives.
+    ///
+    /// # Safety
+    ///
+    /// The layout is one the caller owns, or null.
+    unsafe fn typed(layout: *const CFType, key: u16, modifiers: u32) -> Option<String> {
+        // SAFETY: the caller owns it.
         let source = unsafe { CFRetained::from_raw(NonNull::new(layout.cast_mut())?) };
         // SAFETY: the property is a CFData, which lives as long as the source.
         let layout = unsafe {
@@ -178,7 +188,8 @@ mod imp {
             let layout = layouts.get(0).expect(name);
             key_of_paste(|key| {
                 let layout = CFRetained::into_raw(layout.clone());
-                typed(layout.as_ptr(), key, modifiers::COMMAND)
+                // SAFETY: the layout was given up right before.
+                unsafe { typed(layout.as_ptr(), key, modifiers::COMMAND) }
             })
         }
 

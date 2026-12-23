@@ -164,6 +164,7 @@ extension Checks {
         func steps() async throws {
             try await withHistory(allowed: false) { hako in
                 try await askTwice(hako)
+                try await SystemSettings.openControl()
                 try await wait(
                     for: "the steps show", in: hako, seen: Evidence.onScreenWindows()
                 ) { StepsWindow.window(of: hako) != nil }
@@ -204,52 +205,79 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "1text", in: hako, "it is pasted")
 
-                try await copy("other")
                 try await SystemSettings.letHakoControl(false)
+                try await pause(.seconds(2), while: "macOS tells of it")
                 try SystemSettings.quit()
                 try TextEdit.activate()
                 try await Keyboard.optionSpace()
                 try await PermissionsWindow.waitInFront(hako, "the permissions show again")
                 try check(Launcher.windows(of: hako).isEmpty, "the history does not show")
+                try check(ControlPrompt.buttons().isEmpty, "macOS does not ask by itself")
             }
         }
 
-        @Test("taking Hako off the list is noticed too")
-        func offTheList() async throws {
+        @Test("every change of the permission is noticed")
+        func changes() async throws {
             try await withHistory(allowed: false) { hako in
                 try await askTwice(hako)
-                try await SystemSettings.letHakoControl(true)
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
+                for on in [true, false, true] {
+                    try await SystemSettings.letHakoControl(on)
+                    try await pause(.seconds(3), while: "Hako looks")
+                    say("System Settings has \(on), \(PermissionsWindow.switches(of: hako))")
+                    try check(PermissionsWindow.switches(of: hako) == [on], "Hako notices \(on)")
                 }
-                try await SystemSettings.takeHakoOffTheList()
                 await attach(Evidence.collect(hako))
-                try await wait(for: "the switch turns off", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [false]
-                }
+                try await SystemSettings.takeHakoOffTheList()
+                try await pause(.seconds(3), while: "Hako looks")
+                try check(
+                    PermissionsWindow.switches(of: hako) == [false], "Hako is off the list")
+                try SystemSettings.quit()
+                try await TextEdit.typeInEmptyDocument("1")
+                try await Keyboard.optionSpace()
+                try await PermissionsWindow.waitInFront(hako, "the permissions show")
+                for _ in 1...2 { try await pressAndDeny(hako) }
             }
         }
     }
 }
 
-/// Opens the permissions and presses the switch, answers macOS with no, and presses
-/// it again, which opens System Settings.
+/// Opens the permissions, where macOS asks for nothing by itself, and presses the
+/// switch twice.
 private func askTwice(_ hako: Hako) async throws {
     try Permission.letSettingsChangeIt()
     try await Keyboard.optionSpace()
     try await PermissionsWindow.waitInFront(hako, "the permissions show")
-    for time in 1...2 {
-        try PermissionsWindow.pressSwitch(of: hako)
-        try await pause(.seconds(3), while: "macOS asks")
-        say("asked \(time): \(ControlPrompt.buttons())")
-        await attach(Evidence.collect(hako))
-        if !ControlPrompt.buttons().isEmpty { try ControlPrompt.deny() }
-        try await pause(.seconds(1), while: "macOS closes it")
+    try await pause(.seconds(2), while: "Hako looks at the permission")
+    try check(ControlPrompt.buttons().isEmpty, "macOS asks before the switch is pressed")
+    var asked = 0
+    for _ in 1...2 {
+        if try await pressAndDeny(hako) { asked += 1 }
     }
+    // Hako is on the list only once macOS has asked.
+    if asked == 0 { try Permission.turnOff() }
+}
+
+/// Presses the switch, and tells macOS no if it asks. Says whether it did.
+@discardableResult
+private func pressAndDeny(_ hako: Hako) async throws -> Bool {
+    try PermissionsWindow.pressSwitch(of: hako)
+    for _ in 1...16 {
+        try await pause(.milliseconds(500), while: "macOS asks")
+        guard ControlPrompt.buttons().contains("Deny") else { continue }
+        say("macOS asks")
+        await attach(Evidence.collect(hako))
+        try ControlPrompt.deny()
+        try await wait(for: "macOS stops asking", in: hako) { ControlPrompt.buttons().isEmpty }
+        return true
+    }
+    say("MACOS DID NOT ASK: \(ControlPrompt.buttons())")
+    return false
 }
 
 /// Starts Hako in the background, following the clipboard.
-private func withHistory(allowed: Bool = true, _ body: (Hako) async throws -> Void) async throws {
+private func withHistory(
+    allowed: Bool = true, _ body: (Hako) async throws -> Void
+) async throws {
     if allowed { try Permission.give() } else { try Permission.forget() }
     defer { try? Permission.forget() }
     try await withHako(japanese + ["--login"], start: .opened) { hako in

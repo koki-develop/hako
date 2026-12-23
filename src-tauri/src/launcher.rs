@@ -186,7 +186,7 @@ fn turned(app: &AppHandle, round: u64) {
 /// Whether a window of Hako is in front under the launcher, and has the keyboard
 /// once the launcher hides.
 pub fn is_over_a_window(app: &AppHandle) -> bool {
-    platform::is_in_front() && windows::is_any_open(app)
+    platform::is_frontmost() && windows::is_any_open(app)
 }
 
 /// Shows the launcher with the screen once a window of Hako that is closing is gone. When it is
@@ -228,16 +228,19 @@ pub fn hide(app: &AppHandle) {
 /// Hides the launcher, and calls `then` once the app the user came from has the
 /// keyboard. It never does when that takes long, as the user has gone on by then.
 pub fn leave(app: &AppHandle, then: impl FnOnce() + 'static) {
-    let left = platform::once_left(then);
-    if let Err(error) = left {
-        log::error!("failed to wait for the launcher to hide: {error}");
-    }
     hide(app);
+    let wait = match platform::once_left(then) {
+        Ok(wait) => wait,
+        Err(error) => {
+            log::error!("failed to wait for the launcher to hide: {error}");
+            return;
+        }
+    };
     let asked = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(LEAVE_WAIT);
-        let asked = asked.run_on_main_thread(|| {
-            if platform::stop_waiting_to_leave() {
+        let asked = asked.run_on_main_thread(move || {
+            if platform::stop_leaving(wait) {
                 log::error!(
                     "no app had the keyboard within {} ms after the launcher",
                     LEAVE_WAIT.as_millis()
@@ -420,6 +423,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn try_show(app: &AppHandle) -> Result<(), String> {
+    platform::stay();
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;

@@ -185,7 +185,7 @@ pub fn access() -> Access {
 /// from then on. What is read is let go. Returns once the user answered, or
 /// never when the app it was copied in hangs, so not on the main thread.
 pub fn ask_by_reading() {
-    platform::read_text();
+    platform::read_any();
 }
 
 fn record_access(access: Access) {

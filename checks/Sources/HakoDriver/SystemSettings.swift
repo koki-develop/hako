@@ -244,14 +244,26 @@ extension SystemSettings {
                         Accessibility.attribute(element, name) as? String == "Remove"
                     }
             })
-        else { throw CheckFailure("no button that removes") }
+        else { throw CheckFailure("no button that removes, but \(buttons())") }
         try press(button, "Remove")
         try await wait(for: "Hako is off the list", seen: Evidence.onScreenWindows()) {
             control("Hako_Title") == nil
         }
     }
 
-    private static func openControl() async throws {
+    /// The buttons there are, for a try that does not find one.
+    private static func buttons() -> [String] {
+        guard let app = process() else { return [] }
+        return PermissionsWindow.all("AXButton", in: AXUIElementCreateApplication(app)).map {
+            button in
+            ["AXTitle", "AXDescription", "AXIdentifier"]
+                .map { Accessibility.attribute(button, $0) as? String ?? "-" }
+                .joined(separator: "|")
+        }
+    }
+
+    /// Shows the list, once Hako is on it.
+    public static func openControl() async throws {
         try run(
             "/usr/bin/open",
             ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])

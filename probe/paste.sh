@@ -10,4 +10,7 @@ tests=()
 while IFS= read -r id; do tests+=("$id"); done < <(list_tests | grep /Pasting/)
 ((${#tests[@]} > 0)) || fail "there are no tests of pasting"
 restart_finder
-run_tests "${tests[@]}"
+failed=0
+(run_tests "${tests[@]}") || failed=1
+cargo test --manifest-path src-tauri/Cargo.toml --lib clipboard::platform 2>&1 | tail -n 60 || failed=1
+exit "$failed"

@@ -14,7 +14,7 @@ mod imp {
     use objc2_foundation::ns_string;
     use tauri::WebviewWindow;
 
-    use crate::permissions::Control;
+    use crate::permissions::control::Control;
     use crate::permissions::waiting::Settings;
     use crate::placement::Frame;
     use crate::system::listed;
@@ -27,6 +27,7 @@ mod imp {
         fn AXIsProcessTrustedWithOptions(options: &CFDictionary) -> u8;
     }
 
+    /// It is right as this process starts, and not once the user changed it since.
     pub fn control() -> Control {
         if is_trusted(false, all_apps()) {
             Control::All
@@ -37,16 +38,16 @@ mod imp {
         }
     }
 
+    /// Has macOS ask the user. From 27.3 on it lists Hako among the apps that
+    /// asked lately instead, for the user to add from there. Apps have come to be
+    /// listed after either way to ask, and Apple says of neither that it does so.
+    /// The second is for pressing keys alone, which System Settings has in the
+    /// same list.
     pub fn ask_to_control_apps() {
         is_trusted(true, all_apps());
-    }
-
-    /// Asks in both ways there are: apps have come to be listed after either, and
-    /// Apple says of neither that it does so. The second is for pressing keys
-    /// alone, which System Settings has in the same list.
-    pub fn request_to_control_apps() {
-        is_trusted(true, all_apps());
-        CGRequestPostEventAccess();
+        if tells_all_apps_from_some() {
+            CGRequestPostEventAccess();
+        }
     }
 
     pub fn tells_all_apps_from_some() -> bool {
@@ -146,7 +147,7 @@ mod imp {
 mod imp {
     use tauri::WebviewWindow;
 
-    use crate::permissions::Control;
+    use crate::permissions::control::Control;
     use crate::permissions::waiting::Settings;
 
     pub fn control() -> Control {
@@ -154,8 +155,6 @@ mod imp {
     }
 
     pub fn ask_to_control_apps() {}
-
-    pub fn request_to_control_apps() {}
 
     pub fn settings() -> Option<Settings> {
         None
@@ -171,6 +170,5 @@ mod imp {
 }
 
 pub use imp::{
-    ask_to_control_apps, control, keep_behind_on_click, request_to_control_apps, settings,
-    tells_all_apps_from_some,
+    ask_to_control_apps, control, keep_behind_on_click, settings, tells_all_apps_from_some,
 };
