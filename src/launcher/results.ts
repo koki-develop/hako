@@ -43,6 +43,12 @@ export function seen<Shown extends { view: View }>(
   return view === current.view ? current : { ...current, view };
 }
 
+// Whether the text typed finds nothing, whatever kinds of items there are. With no
+// text, nothing was looked for.
+export function findsNothing({ query, hits }: Results): boolean {
+  return query !== "" && hits.length === 0;
+}
+
 export function selectedHit(results: Results): Hit | undefined {
   return results.hits[results.view.selected];
 }

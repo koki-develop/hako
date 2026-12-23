@@ -38,7 +38,7 @@
 .no-actions {
   outline: 0;
   padding: 0 10px;
-  color: color-mix(in srgb, CanvasText 74%, transparent);
+  color: var(--quiet);
   font-size: 14px;
   line-height: 34px;
 }

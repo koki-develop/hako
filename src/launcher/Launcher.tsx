@@ -10,14 +10,10 @@ import {
   useState,
 } from "react";
 
-import { type Action, Actions } from "./Actions";
 import {
-  actOnItem,
   type Answer,
   type Hit,
   hideLauncher,
-  type ItemAction,
-  itemActions,
   launcherDrawn,
   onItemsChanged,
   onLauncherDraw,
@@ -27,9 +23,12 @@ import {
   runItem,
   searchItems,
 } from "./backend";
+import { ItemActions } from "./ItemActions";
 import { isComposing, isPressed, OPEN_ACTIONS, selectionStep } from "./keys";
 import { Listbox } from "./Listbox";
-import { answered, fresh, type Results, selectedHit } from "./results";
+import { NothingFound } from "./NothingFound";
+import { answered, findsNothing, fresh, type Results, selectedHit } from "./results";
+import { useItemActions } from "./useItemActions";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
@@ -44,15 +43,6 @@ const INPUT_HEIGHT = 60;
 // The window as tauri.conf.json sizes it needs no sizing.
 const SIZED = Promise.resolve();
 const LIST_ID = "hits";
-
-const ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger">> = {
-  quit: { name: "終了" },
-  forceQuit: { name: "強制終了", danger: true },
-};
-
-// The actions that are open, and the item they are for. It is the selected one for
-// as long as they are open, whatever the list does under them.
-type Open = { hit: Hit; actions: ItemAction[] };
 
 export type LauncherHandle = { empty: () => void };
 
@@ -73,20 +63,22 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const [visible, setVisible] = useState(false);
   // Whether the input says that its list is open.
   const [expanded, setExpanded] = useState(false);
-  const [open, setOpen] = useState<Open>();
+  // Whether the text the results are for was still being composed.
+  const [composed, setComposed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
+  const selected = selectedHit(results);
+  const { open, isOpening, openFor, close } = useItemActions(selected);
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the
   // launcher is hidden, so that no row of the text it was hidden with is left.
   const emptyAnswer = useRef(NO_ANSWER);
+  // Whether an input method is composing what is typed.
+  const composing = useRef(false);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
-  // The item Rust was asked for the actions of, until it answers or something else
-  // was done meanwhile.
-  const asking = useRef<Hit>(undefined);
   const windowHeight = useRef(INPUT_HEIGHT);
   // Whether the page showed this screen as it was last drawn.
   const shown = useRef(showing);
@@ -102,12 +94,14 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     (text: string) => {
       queryRef.current = text;
       const asked = ++searchCount.current;
+      const unfinished = composing.current;
 
       void searchItems(text).then((answer) => {
         if (asked !== searchCount.current) return;
         if (text === "") emptyAnswer.current = answer;
         see();
         setResults((current) => answered(current, text, answer));
+        setComposed(unfinished);
       });
     },
     [see],
@@ -116,13 +110,13 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // Empties the input, and lists every item at once with the list for an empty
   // input it had last, until the new one comes.
   const empty = useCallback(() => {
-    asking.current = undefined;
-    setOpen(undefined);
+    close();
     setQuery("");
+    composing.current = false;
     setResults(fresh("", emptyAnswer.current));
     search("");
     settle();
-  }, [search, settle]);
+  }, [search, settle, close]);
   useImperativeHandle(ref, () => ({ empty }), [empty]);
 
   useEffect(() => {
@@ -170,6 +164,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // screen, the window takes its height with the turn (Screens.tsx).
   const count = results.hits.length;
   const actionCount = open && Math.max(open.actions.length, 1);
+  // Whether the page says that nothing is found. A kana being typed ends in a letter
+  // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
+  // of text that was done when it was looked for. And VoiceOver would say it over the
+  // app in front while the launcher is hidden.
+  const nothing = visible && findsNothing(results) && !composed;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !showing) return;
@@ -178,7 +177,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     windowHeight.current = height;
     if (shown.current) sized.current = resizeLauncher(height);
-  }, [count, actionCount, showing]);
+  }, [count, actionCount, nothing, showing]);
 
   useLayoutEffect(() => {
     shown.current = showing;
@@ -194,22 +193,6 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // Opens an item: the selected one on Enter, the one in a row clicked.
   function run(hit: Hit) {
     void runItem(hit.id);
-  }
-
-  async function openActions(hit: Hit) {
-    asking.current = hit;
-    setResults((current) => ({ ...current, picked: true }));
-    const actions = await itemActions(hit.id);
-    if (asking.current !== hit) return;
-    asking.current = undefined;
-    setOpen({ hit, actions });
-  }
-
-  const close = useCallback(() => setOpen(undefined), []);
-
-  // Rust hides the launcher, which closes the actions.
-  function act(action: ItemAction) {
-    if (open) void actOnItem(open.hit.id, action);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -229,23 +212,23 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     const opens = isPressed(event, OPEN_ACTIONS);
 
     // These are meant for the actions, which are about to open.
-    if (asking.current && (event.key === "Enter" || opens || step !== 0)) {
+    if (isOpening() && (event.key === "Enter" || opens || step !== 0)) {
       event.preventDefault();
       return;
     }
 
     if (event.key === "Enter") {
-      const hit = selectedHit(results);
-      if (!hit) return;
+      if (!selected) return;
       event.preventDefault();
-      run(hit);
+      run(selected);
       return;
     }
 
     if (opens) {
       event.preventDefault();
-      const hit = selectedHit(results);
-      if (hit && !event.repeat) void openActions(hit);
+      if (!selected || event.repeat) return;
+      setResults((current) => ({ ...current, picked: true }));
+      void openFor(selected);
       return;
     }
 
@@ -259,11 +242,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // over the app in front. So until the launcher shows again, assistive technology
   // is told of no row, has no list to read, and is not told that the list opened.
   if (visible && expanded !== count > 0) setExpanded(count > 0);
-  const selected = selectedHit(results);
   const pointedAt = visible ? selected : undefined;
-
-  // The app is gone from the list.
-  if (open && open.hit.id !== selected?.id) setOpen(undefined);
 
   usePointAt(inputRef, pointedAt && rowId(pointedAt));
 
@@ -288,9 +267,17 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         placeholder="検索"
         value={query}
         onChange={(event) => {
-          asking.current = undefined;
+          close();
           setQuery(event.target.value);
           search(event.target.value);
+        }}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        // The text is done now, and is looked for again as such.
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          search(event.currentTarget.value);
         }}
         onKeyDown={handleKeyDown}
         // The launcher exists to type into this input.
@@ -315,13 +302,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           }}
         />
       )}
-      {open && (
-        <Actions
-          actions={open.actions.map((action) => ({ ...ACTIONS[action], run: () => act(action) }))}
-          onBack={close}
-          onClose={close}
-        />
-      )}
+      <NothingFound shown={nothing} />
+      {open && <ItemActions open={open} onClose={close} />}
     </div>
   );
 }
