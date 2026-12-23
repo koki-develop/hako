@@ -457,23 +457,38 @@ mod tests {
     fn leaves_no_key_and_no_file_of_a_tiff_that_gave_way_to_a_png() {
         let folder = Folder::new();
         let history = open_in_the_clear(&folder);
-        let clip = keep(&history, NOW, &[&image(TIFF, 300, 200, "a cat")]);
-        let id = only(&history, clip);
-        let (key, _) = keys(&history, id);
-        let tiff = files(&folder);
+        let ids: Vec<i64> = (0..100)
+            .map(|number| {
+                let tiff = image(TIFF, 300, 200, &number.to_string());
+                let clip = keep(&history, NOW, &[&tiff]);
+                only(&history, clip)
+            })
+            .collect();
+        let old: Vec<Key> = ids.iter().map(|id| keys(&history, *id).0).collect();
+        let tiffs = files(&folder);
+        let left = || {
+            old.iter()
+                .filter(|key| holds(&folder.join(FILE_NAME), *key))
+                .count()
+        };
 
-        history
-            .converted(id, converted("small", Some("png")))
-            .unwrap();
+        for id in &ids {
+            history
+                .converted(*id, converted("small", Some("png")))
+                .unwrap();
+        }
+        // Replacing alone leaves some: were it not so, this would show nothing.
+        assert!(left() > 0);
         history.tidy(NOW).unwrap();
 
-        assert!(!holds(&folder.join(FILE_NAME), &key));
+        assert_eq!(left(), 0);
         let now = files(&folder);
-        assert!(now.len() == 2 && !now.contains(&tiff[0]), "{now:?}");
-        let png = history.image(id).unwrap().unwrap();
+        assert_eq!(now.len(), 200);
+        assert!(tiffs.iter().all(|tiff| !now.contains(tiff)));
+        let png = history.image(ids[0]).unwrap().unwrap();
         assert_eq!((png.about.form.as_str(), &*png.data), (PNG, &b"png"[..]));
         assert_eq!((png.about.width, png.about.height), (300, 200));
-        assert_eq!(history.small_image(id).unwrap().unwrap(), b"small");
+        assert_eq!(history.small_image(ids[0]).unwrap().unwrap(), b"small");
     }
 
     #[test]

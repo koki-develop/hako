@@ -1,7 +1,7 @@
 //! What was copied, kept for 30 days in a file of its own: `history.db`, in
 //! the folder `clipboard` of Hako's data folder. Passwords are copied too, so
 //! the file is encrypted (`key.rs`), and what was deleted is not left in it.
-//! No Tauri types.
+//! The images are in files beside it (`images.rs`). No Tauri types.
 //!
 //! SQLite leaves what it deletes in the file, even where it writes zeros over
 //! it (`secure_delete`), so the file is made again without it: `VACUUM`. That
