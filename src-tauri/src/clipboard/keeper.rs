@@ -50,14 +50,7 @@ fn write_all(
             Ok(_) if is_images => convert_new(),
             Ok(_) => {}
             Err(Failure::Broken(error)) => return Err(error),
-            Err(Failure::Other(error)) => {
-                log::error!("could not keep what was copied: {error}");
-                // Whoever meets the damage first is told of it. After that,
-                // SQLite calls the file read-only for those that write.
-                if let Err(Failure::Broken(error)) = history.check() {
-                    return Err(error);
-                }
-            }
+            Err(Failure::Other(error)) => log::error!("could not keep what was copied: {error}"),
         }
     }
     Ok(())
@@ -134,6 +127,13 @@ mod tests {
         copied(vec![content(read::TEXT, text)])
     }
 
+    fn an_image(shows: &str) -> Copied {
+        Copied {
+            what: What::Images(vec![image(TIFF, 3, 2, shows)]),
+            ..text("")
+        }
+    }
+
     fn texts(history: &History) -> Vec<String> {
         let list = history.list(usage::now()).unwrap();
         list.into_iter().map(|(_, clip)| clip.text).collect()
@@ -188,18 +188,13 @@ mod tests {
             command
         };
         let mut keep = keep_in(move || Ok(opened), hangs, |_| {}, || {});
-        let images = |shows: &str| Copied {
-            what: What::Images(vec![image(TIFF, 3, 2, shows)]),
-            ..text("")
-        };
-
         for copied in [
-            images("slow"),
+            an_image("slow"),
             text("one"),
             text("two"),
-            images("1"),
-            images("2"),
-            images("3"),
+            an_image("1"),
+            an_image("2"),
+            an_image("3"),
         ] {
             keep(copied);
         }
@@ -294,21 +289,34 @@ mod tests {
     }
 
     #[test]
-    fn stops_when_the_history_is_damaged() {
-        let folder = Folder::new();
-        let history = open(&folder);
-        write(&history, text("before")).unwrap();
-        let (stop, stopped) = stopped();
-        let mut keep = keep_in(move || Ok(history), nothing, |_| {}, stop);
-        let path = folder.join("history.db");
-        let size = std::fs::metadata(&path).unwrap().len();
-        std::fs::write(&path, vec![b'x'; usize::try_from(size).unwrap()]).unwrap();
+    fn stops_when_the_history_is_damaged_whoever_meets_it_first() {
+        for (listed_first, copied) in [
+            (false, text("after")),
+            (true, text("after")),
+            (false, an_image("after")),
+            (true, an_image("after")),
+        ] {
+            let folder = Folder::new();
+            let history = open(&folder);
+            write(&history, text("before")).unwrap();
+            let path = folder.join("history.db");
+            let size = std::fs::metadata(&path).unwrap().len();
+            std::fs::write(&path, vec![b'x'; usize::try_from(size).unwrap()]).unwrap();
+            if listed_first {
+                assert!(matches!(
+                    history.list(usage::now()),
+                    Err(Failure::Broken(_))
+                ));
+            }
+            let (stop, stopped) = stopped();
+            let mut keep = keep_in(move || Ok(history), nothing, |_| {}, stop);
 
-        keep(text("after"));
+            keep(copied);
 
-        stopped.recv_timeout(PATIENCE).unwrap();
-        // It goes nowhere, and does no harm.
-        keep(text("later"));
+            stopped.recv_timeout(PATIENCE).unwrap();
+            // It goes nowhere, and does no harm.
+            keep(text("later"));
+        }
     }
 
     #[test]

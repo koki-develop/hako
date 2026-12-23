@@ -76,8 +76,8 @@ public final class CopyingApp {
 
     public func quit() {
         // One that hangs does not end when it is asked to. Nothing waits for it
-        // to be gone: `waitUntilExit` can miss that on another thread than the
-        // one that started it, and a check goes from thread to thread.
+        // to be gone: `waitUntilExit` did not come back here once another
+        // check had started Hako before.
         kill(process.processIdentifier, SIGKILL)
     }
 }

@@ -188,7 +188,7 @@ pub struct History {
     store: Store,
     /// Those of the images.
     files: Files,
-    /// Whether something was deleted that may still be in the file.
+    /// Whether something was deleted or replaced that may still be in the file.
     left_over: AtomicBool,
 }
 
@@ -262,6 +262,7 @@ impl History {
                 params![id, clip.copied_at, digest.0],
             )?;
             transaction.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
+            self.mark_left_over();
             add_contents(&transaction, id, contents)?;
             id
         } else {
@@ -309,14 +310,6 @@ impl History {
     /// Every format of what was copied, in the order they were given in.
     pub fn contents(&self, id: i64) -> Result<Vec<Content>, Failure> {
         Ok(contents_of(&self.store.connection(), id)?)
-    }
-
-    /// Whether the file can still be read.
-    pub fn check(&self) -> Result<(), Failure> {
-        self.store
-            .connection()
-            .query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
-        Ok(())
     }
 
     /// Deletes what was copied. It is out of the file after the next
@@ -367,21 +360,29 @@ impl History {
 }
 
 /// Moves the clip with the digest to when it was copied again, and gives its
-/// number, when there is one.
+/// number, when there is one. It reads first: once a damaged file was read
+/// anywhere, SQLite tells whoever begins with writing that it is read-only, and
+/// not that it is damaged.
 fn touch(
     connection: &Connection,
     digest: Digest,
     copied_at: i64,
     whole: bool,
 ) -> rusqlite::Result<Option<i64>> {
-    connection
+    let id = connection
         .query_row(
-            "UPDATE clips SET copied_at = ?2, whole = max(whole, ?3) WHERE digest = ?1
-            RETURNING id",
-            params![digest.0, copied_at, whole],
+            "SELECT id FROM clips WHERE digest = ?1",
+            [digest.0],
             |row| row.get(0),
         )
-        .optional()
+        .optional()?;
+    if let Some(id) = id {
+        connection.execute(
+            "UPDATE clips SET copied_at = ?2, whole = max(whole, ?3) WHERE id = ?1",
+            params![id, copied_at, whole],
+        )?;
+    }
+    Ok(id)
 }
 
 fn add_clip(
@@ -702,6 +703,20 @@ mod tests {
             true,
         );
         assert_eq!(ids(&history), [more, part, other]);
+    }
+
+    #[test]
+    fn leaves_nothing_of_the_part_a_whole_clip_took_the_place_of() {
+        let folder = Folder::new();
+        let path = folder.join(FILE_NAME);
+        let history = History::try_open(&path, None, NOW).unwrap();
+        let (clip, part) = copied(vec![plain()], NOW);
+        let digest = Digest::of(Kind::Text, &part);
+        history.keep(&clip, &part, digest, false).unwrap();
+
+        keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
+
+        assert!(history.left_over.load(Ordering::Relaxed));
     }
 
     #[test]
