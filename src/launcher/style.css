@@ -82,11 +82,27 @@ body,
   height: 28px;
 }
 
-.hit-name {
+/* Smaller, so that a setting and the pane it is in tell apart, and as wide with its margins. */
+.hit-icon.inside {
+  width: 22px;
+  height: 22px;
+  margin: 0 3px;
+}
+
+.hit-name,
+.hit-place {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* It gives way before the name does, and is dark enough to read at 4.5:1 on the glass and on
+   the selected row. */
+.hit-place {
+  flex: 0 1000 auto;
+  color: color-mix(in srgb, CanvasText 68%, transparent);
+  font-size: 13px;
 }
 
 /* The selected row stands out at a glance on the glass and on the opaque

@@ -19,7 +19,7 @@ extension Checks {
                 try apps.make("HakoLogGone")
                 try await withHako(japanese) { hako in
                     hako.expectedErrors = [
-                        "failed to open an app: macOS could not open",
+                        "failed to open an item: macOS could not open",
                         "unhandled rejection: macOS could not open",
                     ]
                     try await Launcher.waitShown(
@@ -46,7 +46,7 @@ extension Checks {
                     try await Record.wait(
                         for: "the record says the app could not be opened", in: hako,
                         lines:
-                            "\\[ERROR\\]\\[hako_lib::apps\\] failed to open an app:"
+                            "\\[ERROR\\]\\[hako_lib::opening\\] failed to open an item:"
                             + " macOS could not open .*HakoLogGone\\.app"
                     )
                     try await Record.wait(

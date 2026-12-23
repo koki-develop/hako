@@ -100,7 +100,7 @@ mod tests {
         );
         let commands = Commands::new();
         let items = std::iter::once(&system_settings).chain(commands.items.iter());
-        search::search(items, query, |_| 0.0)
+        search::search([items], query, |_| 0.0)
             .into_iter()
             .map(|item| item.name().to_owned())
             .collect()

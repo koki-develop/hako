@@ -13,28 +13,48 @@ import style from "./style.css?raw";
 // hidden, as it is from the start. A test looks at the list all the same.
 configure({ defaultHidden: true });
 
-type Hit = { id: string; name: string; icon: string };
+type Hit = { id: string; name: string; icon: string; place: string | null; inside: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
+// An app says nothing of where it is.
+const alone = { place: null, inside: false };
 const notes: Hit = {
   name: "メモ",
   id: "app:/System/Applications/Notes.app",
   icon: "icon://localhost/%2FSystem%2FApplications%2FNotes%2Eapp?v=1",
+  ...alone,
 };
 const numbers: Hit = {
   name: "Numbers",
   id: "app:/Applications/Numbers.app",
   icon: "icon://localhost/%2FApplications%2FNumbers%2Eapp?v=2",
+  ...alone,
 };
 const nova: Hit = {
   name: "Nova",
   id: "app:/Applications/Nova.app",
   icon: "icon://localhost/%2FApplications%2FNova%2Eapp?v=3",
+  ...alone,
 };
 const calendar: Hit = {
   name: "カレンダー",
   id: "app:/System/Applications/Calendar.app",
   icon: "icon://localhost/%2FSystem%2FApplications%2FCalendar%2Eapp?v=4",
+  ...alone,
+};
+const displays: Hit = {
+  name: "ディスプレイ",
+  id: "setting:displays",
+  icon: "icon://localhost/displays",
+  place: "システム設定",
+  inside: false,
+};
+const nightShift: Hit = {
+  name: "Night Shift",
+  id: "setting:displays?night/Night Shift",
+  icon: "icon://localhost/displays",
+  place: "システム設定 › ディスプレイ",
+  inside: true,
 };
 // What Rust lists for an empty input: every app, the ones used lately first.
 const everyApp: Hit[] = [numbers, calendar, notes, nova];
@@ -42,7 +62,12 @@ const everyName = ["Numbers", "カレンダー", "メモ", "Nova"];
 // App 01 to App 30: more apps than the eight the list shows at once.
 const many: Hit[] = Array.from({ length: 30 }, (_, index) => {
   const name = `App ${String(index + 1).padStart(2, "0")}`;
-  return { id: `app:/Applications/${name}.app`, name, icon: `icon://localhost/${index + 1}` };
+  return {
+    id: `app:/Applications/${name}.app`,
+    name,
+    icon: `icon://localhost/${index + 1}`,
+    ...alone,
+  };
 });
 
 let calls: Call[];
@@ -266,6 +291,37 @@ test("names each row by its app alone for assistive technology", async () => {
   expect(screen.getByRole("option", { name: "メモ", hidden: false })).toBe(
     screen.getAllByRole("option")[0],
   );
+});
+
+test("shows where a setting is after its name, and nothing after that of an app", async () => {
+  answer = () => [notes, displays, nightShift];
+  await start();
+  await show();
+
+  await type("n");
+
+  const places = screen
+    .getAllByRole("option")
+    .map((option) => option.querySelector(".hit-name")?.nextElementSibling?.textContent);
+  expect(places).toEqual([undefined, "システム設定", "システム設定 › ディスプレイ"]);
+  expect(
+    screen.getByRole("option", {
+      name: "Night Shift システム設定 › ディスプレイ",
+      hidden: false,
+    }),
+  ).toBe(screen.getAllByRole("option")[2]);
+});
+
+test("draws a smaller icon for what is inside a pane, and not for the pane", async () => {
+  answer = () => [notes, displays, nightShift];
+  await start();
+
+  await type("n");
+
+  const small = screen
+    .getAllByRole("option")
+    .map((option) => option.querySelector("img")?.classList.contains("inside"));
+  expect(small).toEqual([false, false, true]);
 });
 
 test("lists every app, with the first one selected, before anything is typed", async () => {
@@ -512,11 +568,17 @@ test("opens the selected app on Enter", async () => {
 });
 
 test("keeps the selected item by its id when two items share a name", async () => {
-  const first: Hit = { id: "app:/Applications/Dup.app", name: "Dup", icon: "icon://localhost/a" };
+  const first: Hit = {
+    id: "app:/Applications/Dup.app",
+    name: "Dup",
+    icon: "icon://localhost/a",
+    ...alone,
+  };
   const second: Hit = {
     id: "app:/Users/koki/Applications/Dup.app",
     name: "Dup",
     icon: "icon://localhost/b",
+    ...alone,
   };
   answer = () => [first, second];
   await start();

@@ -261,8 +261,19 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 function Item({ hit }: { hit: Hit }) {
   return (
     <>
-      <img className="hit-icon" src={hit.icon} alt="" draggable={false} />
+      <img
+        className={hit.inside ? "hit-icon inside" : "hit-icon"}
+        src={hit.icon}
+        alt=""
+        draggable={false}
+      />
       <span className="hit-name">{hit.name}</span>
+      {hit.place !== null && (
+        <>
+          {/* Drawn as nothing, and read as the space between the two. */}{" "}
+          <span className="hit-place">{hit.place}</span>
+        </>
+      )}
     </>
   );
 }
