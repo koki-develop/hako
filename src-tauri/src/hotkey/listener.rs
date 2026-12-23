@@ -44,7 +44,14 @@ pub enum Kept {
 /// How choosing a hotkey ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum End<A> {
-    Unchanged,
+    /// The user stopped it.
+    Stopped,
+    /// The user went on to something else.
+    Left,
+    /// macOS did not take the keys.
+    Refused,
+    /// The keys were its hotkey already.
+    Same,
     Changed,
     /// It was the hotkey of this action, which has none now.
     TakenFrom(A),
@@ -56,7 +63,7 @@ impl<A: Clone> End<A> {
     /// in between, and two actions would have the same one at the next start.
     pub fn to_keep(&self, chosen: &A) -> Vec<A> {
         match self {
-            End::Unchanged => vec![],
+            End::Stopped | End::Left | End::Refused | End::Same => vec![],
             End::Changed => vec![chosen.clone()],
             End::TakenFrom(other) => vec![other.clone(), chosen.clone()],
         }
@@ -212,9 +219,9 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
         Ok(())
     }
 
-    /// Ends choosing with the hotkey as it was.
+    /// Ends choosing with the hotkey as it was, as the user is elsewhere.
     pub fn stop(&mut self) -> Option<(T, End<A>)> {
-        self.end(None).map(|asked| (asked, End::Unchanged))
+        self.end(None).map(|asked| (asked, End::Left))
     }
 
     /// Ends choosing with the last keys pressed as the hotkey, though another
@@ -226,6 +233,18 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
     /// Ends choosing with no hotkey for the action.
     pub fn remove(&mut self) -> Option<(T, End<A>)> {
         self.remove_with(None)
+    }
+
+    /// Leaves the action without a hotkey, though none is being chosen for it, and
+    /// says whether it had one that can go.
+    pub fn forget(&mut self, action: &A) -> bool {
+        if action.always_has_one() || self.held_by(action).is_none() {
+            return false;
+        }
+        if let Some(id) = self.drop_hold(action) {
+            self.mac.unregister(id);
+        }
+        true
     }
 
     /// A key registered with macOS was pressed. A held one may be told of
@@ -322,8 +341,10 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
             key: true,
         });
         let action = choosing.action.clone();
-        let ended = if keys.is_escape() || self.listens_for(&action, keys.hotkey) {
-            self.end(held).map(|asked| (asked, End::Unchanged))
+        let ended = if keys.is_escape() {
+            self.end(held).map(|asked| (asked, End::Stopped))
+        } else if self.listens_for(&action, keys.hotkey) {
+            self.end(held).map(|asked| (asked, End::Same))
         } else if keys.is_return() {
             self.replace_with(held)
         } else if keys.is_delete() {
@@ -381,9 +402,7 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
         }
         let action = choosing.action.clone();
         let asked = self.end(held)?;
-        if let Some(id) = self.drop_hold(&action) {
-            self.mac.unregister(id);
-        }
+        self.forget(&action);
         Some((asked, End::Changed))
     }
 
@@ -477,7 +496,7 @@ fn ended_with<A>(changed: Result<(), String>, end: End<A>) -> End<A> {
         Ok(()) => end,
         Err(error) => {
             log::error!("failed to register the hotkey that was chosen: {error}");
-            End::Unchanged
+            End::Refused
         }
     }
 }
@@ -685,7 +704,7 @@ mod tests {
     fn stopping_before_it_is_listened_for_registers_nothing() {
         let (mac, mut listener) = keeping(mac());
         listener.choose(Action::Launcher, "page").expect("chooses");
-        assert_eq!(listener.stop(), Some(("page", End::Unchanged)));
+        assert_eq!(listener.stop(), Some(("page", End::Left)));
         assert_eq!(mac.now(), []);
     }
 
@@ -754,7 +773,7 @@ mod tests {
             ..mac()
         });
         let heard = listener.key_pressed(keys(K, "⌘"), false);
-        assert_eq!(heard.ended, Some(("page", End::Unchanged)));
+        assert_eq!(heard.ended, Some(("page", End::Refused)));
         let_go(&mut listener, keys(K, "⌘"));
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
         assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
@@ -794,7 +813,7 @@ mod tests {
         let (mac, mut listener) = choosing(mac());
         let heard = listener.key_pressed(keys(ESCAPE, ""), false);
         assert!(heard.kept);
-        assert_eq!(heard.ended, Some(("page", End::Unchanged)));
+        assert_eq!(heard.ended, Some(("page", End::Stopped)));
         listener.key_released(ESCAPE);
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
     }
@@ -805,7 +824,7 @@ mod tests {
             let (mac, mut listener) = choosing(mac());
             let heard = listener.key_pressed(keys(TAB, held), false);
             assert!(!heard.kept);
-            assert_eq!(heard.ended, Some(("page", End::Unchanged)));
+            assert_eq!(heard.ended, Some(("page", End::Left)));
             assert_given_back(&mac, Hotkey::OPTION_SPACE);
         }
     }
@@ -813,7 +832,7 @@ mod tests {
     #[test]
     fn stopping_ends_it_with_the_hotkey_as_it_was() {
         let (mac, mut listener) = choosing(mac());
-        assert_eq!(listener.stop(), Some(("page", End::Unchanged)));
+        assert_eq!(listener.stop(), Some(("page", End::Left)));
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
         assert_eq!(listener.stop(), None);
         assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
@@ -825,7 +844,7 @@ mod tests {
         let id = mac.id_of(Hotkey::OPTION_SPACE);
         let heard = listener.hotkey_pressed(id);
         assert_eq!(heard.act, None);
-        assert_eq!(heard.ended, Some(("page", End::Unchanged)));
+        assert_eq!(heard.ended, Some(("page", End::Same)));
         // As it repeats while it is held.
         assert_eq!(listener.hotkey_pressed(id).act, None);
         listener.hotkey_released(id);
@@ -846,7 +865,7 @@ mod tests {
         });
         listener.choose(Action::Launcher, "page").expect("chooses");
         let heard = listener.key_pressed(own, false);
-        assert_eq!(heard.ended, Some(("page", End::Unchanged)));
+        assert_eq!(heard.ended, Some(("page", End::Same)));
     }
 
     #[test]
@@ -1067,11 +1086,11 @@ mod tests {
 
     #[test]
     fn keys_in_use_and_then_escape_or_tab_leave_everything_as_it_was() {
-        for key in [ESCAPE, TAB] {
+        for (key, end) in [(ESCAPE, End::Stopped), (TAB, End::Left)] {
             let (mac, mut listener) = both_listening(mac());
             press_what_history_has(&mac, &mut listener);
             let heard = listener.key_pressed(keys(key, ""), false);
-            assert_eq!(heard.ended, Some(("page", End::Unchanged)));
+            assert_eq!(heard.ended, Some(("page", end)));
             listener.key_released(key);
             assert_eq!(
                 hotkeys(&listener),
@@ -1104,7 +1123,9 @@ mod tests {
     #[test]
     fn what_changed_is_kept_and_the_one_that_lost_its_hotkey_first() {
         let chosen = Action::Launcher;
-        assert_eq!(End::Unchanged.to_keep(&chosen), []);
+        for unchanged in [End::Stopped, End::Left, End::Refused, End::Same] {
+            assert_eq!(unchanged.to_keep(&chosen), []);
+        }
         assert_eq!(End::Changed.to_keep(&chosen), [Action::Launcher]);
         assert_eq!(
             End::TakenFrom(Action::History).to_keep(&chosen),
@@ -1145,7 +1166,7 @@ mod tests {
         listener.listen();
         listener.choose(Action::Launcher, "page").expect("chooses");
         listener.key_pressed(history_keys(), false);
-        assert_eq!(listener.replace(), Some(("page", End::Unchanged)));
+        assert_eq!(listener.replace(), Some(("page", End::Refused)));
         assert_eq!(
             hotkeys(&listener),
             [Some(Hotkey::OPTION_SPACE), Some(history_keys().hotkey)]
@@ -1208,6 +1229,17 @@ mod tests {
             let heard = listener.key_pressed(history_keys(), false);
             assert_eq!(heard.ended, Some(("page", End::Changed)));
         }
+    }
+
+    #[test]
+    fn a_hotkey_is_removed_with_nothing_being_chosen() {
+        let (mac, mut listener) = both_listening(mac());
+        assert!(listener.forget(&Action::History));
+        assert_eq!(hotkeys(&listener), [Some(Hotkey::OPTION_SPACE), None]);
+        assert_given_back(&mac, Hotkey::OPTION_SPACE);
+        assert!(!listener.forget(&Action::History));
+        assert!(!listener.forget(&Action::Launcher));
+        assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
     }
 
     #[test]

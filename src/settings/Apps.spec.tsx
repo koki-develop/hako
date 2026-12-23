@@ -1,0 +1,395 @@
+import type { Channel } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { AppId, Hotkeys, How, InUse } from "../backend";
+import Apps from "./Apps";
+import type { AppRow } from "./backend";
+
+const hotkeys: Hotkeys = { launcher: "⌥ Space" };
+
+let calls: { command: string; args: Record<string, unknown> }[];
+// What Rust has for what is typed. A test can hand back a promise to decide when it
+// answers.
+let find: (query: string) => AppRow[] | Promise<AppRow[]>;
+let complete: boolean;
+// Ends choosing.
+let end: (how?: How) => Promise<void>;
+let refuse: (inUse: InUse) => void;
+let hotkeysChosen: ReturnType<typeof vi.fn<(hotkeys: Hotkeys) => void>>;
+let scrolledTo: (string | null)[];
+
+beforeEach(() => {
+  calls = [];
+  find = () => [app("Slack", "⌥ S"), app("Safari"), app("Zoom")];
+  complete = true;
+  hotkeysChosen = vi.fn();
+  scrolledTo = [];
+  // jsdom scrolls nothing.
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolledTo.push(this.querySelector(".app-name")!.textContent);
+  };
+  mockIPC(
+    async (command, args) => {
+      calls.push({ command, args: args as Record<string, unknown> });
+      if (command === "search_app_hotkeys") {
+        return { rows: await find((args as { query: string }).query), complete };
+      }
+      if (command !== "choose_hotkey") return;
+      const { inUse } = args as { inUse: Channel<InUse> };
+      refuse = (told) => act(() => inUse.onmessage(told));
+      return new Promise((resolve) => {
+        end = async (how = "chosen") => {
+          resolve({ how, hotkeys });
+          await settle();
+        };
+      });
+    },
+    { shouldMockEvents: true },
+  );
+});
+
+function idOf(name: string): AppId {
+  return `app:/Applications/${name}.app`;
+}
+
+function app(name: string, hotkey: string | null = null): AppRow {
+  return { id: idOf(name), name, icon: `icon://localhost/${name}`, hotkey };
+}
+
+function gone(name: string, hotkey: string): AppRow {
+  return { ...app(name, hotkey), icon: null };
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function start() {
+  const page = render(
+    <Apps name="アプリ" values={null} change={async () => true} hotkeysChosen={hotkeysChosen} />,
+  );
+  await settle();
+  return page;
+}
+
+function search(): HTMLInputElement {
+  return screen.getByRole<HTMLInputElement>("searchbox", { name: "検索" });
+}
+
+async function type(text: string) {
+  fireEvent.change(search(), { target: { value: text } });
+  await settle();
+}
+
+function rows(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(".row")];
+}
+
+// The rows as they read, from the top.
+function listed(): (string | null)[] {
+  return rows().map((row) => row.querySelector(".app-line")!.textContent);
+}
+
+function row(name: string): HTMLElement {
+  return rows().find((one) => one.textContent!.startsWith(name))!;
+}
+
+function button(name: string): HTMLElement {
+  return within(row(name)).getByRole("button", { name: new RegExp(`^${name}`) });
+}
+
+function selected(): string[] {
+  return rows()
+    .filter((one) => one.dataset.selected === "true")
+    .map((one) => one.querySelector(".app-name")!.textContent!);
+}
+
+// As a click does, which the page hears of first.
+function press(pressed: Element) {
+  fireEvent.pointerDown(pressed);
+  fireEvent.click(pressed);
+}
+
+function callsOf(command: string): Record<string, unknown>[] {
+  return calls.filter((call) => call.command === command).map((call) => call.args);
+}
+
+function waiting(): string[] {
+  return rows()
+    .filter((one) => one.textContent!.includes("キーを押してください"))
+    .map((one) => one.querySelector(".app-name")!.textContent!);
+}
+
+test("lists every app under what the rows are for, and looks for new ones as it opens", async () => {
+  await start();
+  expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("ホットキー");
+  expect(listed()).toEqual(["Slack⌥ S", "Safariなし", "Zoomなし"]);
+  expect(callsOf("refresh_items")).toHaveLength(1);
+  expect(document.activeElement).toBe(search());
+});
+
+test("says nothing before the apps have been looked for", async () => {
+  complete = false;
+  find = () => [];
+  await start();
+  expect(rows()).toEqual([]);
+  expect(screen.queryByText("見つかりません")).toBeNull();
+
+  complete = true;
+  find = () => [app("Slack")];
+  await act(() => emit("items-changed"));
+  await settle();
+  expect(listed()).toEqual(["Slackなし"]);
+});
+
+test("a row pressed waits for the keys, and shows the hotkey they became", async () => {
+  await start();
+  press(button("Safari"));
+  expect(waiting()).toEqual(["Safari"]);
+  expect(callsOf("choose_hotkey").map((args) => args.action)).toEqual([idOf("Safari")]);
+  expect(document.activeElement).toBe(button("Safari"));
+
+  find = () => [app("Safari", "⌥ F"), app("Slack", "⌥ S"), app("Zoom")];
+  await end();
+  // Where it was, though it comes first once the page opens again.
+  expect(listed()).toEqual(["Slack⌥ S", "Safari⌥ F", "Zoomなし"]);
+  expect(hotkeysChosen).toHaveBeenCalledWith(hotkeys);
+  expect(document.activeElement).toBe(button("Safari"));
+});
+
+test("the hotkey there was does not show again between the two", async () => {
+  await start();
+  press(button("Safari"));
+  let answer!: (rows: AppRow[]) => void;
+  find = () => new Promise((resolve) => (answer = resolve));
+  await end();
+  expect(waiting()).toEqual(["Safari"]);
+  answer([app("Safari", "⌥ F")]);
+  await settle();
+  expect(listed()).toEqual(["Safari⌥ F"]);
+});
+
+test("the row that waits goes on when it is pressed again, anywhere on it", async () => {
+  await start();
+  press(button("Safari"));
+  refuse({ hotkey: "⌥ S", by: idOf("Slack"), app: "Slack", replaceable: true });
+  press(button("Safari"));
+  press(screen.getByRole("alert"));
+  expect(waiting()).toEqual(["Safari"]);
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(0);
+  expect(callsOf("choose_hotkey")).toHaveLength(1);
+});
+
+test("another row pressed waits in the place of the one that did", async () => {
+  await start();
+  press(button("Safari"));
+  const first = end;
+  fireEvent.pointerDown(button("Zoom"));
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+  await first("left");
+  fireEvent.click(button("Zoom"));
+  expect(waiting()).toEqual(["Zoom"]);
+});
+
+test("keys another app has are said with its name, and can be taken from it", async () => {
+  await start();
+  press(button("Safari"));
+  refuse({ hotkey: "⌥ S", by: idOf("Slack"), app: "Slack", replaceable: true });
+  expect(screen.getByRole("alert").textContent).toBe("⌥ S は Slack で使用中");
+  press(screen.getByRole("button", { name: "置き換える" }));
+  expect(callsOf("replace_hotkey")).toHaveLength(1);
+
+  find = () => [app("Safari", "⌥ S"), app("Slack"), app("Zoom")];
+  await end();
+  expect(listed()).toEqual(["Slackなし", "Safari⌥ S", "Zoomなし"]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("keys the launcher has cannot be taken", async () => {
+  await start();
+  press(button("Safari"));
+  refuse({ hotkey: "⌥ Space", by: "launcher", app: null, replaceable: false });
+  expect(screen.getByRole("alert").textContent).toBe("⌥ Space はランチャーで使用中");
+  expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
+});
+
+test("a hotkey is removed while its row waits, and only one there is", async () => {
+  await start();
+  press(button("Safari"));
+  expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
+  await end("stopped");
+
+  press(button("Slack"));
+  press(screen.getByRole("button", { name: "なしにする" }));
+  expect(callsOf("remove_hotkey")).toHaveLength(1);
+  find = () => [app("Safari"), app("Slack"), app("Zoom")];
+  await end();
+  expect(listed()).toEqual(["Slackなし", "Safariなし", "Zoomなし"]);
+  // The second click of a double click on the button.
+  fireEvent.click(button("Slack"), { detail: 2 });
+  expect(waiting()).toEqual([]);
+});
+
+test("an app that is gone says so, and can only lose its hotkey, with which its row goes", async () => {
+  find = () => [app("Slack", "⌥ S"), gone("Zoom", "⌥ Z"), app("Safari")];
+  await start();
+  expect(row("Zoom").textContent).toBe("Zoom見つかりません⌥ Z");
+  expect(within(row("Zoom")).queryByRole("img")).toBeNull();
+  press(row("Zoom").querySelector(".app-line")!);
+  expect(callsOf("choose_hotkey")).toHaveLength(0);
+
+  find = () => [app("Slack", "⌥ S"), app("Safari")];
+  press(within(row("Zoom")).getByRole("button", { name: "なしにする" }));
+  await settle();
+  expect(callsOf("remove_app_hotkey")).toEqual([{ id: idOf("Zoom") }]);
+  expect(listed()).toEqual(["Slack⌥ S", "Safariなし"]);
+  expect(document.activeElement).toBe(search());
+});
+
+test("apps that come and go while it is open move no other row", async () => {
+  await start();
+  find = () => [app("Arc"), app("Slack", "⌥ S"), gone("Zoom", "⌥ Z")];
+  await act(() => emit("items-changed"));
+  await settle();
+  expect(listed()).toEqual(["Slack⌥ S", "Zoom見つかりません⌥ Z", "Arcなし"]);
+  expect(scrolledTo.filter((name) => name !== "Slack")).toEqual([]);
+});
+
+test("hotkeys that changed in another window show once this one has the keyboard", async () => {
+  await start();
+  find = () => [app("Zoom", "⌥ Z"), app("Slack"), app("Safari")];
+  fireEvent.focus(window);
+  await settle();
+  expect(listed()).toEqual(["Slackなし", "Safariなし", "Zoom⌥ Z"]);
+});
+
+test("what is typed finds apps in the order Rust gives, the first of them selected", async () => {
+  await start();
+  expect(selected()).toEqual([]);
+  find = (query) => (query === "zo" ? [app("Zoom"), app("Amazon Music")] : []);
+  await type("zo");
+  expect(listed()).toEqual(["Zoomなし", "Amazon Musicなし"]);
+  expect(selected()).toEqual(["Zoom"]);
+  expect(search().getAttribute("aria-activedescendant")).toBe(row("Zoom").id);
+  expect(search().getAttribute("aria-controls")).toBe(
+    screen.getByRole("group", { name: "アプリ" }).id,
+  );
+
+  await type("zoq");
+  expect(rows()).toEqual([]);
+  expect(screen.getByRole("status").textContent).toBe("見つかりません");
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+});
+
+test("an answer to what was typed before is dropped", async () => {
+  await start();
+  const answers = new Map<string, (rows: AppRow[]) => void>();
+  find = (query) => new Promise((resolve) => answers.set(query, resolve));
+  await type("z");
+  await type("zo");
+  answers.get("zo")!([app("Zoom")]);
+  await settle();
+  answers.get("z")!([app("Zed"), app("Zoom")]);
+  await settle();
+  expect(listed()).toEqual(["Zoomなし"]);
+});
+
+test("the arrows select a row and stop at the ends, and something typed starts over", async () => {
+  await start();
+  await type("s");
+  scrolledTo = [];
+  const pressed = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"];
+  const went = pressed.map((key) => {
+    fireEvent.keyDown(search(), { key });
+    return selected();
+  });
+  expect(went).toEqual([["Safari"], ["Zoom"], ["Zoom"], ["Safari"]]);
+  expect(scrolledTo).toEqual(["Safari", "Zoom", "Zoom", "Safari"]);
+  await type("sa");
+  expect(selected()).toEqual(["Slack"]);
+});
+
+test("Return in the search chooses the hotkey of the selected row, and goes back for the next", async () => {
+  await start();
+  await type("s");
+  fireEvent.keyDown(search(), { key: "ArrowDown" });
+  fireEvent.keyDown(search(), { key: "Enter" });
+  expect(waiting()).toEqual(["Safari"]);
+  expect(document.activeElement).toBe(button("Safari"));
+  await end();
+  expect(document.activeElement).toBe(search());
+  expect([search().selectionStart, search().selectionEnd]).toEqual([0, 1]);
+});
+
+test.each<[How, boolean]>([
+  ["stopped", true],
+  ["refused", true],
+  ["left", false],
+])("chosen from the search and %s, it goes back there: %s", async (how, back) => {
+  await start();
+  await type("s");
+  fireEvent.keyDown(search(), { key: "Enter" });
+  await end(how);
+  expect(document.activeElement === search()).toBe(back);
+});
+
+test("chosen by pressing the row, the keyboard stays on it", async () => {
+  await start();
+  await type("s");
+  fireEvent.keyDown(search(), { key: "Enter" });
+  await end("left");
+  press(button("Slack"));
+  await end();
+  expect(document.activeElement).toBe(button("Slack"));
+});
+
+test("with nothing typed, or while an input method composes, the keys choose nothing", async () => {
+  await start();
+  for (const query of ["", "  "]) {
+    if (query) await type(query);
+    for (const key of ["ArrowDown", "Enter"]) fireEvent.keyDown(search(), { key });
+    expect(selected()).toEqual([]);
+  }
+  await type("すらっく");
+  fireEvent.keyDown(search(), { key: "Enter", isComposing: true });
+  fireEvent.keyDown(search(), { key: "Enter", keyCode: 229 });
+  expect(callsOf("choose_hotkey")).toHaveLength(0);
+});
+
+test("Return on an app that is gone does nothing", async () => {
+  find = () => [gone("Zoom", "⌥ Z")];
+  await start();
+  await type("zo");
+  expect(selected()).toEqual(["Zoom"]);
+  fireEvent.keyDown(search(), { key: "Enter" });
+  expect(callsOf("choose_hotkey")).toHaveLength(0);
+});
+
+test("what was typed is cleared with Escape and with the button, which is there only then", async () => {
+  await start();
+  const clear = () => screen.queryByRole("button", { name: "検索を消去" });
+  expect(clear()).toBeNull();
+  await type("zo");
+  fireEvent.keyDown(search(), { key: "Escape" });
+  await settle();
+  expect(search().value).toBe("");
+
+  await type("zo");
+  press(clear()!);
+  await settle();
+  expect(search().value).toBe("");
+  expect(document.activeElement).toBe(search());
+  expect(callsOf("search_app_hotkeys").pop()).toEqual({ query: "" });
+});
+
+test("leaving the page while a row waits stops it", async () => {
+  const { unmount } = await start();
+  press(button("Safari"));
+  unmount();
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+});

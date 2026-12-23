@@ -26,7 +26,7 @@ use crate::launcher;
 use crate::opening::{self, Target};
 
 /// The kind of the items the apps are listed as. An app's key is its path.
-const KIND: &str = "app";
+pub const KIND: &str = "app";
 
 /// The apps, as a source of the launcher's items. Clones share one list.
 #[derive(Clone)]

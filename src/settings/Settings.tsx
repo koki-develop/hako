@@ -60,14 +60,7 @@ function Settings() {
           </button>
         </footer>
       </div>
-      <main className="page">
-        <h1 className="page-name" data-tauri-drag-region>
-          {category.name}
-        </h1>
-        <div className="page-content">
-          <Page values={values} change={change} hotkeysChosen={hotkeysChosen} />
-        </div>
-      </main>
+      <Page name={category.name} values={values} change={change} hotkeysChosen={hotkeysChosen} />
     </div>
   );
 }
