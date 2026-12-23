@@ -258,7 +258,7 @@ extension Checks {
             }
         }
 
-        @Test("times", .timeLimit(.minutes(3)), arguments: ["many", "large"])
+        @Test("times", .timeLimit(.minutes(3)), arguments: ["many", "large", "line"])
         func times(_ what: String) async throws {
             setenv("HAKO_TRIAL", what, 1)
             try await withHako(japanese + ["--login"]) { hako in
@@ -287,6 +287,12 @@ extension Checks {
                 Trial.tap(121)
                 try await pause(.seconds(1))
                 await attach([try picture(hako, "times-\(what)")])
+                for _ in 0..<9 {
+                    Trial.tap(121)
+                    try await pause(.milliseconds(150))
+                }
+                try await pause(.milliseconds(300))
+                await attach([try picture(hako, "times-\(what)-down")])
             }
         }
 

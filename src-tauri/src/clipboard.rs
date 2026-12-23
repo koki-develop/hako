@@ -235,6 +235,9 @@ pub fn try_out(app: &AppHandle) {
         "large" => (0..50)
             .map(|n| (format!("{n} 番目\n{}", "0123456789 abcdefghij いろは\n".repeat(29_000)), "com.apple.TextEdit"))
             .collect(),
+        "line" => (0..50)
+            .map(|n| (format!("{n} 番目 {}", "0123456789 abcdefghij いろは ".repeat(29_000)), "com.apple.TextEdit"))
+            .collect(),
         "photo" => [
             ("金曜の定例は 15 時からに変わりました。\n\n場所は前と同じ会議室です。資料は木曜の昼までに共有フォルダへ入れてください。", "com.apple.Safari"),
             ("git fetch origin main && git merge --no-edit FETCH_HEAD", "com.apple.Terminal"),
