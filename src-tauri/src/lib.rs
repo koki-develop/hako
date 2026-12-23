@@ -226,8 +226,8 @@ pub fn run() {
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);
-            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
-            clipboard::screen::start(app, &after_first);
+            remember(app, &remembered);
+            clipboard::screen::start(app);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.
