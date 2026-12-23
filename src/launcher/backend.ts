@@ -60,9 +60,12 @@ export function actOnItem(id: string, action: ItemAction): Promise<void> {
   return invoke("act_on_item", { id, action });
 }
 
-// Copies the answer to a calculation, and hides the launcher.
-export function copyAnswer(answer: string): Promise<void> {
-  return invoke("copy_answer", { answer });
+// An answer has no styles to leave out.
+export type TakeAnswer = Exclude<How, "pasteTextAlone">;
+
+// Takes the answer to a calculation, as `takeClip` does a clip.
+export function takeAnswer(answer: string, how: TakeAnswer): Promise<void> {
+  return invoke("take_answer", { answer, how });
 }
 
 export function hideLauncher(): Promise<void> {
@@ -177,8 +180,8 @@ export function findFiles(id: number): Promise<Found[]> {
   return invoke<Found[]>("find_files", { id });
 }
 
-// What to do with a clip: paste it into the app the user came from, or only leave it
-// on the clipboard.
+// What to do with a clip or an answer: paste it into the app the user came from, or
+// only leave it on the clipboard.
 export type How = "paste" | "pasteTextAlone" | "copy";
 
 // Takes a clip out of the history, which hides the launcher. It answers once that is
@@ -187,7 +190,7 @@ export function takeClip(id: number, how: How): Promise<void> {
   return invoke("take_clip", { id, how });
 }
 
-// The user did something else before the clip was taken: it is not any more.
+// The user did something else before what they chose was taken: it is not any more.
 export function stopTaking(): Promise<void> {
   return invoke("stop_taking");
 }

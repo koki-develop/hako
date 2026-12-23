@@ -92,6 +92,17 @@ public enum Accessibility {
         return window(of: hako).map(says) ?? false
     }
 
+    /// The texts the launcher draws, each by itself. The title of its page is none.
+    public static func texts(in hako: Hako) -> [String] {
+        func texts(_ element: AXUIElement) -> [String] {
+            if attribute(element, "AXRole") as? String == "AXStaticText" {
+                return [attribute(element, "AXValue") as? String ?? ""]
+            }
+            return children(element).flatMap(texts)
+        }
+        return window(of: hako).map(texts) ?? []
+    }
+
     /// What the list of actions says, one action to an element, or nil while it is
     /// not open.
     public static func actions(in hako: Hako) -> [String]? {

@@ -12,6 +12,9 @@ export const OPEN_ACTIONS: Shortcut = { key: "k", name: "⌘K" };
 // Does what is selected.
 export const ENTER: Shortcut = { key: "enter", held: "nothing", name: "↵" };
 
+// Does the other thing that is done often with it.
+export const WITH_COMMAND: Shortcut = { key: "enter", name: "⌘↵" };
+
 export function isPressed(event: KeyboardEvent, { key, held }: Shortcut): boolean {
   if (event.altKey || event.ctrlKey) return false;
   if (event.shiftKey !== (held === "shift") || event.metaKey !== (held === undefined)) return false;
