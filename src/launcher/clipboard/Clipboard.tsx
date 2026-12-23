@@ -1,12 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import {
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { type Action, Actions } from "../Actions";
 import {
@@ -139,11 +132,6 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
   }, [selectedId, found]);
   // The one read before is not shown for the one selected now.
   const whole = read !== undefined && read.id === selectedId ? read.clip : null;
-
-  // A clip starts at its top.
-  useLayoutEffect(() => {
-    if (wholeRef.current) wholeRef.current.scrollTop = 0;
-  }, [selectedId]);
 
   const close = useCallback(() => {
     setOpen(undefined);
@@ -282,7 +270,8 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
               })}
             />
             <div className="selected">
-              <Whole clip={whole ?? undefined} scrollerRef={wholeRef} />
+              {/* Each clip has its own, so that it starts at its top. */}
+              <Whole key={selected.id} clip={whole ?? undefined} scrollerRef={wholeRef} />
               <div className="footer">
                 <span className="copied">
                   {whole?.app && <span className="copied-app">{whole.app}</span>}

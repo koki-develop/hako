@@ -72,6 +72,13 @@
   user-select: none;
 }
 
+/* Out of sight a part is as tall as its lines are without a break in them, until it has been laid
+   out once. */
+.part {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--lines) * 1.65em);
+}
+
 .whole mark {
   border-radius: 3px;
   background: var(--found);
