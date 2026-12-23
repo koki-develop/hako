@@ -48,7 +48,7 @@ type HotkeyRowProps = {
   onChosen: (hotkeys: Hotkeys) => void;
 };
 
-// Pressed, the hotkey choosing for the keys to become, until it has them or
+// Pressed, the hotkey waits for the keys to become, until it has them or
 // something else is pressed. Keys that another action has are said under it.
 export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyRowProps) {
   const { choosing, inUse, start, stop, replace, remove } = useChoosing(action, onChosen);
