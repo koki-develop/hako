@@ -406,6 +406,14 @@ pub fn resize_launcher(height: f64) {
     }
 }
 
+/// Has macOS announce a text of the webview through assistive technology.
+#[tauri::command]
+pub fn announce(text: String) {
+    if let Err(error) = platform::announce(&text) {
+        log::error!("failed to announce a text of the launcher: {error}");
+    }
+}
+
 /// Whether the launcher is drawn in light or in dark: the appearance of the
 /// Mac, which the launcher follows.
 pub fn theme(app: &AppHandle) -> tauri::Result<Theme> {

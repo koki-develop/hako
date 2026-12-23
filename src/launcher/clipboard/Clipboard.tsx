@@ -23,6 +23,7 @@ import {
   type Shortcut,
 } from "../keys";
 import { Listbox } from "../Listbox";
+import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
 import { usePointAt } from "../usePointAt";
 import { usePointerMoved } from "../usePointerMoved";
@@ -249,6 +250,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   const pointedAt = visible && selected ? rowId(selected) : undefined;
   usePointAt(inputRef, pointedAt);
   const nothing = nothingToShow(listed.answer);
+  useAnnounce(visible ? nothing : undefined, listed.query);
 
   return (
     <div className="launcher clipboard" data-pointer={pointerMoved ? "" : undefined}>
@@ -279,9 +281,7 @@ export function Clipboard({ first, changes, visible }: Props) {
         autoCapitalize="off"
       />
       <div className="clipboard-body" aria-hidden={!visible}>
-        <p className="nothing" role="status">
-          {nothing}
-        </p>
+        {nothing && <p className="nothing">{nothing}</p>}
         {selected && (
           <>
             <Listbox

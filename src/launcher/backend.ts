@@ -61,6 +61,12 @@ export function resizeLauncher(height: number): Promise<void> {
   return invoke("resize_launcher", { height });
 }
 
+// Has macOS announce the text through assistive technology, which does nothing while
+// none is on.
+export function announce(text: string): Promise<void> {
+  return invoke("announce", { text });
+}
+
 // Says the page has its first full list, sized the window to it and has the
 // icons of its rows, so that Rust can have it draw once out of sight.
 export function launcherReady(): Promise<void> {

@@ -82,8 +82,15 @@ extension Checks {
                 try await waitListed(hako) {
                     $0.names == ["two-copied"] && $0.selected == "two-copied"
                 }
+                let announcements = try await Announcements.start(hako)
                 try await Keyboard.press(.x, .maskCommand)
                 try await waitListed(hako) { $0.names.isEmpty }
+                try await wait(
+                    for: "macOS is told that nothing is found", in: hako,
+                    seen: "\(announcements.texts)"
+                ) {
+                    announcements.texts == ["見つかりません"]
+                }
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides it")
                 try await openHistory(hako, listing: ["three-copied", "one-copied"])

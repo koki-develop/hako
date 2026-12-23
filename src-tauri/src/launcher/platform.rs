@@ -1,7 +1,8 @@
 //! What only macOS can do for the launcher, besides its panel (`panel.rs`):
 //! tell which material the window effect put behind the page, finish the panel
 //! to it, tell whether Hako is in front and when it no longer is, tell when
-//! another app has the keyboard after it, and take it out of hiding.
+//! another app has the keyboard after it, take it out of hiding, and announce
+//! something through assistive technology.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
 /// puts there before `setup` runs. Linux has none.
@@ -25,12 +26,17 @@ mod imp {
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject};
     use objc2_app_kit::{
-        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
-        NSApplicationDidResignActiveNotification, NSColor, NSGlassEffectView, NSRunningApplication,
-        NSView, NSWindowDidResignKeyNotification, NSWorkspace,
+        NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
+        NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
+        NSAccessibilityPriorityLevel, NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+        NSApplication, NSApplicationDidResignActiveNotification, NSColor, NSGlassEffectView,
+        NSRunningApplication, NSView, NSWindowDidResignKeyNotification, NSWorkspace,
         NSWorkspaceDidActivateApplicationNotification,
     };
-    use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSNotificationName};
+    use objc2_foundation::{
+        NSArray, NSDictionary, NSNotification, NSNotificationCenter, NSNotificationName, NSNumber,
+        NSString,
+    };
 
     use super::Material;
     use crate::launcher::panel;
@@ -200,6 +206,29 @@ mod imp {
         LEAVING.take();
     }
 
+    /// Has macOS announce the text through assistive technology, which does nothing
+    /// while none is on. Its priority is that of what is worth hearing but no alarm.
+    pub fn announce(text: &str) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        let app = NSApplication::sharedApplication(mtm);
+        let text = NSString::from_str(text);
+        let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::Medium.0);
+        // SAFETY: the names are constants of AppKit, the values are of the types they
+        // take, and the app is what an announcement of no one element is posted on.
+        unsafe {
+            let info = NSDictionary::<NSString, AnyObject>::from_slices(
+                &[NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey],
+                &[text.as_ref(), priority.as_ref()],
+            );
+            NSAccessibilityPostNotificationWithUserInfo(
+                &app,
+                NSAccessibilityAnnouncementRequestedNotification,
+                Some(&info),
+            );
+        }
+        Ok(())
+    }
+
     /// Has macOS take Hako as an app that is not hidden, without bringing it to
     /// the front. The panel shows either way, but macOS tells assistive
     /// technology of no window of an app that is hidden.
@@ -281,9 +310,14 @@ mod imp {
 
     pub fn stay() {}
 
+    pub fn announce(_text: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn unhide() {}
 }
 
 pub use imp::{
-    finish, is_frontmost, is_in_front, once_left, once_not_in_front, stay, stop_leaving, unhide,
+    announce, finish, is_frontmost, is_in_front, once_left, once_not_in_front, stay, stop_leaving,
+    unhide,
 };

@@ -32,6 +32,28 @@ extension Checks {
             }
         }
 
+        @Test("that nothing is found is announced, once and after the typing")
+        func announcesNothingFound() async throws {
+            try await withHako(japanese) { hako in
+                _ = try await showAgain(hako)
+                let announcements = try await Announcements.start(hako)
+                try await Keyboard.type("finder")
+                try await waitView(hako, "the Finder is listed") {
+                    $0.input == "finder" && $0.selected == "Finder"
+                }
+                try await Keyboard.type("zz")
+                try await wait(
+                    for: "macOS is told that nothing is found", in: hako,
+                    seen: "\(announcements.texts)"
+                ) {
+                    announcements.texts == ["見つかりません"]
+                }
+                try await holds("it is told so once", in: hako, for: .seconds(2)) {
+                    announcements.texts.count == 1
+                }
+            }
+        }
+
         @Test("typing finder lists the Finder, and Enter opens it")
         func finder() async throws {
             // Another app is in front, for Enter to bring the Finder there.
