@@ -9,7 +9,8 @@ export type AppRows = {
   query: string;
   // By name.
   rows: readonly AppRow[];
-  // The one with the name closest to what was typed, if any was found.
+  // The one with the name closest to what was typed, if any was found. It stays so
+  // while it is there, though an app with a closer name comes.
   closest: AppId | undefined;
   // Whether the apps have been looked for at all yet.
   complete: boolean;
@@ -30,7 +31,11 @@ export function useAppRows() {
     const found = await searchAppHotkeys(query).catch(() => null);
     if (!found || turn !== asked.current) return;
     const { rows, complete } = found;
-    setShown({ query, rows: byName(rows), closest: rows[0]?.id, complete });
+    setShown((before) => {
+      const stays = before?.query === query && rows.some(({ id }) => id === before.closest);
+      const closest = stays ? before.closest : rows[0]?.id;
+      return { query, rows: byName(rows), closest, complete };
+    });
   }, []);
   const update = useCallback(() => find(latest.current), [find]);
 

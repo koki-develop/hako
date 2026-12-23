@@ -27,14 +27,15 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
   const pointedAt = selected === undefined ? undefined : rows[selected];
   usePointAt(search, pointedAt && rowId(pointedAt));
 
-  // As something is typed, the row selected comes into sight, or the top with none.
-  // Rows that come or go scroll nothing.
+  // As something is typed or another row is selected, that row comes into sight, or
+  // the top with none. Rows that come or go scroll nothing else.
   const found = shown?.query;
+  const selectedId = pointedAt?.id;
   useLayoutEffect(() => {
     if (found === undefined) return;
-    const apps = list.current;
-    scrollTo(apps?.querySelector(".app[data-selected=true]") ?? apps?.querySelector(".app"));
-  }, [found]);
+    const row = selectedId === undefined ? ".app" : ".app[data-selected=true]";
+    scrollTo(list.current?.querySelector(row));
+  }, [found, selectedId]);
 
   // The one with the closest name, until the arrows go to another.
   function selectedIndex() {
@@ -67,9 +68,7 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
     // Otherwise the input would move its cursor as well.
     event.preventDefault();
     const next = rows[Math.min(Math.max(selected + step, 0), rows.length - 1)];
-    if (!next) return;
-    setArrowed(next.id);
-    scrollTo(document.getElementById(rowId(next))?.closest(".app"));
+    if (next) setArrowed(next.id);
   }
 
   // The search has the keyboard again then, for the next app.

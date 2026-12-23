@@ -165,7 +165,7 @@ test("a row pressed waits for the keys, and shows the hotkey they became", async
   expect(callsOf("choose_hotkey").map((args) => args.action)).toEqual([idOf("Safari")]);
   expect(document.activeElement).toBe(button("Safari"));
 
-  find = () => [app("Safari", "⌥ F"), app("Slack", "⌥ S"), app("Zoom")];
+  find = () => [app("Slack", "⌥ S"), app("Zoom"), app("Safari", "⌥ F")];
   await end();
   expect(listed()).toEqual(["Safari⌥ F", "Slack⌥ S", "Zoomなし"]);
   expect(hotkeysChosen).toHaveBeenCalledWith(hotkeys);
@@ -217,7 +217,7 @@ test("keys another app has are said with its name, and can be taken from it", as
   press(screen.getByRole("button", { name: "置き換える" }));
   expect(callsOf("replace_hotkey")).toHaveLength(1);
 
-  find = () => [app("Safari", "⌥ S"), app("Slack"), app("Zoom")];
+  find = () => [app("Zoom"), app("Slack"), app("Safari", "⌥ S")];
   await end();
   expect(listed()).toEqual(["Safari⌥ S", "Slackなし", "Zoomなし"]);
   expect(screen.queryByRole("alert")).toBeNull();
@@ -240,7 +240,7 @@ test("a hotkey is removed while its row waits, and only one there is", async () 
   press(button("Slack"));
   press(screen.getByRole("button", { name: "なしにする" }));
   expect(callsOf("remove_hotkey")).toHaveLength(1);
-  find = () => [app("Safari"), app("Slack"), app("Zoom")];
+  find = () => [app("Zoom"), app("Slack"), app("Safari")];
   await end();
   expect(listed()).toEqual(["Safariなし", "Slackなし", "Zoomなし"]);
   // The second click of a double click on the button.
@@ -276,7 +276,7 @@ test("apps that come and go while it is open leave the list by name, and scroll 
 
 test("hotkeys that changed in another window show once this one has the keyboard", async () => {
   await start();
-  find = () => [app("Safari"), app("Slack"), app("Zoom", "⌥ Z")];
+  find = () => [app("Zoom", "⌥ Z"), app("Slack"), app("Safari")];
   fireEvent.focus(window);
   await settle();
   expect(listed()).toEqual(["Safariなし", "Slackなし", "Zoom⌥ Z"]);
@@ -286,20 +286,38 @@ test("what is typed lists apps by name too, the one Rust gives first selected an
   await start();
   expect(selected()).toEqual([]);
   scrolledTo = [];
-  find = (query) => (query === "zo" ? [app("Zoom"), app("Amazon Music")] : []);
-  await type("zo");
-  expect(listed()).toEqual(["Amazon Musicなし", "Zoomなし"]);
-  expect(selected()).toEqual(["Zoom"]);
-  expect(scrolledTo).toEqual(["Zoom"]);
-  expect(pointedAt()).toBe(button("Zoom"));
+  find = (query) => (query === "note" ? [app("メモ"), app("Keynote")] : []);
+  await type("note");
+  expect(listed()).toEqual(["Keynoteなし", "メモなし"]);
+  expect(selected()).toEqual(["メモ"]);
+  expect(scrolledTo).toEqual(["メモ"]);
+  expect(pointedAt()).toBe(button("メモ"));
   expect(search().getAttribute("aria-controls")).toBe(
     screen.getByRole("group", { name: "アプリ" }).id,
   );
 
-  await type("zoq");
+  await type("noteq");
   expect(rows()).toEqual([]);
   expect(screen.getByRole("status").textContent).toBe("見つかりません");
   expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+});
+
+test("the row selected stays so while its app is there, and the next is in sight once it goes", async () => {
+  await start();
+  find = () => [app("Keynote")];
+  await type("note");
+  scrolledTo = [];
+  find = () => [app("メモ"), app("Keynote")];
+  await act(() => emit("items-changed"));
+  await settle();
+  expect(selected()).toEqual(["Keynote"]);
+  expect(scrolledTo).toEqual([]);
+
+  find = () => [app("メモ")];
+  await act(() => emit("items-changed"));
+  await settle();
+  expect(selected()).toEqual(["メモ"]);
+  expect(scrolledTo).toEqual(["メモ"]);
 });
 
 test("an answer to what was typed before is dropped", async () => {
@@ -325,7 +343,7 @@ test("the arrows select a row and stop at the ends, and something typed starts o
     return selected();
   });
   expect(went).toEqual([["Slack"], ["Zoom"], ["Zoom"], ["Slack"]]);
-  expect(scrolledTo).toEqual(["Slack", "Zoom", "Zoom", "Slack"]);
+  expect(scrolledTo).toEqual(["Slack", "Zoom", "Slack"]);
   await type("sa");
   expect(selected()).toEqual(["Safari"]);
 });
