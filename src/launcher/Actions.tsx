@@ -26,8 +26,9 @@ type Props = {
 
 // The list of what can be done with what is selected, over the screen that opened
 // it. It knows nothing of what the actions do. It has the keyboard while it is
-// open, so what is typed goes nowhere. With nothing to do it says so. With a question no action is selected at
-// first, so that a key pressed once too often answers nothing.
+// open, so what is typed goes nowhere. With nothing to do it says so. With a question
+// no action is selected at first, so that a key pressed once too often answers
+// nothing.
 export function Actions({ actions, question, onBack, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(question === undefined ? 0 : -1);
@@ -39,15 +40,21 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
     (items?.[selected] ?? menu)?.focus();
   }, [selected]);
 
-  // The button that opens the list closes it by itself.
+  // A click elsewhere only closes the list, as with the menus of macOS, and does
+  // nothing to what it lands on. The button that opens the list closes it by
+  // itself.
   useEffect(() => {
-    function closeFromElsewhere({ target }: MouseEvent) {
+    function closeFromElsewhere(event: MouseEvent) {
+      const { target } = event;
       if (!(target instanceof Element) || menuRef.current?.contains(target)) return;
-      if (!target.closest('[aria-haspopup="menu"]')) onClose();
+      if (target.closest('[aria-haspopup="menu"]')) return;
+      event.stopPropagation();
+      onClose();
     }
 
-    document.addEventListener("mousedown", closeFromElsewhere);
-    return () => document.removeEventListener("mousedown", closeFromElsewhere);
+    // On the way down, before the page hears of it.
+    document.addEventListener("click", closeFromElsewhere, true);
+    return () => document.removeEventListener("click", closeFromElsewhere, true);
   }, [onClose]);
 
   function handleKeyDown(event: KeyboardEvent) {
@@ -88,7 +95,11 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
       onKeyDown={handleKeyDown}
     >
       {question !== undefined && <p className="actions-question">{question}</p>}
-      {actions.length === 0 && <p className="no-actions">アクションはありません</p>}
+      {actions.length === 0 && (
+        <div className="no-actions" role="menuitem" aria-disabled tabIndex={-1}>
+          アクションはありません
+        </div>
+      )}
       {actions.map((action, index) => (
         <div
           key={action.name}

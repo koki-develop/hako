@@ -50,8 +50,8 @@ const ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger">> = {
   forceQuit: { name: "強制終了", danger: true },
 };
 
-// The actions that are open: what can be done with an item, which stays the one that
-// was selected as they opened, whatever the list does under them.
+// The actions that are open, and the item they are for. It is the selected one for
+// as long as they are open, whatever the list does under them.
 type Open = { hit: Hit; actions: ItemAction[] };
 
 export type LauncherHandle = { empty: () => void };
@@ -84,8 +84,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const emptyAnswer = useRef(NO_ANSWER);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
-  // Counts what the actions were asked for and closed by, so that a late answer
-  // opens nothing.
+  // Counts what opens and closes the actions, so that a late answer opens nothing.
   const openCount = useRef(0);
   const windowHeight = useRef(INPUT_HEIGHT);
   // Whether the page showed this screen as it was last drawn.
@@ -180,11 +179,16 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     if (shown.current) sized.current = resizeLauncher(height);
   }, [count, actionCount, showing]);
 
-  // The keyboard is in the input again once the page turned back to this screen.
   useLayoutEffect(() => {
-    if (showing && !shown.current) inputRef.current?.focus();
     shown.current = showing;
   }, [showing]);
+
+  // The keyboard is in the input again once the page turned back to this screen, and
+  // once the actions closed.
+  const hasKeyboard = showing && !open;
+  useLayoutEffect(() => {
+    if (hasKeyboard) inputRef.current?.focus();
+  }, [hasKeyboard]);
 
   // Opens an item: the selected one on Enter, the one in a row clicked.
   function run(hit: Hit) {
@@ -193,6 +197,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
   async function openActions(hit: Hit) {
     const asked = ++openCount.current;
+    setResults((current) => ({ ...current, picked: true }));
     const actions = await itemActions(hit.id);
     if (asked === openCount.current) setOpen({ hit, actions });
   }
@@ -200,7 +205,6 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const close = useCallback(() => {
     openCount.current++;
     setOpen(undefined);
-    inputRef.current?.focus();
   }, []);
 
   // Rust hides the launcher, which closes the actions.
@@ -247,7 +251,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // over the app in front. So until the launcher shows again, assistive technology
   // is told of no row, has no list to read, and is not told that the list opened.
   if (visible && expanded !== count > 0) setExpanded(count > 0);
-  const pointedAt = visible ? selectedHit(results) : undefined;
+  const selected = selectedHit(results);
+  const pointedAt = visible ? selected : undefined;
+
+  // The app is gone from the list, or the selection moved on before Rust answered.
+  if (open && open.hit.id !== selected?.id) setOpen(undefined);
 
   usePointAt(inputRef, pointedAt && rowId(pointedAt));
 
@@ -272,6 +280,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         placeholder="検索"
         value={query}
         onChange={(event) => {
+          openCount.current++;
           setQuery(event.target.value);
           search(event.target.value);
         }}

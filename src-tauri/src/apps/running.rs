@@ -68,13 +68,15 @@ pub fn processes(
 }
 
 /// Whether `places` has no app but the one at `own`, and copies macOS made of it.
+/// With no place at all, macOS cannot tell.
 fn is_the_only_one(own: &Path, places: Vec<PathBuf>) -> bool {
-    places.iter().all(|place| {
-        real(place) == own
-            || place
-                .components()
-                .any(|part| part.as_os_str() == TRANSLOCATED)
-    })
+    !places.is_empty()
+        && places.iter().all(|place| {
+            real(place) == own
+                || place
+                    .components()
+                    .any(|part| part.as_os_str() == TRANSLOCATED)
+        })
 }
 
 /// Where `path` leads: macOS lists Safari at a link to where it keeps it.
@@ -160,6 +162,7 @@ mod tests {
         assert_eq!(found(Some("com.example.Tool"), vec![app]), [1]);
         assert!(found(Some("com.example.tool2"), vec![app]).is_empty());
         assert!(found(None, vec![app]).is_empty());
+        assert!(found(Some("com.example.tool"), Vec::new()).is_empty());
 
         let other = Path::new("/Users/me/Downloads/Tool.app");
         assert!(found(Some("com.example.tool"), vec![app, other]).is_empty());

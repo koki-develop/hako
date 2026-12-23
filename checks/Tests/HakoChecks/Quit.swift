@@ -13,6 +13,7 @@ extension Checks {
         func quits() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, before: before) { hako in
+                _ = try await showAgain(hako)
                 try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
                 try await wait(
                     for: "the launcher is as tall as the actions need", in: hako,
@@ -24,7 +25,7 @@ extension Checks {
                 try await waitGone(hako, "Enter quits TextEdit")
                 try await Record.wait(
                     for: "the record says TextEdit was asked to quit", in: hako,
-                    lines: "Quit for 1 processes of .*TextEdit\\.app")
+                    lines: "\\] Quit for 1 processes of .*TextEdit\\.app")
 
                 try await openActions(hako, of: "TextEdit", ["アクションはありません"])
                 try await Keyboard.press(.escape)
@@ -42,6 +43,7 @@ extension Checks {
         func forces() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, before: before) { hako in
+                _ = try await showAgain(hako)
                 try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
                 try await Keyboard.press(.down)
                 try await Keyboard.press(.enter)
@@ -63,9 +65,10 @@ extension Checks {
                 return apps
             }
             try await withTestApps(twins) { apps in
+                try await apps.start("HakoTwin1")
+                try await apps.start("HakoTwin2")
                 try await withHako(japanese) { hako in
-                    try await apps.start("HakoTwin1")
-                    try await apps.start("HakoTwin2")
+                    _ = try await showAgain(hako)
                     try await openActions(hako, of: "HakoTwin2", ["終了", "強制終了"])
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
@@ -90,8 +93,8 @@ extension Checks {
     }
 }
 
-/// Shows the launcher with the app alone in its list, and opens what can be done
-/// with it.
+/// Shows the launcher, unless it shows, with the app alone in its list, and opens
+/// what can be done with it.
 private func openActions(_ hako: Hako, of app: String, _ actions: [String]) async throws {
     let typed = app.lowercased()
     if Launcher.windows(of: hako).isEmpty {

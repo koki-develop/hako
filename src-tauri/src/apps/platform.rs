@@ -102,11 +102,14 @@ mod imp {
     }
 
     /// The apps that run. Called on the main thread, as AppKit brings what it
-    /// says of them up to date between two turns of its loop.
+    /// says of them up to date between two turns of its loop. One without a
+    /// process is not among them: macOS lists an app on after it stopped it by
+    /// itself to save memory, and there is nothing left to quit.
     pub fn running() -> Vec<Process> {
         NSWorkspace::sharedWorkspace()
             .runningApplications()
             .iter()
+            .filter(|app| app.processIdentifier() > 0)
             .map(|app| Process {
                 id: app.processIdentifier(),
                 place: app.bundleURL().and_then(|url| path_of(&url)),

@@ -6,6 +6,8 @@ public final class TestApps {
     /// Where the apps leave their files.
     private let markers: URL
     private var bundles: [URL] = []
+    /// The apps that run until they are stopped.
+    private var staying: [String] = []
 
     public init() throws {
         markers = FileManager.default.temporaryDirectory
@@ -82,6 +84,7 @@ public final class TestApps {
         let executable = contents.appending(path: "MacOS/run")
         let marker = markers.appending(path: "opened-\(name)")
         let stay = identifier == nil ? "" : "exec sleep 600\n"
+        if identifier != nil { staying.append(name) }
         try "#!/bin/sh\necho $$ >\"\(marker.path)\"\n\(stay)".write(
             to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes(
@@ -98,19 +101,23 @@ public final class TestApps {
         try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
     }
 
-    /// Opens an app without Hako, and waits until it runs.
+    /// Opens an app without Hako, behind the app in front, and waits until it runs.
+    /// Always as a new one: macOS may take an app that runs with the same identifier
+    /// for it otherwise.
     public func start(_ name: String) async throws {
-        try run("/usr/bin/open", [Self.place(of: name).path])
+        try run("/usr/bin/open", ["-n", "-g", Self.place(of: name).path])
         try await wait(for: "\(name) runs") { isRunning(name) }
     }
 
     /// Whether the app that was opened last under the name still runs.
     public func isRunning(_ name: String) -> Bool {
+        process(of: name).map(Desktop.isAlive) ?? false
+    }
+
+    private func process(of name: String) -> pid_t? {
         let marker = markers.appending(path: "opened-\(name)")
-        guard let text = try? String(contentsOf: marker, encoding: .utf8),
-            let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
-        else { return false }
-        return Desktop.isAlive(pid)
+        let text = try? String(contentsOf: marker, encoding: .utf8)
+        return text.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
     /// Removes one app, as if it were deleted while Hako listed it.
@@ -131,6 +138,9 @@ public final class TestApps {
     }
 
     public func removeAll() {
+        for name in staying where isRunning(name) {
+            if let process = process(of: name) { kill(process, SIGKILL) }
+        }
         for bundle in bundles {
             try? FileManager.default.removeItem(at: bundle)
         }

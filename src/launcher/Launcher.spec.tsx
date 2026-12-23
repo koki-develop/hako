@@ -1567,6 +1567,7 @@ test("keeps to the app the actions were opened for when the list changes under t
   await pressCommandK();
   answer = () => [nova, numbers];
   await act(async () => void emit("items-changed"));
+  expect(screen.getByRole("option", { selected: true }).textContent).toBe(numbers.name);
 
   await pressInMenu({ key: "Enter" });
 
@@ -1604,11 +1605,39 @@ test.each([
   expect(callsOf("hide_launcher")).toEqual([]);
 });
 
-test("closes the actions on a press elsewhere", async () => {
+test("only closes the actions on a click elsewhere, also on another app", async () => {
   await start();
   await pressCommandK();
-  await act(async () => void fireEvent.mouseDown(document.body));
+  await act(async () => void fireEvent.click(screen.getAllByRole("option")[1]));
   expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(searchInput());
+  expect(callsOf("run_item")).toEqual([]);
+
+  await act(async () => void fireEvent.click(screen.getAllByRole("option")[1]));
+  expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: calendar.id }]);
+});
+
+test("closes the actions once the app is gone from the list", async () => {
+  await start();
+  await pressCommandK();
+  answer = () => [calendar, nova];
+  await act(async () => void emit("items-changed"));
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(searchInput());
+});
+
+test.each([
+  ["the selection moved on", async () => void press({ key: "ArrowDown" })],
+  ["text was typed", () => type("n")],
+])("opens no actions when %s before Rust said what they are", async (_, change) => {
+  let list: (found: string[]) => void = () => {};
+  actions = () => new Promise((resolve) => (list = resolve));
+  await start();
+  await pressCommandK();
+  await change();
+  await act(async () => list(["quit"]));
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(searchInput());
 });
 
 test("opens no actions with no app selected, and none while an input method composes", async () => {
