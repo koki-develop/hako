@@ -111,12 +111,6 @@ export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-hidden", handler);
 }
 
-// Rust says so each time the items of a kind have changed, such as when it has
-// rebuilt the list of apps.
-export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
-  return listen("items-changed", handler);
-}
-
 // An image that was copied: where the page gets it, once there is one it can show,
 // and its size in pixels.
 export type Picture = { address: string | null; width: number; height: number };

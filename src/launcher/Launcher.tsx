@@ -10,13 +10,15 @@ import {
   useState,
 } from "react";
 
+import { onItemsChanged } from "../backend";
+import { isComposing, selectionStep } from "../keys";
+import { usePointAt } from "../usePointAt";
 import {
   type Answer,
   copyAnswer,
   type Hit,
   hideLauncher,
   launcherDrawn,
-  onItemsChanged,
   onLauncherDraw,
   onLauncherHidden,
   onLauncherShown,
@@ -25,13 +27,12 @@ import {
   searchItems,
 } from "./backend";
 import { ItemActions } from "./ItemActions";
-import { isComposing, isPressed, OPEN_ACTIONS, selectionStep } from "./keys";
+import { isPressed, OPEN_ACTIONS } from "./keys";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
 import { answered, type Entry, findsNothing, fresh, type Results, selectedEntry } from "./results";
 import { useItemActions } from "./useItemActions";
 import { useKeepFocus } from "./useKeepFocus";
-import { usePointAt } from "./usePointAt";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
 import { useScrolled } from "./useScrolled";
