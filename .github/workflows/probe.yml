@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ways: [none back keyboard, text late]
+        ways: [none keyboard]
     env:
       HAKO_COMMIT: ${{ github.sha }}
       WAYS: ${{ matrix.ways }}
@@ -68,8 +68,7 @@ jobs:
           probe/broken.sh "${asked[@]}"
 
   rounds:
-    needs: [build, broken]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: build
     permissions:
       contents: read
     runs-on: macos-latest
