@@ -162,37 +162,6 @@ fn record_access(access: Access) {
     log::info!("reading what other apps copied: {access:?}");
 }
 
-/// PROBE: `--probe-look <folder>` opens the history there and says what is in it.
-#[expect(clippy::print_stdout, reason = "a probe")]
-pub fn probe_look(mut args: impl Iterator<Item = String>) -> bool {
-    if !args.any(|arg| arg == "--probe-look") {
-        return false;
-    }
-    let folder = args.next().unwrap();
-    match history::History::probe_open(Path::new(&folder)) {
-        Ok(history) => println!("{}", history.probe_look()),
-        Err(error) => println!("BROKEN {error}"),
-    }
-    true
-}
-
-/// PROBE: keeps clips without a pause, and calls `quit` once there are five.
-pub fn probe_keep(folder: String, quit: impl FnOnce() + Send + 'static) {
-    std::thread::spawn(move || {
-        let history = history::History::probe_open(Path::new(&folder)).unwrap();
-        let (sender, kept) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            for number in 0..usize::MAX {
-                history.probe_keep(number);
-                let _ = sender.send(());
-            }
-        });
-        assert_eq!(kept.iter().take(5).count(), 5);
-        std::fs::write(Path::new(&folder).join("ready"), "").unwrap();
-        quit();
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

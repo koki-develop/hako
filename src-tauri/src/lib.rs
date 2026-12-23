@@ -20,7 +20,6 @@ mod logging;
 mod menu;
 mod placement;
 mod preferences;
-mod quit;
 mod search;
 mod settings;
 mod start;
@@ -78,9 +77,6 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
-    if clipboard::probe_look(std::env::args()) {
-        return;
-    }
     // Before anything of an app: this process is there to read the clipboard, to
     // convert an image from it, or to look for files.
     if clipboard::read_if_asked(std::env::args())
@@ -196,24 +192,6 @@ pub fn run() {
             if shown == Shown::Launcher {
                 launcher::show(app, launcher::Screen::Items);
             }
-            // PROBE
-            if let Ok(folder) = std::env::var("PROBE_FOLDER") {
-                let how = std::env::var("PROBE_QUIT").unwrap_or_default();
-                let number = std::env::var("PROBE_NUMBER").unwrap_or_default();
-                let app = app.clone();
-                clipboard::probe_keep(folder, move || match how.as_str() {
-                    "thread" => app.exit(0),
-                    "main" => {
-                        let quits = app.clone();
-                        let _ = app.run_on_main_thread(move || {
-                            // A setting that is changed just before.
-                            let _ = preferences::write("probe", &number);
-                            quits.exit(0);
-                        });
-                    }
-                    _ => {}
-                });
-            }
             Ok(())
         });
     // A start at login must not take the keyboard from whatever is in front.
@@ -230,15 +208,16 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+    // Opening Hako while it is already running brings its windows forward, which
+    // macOS does itself, or shows the launcher when none is open.
+    #[cfg(target_os = "macos")]
     app.run(|app, event| {
-        quit::on_event(app, &event);
-        // Opening Hako while it is already running brings its windows forward,
-        // which macOS does itself, or shows the launcher when none is open.
-        #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::is_any_open(app)
         {
             launcher::show(app, launcher::Screen::Items);
         }
     });
+    #[cfg(not(target_os = "macos"))]
+    app.run(|_, _| {});
 }
