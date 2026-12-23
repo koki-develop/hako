@@ -14,7 +14,7 @@ enum WayIn: String, CaseIterable, CustomTestStringConvertible {
         switch self {
         case .menuBar: "設定… in the menu bar"
         case .menuBarOverLauncher: "設定… in the menu bar while the launcher shows"
-        case .launcherItem: "Hako の設定 in the launcher"
+        case .launcherItem: "設定 in the launcher"
         case .launcherShortcut: "Command+comma in the launcher"
         }
     }
@@ -32,7 +32,7 @@ enum WayIn: String, CaseIterable, CustomTestStringConvertible {
             try await Keyboard.type("hako")
             if readable {
                 try await waitView(hako, "the launcher finds the settings") {
-                    $0.input == "hako" && $0.selected == "Hako の設定"
+                    $0.input == "hako" && $0.selected == "設定 Hako"
                 }
             } else {
                 try await pause(.seconds(1), while: "the launcher finds the settings")
