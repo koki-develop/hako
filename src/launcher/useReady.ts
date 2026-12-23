@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef } from "react";
 
 import { launcherReady } from "./backend";
+import { loaded } from "./loaded";
 import type { Results } from "./results";
 
 // How long the page waits for the icons of its rows before it says it is
@@ -31,22 +32,8 @@ export function useReady(
     if (saidReady.current || !results.complete || results.query !== "") return;
     saidReady.current = true;
     const icons = Array.from(list.current?.querySelectorAll("img") ?? []);
-    void Promise.all([sized.current, iconsLoaded(icons)]).then(() => {
+    void Promise.all([sized.current, loaded(icons, ICON_WAIT_MS)]).then(() => {
       if (!unmounted.current) void launcherReady();
     });
   }, [results, list, sized]);
-}
-
-// Waits for the icons to load or fail, for ICON_WAIT_MS at most.
-function iconsLoaded(icons: HTMLImageElement[]): Promise<void> {
-  const each = icons.map(
-    (icon) =>
-      new Promise<void>((resolve) => {
-        if (icon.complete) return resolve();
-        icon.addEventListener("load", () => resolve(), { once: true });
-        icon.addEventListener("error", () => resolve(), { once: true });
-      }),
-  );
-  const waited = new Promise<void>((resolve) => setTimeout(resolve, ICON_WAIT_MS));
-  return Promise.race([Promise.all(each).then(() => {}), waited]);
 }
