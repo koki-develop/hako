@@ -21,7 +21,8 @@ export type Hit = {
 };
 
 // The items the text finds, best first, and whether every kind of item had
-// been listed: while Hako starts, some may not be yet.
+// been listed: while Hako starts, some may not be yet. With no text, the kinds
+// the launcher shows without do not count.
 export type Answer = { hits: Hit[]; complete: boolean };
 
 export function searchItems(query: string): Promise<Answer> {

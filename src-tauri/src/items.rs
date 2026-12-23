@@ -10,7 +10,7 @@
 //! they work with (the text on the clipboard, say).
 
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -40,8 +40,8 @@ pub trait Source: Send + Sync {
 
     /// Whether the launcher waits to show at all until this source has listed its
     /// items. One that takes long and that few people start Hako for says no: its
-    /// items then join the others later, but never while the user looks at a list
-    /// they typed nothing new for, where a row would move under their hands.
+    /// items then join the others later, but never among rows the user looks at
+    /// and typed nothing new for, which would move under their hands.
     fn is_waited_for(&self) -> bool {
         true
     }
@@ -219,8 +219,9 @@ impl Searchable for Item {
 }
 
 /// What the webview gets for a search: the items found, and whether every
-/// source waited for had listed its items, so that the list is the one Hako
-/// has and not the one it has while it starts.
+/// source had listed its items, so that the list is the one Hako has and not
+/// the one it has while it starts. While nothing is typed, the sources that are
+/// not waited for do not count.
 #[derive(Debug, Serialize)]
 pub struct Answer {
     hits: Vec<Hit>,
@@ -271,11 +272,12 @@ pub struct Items {
 }
 
 /// Which of the sources that are not waited for have joined the others, by kind,
-/// and the text last searched for.
+/// and the last search: its text, and whether it found nothing.
 #[derive(Default)]
 struct Joined {
     kinds: Vec<&'static str>,
     query: String,
+    found_nothing: bool,
 }
 
 impl Items {
@@ -287,10 +289,14 @@ impl Items {
         }
     }
 
+    fn joined(&self) -> MutexGuard<'_, Joined> {
+        self.joined.lock().expect("what joined is never poisoned")
+    }
+
     /// Whether the items of `source`, as `listed` has them, are in the list yet.
     /// They are from the first time it has them that `can_join`.
     fn has_joined(&self, source: &dyn Source, listed: &Listed, can_join: bool) -> bool {
-        let mut joined = self.joined.lock().expect("what joined is never poisoned");
+        let mut joined = self.joined();
         let kind = source.kind();
         if source.is_waited_for() || joined.kinds.contains(&kind) {
             return true;
@@ -302,40 +308,43 @@ impl Items {
         joins
     }
 
-    /// Keeps the text searched for, and says whether it is new.
-    fn is_new_text(&self, query: &str) -> bool {
-        let mut joined = self.joined.lock().expect("what joined is never poisoned");
-        let new = joined.query != query;
-        query.clone_into(&mut joined.query);
-        new
-    }
-
     /// The items of every source that `query` finds at `now`, in one order,
-    /// best first, and whether every source waited for had listed its items.
-    /// `seen` says whether the user sees the list.
+    /// best first, and whether they were looked for among all there are (see
+    /// [`Answer`]). `seen` says whether the user sees the list.
     fn search(&self, query: &str, now: i64, seen: bool) -> Answer {
-        let can_join = self.is_new_text(query) || !seen;
+        let can_join = {
+            let last = self.joined();
+            last.query != query || last.found_nothing || !seen
+        };
         let weights = self.usage.weights(now);
         let weight = |item: &Item| weights.of(&item.id);
         let empty = search::is_blank(query);
-        let lists: Vec<(bool, Listed)> = self
+        let lists: Vec<_> = self
             .sources
             .iter()
             .map(|source| (source, source.listed()))
+            .collect();
+        let complete = lists
+            .iter()
+            .all(|(source, listed)| listed.complete || (empty && !source.is_waited_for()));
+        let lists: Vec<(bool, Listed)> = lists
+            .into_iter()
             .filter(|(source, listed)| self.has_joined(source.as_ref(), listed, can_join))
             .map(|(source, listed)| (!empty || source.listed_when_empty(), listed))
             .collect();
-        let complete = lists.iter().all(|(_, listed)| listed.complete);
         let candidates = lists.iter().map(|(all, listed)| {
             listed
                 .items
                 .iter()
                 .filter(move |item| *all || weight(item) >= search::FREQUENT)
         });
-        let hits = search::search(candidates, query, weight)
+        let hits: Vec<Hit> = search::search(candidates, query, weight)
             .into_iter()
             .map(Hit::from)
             .collect();
+        let mut last = self.joined();
+        query.clone_into(&mut last.query);
+        last.found_nothing = hits.is_empty();
         Answer { hits, complete }
     }
 
@@ -363,8 +372,8 @@ pub fn changed(app: &AppHandle) {
     }
 }
 
-/// The items `query` finds, best first, and whether every source waited for had
-/// listed its items.
+/// The items `query` finds, best first, and whether they were looked for among
+/// all there are.
 #[tauri::command]
 pub fn search_items(items: State<Items>, query: String) -> Answer {
     // When it cannot be told, the list is left as if it were seen.
@@ -706,9 +715,25 @@ mod tests {
             fixed("app", &["Safari"]),
             joins_later("setting", &["Sound"], 1),
         ]);
-        let answer = items.search("s", NOW, true);
+        let answer = items.search("", NOW, true);
         assert!(answer.complete);
         assert_eq!(answer.hits.len(), 1);
+    }
+
+    #[test]
+    fn has_the_items_of_a_source_join_where_nothing_was_found() {
+        let items = sources(vec![
+            fixed("app", &["Safari"]),
+            joins_later("setting", &["Sound"], 1),
+        ]);
+        // Nothing yet, which is not to say that there is nothing.
+        let answer = items.search("sound", NOW, true);
+        assert!(answer.hits.is_empty());
+        assert!(!answer.complete);
+
+        let answer = items.search("sound", NOW, true);
+        assert_eq!(answer.hits.len(), 1);
+        assert!(answer.complete);
     }
 
     #[test]
