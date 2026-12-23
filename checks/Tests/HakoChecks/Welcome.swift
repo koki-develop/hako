@@ -8,60 +8,6 @@ extension Checks {
     /// launcher, and the ways out of it.
     @Suite struct Welcome {
         /// With motion, as most Macs have it, and with the keyboard alone.
-        @Test("probe") func probeFilm() async throws {
-            let name = ProcessInfo.processInfo.environment["PROBE_NAME"] ?? "x"
-            let film = try await ProbeFilm.start()
-            try await withHako(
-                japanese, first: true, look: MacLook(.light, .black, reduceMotion: false),
-                start: .opened, before: film.open
-            ) { hako in
-                try await wait(for: "the window shows", in: hako) {
-                    WelcomeWindow.step(of: hako) == .hello
-                }
-                try await pause(.seconds(3))
-                try await film.stop(name, window: try WelcomeWindow.frame(of: hako))
-            }
-        }
-
-        @Test("probe") func probeDenied() async throws {
-            func shoot(_ name: String) {
-                let folder = ProcessInfo.processInfo.environment["HAKO_SHOTS"] ?? "/tmp"
-                try? Screen.shootAll(to: URL(filePath: "\(folder)/denied-\(name).png"))
-                say(
-                    "PROBE \(name): in front \((try? Desktop.frontmostApp()) ?? "?"), starts"
-                        + " \((try? StartAtLogin.isOn()) as Any)")
-            }
-            try await withHako(["--login"] + japanese, look: MacLook(.light, .black)) { old in
-                try await WayIn.menuBar.open(old)
-                try await SettingsWindow.pressLaunchAtLogin(in: old)
-                try await waitLaunchAtLogin(true, old, "the switch is pressed")
-                try await SystemSettings.setBackground("Hako", false)
-                old.stop()
-                try Remembered.clear()
-                let hako = try await Hako.start(japanese, .opened)
-                defer { hako.stop() }
-                try await WelcomeWindow.waitInFront(hako, "the first start")
-                try await WelcomeWindow.press("はじめる", in: hako)
-                try await waitStep(.login, hako)
-                shoot("1-asked")
-                try await WelcomeWindow.press("起動する", in: hako)
-                for second in 1...4 {
-                    try await pause(.seconds(1))
-                    shoot("2-pressed-\(second)")
-                }
-                say("PROBE the window says \(WelcomeWindow.step(of: hako) as Any)")
-                try await SystemSettings.setBackground("Hako", true)
-                try await pause(.seconds(1))
-                shoot("3-allowed")
-                try hako.openAgain()
-                try await pause(.seconds(2))
-                shoot("4-again")
-                try await Pressed.optionSpace.press()
-                try await checkEnds(hako)
-                shoot("5-ended")
-            }
-        }
-
         @Test(
             "opened for the first time, Hako asks for the settings and ends with the launcher",
             arguments: [
@@ -95,6 +41,34 @@ extension Checks {
                 try await checkOpens(.optionSpace, hako)
             }
             try await checkOver()
+        }
+
+        /// Dark, on a white desktop, as an empty window stands out there, and with
+        /// motion, as the words of the next screens fade in.
+        @Test("the window shows with all of it from the first frame")
+        func firstShown() async throws {
+            var filming: Filming?
+            let film = { filming = try await Filming.start() }
+            let look = MacLook(.dark, .white, reduceMotion: false)
+            do {
+                try await withHako(
+                    japanese, first: true, look: look, start: .opened, before: film
+                ) { hako in
+                    try await WelcomeWindow.waitInFront(hako, "the window shows")
+                    try await pause(.seconds(2), while: "the window settles")
+                    guard let filmed = filming else { throw CheckFailure("nothing is filmed") }
+                    filming = nil
+                    let looks = try await filmed.stop(measuring: try WelcomeWindow.frame(of: hako))
+                    let problems = FirstShowVerdict(looks).problems(of: "the window")
+                    try check(
+                        problems.isEmpty,
+                        "\(problems.joined(separator: "; ")):\n\(FirstShowVerdict.summary(looks))")
+                    say("ok: the window showed with all of it from the first frame")
+                }
+            } catch {
+                await filming?.cancel()
+                throw error
+            }
         }
 
         @Test("the hotkey does nothing before it is asked for, but one chosen in the settings does")
