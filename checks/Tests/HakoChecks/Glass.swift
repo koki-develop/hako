@@ -205,7 +205,7 @@ private func waitListOfEveryApp(_ hako: Hako) async throws -> CGRect {
     ) {
         Launcher.window(of: hako)?.frame.height == height
     }
-    return try launcherFrame(hako)
+    return try Launcher.frame(of: hako)
 }
 
 private func waitTwoRows(_ hako: Hako) async throws {
@@ -369,7 +369,7 @@ private func desktop(_ picture: Picture, _ frame: CGRect) throws -> Double {
 /// desktop's. A square edge is about 0.9 off, and the shadow of the round
 /// corner itself about 0.15.
 private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws {
-    let frame = try launcherFrame(hako)
+    let frame = try Launcher.frame(of: hako)
     let behind = try desktop(picture, frame)
     let corners: [(String, CGPoint, CGFloat, CGFloat)] = [
         ("top left", CGPoint(x: frame.minX, y: frame.minY), 1, 1),
@@ -396,7 +396,7 @@ private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) thr
 /// No shadow is left below the launcher where a taller launcher was: 100
 /// points below it, the screen is within 5% of the desktop.
 private func checkNoShadowBelow(_ picture: Picture, _ hako: Hako, tallBottom: CGFloat) throws {
-    let frame = try launcherFrame(hako)
+    let frame = try Launcher.frame(of: hako)
     let behind = try desktop(picture, frame)
     let below = try picture.meanLuminance(
         in: CGRect(x: frame.midX - 50, y: frame.maxY + 100, width: 100, height: 10))
