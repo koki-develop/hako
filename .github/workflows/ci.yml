@@ -22,15 +22,22 @@ concurrency:
 
 jobs:
   # Whether a pull request or a push to main changes only documents that no job
-  # on macOS reads (only-docs.sh). It runs for a draft too, where nothing asks
-  # for its answer, as a skipped job can skip those that need it.
+  # on macOS reads (only-docs.sh), and whether what a push brings to main passed
+  # in its pull request already (passed-in-pull-request.sh). It runs for a draft
+  # too, where nothing asks for its answer, as a skipped job can skip those that
+  # need it. The second question is a step here for the same reason: a job of its
+  # own would be skipped in every pull request, and a run with a skipped job does
+  # not count as one that passed.
   docs:
     permissions:
       contents: read
+      actions: read # for the runs of the pull request
+      pull-requests: read # for the pull request a commit was merged from
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       only: ${{ steps.diff.outputs.only }}
+      passed: ${{ steps.pull-request.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +52,14 @@ jobs:
           if .github/scripts/only-docs.sh; then
             echo "only=true" >>"$GITHUB_OUTPUT"
           fi
+      - id: pull-request
+        if: github.event_name == 'push' && steps.diff.outputs.only != 'true'
+        run: |
+          if .github/scripts/passed-in-pull-request.sh "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "passed=true" >>"$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   verify:
     needs: docs
@@ -53,6 +68,9 @@ jobs:
     uses: $/.github/workflows/_verify.yml
     with:
       macos: ${{ !(github.event.pull_request.draft || needs.docs.outputs.only == 'true') }}
+      # The app is built and signed on main even so, for its disk image and the
+      # caches, which a pull request takes from main alone.
+      check-app: ${{ needs.docs.outputs.passed != 'true' }}
     # Not the key to notarize with: that is for release.yml alone.
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
