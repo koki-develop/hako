@@ -40,6 +40,18 @@ pub enum Do {
     Wait,
 }
 
+/// What the launcher does when another app was asked to the front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// It is out of sight, and stays there.
+    Clear,
+    /// Hide the window.
+    Hide,
+    /// The window was to show once the page had turned. It does not any more, and
+    /// the page turns back.
+    TurnBack(Turn),
+}
+
 #[derive(Debug)]
 pub struct Turns {
     /// The screen the page shows, or is turning to.
@@ -89,6 +101,14 @@ impl Turns {
     pub fn hide(&mut self) -> Option<Turn> {
         self.wanted = false;
         (self.at != Screen::Items).then(|| self.turn(Screen::Items))
+    }
+
+    /// Another app was asked to the front, while the window is `visible` or not.
+    pub fn give_way(&mut self, visible: bool) -> Way {
+        if visible {
+            return Way::Hide;
+        }
+        self.hide().map_or(Way::Clear, Way::TurnBack)
     }
 
     /// Whether the page is on this turn, which is the latest and not over yet.
@@ -245,6 +265,31 @@ mod tests {
         );
         assert_eq!(turns.turned(1), None);
         assert_eq!(turns.turned(2), Some(false));
+    }
+
+    #[test]
+    fn hides_or_does_not_show_when_another_app_is_asked_to_the_front() {
+        let mut out_of_sight = Turns::default();
+        assert_eq!(out_of_sight.give_way(HIDDEN), Way::Clear);
+        assert_eq!(out_of_sight.toggle(Items, HIDDEN), Do::Show);
+
+        assert_eq!(Turns::default().give_way(VISIBLE), Way::Hide);
+        assert_eq!(showing_the_history().give_way(VISIBLE), Way::Hide);
+
+        let mut about_to_show = Turns::default();
+        about_to_show.toggle(Clipboard, HIDDEN);
+        let back = Turn {
+            to: Items,
+            round: 2,
+        };
+        assert_eq!(about_to_show.give_way(HIDDEN), Way::TurnBack(back));
+        assert_eq!(about_to_show.turned(2), Some(false));
+
+        let mut about_to_show = showing_the_history();
+        about_to_show.hide();
+        assert_eq!(about_to_show.toggle(Items, HIDDEN), Do::Wait);
+        assert_eq!(about_to_show.give_way(HIDDEN), Way::Clear);
+        assert_eq!(about_to_show.turned(2), Some(false));
     }
 
     #[test]

@@ -187,12 +187,14 @@ extension Checks {
             }
         }
 
-        @Test("the hotkey and the switch are reached and pressed with the keyboard alone")
+        @Test(
+            "the switch, the hotkey and the categories are reached and pressed with the keyboard alone"
+        )
         func keyboardAlone() async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                for name in ["一般", "GitHub", "ランチャーを開く ⌥ Space", "ログイン時に起動"] {
+                for name in ["一般", "アプリ", "GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -201,17 +203,19 @@ extension Checks {
                 try await Keyboard.press(.space)
                 try await waitLaunchAtLogin(false, hako, "Space is pressed on it again")
 
-                try await Keyboard.press(.tab, .maskShift)
-                try await waitFocused("ランチャーを開く ⌥ Space", hako, "Shift+Tab is pressed")
+                try await Keyboard.press(.tab)
+                try await waitFocused("ランチャーを開く ⌥ Space", hako, "Tab is pressed")
                 try await Keyboard.press(.space)
                 try await waitChoosing(hako)
-                try await Keyboard.chord(.k, [.maskControl, .maskAlternate])
-                try await wait(
-                    for: "the keys pressed after Space on the hotkey become it", in: hako,
-                    seen: "\(SettingsWindow.hotkey(in: hako) as Any)"
-                ) {
-                    SettingsWindow.hotkey(in: hako) == "⌃ ⌥ K"
+                try await Pressed.controlOptionK.press()
+                try await waitHotkey(Pressed.controlOptionK.name, hako)
+
+                for name in ["ログイン時に起動", "GitHub", "アプリ"] {
+                    try await Keyboard.press(.tab, .maskShift)
+                    try await waitFocused(name, hako, "Shift+Tab is pressed")
                 }
+                try await Keyboard.press(.space)
+                try await SettingsWindow.waitShown(.apps, hako, "Space is pressed on it")
             }
         }
 
@@ -338,18 +342,21 @@ extension Checks {
         func readable(_ look: MacLook) async throws {
             try await withHako(["--login"] + japanese, look: look) { hako in
                 try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.apps, in: hako)
+                try await checkTexts(hako, .apps, "\(look), in front")
+                try await SettingsWindow.show(.general, in: hako)
                 try await startChoosing(hako)
-                try await checkTexts(hako, "\(look), waiting for keys")
+                try await checkTexts(hako, .general, "\(look), waiting for keys")
                 try await Keyboard.press(.escape)
                 try await wait(for: "Escape leaves the hotkey as it was", in: hako) {
                     SettingsWindow.hotkey(in: hako) == "⌥ Space"
                 }
-                try await checkTexts(hako, "\(look), in front")
+                try await checkTexts(hako, .general, "\(look), in front")
                 try Desktop.activateFinder()
                 try await wait(for: "the Finder is in front", in: hako) {
                     !SettingsWindow.isInFront(hako)
                 }
-                try await checkTexts(hako, "\(look), behind")
+                try await checkTexts(hako, .general, "\(look), behind")
             }
         }
     }
@@ -408,9 +415,12 @@ func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
 }
 
 /// Every text of the settings reads on what is behind it.
-private func checkTexts(_ hako: Hako, _ look: String) async throws {
+private func checkTexts(
+    _ hako: Hako, _ category: SettingsWindow.Category, _ look: String
+) async throws {
     let picture = try await settledPicture(hako, of: SettingsWindow.frame)
-    let selected = try SettingsWindow.buttonFrame("一般", in: hako)
+    let selected = try SettingsWindow.buttonFrame(category.rawValue, in: hako)
+    let (setting, hotkey) = try firstSetting(of: category, hako)
     let texts: [(String, CGRect)] = [
         // The name of the category, right of its icon and inside the round
         // corners of what marks it.
@@ -420,10 +430,10 @@ private func checkTexts(_ hako: Hako, _ look: String) async throws {
         ),
         ("the version", try SettingsWindow.textFrame("Hako \(HakoApp.version())", in: hako)),
         ("GitHub", try SettingsWindow.buttonFrame("GitHub", in: hako)),
-        ("the title", try SettingsWindow.textFrame("一般", in: hako)),
-        ("the setting", try SettingsWindow.textFrame("ログイン時に起動", in: hako)),
-        // Inside its round corners.
-        ("the hotkey", try SettingsWindow.hotkeyFrame(in: hako).insetBy(dx: 8, dy: 5)),
+        ("the title", try SettingsWindow.textFrame(category.rawValue, in: hako)),
+        ("the heading of the hotkeys", try SettingsWindow.textFrame("ホットキー", in: hako)),
+        ("the setting", setting),
+        ("the hotkey", hotkey),
     ]
     // Each is measured before any fails the check, for the log to say how all of
     // them read.
@@ -436,4 +446,28 @@ private func checkTexts(_ hako: Hako, _ look: String) async throws {
         if !reads { unread.append("\(what) reads, \(look) (\(reading))") }
     }
     try check(unread.isEmpty, unread.joined(separator: "; "))
+}
+
+/// Where a name and a hotkey of the category are.
+private func firstSetting(
+    of category: SettingsWindow.Category, _ hako: Hako
+) throws -> (name: CGRect, hotkey: CGRect) {
+    switch category {
+    case .general:
+        return (
+            try SettingsWindow.textFrame("ログイン時に起動", in: hako),
+            // Inside its round corners.
+            try SettingsWindow.hotkeyFrame(in: hako).insetBy(dx: 8, dy: 5)
+        )
+    case .apps:
+        // In the first row the name is right of the icon, and the hotkey, which no app
+        // has yet, is in the middle of the 68 points at the end.
+        guard let row = SettingsWindow.firstAppFrame(in: hako) else {
+            throw CheckFailure("the settings list no app")
+        }
+        return (
+            CGRect(x: row.minX + 41, y: row.midY - 8, width: 40, height: 16),
+            CGRect(x: row.maxX - 66, y: row.midY - 8, width: 40, height: 16)
+        )
+    }
 }

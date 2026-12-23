@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Hotkeys, InUse } from "../backend";
+import type { Hotkeys, How, InUse } from "../backend";
 import Settings from "./Settings";
 
 import "./style.css";
@@ -18,7 +18,8 @@ let kept: Values;
 let version: () => string | Promise<string>;
 let read: () => Values | Promise<Values>;
 let change: (change: Partial<Values>) => Values | Promise<Values>;
-let choose: (onInUse: (inUse: InUse) => void) => Promise<Hotkeys>;
+type Ended = { how: How; hotkeys: Hotkeys };
+let choose: (onInUse: (inUse: InUse) => void) => Promise<Ended>;
 
 beforeEach(() => {
   calls = [];
@@ -30,16 +31,21 @@ beforeEach(() => {
     return kept;
   };
   choose = () => new Promise(() => {});
-  mockIPC(async (command, args) => {
-    calls.push({ command, args: args as Record<string, unknown> });
-    if (command === "plugin:app|version") return version();
-    if (command === "read_settings") return read();
-    if (command === "change_settings") return change((args as { change: Partial<Values> }).change);
-    if (command === "choose_hotkey") {
-      const { inUse } = args as { inUse: Channel<InUse> };
-      return choose(inUse.onmessage);
-    }
-  });
+  mockIPC(
+    async (command, args) => {
+      calls.push({ command, args: args as Record<string, unknown> });
+      if (command === "plugin:app|version") return version();
+      if (command === "read_settings") return read();
+      if (command === "change_settings")
+        return change((args as { change: Partial<Values> }).change);
+      if (command === "search_app_hotkeys") return { rows: [], complete: true };
+      if (command === "choose_hotkey") {
+        const { inUse } = args as { inUse: Channel<InUse> };
+        return choose(inUse.onmessage);
+      }
+    },
+    { shouldMockEvents: true },
+  );
 });
 
 function values(launchAtLogin: boolean): Values {
@@ -54,6 +60,11 @@ async function settle() {
 
 async function start() {
   render(<Settings />);
+  await settle();
+}
+
+async function show(category: string) {
+  fireEvent.click(screen.getByRole("button", { name: category }));
   await settle();
 }
 
@@ -101,8 +112,11 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
 
 test("says which category is shown, in the list and over its settings", async () => {
   await start();
-  expect(screen.getByRole("button", { current: "page" }).textContent).toBe("一般");
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("一般");
+  for (const category of ["一般", "アプリ", "一般"]) {
+    await show(category);
+    expect(screen.getByRole("button", { current: "page" }).textContent).toBe(category);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(category);
+  }
 });
 
 test("asks to be shown once, when it has the settings and the version", async () => {
@@ -222,9 +236,10 @@ test("the keyboard reaches everything there is to press, in the order it is read
   const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];
   expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
     "一般",
+    "アプリ",
     "GitHub",
-    "⌥ Space",
     "switch",
+    "⌥ Space",
   ]);
   for (const button of pressed) {
     expect(button.tagName).toBe("BUTTON");
@@ -269,7 +284,7 @@ function hotkey(): HTMLButtonElement {
 // Presses the hotkey, and gives back what Rust answers it with, and says
 // meanwhile.
 function startChoosing() {
-  const answer = later<Hotkeys>();
+  const answer = later<Ended>();
   let onInUse!: (inUse: InUse) => void;
   choose = (told) => {
     onInUse = told;
@@ -277,7 +292,7 @@ function startChoosing() {
   };
   fireEvent.click(hotkey());
   const end = async (chosen: string) => {
-    answer.resolve({ launcher: chosen });
+    answer.resolve({ how: "chosen", hotkeys: { launcher: chosen } });
     await settle();
   };
   return Object.assign(end, { inUse: (inUse: InUse) => act(() => onInUse(inUse)) });
@@ -339,7 +354,7 @@ test("waiting for keys, a press anywhere else stops it, and one on it does not",
 test("keys that are in use are said until it ended, and nothing is offered that Rust would not do", async () => {
   await start();
   const answer = startChoosing();
-  answer.inUse({ hotkey: "⌥ K", by: "launcher", replaceable: false });
+  answer.inUse({ hotkey: "⌥ K", by: "launcher", app: null, replaceable: false });
   expect(screen.getByRole("alert").textContent).toBe("⌥ K はランチャーで使用中");
   expect(hotkey().textContent).toBe("キーを押してください");
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
