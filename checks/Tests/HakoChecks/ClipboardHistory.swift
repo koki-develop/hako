@@ -254,11 +254,12 @@ extension Checks {
         func image() async throws {
             try await withHistory { hako in
                 try await copy { [NSPasteboardItem.of(.png, try png())] }
-                try await openEmptyStyledDocument()
+                try await openEmptyStyledDocument(forImages: true)
                 try await openHistory(hako, count: 1)
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(
                     toHold: "\u{fffc}", in: hako, "the image is in the document")
+                try TextEdit.quit()
             }
         }
 
@@ -466,9 +467,9 @@ private func onClipboard() -> String? {
     NSPasteboard.general.string(forType: .string)
 }
 
-private func openEmptyStyledDocument() async throws {
+private func openEmptyStyledDocument(forImages: Bool = false) async throws {
     try TextEdit.quit()
-    try await TextEdit.openDocument(rtf: #"{\rtf1\ansi }"#, holding: "")
+    try await TextEdit.openDocument(rtf: #"{\rtf1\ansi }"#, holding: "", forImages: forImages)
     try await pause(.seconds(1), while: "TextEdit has the keyboard")
 }
 
