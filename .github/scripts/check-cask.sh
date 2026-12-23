@@ -61,10 +61,11 @@ restarted() { [[ -n "$(running)" && "$(running)" != "$before" ]]; }
 stopped() { [[ -z "$(running)" ]]; }
 wrote_record() { [[ -d "$HOME/Library/Logs/me.koki.hako" ]]; }
 # Hako registers itself with macOS, which System Events reads.
-starts_at_login() {
-  grep -qx "$app" <<<"$(osascript -e 'set text item delimiters to linefeed' \
-    -e 'tell application "System Events" to get (path of every login item) as text')"
+login_items() {
+  osascript -e 'set text item delimiters to linefeed' \
+    -e "tell application \"System Events\" to get ($1 of every login item) as text"
 }
+starts_at_login() { grep -qx "$app" <<<"$(login_items path)"; }
 old_login_item_gone() { [[ ! -e "$old_login_item" ]]; }
 wrote_data() { [[ -d "$HOME/Library/Application Support/me.koki.hako" ]]; }
 
@@ -149,7 +150,7 @@ echo "ok: brew upgrade upgrades a Hako older than the cask"
 brew upgrade --cask "$cask"
 wait_until "Hako was not running again after the upgrade" restarted
 echo "ok: an upgrade quits Hako and opens the new one (pid $(running))"
-starts_at_login || fail "macOS does not start Hako at login after an upgrade"
+wait_until "macOS does not start Hako at login after an upgrade" starts_at_login
 echo "ok: macOS starts Hako at login after an upgrade"
 
 # One that has updated itself is newer than what Homebrew installed, and newer
@@ -174,7 +175,9 @@ echo "ok: uninstalling quits Hako"
 [[ ! -e "$app" ]] || fail "the cask left $app behind"
 echo "ok: uninstalling removes $app"
 
-if starts_at_login; then fail "zapping the cask left the login item behind"; fi
+# By its name, as System Events has no path for one whose app is gone.
+left="$(login_items name)"
+if grep -qx Hako <<<"$left"; then fail "zapping the cask left the login item behind"; fi
 echo "ok: zapping the cask removes the login item"
 
 # What Hako wrote in the Library is under its identifier, or its name for the

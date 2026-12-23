@@ -149,7 +149,9 @@ extension Checks {
             let before = { try await OldLoginItem.write(on: true) }
             try await withOldHako(start: .launchd, before: before) { hako, server in
                 try await update(hako, to: server.version)
-                try check(StartAtLogin.isOn(), "macOS starts the new Hako at login")
+                try await wait(for: "macOS starts the new Hako at login", in: hako) {
+                    try StartAtLogin.isOn()
+                }
                 OldLoginItem.stop()
                 try await holds(
                     "the new Hako is not stopped with the job that started the old one", in: hako,
