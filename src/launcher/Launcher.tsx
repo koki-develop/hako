@@ -80,7 +80,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const { listRef, see } = useScrolled(results, setResults, showing);
   const selected = selectedEntry(results);
   const { open, actionCount, isOpening, openFor, close } = useEntryActions(selected);
-  const { take, stop } = useTaking();
+  const { take, stop, forget } = useTaking();
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the
@@ -122,12 +122,13 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // input it had last, until the new one comes.
   const empty = useCallback(() => {
     close();
+    forget();
     setQuery("");
     composing.current = false;
     setResults(fresh("", emptyAnswer.current));
     search("");
     settle();
-  }, [search, settle, close]);
+  }, [search, settle, close, forget]);
   useImperativeHandle(ref, () => ({ empty }), [empty]);
 
   useEffect(() => {
@@ -211,9 +212,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     void runItem(entry.hit.id);
   }
 
+  // A copy goes through whatever is pressed next: Command+V can come before Enter is
+  // up.
   function takeOut(copied: string, how: TakeAnswer) {
     close();
-    void take(() => takeAnswer(copied, how));
+    void take(() => takeAnswer(copied, how), { surely: how === "copy" });
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -242,9 +245,12 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     if (event.key === "Enter") {
       if (!selected) return;
       event.preventDefault();
-      if (selected.kind === "item") run(selected);
-      else if (!event.repeat)
-        takeOut(selected.copied, isPressed(event, WITH_COMMAND) ? "paste" : "copy");
+      // The launcher stays until Enter is up, and another row can be the selected one
+      // by then.
+      if (event.repeat) return;
+      if (selected.kind === "answer" && isPressed(event, WITH_COMMAND))
+        takeOut(selected.copied, "paste");
+      else run(selected);
       return;
     }
 

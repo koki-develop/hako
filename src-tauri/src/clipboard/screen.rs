@@ -17,7 +17,6 @@ use super::history::{History, Kind};
 use super::pictures::{Asked, asked_at};
 use super::platform;
 use super::shown::{Answer, Read, Shown, What, WholeOf};
-use super::take;
 use crate::icon::{Appearance, with_pool};
 use crate::launcher::{self, WINDOW_LABEL};
 use crate::permissions;
@@ -135,7 +134,6 @@ pub fn converted(app: &AppHandle, id: i64) {
 
 /// The page turns away from the history.
 pub fn turn_away(app: &AppHandle) {
-    take::stop(app);
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.shown.close();

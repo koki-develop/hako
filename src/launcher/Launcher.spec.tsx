@@ -794,7 +794,7 @@ test("pastes what a calculation comes to on ⌘Enter, which opens an app as Ente
   expect(callsOf("run_item").map((call) => call.args)).toEqual([{ id: notes.id }]);
 });
 
-test("takes an answer once however long Enter is held", async () => {
+test("takes an answer once however long Enter is held, and opens nothing after it", async () => {
   calculate("128*30");
   await start();
   await type("128*30");
@@ -802,11 +802,16 @@ test("takes an answer once however long Enter is held", async () => {
   press({ key: "Enter" });
   await act(async () => {});
   press({ key: "Enter", repeat: true });
+  // The text typed before is found only now.
+  calculation = () => ({ state: "other" });
+  await act(async () => void emit("items-changed"));
+  press({ key: "Enter", repeat: true });
 
   expect(taken()).toHaveLength(1);
+  expect(callsOf("run_item")).toEqual([]);
 });
 
-test("takes an answer no more once the user does something else before", async () => {
+test("pastes an answer no more once the user does something else before", async () => {
   calculate("128*30");
   taking = () => new Promise(() => {});
   await start();
@@ -814,6 +819,7 @@ test("takes an answer no more once the user does something else before", async (
   const ways = [
     async () => void press({ key: "ArrowDown" }),
     () => type("128*301"),
+    async () => void fireEvent.click(screen.getByRole("option", { name: "Nova" })),
     async () => void press({ key: "k", metaKey: true }),
   ];
   for (const [index, leave] of ways.entries()) {
@@ -828,6 +834,41 @@ test("takes an answer no more once the user does something else before", async (
     expect(taken()).toHaveLength(index + 1);
     expect(callsOf("stop_taking")).toHaveLength(index + 1);
   }
+});
+
+test("copies an answer whatever is pressed before Enter is up, as Command+V can be", async () => {
+  calculate("128*30");
+  taking = () => new Promise(() => {});
+  await start();
+  await type("128*30");
+
+  press({ key: "Enter" });
+  press({ key: "v", metaKey: true });
+  await type("128*30 pasted");
+
+  expect(taken()).toEqual([{ answer: "3840", how: "copy" }]);
+  expect(callsOf("stop_taking")).toEqual([]);
+});
+
+test.each([
+  [
+    "nothing came of it",
+    () => (taking = () => Promise.reject(new Error("not now"))),
+    async () => {},
+  ],
+  ["the launcher was hidden before", () => (taking = () => new Promise(() => {})), hide],
+])("can take an answer again after %s", async (_, fail, leave) => {
+  calculate("128*30");
+  await start();
+  await type("128*30");
+  fail();
+  press({ key: "Enter" });
+  await act(leave);
+
+  await type("128*30");
+  press({ key: "Enter" });
+
+  expect(taken()).toHaveLength(2);
 });
 
 test("copies what a calculation comes to on a click", async () => {

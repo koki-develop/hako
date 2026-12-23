@@ -159,6 +159,9 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
         // without it.
         if matches!(what, What::Answer(_)) {
             permissions::look();
+            if !taking(app).is_wanted(ticket) {
+                return Err(Stop::Left);
+            }
         }
         let handle = app.clone();
         on_main_thread(app, move || check_paste(&handle, needed)).ok_or(Stop::Quitting)??;
@@ -166,13 +169,16 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
 
     let name = what.name();
     let state = app.state::<screen::State>();
-    let (taken, clip) = match what {
+    let (put, clip, answer) = match what {
         What::Clip(id) => {
             let history = state.history.get().ok_or(Stop::Nothing(Nothing::Gone))?;
             let put = put::read(history, id, how.wanted(), files::find)?;
-            (Taken::Clip(put), Some((history, id)))
+            (put, Some((history, id)), None)
         }
-        What::Answer(answer) => (Taken::Answer(answer), None),
+        What::Answer(answer) => {
+            let put = Put::Contents(vec![Content::text(&answer)]);
+            (put, None, Some(answer))
+        }
     };
     // The app that gets the keyboard would take the rest of a long press for its
     // own.
@@ -194,7 +200,7 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
 
     let handle = app.clone();
     on_main_thread(app, move || {
-        put_and_leave(&handle, &taken, needed, name, ticket)
+        put_and_leave(&handle, &put, answer.as_deref(), needed, name, ticket)
     })
     .ok_or(Stop::Quitting)??;
     if let Some((history, id)) = clip
@@ -206,39 +212,12 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
     Ok(())
 }
 
-/// What was taken, read.
-enum Taken {
-    Clip(Put),
-    Answer(String),
-}
-
-impl Taken {
-    /// Puts it on the clipboard, and says whether it is there.
-    fn put(&self, app: &AppHandle) -> bool {
-        let state = app.state::<State>();
-        let followed = state.followed.get();
-        match self {
-            Taken::Clip(put) => platform::put(put, |count| {
-                if let Some(followed) = followed {
-                    followed.put(count);
-                }
-            }),
-            Taken::Answer(answer) => {
-                let put = Put::Contents(vec![Content::text(answer)]);
-                platform::put(&put, |count| {
-                    if let Some(followed) = followed {
-                        followed.put_text(count, answer, &app.config().identifier);
-                    }
-                })
-            }
-        }
-    }
-}
-
-/// With what is `needed` to paste it, it is pasted too.
+/// With what is `needed` to paste it, it is pasted too. An `answer` is new to the
+/// history.
 fn put_and_leave(
     app: &AppHandle,
-    taken: &Taken,
+    put: &Put,
+    answer: Option<&str>,
     needed: Option<&'static [Permission]>,
     name: &'static str,
     ticket: Ticket,
@@ -250,8 +229,18 @@ fn put_and_leave(
     if let Some(needed) = needed {
         check_paste(app, needed)?;
     }
-    if !taken.put(app) {
+    let state = app.state::<State>();
+    let followed = state.followed.get();
+    let is_put = platform::put(put, |count| {
+        if let Some(followed) = followed {
+            followed.put(count);
+        }
+    });
+    if !is_put {
         return Err(Stop::NotPut);
+    }
+    if let (Some(followed), Some(answer)) = (followed, answer) {
+        followed.keep(answer, &app.config().identifier);
     }
     if needed.is_some() {
         launcher::leave(app, move || match keyboard::press_paste() {

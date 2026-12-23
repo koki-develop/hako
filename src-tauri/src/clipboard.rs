@@ -120,10 +120,10 @@ impl Clipboard {
         lock(&self.0).watch.put(count);
     }
 
-    /// The same with text that is not from the history. It gets there like a copy
-    /// made in the app `source`, which is Hako.
-    pub fn put_text(&self, count: i64, text: &str, source: &str) {
-        lock(&self.0).put_text(count, text, source);
+    /// Keeps text that Hako put on the clipboard and that is not from the history, like
+    /// a copy made in the app `source`, which is Hako. Called on the main thread.
+    pub fn keep(&self, text: &str, source: &str) {
+        lock(&self.0).keep(text, source);
     }
 }
 
@@ -147,8 +147,7 @@ impl Following {
         self.read(found);
     }
 
-    fn put_text(&mut self, count: i64, text: &str, source: &str) {
-        self.watch.put(count);
+    fn keep(&mut self, text: &str, source: &str) {
         if access_now(&mut self.access).lets_read() {
             self.recorder.keep(text, source);
         }

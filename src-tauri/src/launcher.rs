@@ -145,6 +145,7 @@ fn refresh(app: &AppHandle, screen: Screen) {
 /// Asks the page to turn to a screen. The history is read for as long as the
 /// page is to show it, and no longer.
 fn ask_to_turn(app: &AppHandle, turn: Turn) {
+    clipboard::take::stop(app);
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
