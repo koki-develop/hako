@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
-import type { AppId, Hotkeys, How } from "../backend";
+import type { AppId, Hotkeys } from "../backend";
 import { isComposing, selectionStep } from "../keys";
 import { usePointAt } from "../usePointAt";
 import { AppHotkeyRow, type AppHotkeyRowHandle, GoneAppRow } from "./AppHotkeyRow";
@@ -20,8 +20,6 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
   const search = useRef<HTMLInputElement>(null);
   const selectedRow = useRef<AppHotkeyRowHandle>(null);
   const list = useRef<HTMLDivElement>(null);
-  // Whether the hotkey is chosen from the search, which has the keyboard again then.
-  const fromSearch = useRef(false);
   const listId = useId();
 
   const rows = shown?.rows ?? [];
@@ -57,9 +55,7 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
     if (event.key === "Enter") {
       // Pressed here, it would press the row as well, which has the keyboard by then.
       event.preventDefault();
-      if (event.repeat || !selectedRow.current) return;
-      fromSearch.current = true;
-      selectedRow.current.choose();
+      if (!event.repeat) void chooseSelected();
       return;
     }
     const step = selectionStep(event);
@@ -69,17 +65,21 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
     const next = rows[Math.min(Math.max(selected + step, 0), rows.length - 1)];
     if (!next) return;
     setArrowed(next.id);
-    scrollTo(document.getElementById(rowId(next)));
+    scrollTo(document.getElementById(rowId(next))?.closest(".app"));
   }
 
-  async function handleEnded(hotkeys: Hotkeys, how: How) {
-    const returns = fromSearch.current && how !== "left";
-    fromSearch.current = false;
-    hotkeysChosen(hotkeys);
-    await update();
-    if (!returns) return;
+  // The search has the keyboard again then, for the next app.
+  async function chooseSelected() {
+    if (!selectedRow.current) return;
+    const how = await selectedRow.current.choose();
+    if (how === "left") return;
     search.current?.focus();
     search.current?.select();
+  }
+
+  async function handleEnded(hotkeys: Hotkeys) {
+    hotkeysChosen(hotkeys);
+    await update();
   }
 
   async function remove(id: AppId) {
@@ -129,8 +129,9 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
   );
 }
 
+// An id can hold no space, which the place of an app can.
 function rowId({ id }: AppRow): string {
-  return `row-${id}`;
+  return `row-${encodeURIComponent(id)}`;
 }
 
 // Scrolls as little as shows all of the row.

@@ -39,6 +39,13 @@ extension Checks {
                 try await Keyboard.type("1")
                 try await TextEdit.wait(toHold: "1", in: hako, "TextEdit has the keyboard")
 
+                try await Keyboard.chord(.h, .maskCommand)
+                try await wait(for: "TextEdit is hidden", in: hako) { !TextEdit.isOnScreen() }
+                try await pressed.press()
+                try await waitFrontmost(
+                    "TextEdit", hako, "its hotkey is pressed while it is hidden")
+                try await wait(for: "its window shows again", in: hako) { TextEdit.isOnScreen() }
+
                 try Desktop.activateFinder()
                 try await waitFrontmost("Finder", hako, "it is asked to the front again")
                 try await showLauncher(hako)

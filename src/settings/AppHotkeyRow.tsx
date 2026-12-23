@@ -1,4 +1,4 @@
-import { type Ref, useId, useImperativeHandle, useRef } from "react";
+import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 
 import type { Hotkeys, How } from "../backend";
 import { useChoosing } from "../useChoosing";
@@ -6,14 +6,14 @@ import type { AppRow } from "./backend";
 import { CrossButton, HotkeyText, InUseLine } from "./parts";
 import { useStopElsewhere } from "./useStopElsewhere";
 
-export type AppHotkeyRowHandle = { choose: () => void };
+export type AppHotkeyRowHandle = { choose: () => Promise<How | undefined> };
 
 type AppHotkeyRowProps = {
   app: AppRow;
-  // The id of the row in the page.
+  // The id in the page of what stands for the row.
   id: string;
   selected: boolean;
-  onEnded: (hotkeys: Hotkeys, how: How) => Promise<void>;
+  onEnded: (hotkeys: Hotkeys) => Promise<void>;
   ref?: Ref<AppHotkeyRowHandle>;
 };
 
@@ -27,23 +27,31 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
   useStopElsewhere(choosing, stop, (pressed) => row.current!.contains(pressed));
 
   // WebKit does not focus a button that is clicked, and Tab goes on from here.
-  const focusAnd = (act: () => void) => () => {
-    button.current?.focus();
-    act();
-  };
+  const focusAnd =
+    <T,>(act: () => T) =>
+    () => {
+      button.current?.focus();
+      return act();
+    };
   const choose = focusAnd(start);
   useImperativeHandle(ref, () => ({ choose }));
 
+  // The row is taller then, and may not be seen to the end.
+  useLayoutEffect(() => {
+    if (inUse) row.current?.scrollIntoView({ block: "nearest" });
+  }, [inUse]);
+
   return (
-    <div ref={row} id={id} className="row app" data-selected={selected} data-choosing={choosing}>
+    <div ref={row} className="row app" data-selected={selected} data-choosing={choosing}>
       <button
         ref={button}
+        id={id}
         type="button"
         className="app-line"
         aria-labelledby={`${nameId} ${hotkeyId}`}
         // The second click of a double click on the button over it lands here.
         onClick={(event) => {
-          if (event.detail < 2) choose();
+          if (event.detail < 2) void choose();
         }}
       >
         <img
@@ -81,8 +89,8 @@ type GoneAppRowProps = { app: AppRow; id: string; selected: boolean; onRemove: (
 export function GoneAppRow({ app, id, selected, onRemove }: GoneAppRowProps) {
   const nameId = useId();
   return (
-    <div id={id} className="row app" data-selected={selected} data-gone>
-      <div className="app-line">
+    <div className="row app" data-selected={selected} data-gone>
+      <div id={id} role="group" aria-labelledby={nameId} className="app-line">
         <svg className="app-icon" viewBox="0 0 20 20" aria-hidden="true">
           <rect x="1" y="1" width="18" height="18" rx="4.5" />
           <path d="M6.500 13.500l3.500-7.500 3.500 7.500M7.700 11h4.600" />

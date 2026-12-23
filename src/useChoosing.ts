@@ -17,7 +17,8 @@ export type Choosing = {
   choosing: boolean;
   // The last keys pressed, when another action has them.
   inUse: InUse | null;
-  start: () => void;
+  // Says how it ended, or nothing when it could not start.
+  start: () => Promise<How | undefined>;
   // Leaves the hotkey as it is.
   stop: () => void;
   // Takes the keys from the action that has them.
@@ -32,11 +33,11 @@ const remove = () => void removeHotkey();
 
 // Choosing the hotkey of an action by pressing it. Rust hears the keys and says
 // how it ended. The page going away ends it too. `onEnded` gets what the hotkeys
-// are then, changed or not, and how it ended. It waits on until `onEnded` is done, so
-// that the hotkey there was is not shown again in between.
+// are then, changed or not. It waits on until `onEnded` is done, so that the hotkey
+// there was is not shown again in between.
 export function useChoosing(
   action: Action | AppId,
-  onEnded: (hotkeys: Hotkeys, how: How) => void | Promise<void>,
+  onEnded: (hotkeys: Hotkeys) => void | Promise<void>,
 ): Choosing {
   const [choosing, setChoosing] = useState(false);
   const [inUse, setInUse] = useState<InUse | null>(null);
@@ -44,15 +45,16 @@ export function useChoosing(
   const waiting = useRef(false);
 
   const start = useCallback(async () => {
-    if (waiting.current) return;
+    if (waiting.current) return undefined;
     waiting.current = true;
     setChoosing(true);
     // Rust records its failures.
     const ended = await chooseHotkey(action, setInUse).catch(() => null);
-    if (ended) await onEnded(ended.hotkeys, ended.how);
+    if (ended) await onEnded(ended.hotkeys);
     waiting.current = false;
     setChoosing(false);
     setInUse(null);
+    return ended?.how;
   }, [action, onEnded]);
 
   useEffect(
@@ -62,5 +64,5 @@ export function useChoosing(
     [],
   );
 
-  return { choosing, inUse, start: () => void start(), stop, replace, remove };
+  return { choosing, inUse, start, stop, replace, remove };
 }

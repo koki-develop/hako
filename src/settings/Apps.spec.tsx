@@ -17,6 +17,8 @@ let find: (query: string) => AppRow[] | Promise<AppRow[]>;
 let complete: boolean;
 // Ends choosing.
 let end: (how?: How) => Promise<void>;
+// As Rust answers when it could not start.
+let fail: () => Promise<void>;
 let refuse: (inUse: InUse) => void;
 let hotkeysChosen: ReturnType<typeof vi.fn<(hotkeys: Hotkeys) => void>>;
 let scrolledTo: (string | null)[];
@@ -40,7 +42,11 @@ beforeEach(() => {
       if (command !== "choose_hotkey") return;
       const { inUse } = args as { inUse: Channel<InUse> };
       refuse = (told) => act(() => inUse.onmessage(told));
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
+        fail = async () => {
+          reject(new Error("the app is not there"));
+          await settle();
+        };
         end = async (how = "chosen") => {
           resolve({ how, hotkeys });
           await settle();
@@ -107,6 +113,11 @@ function selected(): string[] {
   return rows()
     .filter((one) => one.dataset.selected === "true")
     .map((one) => one.querySelector(".app-name")!.textContent!);
+}
+
+// What assistive technology reads as selected while the keyboard is in the search.
+function pointedAt(): Element | null {
+  return document.getElementById(search().getAttribute("aria-activedescendant")!);
 }
 
 // As a click does, which the page hears of first.
@@ -177,7 +188,10 @@ test("the hotkey there was does not show again between the two", async () => {
 test("the row that waits goes on when it is pressed again, anywhere on it", async () => {
   await start();
   press(button("Safari"));
+  scrolledTo = [];
   refuse({ hotkey: "⌥ S", by: idOf("Slack"), app: "Slack", replaceable: true });
+  // The row is taller now.
+  expect(scrolledTo).toHaveLength(1);
   press(button("Safari"));
   press(screen.getByRole("alert"));
   expect(waiting()).toEqual(["Safari"]);
@@ -275,7 +289,7 @@ test("what is typed finds apps in the order Rust gives, the first of them select
   await type("zo");
   expect(listed()).toEqual(["Zoomなし", "Amazon Musicなし"]);
   expect(selected()).toEqual(["Zoom"]);
-  expect(search().getAttribute("aria-activedescendant")).toBe(row("Zoom").id);
+  expect(pointedAt()).toBe(button("Zoom"));
   expect(search().getAttribute("aria-controls")).toBe(
     screen.getByRole("group", { name: "アプリ" }).id,
   );
@@ -336,6 +350,28 @@ test.each<[How, boolean]>([
   fireEvent.keyDown(search(), { key: "Enter" });
   await end(how);
   expect(document.activeElement === search()).toBe(back);
+});
+
+test("when choosing cannot start, the keyboard goes back to the search it was in", async () => {
+  await start();
+  await type("s");
+  fireEvent.keyDown(search(), { key: "Enter" });
+  await fail();
+  expect(waiting()).toEqual([]);
+  expect(document.activeElement).toBe(search());
+  press(button("Safari"));
+  await end();
+  expect(document.activeElement).toBe(button("Safari"));
+});
+
+test("an app is pointed at by an id without spaces, one that is gone too", async () => {
+  find = () => [app("Google Chrome"), gone("Old Zoom", "⌥ Z")];
+  await start();
+  await type("o");
+  expect(pointedAt()).toBe(button("Google Chrome"));
+  expect(pointedAt()!.id).not.toMatch(/\s/);
+  fireEvent.keyDown(search(), { key: "ArrowDown" });
+  expect(pointedAt()).toBe(screen.getByRole("group", { name: "Old Zoom" }));
 });
 
 test("chosen by pressing the row, the keyboard stays on it", async () => {
