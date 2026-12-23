@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+      --ink: light-dark(#17181a, #f4f4f5);
+      --paper: light-dark(#fff, #1e1e1e);
+      --quiet: light-dark(rgb(23 24 26 / 74%), rgb(244 244 245 / 76%));
+      --rule: light-dark(rgb(23 24 26 / 10%), rgb(255 255 255 / 12%));
+      --warning: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 6%));
+      --press: light-dark(#e3e3e7, #3f3f42);
+      --press-ink: light-dark(#1d1d1f, #fff);
+      --alarming: light-dark(#c81e1a, #ff6b64);
+    }
+
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: var(--paper);
+      color: var(--ink);
+      cursor: default;
+      font-size: 13px;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    /* Under the buttons macOS draws, to drag the window by. */
+    .title-bar {
+      position: absolute;
+      inset: 0 0 auto;
+      height: 40px;
+    }
+
+    /* As tall as what it says, which the window becomes. */
+    main {
+      display: flow-root;
+      box-sizing: border-box;
+      padding: 48px 28px 28px;
+    }
+
+    main:has(ol) {
+      padding-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 30px;
+    }
+
+    p {
+      margin: 2px 0 0;
+      color: var(--quiet);
+      line-height: 20px;
+    }
+
+    ol {
+      margin: 16px 0 0;
+      padding: 0;
+      counter-reset: step;
+      list-style: none;
+    }
+
+    li {
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    ol > li {
+      flex-wrap: wrap;
+      align-content: center;
+      gap: 9px 6px;
+      box-sizing: border-box;
+      min-height: 44px;
+      padding: 9px 0;
+      border-top: 1px solid var(--rule);
+      counter-increment: step;
+    }
+
+    ol > li::before {
+      flex: none;
+      width: 10px;
+      margin-right: 8px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      content: counter(step);
+    }
+
+    /* The warnings under their step, as wide as what is beside its number. */
+    ul {
+      display: grid;
+      flex: none;
+      gap: 3px;
+      width: calc(100% - 24px);
+      margin: 0 0 2px 24px;
+      padding: 0;
+    }
+
+    ul > li {
+      justify-content: space-between;
+      height: 24px;
+      padding: 0 4px 0 9px;
+      border-radius: 5px;
+      background: var(--warning);
+      font-size: 11px;
+    }
+
+    ul .press {
+      height: 17px;
+      padding: 0 10px;
+      border-radius: 4px;
+      font-size: 10.5px;
+    }
+
+    .press {
+      display: flex;
+      align-items: center;
+      box-sizing: border-box;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 5px;
+      background: var(--press);
+      color: var(--press-ink);
+    }
+
+    .press.alarming {
+      color: var(--alarming);
+      font-weight: 500;
+    }
+
+    .sign {
+      width: 22px;
+      padding: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .hako {
+      width: 24px;
+      height: 24px;
+      margin-right: -2px;
+      border-radius: 5.5px;
+      background: #fff;
+      box-shadow: 0 0 0 0.5px rgb(0 0 0 / 25%);
+      fill: #17181a;
+    }
+
+    .hako .square {
+      fill: #ff3b1f;
+    }
+
+    body {
+      overflow: visible !important;
+    }
+    section {
+      width: 440px;
+      border-bottom: 4px solid #888;
+    }
+  </style>
+  <section>
+    <main>
+      <h1>システム設定で Hako を許可</h1>
+      <ol>
+        <li>
+          <svg class="press sign" viewBox="0 0 22 22" role="img" aria-label="＋">
+            <path d="M8 3v10M3 8h10" transform="translate(5.7 5.7) scale(0.66)"></path></svg
+          >を押して<svg class="hako" viewBox="112 112 800 800" aria-hidden="true">
+            <path
+              d="M236.3 265.8a29.5 29.5 0 0 1 29.5-29.5h59.1a29.5 29.5 0 0 1 29.6 29.5v216.7a68.9 68.9 0 0 0 68.9 68.9h177.2a68.9 68.9 0 0 0 68.9-68.9V265.8a29.5 29.5 0 0 1 29.6-29.5h59.1a29.5 29.5 0 0 1 29.5 29.5v492.4a29.5 29.5 0 0 1-29.5 29.5h-59.1a29.5 29.5 0 0 1-29.6-29.5v-69a29.5 29.5 0 0 0-29.5-29.5H384a29.5 29.5 0 0 0-29.5 29.5v69a29.5 29.5 0 0 1-29.6 29.5h-59.1a29.5 29.5 0 0 1-29.5-29.5Z"
+            ></path>
+            <rect
+              class="square"
+              x="393.8"
+              y="275.7"
+              width="236.4"
+              height="236.4"
+              rx="29.5"
+            ></rect></svg
+          >Hako を選ぶ
+        </li>
+        <li><span class="press">システム保護を上書き</span>を押す</li>
+        <li>
+          5つの項目の<span class="press alarming">OK</span>をすべて押す
+          <ul>
+            <li>
+              すべてのデータの読み取り、変更、削除、および書き出し<span class="press alarming"
+                >OK</span
+              >
+            </li>
+            <li>非表示の写真と最近削除した写真を表示<span class="press alarming">OK</span></li>
+            <li>
+              履歴を確認し、あなた本人としてウェブサイトで閲覧<span class="press alarming">OK</span>
+            </li>
+            <li>この Mac、アプリ、および設定を制御<span class="press alarming">OK</span></li>
+            <li>すべての読み取りと監視<span class="press alarming">OK</span></li>
+          </ul>
+        </li>
+        <li><span class="press alarming">システムとアプリの保護の上書きを許可</span>を押す</li>
+      </ol>
+    </main>
+  </section>
+  <section>
+    <main>
+      <h1>Hako を追加し直す</h1>
+      <p>一部のアプリしか許可されていません。</p>
+      <ol>
+        <li>
+          <svg class="hako" viewBox="112 112 800 800" aria-hidden="true">
+            <path
+              d="M236.3 265.8a29.5 29.5 0 0 1 29.5-29.5h59.1a29.5 29.5 0 0 1 29.6 29.5v216.7a68.9 68.9 0 0 0 68.9 68.9h177.2a68.9 68.9 0 0 0 68.9-68.9V265.8a29.5 29.5 0 0 1 29.6-29.5h59.1a29.5 29.5 0 0 1 29.5 29.5v492.4a29.5 29.5 0 0 1-29.5 29.5h-59.1a29.5 29.5 0 0 1-29.6-29.5v-69a29.5 29.5 0 0 0-29.5-29.5H384a29.5 29.5 0 0 0-29.5 29.5v69a29.5 29.5 0 0 1-29.6 29.5h-59.1a29.5 29.5 0 0 1-29.5-29.5Z"
+            ></path>
+            <rect
+              class="square"
+              x="393.8"
+              y="275.7"
+              width="236.4"
+              height="236.4"
+              rx="29.5"
+            ></rect></svg
+          >Hako を選んで<svg class="press sign" viewBox="0 0 22 22" role="img" aria-label="−">
+            <path d="M3 8h10" transform="translate(5.7 5.7) scale(0.66)"></path></svg
+          >を押す
+        </li>
+        <li>
+          <svg class="press sign" viewBox="0 0 22 22" role="img" aria-label="＋">
+            <path d="M8 3v10M3 8h10" transform="translate(5.7 5.7) scale(0.66)"></path></svg
+          >を押して<svg class="hako" viewBox="112 112 800 800" aria-hidden="true">
+            <path
+              d="M236.3 265.8a29.5 29.5 0 0 1 29.5-29.5h59.1a29.5 29.5 0 0 1 29.6 29.5v216.7a68.9 68.9 0 0 0 68.9 68.9h177.2a68.9 68.9 0 0 0 68.9-68.9V265.8a29.5 29.5 0 0 1 29.6-29.5h59.1a29.5 29.5 0 0 1 29.5 29.5v492.4a29.5 29.5 0 0 1-29.5 29.5h-59.1a29.5 29.5 0 0 1-29.6-29.5v-69a29.5 29.5 0 0 0-29.5-29.5H384a29.5 29.5 0 0 0-29.5 29.5v69a29.5 29.5 0 0 1-29.6 29.5h-59.1a29.5 29.5 0 0 1-29.5-29.5Z"
+            ></path>
+            <rect
+              class="square"
+              x="393.8"
+              y="275.7"
+              width="236.4"
+              height="236.4"
+              rx="29.5"
+            ></rect></svg
+          >Hako を選ぶ
+        </li>
+        <li><span class="press">システム保護を上書き</span>を押す</li>
+        <li>
+          5つの項目の<span class="press alarming">OK</span>をすべて押す
+          <ul>
+            <li>
+              すべてのデータの読み取り、変更、削除、および書き出し<span class="press alarming"
+                >OK</span
+              >
+            </li>
+            <li>非表示の写真と最近削除した写真を表示<span class="press alarming">OK</span></li>
+            <li>
+              履歴を確認し、あなた本人としてウェブサイトで閲覧<span class="press alarming">OK</span>
+            </li>
+            <li>この Mac、アプリ、および設定を制御<span class="press alarming">OK</span></li>
+            <li>すべての読み取りと監視<span class="press alarming">OK</span></li>
+          </ul>
+        </li>
+        <li><span class="press alarming">システムとアプリの保護の上書きを許可</span>を押す</li>
+      </ol>
+    </main>
+  </section>
+  <section>
+    <main>
+      <h1>システム設定で Hako を許可</h1>
+      <p>「ほかのアプリからペースト」で許可してください。</p>
+    </main>
+  </section>
