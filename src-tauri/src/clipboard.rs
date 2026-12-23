@@ -3,11 +3,14 @@
 //! Hako itself looks only at how often the clipboard changed (`watch.rs`), and a
 //! process of its own reads each copy (`read.rs`, started by `recorder.rs`).
 //! What was read is written in the history (`history.rs`) by `keeper.rs`, and
-//! images are made smaller for the list after that (`convert.rs`).
+//! images are made smaller for the list after that (`convert.rs`). Of a file only
+//! its place is kept, and `files.rs` finds it once it was moved.
 //! Nothing starts it yet: the history begins once there is a window to see it
 //! in and remove from, which `screen.rs` is for.
 
 mod convert;
+#[expect(dead_code, reason = "the clipboard history is to use it")]
+mod files;
 mod history;
 mod image;
 mod keeper;
@@ -27,6 +30,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 pub use convert::convert_if_asked;
+pub use files::find_if_asked;
 pub use read::read_if_asked;
 
 use history::{History, TeamKeychain};

@@ -52,7 +52,7 @@ const FORMS: [&str; 6] = [
     OF_WEB_APPS[2],
 ];
 
-/// The path of a file. The Finder copies the name of a file as text too.
+/// The URL of a file. The Finder copies the name of a file as text too.
 pub const FILE: &str = "public.file-url";
 
 /// macOS adds this to what was copied on another device, such as an iPhone.
