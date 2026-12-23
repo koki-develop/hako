@@ -47,6 +47,13 @@ public enum Record {
         }.max() ?? -1
     }
 
+    /// How many milliseconds after the start of Hako the page of the launcher was
+    /// ready to show, or nil before that.
+    public static func pageReady() throws -> Int? {
+        let regex = /the launcher's page is ready, ([0-9]+) ms after the start/
+        return try (text() ?? "").firstMatch(of: regex).flatMap { Int($0.1) }
+    }
+
     /// Waits until the record has at least that many lines matching the pattern.
     /// Hako writes some of them from other threads, so they come a moment later.
     public static func wait(
