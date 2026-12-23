@@ -1,0 +1,280 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { Mark } from "./Mark";
+import Welcome from "./Welcome";
+
+type Values = { launcherHotkey: string; launchAtLogin: boolean };
+type Call = { command: string; args: Record<string, unknown> };
+
+let calls: Call[];
+// What Rust has, and how it answers.
+let kept: Values;
+let read: () => Values | Promise<Values>;
+let change: (change: Partial<Values>) => Values | Promise<Values>;
+// Ends choosing with the hotkey, as Rust does when the keys are pressed.
+let chosen: (hotkey: string) => void;
+let reducesMotion: boolean;
+
+beforeEach(() => {
+  calls = [];
+  kept = { launcherHotkey: "⌥ Space", launchAtLogin: false };
+  read = () => kept;
+  change = (wanted) => {
+    kept = { ...kept, ...wanted };
+    return kept;
+  };
+  reducesMotion = false;
+  vi.stubGlobal("matchMedia", () => ({ matches: reducesMotion }));
+  mockWindows("welcome");
+  mockIPC(
+    async (command, args) => {
+      calls.push({ command, args: args as Record<string, unknown> });
+      if (command === "read_settings") return read();
+      if (command === "change_settings")
+        return change((args as { change: Partial<Values> }).change);
+      if (command === "stop_choosing_hotkey") chosen(kept.launcherHotkey);
+      if (command === "choose_hotkey") {
+        return new Promise<string>((resolve) => {
+          chosen = (hotkey) => {
+            kept = { ...kept, launcherHotkey: hotkey };
+            resolve(hotkey);
+          };
+        });
+      }
+    },
+    { shouldMockEvents: true },
+  );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function start() {
+  render(<Welcome />);
+  await settle();
+}
+
+function callsOf(command: string): Record<string, unknown>[] {
+  return calls.filter((call) => call.command === command).map((call) => call.args);
+}
+
+// What Rust was last told of the screen that shows.
+function lastShown() {
+  return callsOf("welcome_shows").slice(-1)[0];
+}
+
+function heading(): string {
+  return screen.getByRole("heading").textContent ?? "";
+}
+
+async function press(name: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await settle();
+}
+
+async function pressEnter(more: KeyboardEventInit = {}, on: Element = document.activeElement!) {
+  fireEvent.keyDown(on, { key: "Enter", ...more });
+  await settle();
+}
+
+async function goToHotkey() {
+  await start();
+  await press("はじめる");
+  await press("起動しない");
+}
+
+function caps(): string[] {
+  return Array.from(document.querySelectorAll(".cap"), (cap) => cap.textContent ?? "");
+}
+
+test("shows once the settings are read", async () => {
+  let answer!: (values: Values) => void;
+  read = () => new Promise((resolve) => (answer = resolve));
+  await start();
+  expect(callsOf("window_ready")).toHaveLength(0);
+  answer(kept);
+  await settle();
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("goes through the screens, and says which one asks for the hotkey", async () => {
+  await start();
+  expect(heading()).toBe("Hako へようこそ");
+  expect(lastShown()).toEqual({ asksForHotkey: false });
+
+  await press("はじめる");
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+  expect(lastShown()).toEqual({ asksForHotkey: false });
+
+  await press("起動しない");
+  expect(heading()).toBe("ホットキーで Hako を開く");
+  expect(lastShown()).toEqual({ asksForHotkey: true });
+  expect(screen.getByText("⌥ Space を押してください。")).toBeTruthy();
+  expect(caps()).toEqual(["option", "space"]);
+});
+
+test.each([
+  ["起動する", true],
+  ["起動しない", false],
+])("%s is kept before it goes on", async (name, launchAtLogin) => {
+  let answer!: () => void;
+  change = () => new Promise((resolve) => (answer = () => resolve(kept)));
+  await start();
+  await press("はじめる");
+  await press(name);
+  await press(name);
+  expect(callsOf("change_settings")).toEqual([{ change: { launchAtLogin } }]);
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+  answer();
+  await settle();
+  expect(heading()).toBe("ホットキーで Hako を開く");
+});
+
+test("an answer that is not kept can be given again", async () => {
+  const works = change;
+  change = () => Promise.reject("no room");
+  await start();
+  await press("はじめる");
+  await press("起動する");
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+  change = works;
+  await press("起動する");
+  expect(heading()).toBe("ホットキーで Hako を開く");
+});
+
+test("the second click of a double click, and Enter held, do not skip a screen", async () => {
+  await start();
+  const button = screen.getByRole("button", { name: "はじめる" });
+  fireEvent.click(button, { detail: 1 });
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "起動する" }), { detail: 2 });
+  await settle();
+  await pressEnter({ repeat: true });
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+});
+
+test("Enter does what the main button does, unless another button has the keyboard", async () => {
+  await start();
+  expect(document.activeElement).toBe(screen.getByRole("heading"));
+  await pressEnter({ shiftKey: true });
+  expect(heading()).toBe("Hako へようこそ");
+  await pressEnter();
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+  expect(document.activeElement).toBe(screen.getByRole("heading"));
+
+  const other = screen.getByRole("button", { name: "起動しない" });
+  other.focus();
+  await pressEnter({}, other);
+  expect(callsOf("change_settings")).toHaveLength(0);
+  screen.getByRole("heading").focus();
+  await pressEnter();
+  expect(callsOf("change_settings")).toEqual([{ change: { launchAtLogin: true } }]);
+  expect(heading()).toBe("ホットキーで Hako を開く");
+  await pressEnter();
+  expect(heading()).toBe("ホットキーで Hako を開く");
+});
+
+test("the hotkey pressed before it is asked for presses no button", async () => {
+  await start();
+  const button = screen.getByRole("button", { name: "はじめる" });
+  // Says whether the page is to do what the key does there.
+  expect(fireEvent.keyDown(button, { code: "Space", altKey: true })).toBe(false);
+  expect(fireEvent.keyDown(button, { code: "Space" })).toBe(true);
+});
+
+test("another hotkey takes the place of the one there was", async () => {
+  await goToHotkey();
+  await press("ホットキーを変更");
+  expect(heading()).toBe("ホットキーを変更");
+  expect(callsOf("choose_hotkey")).toEqual([{ action: "launcher" }]);
+  chosen("⌃ ⇧ K");
+  await settle();
+  expect(heading()).toBe("ホットキーで Hako を開く");
+  expect(screen.getByText("⌃ ⇧ K を押してください。")).toBeTruthy();
+  expect(caps()).toEqual(["control", "shift", "K"]);
+});
+
+test("Cancel leaves the hotkey as it is", async () => {
+  await goToHotkey();
+  await press("ホットキーを変更");
+  const cancel = screen.getByRole("button", { name: "キャンセル" });
+  // The button is where the other one shows next, before the click is over.
+  fireEvent.pointerDown(cancel);
+  await settle();
+  fireEvent.click(cancel);
+  await settle();
+  expect(heading()).toBe("ホットキーで Hako を開く");
+  expect(screen.getByText("⌥ Space を押してください。")).toBeTruthy();
+  expect(callsOf("choose_hotkey")).toHaveLength(1);
+  expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
+});
+
+test("while another is chosen, the keys held down show for as long as they are", async () => {
+  await goToHotkey();
+  await press("ホットキーを変更");
+  expect(caps()).toEqual([]);
+  fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: "Shift", ctrlKey: true, shiftKey: true });
+  expect(caps()).toEqual(["control", "shift"]);
+  fireEvent.keyUp(document.body, { key: "Control", shiftKey: true });
+  expect(caps()).toEqual(["shift"]);
+  fireEvent.blur(window);
+  expect(caps()).toEqual([]);
+});
+
+test("a hotkey chosen in the settings meanwhile shows once the window has the keyboard", async () => {
+  await goToHotkey();
+  kept = { ...kept, launcherHotkey: "⌃ ⌥ K" };
+  fireEvent.focus(window);
+  await settle();
+  expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();
+
+  read = () => Promise.reject("no");
+  fireEvent.focus(window);
+  await settle();
+  expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();
+});
+
+test.each([
+  [false, 1140],
+  [true, 600],
+])("pressed, the hotkey shows a check mark for a moment (less motion: %s)", async (less, ms) => {
+  reducesMotion = less;
+  await goToHotkey();
+  expect(document.querySelector(".check")).toBeNull();
+  vi.useFakeTimers();
+  await act(() => emit("welcome-finish"));
+  await act(() => emit("welcome-finish"));
+  expect(document.querySelector(".check")).not.toBeNull();
+  expect(screen.getByRole("heading", { hidden: true }).closest("[inert]")).not.toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(ms - 1));
+  expect(callsOf("welcome_finished")).toHaveLength(0);
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(callsOf("welcome_finished")).toHaveLength(1);
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(callsOf("welcome_finished")).toHaveLength(1);
+});
+
+test.each([2, 3, 5])("the square grows by as much with each of %i screens", (all) => {
+  const { container, rerender } = render(<Mark done={0} all={all} />);
+  const square = () => container.querySelector<HTMLElement>(".square");
+  expect(square()).toBeNull();
+  for (let done = 1; done <= all; done++) {
+    rerender(<Mark done={done} all={all} />);
+    const { style } = square()!;
+    expect(Number(style.getPropertyValue("--from"))).toBeCloseTo((done - 1) / all);
+    expect(Number(style.getPropertyValue("--to"))).toBeCloseTo(done / all);
+    expect(container.querySelector(".check") !== null).toBe(done === all);
+  }
+});

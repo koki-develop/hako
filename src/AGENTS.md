@@ -4,11 +4,11 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 
 ## Rules
 
-- What a page asks of Rust and hears from it is in its `backend.ts`, and the names of commands and events are written nowhere else.
+- What a page asks of Rust and hears from it is in its `backend.ts`, or in `src/backend.ts` when other pages ask it too, and the names of commands and events are written nowhere else.
 - Tauri gives an event sent to one window to every page that listens for it without a `target`. A page does not listen for the names of another window's events.
 - What can be worked out without React goes in a file of its own, as `launcher/list.ts` and `launcher/results.ts` do.
 - The content security policy of the built app blocks what it does not name: a new kind of picture, font, style or address needs its own allowance in `src-tauri/tauri.conf.json`. Neither jsdom nor `bun run tauri dev` shows a mistake, only the checks in CI do.
 - The launcher is shown with what it drew last. So it empties itself as it is hidden, and when it is shown only if text reached the input meanwhile.
-- A page tells Rust once it has what to show, and Rust shows the window: at once for the settings (`settings_ready`), and for the launcher after it has drawn once out of sight (`launcher_ready`, `launcher_drawn`).
+- A page tells Rust once it has what to show, and Rust shows the window: at once for a window besides the launcher (`window_ready`), and for the launcher after it has drawn once out of sight (`launcher_ready`, `launcher_drawn`).
 
 Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Library in jsdom. jsdom lays nothing out: what depends on layout, focus between apps or the screen is checked in `checks/`.

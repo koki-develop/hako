@@ -69,9 +69,7 @@ function Hotkey({ values, changed }: ScreenProps) {
   if (choosing) return <ChooseHotkey stop={stop} />;
   return (
     <>
-      <Words key="press" heading="ホットキーで Hako を開く">
-        {values?.launcherHotkey} を押してください。
-      </Words>
+      <Words heading="ホットキーで Hako を開く">{values?.launcherHotkey} を押してください。</Words>
       {values && <Caps {...keysOf(values.launcherHotkey)} />}
       <Buttons>
         <Button onPress={start}>ホットキーを変更</Button>
