@@ -1,7 +1,7 @@
 // What the launcher's page asks of Rust and hears from it, besides what every
 // page does. The names of these commands and events are written here and nowhere
 // else in the page. Rust sends launcher-draw, launcher-shown, launcher-hidden,
-// launcher-turn and clips-changed to this window, but Tauri also gives them to a
+// launcher-turn, clips-changed and uninstall-changed to this window, but Tauri also gives them to a
 // listen without a target in any other page: do not listen for these names there.
 
 import { invoke } from "@tauri-apps/api/core";
@@ -49,15 +49,19 @@ export function runItem(id: string): Promise<void> {
 }
 
 // What can be done with an item besides running it.
-export type ItemAction = "quit" | "forceQuit";
+export type ItemAction = "quit" | "forceQuit" | "uninstall";
+
+// An action, and whether the user gave Hako the permissions it needs.
+export type Offer = { action: ItemAction; permitted: boolean };
 
 // What can be done with the item now, in the order to list it: an app that does
 // not run cannot be quit.
-export function itemActions(id: string): Promise<ItemAction[]> {
-  return invoke<ItemAction[]>("item_actions", { id });
+export function itemActions(id: string): Promise<Offer[]> {
+  return invoke<Offer[]>("item_actions", { id });
 }
 
-// Does it, which also hides the launcher.
+// Does it, which also hides the launcher, or turns it to the screen that asks first.
+// Without a permission it needs, the window for that opens in its place.
 export function actOnItem(id: string, action: ItemAction): Promise<void> {
   return invoke("act_on_item", { id, action });
 }
@@ -105,7 +109,7 @@ export function launcherDrawn(): Promise<void> {
 }
 
 // The screen the page is to show, and the number to say back once it does.
-export type Turn = { to: "items" | "clipboard"; round: number };
+export type Turn = { to: "items" | "clipboard" | "uninstall"; round: number };
 
 // Rust asks the page to turn to a screen.
 export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
@@ -216,4 +220,43 @@ export function deleteAllClips(): Promise<void> {
 // Rust says so when the history has changed, such as when it has been read.
 export function onClipsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("clips-changed", handler);
+}
+
+// A file that goes to the Trash with an app, and the disk space it takes, or null when
+// macOS does not let Hako look.
+export type Leftover = { name: string; folder: string; size: number | null };
+
+// Where uninstalling an app has got to: it asks the user first, waits for the app to
+// quit, and moves the files. It ends there, or when the app is stuck or files are left.
+export type Stage = "asking" | "quitting" | "moving" | "stuck" | "left";
+
+// The app that is to go, and the files that go with it, the app itself first. Until
+// they are measured no size says anything. Of what is left it has those files alone.
+export type Uninstalling = {
+  name: string;
+  icon: string;
+  stage: Stage;
+  runs: boolean;
+  measured: boolean;
+  files: Leftover[];
+};
+
+// Gives null when nothing is being uninstalled any more.
+export function readUninstall(): Promise<Uninstalling | null> {
+  return invoke<Uninstalling | null>("read_uninstall");
+}
+
+// Moves the files that are shown to the Trash, once the app has quit.
+export function uninstall(byForce: boolean): Promise<void> {
+  return invoke("uninstall", { byForce });
+}
+
+// Calls it off and turns back to the items.
+export function leaveUninstall(): Promise<void> {
+  return invoke("leave_uninstall");
+}
+
+// Rust says so when what it gives has changed.
+export function onUninstallChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("uninstall-changed", handler);
 }

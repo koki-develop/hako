@@ -327,9 +327,18 @@ pub fn remove_hotkey(app: AppHandle) {
 /// Leaves an app without a hotkey, though none is being chosen for it.
 #[tauri::command]
 pub fn remove_app_hotkey(app: AppHandle, id: App) {
+    forget(&app, id);
+}
+
+/// Leaves the app at `path` without a hotkey, as it was uninstalled. On the main thread.
+pub fn on_uninstalled(app: &AppHandle, path: &str) {
+    forget(app, App::at(path));
+}
+
+fn forget(app: &AppHandle, id: App) {
     let action = Action::App(id);
-    if listener(&app).forget(&action) {
-        keep(&app, &[action]);
+    if listener(app).forget(&action) {
+        keep(app, &[action]);
     }
 }
 

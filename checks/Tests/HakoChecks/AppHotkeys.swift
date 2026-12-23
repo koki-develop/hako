@@ -103,7 +103,7 @@ extension Checks {
             let twins = {
                 let apps = try TestApps()
                 for name in ["HakoTwin1", "HakoTwin2"] {
-                    try apps.make(name, running: "com.example.HakoTwin")
+                    try apps.make(name, identifier: "com.example.HakoTwin", stays: true)
                 }
                 return apps
             }
@@ -183,12 +183,12 @@ extension Checks {
             try await withTestApps(two) { apps in
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
-                    try await openActions(hako, of: "HakoKey1", ["ホットキーを設定…"])
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
                     try await Keyboard.press(.escape)
                     try await wait(for: "Escape goes back to the actions", in: hako) {
-                        Accessibility.actions(in: hako) == ["ホットキーを設定…"]
+                        Accessibility.actions(in: hako) == [setHotkey, uninstall]
                     }
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
@@ -197,14 +197,14 @@ extension Checks {
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher")
 
-                    try await openActions(hako, of: "HakoKey1", ["ホットキーを設定…"])
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
                     try Desktop.activateFinder()
                     try await Launcher.waitHidden(hako, "another app in front hides the launcher")
                     try await pressed.press()
 
-                    try await openActions(hako, of: "HakoKey1", ["ホットキーを設定…"])
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
                     try await pressed.press()
@@ -212,12 +212,12 @@ extension Checks {
                     try await waitChoice(nil, hako)
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher after it")
-                    try await openActions(hako, of: "HakoKey1", ["ホットキーを変更…"])
+                    try await openActions(hako, of: "HakoKey1", [changeHotkey, uninstall])
                     try await Keyboard.press(.escape)
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape twice hides the launcher")
 
-                    try await openActions(hako, of: "HakoKey2", ["ホットキーを設定…"])
+                    try await openActions(hako, of: "HakoKey2", [setHotkey, uninstall])
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey2 のホットキー\(waiting)", hako)
                     try await pressed.press()
@@ -238,7 +238,7 @@ extension Checks {
 
 /// Waits until the launcher says this of the hotkey being chosen, or nothing once it
 /// is not chosen any more.
-private func waitChoice(_ says: String?, _ hako: Hako) async throws {
+func waitChoice(_ says: String?, _ hako: Hako) async throws {
     try await wait(
         for: "choosing the hotkey says \(says ?? "nothing")", in: hako,
         seen: "\(Accessibility.hotkeyChoice(in: hako) as Any)"

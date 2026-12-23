@@ -3,13 +3,7 @@ import { useCallback, useRef, useState } from "react";
 // react-doctor-disable-next-line react-doctor/no-flush-sync
 import { flushSync } from "react-dom";
 
-import {
-  hotkeyOfItem,
-  type ItemAction,
-  itemActions,
-  type ItemHotkey,
-  type TakeAnswer,
-} from "./backend";
+import { hotkeyOfItem, itemActions, type ItemHotkey, type Offer, type TakeAnswer } from "./backend";
 import { ENTER, type Shortcut, WITH_COMMAND } from "./keys";
 import type { Entry } from "./results";
 
@@ -24,7 +18,7 @@ export const ANSWER_ACTIONS: { how: TakeAnswer; name: string; shortcut: Shortcut
 
 // The actions that are open, and the row they are for. It is the selected one for
 // as long as they are open, whatever the list does under them.
-export type OpenActions = (Item & { actions: ItemAction[]; hotkey: ItemHotkey | null }) | Answer;
+export type OpenActions = (Item & { actions: Offer[]; hotkey: ItemHotkey | null }) | Answer;
 
 // What can be done with the selected row besides what Enter does. For an item, Rust
 // is asked for it as it is opened.

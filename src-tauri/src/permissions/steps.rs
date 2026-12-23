@@ -10,7 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use super::waiting::{Do, Seen, Waiting};
-use super::{Here, Permission, control, platform, steps_for};
+use super::{Here, Permission, platform, steps_for};
 use crate::placement::{self, Frame};
 use crate::{displays, system, windows};
 
@@ -39,6 +39,8 @@ pub enum Steps {
     AllowAllApps,
     /// Allow reading what other apps copied.
     AllowReading,
+    /// Allow controlling the Finder.
+    AllowFinder,
 }
 
 /// Waiting for the user to give a permission, one at a time: the last one they
@@ -87,9 +89,7 @@ pub fn wait_for(app: &AppHandle, permission: Permission, asker: &str) {
         let mut waiting = Waiting::default();
         loop {
             std::thread::sleep(EVERY);
-            if permission == Permission::ControlApps {
-                control::look();
-            }
+            permission.look();
             let looked = app.clone();
             let going_on = system::on_main_thread(&app, move || {
                 let over = look(&looked, permission, wait, &mut waiting);

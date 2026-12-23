@@ -24,7 +24,7 @@ let refuse: (inUse: InUse) => void;
 beforeEach(() => {
   vi.useFakeTimers();
   calls = [];
-  actions = ["quit", "forceQuit"];
+  actions = ["quit", "forceQuit", "uninstall"];
   hotkeys = { [slack]: null, [mail]: "⌥ M" };
   mockIPC(
     (command, args) => {
@@ -40,7 +40,7 @@ beforeEach(() => {
         }));
         return { hits, complete: true, calculation: { state: "other" } };
       }
-      if (command === "item_actions") return actions;
+      if (command === "item_actions") return actions.map((action) => ({ action, permitted: true }));
       if (command === "hotkey_of_item") return { id, hotkey: hotkeys[id] };
       if (command !== "choose_hotkey") return;
       refuse = (told) => act(() => inUse.onmessage(told));
@@ -82,7 +82,7 @@ async function openActions(steps = 0) {
   await press(COMMAND_K);
 }
 
-// Goes to the hotkey, which is the last of the actions.
+// Goes to the hotkey, which comes after the two that quit the app.
 async function choose() {
   await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
@@ -105,21 +105,38 @@ const usedBySafari: InUse = {
   replaceable: true,
 };
 
-test("the hotkey of an app comes after quitting it, and by what there is to do", async () => {
+const isApart = () =>
+  screen.getAllByRole("menuitem").map(({ dataset }) => dataset.apart !== undefined);
+
+test("the hotkey of an app comes between quitting it and uninstalling it, by what there is to do", async () => {
   await start();
   await openActions();
-  expect(items()).toEqual(["終了", "強制終了", "ホットキーを設定…"]);
+  expect(items()).toEqual(["終了", "強制終了", "ホットキーを設定…", "アンインストール…"]);
+  expect(isApart()).toEqual([false, false, true, true]);
   await press({ key: "Escape" });
   await openActions(1);
-  expect(items()).toEqual(["終了", "強制終了", "ホットキーを変更…"]);
+  expect(items()).toEqual(["終了", "強制終了", "ホットキーを変更…", "アンインストール…"]);
 });
 
 test("an app that does not run can have one too, with nothing before it", async () => {
-  actions = [];
+  actions = ["uninstall"];
   await start();
   await openActions();
-  expect(items()).toEqual(["ホットキーを設定…"]);
-  expect(screen.getByRole("menuitem").dataset.apart).toBeUndefined();
+  expect(items()).toEqual(["ホットキーを設定…", "アンインストール…"]);
+  expect(isApart()).toEqual([false, true]);
+});
+
+test("no hotkey is chosen while the files of the app are looked for to uninstall it", async () => {
+  actions = ["uninstall"];
+  await start();
+  await openActions();
+  await press({ key: "ArrowDown" });
+  await press({ key: "Enter" });
+  await press({ key: "ArrowUp" });
+  await press({ key: "Enter" });
+  expect(callsOf("act_on_item")).toEqual([{ id: slack, action: "uninstall" }]);
+  expect(callsOf("choose_hotkey")).toEqual([]);
+  expect(menu()).not.toBeNull();
 });
 
 test("chosen, it is shown for a moment, and then the search goes on", async () => {
@@ -227,7 +244,7 @@ test.each<How>(["stopped", "refused"])("%s, it goes back to the actions", async 
   await choose();
   await end(how);
   expect(dialog()).toBeNull();
-  expect(items()).toHaveLength(3);
+  expect(items()).toHaveLength(4);
   expect(document.activeElement?.textContent).toBe("ホットキーを設定…");
 });
 
@@ -267,7 +284,7 @@ test.each<How>(["left", "chosen"])(
     await openActions();
     await before(how);
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(items()).toHaveLength(3);
+    expect(items()).toHaveLength(4);
   },
 );
 
@@ -280,7 +297,7 @@ test("hidden while the hotkey is shown, the next actions stay open", async () =>
   await act(() => emit("launcher-shown"));
   await openActions();
   await act(() => vi.advanceTimersByTimeAsync(2000));
-  expect(items()).toHaveLength(3);
+  expect(items()).toHaveLength(4);
 });
 
 test("the window is sized to what is shown at each step", async () => {

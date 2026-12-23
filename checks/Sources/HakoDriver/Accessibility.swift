@@ -113,12 +113,19 @@ public enum Accessibility {
     /// none is. Its texts are put together without the spaces in them.
     public static func hotkeyChoice(in hako: Hako) -> String? {
         window(of: hako).flatMap { find("AXApplicationDialog", as: "AXSubrole", in: $0) }
-            .map { texts(in: $0).joined().filter { $0 != " " } }
+            .map { words($0).joined().filter { $0 != " " } }
     }
 
-    private static func texts(in element: AXUIElement) -> [String] {
-        if attribute(element, "AXRole") as? String == "AXStaticText" { return [name(element)] }
-        return children(element).flatMap(texts)
+    /// The words in the launcher, from the top, whichever screen it shows.
+    public static func words(in hako: Hako) -> [String] {
+        window(of: hako).map(words) ?? []
+    }
+
+    private static func words(_ element: AXUIElement) -> [String] {
+        if attribute(element, "AXRole") as? String == "AXStaticText" {
+            return [attribute(element, "AXValue") as? String ?? ""]
+        }
+        return children(element).flatMap(words)
     }
 
     private struct Read {

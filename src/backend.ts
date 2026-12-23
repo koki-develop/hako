@@ -88,7 +88,7 @@ export function removeHotkey(): Promise<void> {
 }
 
 // Something macOS lets Hako do only once the user allows it.
-export type Permission = "controlApps" | "readClipboard";
+export type Permission = "controlApps" | "readClipboard" | "controlFinder";
 
 export type PermissionState = {
   permission: Permission;

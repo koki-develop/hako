@@ -22,7 +22,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
-    include: ["src/**/*.spec.{ts,tsx}"],
+    include: ["src/**/*.spec.{ts,tsx}", "src-tauri/casks/*.spec.ts"],
     // Vitest leaves style sheets empty otherwise, and a test reads one.
     css: true,
     // What a test spies on is put back before the next one.

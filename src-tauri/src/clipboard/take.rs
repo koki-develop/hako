@@ -156,7 +156,7 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
         // The history asks as it opens (`screen::toggle`), and an answer comes
         // without it.
         if matches!(what, What::Answer(_)) {
-            permissions::look();
+            permissions::look(needed);
             if !taking(app).is_wanted(ticket) {
                 return Err(Stop::Left);
             }

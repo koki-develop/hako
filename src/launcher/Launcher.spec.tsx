@@ -114,7 +114,11 @@ beforeEach(() => {
         return Promise.resolve(answer(query)).then((hits) => ({ hits, ...said }));
       }
       if (command === "take_answer") return taking();
-      if (command === "item_actions") return actions((args as { id: string }).id);
+      if (command === "item_actions") {
+        return Promise.resolve(actions((args as { id: string }).id)).then((all) =>
+          all.map((action) => ({ action, permitted: true })),
+        );
+      }
     },
     { shouldMockEvents: true },
   );
