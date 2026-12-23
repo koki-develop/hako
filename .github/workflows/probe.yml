@@ -1,0 +1,31 @@
+# A probe, not for merge (DEV-398): the Rust tests on one Mac.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/project-thread-c5ena9]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: cargo test
+        working-directory: src-tauri
