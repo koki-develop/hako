@@ -42,8 +42,8 @@ const FORMS: [&str; 6] = [
     "org.mozilla.custom-clipdata",
 ];
 
-/// The path of a file. The Finder copies the name of a file as text too.
-const FILE: &str = "public.file-url";
+/// The URL of a file. The Finder copies the name of a file as text too.
+pub const FILE: &str = "public.file-url";
 
 /// macOS adds this to what was copied on another device, such as an iPhone.
 const FROM_ANOTHER_DEVICE: &str = "com.apple.is-remote-clipboard";

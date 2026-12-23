@@ -2,9 +2,12 @@
 //!
 //! Hako itself looks only at how often the clipboard changed (`watch.rs`), and a
 //! process of its own reads each copy (`read.rs`, started by `recorder.rs`).
+//! Of a file only its place is kept, and `files.rs` finds it once it was moved.
 //! Nothing starts it yet: the history begins once there is a window to see it
 //! in and remove from.
 
+#[expect(dead_code, reason = "the clipboard history is to use it")]
+mod files;
 mod message;
 mod platform;
 mod read;
@@ -14,6 +17,7 @@ mod watch;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+pub use files::find_if_asked;
 pub use read::read_if_asked;
 
 use recorder::{Copied, Recorder};

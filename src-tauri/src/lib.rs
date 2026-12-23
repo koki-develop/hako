@@ -55,8 +55,9 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
-    // Before anything of an app: this process is there to read the clipboard.
-    if clipboard::read_if_asked(std::env::args()) {
+    // Before anything of an app: this process is there to read the clipboard, or
+    // to look for files.
+    if clipboard::read_if_asked(std::env::args()) || clipboard::find_if_asked(std::env::args()) {
         return;
     }
     // Every source of the launcher's items is registered here.
