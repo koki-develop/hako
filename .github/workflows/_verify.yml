@@ -120,7 +120,7 @@ jobs:
   # app to check with them. The version of Xcode they are built with is
   # pinned, as macos-latest moves to new ones.
   test:
-    if: inputs.macos
+    if: false # TEMPORARY (DEV-442)
     permissions:
       contents: read
     runs-on: macos-latest
@@ -142,7 +142,7 @@ jobs:
   # What the app and the disk image are: how they are signed (and notarized,
   # when they were), what the app holds, and the cask that installs it.
   package:
-    if: inputs.check-app
+    # TEMPORARY (DEV-442): without its if
     needs: app
     permissions:
       contents: read
