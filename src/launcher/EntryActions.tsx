@@ -9,7 +9,7 @@ const ITEM_ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger">> = {
 
 type Props = {
   open: OpenActions;
-  takeOut: (copied: string, how: TakeAnswer) => void;
+  takeOut: (copied: string, how: TakeAnswer) => Promise<void>;
   onClose: () => void;
 };
 
@@ -25,7 +25,7 @@ export function EntryActions({ open, takeOut, onClose }: Props) {
       : ANSWER_ACTIONS.map(({ how, name, shortcut }) => ({
           name,
           shortcut,
-          run: () => takeOut(open.copied, how),
+          run: () => void takeOut(open.copied, how),
         }));
   return <Actions actions={actions} onBack={onClose} onClose={onClose} />;
 }
