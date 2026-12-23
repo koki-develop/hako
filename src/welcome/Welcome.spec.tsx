@@ -44,10 +44,10 @@ beforeEach(() => {
       if (command === "choose_hotkey") {
         const { inUse } = args as { inUse: Channel<InUse> };
         refused = (told) => act(() => inUse.onmessage(told));
-        return new Promise<Hotkeys>((resolve) => {
+        return new Promise((resolve) => {
           chosen = (hotkey) => {
             kept = { ...kept, hotkeys: { launcher: hotkey } };
-            resolve(kept.hotkeys);
+            resolve({ how: "chosen", hotkeys: kept.hotkeys });
           };
         });
       }
@@ -249,7 +249,7 @@ test("keys that are in use can be taken, and another can be pressed instead", as
   await goToHotkey();
   await press("ホットキーを変更");
   expect(screen.queryByRole("alert")).toBeNull();
-  refused({ hotkey: "⇧ ⌘ V", by: "launcher", replaceable: true });
+  refused({ hotkey: "⇧ ⌘ V", by: "launcher", app: null, replaceable: true });
   expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はランチャーで使用中");
   expect(heading()).toBe("ホットキーを変更");
   await press("置き換える");
@@ -259,7 +259,7 @@ test("keys that are in use can be taken, and another can be pressed instead", as
 
   await press("ホットキーを変更");
   expect(screen.queryByRole("alert")).toBeNull();
-  refused({ hotkey: "⌃ K", by: "launcher", replaceable: false });
+  refused({ hotkey: "⌃ K", by: "launcher", app: null, replaceable: false });
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
   chosen("⌃ ⌥ K");
   await settle();

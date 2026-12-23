@@ -1,6 +1,6 @@
 import { type RefObject, useEffect } from "react";
 
-import { isComposing } from "./keys";
+import { isComposing } from "../keys";
 
 // A press anywhere but in the input would take the keyboard from where it is, and
 // with it the keys that move the selection, act on it and hide the launcher. So

@@ -3,9 +3,36 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+import type { AppId } from "../backend";
+
 export function openRepository(): Promise<void> {
   return invoke("open_repository");
 }
 
 // The version of Hako.
 export { getVersion } from "@tauri-apps/api/app";
+
+// An app as the settings list it, with what its hotkey reads as when it has one.
+export type AppRow = {
+  id: AppId;
+  name: string;
+  // The address of its icon, or null for an app that is gone and still has a hotkey.
+  icon: string | null;
+  hotkey: string | null;
+};
+
+// The apps `query` finds, and whether they have been looked for at all yet. With
+// nothing typed, those with a hotkey come first.
+export function searchAppHotkeys(query: string): Promise<{ rows: AppRow[]; complete: boolean }> {
+  return invoke("search_app_hotkeys", { query });
+}
+
+// Leaves an app without a hotkey, though none is being chosen for it.
+export function removeAppHotkey(id: AppId): Promise<void> {
+  return invoke("remove_app_hotkey", { id });
+}
+
+// Has Rust look for the apps anew. It says when they have changed.
+export function refreshItems(): Promise<void> {
+  return invoke("refresh_items");
+}

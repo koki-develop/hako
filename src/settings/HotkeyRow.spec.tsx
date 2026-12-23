@@ -6,7 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { Hotkeys, InUse } from "../backend";
 import { HotkeyRow } from "./parts";
 
-const taken: InUse = { hotkey: "⇧ ⌘ V", by: "launcher", replaceable: true };
+const taken: InUse = { hotkey: "⇧ ⌘ V", by: "launcher", app: null, replaceable: true };
 
 let calls: string[];
 // Says that the keys that were pressed are in use.
@@ -22,7 +22,7 @@ beforeEach(() => {
     const { inUse } = args as { inUse: Channel<InUse> };
     refuse = (told) => act(() => inUse.onmessage(told));
     return new Promise((resolve) => {
-      end = (hotkeys) => act(async () => resolve(hotkeys));
+      end = (hotkeys) => act(async () => resolve({ how: "chosen", hotkeys }));
     });
   });
 });

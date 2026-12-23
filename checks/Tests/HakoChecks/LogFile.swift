@@ -85,7 +85,7 @@ extension Checks {
             try await Launcher.waitShown(hako, "Option+Space shows the launcher over TextEdit")
             try await Keyboard.paste("ログ", into: hako)
             try await waitView(hako, "the log of Hako is the first found") {
-                $0.input == "ログ" && $0.selected == "Hako のログ"
+                $0.input == "ログ" && $0.selected == "ログの書き出し Hako"
             }
             try await Keyboard.press(.enter)
         }
