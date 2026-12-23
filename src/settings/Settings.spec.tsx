@@ -1,6 +1,6 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Hotkeys, How, InUse } from "../backend";
@@ -133,6 +133,12 @@ test("opens with the general settings, and shows those of the category that is p
   expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
 });
 
+test("a heading is of the rows under it, and not of the group after them", async () => {
+  await start();
+  const hotkeys = within(screen.getByRole("group", { name: "ホットキー" }));
+  expect(hotkeys.getAllByRole("button").map((button) => button.textContent)).toEqual(["⌥ Space"]);
+});
+
 test("a setting keeps what was chosen while another category was shown", async () => {
   await start();
   fireEvent.click(launchAtLogin());
@@ -258,7 +264,9 @@ test("a press that brings the window to the front is not undone by what was read
 
 test("the keyboard reaches everything there is to press, in the order it is read", async () => {
   await start();
-  const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];
+  const pressed = [
+    ...document.querySelectorAll<HTMLElement>("button, a, input, [role]:not([role=group])"),
+  ];
   expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
     "一般",
     "アプリ",

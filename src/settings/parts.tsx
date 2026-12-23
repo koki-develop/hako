@@ -30,12 +30,19 @@ export function Page({ name, beside, children }: PageProps) {
   );
 }
 
-// Only rows whose names leave open what they are have a heading.
+// Only rows whose names leave open what they are have a heading. It names their
+// group for assistive technology too, as the group under them is not of it.
 export function Group({ heading, children }: { heading?: string; children: ReactNode }) {
+  const headingId = useId();
+  if (!heading) return <div className="group">{children}</div>;
   return (
     <>
-      {heading && <h2 className="group-heading">{heading}</h2>}
-      <div className="group">{children}</div>
+      <h2 id={headingId} className="group-heading">
+        {heading}
+      </h2>
+      <div role="group" aria-labelledby={headingId} className="group">
+        {children}
+      </div>
     </>
   );
 }
