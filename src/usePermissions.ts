@@ -17,40 +17,48 @@ export type PermissionsNow = {
   read: boolean;
   // Nothing until they are read, and for as long as they cannot be.
   shown: PermissionState[];
+  // Whether one is missing, or was since the window opened.
+  lacked: boolean;
   press: (permission: Permission) => void;
 };
 
 // The permissions the user is to give, as they are now. One that macOS gave by
 // itself is not among them: some versions ask for it and some do not. One that
-// was missing stays, so that the user sees that it is given.
-export function usePermissions(): PermissionsNow {
+// was missing stays, so that the user sees that it is given. They are read once as
+// the window opens, and again and again while they are `inSight`.
+export function usePermissions(inSight = true): PermissionsNow {
   const [read, setRead] = useState(false);
-  const [shown, setShown] = useState<PermissionState[]>([]);
+  const [now, setNow] = useState<PermissionState[]>([]);
+  const [missed, setMissed] = useState<ReadonlySet<Permission>>(new Set());
 
   useEffect(() => {
     let stopped = false;
     const look = async () => {
-      const now = await readPermissions().catch(() => null);
+      const found = await readPermissions().catch(() => null);
       if (stopped) return;
       setRead(true);
-      if (!now) return;
-      setShown((before) => {
-        const known = new Set(before.map(({ permission }) => permission));
-        return now.filter(
-          ({ permission, given }) =>
-            permission === "controlApps" || !given || known.has(permission),
-        );
-      });
+      if (!found) return;
+      setNow(found);
+      const missing = found.filter(({ given }) => !given).map(({ permission }) => permission);
+      setMissed((before) => new Set([...before, ...missing]));
     };
     void look();
+    if (!inSight) {
+      return () => {
+        stopped = true;
+      };
+    }
     const timer = setInterval(() => void look(), EVERY_MS);
     return () => {
       stopped = true;
       clearInterval(timer);
       void leavePermissions();
     };
-  }, []);
+  }, [inSight]);
 
   const press = useCallback((permission: Permission) => void pressPermission(permission), []);
-  return { read, shown, press };
+  const shown = now.filter(
+    ({ permission }) => permission === "controlApps" || missed.has(permission),
+  );
+  return { read, shown, lacked: missed.size > 0, press };
 }

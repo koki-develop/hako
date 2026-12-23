@@ -109,6 +109,22 @@ async function pressEnter(more: KeyboardEventInit = {}, on: Element = document.a
   await settle();
 }
 
+// The bar: what each part of it says, and what VoiceOver reads.
+function progress() {
+  const bar = screen.queryByRole("progressbar");
+  if (!bar) return null;
+  const parts = Array.from(bar.children, (part) => (part as HTMLElement).dataset.is);
+  return [bar.getAttribute("aria-valuetext"), ...parts];
+}
+
+function chosenAnswer(): string | undefined {
+  return document.querySelector(".chosen")?.textContent ?? undefined;
+}
+
+function switches(): (string | null)[] {
+  return screen.getAllByRole("switch").map((one) => one.getAttribute("aria-checked"));
+}
+
 async function goToHotkey() {
   await start();
   await press("はじめる");
@@ -176,6 +192,133 @@ test("the first screen does not fade in, as the window shows with it", async () 
   expect(first()).toBe("true");
   await press("はじめる");
   expect(first()).toBe("false");
+  await press("戻る");
+  expect(first()).toBe("false");
+});
+
+test("each screen but the first leads back to the one before it", async () => {
+  permissions = () => having(true, false);
+  await start();
+  expect(screen.queryByRole("button", { name: "戻る" })).toBeNull();
+  await press("はじめる");
+  await press("起動しない");
+  await press("あとで");
+  expect(lastShown()).toEqual({ asksForHotkey: true });
+
+  await press("戻る");
+  expect(heading()).toBe("macOS の許可を設定");
+  expect(document.activeElement).toBe(screen.getByRole("heading"));
+  expect(lastShown()).toEqual({ asksForHotkey: false });
+  await press("戻る");
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+  await press("戻る");
+  expect(heading()).toBe("Hako へようこそ");
+  expect(screen.queryByRole("button", { name: "戻る" })).toBeNull();
+});
+
+test("a double click, and Enter held, go back one screen alone", async () => {
+  await goToHotkey();
+  fireEvent.click(screen.getByRole("button", { name: "戻る" }), { detail: 1 });
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "戻る" }), { detail: 2 });
+  await settle();
+  // The keyboard has left the button that went.
+  await pressEnter({ repeat: true });
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+});
+
+test("the bar has a part for each screen after the first", async () => {
+  permissions = () => having(false);
+  await start();
+  expect(progress()).toBeNull();
+  await press("はじめる");
+  expect(progress()).toEqual(["3つ中1つ目", "now", "left", "left"]);
+  await press("起動しない");
+  permissions = () => having(true);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  await settle();
+  expect(progress()).toEqual(["3つ中2つ目", "done", "now", "left"]);
+  await press("次へ");
+  expect(progress()).toEqual(["3つ中3つ目", "done", "done", "now"]);
+  await press("ホットキーを変更");
+  expect(progress()).toEqual(["3つ中3つ目", "done", "done", "now"]);
+  expect(screen.queryByRole("button", { name: "戻る" })).toBeNull();
+  await press("キャンセル");
+  await press("戻る");
+  expect(progress()).toEqual(["3つ中2つ目", "done", "now", "left"]);
+});
+
+test("with every permission given the bar has two parts, which are done at the end", async () => {
+  await goToHotkey();
+  expect(progress()).toEqual(["2つ中2つ目", "done", "now"]);
+  await act(() => emit("welcome-finish"));
+  expect(progress()).toEqual(["2つ中2つ目", "done", "done"]);
+  expect(document.querySelector(".back")?.closest("[inert]")).not.toBeNull();
+});
+
+test.each([
+  ["起動する", "起動しない"],
+  ["起動しない", "起動する"],
+])("back at the start at login, %s is marked and Enter goes on with it", async (name, other) => {
+  await start();
+  await press("はじめる");
+  expect(chosenAnswer()).toBeUndefined();
+  await press(name);
+  await press("戻る");
+  expect(chosenAnswer()).toBe(name);
+  await pressEnter();
+  expect(heading()).toBe("ホットキーで Hako を開く");
+  expect(callsOf("change_settings")).toHaveLength(1);
+
+  await press("戻る");
+  await press(other);
+  await press("戻る");
+  expect(chosenAnswer()).toBe(other);
+  expect(callsOf("change_settings")).toHaveLength(2);
+});
+
+test("what was changed in the settings since is what is marked", async () => {
+  await goToHotkey();
+  kept = { ...kept, launchAtLogin: true };
+  fireEvent.focus(window);
+  await settle();
+  await press("戻る");
+  expect(chosenAnswer()).toBe("起動する");
+});
+
+test("an answer that is not kept is not marked", async () => {
+  change = () => Promise.reject("no room");
+  await start();
+  await press("はじめる");
+  await press("起動する");
+  expect(chosenAnswer()).toBeUndefined();
+});
+
+test("back before an answer is kept, it does not go on once it is", async () => {
+  let answer!: () => void;
+  change = () => new Promise((resolve) => (answer = () => resolve(kept)));
+  await start();
+  await press("はじめる");
+  await press("起動しない");
+  await press("戻る");
+  answer();
+  await settle();
+  expect(heading()).toBe("Hako へようこそ");
+});
+
+test("back at the permissions, they show at once and the one given meanwhile stays", async () => {
+  permissions = () => having(true, false);
+  await start();
+  await press("はじめる");
+  await press("起動しない");
+  permissions = () => having(true, true);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  await settle();
+  expect(switches()).toEqual(["true", "true"]);
+  await press("次へ");
+  permissions = () => new Promise(() => {});
+  await press("戻る");
+  expect(switches()).toEqual(["true", "true"]);
 });
 
 test("goes through the screens, and says which one asks for the hotkey", async () => {
@@ -372,5 +515,12 @@ test.each([2, 3, 5])("the square grows by as much with each of %i screens", (all
     expect(Number(style.getPropertyValue("--from"))).toBeCloseTo((done - 1) / all);
     expect(Number(style.getPropertyValue("--to"))).toBeCloseTo(done / all);
     expect(container.querySelector(".check") !== null).toBe(done === all);
+  }
+  for (let done = all - 1; done >= 0; done--) {
+    rerender(<Mark done={done} all={all} />);
+    const { style } = square()!;
+    expect(Number(style.getPropertyValue("--from"))).toBeCloseTo((done + 1) / all);
+    expect(Number(style.getPropertyValue("--to"))).toBeCloseTo(done / all);
+    expect(container.querySelector(".check")).toBeNull();
   }
 });

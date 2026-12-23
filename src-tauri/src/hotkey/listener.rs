@@ -104,7 +104,8 @@ impl<A, T> Heard<A, T> {
 struct Hold<A> {
     action: A,
     hotkey: Hotkey,
-    /// Nothing until it is registered, and when macOS did not take it.
+    /// Nothing until it is registered, while it rests, and when macOS did not take
+    /// it.
     id: Option<u32>,
 }
 
@@ -191,6 +192,15 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
                 (action, registered)
             })
             .collect()
+    }
+
+    /// Has the hotkey of the action do nothing until it is listened for again. It
+    /// stays the hotkey.
+    pub fn rest(&mut self, action: &A) {
+        let held = self.holds.iter_mut().find(|hold| hold.action == *action);
+        if let Some(id) = held.and_then(|hold| hold.id.take()) {
+            self.mac.unregister(id);
+        }
     }
 
     pub fn hotkey(&self, action: &A) -> Option<Hotkey> {
@@ -717,6 +727,38 @@ mod tests {
         );
         assert_eq!(mac.now(), [Hotkey::OPTION_SPACE]);
         assert_eq!(listener.listen(|_| true), [(Action::History, Ok(()))]);
+    }
+
+    #[test]
+    fn a_hotkey_that_rests_does_nothing_until_it_is_listened_for_again() {
+        let (mac, mut listener) = both_listening(mac());
+        let before = mac.id_of(Hotkey::OPTION_SPACE);
+        listener.rest(&Action::Launcher);
+        assert_eq!(mac.now(), [history_keys().hotkey]);
+        assert_eq!(listener.hotkey_pressed(before).act, None);
+        assert_eq!(
+            listener.hotkey(&Action::Launcher),
+            Some(Hotkey::OPTION_SPACE)
+        );
+        listener.rest(&Action::Launcher);
+
+        assert_eq!(listener.listen(|_| true), [(Action::Launcher, Ok(()))]);
+        assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
+    }
+
+    #[test]
+    fn a_hotkey_that_was_chosen_rests_too_and_can_be_chosen_again_meanwhile() {
+        let (mac, mut listener) = choosing(mac());
+        listener.key_pressed(keys(K, "⌃⌥"), false);
+        let_go(&mut listener, keys(K, "⌃⌥"));
+        listener.rest(&Action::Launcher);
+        assert_eq!(mac.now(), []);
+
+        listener.choose(Action::Launcher, "page").expect("chooses");
+        let heard = listener.key_pressed(keys(K, "⌃⌥"), false);
+        assert_eq!(heard.ended, Some(("page", End::Changed)));
+        let_go(&mut listener, keys(K, "⌃⌥"));
+        assert_works(&mac, &mut listener, keys(K, "⌃⌥").hotkey);
     }
 
     #[test]

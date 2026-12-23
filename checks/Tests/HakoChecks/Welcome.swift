@@ -26,7 +26,7 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await checkReads(.login, hako)
                 try await Keyboard.press(.enter)
-                try await waitStep(.permissions, hako)
+                try await checkReads(.permissions, hako)
                 try await WelcomeWindow.press("あとで", in: hako)
                 try await checkReads(.hotkey, hako)
                 try await waitStartsAtLogin(true, hako)
@@ -135,6 +135,29 @@ extension Checks {
             }
         }
 
+        @Test("back from the screen that asks for it, the hotkey does nothing until it asks again")
+        func goesBack() async throws {
+            try await withFirstStart { hako in
+                try await goToHotkey(hako)
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.permissions, hako)
+                try await Pressed.optionSpace.press()
+                try await holds("Option+Space opens nothing", in: hako, for: .seconds(2)) {
+                    Launcher.windows(of: hako).isEmpty
+                        && WelcomeWindow.step(of: hako) == .permissions
+                }
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.login, hako)
+                try await Keyboard.press(.enter)
+                try await waitStep(.permissions, hako)
+                try await waitStartsAtLogin(true, hako)
+                try await WelcomeWindow.press("あとで", in: hako)
+                try await waitStep(.hotkey, hako)
+                try await Pressed.optionSpace.press()
+                try await checkEnds(hako)
+            }
+        }
+
         @Test("Command+H and Command+W leave the window, and it does not come back")
         func leaves() async throws {
             try await withFirstStart { hako in
@@ -143,6 +166,10 @@ extension Checks {
                 try hako.openAgain()
                 try await WelcomeWindow.waitInFront(hako, "Hako opened again shows the window")
 
+                // The hotkey works again once the window is gone.
+                try await goToHotkey(hako)
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.permissions, hako)
                 try await Keyboard.press(.w, .maskCommand)
                 try await WelcomeWindow.waitClosed(hako, "Command+W closes the window")
                 try await holds("the launcher does not open", in: hako, for: .seconds(1)) {
@@ -265,6 +292,15 @@ private func checkReads(_ step: WelcomeWindow.Step, _ hako: Hako) async throws {
     }
     let window = try WelcomeWindow.frame(of: hako)
     let picture = try await settledPicture(hako, of: WelcomeWindow.frame)
+    let progress = WelcomeWindow.progress(in: hako)
+    try check(
+        progress?.says == step.progress,
+        "the bar says \"\(progress?.says ?? "nothing")\" and not \"\(step.progress ?? "nothing")\"")
+    if let bar = progress?.frame {
+        try check(
+            bar.width > 100 && window.contains(bar),
+            "the bar, at \(bar), is not in the window, \(window)")
+    }
     let line = WelcomeWindow.line(in: hako)
     // Each with a place beside the letters, which are most of a short text.
     let texts = try [step.heading, line].map { words in
