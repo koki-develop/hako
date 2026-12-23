@@ -175,6 +175,28 @@ test("goes back to what the setting is when the change fails", async () => {
   expect(launchAtLogin().disabled).toBe(false);
 });
 
+test("shows what was changed in System Settings once the window is in front again", async () => {
+  kept = values(true);
+  await start();
+  fireEvent.blur(window);
+  kept = values(false);
+  fireEvent.focus(window);
+  await settle();
+  expect(isOn()).toBe(false);
+  expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("a press that brings the window to the front is not undone by what was read before it", async () => {
+  await start();
+  const before = later<Values>();
+  read = () => before.promise;
+  fireEvent.focus(window);
+  fireEvent.click(launchAtLogin());
+  before.resolve(values(false));
+  await settle();
+  expect(isOn()).toBe(true);
+});
+
 test("the keyboard reaches everything there is to press, in the order it is read", async () => {
   await start();
   const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];

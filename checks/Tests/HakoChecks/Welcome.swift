@@ -278,11 +278,7 @@ private func waitSpotlight(_ hako: Hako) async throws {
 }
 
 private func waitStartsAtLogin(_ on: Bool, _ hako: Hako) async throws {
-    let command = on ? StartCommand(try HakoApp.executable(), arguments: ["--login"]) : nil
-    try await wait(
-        for: "macOS starts Hako at login: \(on)", in: hako,
-        seen: "macOS runs \((try? StartAtLogin.command()) as Any)"
-    ) {
-        try StartAtLogin.command() == command
+    try await wait(for: "macOS starts Hako at login: \(on)", in: hako) {
+        try StartAtLogin.isOn() == on
     }
 }

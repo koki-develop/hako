@@ -361,17 +361,15 @@ func waitFocused(_ name: String, _ hako: Hako, _ when: String) async throws {
     }
 }
 
-/// Waits until the switch says whether macOS starts Hako at login, and macOS is
-/// to do so, in the way that does not show the launcher.
-private func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
-    let command =
-        on ? StartCommand(try HakoApp.executable(), arguments: ["--login"]) : nil
+/// Waits until the switch says whether macOS starts Hako at login, and macOS does
+/// so.
+func waitLaunchAtLogin(_ on: Bool, _ hako: Hako, _ when: String) async throws {
     try await wait(
         for: "Hako is\(on ? "" : " not") started at login once \(when)", in: hako,
         seen: "the switch is on: \(SettingsWindow.launchAtLogin(in: hako) as Any),"
-            + " and macOS runs \((try? StartAtLogin.command()) as Any)"
+            + " and macOS starts it: \((try? StartAtLogin.isOn()) as Any)"
     ) {
-        try SettingsWindow.launchAtLogin(in: hako) == on && StartAtLogin.command() == command
+        try SettingsWindow.launchAtLogin(in: hako) == on && StartAtLogin.isOn() == on
     }
 }
 

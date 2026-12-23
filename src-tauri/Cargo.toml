@@ -14,7 +14,6 @@ tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
 tauri = { version = "=2.13.1", features = ["tray-icon"] }
-tauri-plugin-autostart = "=2.7.0"
 nucleo-matcher = "=0.3.1"
 percent-encoding = "=2.3.2"
 plist = "=1.10.5"
@@ -39,6 +38,8 @@ objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 block2 = { version = "=0.6.2", default-features = false, features = ["std"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "std",
+  "NSAppleEventDescriptor",
+  "NSAppleEventManager",
   "NSArray",
   "NSData",
   "NSDate",
@@ -56,6 +57,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSValue",
   "block2",
   "objc2-core-foundation",
+  "objc2-core-services",
 ] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "std",
@@ -111,10 +113,22 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "libc",
   "objc2",
 ] }
+objc2-core-services = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "AE",
+  "AERegistry",
+  "AppleEvents",
+] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CALayer",
   "objc2-core-foundation",
+] }
+objc2-service-management = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "SMAppService",
+  "objc2",
+  "objc2-foundation",
 ] }
 
 # The keychain.

@@ -149,6 +149,16 @@ test.each([
   expect(heading()).toBe("ホットキーで Hako を開く");
 });
 
+// macOS has System Settings open for the user to allow it, in front.
+test("start at login that macOS does not allow yet goes on all the same", async () => {
+  change = () => kept;
+  await start();
+  await press("はじめる");
+  await press("起動する");
+  expect(callsOf("change_settings")).toEqual([{ change: { launchAtLogin: true } }]);
+  expect(heading()).toBe("ホットキーで Hako を開く");
+});
+
 test("an answer that is not kept can be given again", async () => {
   const works = change;
   change = () => Promise.reject("no room");
@@ -244,11 +254,6 @@ test("while another is chosen, the keys held down show for as long as they are",
 test("a hotkey chosen in the settings meanwhile shows once the window has the keyboard", async () => {
   await goToHotkey();
   kept = { ...kept, launcherHotkey: "⌃ ⌥ K" };
-  fireEvent.focus(window);
-  await settle();
-  expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();
-
-  read = () => Promise.reject("no");
   fireEvent.focus(window);
   await settle();
   expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();

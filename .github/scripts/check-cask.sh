@@ -5,7 +5,8 @@
 #
 # For a pull request, the cask points at the disk image this run built: the
 # app is installed, started, upgraded and uninstalled, and nothing it wrote is
-# left once the cask zaps it. For a release, it points at the disk image on
+# left once the cask zaps it. macOS starts it at login all the while, as an
+# older Hako had it do. For a release, it points at the disk image on
 # the release, as published: the app is installed, and Gatekeeper is to take
 # it as notarized. The cask that passed is written to the path given, for the
 # job that puts it in the tap.
@@ -59,6 +60,13 @@ started() { [[ -n "$(running)" ]]; }
 restarted() { [[ -n "$(running)" && "$(running)" != "$before" ]]; }
 stopped() { [[ -z "$(running)" ]]; }
 wrote_record() { [[ -d "$HOME/Library/Logs/me.koki.hako" ]]; }
+# Hako registers itself with macOS, which System Events reads.
+login_items() {
+  osascript -e 'set text item delimiters to linefeed' \
+    -e "tell application \"System Events\" to get ($1 of every login item) as text"
+}
+starts_at_login() { grep -qx "$app" <<<"$(login_items path)"; }
+old_login_item_gone() { [[ ! -e "$old_login_item" ]]; }
 wrote_data() { [[ -d "$HOME/Library/Application Support/me.koki.hako" ]]; }
 
 diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg" >/dev/null
@@ -116,10 +124,20 @@ fi
 # stop it opening; the quarantine Homebrew put on it is taken off, as the
 # steps for trying a build by hand do.
 xattr -dr com.apple.quarantine "$app"
+# The file by which Hako 0.3.0 and earlier had macOS start them at login.
+old_login_item="$HOME/Library/LaunchAgents/Hako.plist"
+mkdir -p "$(dirname "$old_login_item")"
+plutil -create xml1 "$old_login_item"
+plutil -insert Label -string Hako "$old_login_item"
+plutil -insert ProgramArguments -json "[\"$app/Contents/MacOS/hako\", \"--login\"]" "$old_login_item"
+plutil -insert RunAtLoad -bool true "$old_login_item"
 open "$app"
 wait_until "Hako did not start from $app" started
 before="$(running)"
 echo "ok: Hako runs from $app (pid $before)"
+wait_until "macOS does not start Hako at login, as an older one had it do" starts_at_login
+wait_until "Hako left $old_login_item behind" old_login_item_gone
+echo "ok: Hako takes over starting at login from an older one"
 
 # An upgrade quits Hako, puts the new app in its place and opens it again.
 # `brew outdated` lists what a `brew upgrade` that names nothing upgrades; one
@@ -132,6 +150,8 @@ echo "ok: brew upgrade upgrades a Hako older than the cask"
 brew upgrade --cask "$cask"
 wait_until "Hako was not running again after the upgrade" restarted
 echo "ok: an upgrade quits Hako and opens the new one (pid $(running))"
+wait_until "macOS does not start Hako at login after an upgrade" starts_at_login
+echo "ok: macOS starts Hako at login after an upgrade"
 
 # One that has updated itself is newer than what Homebrew installed, and newer
 # than a cask that is behind: an upgrade is not to put the older one back.
@@ -155,8 +175,13 @@ echo "ok: uninstalling quits Hako"
 [[ ! -e "$app" ]] || fail "the cask left $app behind"
 echo "ok: uninstalling removes $app"
 
+# By its name, as System Events has no path for one whose app is gone.
+left="$(login_items name)"
+if grep -qx Hako <<<"$left"; then fail "zapping the cask left the login item behind"; fi
+echo "ok: zapping the cask removes the login item"
+
 # What Hako wrote in the Library is under its identifier, or its name for the
-# login item.
+# file of the login item of an older one.
 left="$(find "$HOME/Library" -maxdepth 3 \( -iname '*me.koki.hako*' -o -name 'Hako.plist' \) 2>/dev/null || true)"
 if [[ -n "$left" ]]; then
   fail "zapping the cask left these behind:
