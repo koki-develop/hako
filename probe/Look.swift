@@ -61,7 +61,7 @@ extension Checks {
           say("PROBE \(second) s: front \(front), TextEdit runs: \(TextEdit.process() != nil)")
         }
         try Screen.shootAll(to: folder.appending(path: "unsaved-behind.png"))
-        try? run("/usr/bin/killall", ["-9", "TextEdit"])
+        _ = try? run("/usr/bin/killall", ["-9", "TextEdit"])
       }
     }
   }

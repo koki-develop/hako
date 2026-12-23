@@ -53,18 +53,6 @@ jobs:
           HAKO_CHECKS_PROGRESS=/dev/stderr LOOKS="$RUNNER_TEMP/evidence" swift test --package-path checks -c release --skip-build --no-parallel --filter 'Checks/ActionsPictures/' || true
           echo "$failed of 3 rounds failed"
           ((failed == 0))
-      - name: Which helpers macOS lists, and how long apps take to quit
-        if: always()
-        timeout-minutes: 6
-        run: |
-          brew install --cask visual-studio-code slack google-chrome >/dev/null 2>&1 || true
-          swiftc -O probe/helpers.swift -o "$RUNNER_TEMP/helpers"
-          for app in "Visual Studio Code" Slack "Google Chrome"; do
-            [[ -d "/Applications/$app.app" ]] || { echo "$app is not there"; continue; }
-            sudo xattr -dr com.apple.quarantine "/Applications/$app.app"
-            open -g "/Applications/$app.app"; sleep 12
-            "$RUNNER_TEMP/helpers" "/Applications/$app.app"
-          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
