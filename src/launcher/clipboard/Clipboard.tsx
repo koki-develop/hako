@@ -6,14 +6,10 @@ import {
   type Clips,
   deleteAllClips,
   deleteClip,
-  type Found,
-  findFiles,
   hideLauncher,
   onClipsChanged,
   onLauncherShown,
-  readClip,
   searchClips,
-  type WholeClip,
 } from "../backend";
 import { isComposing, isPressed, OPEN_ACTIONS, selectionStep, type Shortcut } from "../keys";
 import { Listbox } from "../Listbox";
@@ -24,6 +20,8 @@ import { useScrolled } from "../useScrolled";
 import { answered, clipsOf, fresh, type Listed, selectedClip } from "./clips";
 import { Line } from "./Line";
 import { copiedAt } from "./time";
+import { useFound } from "./useFound";
+import { type First, useWhole } from "./useWhole";
 import { Whole } from "./Whole";
 
 import "./style.css";
@@ -32,16 +30,6 @@ const LIST_ID = "clips";
 const DELETE: Shortcut = { key: "x", name: "⌘X" };
 // How much of the text in sight stays there when it is scrolled by a page.
 const PAGE = 0.9;
-// How long a clip is selected before it is asked where its files are, which starts a
-// process that nothing stops: not while the selection only passes over it.
-const REST_MS = 150;
-
-// The whole of a clip, once it is read.
-export type Read = { id: number; clip: WholeClip | null };
-
-// What the page has of the history before it turns to it: the list, and the whole
-// of the latest.
-export type First = { clips: Clips; read: Read | undefined };
 
 // The actions that are open: what can be done with a clip, which stays the one
 // that was selected as they opened, or whether to delete everything, however much
@@ -54,9 +42,6 @@ type Open = { of: "clip"; clip: Clip } | { of: "all"; clip: Clip; total: number 
 export function Clipboard({ first, visible }: { first: First; visible: boolean }) {
   const [query, setQuery] = useState("");
   const [listed, setListed] = useState<Listed>(() => fresh("", first.clips));
-  const [read, setRead] = useState(first.read);
-  // Where the files of the clips that were selected are.
-  const [found, setFound] = useState<ReadonlyMap<number, Found[]>>(new Map());
   const [open, setOpen] = useState<Open>();
   const inputRef = useRef<HTMLInputElement>(null);
   const wholeRef = useRef<HTMLDivElement>(null);
@@ -100,42 +85,9 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
 
   useKeepFocus(inputRef, true);
 
-  // Reads the whole of the selected clip, with what the text finds in it marked, and
-  // again when the history changes: an image can have its picture now.
   const selected = selectedClip(listed);
-  const selectedId = selected?.id;
-  const { query: searched, answer } = listed;
-  const readFirst = useRef(first.read && first.clips);
-  useEffect(() => {
-    if (selectedId === undefined) return;
-    // The page came with it.
-    if (readFirst.current === answer && selectedId === first.read?.id) return;
-    readFirst.current = undefined;
-    let left = false;
-    void readClip(selectedId, searched).then((clip) => {
-      if (!left) setRead({ id: selectedId, clip });
-    });
-    return () => {
-      left = true;
-    };
-  }, [selectedId, searched, answer, first]);
-  // The one read before is not shown for the one selected now.
-  const whole = read !== undefined && read.id === selectedId ? read.clip : null;
-
-  // Looks where the files of the selected clip are. When that cannot be told, they
-  // stay where they were.
-  const hasFiles = selected?.kind === "files";
-  useEffect(() => {
-    if (selectedId === undefined || !hasFiles) return;
-    const rest = setTimeout(() => {
-      findFiles(selectedId).then(
-        (files) => setFound((current) => new Map(current).set(selectedId, files)),
-        () => {},
-      );
-    }, REST_MS);
-    return () => clearTimeout(rest);
-  }, [selectedId, hasFiles]);
-  const isGone = ({ id }: Clip) => found.get(id)?.includes(null) ?? false;
+  const whole = useWhole(listed, first);
+  const found = useFound(selected);
 
   const close = useCallback(() => {
     setOpen(undefined);
@@ -280,14 +232,19 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
               row={(index) => ({
                 id: rowId(clips[index]),
                 onClick: () => see(index - listed.view.selected),
-                content: <Line clip={clips[index]} isGone={isGone(clips[index])} />,
+                content: (
+                  <Line
+                    clip={clips[index]}
+                    isGone={found.get(clips[index].id)?.includes(null) ?? false}
+                  />
+                ),
               })}
             />
             <div className="selected">
               {/* Each clip has its own, so that it starts at its top. */}
               <Whole
                 key={selected.id}
-                clip={whole ?? undefined}
+                clip={whole}
                 found={found.get(selected.id)}
                 scrollerRef={wholeRef}
               />

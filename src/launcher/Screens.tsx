@@ -9,7 +9,8 @@ import {
   readClip,
   type Turn,
 } from "./backend";
-import { Clipboard, type First } from "./clipboard/Clipboard";
+import { Clipboard } from "./clipboard/Clipboard";
+import type { First } from "./clipboard/useWhole";
 import Launcher, { type LauncherHandle } from "./Launcher";
 import { loaded } from "./loaded";
 
