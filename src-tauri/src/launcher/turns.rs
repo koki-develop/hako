@@ -12,10 +12,6 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub enum Screen {
     Items,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no hotkey asks for it yet (DEV-420)")
-    )]
     Clipboard,
 }
 
@@ -77,10 +73,15 @@ impl Turns {
     /// The hotkey of a screen was pressed, while the window is `visible` or
     /// not. Pressed again, it takes back what it asked for.
     pub fn toggle(&mut self, screen: Screen, visible: bool) -> Do {
-        if self.at == screen && (visible || self.wanted) {
+        if self.shows(screen, visible) {
             return Do::Hide;
         }
         self.show(screen, visible)
+    }
+
+    /// Whether the window shows the screen, or will once the page has turned.
+    pub fn shows(&self, screen: Screen, visible: bool) -> bool {
+        self.at == screen && (visible || self.wanted)
     }
 
     /// The window was asked to show the screen, whatever it shows now.

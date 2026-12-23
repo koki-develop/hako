@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 use crate::beep::beep;
 use crate::items::Items;
 use crate::search::Searchable;
-use crate::{launcher, opening, permissions, preferences, welcome};
+use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, welcome};
 use apps::{App, AppHotkeys};
 use key::Hotkey;
 use listener::{End, Heard, Kept, Listener, Purpose};
@@ -31,6 +31,8 @@ use platform::{ThisMac, Told};
 pub enum Action {
     /// Shows the launcher, or hides it when it is showing.
     Launcher,
+    /// The same, with the clipboard history.
+    ClipboardHistory,
     /// Brings an app to the front, which it stays in when it is there. The page
     /// passes the id of its item in the place of a name.
     #[serde(untagged)]
@@ -39,12 +41,13 @@ pub enum Action {
 
 impl Action {
     /// All but the apps, which are as many as the user gave a hotkey.
-    const ALL: [Action; 1] = [Action::Launcher];
+    const ALL: [Action; 2] = [Action::Launcher, Action::ClipboardHistory];
 
     /// The name its hotkey is kept under.
     fn setting(&self) -> &'static str {
         match self {
             Action::Launcher => "launcherHotkey",
+            Action::ClipboardHistory => "clipboardHistoryHotkey",
             Action::App(_) => apps::SETTING,
         }
     }
@@ -52,6 +55,7 @@ impl Action {
     fn default_hotkey(&self) -> Option<Hotkey> {
         match self {
             Action::Launcher => Some(Hotkey::OPTION_SPACE),
+            Action::ClipboardHistory => Some(Hotkey::SHIFT_COMMAND_V),
             Action::App(_) => None,
         }
     }
@@ -63,6 +67,10 @@ impl Action {
                 if !welcome::hotkey_pressed(app) {
                     launcher::toggle(app, launcher::Screen::Items);
                 }
+            }
+            Action::ClipboardHistory => {
+                log::info!("the hotkey of the clipboard history was pressed");
+                clipboard::screen::toggle(app);
             }
             Action::App(opened) => {
                 log::info!("the hotkey of an app was pressed");
@@ -77,6 +85,7 @@ impl Purpose for Action {
     fn always_has_one(&self) -> bool {
         match self {
             Action::Launcher => true,
+            Action::ClipboardHistory => false,
             Action::App(_) => false,
         }
     }
@@ -195,7 +204,16 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 
 /// Starts listening for the hotkeys, or goes on when it did.
 pub fn listen(app: &AppHandle) {
-    let came = listener(app).listen();
+    listen_for(app, |_| true);
+}
+
+/// The same for the one of the launcher alone.
+pub fn listen_for_the_launcher(app: &AppHandle) {
+    listen_for(app, |action| *action == Action::Launcher);
+}
+
+fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
+    let came = listener(app).listen(wanted);
     if came.iter().any(|(_, registered)| registered.is_ok()) {
         log::info!("registered the global hotkeys");
     }
@@ -219,7 +237,7 @@ pub fn names(app: &AppHandle) -> Names {
 
 /// On the main thread.
 fn name(hotkey: Hotkey) -> String {
-    hotkey.name(platform::printed)
+    hotkey.name(keyboard::printed)
 }
 
 /// Has the next key the user presses in the window become the hotkey of the
@@ -472,7 +490,10 @@ mod tests {
     /// update.
     #[test]
     fn a_hotkey_is_kept_under_the_name_it_always_was() {
-        assert_eq!(Action::Launcher.setting(), "launcherHotkey");
+        assert_eq!(
+            Action::ALL.map(|action| action.setting()),
+            ["launcherHotkey", "clipboardHistoryHotkey"]
+        );
         assert_eq!(slack().setting(), "appHotkeys");
     }
 
@@ -487,12 +508,12 @@ mod tests {
 
     #[test]
     fn tells_the_page_what_has_the_keys_by_the_names_it_knows() {
-        let of_launcher = InUse {
+        let of_actions = Action::ALL.map(|by| InUse {
             hotkey: "⌥ Space".to_owned(),
-            replaceable: !Action::Launcher.always_has_one(),
-            by: Action::Launcher,
+            replaceable: !by.always_has_one(),
+            by,
             app: None,
-        };
+        });
         let of_app = InUse {
             hotkey: "⌥ S".to_owned(),
             replaceable: !slack().always_has_one(),
@@ -500,9 +521,17 @@ mod tests {
             app: Some("Slack".to_owned()),
         };
         assert_eq!(
-            serde_json::to_value([of_launcher, of_app]).expect("JSON"),
+            serde_json::to_value((of_actions, of_app)).expect("JSON"),
             json!([
-                { "hotkey": "⌥ Space", "by": "launcher", "app": null, "replaceable": false },
+                [
+                    { "hotkey": "⌥ Space", "by": "launcher", "app": null, "replaceable": false },
+                    {
+                        "hotkey": "⌥ Space",
+                        "by": "clipboardHistory",
+                        "app": null,
+                        "replaceable": true,
+                    },
+                ],
                 {
                     "hotkey": "⌥ S",
                     "by": "app:/Applications/Slack.app",

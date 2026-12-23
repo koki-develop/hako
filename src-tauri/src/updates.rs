@@ -22,7 +22,7 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::dialog::{self, Choice, Dialog};
-use crate::{bundle, launcher, tray, windows};
+use crate::{bundle, clipboard, launcher, tray, windows};
 use in_use::Signs;
 use status::{Answer, Look, Release};
 
@@ -143,6 +143,7 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
         window_open: windows::is_any_open(app),
         untouched: platform::untouched(),
         desktop_on_screen: platform::is_desktop_on_screen(),
+        writing: clipboard::screen::is_writing(app),
     });
     let can_replace = can_replace();
     let (step, icon) = {

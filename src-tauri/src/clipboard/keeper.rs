@@ -9,30 +9,42 @@ use std::thread;
 use super::convert;
 use super::files;
 use super::history::{Clip, Digest, History, Kind};
+use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::recorder::{Copied, What};
 use crate::store::Failure;
 
+/// What became of the history.
+pub enum News {
+    Opened(Arc<History>),
+    /// A copy was written in it.
+    Kept,
+    /// The clip with the number has a new smaller image.
+    Converted(i64),
+    /// Nothing can be written until Hako starts again.
+    Broke,
+}
+
 /// Gives what takes each copy, to be written in the history that `open` opens.
-/// `convert` starts the process that converts an image of it, and `converted` is
-/// told of each clip that has a new smaller image. `stop` is called once nothing
-/// can be written until Hako starts again.
+/// `convert` starts the process that converts an image of it. A copy is counted
+/// in `on_the_way` until it is written and `tell` was told.
 pub fn keep_in(
     open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
     convert: impl Fn() -> Command + Send + 'static,
-    converted: impl Fn(i64) + Send + 'static,
-    stop: impl FnOnce() + Send + 'static,
+    on_the_way: OnTheWay,
+    tell: impl Fn(News) + Send + Sync + 'static,
 ) -> impl FnMut(Copied) + Send + 'static {
     let (sender, copies) = mpsc::channel();
     thread::spawn(move || {
-        if let Err(error) = write_all(open, convert, converted, copies) {
+        let tell = Arc::new(tell);
+        if let Err(error) = write_all(open, convert, &tell, copies) {
             log::error!("nothing more is kept in the clipboard history: {error}");
-            stop();
+            tell(News::Broke);
         }
     });
     move |copied| {
         // It fails only once nothing can be written any more.
-        let _ = sender.send(copied);
+        let _ = sender.send((copied, on_the_way.count()));
     }
 }
 
@@ -41,16 +53,26 @@ pub fn keep_in(
 fn write_all(
     open: impl FnOnce() -> Result<Arc<History>, String>,
     convert: impl Fn() -> Command + Send + 'static,
-    converted: impl Fn(i64) + Send + 'static,
-    copies: impl IntoIterator<Item = Copied>,
+    tell: &Arc<impl Fn(News) + Send + Sync + 'static>,
+    copies: impl IntoIterator<Item = (Copied, Counted)>,
 ) -> Result<(), String> {
     let history = open()?;
-    let convert_new = convert::convert_all(Arc::clone(&history), convert, converted);
-    for copied in copies {
+    tell(News::Opened(Arc::clone(&history)));
+    let convert_new = {
+        let tell = Arc::clone(tell);
+        convert::convert_all(Arc::clone(&history), convert, move |id| {
+            tell(News::Converted(id));
+        })
+    };
+    for (copied, _counted) in copies {
         let is_images = matches!(copied.what, What::Images(_));
         match write(&history, copied) {
-            Ok(_) if is_images => convert_new(),
-            Ok(_) => {}
+            Ok(_) => {
+                tell(News::Kept);
+                if is_images {
+                    convert_new();
+                }
+            }
             Err(Failure::Broken(error)) => return Err(error),
             Err(Failure::Other(error)) => log::error!("could not keep what was copied: {error}"),
         }
@@ -108,7 +130,7 @@ mod tests {
     use crate::clipboard::message::Content;
     use crate::clipboard::recorder::Recorder;
     use crate::clipboard::recorder::testing::{READS, plays};
-    use crate::clipboard::watch::{Access, Watch};
+    use crate::clipboard::watch::Watch;
     use crate::testing::Folder;
     use crate::usage;
 
@@ -167,9 +189,14 @@ mod tests {
     }
 
     /// What tells when keeping stopped.
-    fn stopped() -> (impl FnOnce() + Send, Receiver<()>) {
+    fn stopped() -> (impl Fn(News) + Send + Sync, Receiver<()>) {
         let (stop, stopped) = channel();
-        (move || stop.send(()).unwrap(), stopped)
+        let tell = move |news| {
+            if matches!(news, News::Broke) {
+                stop.send(()).unwrap();
+            }
+        };
+        (tell, stopped)
     }
 
     #[test]
@@ -177,10 +204,14 @@ mod tests {
         let folder = Folder::new();
         let history = open(&folder);
         let opened = Arc::clone(&history);
-        let recorder = Recorder::new(plays, keep_in(move || Ok(opened), nothing, |_| {}, || {}));
+        let recorder = Recorder::new(
+            plays,
+            OnTheWay::default(),
+            keep_in(move || Ok(opened), nothing, OnTheWay::default(), |_| {}),
+        );
         let mut watch = Watch::new(READS - 1, Some("com.apple.Safari".to_owned()));
 
-        let found = watch.look(READS, || Access::AlwaysAllowed).unwrap();
+        let found = watch.look(READS, || true).unwrap();
         recorder.read(found);
 
         wait("it is in the history", || !texts(&history).is_empty());
@@ -201,7 +232,7 @@ mod tests {
             command.arg(PATIENCE.as_secs().to_string());
             command
         };
-        let mut keep = keep_in(move || Ok(opened), hangs, |_| {}, || {});
+        let mut keep = keep_in(move || Ok(opened), hangs, OnTheWay::default(), |_| {});
         for copied in [
             an_image("slow"),
             text("one"),
@@ -235,8 +266,8 @@ mod tests {
                 Ok(opened)
             },
             nothing,
+            OnTheWay::default(),
             |_| {},
-            || {},
         );
         keep(text("first"));
         keep(text("second"));
@@ -246,6 +277,34 @@ mod tests {
 
         wait("both are kept", || texts(&history).len() == 2);
         assert_eq!(texts(&history), ["second", "first"]);
+    }
+
+    #[test]
+    fn a_copy_is_on_the_way_until_it_is_written_or_nothing_can_be() {
+        let folder = Folder::new();
+        let opened = open(&folder);
+        for history in [Ok(Arc::clone(&opened)), Err("no key".to_owned())] {
+            let on_the_way = OnTheWay::default();
+            let (go_on, wait_for_it) = channel();
+            let mut keep = keep_in(
+                move || {
+                    wait_for_it.recv().unwrap();
+                    history
+                },
+                nothing,
+                on_the_way.clone(),
+                |_| {},
+            );
+            assert!(!on_the_way.is_any());
+            keep(text("first"));
+            keep(text("second"));
+            assert!(on_the_way.is_any());
+
+            go_on.send(()).unwrap();
+
+            wait("none is on the way", || !on_the_way.is_any());
+        }
+        assert_eq!(texts(&opened).len(), 2);
     }
 
     #[test]
@@ -392,12 +451,19 @@ mod tests {
         pages(1);
 
         let small = text("small");
-        let copies = [large, text("small")].into_iter().inspect(|copied| {
-            if *copied == small {
+        let copies = [large, text("small")].into_iter().map(|copied| {
+            if copied == small {
                 pages(1_000_000);
             }
+            (copied, OnTheWay::default().count())
         });
-        write_all(|| Ok(Arc::clone(&history)), nothing, |_| {}, copies).unwrap();
+        write_all(
+            || Ok(Arc::clone(&history)),
+            nothing,
+            &Arc::new(|_| {}),
+            copies,
+        )
+        .unwrap();
 
         assert_eq!(texts(&history), ["small"]);
     }
@@ -423,7 +489,7 @@ mod tests {
                 ));
             }
             let (stop, stopped) = stopped();
-            let mut keep = keep_in(move || Ok(history), nothing, |_| {}, stop);
+            let mut keep = keep_in(move || Ok(history), nothing, OnTheWay::default(), stop);
 
             keep(copied);
 
@@ -436,7 +502,12 @@ mod tests {
     #[test]
     fn stops_when_the_history_cannot_be_opened() {
         let (stop, stopped) = stopped();
-        let mut keep = keep_in(|| Err("no key".to_owned()), nothing, |_| {}, stop);
+        let mut keep = keep_in(
+            || Err("no key".to_owned()),
+            nothing,
+            OnTheWay::default(),
+            stop,
+        );
         stopped.recv_timeout(PATIENCE).unwrap();
         keep(text("lost"));
     }

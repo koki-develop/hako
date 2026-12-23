@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The V of an American keyboard.
+const V: u16 = 9;
 const RETURN: u16 = 36;
 const TAB: u16 = 48;
 const SPACE: u16 = 49;
@@ -81,6 +83,14 @@ impl Hotkey {
         option: true,
         shift: false,
         command: false,
+    };
+
+    pub const SHIFT_COMMAND_V: Hotkey = Hotkey {
+        key: V,
+        control: false,
+        option: false,
+        shift: true,
+        command: true,
     };
 
     pub fn has_modifiers(&self) -> bool {

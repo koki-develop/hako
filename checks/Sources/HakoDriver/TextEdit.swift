@@ -24,11 +24,19 @@ public enum TextEdit {
         try await wait(toHold: text, "TextEdit has the keyboard")
     }
 
-    /// Opens a document with styles, and waits until it is there and in front.
-    public static func openDocument(rtf: String, holding text: String) async throws {
-        let file = FileManager.default.temporaryDirectory
-            .appending(path: "hako-styled-\(UUID().uuidString).rtf")
-        try Data(rtf.utf8).write(to: file)
+    /// Opens a document with styles, and waits until it is there and in front. One
+    /// that gets an image has to be made for that: TextEdit cannot save an image in
+    /// another, asks about it when it quits, and stays there for the checks after.
+    public static func openDocument(
+        rtf: String, holding text: String, forImages: Bool = false
+    ) async throws {
+        let name = "hako-styled-\(UUID().uuidString)"
+        let folder = FileManager.default.temporaryDirectory
+        let file = folder.appending(path: forImages ? "\(name).rtfd" : "\(name).rtf")
+        if forImages {
+            try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        }
+        try Data(rtf.utf8).write(to: forImages ? file.appending(path: "TXT.rtf") : file)
         try run("/usr/bin/open", ["-b", identifier, file.path])
         try await wait(toHold: text, "TextEdit has the document with styles")
         try await waitInFront()

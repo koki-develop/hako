@@ -1,25 +1,30 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
-mod panel;
 mod platform;
 mod readiness;
 mod turns;
 
-use std::sync::{Mutex, MutexGuard, mpsc};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
+use crate::panel::{Left, Panel};
 use crate::placement::{self, Point};
 use crate::{clipboard, displays, items, system, windows};
-use panel::Left;
-use platform::Material;
 use readiness::{Readiness, Show};
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
 
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "launcher";
+
+/// Over the windows other apps keep in front of the rest, and under the Dock. No
+/// other window of Hako is on its level.
+const PANEL: Panel = Panel {
+    label: WINDOW_LABEL,
+    above_floating: 2,
+};
 
 /// Tells the webview the launcher has just been shown, so it focuses the input,
 /// empties it of anything that reached it after the launcher was hidden, and lets
@@ -45,6 +50,10 @@ const TURN_EVENT: &str = "launcher-turn";
 /// cannot draw out of sight still does.
 const DRAW_WAIT: Duration = Duration::from_secs(2);
 
+/// How long after the launcher hid an app can get what was meant for it. It takes a
+/// few milliseconds.
+const LEAVE_WAIT: Duration = Duration::from_secs(1);
+
 /// Whether the launcher can be shown yet, which screen its page shows, and when
 /// Hako started, which the record measures from.
 pub struct State {
@@ -63,39 +72,13 @@ impl State {
     }
 }
 
-/// How far the glass is tinted toward black in dark mode and toward white in
-/// light mode on the major version of macOS, so that the names on it read over
-/// a page of the other brightness too. On macOS 26 it is as dark as Spotlight;
-/// macOS 27 draws the glass much darker on its own, and the same tint there
-/// leaves it black.
-fn glass_tint(macos: u64) -> f64 {
-    if macos >= 27 { 0.3 } else { 0.85 }
-}
-
-/// Moves the launcher into its panel, finishes the panel to the material
-/// `tauri.conf.json` put behind the page, and records which material that is.
-/// Once, before the launcher is first shown.
+/// Moves the launcher into its panel. Once, before the launcher is first shown.
 pub fn finish(app: &AppHandle) {
     let handle = app.clone();
-    let made = panel::make(&window(app), move |left| match left {
+    PANEL.make(app, move |left| match left {
         Left::ForAnApp => hide_window(&handle),
         Left::ForNoApp => hide(&handle),
     });
-    if let Err(error) = made {
-        log::error!("failed to make the launcher's panel: {error}");
-    }
-    let tint = glass_tint(system::version().major);
-    match platform::finish(corner_radius(app), tint) {
-        Ok(Material::LiquidGlass) => {
-            log::info!(
-                "the launcher shows Liquid Glass, tinted {:.0}%",
-                tint * 100.0
-            );
-        }
-        Ok(Material::Hud) => log::info!("the launcher shows the HUD"),
-        Ok(Material::None) => log::error!("the launcher has no material"),
-        Err(error) => log::error!("failed to finish the launcher's material: {error}"),
-    }
 }
 
 /// Shows the launcher with the screen, on the display under the cursor, and
@@ -179,19 +162,25 @@ fn turned(app: &AppHandle, round: u64) {
     }
 }
 
-/// Shows the launcher once a window of Hako that is closing is gone. When it is
+/// Whether a window of Hako is in front under the launcher, and has the keyboard
+/// once the launcher hides.
+pub fn is_over_a_window(app: &AppHandle) -> bool {
+    platform::is_frontmost() && windows::is_any_open(app)
+}
+
+/// Shows the launcher with the screen once a window of Hako that is closing is gone. When it is
 /// the last, macOS gives the front and the keyboard to another app then, and the
 /// launcher would lose the keyboard to it and hide.
-pub fn show_after_a_window(app: &AppHandle) {
+pub fn show_after_a_window(app: &AppHandle, screen: Screen) {
     let handle = app.clone();
     // Off the main thread and back, as macOS is still closing the window.
     std::thread::spawn(move || {
         let app = handle.clone();
         let asked = handle.run_on_main_thread(move || {
             if windows::is_any_open(&app) {
-                show(&app, Screen::Items);
+                show(&app, screen);
             } else {
-                platform::once_not_in_front(move || show(&app, Screen::Items));
+                platform::once_not_in_front(move || show(&app, screen));
             }
         });
         if let Err(error) = asked {
@@ -215,6 +204,39 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
+/// Hides the launcher, and calls `then` once the app the user came from has the
+/// keyboard. It never does when that takes long, as the user has gone on by then.
+pub fn leave(app: &AppHandle, then: impl FnOnce() + 'static) {
+    hide(app);
+    let wait = match platform::once_left(then) {
+        Ok(wait) => wait,
+        Err(error) => {
+            log::error!("failed to wait for the launcher to hide: {error}");
+            return;
+        }
+    };
+    let asked = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(LEAVE_WAIT);
+        let asked = asked.run_on_main_thread(move || {
+            if platform::stop_leaving(wait) {
+                log::error!(
+                    "no app had the keyboard within {} ms after the launcher",
+                    LEAVE_WAIT.as_millis()
+                );
+            }
+        });
+        if let Err(error) = asked {
+            log::error!("failed to stop waiting for the launcher to hide: {error}");
+        }
+    });
+}
+
+/// Whether the launcher is showing the screen, or is about to.
+pub fn shows(app: &AppHandle, screen: Screen) -> bool {
+    is_visible().is_some_and(|visible| turns(app).shows(screen, visible))
+}
+
 /// Shows the launcher with the screen, or hides it when it is showing that
 /// screen. Until it is ready, nothing is on the screen to hide, so it is shown.
 pub fn toggle(app: &AppHandle, screen: Screen) {
@@ -235,7 +257,8 @@ pub fn toggle(app: &AppHandle, screen: Screen) {
 /// Whether the launcher is showing, or `None` when that cannot be told, which is
 /// recorded. Called on the main thread.
 pub fn is_visible() -> Option<bool> {
-    panel::is_visible()
+    PANEL
+        .is_visible()
         .inspect_err(|error| {
             log::error!("failed to read whether the launcher is showing: {error}");
         })
@@ -249,15 +272,9 @@ pub fn is_seen(app: &AppHandle) -> bool {
 }
 
 /// Whether the launcher is showing, or cannot be told. It waits for the main
-/// thread, so it is called on another one, which holds nothing the main thread
-/// waits for.
+/// thread, so it is called on another one (`system::on_main_thread`).
 pub fn is_shown(app: &AppHandle) -> bool {
-    let (tell, told) = mpsc::channel();
-    let asked = app.run_on_main_thread(move || {
-        // The one who asked waits for it.
-        let _ = tell.send(panel::is_visible().unwrap_or(true));
-    });
-    asked.is_err() || told.recv().unwrap_or(true)
+    system::on_main_thread(app, || PANEL.is_visible().unwrap_or(true)).unwrap_or(true)
 }
 
 /// Hides the launcher alone, for when another app is about to take the
@@ -320,7 +337,7 @@ pub fn launcher_ready(app: AppHandle) {
     if let Err(error) = place(&app) {
         log::error!("failed to place the launcher: {error}");
     }
-    if let Err(error) = panel::show_unseen() {
+    if let Err(error) = PANEL.show_unseen() {
         log::error!("failed to show the launcher out of sight: {error}");
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, DRAW_EVENT, ()) {
@@ -360,7 +377,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
-    if let Err(error) = panel::hide_unseen() {
+    if let Err(error) = PANEL.hide_unseen() {
         log::error!("failed to put the launcher out of sight: {error}");
     }
     if let Some(screen) = wanted {
@@ -382,6 +399,14 @@ pub fn hide_launcher(app: AppHandle) {
 pub fn resize_launcher(height: f64) {
     if let Err(error) = try_resize(height) {
         log::error!("failed to resize the launcher: {error}");
+    }
+}
+
+/// Has macOS announce a text of the webview through assistive technology.
+#[tauri::command]
+pub fn announce(text: String) {
+    if let Err(error) = platform::announce(&text) {
+        log::error!("failed to announce a text of the launcher: {error}");
     }
 }
 
@@ -408,6 +433,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn try_show(app: &AppHandle) -> Result<(), String> {
+    platform::stay();
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;
@@ -416,7 +442,7 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
     if !windows::is_any_open(app) {
         platform::unhide();
     }
-    panel::show()?;
+    PANEL.show()?;
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
         .map_err(|error| error.to_string())
@@ -424,10 +450,10 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
 
 /// Puts the launcher where it shows: on the display under the cursor.
 fn place(app: &AppHandle) -> Result<(), String> {
-    let width = panel::width()?;
+    let width = PANEL.width()?;
     let position = position(app, width).map_err(|error| error.to_string())?;
     match position {
-        Some(point) => panel::place(point.x, point.y),
+        Some(point) => PANEL.place(point.x, point.y),
         None => Ok(()),
     }
 }
@@ -475,7 +501,7 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// twice, which changes nothing. The page turns back to the items, so that none
 /// of the history is left in it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
-    panel::hide()?;
+    PANEL.hide()?;
     let back = turns(app).hide();
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
@@ -487,7 +513,7 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
 }
 
 fn try_resize(height: f64) -> Result<(), String> {
-    panel::set_height(height)?;
+    PANEL.set_height(height)?;
     redraw_shadow();
     Ok(())
 }
@@ -496,21 +522,9 @@ fn try_resize(height: f64) -> Result<(), String> {
 /// the glass leaves square at the corners, so it is drawn again whenever the
 /// window shows or changes size.
 fn redraw_shadow() {
-    if let Err(error) = panel::redraw_shadow() {
+    if let Err(error) = PANEL.redraw_shadow() {
         log::error!("failed to redraw the launcher's shadow: {error}");
     }
-}
-
-/// The radius of the corners `tauri.conf.json` gives the window effect.
-fn corner_radius(app: &AppHandle) -> f64 {
-    app.config()
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == WINDOW_LABEL)
-        .and_then(|window| window.window_effects.as_ref())
-        .and_then(|effects| effects.radius)
-        .unwrap_or(0.0)
 }
 
 /// The window Tauri made for the launcher. It never shows: the launcher is in
@@ -526,20 +540,4 @@ fn position(app: &AppHandle, width: f64) -> tauri::Result<Option<Point>> {
     displays::place(app, |cursor, primary, displays| {
         placement::launcher_position(cursor, primary, displays, width)
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_glass_is_tinted_as_dark_as_spotlight_on_macos_26() {
-        assert_eq!(glass_tint(26), 0.85);
-    }
-
-    #[test]
-    fn the_glass_is_tinted_less_from_macos_27_which_draws_it_darker() {
-        assert_eq!(glass_tint(27), 0.3);
-        assert_eq!(glass_tint(28), 0.3);
-    }
 }

@@ -40,9 +40,7 @@ const IMAGES: &str = "images";
 /// How long what was copied is kept, in milliseconds: 30 days.
 const KEPT: i64 = 30 * 24 * 60 * 60 * 1000;
 
-/// Every change to the tables, oldest first, as in `store.rs`. Nothing keeps a
-/// history yet, so until something does (DEV-420), a change to the tables is
-/// made in the one that makes them, and `fixtures/history` is made again.
+/// Every change to the tables, oldest first, as in `store.rs`.
 const MIGRATIONS: &[M<'static>] = &[
     // What was copied at one time is a row of `clips`, and each format it was
     // copied in a row of `clip_contents`: a text can come with its styles, and
@@ -402,6 +400,18 @@ impl History {
         Ok(places)
     }
 
+    /// Whether a text has styles, or anything else that is no text.
+    pub fn has_styles(&self, id: i64) -> Result<bool, Failure> {
+        Ok(self.store.connection().query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM clip_contents JOIN clips ON clips.id = clip
+                WHERE clip = ?1 AND kind = 'text' AND type <> ?2
+            )",
+            params![id, read::TEXT],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Every format of what was copied, in the order they were read in.
     pub fn contents(&self, id: i64) -> Result<Vec<Content>, Failure> {
         Ok(contents_of(&self.store.connection(), id)?)
@@ -419,7 +429,7 @@ impl History {
     }
 
     /// Whether something was deleted that may still be in the file.
-    pub fn has_left_over(&self) -> bool {
+    fn has_left_over(&self) -> bool {
         self.left_over.load(Ordering::Relaxed)
     }
 
@@ -789,6 +799,25 @@ mod tests {
         }
 
         assert_eq!(texts(&history, NOW), ["Hako", "Hako", "Hako"]);
+    }
+
+    #[test]
+    fn tells_a_text_with_styles_from_one_without() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let clip = text(NOW, "Hako").0;
+        let alone = keep(&history, &clip, &[plain()]);
+        let styled = keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
+        let files = Clip {
+            kind: Kind::Files,
+            ..clip
+        };
+        let files = keep(&history, &files, &[content(0, read::FILE, b"file:///a")]);
+
+        assert!(history.has_styles(styled).unwrap());
+        for id in [alone, files, styled + files] {
+            assert!(!history.has_styles(id).unwrap());
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { selectionStep } from "../keys";
-import { isPressed, OPEN_ACTIONS, type Shortcut } from "./keys";
+import { ENTER, isPressed, OPEN_ACTIONS, type Shortcut } from "./keys";
 
 import "./actions.css";
 
@@ -12,6 +12,8 @@ export type Action = {
   shortcut?: Shortcut;
   // What it does cannot be taken back.
   danger?: boolean;
+  // Has a line above it, between it and the actions before.
+  apart?: boolean;
   run: () => void;
 };
 
@@ -73,10 +75,9 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
     }
 
     const opens = isPressed(event, OPEN_ACTIONS);
-    const pressed =
-      event.key === "Enter"
-        ? actions[selected]
-        : actions.find(({ shortcut }) => shortcut && isPressed(event, shortcut));
+    const pressed = isPressed(event, ENTER)
+      ? actions[selected]
+      : actions.find(({ shortcut }) => shortcut && isPressed(event, shortcut));
     if (!opens && !pressed) return;
     event.preventDefault();
     // A key held down does what it does once.
@@ -108,6 +109,7 @@ export function Actions({ actions, question, onBack, onClose }: Props) {
           tabIndex={-1}
           data-selected={index === selected ? "" : undefined}
           data-danger={action.danger ? "" : undefined}
+          data-apart={action.apart ? "" : undefined}
           onClick={action.run}
         >
           <span className="action-name">{action.name}</span>

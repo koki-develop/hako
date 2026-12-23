@@ -61,6 +61,21 @@
         "hiddenTitle": true
       },
       {
+        "label": "permissions",
+        "create": false,
+        "url": "permissions.html",
+        "title": "macOS の許可を設定",
+        "width": 800,
+        "height": 408,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      },
+      {
         "label": "steps",
         "create": false,
         "url": "steps.html",
