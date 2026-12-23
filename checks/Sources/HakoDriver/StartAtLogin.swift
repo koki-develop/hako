@@ -73,11 +73,9 @@ public enum OldLoginItem {
         }
         let wanted: SMAppService.Status = on ? .enabled : .requiresApproval
         if status != wanted {
-            try await SystemSettings.setBackground(developer, on)
+            try await SystemSettings.setBackground(developer, on) { status == wanted }
         }
-        try await wait(for: "macOS says the file of an older Hako is \(on ? "on" : "off")") {
-            status == wanted
-        }
+        say("ok: macOS says the file of an older Hako is \(on ? "on" : "off")")
     }
 
     static var status: SMAppService.Status {

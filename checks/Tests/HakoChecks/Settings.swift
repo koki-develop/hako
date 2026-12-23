@@ -158,8 +158,8 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.menuBar.open(hako)
                 try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "Hako is not started at login before the switch is pressed")
+                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
+                    "Hako is started at login before the switch is pressed")
                 for on in [true, false] {
                     try await SettingsWindow.pressLaunchAtLogin(in: hako)
                     try await waitLaunchAtLogin(on, hako, "the switch is pressed")
@@ -282,8 +282,8 @@ extension Checks {
                     Browser.isInFront()
                 }
                 try check(
-                    SettingsWindow.launchAtLogin(in: hako) == false,
-                    "the settings no longer show what they did")
+                    try !SettingsWindow.shownLaunchAtLogin(in: hako),
+                    "the settings no longer show what they did: the switch is on")
             }
         }
 
@@ -292,16 +292,10 @@ extension Checks {
             try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
                 try await Record.wait(
                     for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
-                let filming = try await Filming.start()
-                let looks: [ShowLook]
-                do {
+                let looks = try await ShowLook.film {
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
-                    looks = try await filming.stop(
-                        measuring: try SettingsWindow.frame(of: hako))
-                } catch {
-                    await filming.cancel()
-                    throw error
+                    return try SettingsWindow.frame(of: hako)
                 }
                 let problems = FirstShowVerdict(looks).problems(of: "the settings")
                 try check(

@@ -21,7 +21,7 @@ jobs:
       contents: read
       actions: read
     runs-on: macos-latest
-    timeout-minutes: 28
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       HAKO_COMMIT: efaa93ad943e8ed2e15b0d2575b858433e67a541
@@ -39,4 +39,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - uses: $/.github/actions/setup
       - run: probe/run.sh
-        timeout-minutes: 24
+        timeout-minutes: 40

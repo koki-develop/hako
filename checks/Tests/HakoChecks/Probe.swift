@@ -19,73 +19,110 @@ func busy(_ on: Bool, _ body: () async throws -> Void) async throws {
     try await body()
 }
 
+/// Says whether the body passed or failed, and fails when that is not `passes`.
+func expecting(_ passes: Bool, _ what: String, _ body: () async throws -> Void) async throws {
+    let clock = ContinuousClock()
+    let began = clock.now
+    var failure: (any Error)?
+    do { try await body() } catch { failure = error }
+    let took = String(format: "%.1f s", (clock.now - began) / .seconds(1))
+    let end = failure.map { String("failed: \($0)".prefix(260)) } ?? "passed"
+    let right = (failure == nil) == passes
+    say("probe: \(right ? "RIGHT" : "WRONG") \(what) \(end) (\(took))")
+    try check(right, "\(what) \(end)")
+}
+
+private let developer = "Koki Sato"
+
 extension Checks {
     @Suite struct Probe {
-        /// DEV-498: even times look often, so they press as soon as it is there.
-        @Test("background", arguments: 1...14)
-        func background(_ time: Int) async throws {
-            try await withTidyDesktop {
-                try await busy(time % 4 >= 2) {
-                    try await OldLoginItem.writeFile()
-                    let wanted = !OldLoginItem.isOn
-                    let often = time % 2 == 0
-                    say("probe-bg: --- \(time) to \(wanted), often \(often), busy \(time % 4 >= 2)")
-                    _ = try await Probing.background(
-                        "Koki Sato", wanted, every: .milliseconds(often ? 10 : 500))
-                }
-                try SystemSettings.quit()
-                try OldLoginItem.remove()
+        @Test("shots", arguments: 0...3)
+        func shots(_ times: Int) async throws {
+            try await expecting(times < 3, "a picture that fails \(times) times") {
+                _ = try Probing.failing(times)
             }
         }
 
-        /// DEV-505
-        @Test("reading", arguments: 1...8)
-        func reading(_ time: Int) async throws {
+        @Test("unread", arguments: ["for 8 s", "for good", "on"])
+        func unread(_ how: String) async throws {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
-                try await busy(time % 2 == 0) {
-                    say("probe-ax: --- \(time) busy \(time % 2 == 0)")
-                    try await SettingsWindow.pressRepository(in: hako)
-                    let began = Recording.now()
-                    var (last, front, reads, bad) = ("", false, 0, 0)
-                    while Recording.now() - began < 7 {
-                        let before = Recording.now()
-                        let now = Probing.switchReading(hako)
-                        let took = Recording.now() - before
-                        reads += 1
-                        if !now.contains("Optional(0)") { bad += 1 }
-                        let inFront = Browser.isInFront()
-                        if now != last || inFront != front || took > 0.5 {
-                            say(
-                                String(format: "probe-ax: %.3f took %.3f ", before - began, took)
-                                    + "browser \(inFront) \(now)")
-                            (last, front) = (now, inFront)
-                        }
-                        try await pause(.milliseconds(10))
+                if how == "on" {
+                    try await SettingsWindow.pressLaunchAtLogin(in: hako)
+                    try await waitLaunchAtLogin(true, hako, "the switch is pressed")
+                } else {
+                    Probing.stopFor(hako, how == "for good" ? 45 : 8)
+                }
+                try await expecting(how == "for 8 s", "a switch that is unread or on: \(how)") {
+                    try check(try !SettingsWindow.shownLaunchAtLogin(in: hako), "the switch is on")
+                }
+                if how == "for good" { try await pause(.seconds(30)) }
+            }
+        }
+
+        /// How often a press is taken back, and which way the switch goes.
+        @Test("taken", arguments: [(1, false), (1, true), (9, false)])
+        func taken(_ times: Int, _ on: Bool) async throws {
+            try await withTidyDesktop {
+                defer { try? OldLoginItem.remove() }
+                try await Probing.writeFile()
+                if Probing.oldIsOn == on {
+                    try await SystemSettings.setBackground(developer, !on) {
+                        Probing.oldIsOn != on
                     }
-                    say("probe-ax: \(bad) of \(reads) not off")
+                    try await Probing.writeFile()
+                }
+                say("probe: status before \(Probing.oldStatus)")
+                Probing.takeBack(developer, on, times)
+                try await expecting(times < 3, "a press to \(on) taken back \(times) times") {
+                    try await OldLoginItem.write(on: on)
+                }
+                say("probe: status after \(Probing.oldStatus)")
+            }
+        }
+
+        @Test("switch", arguments: 1...40)
+        func turned(_ time: Int) async throws {
+            let on = time % 2 == 0
+            try await withTidyDesktop {
+                defer { try? OldLoginItem.remove() }
+                try await busy(time % 4 >= 2) {
+                    try await expecting(true, "20x switch \(time) to \(on), busy \(time % 4 >= 2)")
+                    {
+                        try await OldLoginItem.write(on: on)
+                    }
                 }
             }
         }
 
-        /// DEV-505
-        @Test("shots", arguments: 1...6)
-        func shots(_ time: Int) async throws {
-            try await withTidyDesktop {
-                do {
-                    try await Appearance.set(
-                        MacLook(time % 2 == 0 ? .dark : .light, time % 2 == 0 ? .white : .black))
-                } catch { say("probe-shot: set failed: \(error)") }
-                try await busy(time % 4 >= 2) {
-                    try SystemSettings.setDark(time % 2 != 0)
-                    Probing.shots("after the mode, busy \(time % 4 >= 2)", for: 4)
+        @Test("github", arguments: 1...20)
+        func github(_ time: Int) async throws {
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await busy(time % 2 == 0) {
+                    try await expecting(true, "20x github \(time), busy \(time % 2 == 0)") {
+                        try await WayIn.launcherShortcut.open(hako)
+                        try await SettingsWindow.pressRepository(in: hako)
+                        try await wait(for: "GitHub opens in the browser", in: hako) {
+                            Browser.isInFront()
+                        }
+                        try check(
+                            try !SettingsWindow.shownLaunchAtLogin(in: hako), "the switch is on")
+                    }
                 }
-                let filming = try await Filming.start()
-                try await pause(.seconds(1))
-                await filming.cancel()
-                Probing.shots("after a film", for: 2)
-                try await Appearance.restore()
-                Probing.shots("after restoring", for: 2)
+            }
+        }
+
+        @Test("desktop", arguments: 1...20)
+        func desktop(_ time: Int) async throws {
+            let dark = time % 2 == 0
+            try await withTidyDesktop {
+                try await busy(time % 4 >= 2) {
+                    try await expecting(true, "20x desktop \(time), busy \(time % 4 >= 2)") {
+                        try await Appearance.set(
+                            MacLook(dark ? .dark : .light, time % 3 == 0 ? .black : .white))
+                        try await Appearance.restore()
+                    }
+                }
             }
         }
     }

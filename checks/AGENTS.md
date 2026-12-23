@@ -22,6 +22,7 @@ Then the same with `--filter IconStyle` in the place of the two `--skip`.
 - `withHako` starts a Hako that was started before. With `first`, the welcome shows in the place of the launcher.
 - What a test changes of how the Mac looks is put back at its end and at the start of the next, as `Appearance` does.
 - Wait for what is expected with `wait`, and check that something stays as it is with `holds` (`Check.swift`).
+- What macOS, not Hako, fails at now and then goes through `allowing`, which tries it again two times at most and says each failure it let pass in a line that starts with `allowed: `. They can be counted in the logs of CI.
 - Light or dark, the desktop and the accessibility settings are set with the `look` of `withHako`. A test of the icon style goes in `IconStyle`, which changes System Settings and runs after the others. One that needs an old Hako goes in `Update`, which `.github/scripts/check-update.sh` alone runs.
 - A test that fails says what it waited for and what it saw last. Read the `check-evidence-*` artifact of the job before guessing: it holds the screen, the windows and the record.
 - System Events names Hako as the app in front only while it has a Dock icon. To tell who has the keyboard, type and look where the text lands (`TextEdit.swift`).

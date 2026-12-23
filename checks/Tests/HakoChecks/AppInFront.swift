@@ -140,9 +140,7 @@ extension Checks {
             try await withHakoOverTextEdit { hako in
                 try await showAndType(hako)
                 let area = try await Desktop.usableArea()
-                guard let launcher = Launcher.window(of: hako)?.frame else {
-                    throw CheckFailure("the launcher is not showing to click beside it")
-                }
+                let launcher = try Launcher.frame(of: hako)
                 let frame = CGRect(
                     x: area.midX - 100, y: launcher.maxY + 20, width: 200,
                     height: area.maxY - launcher.maxY - 40)
@@ -249,9 +247,7 @@ private func escapeAndType(_ text: String, _ hako: Hako, holding: String) async 
 /// A point below the launcher, in the window of TextEdit, which fills what the
 /// menu bar and the Dock leave of the display.
 private func besideTheLauncher(_ hako: Hako) throws -> CGPoint {
-    guard let launcher = Launcher.window(of: hako)?.frame else {
-        throw CheckFailure("the launcher is not showing to click beside it")
-    }
+    let launcher = try Launcher.frame(of: hako)
     let window = try TextEdit.frame()
     let point = CGPoint(x: launcher.midX, y: (launcher.maxY + window.maxY) / 2)
     try check(

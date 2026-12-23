@@ -13,10 +13,18 @@ public enum Pointer {
         try await move(to: CGPoint(x: display.minX + 2, y: display.maxY - 2))
     }
 
-    public static func click(at point: CGPoint, _ flags: CGEventFlags = []) async throws {
+    /// Clicks, and returns when it let go of the button, in the seconds frames
+    /// are timed by: what letting go does, such as choosing in a menu, comes after
+    /// that.
+    @discardableResult
+    public static func click(at point: CGPoint, _ flags: CGEventFlags = []) async throws
+        -> Double
+    {
         try await move(to: point)
         try await post(mouse(.leftMouseDown, point), flags)
+        let released = ScreenStream.now()
         try await post(mouse(.leftMouseUp, point), flags)
+        return released
     }
 
     /// Clicks twice, and says of the second click that it is one, as macOS does
