@@ -91,6 +91,33 @@ extension Checks {
             }
         }
 
+        @Test("that nothing is there, or found, is announced")
+        func announcesNothing() async throws {
+            try await withHistory { hako in
+                let announcements = try await Announcements.start(hako)
+                try await openHistory(hako, listing: [])
+                try await wait(
+                    for: "macOS is told that the history is empty", in: hako,
+                    seen: "\(announcements.texts)"
+                ) {
+                    announcements.texts == ["履歴はありません"]
+                }
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
+
+                try await copy("one-copied")
+                try await openHistory(hako, listing: ["one-copied"])
+                try await Keyboard.type("z")
+                try await waitListed(hako) { $0.names.isEmpty }
+                try await wait(
+                    for: "macOS is told that nothing is found", in: hako,
+                    seen: "\(announcements.texts)"
+                ) {
+                    announcements.texts == ["履歴はありません", "見つかりません"]
+                }
+            }
+        }
+
         @Test("another hotkey opens it, also after Hako starts again, and none leaves the row")
         func hotkey() async throws {
             let pressed = Pressed.controlOptionK

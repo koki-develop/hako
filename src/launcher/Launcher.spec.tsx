@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, configure, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
 import type { Calculation } from "./backend";
@@ -119,7 +119,7 @@ beforeEach(() => {
   // and 40 more for each app listed, up to the eight the list shows at once, or
   // for the line that says nothing is found.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const rows = this.querySelectorAll('[role="option"], [role="status"] > *').length;
+    const rows = this.querySelectorAll('[role="option"], .nothing-found').length;
     return DOMRect.fromRect({ width: 720, height: 60 + 40 * Math.min(rows, 8) });
   });
 });
@@ -168,9 +168,18 @@ function pointedAt(): string | undefined {
   return row?.textContent;
 }
 
-// What the page says of its list to the eye and to assistive technology.
-function told(): string | null {
-  return screen.getByRole("status", { hidden: false }).textContent;
+// What the page shows in the place of its list, which assistive technology can read there.
+function told(): string {
+  return screen.queryByText("見つかりません", { ignore: "[aria-hidden] *" })?.textContent ?? "";
+}
+
+// What Rust was asked to have macOS announce.
+function announced(): unknown[] {
+  return callsOf("announce").map(({ args }) => args.text);
+}
+
+async function pass(milliseconds: number) {
+  await act(() => vi.advanceTimersByTimeAsync(milliseconds));
 }
 
 function callsOf(command: string): Call[] {
@@ -668,15 +677,12 @@ test("says so when nothing is found, until something is", async () => {
   await start();
   await show();
   expect(told()).toBe("");
-  // Assistive technology hears what comes into a status that is there already.
-  const status = screen.getByRole("status");
 
   await type("zz");
   expect(told()).toBe("");
 
   await type("zzz");
   expect(told()).toBe("見つかりません");
-  expect(screen.getByRole("status")).toBe(status);
 
   await type("zz");
   expect(told()).toBe("");
@@ -734,6 +740,66 @@ test.each(["", "メモ"])(
     expect(listed()).toEqual(["メモ"]);
   },
 );
+
+// VoiceOver says what was typed for a second after it.
+describe("has macOS announce that nothing is found", () => {
+  beforeEach(async () => {
+    answer = (query) => (/z|めm/.test(query) ? [] : [notes]);
+    await start();
+    await show();
+    vi.useFakeTimers();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  test("once, a moment after the last letter", async () => {
+    await type("z");
+    await pass(1000);
+    await type("zz");
+    await pass(1399);
+    expect(announced()).toEqual([]);
+
+    await pass(1);
+    expect(announced()).toEqual(["見つかりません"]);
+    await pass(10_000);
+    expect(announced()).toHaveLength(1);
+
+    await type("zzz");
+    await pass(1400);
+    expect(announced()).toHaveLength(2);
+  });
+
+  test.each([
+    ["something is found", () => type("m")],
+    ["the input is emptied", () => type("")],
+    ["the launcher is hidden", () => hide()],
+  ])("but not when %s meanwhile", async (_what, change) => {
+    await type("z");
+    await pass(1399);
+    await change();
+    await pass(10_000);
+    expect(announced()).toEqual([]);
+  });
+
+  test("but not while the search for the next letter runs", async () => {
+    await type("z");
+    await pass(1399);
+    answer = () => new Promise(() => {});
+    await type("");
+    await pass(1399);
+    expect(announced()).toEqual([]);
+  });
+
+  test("but not of what is being composed, until it is done", async () => {
+    fireEvent.compositionStart(searchInput());
+    await type("めm");
+    await pass(10_000);
+    expect(announced()).toEqual([]);
+
+    await act(async () => void fireEvent.compositionEnd(searchInput()));
+    await pass(1400);
+    expect(announced()).toEqual(["見つかりません"]);
+  });
+});
 
 test("keeps the window as it is when the next composition starts as one ends", async () => {
   answer = (query) => (query === "" ? everyApp : []);

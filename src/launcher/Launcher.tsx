@@ -310,7 +310,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           }}
         />
       )}
-      <NothingFound shown={nothing} />
+      <NothingFound shown={nothing} typed={query} />
       {open && <ItemActions open={open} onClose={close} />}
     </div>
   );
