@@ -51,6 +51,12 @@ list_tests() {
   LC_ALL=C sort <<<"$list" | sed '/^$/d'
 }
 
+# Whether a test updates Hako. check-update.sh runs these, and check-app.sh all
+# the others.
+updates_hako() {
+  [[ "$1" == *"/Update/"* ]]
+}
+
 # Runs the tests named, each picked by its identifier, with what a regular
 # expression reads as special escaped. Swift Testing matches a filter against
 # the identifier followed by "/" and where the test is in its file. swift test
