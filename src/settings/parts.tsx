@@ -3,7 +3,8 @@
 
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
-import type { Choosing } from "../useChoosing";
+import type { Action, Values } from "../backend";
+import { useChoosing } from "../useChoosing";
 
 export function Group({ children }: { children: ReactNode }) {
   return <div className="group">{children}</div>;
@@ -38,14 +39,16 @@ export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
 
 type HotkeyRowProps = {
   name: string;
-  // Nothing when it is not known: it cannot be pressed then.
-  hotkey: string | undefined;
-  choosing: Choosing;
+  action: Action;
+  // Nothing when they are not known: it cannot be pressed then.
+  hotkeys: Values["hotkeys"] | undefined;
+  onChosen: (action: Action, hotkey: string) => void;
 };
 
 // Pressed, the hotkey waits for the keys to become, until it has them or
 // something else is pressed.
-export function HotkeyRow({ name, hotkey, choosing: { choosing, start, stop } }: HotkeyRowProps) {
+export function HotkeyRow({ name, action, hotkeys, onChosen }: HotkeyRowProps) {
+  const { choosing, start, stop } = useChoosing(action, onChosen);
   const field = useRef<HTMLButtonElement>(null);
   const nameId = useId();
   const hotkeyId = useId();
@@ -69,14 +72,14 @@ export function HotkeyRow({ name, hotkey, choosing: { choosing, start, stop } }:
         className="hotkey"
         data-choosing={choosing}
         aria-labelledby={`${nameId} ${hotkeyId}`}
-        disabled={hotkey === undefined}
+        disabled={hotkeys === undefined}
         onClick={() => {
           // WebKit does not focus a button that is clicked, and Tab goes on from here.
           field.current?.focus();
           start();
         }}
       >
-        {choosing ? "キーを押してください" : hotkey}
+        {choosing ? "キーを押してください" : hotkeys?.[action]}
       </button>
     </div>
   );

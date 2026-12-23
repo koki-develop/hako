@@ -8,7 +8,7 @@ Format on Linux with the Swift of `mise.toml` (`mise install swift`), from the r
 swift format format --in-place --recursive checks/Sources checks/Tests checks/Package.swift
 ```
 
-To run them on a Mac, use one that nobody works on. They delete the record, the database and the settings of the Hako there and its start at login, quit apps such as TextEdit and the browser, and leave the icon style at Default. Without `CI=true` they refuse to run:
+To run them on a Mac, use one that nobody works on. They delete the record, the database, the settings and the log files of the Hako there and its start at login, quit apps such as TextEdit and the browser, and leave the icon style at Default. Without `CI=true` they refuse to run:
 
 ```sh
 CI=true HAKO_APP=<path to Hako.app> swift test --package-path checks --no-parallel --skip IconStyle --skip Update

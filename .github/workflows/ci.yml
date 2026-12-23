@@ -21,17 +21,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Whether a pull request or a push to main changes only documents that no job
-  # on macOS reads (only-docs.sh). It runs for a draft too, where nothing asks
-  # for its answer, as a skipped job can skip those that need it.
-  docs:
+  # Which of the jobs on macOS are to run. All that is asked is a step of this
+  # one job, which always runs: a skipped job would skip those that need it, and a
+  # run with a skipped job does not count as one that passed.
+  decide:
     permissions:
       contents: read
+      actions: read # for the runs of the pull request
+      pull-requests: read # for whether it is a draft, and the one a commit was merged from
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      only: ${{ steps.diff.outputs.only }}
+      draft: ${{ steps.draft.outputs.draft }}
+      only-docs: ${{ steps.only-docs.outputs.only }}
+      passed: ${{ steps.passed.outputs.passed }}
     steps:
+      # As it is now, and not as the event has it. Of a push and marking it ready
+      # just after, GitHub can start the run of the push last: that one stops the
+      # other, and its event still has a draft.
+      - id: draft
+        if: github.event_name == 'pull_request'
+        run: |
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)"
+          echo "draft=$draft" >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -40,19 +55,32 @@ jobs:
           # the one before it: a pull request is merged as one commit, and
           # nothing else is pushed there.
           fetch-depth: 2
-      - id: diff
+      # Whether only documents changed that no job on macOS reads.
+      - id: only-docs
         run: |
           if .github/scripts/only-docs.sh; then
             echo "only=true" >>"$GITHUB_OUTPUT"
           fi
+      # Whether what a push brings to main passed in its pull request already.
+      - id: passed
+        if: github.event_name == 'push' && steps.only-docs.outputs.only != 'true'
+        run: |
+          if .github/scripts/passed-in-pull-request.sh "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "passed=true" >>"$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   verify:
-    needs: docs
+    needs: decide
     permissions:
       contents: read
     uses: $/.github/workflows/_verify.yml
     with:
-      macos: ${{ !(github.event.pull_request.draft || needs.docs.outputs.only == 'true') }}
+      macos: ${{ !(needs.decide.outputs.draft == 'true' || needs.decide.outputs.only-docs == 'true') }}
+      # The app is built and signed on main even so, for its disk image and the
+      # caches, which a pull request takes from main alone.
+      check-app: ${{ needs.decide.outputs.passed != 'true' }}
     # Not the key to notarize with: that is for release.yml alone.
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

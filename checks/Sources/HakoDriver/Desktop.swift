@@ -125,6 +125,28 @@ public enum Desktop {
             """)
     }
 
+    /// Closes the dialogs `press` presses the buttons of. They outlive the app
+    /// that had macOS show them.
+    public static func closeDialogs() {
+        // It fails when there are none.
+        _ = try? run("/usr/bin/pkill", ["UserNotificationCenter"])
+    }
+
+    /// The files selected in the Finder.
+    public static func selectedInFinder() throws -> [URL] {
+        try osascript(
+            """
+            set found to {}
+            tell application "Finder" to set chosen to selection as alias list
+            repeat with entry in chosen
+                set end of found to POSIX path of entry
+            end repeat
+            set AppleScript's text item delimiters to linefeed
+            found as text
+            """
+        ).split(separator: "\n").map { URL(filePath: String($0)) }
+    }
+
     /// Presses OK on the alerts macOS shows for itself, such as the one that says
     /// an app opened as it was removed cannot be found, and returns how many it
     /// closed. An alert has the keyboard while it shows, and one left on the
