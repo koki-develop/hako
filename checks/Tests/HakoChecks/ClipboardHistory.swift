@@ -353,11 +353,11 @@ extension Checks {
                 try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
                 try await openHistory(hako, listing: ["25.4 cm", "one-copied"])
                 try await wait(for: "it is from Hako", in: hako) {
-                    Accessibility.launcher(of: hako, says: "Hako")
+                    Accessibility.launcher(of: hako, hasLine: "Hako")
                 }
                 try await Keyboard.press(.down)
                 try await wait(for: "the other is not", in: hako) {
-                    !Accessibility.launcher(of: hako, says: "Hako")
+                    !Accessibility.launcher(of: hako, hasLine: "Hako")
                 }
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides it")
