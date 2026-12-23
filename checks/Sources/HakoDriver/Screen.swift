@@ -13,7 +13,7 @@ public enum Screen {
     /// ("could not create image from display") on a Mac that takes the next.
     public static func shootAll(to url: URL) throws {
         try allowing("macOS took no picture of the screen") {
-            try run("/usr/sbin/screencapture", ["-x", url.path])
+            _ = try run("/usr/sbin/screencapture", ["-x", url.path])
         }
     }
 
