@@ -23,19 +23,23 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
   const listId = useId();
 
   const rows = shown?.rows ?? [];
-  const selected = shown?.query.trim() ? Math.max(rows.findIndex(isArrowed), 0) : undefined;
+  const selected = shown?.query.trim() ? selectedIndex() : undefined;
   const pointedAt = selected === undefined ? undefined : rows[selected];
   usePointAt(search, pointedAt && rowId(pointedAt));
 
-  // The rows start over from the top as something is typed. Rows that come or go
-  // scroll nothing.
+  // As something is typed, the row selected comes into sight, or the top with none.
+  // Rows that come or go scroll nothing.
   const found = shown?.query;
   useLayoutEffect(() => {
-    if (found !== undefined) scrollTo(list.current?.querySelector(".app"));
+    if (found === undefined) return;
+    const apps = list.current;
+    scrollTo(apps?.querySelector(".app[data-selected=true]") ?? apps?.querySelector(".app"));
   }, [found]);
 
-  function isArrowed({ id }: AppRow) {
-    return id === arrowed;
+  // The one with the closest name, until the arrows go to another.
+  function selectedIndex() {
+    const index = rows.findIndex(({ id }) => id === arrowed);
+    return index < 0 ? rows.findIndex(({ id }) => id === shown?.closest) : index;
   }
 
   function type(typed: string) {

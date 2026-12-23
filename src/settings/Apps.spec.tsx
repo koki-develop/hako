@@ -25,7 +25,7 @@ let scrolledTo: (string | null)[];
 
 beforeEach(() => {
   calls = [];
-  find = () => [app("Slack", "⌥ S"), app("Safari"), app("Zoom")];
+  find = () => [app("Safari"), app("Slack", "⌥ S"), app("Zoom")];
   complete = true;
   hotkeysChosen = vi.fn();
   scrolledTo = [];
@@ -139,7 +139,7 @@ function waiting(): string[] {
 test("lists every app under what the rows are for, and looks for new ones as it opens", async () => {
   await start();
   expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("ホットキー");
-  expect(listed()).toEqual(["Slack⌥ S", "Safariなし", "Zoomなし"]);
+  expect(listed()).toEqual(["Safariなし", "Slack⌥ S", "Zoomなし"]);
   expect(callsOf("refresh_items")).toHaveLength(1);
   expect(document.activeElement).toBe(search());
 });
@@ -167,8 +167,7 @@ test("a row pressed waits for the keys, and shows the hotkey they became", async
 
   find = () => [app("Safari", "⌥ F"), app("Slack", "⌥ S"), app("Zoom")];
   await end();
-  // Where it was, though it comes first once the page opens again.
-  expect(listed()).toEqual(["Slack⌥ S", "Safari⌥ F", "Zoomなし"]);
+  expect(listed()).toEqual(["Safari⌥ F", "Slack⌥ S", "Zoomなし"]);
   expect(hotkeysChosen).toHaveBeenCalledWith(hotkeys);
   expect(document.activeElement).toBe(button("Safari"));
 });
@@ -220,7 +219,7 @@ test("keys another app has are said with its name, and can be taken from it", as
 
   find = () => [app("Safari", "⌥ S"), app("Slack"), app("Zoom")];
   await end();
-  expect(listed()).toEqual(["Slackなし", "Safari⌥ S", "Zoomなし"]);
+  expect(listed()).toEqual(["Safari⌥ S", "Slackなし", "Zoomなし"]);
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -243,52 +242,55 @@ test("a hotkey is removed while its row waits, and only one there is", async () 
   expect(callsOf("remove_hotkey")).toHaveLength(1);
   find = () => [app("Safari"), app("Slack"), app("Zoom")];
   await end();
-  expect(listed()).toEqual(["Slackなし", "Safariなし", "Zoomなし"]);
+  expect(listed()).toEqual(["Safariなし", "Slackなし", "Zoomなし"]);
   // The second click of a double click on the button.
   fireEvent.click(button("Slack"), { detail: 2 });
   expect(waiting()).toEqual([]);
 });
 
 test("an app that is gone says so, and can only lose its hotkey, with which its row goes", async () => {
-  find = () => [app("Slack", "⌥ S"), gone("Zoom", "⌥ Z"), app("Safari")];
+  find = () => [app("Safari"), app("Slack", "⌥ S"), gone("Zoom", "⌥ Z")];
   await start();
   expect(row("Zoom").textContent).toBe("Zoom見つかりません⌥ Z");
   expect(within(row("Zoom")).queryByRole("img")).toBeNull();
   press(row("Zoom").querySelector(".app-line")!);
   expect(callsOf("choose_hotkey")).toHaveLength(0);
 
-  find = () => [app("Slack", "⌥ S"), app("Safari")];
+  find = () => [app("Safari"), app("Slack", "⌥ S")];
   press(within(row("Zoom")).getByRole("button", { name: "なしにする" }));
   await settle();
   expect(callsOf("remove_app_hotkey")).toEqual([{ id: idOf("Zoom") }]);
-  expect(listed()).toEqual(["Slack⌥ S", "Safariなし"]);
+  expect(listed()).toEqual(["Safariなし", "Slack⌥ S"]);
   expect(document.activeElement).toBe(search());
 });
 
-test("apps that come and go while it is open move no other row", async () => {
+test("apps that come and go while it is open leave the list by name, and scroll nothing", async () => {
   await start();
-  find = () => [app("Arc"), app("Slack", "⌥ S"), gone("Zoom", "⌥ Z")];
+  scrolledTo = [];
+  find = () => [gone("Zoom", "⌥ Z"), app("Slack", "⌥ S"), app("Arc"), app("Shortcuts")];
   await act(() => emit("items-changed"));
   await settle();
-  expect(listed()).toEqual(["Slack⌥ S", "Zoom見つかりません⌥ Z", "Arcなし"]);
-  expect(scrolledTo.filter((name) => name !== "Slack")).toEqual([]);
+  expect(listed()).toEqual(["Arcなし", "Shortcutsなし", "Slack⌥ S", "Zoom見つかりません⌥ Z"]);
+  expect(scrolledTo).toEqual([]);
 });
 
 test("hotkeys that changed in another window show once this one has the keyboard", async () => {
   await start();
-  find = () => [app("Zoom", "⌥ Z"), app("Slack"), app("Safari")];
+  find = () => [app("Safari"), app("Slack"), app("Zoom", "⌥ Z")];
   fireEvent.focus(window);
   await settle();
-  expect(listed()).toEqual(["Slackなし", "Safariなし", "Zoom⌥ Z"]);
+  expect(listed()).toEqual(["Safariなし", "Slackなし", "Zoom⌥ Z"]);
 });
 
-test("what is typed finds apps in the order Rust gives, the first of them selected", async () => {
+test("what is typed lists apps by name too, the one Rust gives first selected and in sight", async () => {
   await start();
   expect(selected()).toEqual([]);
+  scrolledTo = [];
   find = (query) => (query === "zo" ? [app("Zoom"), app("Amazon Music")] : []);
   await type("zo");
-  expect(listed()).toEqual(["Zoomなし", "Amazon Musicなし"]);
+  expect(listed()).toEqual(["Amazon Musicなし", "Zoomなし"]);
   expect(selected()).toEqual(["Zoom"]);
+  expect(scrolledTo).toEqual(["Zoom"]);
   expect(pointedAt()).toBe(button("Zoom"));
   expect(search().getAttribute("aria-controls")).toBe(
     screen.getByRole("group", { name: "アプリ" }).id,
@@ -322,10 +324,10 @@ test("the arrows select a row and stop at the ends, and something typed starts o
     fireEvent.keyDown(search(), { key });
     return selected();
   });
-  expect(went).toEqual([["Safari"], ["Zoom"], ["Zoom"], ["Safari"]]);
-  expect(scrolledTo).toEqual(["Safari", "Zoom", "Zoom", "Safari"]);
+  expect(went).toEqual([["Slack"], ["Zoom"], ["Zoom"], ["Slack"]]);
+  expect(scrolledTo).toEqual(["Slack", "Zoom", "Zoom", "Slack"]);
   await type("sa");
-  expect(selected()).toEqual(["Slack"]);
+  expect(selected()).toEqual(["Safari"]);
 });
 
 test("Return in the search chooses the hotkey of the selected row, and goes back for the next", async () => {
@@ -333,8 +335,8 @@ test("Return in the search chooses the hotkey of the selected row, and goes back
   await type("s");
   fireEvent.keyDown(search(), { key: "ArrowDown" });
   fireEvent.keyDown(search(), { key: "Enter" });
-  expect(waiting()).toEqual(["Safari"]);
-  expect(document.activeElement).toBe(button("Safari"));
+  expect(waiting()).toEqual(["Slack"]);
+  expect(document.activeElement).toBe(button("Slack"));
   await end();
   expect(document.activeElement).toBe(search());
   expect([search().selectionStart, search().selectionEnd]).toEqual([0, 1]);
