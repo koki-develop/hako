@@ -78,6 +78,7 @@ pub fn run() {
             vec![Box::new(apps), Box::new(commands::Commands::new())],
             usage,
         ))
+        .manage(clipboard::screen::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
         .manage(settings::window::State::default())
@@ -91,6 +92,12 @@ pub fn run() {
             launcher::resize_launcher,
             launcher::launcher_ready,
             launcher::launcher_drawn,
+            launcher::launcher_turned,
+            clipboard::screen::first_clips,
+            clipboard::screen::search_clips,
+            clipboard::screen::read_clip,
+            clipboard::screen::delete_clip,
+            clipboard::screen::delete_all_clips,
             items::search_items,
             items::run_item,
             logging::record_page_error,
@@ -138,7 +145,7 @@ pub fn run() {
             // The user who opens Hako wants the launcher. One who updates it
             // is at work in another app.
             if !at_login && !after_update {
-                launcher::show(app);
+                launcher::show(app, launcher::Screen::Items);
             }
             Ok(())
         });
@@ -163,7 +170,7 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::come_forward(app)
         {
-            launcher::show(app);
+            launcher::show(app, launcher::Screen::Items);
         }
     });
     #[cfg(not(target_os = "macos"))]

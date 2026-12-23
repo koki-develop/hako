@@ -4,7 +4,7 @@
 //! process of its own reads each copy (`read.rs`, started by `recorder.rs`).
 //! What was read is written in the history (`history.rs`) by `keeper.rs`.
 //! Nothing starts it yet: the history begins once there is a window to see it
-//! in and remove from.
+//! in and remove from, which `screen.rs` is for.
 
 mod history;
 mod keeper;
@@ -12,6 +12,9 @@ mod message;
 mod platform;
 mod read;
 mod recorder;
+pub mod screen;
+mod search;
+mod shown;
 mod watch;
 
 use std::path::Path;

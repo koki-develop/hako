@@ -1,6 +1,6 @@
 //! What only macOS can do for the clipboard: the clipboard itself, looking at
-//! it every now and then, telling which app is in front, and ending the
-//! process that reads.
+//! it every now and then, telling which app is in front and what one is
+//! called, and ending the process that reads.
 
 use std::time::Duration;
 
@@ -19,8 +19,8 @@ mod imp {
         NSWorkspaceApplicationKey, NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
-        NSActivityOptions, NSNotification, NSOperationQueue, NSProcessInfo, NSRunLoop,
-        NSRunLoopCommonModes, NSString, NSTimer,
+        NSActivityOptions, NSFileManager, NSNotification, NSOperationQueue, NSProcessInfo,
+        NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer,
     };
 
     use crate::clipboard::read::Board;
@@ -88,6 +88,20 @@ mod imp {
         NSWorkspace::sharedWorkspace()
             .frontmostApplication()
             .and_then(|app| identifier(&app))
+    }
+
+    /// The name the Finder shows for the app with a bundle identifier, or `None`
+    /// when no such app is on this Mac.
+    pub fn app_name(identifier: &str) -> Option<String> {
+        autoreleasepool(|_| {
+            let app = NSWorkspace::sharedWorkspace()
+                .URLForApplicationWithBundleIdentifier(&NSString::from_str(identifier))?;
+            let name = NSFileManager::defaultManager()
+                .displayNameAtPath(&*app.path()?)
+                .to_string();
+            // The Finder can be set to show it.
+            Some(name.strip_suffix(".app").unwrap_or(&name).to_owned())
+        })
     }
 
     fn identifier(app: &NSRunningApplication) -> Option<String> {
@@ -173,6 +187,21 @@ mod imp {
                 )
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn names_an_app_by_its_identifier() {
+            assert_eq!(
+                app_name("com.apple.finder").as_deref(),
+                Some("Finder"),
+                "the runner of CI is in English"
+            );
+            assert_eq!(app_name("me.koki.hako.nothing"), None);
+        }
+    }
 }
 
 // Linux has no clipboard Hako could follow.
@@ -208,6 +237,10 @@ mod imp {
     }
 
     pub fn in_front() -> Option<String> {
+        None
+    }
+
+    pub fn app_name(_identifier: &str) -> Option<String> {
         None
     }
 

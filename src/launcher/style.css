@@ -18,6 +18,11 @@ body,
   flex-direction: column;
 }
 
+/* Another screen is in its place. */
+.launcher[hidden] {
+  display: none;
+}
+
 /* Rust sizes the window to the input alone, then to what the page measures here. */
 .search {
   box-sizing: border-box;
