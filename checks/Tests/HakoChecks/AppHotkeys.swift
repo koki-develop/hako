@@ -1,0 +1,173 @@
+import CoreGraphics
+import Foundation
+import HakoDriver
+import Testing
+
+/// The name TextEdit has in Japanese, by which the settings list it.
+private let textEdit = "テキストエディット"
+
+extension Checks {
+    /// Giving an app a hotkey in the settings, and what the hotkey does.
+    @Suite struct AppHotkeys {
+        @Test("the hotkey of an app brings it to the front, whatever is there, and it stays there")
+        func bringsToTheFront() async throws {
+            let pressed = Pressed.controlOptionK
+            try await withHako(["--login"] + japanese) { hako in
+                try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.apps, in: hako)
+                try await find("textedit", textEdit, hako)
+                try await SettingsWindow.pressApp(textEdit, in: hako)
+                try await waitHotkey(waiting, of: textEdit, hako)
+                try await pressed.press()
+                try await waitHotkey(pressed.name, of: textEdit, hako)
+                try check(TextEdit.process() == nil, "choosing the hotkey opens no app")
+
+                try await pressed.press()
+                try await waitFrontmost("TextEdit", hako, "it is started from the settings")
+
+                try TextEdit.openEmptyDocument()
+                try await TextEdit.wait(toHold: "", in: hako, "TextEdit has an empty document")
+                try await pressed.press()
+                try await holds("TextEdit stays in front, as it is", in: hako, for: .seconds(2)) {
+                    try Desktop.frontmostApp() == "TextEdit" && TextEdit.isOnScreen()
+                }
+
+                try Desktop.activateFinder()
+                try await waitFrontmost("Finder", hako, "it is asked to the front")
+                try await pressed.press()
+                try await waitFrontmost("TextEdit", hako, "its hotkey is pressed over the Finder")
+                try await Keyboard.type("1")
+                try await TextEdit.wait(toHold: "1", in: hako, "TextEdit has the keyboard")
+
+                try Desktop.activateFinder()
+                try await waitFrontmost("Finder", hako, "it is asked to the front again")
+                try await showLauncher(hako)
+                try await pressed.press()
+                try await Launcher.waitHidden(hako, "the hotkey of an app hides the launcher")
+                try await waitFrontmost("TextEdit", hako, "its hotkey is pressed over the launcher")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard again")
+            }
+        }
+
+        @Test("it works after Hako starts again, and no longer once it is removed")
+        func removed() async throws {
+            let pressed = Pressed.controlOptionK
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.apps, in: hako)
+                try await find("textedit", textEdit, hako)
+                try await Keyboard.press(.enter)
+                try await waitHotkey(waiting, of: textEdit, hako)
+                try await pressed.press()
+                try await waitHotkey(pressed.name, of: textEdit, hako)
+            }
+            let before = { try await TextEdit.typeInEmptyDocument("1") }
+            try await withHako(["--login"] + japanese, remembering: true, before: before) { hako in
+                try await Record.wait(
+                    for: "Hako listens again", in: hako, lines: "registered the global hotkeys")
+                try Desktop.activateFinder()
+                try await waitFrontmost("Finder", hako, "it is asked to the front")
+                try await pressed.press()
+                try await waitFrontmost("TextEdit", hako, "its hotkey is pressed")
+
+                try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.show(.apps, in: hako)
+                try check(
+                    SettingsWindow.apps(in: hako).first == "\(textEdit) \(pressed.name)",
+                    "the app with a hotkey is listed first")
+                try await SettingsWindow.pressApp(textEdit, in: hako)
+                try await waitHotkey(waiting, of: textEdit, hako)
+                try await Keyboard.press(.delete)
+                try await waitHotkey("なし", of: textEdit, hako)
+                try await pressed.press()
+                try await holds("the keys open nothing any more", in: hako, for: .seconds(2)) {
+                    SettingsWindow.isInFront(hako)
+                }
+            }
+        }
+
+        @Test("with the keyboard alone, one app after another gets keys, also from another app")
+        func takes() async throws {
+            let two = {
+                let apps = try TestApps()
+                try apps.make("HakoKey1", icon: true)
+                try apps.make("HakoKey2")
+                return apps
+            }
+            let pressed = Pressed.controlOptionK
+            try await withTestApps(two) { apps in
+                try await withHako(["--login"] + japanese) { hako in
+                    try await WayIn.menuBar.open(hako)
+                    try await SettingsWindow.show(.apps, in: hako)
+                    try await find("hakokey1", "HakoKey1", hako)
+                    try await wait(
+                        for: "the icon of the app is drawn in its row", in: hako,
+                        seen: "\((try? magentaInSettings(hako)) ?? 0) pixels of its colour"
+                    ) {
+                        // At 20 points, on a display with one pixel a point.
+                        try magentaInSettings(hako) >= 80
+                    }
+                    try await Keyboard.press(.enter)
+                    try await waitHotkey(waiting, of: "HakoKey1", hako)
+                    try await pressed.press()
+                    try await waitHotkey(pressed.name, of: "HakoKey1", hako)
+
+                    // What was typed is selected, for the next name to take its place.
+                    try await find("hakokey2", "HakoKey2", hako)
+                    try await Keyboard.press(.enter)
+                    try await waitHotkey(waiting, of: "HakoKey2", hako)
+                    try await pressed.press()
+                    try await wait(for: "the settings offer to take the keys", in: hako) {
+                        (try? SettingsWindow.buttonFrame("置き換える", in: hako)) != nil
+                    }
+                    try await Keyboard.press(.enter)
+                    try await waitHotkey(pressed.name, of: "HakoKey2", hako)
+                    try await find("hakokey", "HakoKey1", hako)
+                    try await waitHotkey("なし", of: "HakoKey1", hako)
+                    try check(apps.opened().isEmpty, "choosing the hotkeys opens no app")
+
+                    try await pressed.press()
+                    try await apps.waitOpened("HakoKey2", "the keys open the app they are of now")
+                }
+            }
+        }
+    }
+}
+
+/// Types in the search of the apps, and waits until the app is listed first.
+private func find(_ typed: String, _ name: String, _ hako: Hako) async throws {
+    try await Keyboard.type(typed)
+    try await wait(
+        for: "\(name) is found first", in: hako, seen: "\(SettingsWindow.apps(in: hako))"
+    ) {
+        SettingsWindow.apps(in: hako).first?.hasPrefix("\(name) ") == true
+    }
+}
+
+/// Waits until the settings show the hotkey of the app as `name`.
+private func waitHotkey(_ name: String, of app: String, _ hako: Hako) async throws {
+    try await wait(
+        for: "the hotkey of \(app) says \"\(name)\"", in: hako,
+        seen: "\(SettingsWindow.hotkey(ofApp: app, in: hako) as Any)"
+    ) {
+        SettingsWindow.hotkey(ofApp: app, in: hako) == name
+    }
+}
+
+private func waitFrontmost(_ app: String, _ hako: Hako, _ when: String) async throws {
+    try await wait(
+        for: "\(app) is in front once \(when)", in: hako,
+        seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
+    ) {
+        try Desktop.frontmostApp() == app
+    }
+}
+
+/// How many pixels of the settings have the colour of the test icon.
+private func magentaInSettings(_ hako: Hako) throws -> Int {
+    guard let window = SettingsWindow.windows(of: hako).first else {
+        throw CheckFailure("the settings are not showing")
+    }
+    return try Picture.window(window).magenta().count
+}

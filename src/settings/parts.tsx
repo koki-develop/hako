@@ -155,9 +155,17 @@ export function InUseLine({ inUse, onReplace }: { inUse: InUse; onReplace: () =>
   return (
     <span className="in-use">
       <span className="used-by" role="alert">
-        <span>{before}</span>
-        <span className="used-by-name">{by}</span>
-        <span>{after}</span>
+        {/* In one piece, as assistive technology reads each text apart, unless the name can be
+            too long for the line. */}
+        {inUse.app === null ? (
+          before + by + after
+        ) : (
+          <>
+            <span>{before}</span>
+            <span className="used-by-name">{by}</span>
+            <span>{after}</span>
+          </>
+        )}
       </span>
       {inUse.replaceable && (
         <button type="button" tabIndex={-1} className="replace" onClick={onReplace}>
