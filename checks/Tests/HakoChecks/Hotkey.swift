@@ -4,7 +4,7 @@ import HakoDriver
 import Testing
 
 /// What the field says while it waits for keys.
-private let waiting = "キーを押してください"
+let waiting = "キーを押してください"
 
 /// What the record says each time the hotkey is pressed.
 let hotkeyPressed = "the hotkey of the launcher was pressed"
@@ -73,7 +73,7 @@ enum Leaving: String, CaseIterable, CustomTestStringConvertible {
             // The name of the category, which the window is dragged by.
             let title = try SettingsWindow.textFrame("一般", in: hako)
             try await Pointer.click(at: CGPoint(x: title.midX, y: title.midY))
-        case .otherCategory: try await SettingsWindow.show(.clipboardHistory, in: hako)
+        case .otherCategory: try await SettingsWindow.show(.apps, in: hako)
         case .otherApp: try TextEdit.activate()
         case .switchApps: try await Keyboard.chord(.tab, .maskCommand)
         case .close: try SettingsWindow.close(hako)

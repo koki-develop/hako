@@ -18,11 +18,16 @@ mod imp {
     /// location (`openURL`, which `clippy.toml` forbids): macOS takes that for
     /// Hako changing the app, which App Management stops and tells the user
     /// about.
+    ///
+    /// It is the app there, and not another one that runs with its identifier, as
+    /// Xcode and its beta have, which macOS would bring to the front in its place.
     pub fn open_app(path: &Path, done: impl FnOnce(Result<(), String>) + Send + 'static) {
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        let configuration = NSWorkspaceOpenConfiguration::configuration();
+        configuration.setAllowsRunningApplicationSubstitution(false);
         NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(
             &url,
-            &NSWorkspaceOpenConfiguration::configuration(),
+            &configuration,
             Some(&handler(path.display().to_string(), done)),
         );
     }
