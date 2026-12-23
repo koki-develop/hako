@@ -3,37 +3,61 @@
 
 import type { WholeClip } from "../backend";
 
-// How many lines are drawn together: a few times more than fit in the window.
+// About how many letters fit in a line of the window.
+const FIT = 40;
+// About how many lines a part has as they are broken to fit: a few times more than
+// the window shows.
 export const PART_LINES = 50;
+// A line longer than this is taken apart too, though it ends early where it is.
+// Text without ends of lines, as code made small has, can be a megabyte.
+export const LONG_LINE = 10_000;
+// How far before that place a word can start for it to go there.
+const WORD = 50;
 
-// `start` is where in the whole text the part is.
-export type Part = { start: number; text: string; marks: WholeClip["marks"]; lines: number };
+type Marks = WholeClip["marks"];
+
+// `start` is where in the whole text the part is, and `lines` about how many it
+// takes.
+export type Part = { start: number; text: string; marks: Marks; lines: number };
 
 // The text in parts of whole lines, each with the marks in it, counted from its
-// start. A mark is a word or two, so it is in one line.
-export function partsOf(text: string, marks: WholeClip["marks"]): Part[] {
+// start.
+export function partsOf(text: string, marks: Marks): Part[] {
   const parts: Part[] = [];
   let start = 0;
-  let next = 0;
+  let mark = 0;
   do {
     let end = start;
     let lines = 0;
-    while (lines < PART_LINES && (end < text.length || lines === 0)) {
-      const lineEnd = text.indexOf("\n", end);
-      end = lineEnd < 0 ? text.length : lineEnd + 1;
-      lines++;
+    do {
+      const next = lineEnd(text, end);
+      const taken = Math.max(Math.ceil((next - end) / FIT), 1);
+      if (end > start && lines + taken > PART_LINES) break;
+      end = next;
+      lines += taken;
+    } while (end < text.length);
+
+    const inPart: Marks = [];
+    for (; mark < marks.length && marks[mark].start < end; mark++) {
+      const { start: from, end: to } = marks[mark];
+      inPart.push({ start: Math.max(from, start) - start, end: Math.min(to, end) - start });
+      // The rest of it is in the next part.
+      if (to > end) break;
     }
-    const from = next;
-    while (next < marks.length && marks[next].start < end) next++;
-    parts.push({
-      start,
-      text: text.slice(start, end),
-      marks: marks
-        .slice(from, next)
-        .map((mark) => ({ start: mark.start - start, end: mark.end - start })),
-      lines,
-    });
+    parts.push({ start, text: text.slice(start, end), marks: inPart, lines });
     start = end;
   } while (start < text.length);
   return parts;
+}
+
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+
+// Where the line that starts at `from` ends, or the piece of it when it is long.
+function lineEnd(text: string, from: number): number {
+  const newline = text.indexOf("\n", from);
+  const end = newline < 0 ? text.length : newline + 1;
+  if (end - from <= LONG_LINE) return end;
+  const around = from + LONG_LINE - WORD;
+  const word = words.segment(text.slice(around, around + 2 * WORD)).containing(WORD);
+  return around + (word?.index ?? WORD);
 }

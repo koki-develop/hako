@@ -60,7 +60,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const [expanded, setExpanded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { listRef, see } = useScrolled(results, setResults);
+  const { listRef, see } = useScrolled(results, setResults, showing);
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the

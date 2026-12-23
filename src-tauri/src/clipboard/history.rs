@@ -553,6 +553,17 @@ mod tests {
     }
 
     #[test]
+    fn deletes_what_is_not_there_any_more_without_a_word() {
+        let folder = Folder::new();
+        let (history, _) = with_deleted(&folder.join(FILE_NAME));
+        history.tidy(NOW).unwrap();
+
+        history.delete(i64::MAX).unwrap();
+
+        assert!(!history.has_left_over());
+    }
+
+    #[test]
     fn leaves_nothing_of_what_was_deleted_in_the_file_when_hako_starts_again() {
         let folder = Folder::new();
         let path = folder.join(FILE_NAME);

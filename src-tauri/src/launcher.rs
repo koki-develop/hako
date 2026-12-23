@@ -166,9 +166,13 @@ pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
     }
 }
 
+/// In a window that shows already the screen changes in place: showing it again
+/// would move it to the display under the cursor, and have the page take what was
+/// typed since for text of the last time.
 fn turned(app: &AppHandle, round: u64) {
     let wanted = turns(app).turned(round);
     if wanted == Some(true)
+        && is_visible() == Some(false)
         && let Err(error) = try_show(app)
     {
         log::error!("failed to show the launcher: {error}");

@@ -118,16 +118,16 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
     inputRef.current?.focus();
   }, []);
 
-  // Deletes with `ask`, and lists what is left. One thing at a time: the row is
-  // there until then, and a key pressed again would delete the one after it.
-  async function remove(ask: () => Promise<void>, text: string) {
+  // Deletes with `ask`, and lists what is left, which the text typed meanwhile
+  // finds. One thing at a time: the row is there until then, and a key pressed
+  // again would delete the one after it.
+  async function remove(ask: () => Promise<void>) {
     if (deleting.current) return;
     deleting.current = true;
     close();
     try {
       await ask();
-      setQuery(text);
-      await search(text);
+      await search(queryRef.current);
     } catch {
       // Rust records why. What could not be deleted is still listed.
     } finally {
@@ -136,13 +136,24 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
   }
 
   function removeClip({ id }: Clip) {
-    void remove(() => deleteClip(id), queryRef.current);
+    void remove(() => deleteClip(id));
+  }
+
+  // The text that was typed finds nothing more, so it goes too.
+  function removeAll() {
+    const text = queryRef.current;
+    void remove(async () => {
+      await deleteAllClips();
+      if (queryRef.current !== text) return;
+      queryRef.current = "";
+      setQuery("");
+    });
   }
 
   function actionsOf(open: Open): Action[] {
     if (open.of === "all") {
       return [
-        { name: "すべて削除", danger: true, run: () => void remove(deleteAllClips, "") },
+        { name: "すべて削除", danger: true, run: removeAll },
         { name: "キャンセル", run: () => setOpen({ of: "clip", clip: open.clip }) },
       ];
     }

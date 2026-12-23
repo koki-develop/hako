@@ -287,6 +287,19 @@ test("turns in place without the text typed for the items, and back without the 
   expect(document.activeElement).toBe(input());
 });
 
+test("turns back to the top of the items, however far they were scrolled", async () => {
+  await start();
+  await turn("clipboard", 1);
+  // The browser scrolls a list as far as it was once it is laid out again.
+  const list = document.querySelector(".hits");
+  if (!list) throw new Error("no list");
+  list.scrollTop = 600;
+
+  await turn("items", 2);
+
+  expect(list.scrollTop).toBe(0);
+});
+
 test("keeps the window as it is when the items change while the history shows", async () => {
   await openHistory();
   const before = document.body.textContent;
@@ -435,6 +448,15 @@ test("starts over when more is typed, and marks what was found", async () => {
   expect(selected()).toBe("見積の件です");
   expect(document.querySelector("mark")?.textContent).toBe("件");
   expect(whole()).toBe("見積の件です");
+});
+
+test("marks what was found after letters that take two places", async () => {
+  history = [copied(1, "😀👍 見積です")];
+  await openHistory();
+  await type("見積");
+
+  expect(document.querySelector("mark")?.textContent).toBe("見積");
+  expect(whole()).toBe("😀👍 見積です");
 });
 
 test("keeps the whole in sight while what is found in it changes", async () => {
@@ -632,6 +654,19 @@ test("deletes one clip however often the key is pressed before it is gone", asyn
   expect(deleted()).toEqual([3]);
   await press(COMMAND_X);
   expect(deleted()).toEqual([3, 2]);
+});
+
+test("keeps what is typed while something is deleted, and lists what it finds", async () => {
+  await openHistory();
+  await type("git");
+  const release = hold("delete_clip");
+  await press(COMMAND_X);
+  await type("件");
+
+  await release();
+
+  expect(input().value).toBe("件");
+  expect(rows()).toEqual(["見積の件です"]);
 });
 
 test("leaves the row there when it could not be deleted, and can try again", async () => {
