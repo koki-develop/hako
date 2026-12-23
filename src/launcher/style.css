@@ -11,6 +11,10 @@ body,
   margin: 0;
   overflow: hidden;
   background: transparent;
+  /* A right click selects the word under it, and with a selection out of the input nothing typed
+     arrives. The input keeps its own. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .launcher {
@@ -56,8 +60,6 @@ body,
   margin: 0;
   padding: var(--list-padding-top) 8px 0;
   list-style: none;
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 .hit {

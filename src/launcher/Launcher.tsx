@@ -174,7 +174,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     // an input method composes.
     settle();
 
-    if (isComposing(event)) return;
+    if (isComposing(event.nativeEvent)) return;
 
     if (event.key === "Escape") {
       event.preventDefault();

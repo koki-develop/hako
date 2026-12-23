@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::convert;
+use super::files;
 use super::history::{Clip, Digest, History, Kind};
 use super::read;
 use super::recorder::{Copied, What};
@@ -70,6 +71,16 @@ fn write(history: &History, copied: Copied) -> Result<i64, Failure> {
         What::Images(images) => {
             return history.keep_images(&clip(Kind::Image, String::new()), images);
         }
+        What::Files(contents) => {
+            let places: Vec<_> = contents
+                .iter()
+                .filter(|content| content.form == read::FILE)
+                .map(|content| String::from_utf8_lossy(&content.data))
+                .collect();
+            let names: Vec<_> = places.iter().map(|place| files::name(place)).collect();
+            let digest = Digest::of_files(&files::identity(places.iter().map(AsRef::as_ref)));
+            return history.keep_files(&clip(Kind::Files, names.join("\n")), &contents, digest);
+        }
     };
     // One that was late was read after the ones behind it.
     contents.sort_by_key(|content| content.item);
@@ -89,6 +100,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+    use crate::clipboard::files::testing::{FOLDER, PHOTO, REPORT};
+    use crate::clipboard::files::{BOOKMARK, name};
     use crate::clipboard::history::key::testing::Memory;
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
@@ -277,6 +290,86 @@ mod tests {
         write(&history, copied(vec![second, content(read::TEXT, "one")])).unwrap();
 
         assert_eq!(texts(&history), ["one\ntwo"]);
+    }
+
+    /// Files at the places, with bookmarks that macOS made at the time.
+    fn files(places: &[&str], at: i64) -> Copied {
+        let places = places.iter().enumerate();
+        let contents = places.flat_map(|(item, place)| {
+            [(read::FILE, *place), (BOOKMARK, &at.to_string())].map(|(form, data)| Content {
+                item,
+                ..content(form, data)
+            })
+        });
+        Copied {
+            what: What::Files(contents.collect()),
+            source: Some("com.apple.finder".to_owned()),
+            at,
+        }
+    }
+
+    fn contents_of(copied: Copied) -> Vec<Content> {
+        let What::Files(contents) = copied.what else {
+            panic!("it is files: {copied:?}");
+        };
+        contents
+    }
+
+    #[test]
+    fn files_copied_at_once_are_one_with_the_name_of_each() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        let copied = || files(&[REPORT, PHOTO, FOLDER], usage::now());
+
+        let id = write(&history, copied()).unwrap();
+
+        let list = history.list(usage::now()).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].1.kind, Kind::Files);
+        assert_eq!(list[0].1.text, "report.pdf\nphoto.png\nbills");
+        assert_eq!(list[0].1.source_app.as_deref(), Some("com.apple.finder"));
+        assert_eq!(history.contents(id).unwrap().len(), 6);
+    }
+
+    #[test]
+    fn the_same_files_copied_again_are_one_that_macos_finds_as_they_are_now() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        let now = usage::now();
+        let first = write(&history, files(&[REPORT, FOLDER], now - 4)).unwrap();
+        write(&history, text("another")).unwrap();
+        for (nth, places) in [
+            [REPORT, FOLDER],
+            // In another order, and as another app writes a folder.
+            [FOLDER, REPORT],
+            [REPORT, FOLDER.trim_end_matches('/')],
+        ]
+        .iter()
+        .enumerate()
+        {
+            let at = now + 10 + i64::try_from(nth).unwrap();
+            assert_eq!(write(&history, files(places, at)).unwrap(), first);
+            assert_eq!(
+                history.contents(first).unwrap(),
+                contents_of(files(places, at))
+            );
+            let names: Vec<_> = places.iter().map(|place| name(place)).collect();
+            assert_eq!(texts(&history), [names.join("\n"), "another".to_owned()]);
+        }
+    }
+
+    #[test]
+    fn some_of_the_files_or_a_text_with_their_names_are_another() {
+        let folder = Folder::new();
+        let history = open(&folder);
+        for copied in [
+            files(&[REPORT, PHOTO], usage::now()),
+            files(&[REPORT], usage::now()),
+            text(REPORT),
+        ] {
+            write(&history, copied).unwrap();
+        }
+        assert_eq!(texts(&history).len(), 3);
     }
 
     #[test]

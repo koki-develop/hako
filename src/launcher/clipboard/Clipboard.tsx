@@ -175,7 +175,7 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     settle();
-    if (isComposing(event)) return;
+    if (isComposing(event.nativeEvent)) return;
 
     if (event.key === "Escape") {
       event.preventDefault();

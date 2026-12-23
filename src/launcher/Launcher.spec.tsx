@@ -575,6 +575,17 @@ test.each([
   expect(callsOf("run_item")).toEqual([]);
 });
 
+test("keeps the keyboard in the input on Tab, but for the input method's own", async () => {
+  await start();
+  await type("n");
+
+  // The browser would otherwise move the focus out of the input.
+  expect(press({ key: "Tab" })).toBe(false);
+  expect(press({ key: "Tab", shiftKey: true })).toBe(false);
+  expect(press({ key: "Tab", isComposing: true })).toBe(true);
+  expect(press({ key: "Tab", keyCode: 229 })).toBe(true);
+});
+
 test("hides the launcher on Escape", () => {
   render(<Launcher />);
 
