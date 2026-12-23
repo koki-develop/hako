@@ -68,7 +68,6 @@ pub fn run() {
     let usage = Arc::new(usage::Usage::default());
     let remembered = Arc::clone(&usage);
     let builder = tauri::Builder::default()
-        .plugin(autostart::plugin())
         .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(
@@ -119,6 +118,7 @@ pub fn run() {
             if after_update {
                 log::info!("took the place of an older Hako");
             }
+            autostart::start(app);
             // Without the hotkey Hako still opens from the Finder or Spotlight.
             match hotkey::start(app) {
                 Ok(()) => log::info!("registered the global hotkeys"),

@@ -127,9 +127,10 @@ mod tests {
 
     #[test]
     fn runs_every_command_by_the_key_of_its_item() {
-        for item in Commands::new().items.iter() {
+        let commands = Commands::new();
+        for item in commands.items.iter() {
             let (kind, key) = crate::items::parse(item.id()).expect("an id");
-            assert_eq!(kind, KIND);
+            assert_eq!(kind, commands.kind());
             assert!(find(key).is_some(), "{key}");
         }
         assert!(find("quit").is_none());
