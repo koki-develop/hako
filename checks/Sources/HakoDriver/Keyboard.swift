@@ -36,8 +36,10 @@ public enum Key: CGKeyCode, Sendable {
 /// Presses keys the way a person does, through the events macOS gets from the
 /// keyboard.
 public enum Keyboard {
-    /// A moment after the window has changed, as a person presses.
-    static let beforePress: Duration = .seconds(1)
+    /// The time between two keys of a person who types fast. When a key is lost
+    /// after this, do not make it longer: a person loses that key too. Where macOS
+    /// needs more time and does not say when it is done, the check pauses itself.
+    static let beforePress: Duration = .milliseconds(150)
     /// As fast as a held key repeats.
     static let repeatInterval: Duration = .milliseconds(30)
 
