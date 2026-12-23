@@ -44,26 +44,30 @@ extension Checks {
         @Test("an app behind another comes to the front to ask about what is not saved")
         func asksInFront() async throws {
             let before = {
-                try await TextEdit.typeInEmptyDocument("1")
-                // One that is in no file yet, which TextEdit asks about.
-                try await Keyboard.press(.n, .maskCommand)
-                try await TextEdit.wait(toHold: "", "TextEdit has a new document")
-                try await Keyboard.type("2")
-                try await TextEdit.wait(toHold: "2", "the new document has the text")
-                try Desktop.activateFinder()
+                try await discardingOnFailure {
+                    try await TextEdit.typeInEmptyDocument("1")
+                    // One that is in no file yet, which TextEdit asks about.
+                    try await Keyboard.press(.n, .maskCommand)
+                    try await TextEdit.wait(toHold: "", "TextEdit has a new document")
+                    try await Keyboard.type("2")
+                    try await TextEdit.wait(toHold: "2", "the new document has the text")
+                    try Desktop.activateFinder()
+                }
             }
             try await withHako(japanese, before: before) { hako in
-                _ = try await showAgain(hako)
-                try check(try Desktop.frontmostApp() == "Finder", "the Finder is in front")
-                try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
-                try await Keyboard.press(.enter)
-                try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
-                try await wait(for: "TextEdit comes to the front", in: hako) {
-                    (try? Desktop.frontmostApp()) == "TextEdit"
+                try await discardingOnFailure(hako) {
+                    _ = try await showAgain(hako)
+                    try check(try Desktop.frontmostApp() == "Finder", "the Finder is in front")
+                    try await openActions(hako, of: "TextEdit", ["終了", "強制終了"])
+                    try await Keyboard.press(.enter)
+                    try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
+                    try await wait(for: "TextEdit comes to the front", in: hako) {
+                        (try? Desktop.frontmostApp()) == "TextEdit"
+                    }
+                    try check(TextEdit.process() != nil, "TextEdit waits for an answer")
+                    try await Keyboard.press(.delete, .maskCommand)
+                    try await waitGone(hako, "TextEdit takes the answer from the keyboard")
                 }
-                try check(TextEdit.process() != nil, "TextEdit waits for an answer")
-                try await Keyboard.press(.delete, .maskCommand)
-                try await waitGone(hako, "TextEdit takes the answer from the keyboard")
             }
         }
 
@@ -107,6 +111,23 @@ extension Checks {
                 }
             }
         }
+    }
+}
+
+/// Runs what leaves a document in no file unsaved, and discards that document when it
+/// fails: TextEdit would ask about it at every quit, and hold up the checks that follow.
+private func discardingOnFailure(_ hako: Hako? = nil, _ body: () async throws -> Void)
+    async throws
+{
+    do {
+        try await body()
+    } catch {
+        await attach(Evidence.collect(hako))
+        try? TextEdit.activate()
+        // Asks when it did not yet.
+        try? await Keyboard.press(.w, .maskCommand)
+        try? await Keyboard.press(.delete, .maskCommand)
+        throw error
     }
 }
 

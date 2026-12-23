@@ -151,6 +151,13 @@ mod imp {
         asked || app.isTerminated()
     }
 
+    /// The process of the app in front. Called on the main thread, as `running` is.
+    pub fn in_front() -> Option<i32> {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|app| app.processIdentifier())
+    }
+
     /// Asks macOS to bring the app that runs as `process` to the front, if it still
     /// does. The app is not opened for this, as one that quits just now would start
     /// again.
@@ -159,8 +166,9 @@ mod imp {
         else {
             return;
         };
+        // Whether macOS took the request, not whether it brings the app there.
         let taken = app.activateWithOptions(NSApplicationActivationOptions::empty());
-        log::info!("an app still runs after it was asked to quit, to the front: {taken}");
+        log::info!("process {process} did not quit, asked to be in front: {taken}");
     }
 
     /// The words of `text` on one line, as a line of the record holds them.
@@ -210,11 +218,16 @@ mod imp {
         false
     }
 
+    pub fn in_front() -> Option<i32> {
+        None
+    }
+
     pub fn bring_forward(_process: i32) {}
 }
 
 pub use imp::{
-    bring_forward, display_name, icon_png, on_icon_style_change, open, places, quit, running,
+    bring_forward, display_name, icon_png, in_front, on_icon_style_change, open, places, quit,
+    running,
 };
 
 #[cfg(all(test, target_os = "macos"))]

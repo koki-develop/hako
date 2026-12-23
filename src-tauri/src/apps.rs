@@ -14,8 +14,8 @@ mod scan;
 mod testing;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -248,22 +248,33 @@ fn quit(path: &Path, action: Action) -> Result<Vec<i32>, String> {
     Ok(processes)
 }
 
-/// Brings what still runs of `processes` to the front after `TO_QUIT`, unless the
-/// user is in the launcher again by then, which would lose the keyboard.
+/// Brings what still runs of `processes` to the front after `TO_QUIT`. Not while
+/// the launcher shows again, which would lose the keyboard, but once it is hidden.
+/// Not at all when the user went to another app than the one in front now.
 fn bring_forward_what_stays(app: &AppHandle, processes: Vec<i32>) {
     let app = app.clone();
+    let front = platform::in_front();
     thread::spawn(move || {
-        thread::sleep(TO_QUIT);
-        if launcher::is_shown(&app) {
-            return;
-        }
-        let asked = app.run_on_main_thread(move || {
-            for process in processes {
-                platform::bring_forward(process);
+        let mut launcher_shows = true;
+        while launcher_shows {
+            thread::sleep(TO_QUIT);
+            let processes = processes.clone();
+            let (tell, told) = mpsc::channel();
+            // Looked and done in one turn of the main thread, which also shows the
+            // launcher and tells of the app in front.
+            let asked = app.run_on_main_thread(move || {
+                let shows = launcher::is_visible() == Some(true);
+                if !shows && platform::in_front() == front {
+                    processes.into_iter().for_each(platform::bring_forward);
+                }
+                // The one who asked waits for it.
+                let _ = tell.send(shows);
+            });
+            if let Err(error) = asked {
+                log::error!("failed to look whether an app quit: {error}");
+                return;
             }
-        });
-        if let Err(error) = asked {
-            log::error!("failed to look whether an app quit: {error}");
+            launcher_shows = told.recv().unwrap_or(false);
         }
     });
 }
