@@ -188,6 +188,10 @@ extension Checks {
                 try await startChoosing(hako)
                 try await Keyboard.press(.n)
                 try await Keyboard.chord(.n, .maskShift)
+                // They remove a hotkey and take one, but not here: the launcher
+                // always has one, and nothing else has any.
+                try await Keyboard.press(.delete)
+                try await Keyboard.press(.enter)
                 try await Keyboard.chord(.k, [.maskControl, .maskAlternate, .maskCommand])
                 try await holds("the hotkey still waits for keys", in: hako, for: .seconds(2)) {
                     SettingsWindow.hotkey(in: hako) == waiting

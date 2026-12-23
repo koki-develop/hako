@@ -18,6 +18,7 @@ public enum Key: CGKeyCode, Sendable {
     case tab = 48
     case space = 49
     case backtick = 50
+    case delete = 51
     case escape = 53
     case f5 = 96
     case down = 125
