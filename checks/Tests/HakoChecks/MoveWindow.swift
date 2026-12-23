@@ -76,6 +76,7 @@ extension Checks {
                 let app = try OneWindowApp(least: least)
                 defer { app.quit() }
                 try await app.waitInFront()
+                try await waitDock(hako)
                 for (round, place) in [Place.rightHalf, .leftHalf].enumerated() {
                     let wanted = { (area: CGRect) in
                         CGRect(
@@ -194,6 +195,16 @@ private func withPermission(given: Bool = true, _ body: (Hako) async throws -> V
         try await Record.wait(
             for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")
         try await body(hako)
+    }
+}
+
+/// Waits until the Dock has made room for the apps that joined it.
+private func waitDock(_ hako: Hako) async throws {
+    var before = CGRect.null
+    try await wait(for: "the Dock stays as it is", in: hako, every: .seconds(1)) {
+        let now = try Desktop.usableArea()
+        defer { before = now }
+        return now == before
     }
 }
 

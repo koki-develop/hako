@@ -99,9 +99,9 @@ impl<W: Window> Mover<W> {
         let target = target(place, area);
         if let Some(last) = last
             && last.place == place
-            && last.target == target
+            && is_same(last.target, target)
             && last.window == window
-            && last.ended == before
+            && is_same(last.ended, before)
         {
             self.last = Some(last);
             return Ok(Moved::Before);
@@ -172,8 +172,8 @@ impl<W: Window> Way<'_, W> {
         if !resizes {
             return self.put(before);
         }
-        // The size goes first, as Rectangle has it: one that reaches out of the bottom of the
-        // display, as a tall window sent to the bottom half would, does not get lower.
+        // The size goes first, as Rectangle has it. The other way round, TextEdit sent from
+        // the right half to the bottom one ended 60 points too high.
         let mut now = before;
         if !has_size(now, self.target) {
             self.resize()?;
@@ -658,6 +658,12 @@ mod tests {
         // The user moved it.
         window.0.frame.set(SOMEWHERE);
         assert!(send(&window, &small));
+        // The Dock got a point lower, as it does when an app joins it.
+        let lower = around(Frame {
+            height: AREA.height + 1.0,
+            ..AREA
+        });
+        assert!(!send(&window, &lower));
         // The Dock went out of sight.
         let larger = around(Frame {
             width: 1980.0,
