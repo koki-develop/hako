@@ -36,6 +36,8 @@ pub enum What {
         whole: bool,
     },
     Images(Vec<Image>),
+    /// The place and the bookmark of each file.
+    Files(Vec<Content>),
 }
 
 pub struct Recorder {
@@ -143,7 +145,7 @@ fn read_one(
 }
 
 /// What was read, if it is worth keeping: any text, even when the rest of it
-/// did not come, but only all of the images that were copied together.
+/// did not come, but only all of the images or files that were copied together.
 fn copied(received: Received, source: Option<String>, at: i64) -> Option<Copied> {
     if matches!(received.end, Some(End::ForAMoment | End::NotKept)) {
         return None;
@@ -152,6 +154,12 @@ fn copied(received: Received, source: Option<String>, at: i64) -> Option<Copied>
     let says_something = |content: &Content| content.form == read::TEXT && !content.data.is_empty();
     let what = if !received.images.is_empty() {
         whole.then_some(What::Images(received.images))?
+    } else if received
+        .contents
+        .iter()
+        .any(|content| content.form == read::FILE)
+    {
+        whole.then_some(What::Files(received.contents))?
     } else if received.contents.iter().any(says_something) {
         What::Text {
             contents: received.contents,
@@ -180,6 +188,7 @@ fn trouble(
     let why = match received.end {
         Some(End::Partial) => "the app it was copied in did not give all of it".to_owned(),
         Some(End::NoImage) => "an image is none that macOS can read".to_owned(),
+        Some(End::NoFile) => "macOS cannot tell where a file is".to_owned(),
         Some(_) => return None,
         None if stopped => return None,
         None => match status {
@@ -236,6 +245,8 @@ mod tests {
 
     use super::testing::{PLAYS, READS, plays};
     use super::*;
+    use crate::clipboard::files::BOOKMARK;
+    use crate::clipboard::files::testing::{PHOTO, REPORT};
     use crate::clipboard::image::testing::image;
     use crate::clipboard::message::Sender as Messages;
     use crate::clipboard::platform::{block_every_signal, end_this_process_after};
@@ -257,6 +268,8 @@ mod tests {
     const FINDS_EMPTY_TEXT: i64 = 10;
     const READS_IMAGES: i64 = 11;
     const READS_AN_IMAGE_AND_HANGS: i64 = 12;
+    const READS_FILES: i64 = 13;
+    const READS_A_FILE_AND_HANGS: i64 = 14;
 
     #[test]
     fn plays_the_process_that_reads() {
@@ -332,6 +345,21 @@ mod tests {
                 messages.image(&images()[0]).unwrap();
                 hang();
             }
+            READS_FILES => {
+                messages.began(false).unwrap();
+                for file in files() {
+                    messages.content(file.item, &file.form, &file.data).unwrap();
+                }
+                messages.ended(End::Whole).unwrap();
+            }
+            READS_A_FILE_AND_HANGS => {
+                end_this_process_after(Duration::from_secs(1));
+                messages.began(false).unwrap();
+                for file in &files()[..2] {
+                    messages.content(file.item, &file.form, &file.data).unwrap();
+                }
+                hang();
+            }
             _ => unreachable!(),
         }
     }
@@ -340,6 +368,21 @@ mod tests {
         ["a cat", "a dog"]
             .map(|shows| image("public.png", 3, 2, shows))
             .to_vec()
+    }
+
+    /// The place and the bookmark of two files.
+    fn files() -> Vec<Content> {
+        [REPORT, PHOTO]
+            .iter()
+            .enumerate()
+            .flat_map(|(item, place)| {
+                [read::FILE, BOOKMARK].map(|form| Content {
+                    item,
+                    form: form.to_owned(),
+                    data: place.as_bytes().to_owned(),
+                })
+            })
+            .collect()
     }
 
     fn recorder() -> (Recorder, Receiver<Copied>) {
@@ -421,6 +464,36 @@ mod tests {
             (copied.what, copied.source),
             (What::Images(images()), safari())
         );
+    }
+
+    #[test]
+    fn keeps_files_only_once_all_of_them_came() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(READS_A_FILE_AND_HANGS));
+        // It ends by itself: the next copy would end it.
+        assert_eq!(
+            kept.recv_timeout(Duration::from_secs(2)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        recorder.read(found(READS_FILES));
+        let copied = kept.recv_timeout(PATIENCE).unwrap();
+        assert_eq!(
+            (copied.what, copied.source),
+            (What::Files(files()), safari())
+        );
+    }
+
+    #[test]
+    fn keeps_no_files_when_not_all_came() {
+        for end in [None, Some(End::Replaced), Some(End::NoFile)] {
+            let received = Received {
+                began: true,
+                contents: files()[..2].to_vec(),
+                end,
+                ..Received::default()
+            };
+            assert_eq!(super::copied(received, safari(), 0), None, "{end:?}");
+        }
     }
 
     #[test]
@@ -542,6 +615,13 @@ mod tests {
         );
         for (received, status) in [
             (received(Some(End::Partial)), status(0)),
+            (
+                Received {
+                    contents: files(),
+                    ..received(Some(End::NoFile))
+                },
+                status(0),
+            ),
             (received(None), exited),
             (nothing, exited),
             (Received::default(), None),
@@ -549,6 +629,7 @@ mod tests {
             let (level, trouble) = trouble(&received, status, false).expect("it is recorded");
             assert_eq!(level, Level::Error, "{trouble}");
             assert!(!trouble.contains("secret"), "{trouble}");
+            assert!(!trouble.contains("report"), "{trouble}");
         }
         // Nothing went wrong: it was read, or Hako stopped it.
         assert_eq!(trouble(&received(Some(End::Whole)), status(0), false), None);

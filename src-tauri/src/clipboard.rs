@@ -3,8 +3,8 @@
 //! Hako itself looks only at how often the clipboard changed (`watch.rs`), and a
 //! process of its own reads each copy (`read.rs`, started by `recorder.rs`).
 //! What was read is written in the history (`history.rs`) by `keeper.rs`, and
-//! images are made smaller for the list after that (`convert.rs`). Of a file only
-//! its place is kept, and `files.rs` finds it once it was moved.
+//! images are made smaller for the list after that (`convert.rs`). Of a file
+//! it is kept where it is, and what `files.rs` finds it with once it was moved.
 //! Nothing starts it yet: the history begins once there is a window to see it
 //! in and remove from, which `screen.rs` is for.
 

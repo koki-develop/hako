@@ -12,6 +12,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
+use super::files::{self, BOOKMARK, Disk, File};
 use super::image::{self, Image, Images};
 use super::kind::{self, LooksLike};
 use super::message::{End, Sender};
@@ -103,6 +104,7 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
     let _ = read(
         &platform::General,
         &image::Mac,
+        &files::Mac,
         copied,
         std::thread::sleep,
         io::stdout().lock(),
@@ -114,6 +116,7 @@ pub fn read_if_asked(arguments: impl Iterator<Item = String>) -> bool {
 pub fn read(
     board: &impl Board,
     images: &impl Images,
+    disk: &impl Disk,
     copied: i64,
     pause: impl Fn(Duration),
     to: impl Write,
@@ -122,6 +125,7 @@ pub fn read(
     let reader = Reader {
         board,
         images,
+        disk,
         copied,
         pause,
     };
@@ -152,14 +156,21 @@ impl From<io::Error> for Stop {
     }
 }
 
-struct Reader<'a, B, I, P> {
+struct Reader<'a, B, I, D, P> {
     board: &'a B,
     images: &'a I,
+    disk: &'a D,
     copied: i64,
     pause: P,
 }
 
-impl<B: Board, I: Images, P: Fn(Duration)> Reader<'_, B, I, P> {
+/// What is sent only once all of it is there.
+enum Found {
+    Images(Vec<Image>),
+    Files(Vec<File>),
+}
+
+impl<B: Board, I: Images, D: Disk, P: Fn(Duration)> Reader<'_, B, I, D, P> {
     fn read(&self, sender: &mut Sender<impl Write>) -> Result<(), Stop> {
         let mut began = false;
         let mut text = Text::default();
@@ -169,7 +180,7 @@ impl<B: Board, I: Images, P: Fn(Duration)> Reader<'_, B, I, P> {
                 return Err(End::ForAMoment.into());
             }
             let looks_like = kind::of(&items, &self.board.all_forms());
-            if matches!(looks_like, LooksLike::Files | LooksLike::Other) {
+            if looks_like == LooksLike::Other {
                 return Err(End::NotKept.into());
             }
             if !began {
@@ -181,9 +192,12 @@ impl<B: Board, I: Images, P: Fn(Duration)> Reader<'_, B, I, P> {
                 LooksLike::TextUnlessBlank(_) => LooksLike::Text,
                 other => other,
             };
-            let images = match looks_like {
-                LooksLike::Images(forms) => self.read_images(&forms)?,
-                LooksLike::FilesOfAnotherDevice => self.read_images_in_files(&items)?,
+            let found = match looks_like {
+                LooksLike::Images(forms) => Found::Images(self.read_images(&forms)?),
+                LooksLike::FilesOfAnotherDevice => {
+                    Found::Images(self.read_images_in_files(&items)?)
+                }
+                LooksLike::Files => Found::Files(self.read_files(&items)?),
                 LooksLike::Text => {
                     if self.read_text(&items, &mut text, sender)? && self.board.forms() == items {
                         return if text.missing.is_empty() {
@@ -194,14 +208,24 @@ impl<B: Board, I: Images, P: Fn(Duration)> Reader<'_, B, I, P> {
                     }
                     continue;
                 }
-                LooksLike::Files | LooksLike::Other | LooksLike::TextUnlessBlank(_) => {
+                LooksLike::Other | LooksLike::TextUnlessBlank(_) => {
                     return Err(End::NotKept.into());
                 }
             };
             // Something can have come meanwhile that makes it another kind.
             if self.board.forms() == items {
-                for image in &images {
-                    sender.image(image)?;
+                match &found {
+                    Found::Images(images) => {
+                        for image in images {
+                            sender.image(image)?;
+                        }
+                    }
+                    Found::Files(files) => {
+                        for (item, file) in files.iter().enumerate() {
+                            sender.content(item, FILE, file.place.as_bytes())?;
+                            sender.content(item, BOOKMARK, &file.bookmark)?;
+                        }
+                    }
                 }
                 return Ok(());
             }
@@ -308,6 +332,22 @@ impl<B: Board, I: Images, P: Fn(Duration)> Reader<'_, B, I, P> {
             .collect()
     }
 
+    /// Where the file of each item is. What is in it is not looked at.
+    fn read_files(&self, items: &[Vec<String>]) -> Result<Vec<File>, End> {
+        let urls = items
+            .iter()
+            .enumerate()
+            .map(|(item, forms)| {
+                if !forms.iter().any(|form| form == FILE) {
+                    return Err(End::NotKept);
+                }
+                let url = self.data(item, FILE)?.ok_or(End::Partial)?;
+                String::from_utf8(url).map_err(|_| End::NoFile)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        files::remember(self.disk, urls.iter().map(String::as_str)).ok_or(End::NoFile)
+    }
+
     fn data(&self, item: usize, form: &str) -> Result<Option<Vec<u8>>, End> {
         for tries in 1..=TRIES {
             let data = self.board.data(item, form);
@@ -346,6 +386,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::clipboard::files::testing::{DELETED, FOLDER, Fake as Disk, PHOTO, REPORT};
     use crate::clipboard::image::testing::{Fake as Images, image};
     use crate::clipboard::kind::OF_THE_FINDER;
     use crate::clipboard::message::{Content, Received, receive};
@@ -511,7 +552,15 @@ mod tests {
     fn reading_from(fake: &Fake) -> (Received, Duration) {
         let pipe = Pipe::default();
         let done = panic::catch_unwind(AssertUnwindSafe(|| {
-            read(fake, &Images, COPIED, |time| fake.wait(time), pipe.clone()).unwrap();
+            read(
+                fake,
+                &Images,
+                &Disk,
+                COPIED,
+                |time| fake.wait(time),
+                pipe.clone(),
+            )
+            .unwrap();
         }));
         if let Err(cause) = done
             && !cause.is::<Ended>()
@@ -842,15 +891,64 @@ mod tests {
     fn an_image_file_the_finder_copied_is_not_looked_into() {
         let folder = Folder::new();
         std::fs::write(folder.join("a.png"), image(PNG, 3, 2, "a cat").data).unwrap();
+        let (received, _) = reading_from(&files(&folder, &["a.png"], None));
+        let place = format!("file://{}", folder.join("a.png").display());
+        assert_eq!(received.contents, remembered(&[&place]));
+        assert_eq!((received.images, received.end), (vec![], Some(End::Whole)));
+    }
+
+    /// What Hako gets of files at these places, as the disk of the tests
+    /// remembers them.
+    fn remembered(places: &[&str]) -> Vec<Content> {
+        let places = places.iter().enumerate();
+        places
+            .flat_map(|(item, place)| [FILE, BOOKMARK].map(|form| content(item, form, place)))
+            .collect()
+    }
+
+    #[test]
+    fn files_copied_at_once_are_remembered_together() {
+        let all = [REPORT, PHOTO, FOLDER];
+        for forms in [&[][..], &[TEXT], &[HTML, "com.apple.icns"]] {
+            let acts = all.iter().enumerate().flat_map(|(item, place)| {
+                [(0, Add(item, FILE, is(place)))].into_iter().chain(
+                    forms
+                        .iter()
+                        .map(move |form| (0, Add(item, form, Form::Hangs))),
+                )
+            });
+            assert_eq!(got(acts), (remembered(&all), Some(End::Whole)), "{forms:?}");
+        }
+    }
+
+    #[test]
+    fn files_of_which_one_cannot_be_remembered_are_not_kept() {
+        for (other, end) in [
+            (is(DELETED), Some(End::NoFile)),
+            (Form::Is(vec![0xff]), Some(End::NoFile)),
+            (Form::IsLate(u8::MAX, Vec::new()), Some(End::Partial)),
+            (Form::Hangs, None),
+        ] {
+            let acts = [(0, Add(0, FILE, is(REPORT))), (0, Add(1, FILE, other))];
+            assert_eq!(got(acts), (vec![], end));
+        }
+        // Something that is no file.
+        let acts = [(0, Add(0, FILE, is(REPORT))), (0, Add(1, TEXT, is("text")))];
+        assert_eq!(got(acts), (vec![], Some(End::NotKept)));
+    }
+
+    #[test]
+    fn files_are_left_when_something_else_is_copied_while_they_are_read() {
+        let slow = Form::Takes(Duration::from_millis(200), REPORT.into());
         assert_eq!(
-            images_from(&files(&folder, &["a.png"], None)),
-            Err(Some(End::NotKept))
+            got([(0, Add(0, FILE, slow)), (150, CopyAgain)]),
+            (vec![], Some(End::Replaced))
         );
     }
 
     #[test]
     fn leaves_what_hako_does_not_keep() {
-        for forms in [vec![FILE, TEXT], vec![HTML], vec!["public.url"]] {
+        for forms in [vec![HTML], vec!["public.url"]] {
             let acts = forms.iter().map(|form| (0, Add(0, form, is("x"))));
             assert_eq!(got(acts), (vec![], Some(End::NotKept)), "{forms:?}");
         }

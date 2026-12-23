@@ -50,6 +50,8 @@ pub enum End {
     NotKept,
     /// What an app gave as an image is none macOS can read.
     NoImage,
+    /// macOS cannot tell where a file that was copied is.
+    NoFile,
 }
 
 #[derive(Serialize, Deserialize)]

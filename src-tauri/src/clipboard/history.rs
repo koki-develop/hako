@@ -164,6 +164,17 @@ impl Digest {
         )
     }
 
+    /// Of files that are where these say, whichever bookmarks they have.
+    pub fn of_files(identity: &[String]) -> Digest {
+        Digest::of_parts(
+            Kind::Files,
+            identity
+                .iter()
+                .enumerate()
+                .map(|(item, place)| (item, read::FILE, place.as_bytes())),
+        )
+    }
+
     fn of_parts<'a>(
         kind: Kind,
         parts: impl IntoIterator<Item = (usize, &'a str, &'a [u8])>,
@@ -269,14 +280,7 @@ impl History {
         let id = match same.or_else(|| parts.first().map(|part| (*part, false))) {
             // Even with the same digest: what does not count in it can be missing.
             Some((id, false)) if whole => {
-                transaction.execute(
-                    "UPDATE clips SET copied_at = ?2, whole = 1, digest = ?3, text = ?4
-                    WHERE id = ?1",
-                    params![id, clip.copied_at, digest.0, clip.text],
-                )?;
-                transaction.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
-                self.mark_left_over();
-                add_contents(&transaction, id, contents)?;
+                self.replace(&transaction, id, clip, contents, digest)?;
                 id
             }
             Some((id, _)) => {
@@ -295,6 +299,49 @@ impl History {
         }
         transaction.commit()?;
         Ok(id)
+    }
+
+    /// Keeps the places and the bookmarks of files that were copied at once, and
+    /// gives the number of the clip. For files that are there already, these take
+    /// the place of the ones from before: macOS finds a file best by its newest
+    /// bookmark.
+    pub fn keep_files(
+        &self,
+        clip: &Clip,
+        contents: &[Content],
+        digest: Digest,
+    ) -> Result<i64, Failure> {
+        let mut connection = self.store.connection();
+        let transaction = begin(&mut connection)?;
+        let id = if let Some((id, _)) = same_as(&transaction, digest)? {
+            self.replace(&transaction, id, clip, contents, digest)?;
+            id
+        } else {
+            let id = add_clip(&transaction, clip, digest, true)?;
+            add_contents(&transaction, id, contents)?;
+            id
+        };
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// Has a clip hold all that was copied now, and no more what it held.
+    fn replace(
+        &self,
+        connection: &Connection,
+        id: i64,
+        clip: &Clip,
+        contents: &[Content],
+        digest: Digest,
+    ) -> rusqlite::Result<()> {
+        connection.execute(
+            "UPDATE clips SET copied_at = ?2, whole = 1, digest = ?3, text = ?4
+            WHERE id = ?1",
+            params![id, clip.copied_at, digest.0, clip.text],
+        )?;
+        connection.execute("DELETE FROM clip_contents WHERE clip = ?1", [id])?;
+        self.mark_left_over();
+        add_contents(connection, id, contents)
     }
 
     /// Moves a clip to `now`, as Hako pasted it. One that was deleted meanwhile
