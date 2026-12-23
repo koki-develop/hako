@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { Screens } from "./Screens";
@@ -91,7 +91,7 @@ beforeEach(() => {
   failing = new Set();
   apps = ["Numbers", "カレンダー"];
   places = new Map();
-  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: NOW });
   mockIPC(
     async (command, args) => {
       const given = args as { query: string; id: number };
@@ -152,8 +152,12 @@ function hold(command: string): () => Promise<void> {
 }
 
 async function settle() {
+  await pass(0);
+}
+
+async function pass(milliseconds: number) {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.advanceTimersByTimeAsync(milliseconds);
   });
 }
 
@@ -579,6 +583,9 @@ test("leaves the keys to an input method while it composes", async () => {
 
 // ---- Images and files
 
+// Until a clip was selected this long nobody looks for its files.
+const REST = 150;
+
 const inRow = () => document.querySelector<HTMLImageElement>(".hit-picture img")?.src;
 const inWhole = () =>
   Array.from(document.querySelectorAll<HTMLImageElement>(".whole img")).map((image) => image.src);
@@ -666,7 +673,9 @@ test("says that it has turned once the pictures are there, and does not wait lon
 
   await turn("items", 2);
   await turn("clipboard", 3);
-  await waitFor(() => expect(last("launcher_turned")).toEqual({ round: 3, height: HEIGHT }));
+  expect(callsOf("launcher_turned")).toHaveLength(2);
+  await pass(100);
+  expect(last("launcher_turned")).toEqual({ round: 3, height: HEIGHT });
 });
 
 test("shows a file with its icon and the folder it was in", async () => {
@@ -676,7 +685,8 @@ test("shows a file with its icon and the folder it was in", async () => {
 
   expect(rows()).toEqual(["見積書.pdf"]);
   expect(whole()).toBe("見積書.pdf~/Desktop");
-  await waitFor(() => expect(callsOf("find_files")).toEqual([{ id: 5 }]));
+  await pass(REST);
+  expect(callsOf("find_files")).toEqual([{ id: 5 }]);
   expect(whole()).toBe("見積書.pdf~/Desktop");
 });
 
@@ -685,7 +695,8 @@ test("shows where a file is now, by the name it has now", async () => {
   places.set(5, [{ name: "見積書 2.pdf", folder: "~/Documents/見積" }]);
   await openHistory();
 
-  await waitFor(() => expect(whole()).toBe("見積書 2.pdf~/Documents/見積"));
+  await pass(REST);
+  expect(whole()).toBe("見積書 2.pdf~/Documents/見積");
 });
 
 test("says that a file is gone, and makes its row faint", async () => {
@@ -694,7 +705,8 @@ test("says that a file is gone, and makes its row faint", async () => {
   await openHistory();
   expect(document.querySelectorAll(".hit .gone")).toHaveLength(0);
 
-  await waitFor(() => expect(whole()).toBe("ファイルがありません~/Desktop"));
+  await pass(REST);
+  expect(whole()).toBe("ファイルがありません~/Desktop");
 
   // It stays so once another is selected.
   await press({ key: "ArrowDown" });
@@ -708,7 +720,8 @@ test("lists the files copied at once, and makes the ones that are gone faint", a
 
   expect(rows()).toEqual(["a.pdf ほか 2 件"]);
   expect(whole()).toBe("a.pdfb.pdfc.pdf");
-  await waitFor(() => expect(whole()).toBe("a.pdfb.pdfd.pdf"));
+  await pass(REST);
+  expect(whole()).toBe("a.pdfb.pdfd.pdf");
   const gone = Array.from(document.querySelectorAll(".file.gone"));
   expect(gone.map((file) => file.textContent)).toEqual(["b.pdf"]);
 });
@@ -717,10 +730,13 @@ test("looks for the files of a clip the selection rests on, and of no other", as
   history = [files(5, "a"), files(4, "b"), files(3, "c"), copied(2, "text")];
   places.set(3, [null]);
   await openHistory();
+  await pass(REST - 1);
   await press({ key: "ArrowDown" });
+  await pass(REST - 1);
   await press({ key: "ArrowDown" });
 
-  await waitFor(() => expect(whole()).toContain("ファイルがありません"));
+  await pass(REST);
+  expect(whole()).toContain("ファイルがありません");
 
   expect(callsOf("find_files")).toEqual([{ id: 3 }]);
 });
@@ -730,8 +746,8 @@ test("leaves a file where it was when nobody can tell where it is", async () => 
   failing.add("find_files");
   await openHistory();
 
-  await waitFor(() => expect(callsOf("find_files")).toHaveLength(1));
-  await settle();
+  await pass(REST);
+  expect(callsOf("find_files")).toHaveLength(1);
   expect(whole()).toBe("a.pdf~/Desktop");
 });
 

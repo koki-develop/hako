@@ -4,6 +4,7 @@
   --quiet: color-mix(in srgb, CanvasText 74%, transparent);
   --panel: rgb(255 255 255 / 50%);
   --found: rgb(255 204 0 / 50%);
+  --edge: rgb(0 0 0 / 25%);
 
   position: relative;
 }
@@ -12,6 +13,7 @@
   .clipboard {
     --panel: rgb(255 255 255 / 7%);
     --found: rgb(255 204 0 / 38%);
+    --edge: rgb(255 255 255 / 28%);
   }
 }
 
@@ -103,6 +105,7 @@
 .picture {
   overflow: hidden;
   background: color-mix(in srgb, CanvasText 8%, transparent);
+  box-shadow: 0 0 0 0.5px var(--edge);
 }
 
 .hit-picture img,
@@ -116,6 +119,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: none;
 }
 
 .without-picture svg {

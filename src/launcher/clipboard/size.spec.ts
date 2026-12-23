@@ -22,6 +22,10 @@ test("fits a long strip by its height, and is scrolled to the side", () => {
   expect(sizeOf(image(9000, 1200), 2)).toEqual({ width: 1965, height: ROOM.height });
 });
 
+test("leaves some of the room to the next of several images", () => {
+  expect(sizeOf(image(1200, 900), 2, false)).toEqual({ width: 296, height: 222 });
+});
+
 test("shows a thin image that is small as large as it is", () => {
   expect(sizeOf(image(300, 20), 2)).toEqual({ width: 150, height: 10 });
   expect(sizeOf(image(300, 20), 1)).toEqual({ width: 300, height: 20 });

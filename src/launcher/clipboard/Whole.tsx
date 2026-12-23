@@ -34,7 +34,7 @@ function contentOf(clip: WholeClip, found: Found[] | undefined): ReactNode {
           key={index}
           address={picture.address}
           className="picture"
-          style={sizeOf(picture, window.devicePixelRatio)}
+          style={sizeOf(picture, window.devicePixelRatio, clip.pictures.length === 1)}
         />
       ))}
     </div>
