@@ -29,7 +29,9 @@
 
 `hako.db` and the clipboard history, `clipboard/history.db`, in `~/Library/Application Support/me.koki.hako/`. Both are opened by `src/store.rs`. A migration that has shipped is never edited: a change is a new one at the end of the list. What a part of Hako needs when it starts is read as the file is opened, so that damage found there makes a new file.
 
-`fixtures/` has a file of each that an earlier Hako made. When a new version of SQLCipher cannot read one, do not make it again: that version would delete the history of everyone who updates.
+The images of the history are files in `clipboard/images/`, each encrypted with a key that only its row has. A file there without a row is deleted.
+
+`fixtures/` has what an earlier Hako made of each. When a new version of SQLCipher cannot read one, do not make it again: that version would delete the history of everyone who updates.
 
 The key of the history is in the data protection keychain, with no way around it when that refuses: there is no history then.
 
