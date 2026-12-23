@@ -29,24 +29,35 @@ public struct ReadCopy {
             try check(clock.now < end, "\(what): nothing was copied")
             try await pause(.milliseconds(20), while: what)
         }
-        let read = try read(NSPasteboard.general.changeCount)
+        let read = try await read(NSPasteboard.general.changeCount)
         say("\(what): read \(read)")
         return read
     }
 
-    /// Reads the copy with the count.
-    private static func read(_ count: Int) throws -> ReadCopy {
+    /// Reads the copy with the count. The process is to end by itself, and one
+    /// that does not is ended here, so that a check says so.
+    private static func read(_ count: Int) async throws -> ReadCopy {
+        let sent = FileManager.default.temporaryDirectory
+            .appending(path: "hako-read-\(UUID().uuidString)")
+        try Data().write(to: sent)
+        defer { try? FileManager.default.removeItem(at: sent) }
         let process = Process()
-        let output = Pipe()
         process.executableURL = try HakoApp.executable()
         process.arguments = ["--read-clipboard", String(count)]
-        process.standardOutput = output
-        var copy = ReadCopy()
-        copy.time = try ContinuousClock().measure {
-            try process.run()
-            copy.take(output.fileHandleForReading.readDataToEndOfFile())
-            process.waitUntilExit()
+        process.standardOutput = try FileHandle(forWritingTo: sent)
+        let clock = ContinuousClock()
+        let started = clock.now
+        try process.run()
+        defer { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+        while process.isRunning {
+            try check(
+                clock.now < started + patience,
+                "the process that reads a copy still runs after \(patience)")
+            try await pause(.milliseconds(20), while: "the process that reads a copy ends")
         }
+        var copy = ReadCopy()
+        copy.time = clock.now - started
+        copy.take(try Data(contentsOf: sent))
         return copy
     }
 

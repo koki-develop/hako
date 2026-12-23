@@ -2,35 +2,46 @@
 //!
 //! Hako itself looks only at how often the clipboard changed (`watch.rs`), and a
 //! process of its own reads each copy (`read.rs`, started by `recorder.rs`).
-//! Of a file only its place is kept, and `files.rs` finds it once it was moved.
+//! What was read is written in the history (`history.rs`) by `keeper.rs`. Of a
+//! file only its place is kept, and `files.rs` finds it once it was moved.
 //! Nothing starts it yet: the history begins once there is a window to see it
 //! in and remove from.
 
 #[expect(dead_code, reason = "the clipboard history is to use it")]
 mod files;
+mod history;
+mod keeper;
 mod message;
 mod platform;
 mod read;
 mod recorder;
 mod watch;
 
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 pub use files::find_if_asked;
 pub use read::read_if_asked;
 
-use recorder::{Copied, Recorder};
+use history::{History, TeamKeychain};
+use recorder::Recorder;
 use watch::{Access, Found, Watch};
 
 /// How often Hako looks whether something was copied.
 const INTERVAL: Duration = Duration::from_millis(500);
+
+/// The name of the folder of the history in Hako's data folder.
+const FOLDER: &str = "clipboard";
 
 /// Following what is copied, from when it was made.
 #[expect(dead_code, reason = "the clipboard history is to start it")]
 pub struct Clipboard(Arc<Mutex<Following>>);
 
 struct Following {
+    /// Set once nothing can be kept any more.
+    stopped: Arc<AtomicBool>,
     watch: Watch,
     recorder: Recorder,
     access: Access,
@@ -38,15 +49,23 @@ struct Following {
 
 #[expect(dead_code, reason = "the clipboard history is to start it")]
 impl Clipboard {
-    /// Hands `keep` each copy made from now on, on a thread of its own. Called
-    /// on the main thread.
-    pub fn follow(keep: impl FnMut(Copied) + Send + 'static) -> std::io::Result<Clipboard> {
+    /// Keeps each copy made from now on in the history that `open` opens, on a
+    /// thread of its own. Called on the main thread.
+    pub fn follow(
+        open: impl FnOnce() -> Result<Arc<History>, String> + Send + 'static,
+    ) -> std::io::Result<Clipboard> {
         let executable = std::env::current_exe()?;
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop = {
+            let stopped = Arc::clone(&stopped);
+            move || stopped.store(true, Ordering::Relaxed)
+        };
         let recorder = Recorder::new(
             move |count| recorder::this_executable(&executable, count),
-            keep,
+            keeper::keep_in(open, stop),
         );
         let following = Arc::new(Mutex::new(Following {
+            stopped,
             watch: Watch::new(platform::count(), platform::in_front()),
             recorder,
             access: platform::access(),
@@ -68,11 +87,16 @@ impl Clipboard {
 }
 
 impl Following {
-    fn look(&mut self) {
+    /// Looks whether something was copied, and says whether to go on.
+    fn look(&mut self) -> bool {
+        if self.stopped.load(Ordering::Relaxed) {
+            return false;
+        }
         let found = self
             .watch
             .look(platform::count(), || access_now(&mut self.access));
         self.read(found);
+        true
     }
 
     fn came_to_front(&mut self, app: Option<String>) {
@@ -103,6 +127,12 @@ fn lock(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
     following.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Opens the history in Hako's data folder. It reads the whole file, which
+/// takes a second or two when much was copied, so not on the main thread.
+pub fn open(data_folder: &Path, now: i64) -> Result<History, String> {
+    History::open(&data_folder.join(FOLDER), &TeamKeychain::HISTORY, now)
+}
+
 /// Records whether macOS lets Hako read what is copied. Called on the main
 /// thread.
 pub fn record_whether_allowed() {
@@ -111,4 +141,40 @@ pub fn record_whether_allowed() {
 
 fn record_access(access: Access) {
     log::info!("reading what other apps copied: {access:?}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Folder;
+
+    #[test]
+    fn looks_until_nothing_can_be_kept() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let mut following = Following {
+            stopped: Arc::clone(&stopped),
+            watch: Watch::new(0, None),
+            recorder: Recorder::new(recorder::tests::plays, |_| {}),
+            access: Access::NoSetting,
+        };
+        assert!(following.look());
+        stopped.store(true, Ordering::Relaxed);
+        assert!(!following.look());
+    }
+
+    // The tests are not signed with Hako's profile, and nor is a build made by
+    // hand. It is also all that can be seen of the real keychain here.
+    #[test]
+    fn makes_nothing_in_a_build_that_may_not_keep_a_key() {
+        let folder = Folder::new();
+
+        let error = open(folder.path(), 0).err().expect("it is not opened");
+
+        assert!(error.contains("keychain"), "{error}");
+        // `errSecMissingEntitlement`: not the older keychain, which would have
+        // taken the key.
+        #[cfg(target_os = "macos")]
+        assert!(error.contains("-34018"), "{error}");
+        assert!(!folder.join(FOLDER).exists());
+    }
 }
