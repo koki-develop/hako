@@ -28,7 +28,7 @@ type Props = {
 // The list of a screen of the launcher, with its selected row. Only the rows near
 // the window and the selected one are drawn. The space around them stands in for
 // the rest.
-export function List({ id, label, visible, view, listRef, onScroll, row }: Props) {
+export function Listbox({ id, label, visible, view, listRef, onScroll, row }: Props) {
   const { rows, after } = drawn(view);
   return (
     <div

@@ -22,7 +22,7 @@ import {
   type WholeClip,
 } from "../backend";
 import { isComposing, isPressed, OPEN_ACTIONS, selectionStep, type Shortcut } from "../keys";
-import { List } from "../List";
+import { Listbox } from "../Listbox";
 import { useKeepFocus } from "../useKeepFocus";
 import { usePointAt } from "../usePointAt";
 import { usePointerMoved } from "../usePointerMoved";
@@ -268,7 +268,7 @@ export function Clipboard({ first, visible }: { first: First; visible: boolean }
         </p>
         {selected && (
           <>
-            <List
+            <Listbox
               id={LIST_ID}
               label="履歴"
               visible={visible}

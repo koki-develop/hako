@@ -23,7 +23,7 @@ import {
   searchItems,
 } from "./backend";
 import { isComposing, selectionStep } from "./keys";
-import { List } from "./List";
+import { Listbox } from "./Listbox";
 import { answered, fresh, type Results, selectedHit } from "./results";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointAt } from "./usePointAt";
@@ -237,7 +237,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         autoCapitalize="off"
       />
       {count > 0 && (
-        <List
+        <Listbox
           id={LIST_ID}
           label="候補"
           visible={visible}
