@@ -77,11 +77,12 @@ PGREP
 for tool in diskutil killall osascript; do
   printf '#!/usr/bin/env bash\n' >"$workdir/bin/$tool"
 done
-# What GitHub answers is in a file for each path, with its query left out.
+# What GitHub answers is in a file for each path, with its query left out. It ends
+# in .answer, as a path can go on from another one.
 cat >"$workdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-answer="$WORKDIR/github/${2%%\?*}"
+answer="$WORKDIR/github/${2%%\?*}.answer"
 if [[ "${3:-}" == --jq ]]; then jq -r "$4" "$answer"; else cat "$answer"; fi
 GH
 chmod +x "$workdir"/bin/*
@@ -196,20 +197,20 @@ rm "$workdir/bin/jq"
 hash -r
 
 # Six runs of main, the newest first, each checked by two Macs, and between them
-# one of documents alone, which skipped the Macs, and one from before the times
+# one that skipped the checks of the app, and one from before the times
 # were written. "gone" ran in all but the newest, and "new" in the newest two.
 github="$workdir/github/repos/{owner}/{repo}/actions"
-mkdir -p "$github/workflows/ci.yml" "$github/runs" "$github/jobs"
+mkdir -p "$github/runs" "$github/jobs"
 add_run() {
   local run="$1" conclusion="$2" shard
   mkdir -p "$github/runs/$run"
   jq -n --argjson run "$run" --arg conclusion "$conclusion" '{jobs: [
     {id: ($run * 10), name: "verify / check-update", conclusion: "success"},
     ({id: ($run * 10 + 1), name: "verify / check (1/2)"}, {id: ($run * 10 + 2), name: "verify / check (2/2)"} | .conclusion = $conclusion)
-  ]}' >"$github/runs/$run/jobs"
+  ]}' >"$github/runs/$run/jobs.answer"
   for shard in 0 1 2; do
     mkdir -p "$github/jobs/$run$shard"
-    echo "2026-12-23T01:45:16.1162150Z took 999.0 HakoChecks.Checks/Update/byItself()" >"$github/jobs/$run$shard/logs"
+    echo "2026-12-23T01:45:16.1162150Z took 999.0 HakoChecks.Checks/Update/byItself()" >"$github/jobs/$run$shard/logs.answer"
   done
 }
 write_logs() {
@@ -218,7 +219,7 @@ write_logs() {
   printf 'HakoChecks.Checks/%s()\n' "$@" >"$workdir/tests"
   for shard in 1 2; do
     check_app "$shard" 2 || fail "shard $shard of 2 fails"
-    sed 's/^/2026-12-23T01:45:16.1162150Z /' "$workdir/output" >"$github/jobs/$run$shard/logs"
+    sed 's/^/2026-12-23T01:45:16.1162150Z /' "$workdir/output" >"$github/jobs/$run$shard/logs.answer"
   done
 }
 add_run 8 success
@@ -229,7 +230,7 @@ TOOK=10 write_logs 6 Shared/a IconStyle/style Shared/gone Shared/new
 add_run 5 success
 TOOK=0.000118 write_logs 5 Shared/a IconStyle/style Shared/gone
 add_run 4 success
-echo "2026-12-23T01:45:16.1162150Z ok: the log of a run before the times" | tee "$github/jobs/41/logs" >"$github/jobs/42/logs"
+echo "2026-12-23T01:45:16.1162150Z ok: the log of a run before the times" | tee "$github/jobs/41/logs.answer" >"$github/jobs/42/logs.answer"
 add_run 3 success
 TOOK=50 write_logs 3 Shared/a IconStyle/style Shared/gone
 add_run 2 success
@@ -238,7 +239,7 @@ add_run 1 success
 TOOK=900 write_logs 1 Shared/a IconStyle/style Shared/gone
 
 list_runs() {
-  printf '%s\n' "$@" | jq -n '{workflow_runs: [inputs | {id: .}]}' >"$github/workflows/ci.yml/runs"
+  printf '%s\n' "$@" | jq -n '{workflow_runs: [inputs | {id: .}]}' >"$github/runs.answer"
 }
 record_times() {
   "$scripts/record-times.sh" >"$workdir/output" 2>&1
@@ -260,7 +261,7 @@ list_runs 8 7 6 5 4 3
 if record_times; then fail "the times are recorded from four runs"; fi
 cmp -s "$times" "$workdir/good.json" || fail "the times changed without enough runs"
 list_runs 8 7 6 5 4 3 2 1
-rm "$github/jobs/32/logs"
+rm "$github/jobs/32/logs.answer"
 if record_times; then fail "the times are recorded without one of the logs"; fi
 cmp -s "$times" "$workdir/good.json" || fail "the times changed without one of the logs"
 
