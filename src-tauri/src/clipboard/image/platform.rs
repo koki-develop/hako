@@ -232,3 +232,256 @@ mod imp {
 }
 
 pub use imp::Mac;
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use objc2::AnyThread;
+    use objc2::rc::Retained;
+    use objc2_app_kit::{
+        NSBitmapImageFileType, NSBitmapImageRep, NSColorSpace, NSDeviceCMYKColorSpace,
+        NSDeviceRGBColorSpace, NSImageRep,
+    };
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFType};
+    use objc2_foundation::{NSArray, NSData, NSDictionary, NSSize, NSString};
+    use objc2_image_io::kCGImagePropertyOrientation;
+
+    use super::Mac;
+    use super::imp::written;
+    use crate::clipboard::image::{About, Images, PNG, TIFF};
+
+    const JPEG: &str = "public.jpeg";
+
+    /// A bitmap whose upper left quarter is red, the upper right one a green
+    /// that lets half through, the lower left one clear, and the last one gray.
+    fn bitmap(width: isize, height: isize, space: &NSColorSpace) -> Retained<NSBitmapImageRep> {
+        let bitmap = blank(width, height, 4, true, unsafe { NSDeviceRGBColorSpace });
+        let (row, size) = (bitmap.bytesPerRow(), bitmap.bytesPerRow() * height);
+        // SAFETY: the bitmap has that many bytes, and nothing else uses it.
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(bitmap.bitmapData(), usize::try_from(size).unwrap())
+        };
+        for y in 0..height {
+            for x in 0..width {
+                let color = match (x < width / 2, y < height / 2) {
+                    (true, true) => [230, 20, 10, 255],
+                    (false, true) => [0, 100, 0, 128],
+                    (true, false) => [0, 0, 0, 0],
+                    (false, false) => [90, 90, 90, 255],
+                };
+                let at = usize::try_from(y * row + x * 4).unwrap();
+                bytes[at..at + 4].copy_from_slice(&color);
+            }
+        }
+        bitmap
+            .bitmapImageRepByRetaggingWithColorSpace(space)
+            .unwrap()
+    }
+
+    fn blank(
+        width: isize,
+        height: isize,
+        samples: isize,
+        alpha: bool,
+        space: &NSString,
+    ) -> Retained<NSBitmapImageRep> {
+        // SAFETY: AppKit makes the room for the pixels itself when it is given
+        // none.
+        unsafe {
+            NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+                NSBitmapImageRep::alloc(),
+                std::ptr::null_mut(),
+                width,
+                height,
+                8,
+                samples,
+                alpha,
+                false,
+                space,
+                0,
+                0,
+            )
+        }
+        .unwrap()
+    }
+
+    fn encoded(bitmap: &NSBitmapImageRep, form: NSBitmapImageFileType) -> Vec<u8> {
+        // SAFETY: no properties are given.
+        unsafe { bitmap.representationUsingType_properties(form, &NSDictionary::new()) }
+            .unwrap()
+            .to_vec()
+    }
+
+    fn tiff_of(bitmaps: &[&NSBitmapImageRep]) -> Vec<u8> {
+        let bitmaps: Vec<&NSImageRep> = bitmaps.iter().map(|bitmap| &***bitmap).collect();
+        NSBitmapImageRep::TIFFRepresentationOfImageRepsInArray(&NSArray::from_slice(&bitmaps))
+            .unwrap()
+            .to_vec()
+    }
+
+    fn decoded(data: &[u8]) -> Retained<NSBitmapImageRep> {
+        NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(data)).expect("it is an image")
+    }
+
+    /// The red, green, blue and alpha of the middle of each quarter.
+    fn colors(image: &NSBitmapImageRep) -> Vec<[f64; 4]> {
+        let (width, height) = (image.pixelsWide(), image.pixelsHigh());
+        [(1, 1), (3, 1), (1, 3), (3, 3)]
+            .iter()
+            .map(|(x, y)| {
+                let color = image.colorAtX_y(width * x / 4, height * y / 4).unwrap();
+                [
+                    color.redComponent(),
+                    color.greenComponent(),
+                    color.blueComponent(),
+                    color.alphaComponent(),
+                ]
+            })
+            .collect()
+    }
+
+    fn assert_same_colors(one: &NSBitmapImageRep, other: &NSBitmapImageRep) {
+        for (one, other) in colors(one).iter().zip(colors(other)) {
+            for (part, same) in one.iter().zip(other) {
+                assert!((part - same).abs() < 0.01, "{one:?} is not {other:?}");
+            }
+        }
+    }
+
+    fn space(image: &NSBitmapImageRep) -> String {
+        image.colorSpace().localizedName().unwrap().to_string()
+    }
+
+    /// The width and height of an image, as macOS says them.
+    fn size(data: &[u8]) -> (u32, u32) {
+        let about = Mac.about(data).expect("it is an image");
+        (about.width, about.height)
+    }
+
+    fn srgb() -> Retained<NSColorSpace> {
+        NSColorSpace::sRGBColorSpace()
+    }
+
+    #[test]
+    fn a_png_shows_what_the_tiff_did() {
+        for (color_space, name) in [
+            (srgb(), "sRGB"),
+            (NSColorSpace::displayP3ColorSpace(), "P3"),
+        ] {
+            let bitmap = bitmap(200, 100, &color_space);
+            // 144 dots per inch, as a screenshot of a Mac's own display has.
+            bitmap.setSize(NSSize::new(100.0, 50.0));
+            let tiff = tiff_of(&[&bitmap]);
+
+            let png = Mac.png(&tiff).expect("it can be a PNG");
+
+            assert_eq!(Mac.about(&png).unwrap().form, PNG);
+            let (tiff, png) = (decoded(&tiff), decoded(&png));
+            assert_eq!((png.pixelsWide(), png.pixelsHigh()), (200, 100));
+            // A PNG has dots per meter, a whole number of them.
+            let size = png.size();
+            assert!((size.width - 100.0).abs() < 0.1, "{size:?}");
+            assert!((size.height - 50.0).abs() < 0.1, "{size:?}");
+            assert_eq!(space(&png), space(&tiff));
+            assert!(space(&png).contains(name), "{}", space(&png));
+            assert_same_colors(&tiff, &png);
+        }
+    }
+
+    #[test]
+    fn a_tiff_of_one_image_in_two_sizes_is_the_larger_one() {
+        let (small, large) = (bitmap(20, 10, &srgb()), bitmap(40, 20, &srgb()));
+        for bitmaps in [[&*small, &*large], [&*large, &*small]] {
+            let tiff = tiff_of(&bitmaps);
+            assert_eq!(size(&tiff), (40, 20));
+            assert_eq!(size(&Mac.png(&tiff).unwrap()), (40, 20));
+            assert_eq!(size(&Mac.small(&tiff, 900).unwrap()), (40, 20));
+        }
+    }
+
+    #[test]
+    fn a_tiff_that_a_png_cannot_show_stays_and_has_a_small_image() {
+        let page = bitmap(40, 20, &srgb());
+        // SAFETY: it is a constant of AppKit.
+        let print = blank(40, 20, 4, false, unsafe { NSDeviceCMYKColorSpace });
+        for (tiff, what) in [
+            (tiff_of(&[&page, &page]), "two pages"),
+            (tiff_of(&[&print]), "a print"),
+        ] {
+            assert_eq!(Mac.png(&tiff), None, "{what}");
+            let small = Mac.small(&tiff, 900).expect(what);
+            assert_eq!(size(&small), (40, 20), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_small_image_is_as_large_as_asked_and_no_larger_than_the_image() {
+        for (width, height, side, expected) in [
+            (5120, 2880, 900, (900, 506)),
+            (80, 80, 900, (80, 80)),
+            (1200, 9000, 5700, (760, 5700)),
+        ] {
+            let png = encoded(&bitmap(width, height, &srgb()), NSBitmapImageFileType::PNG);
+            let small = Mac.small(&png, side).unwrap();
+            assert_eq!(Mac.about(&small).unwrap().form, PNG);
+            assert_eq!(size(&small), expected, "{width}x{height}");
+            assert_same_colors(&decoded(&small), &decoded(&png));
+        }
+    }
+
+    #[test]
+    fn a_photo_stored_on_its_side_is_upright() {
+        let image = bitmap(40, 20, &srgb()).CGImage().unwrap();
+        // 6: its left side is shown on top.
+        let orientation = CFNumber::new_i64(6);
+        // SAFETY: it is a constant of ImageIO, and a number is what it takes.
+        let properties = CFDictionary::from_slices(
+            &[unsafe { kCGImagePropertyOrientation }],
+            &[AsRef::<CFType>::as_ref(&*orientation)],
+        );
+        let photo = written(&image, JPEG, Some(&properties)).unwrap();
+        assert_eq!(
+            Mac.about(&photo),
+            Some(About {
+                form: JPEG.to_owned(),
+                width: 20,
+                height: 40
+            })
+        );
+
+        let small = Mac.small(&photo, 900).unwrap();
+
+        assert_eq!(size(&small), (20, 40));
+        let [_, red, ..] = colors(&decoded(&small))[..] else {
+            unreachable!()
+        };
+        assert!(red[0] > 0.7 && red[1] < 0.3, "red is on the right: {red:?}");
+        // A TIFF keeps how it is turned, which not every app follows in a PNG.
+        let tiff = written(&image, TIFF, Some(&properties)).unwrap();
+        assert_eq!(Mac.png(&tiff), None);
+    }
+
+    #[test]
+    fn says_what_each_form_is_and_leaves_what_is_not_all_there() {
+        let image = bitmap(400, 200, &srgb()).CGImage().unwrap();
+        for form in [PNG, JPEG, "public.heic", "com.compuserve.gif", TIFF] {
+            let data = written(&image, form, None).expect(form);
+            assert_eq!(
+                Mac.about(&data),
+                Some(About {
+                    form: form.to_owned(),
+                    width: 400,
+                    height: 200
+                })
+            );
+            let half = &data[..data.len() / 2];
+            assert_eq!(Mac.about(half), None, "half of {form}");
+        }
+        for data in [
+            &b""[..],
+            b"no image",
+            b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+        ] {
+            assert_eq!(Mac.about(data), None);
+        }
+    }
+}

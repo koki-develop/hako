@@ -1,4 +1,5 @@
-# A probe, not for merge (DEV-416): how far the checks that ran out of time got.
+# A probe, not for merge (DEV-418): whether images are read, converted and
+# copied from apps as they should be on a Mac, and what long ones cost.
 name: Probe
 
 permissions: {}
@@ -9,7 +10,7 @@ defaults:
 
 on:
   push:
-    branches: [claude/project-thread-3fu487]
+    branches: [claude/project-thread-dct6dl]
 
 concurrency:
   group: probe-${{ github.ref }}
@@ -18,14 +19,18 @@ concurrency:
 jobs:
   probe:
     permissions:
-      actions: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 16
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          pattern: check-evidence-*
-          path: evidence
-          run-id: 51210633123
-          github-token: ${{ github.token }}
-      - run: find evidence -type f -size -200k -name '*.txt' -exec sh -c 'echo "=== $1"; cat "$1"' _ {} ';'
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: swift build --package-path checks -c release --build-tests >"$RUNNER_TEMP/checks.log" 2>&1 &
+      - run: cargo test --no-run && cargo build
+        working-directory: src-tauri
+      - run: probe/run.sh

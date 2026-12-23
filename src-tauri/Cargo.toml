@@ -140,7 +140,10 @@ objc2-security = { version = "=0.3.2", default-features = false, features = [
 
 # What only the tests on macOS draw with.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSColor"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSColor",
+  "NSColorSpace",
+] }
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to
 # standard output or error, where nothing keeps them.
