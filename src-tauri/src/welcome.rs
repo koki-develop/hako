@@ -6,6 +6,7 @@
 mod flow;
 
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
@@ -14,6 +15,11 @@ use flow::{Flow, Press};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "welcome";
+
+/// How long the window waits for its page. The first page of a Hako just
+/// installed is the slowest there is: it took 3.4 s on a Mac of CI, and 2 s on
+/// the next starts.
+const PAGE_WAIT: Duration = Duration::from_secs(10);
 
 /// Has the page show that the hotkey was pressed.
 const FINISH_EVENT: &str = "welcome-finish";
@@ -25,7 +31,7 @@ pub struct State {
 
 /// Opens the window, and says whether it could. On the main thread.
 pub fn open(app: &AppHandle) -> bool {
-    let opened = windows::open(app, LABEL);
+    let opened = windows::open(app, LABEL, PAGE_WAIT);
     if opened {
         flow(app).start();
     }

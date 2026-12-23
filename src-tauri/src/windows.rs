@@ -22,11 +22,6 @@ use tauri::{
 use crate::{displays, launcher, placement};
 use opening::{Ask, Opening, Openings};
 
-/// How long a window waits for its page before it shows as it is. A window left
-/// out of sight would count as open: opening Hako again would bring that forward
-/// and not show the launcher.
-const PAGE_WAIT: Duration = Duration::from_secs(2);
-
 #[derive(Default)]
 pub struct State {
     /// Whether Hako is in the Dock.
@@ -38,12 +33,16 @@ pub struct State {
 /// says whether there is one. The launcher is hidden for it, and gives up the
 /// front when Hako has it without a window, for Hako to come forward with this
 /// one ([`make`]). On the main thread.
-pub fn open(app: &AppHandle, label: &str) -> bool {
+///
+/// It waits this long for its page before it shows as it is. A window left out
+/// of sight would count as open: opening Hako again would bring that forward and
+/// not show the launcher.
+pub fn open(app: &AppHandle, label: &str, page_wait: Duration) -> bool {
     launcher::hide(app);
     // The lock is let go before a window is touched, which can come back here.
     let ask = with_opening(app, label, Opening::ask);
     match ask {
-        Ask::Make(window) => return make_and_wait(app, label, window),
+        Ask::Make(window) => return make_and_wait(app, label, window, page_wait),
         Ask::Wait => {}
         Ask::BringForward => show(app, label),
     }
@@ -70,7 +69,7 @@ pub fn window_ready(window: WebviewWindow) {
 
 /// Makes the window out of sight, and shows it as it is when its page is not
 /// ready in time.
-fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
+fn make_and_wait(app: &AppHandle, label: &str, window: u64, page_wait: Duration) -> bool {
     if let Err(error) = make(app, || try_make(app, label)) {
         log::error!("failed to make the window of {label}: {error}");
         with_opening(app, label, Opening::closed);
@@ -79,14 +78,14 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
     let handle = app.clone();
     let label = label.to_owned();
     std::thread::spawn(move || {
-        std::thread::sleep(PAGE_WAIT);
+        std::thread::sleep(page_wait);
         let waited = handle.clone();
         let asked = handle.run_on_main_thread(move || {
             let late = with_opening(&waited, &label, |opening| opening.ran_out(window));
             if late {
                 log::error!(
                     "the page of {label} was not ready within {} ms, so its window shows as it is",
-                    PAGE_WAIT.as_millis()
+                    page_wait.as_millis()
                 );
                 show(&waited, &label);
             }

@@ -57,7 +57,7 @@ function Welcome() {
   return (
     <main className="welcome">
       <div className="title-bar" data-tauri-drag-region />
-      <div className="screen" inert={finishing}>
+      <div className="screen" data-first={at === 0} inert={finishing}>
         <Page
           key={key}
           values={values}

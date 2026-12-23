@@ -261,6 +261,11 @@ button:focus-visible {
   animation: check 0.2s 0.34s ease-out both;
 }
 
+/* It is there whole as the window shows. */
+.screen[data-first="true"] > * {
+  animation: none;
+}
+
 /* The hotkey was pressed: the words step back, and the keys go down and up. */
 .screen[inert] > * {
   opacity: 0.28;

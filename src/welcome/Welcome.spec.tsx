@@ -108,6 +108,14 @@ test("shows once the settings are read", async () => {
   expect(callsOf("window_ready")).toHaveLength(1);
 });
 
+test("the first screen does not fade in, as the window shows with it", async () => {
+  await start();
+  const first = () => document.querySelector<HTMLElement>(".screen")?.dataset.first;
+  expect(first()).toBe("true");
+  await press("はじめる");
+  expect(first()).toBe("false");
+});
+
 test("goes through the screens, and says which one asks for the hotkey", async () => {
   await start();
   expect(heading()).toBe("Hako へようこそ");
