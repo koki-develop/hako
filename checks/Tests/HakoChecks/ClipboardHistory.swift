@@ -145,6 +145,85 @@ extension Checks {
             }
         }
 
+        @Test("takes pictures of the settings of the history")
+        func pictures() async throws {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "pictures")
+            try? FileManager.default.removeItem(at: folder)
+            try FileManager.default.createDirectory(
+                at: folder, withIntermediateDirectories: true)
+            var taken: [URL] = []
+            func shoot(_ name: String, _ hako: Hako) async throws {
+                for mode in [MacLook.Mode.light, .dark] {
+                    try await Appearance.setMode(mode)
+                    try await pause(.seconds(1), while: "the settings are drawn")
+                    let file = folder.appending(path: "\(name)-\(mode).png")
+                    guard let window = SettingsWindow.windows(of: hako).first else {
+                        throw CheckFailure("the settings do not show")
+                    }
+                    try Screen.shoot(window: window.id, to: file)
+                    taken.append(file)
+                }
+                try await Appearance.setMode(.light)
+            }
+            func chooseDay(_ hako: Hako) async throws {
+                try await SettingsWindow.pressPeriod(in: hako)
+                try await wait(for: "its menu opens", in: hako) { Menu.isOpen(in: hako) }
+                try await Keyboard.press(.up)
+                try await Keyboard.press(.up)
+                try await Keyboard.press(.enter)
+                try await Pointer.park()
+                try await wait(for: "the question shows", in: hako) { asks(hako) }
+            }
+            func asks(_ hako: Hako) -> Bool {
+                (try? SettingsWindow.textFrame("1日以上前の履歴が 2 件あります", in: hako)) != nil
+            }
+            var failure: (any Error)?
+            do {
+                try await withHistory { hako in
+                    try await copy("one-copied")
+                    try await copy("two-copied")
+                    try await openPeriod(hako)
+                    try await shoot("page", hako)
+                    try await SettingsWindow.pressPeriod(in: hako)
+                    try await wait(for: "its menu opens", in: hako) { Menu.isOpen(in: hako) }
+                    let file = folder.appending(path: "menu.png")
+                    try Screen.shootAll(to: file)
+                    taken.append(file)
+                    try await Keyboard.press(.escape)
+                }
+                try run("/usr/bin/sudo", ["systemsetup", "-setusingnetworktime", "off"])
+                try moveClock("+2d")
+                defer { try? moveClock("-2d") }
+                try await withHistory(remembering: true) { hako in
+                    try await openPeriod(hako)
+                    try await chooseDay(hako)
+                    try await shoot("question", hako)
+                    try await Keyboard.press(.enter)
+                    try await holds("Return answers nothing", in: hako, for: .seconds(1)) {
+                        asks(hako)
+                    }
+                    try await Keyboard.press(.tab)
+                    try await waitFocused("キャンセル", hako, "Tab is pressed")
+                    try await Keyboard.press(.escape)
+                    try await wait(for: "Escape closes the question", in: hako) { !asks(hako) }
+                    try check(SettingsWindow.period(in: hako) == "1か月", "the period stays")
+                    try check(SettingsWindow.isOnPeriod(in: hako), "the keyboard is back")
+
+                    try await chooseDay(hako)
+                    try await SettingsWindow.press("削除して変更", in: hako)
+                    try await wait(for: "the period is changed", in: hako) {
+                        SettingsWindow.period(in: hako) == "1日" && !asks(hako)
+                    }
+                    try SettingsWindow.close(hako)
+                    try await openHistory(hako, listing: [])
+                }
+            } catch {
+                failure = error
+            }
+            await attach(taken)
+            throw failure ?? CheckFailure("it went well, and fails to keep the pictures")
+        }
+
         @Test("another hotkey opens it, also after Hako starts again, and none leaves the row")
         func hotkey() async throws {
             let pressed = Pressed.controlOptionK
@@ -444,6 +523,12 @@ private func withHistory(
             try check(!record.contains(word), "the record has what was copied: \(word)")
         }
     }
+}
+
+/// Moves the clock of the Mac by as much.
+private func moveClock(_ by: String) throws {
+    let time = try run("/bin/date", ["-v\(by)", "+%m%d%H%M%Y.%S"])
+    try run("/usr/bin/sudo", ["/bin/date", time])
 }
 
 /// Opens the settings where they say how long the history is kept.
