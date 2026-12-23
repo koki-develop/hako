@@ -29,9 +29,9 @@ public final class Hako {
     public let standardError: URL
     /// What the checks pasted into the launcher, which the record must not keep.
     public private(set) var pasted: [String] = []
-    /// Whether the check opens an app that cannot be opened. Otherwise every app
-    /// Hako opened must be recorded as opened.
-    public var opensAnAppThatFails = false
+    /// What the check has Hako fail at, as words of the errors that say so in
+    /// the record. Any other error in it fails the check.
+    public var expectedErrors: [String] = []
 
     private var running: () -> Bool
 
@@ -176,62 +176,49 @@ public final class Hako {
         }
     }
 
-    /// What every check expects of the record: the content security policy
-    /// blocked nothing the page needs, and nothing pasted into the launcher was
-    /// kept.
+    /// The errors any check may find in the record, which come from the Mac it
+    /// runs on. Every Hako looks for updates at its start, and cannot from the
+    /// disk image the checks start it from, without a network, or before there
+    /// is a release to read. A busy Mac draws the launcher late.
+    private static let errorsOfTheMac = [
+        "failed to check for updates",
+        "failed to look for a newer Hako",
+        "update endpoint did not respond with a successful status code",
+        "the launcher's page did not draw within",
+    ]
+
+    /// What every check expects of the record: no error but those the check
+    /// brings about, and nothing pasted into the launcher. What the content
+    /// security policy blocks and what fails on the page are errors there too.
     public func checkRecord(from source: RecordSource) throws {
         guard let text = try record(from: source) else {
             throw CheckFailure("there is no record at \(try Record.file().path)")
         }
-        var problems: [String] = []
-        let blocked = text.split(separator: "\n").filter {
-            $0.contains("content security policy blocked")
+        let known = Self.errorsOfTheMac + expectedErrors
+        var problems = Record.errors(in: text)
+            .filter { line in !known.contains { line.contains($0) } }
+            .map { "the record has an error (\($0))" }
+        if !text.contains(Self.material) {
+            problems.append("the record does not say \"\(Self.material)\"")
         }
-        if let first = blocked.first {
-            problems.append(
-                "the content security policy blocked what the page needs"
-                    + " (\(blocked.count) lines, the first: \(first))")
-        }
-        let failed = text.split(separator: "\n").filter { $0.contains("failed to open an app") }
-        if let first = failed.first, !opensAnAppThatFails {
-            problems.append("an app that opened was recorded as failed (\(first))")
-        }
-        problems += materialProblems(text)
         for words in pasted where text.contains(words) {
             problems.append("the record has the text pasted into the launcher (\(words))")
         }
         try check(problems.isEmpty, problems.joined(separator: "; "))
         say(
-            "ok: the content security policy blocked nothing, every app opened was recorded as"
-                + " opened, the launcher has its material, and the record has nothing pasted")
+            "ok: the record has no error the check does not bring about, the launcher has its"
+                + " material, and nothing pasted was kept")
     }
 
-    /// The launcher shows Liquid Glass on macOS 26 and later and the HUD before,
-    /// and finishing the window to it failed nowhere. The glass is tinted 85% on
-    /// macOS 26 and 30% later, where macOS draws it darker.
-    private func materialProblems(_ text: String) -> [String] {
-        var problems: [String] = []
-        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        let material =
-            switch major {
-            case ..<26: "the launcher shows the HUD"
-            case 26: "the launcher shows Liquid Glass, tinted 85%"
-            default: "the launcher shows Liquid Glass, tinted 30%"
-            }
-        if !text.contains(material) {
-            problems.append("the record does not say \"\(material)\"")
+    /// The launcher shows Liquid Glass on macOS 26 and later and the HUD before.
+    /// The glass is tinted 85% on macOS 26 and 30% later, where macOS draws it
+    /// darker.
+    private static var material: String {
+        switch ProcessInfo.processInfo.operatingSystemVersion.majorVersion {
+        case ..<26: "the launcher shows the HUD"
+        case 26: "the launcher shows Liquid Glass, tinted 85%"
+        default: "the launcher shows Liquid Glass, tinted 30%"
         }
-        let failures = [
-            "failed to make the launcher's panel", "the launcher has no material",
-            "failed to finish the launcher",
-            "failed to redraw the launcher's shadow",
-        ]
-        for failure in failures {
-            if let line = text.split(separator: "\n").first(where: { $0.contains(failure) }) {
-                problems.append("the record has a failure of the material (\(line))")
-            }
-        }
-        return problems
     }
 
     /// Prints the record, so that the log of the check shows it.

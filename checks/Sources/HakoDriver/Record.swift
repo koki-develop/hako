@@ -32,6 +32,11 @@ public enum Record {
         return try (text() ?? "").split(separator: "\n").filter { $0.contains(regex) }.count
     }
 
+    /// The lines of a record that say something failed.
+    public static func errors(in text: String) -> [Substring] {
+        text.split(separator: "\n").filter { $0.contains("][ERROR][") }
+    }
+
     /// The number of the look of the last rebuild of the list of apps, which
     /// Hako counts up each time the look of the Mac changes, or -1 before the
     /// first.
