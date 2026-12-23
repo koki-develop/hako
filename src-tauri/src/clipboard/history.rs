@@ -1498,7 +1498,14 @@ mod tests {
             assert_eq!(ended.status.code(), Some(QUIT), "{ended:?}");
             // Unlike `open`, this does not start a broken one again.
             let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
-            assert!(texts(&history, NOW).len() >= KEPT_FIRST);
+            let texts = texts(&history, NOW);
+            let kept = texts.len();
+            assert!(kept >= KEPT_FIRST);
+            assert!(
+                texts
+                    .into_iter()
+                    .eq((0..kept).rev().map(|number| number.to_string()))
+            );
         }
     }
 }
