@@ -24,9 +24,9 @@ mod imp {
     /// The keychain that keeps what each app has apart from the others (the
     /// data protection keychain, TN3137). The signature of an app says which
     /// of it the app reaches, and the profile in the app that it may: no other
-    /// app reads the key, and macOS asks the user nothing. An app signed
-    /// without them, as a build made by hand is, can neither keep a key there
-    /// nor read one.
+    /// app reads the key, and macOS asks the user nothing. To an app signed
+    /// without them, as a build made by hand is, macOS says that there is no
+    /// key, and refuses to keep one.
     pub struct TeamKeychain {
         /// What the item is called.
         service: &'static str,
