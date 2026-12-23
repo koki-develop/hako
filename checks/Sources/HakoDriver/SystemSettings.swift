@@ -80,19 +80,42 @@ public enum SystemSettings {
     }
 
     /// Turns the switch with the name under App Background Activity, in the Login
-    /// Items pane, on or off, and quits System Settings. macOS keeps what the
-    /// switch was even when what it is for is gone.
-    public static func setBackground(_ name: String, _ on: Bool) async throws {
+    /// Items pane, on or off, until `isSet` says that macOS has it so, and quits
+    /// System Settings. macOS keeps what the switch was even when what it is for
+    /// is gone.
+    ///
+    /// Now and then macOS takes a press back: the switch shows it for a second,
+    /// and nothing was set. So what the switch shows is not enough, and a switch
+    /// that is not turned five seconds after a press is pressed again. One that
+    /// turns does so in about a second.
+    public static func setBackground(
+        _ name: String, _ on: Bool, until isSet: () -> Bool
+    ) async throws {
         try run(
             "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
-        try await wait(for: "System Settings shows a switch for \(name)") {
-            backgroundSwitch(name) != nil
-        }
-        if isOn(backgroundSwitch(name)) != on, let found = backgroundSwitch(name) {
+        let presses = 3
+        let clock = ContinuousClock()
+        var pressed: [ContinuousClock.Instant] = []
+        var shown: Bool?
+        try await wait(
+            for: "the switch for \(name) in System Settings is \(on ? "on" : "off")",
+            seen: "it shows \(shown.map { $0 ? "on" : "off" } ?? "nothing")"
+                + " after \(pressed.count) presses"
+        ) {
+            let found = backgroundSwitch(name)
+            shown = isOn(found)
+            guard let found, let shown else { return false }
+            if shown == on { return isSet() }
+            if let last = pressed.last {
+                guard clock.now - last >= .seconds(5) else { return false }
+                try check(
+                    pressed.count < presses,
+                    "macOS took back \(presses) presses on the switch for \(name)")
+                say("allowed: macOS took back press \(pressed.count) on the switch for \(name)")
+            }
             try press(found, name)
-        }
-        try await wait(for: "the switch for \(name) is \(on ? "on" : "off")") {
-            isOn(backgroundSwitch(name)) == on
+            pressed.append(clock.now)
+            return false
         }
         try quit()
     }
