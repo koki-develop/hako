@@ -596,6 +596,9 @@ fn configure(connection: &Connection, key: Option<&Key>) -> rusqlite::Result<()>
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::mpsc::channel;
+    use std::thread;
 
     use super::key::testing::Memory;
     use super::*;
@@ -1449,5 +1452,53 @@ mod tests {
             .query_row("SELECT count(*) FROM clip_contents", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    /// Has [`plays_a_hako_that_quits_while_it_keeps`] do so, in this folder.
+    const QUITS_IN: &str = "HAKO_TEST_QUITS_IN";
+
+    /// How many clips that Hako has kept before it quits, and goes on keeping.
+    const KEPT_FIRST: usize = 5;
+
+    /// What it ends with, which the tests do not end with on their own.
+    const QUIT: i32 = 42;
+
+    /// Not a test: the test below starts this one again as another process.
+    #[test]
+    fn plays_a_hako_that_quits_while_it_keeps() {
+        let Some(folder) = std::env::var_os(QUITS_IN) else {
+            return;
+        };
+        let path = PathBuf::from(folder).join(FILE_NAME);
+        let history = History::try_open(&path, Some(&key(1)), NOW).unwrap();
+        let (sender, kept) = channel();
+        thread::spawn(move || {
+            for number in 0..u32::MAX {
+                add(&history, NOW, &number.to_string());
+                let _ = sender.send(());
+            }
+        });
+        assert_eq!(kept.iter().take(KEPT_FIRST).count(), KEPT_FIRST);
+        crate::quit::end_at_once(QUIT);
+    }
+
+    #[test]
+    fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
+        for _ in 0..20 {
+            let folder = Folder::new();
+            let ended = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
+                ])
+                .env(QUITS_IN, folder.path())
+                .output()
+                .unwrap();
+
+            assert_eq!(ended.status.code(), Some(QUIT), "{ended:?}");
+            // Unlike `open`, this does not start a broken one again.
+            let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
+            assert!(texts(&history, NOW).len() >= KEPT_FIRST);
+        }
     }
 }

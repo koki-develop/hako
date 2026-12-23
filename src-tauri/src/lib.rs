@@ -20,6 +20,7 @@ mod logging;
 mod menu;
 mod placement;
 mod preferences;
+mod quit;
 mod search;
 mod settings;
 mod start;
@@ -208,16 +209,15 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-    // Opening Hako while it is already running brings its windows forward, which
-    // macOS does itself, or shows the launcher when none is open.
-    #[cfg(target_os = "macos")]
     app.run(|app, event| {
+        quit::on_event(app, &event);
+        // Opening Hako while it is already running brings its windows forward,
+        // which macOS does itself, or shows the launcher when none is open.
+        #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::is_any_open(app)
         {
             launcher::show(app, launcher::Screen::Items);
         }
     });
-    #[cfg(not(target_os = "macos"))]
-    app.run(|_, _| {});
 }

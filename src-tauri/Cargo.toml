@@ -32,7 +32,8 @@ ring = "=0.17.14"
 # ciphers from macOS, and on Linux from OpenSSL.
 rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher", "fallible_uint"] }
 rusqlite_migration = "=2.9.0"
-# The limit of the process that reads the clipboard (clipboard/platform.rs).
+# The limit of the process that reads the clipboard (clipboard/platform.rs), and
+# the end of Hako (quit/platform.rs).
 libc = "=0.2.191"
 
 # objc2 does not build for targets other than Apple's.
