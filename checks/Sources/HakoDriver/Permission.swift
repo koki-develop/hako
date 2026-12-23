@@ -46,9 +46,6 @@ public enum Permission: String, CaseIterable, Sendable {
         // macOS says so with each change of its own. What keeps an answer, as the window
         // server does, asks again only then.
         try run("/usr/bin/notifyutil", ["-p", "com.apple.tcc.access.changed"])
-        DistributedNotificationCenter.default().postNotificationName(
-            Notification.Name("com.apple.accessibility.api"), object: nil, userInfo: nil,
-            deliverImmediately: true)
     }
 
     /// macOS asks the user the first time an app takes a picture of the screen, and again

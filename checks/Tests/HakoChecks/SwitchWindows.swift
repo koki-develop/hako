@@ -131,12 +131,24 @@ extension Checks {
                 try await wait(for: "neither is given", in: hako) {
                     PermissionsWindow.switches(of: hako) == [false, false]
                 }
-                for permission in Permission.allCases { try permission.give() }
-                try await wait(for: "both switches turn on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true, true]
-                }
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
+
+                try Permission.seeScreen.give()
+                try await app.activate(.green)
+                try await goBack()
+                try await PermissionsWindow.waitInFront(
+                    hako, "Option+Tab shows them again with one given")
+                try await wait(for: "it asks for the other alone", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [false]
+                }
+                try Permission.control.give()
+                try await wait(for: "its switch turns on", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [true]
+                }
+                try PermissionsWindow.close(hako)
+                try await PermissionsWindow.waitClosed(hako, "the permissions are closed again")
+
                 try await app.activate(.red)
                 try await app.activate(.green)
                 try await Keyboard.hold(.maskAlternate) {
@@ -146,15 +158,6 @@ extension Checks {
                     try await waitPictures(of: [.red, .green], in: hako)
                 }
                 try await app.type("1", into: .red, in: hako)
-
-                hako.expectedErrors = ["macOS does not let Hako hear the keys"]
-                try Permission.control.turnOff()
-                try await goBack()
-                try await PermissionsWindow.waitInFront(
-                    hako, "Option+Tab shows them again once one is taken back")
-                try await wait(for: "it asks for that one alone", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [false]
-                }
             }
         }
     }
