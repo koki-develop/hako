@@ -3,7 +3,8 @@
 
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
-import type { Action, Values } from "../backend";
+import { usedBy } from "../actions";
+import type { Action, Hotkeys } from "../backend";
 import { useChoosing } from "../useChoosing";
 
 export function Group({ children }: { children: ReactNode }) {
@@ -41,46 +42,81 @@ type HotkeyRowProps = {
   name: string;
   action: Action;
   // Nothing when they are not known: it cannot be pressed then.
-  hotkeys: Values["hotkeys"] | undefined;
-  onChosen: (action: Action, hotkey: string) => void;
+  hotkeys: Hotkeys | undefined;
+  // Whether the action always has one, so that it cannot be removed.
+  required?: boolean;
+  onChosen: (hotkeys: Hotkeys) => void;
 };
 
-// Pressed, the hotkey waits for the keys to become, until it has them or
-// something else is pressed.
-export function HotkeyRow({ name, action, hotkeys, onChosen }: HotkeyRowProps) {
-  const { choosing, start, stop } = useChoosing(action, onChosen);
+// Pressed, the hotkey choosing for the keys to become, until it has them or
+// something else is pressed. Keys that another action has are said under it.
+export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyRowProps) {
+  const { choosing, inUse, start, stop, replace, remove } = useChoosing(action, onChosen);
+  const hotkey = hotkeys?.[action];
+  const row = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLButtonElement>(null);
   const nameId = useId();
   const hotkeyId = useId();
 
   useEffect(() => {
     if (!choosing) return;
-    const pressed = (event: PointerEvent) => {
-      if (!field.current?.contains(event.target as Node)) stop();
+    const pressed = ({ target }: PointerEvent) => {
+      const button = target instanceof Element ? target.closest("button") : null;
+      if (!button || !row.current?.contains(button)) stop();
     };
     addEventListener("pointerdown", pressed);
     return () => removeEventListener("pointerdown", pressed);
   }, [choosing, stop]);
 
+  // WebKit does not focus a button that is clicked, and Tab goes on from here.
+  const focusAnd = (act: () => void) => () => {
+    field.current?.focus();
+    act();
+  };
+
   return (
-    <div className="row">
+    <div className="row" ref={row}>
       <span id={nameId}>{name}</span>
-      <button
-        ref={field}
-        type="button"
-        id={hotkeyId}
-        className="hotkey"
-        data-choosing={choosing}
-        aria-labelledby={`${nameId} ${hotkeyId}`}
-        disabled={hotkeys === undefined}
-        onClick={() => {
-          // WebKit does not focus a button that is clicked, and Tab goes on from here.
-          field.current?.focus();
-          start();
-        }}
-      >
-        {choosing ? "キーを押してください" : hotkeys?.[action]}
-      </button>
+      <span className="hotkey-field">
+        <button
+          ref={field}
+          type="button"
+          id={hotkeyId}
+          className="hotkey"
+          data-choosing={choosing}
+          data-none={hotkey === null}
+          aria-labelledby={`${nameId} ${hotkeyId}`}
+          disabled={hotkeys === undefined}
+          onClick={focusAnd(start)}
+        >
+          {choosing ? "キーを押してください" : (hotkey ?? "なし")}
+        </button>
+        {/* Tab ends the waiting, and what is only there meanwhile goes away with it. Delete and
+            Return do what the two buttons do. */}
+        {choosing && hotkey && !required && (
+          <button
+            type="button"
+            tabIndex={-1}
+            className="remove"
+            aria-label="なしにする"
+            onClick={focusAnd(remove)}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M3.8 3.8l4.4 4.4M8.2 3.8l-4.4 4.4" />
+            </svg>
+          </button>
+        )}
+      </span>
+      {inUse && (
+        <span className="in-use">
+          <span role="alert">{usedBy(inUse)}</span>
+          {inUse.replaceable && (
+            <button type="button" tabIndex={-1} className="replace" onClick={focusAnd(replace)}>
+              置き換える
+            </button>
+          )}
+        </span>
+      )}
     </div>
   );
 }
