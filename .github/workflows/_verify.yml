@@ -65,6 +65,7 @@ jobs:
       - run: .github/scripts/check-agents.sh
       - run: .github/scripts/check-delete-stale-branches.sh
       - run: .github/scripts/check-passed-in-pull-request.sh
+      - run: .github/scripts/check-macos-plan.sh
       - run: bun run fmt:check
       - run: cargo fmt --check
         working-directory: src-tauri

@@ -13,13 +13,12 @@
 - A pull request runs the macOS jobs only when it is ready for review and changes something other than an `AGENTS.md`, a `CLAUDE.md` or the `README.md` of the root (`scripts/only-docs.sh`). A new kind of document goes in that list only if nothing in the app or its checks reads it.
 - A push to main builds and signs the app, but checks it only if the same files did not pass in the pull request already (`scripts/passed-in-pull-request.sh`): take the results from there. `daily.yml` checks main every morning, for what fails only now and then.
 - A push to main that changes only those documents skips the macOS jobs altogether, and so has no disk image. Take it from the last commit that changed anything else.
-- A skipped job looks as good as one that passed, and nothing on GitHub asks for the macOS jobs before a merge. Merge a pull request that changes anything else only once every job has passed, with none skipped, in the run of its last commit.
-- The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. The certificate is valid for a year, and `sign` warns 30 days before it ends.
-- The app has a provisioning profile (`src-tauri/signing/Hako.provisionprofile`), which allows its place in the keychain. It is in the repository as it is no secret: it is in every Hako. It names the certificate, so a new certificate needs a new profile: at developer.apple.com, under Profiles, edit "Hako Developer ID", choose the new certificate, generate and download it, and open a pull request that replaces the file. `sign` stops when the two do not match, as macOS would not start the app: replace the secrets only then, and merge it first.
+- Merge a pull request into main only once the status `mac` of its last commit is a success. CI (`report`) says so when every job has passed and what is merged was checked on macOS, or has only those documents: `scripts/macos-plan.sh` says which. A job that is green says less, as a skipped one looks the same. A draft, and a pull request into another branch, get no status.
+- The app is signed with the Developer ID in every build, as macOS ties the permissions a user gave to that signature. The certificate is valid for a year, and `sign` warns 30 days before it ends. The profile goes with it (`src-tauri/signing/AGENTS.md`).
 
 ## Releases
 
-release-please keeps a pull request open with the next version. Merging it makes the release: the Release workflow builds, checks and notarizes that commit, publishes it, updates the Homebrew tap, and marks it as the latest, which offers it to the installed Hako. No workflow runs on that pull request, as the token of a workflow opens it: do not wait for checks there.
+release-please keeps a pull request open with the next version. Merging it makes the release: the Release workflow builds, checks and notarizes that commit, publishes it, updates the Homebrew tap, and marks it as the latest, which offers it to the installed Hako. CI does not run on that pull request unless someone approves it, as the token of a workflow opens it: the Release workflow puts the status `mac` on it. When it lacks the status, close and reopen it, and CI runs.
 
 When a run fails:
 
