@@ -19,7 +19,16 @@ fail() {
 
 # The checks are compiled with optimizations: the recording of the screen
 # measures every frame as it comes.
+#
+# In _verify.yml one Mac builds them for the others, and HAKO_CHECKS_BUILT is the
+# archive of what it built. That runs on another Mac as long as the repository is in a
+# folder of the same name there and Xcode is the same one.
 build_checks() {
+  if [[ -n "${HAKO_CHECKS_BUILT:-}" ]]; then
+    tar -xzf "$HAKO_CHECKS_BUILT" -C "$checks"
+    echo "ok: the checks are those another Mac built"
+    return
+  fi
   swift build --package-path "$checks" -c release --build-tests
 }
 
