@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::system::{self, Version, on_main_thread};
-use crate::{clipboard, windows};
+use crate::{clipboard, items, windows};
 use control::Control;
 use steps::Steps;
 
@@ -232,7 +232,7 @@ impl Mac for Here {
 #[tauri::command]
 pub async fn read_permissions(app: AppHandle, window: WebviewWindow) -> Result<Vec<State>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        control::look();
+        look();
         let here = Here::new(&app, window.label());
         let needed = if window.label() == LABEL {
             *needed(&app)
@@ -240,7 +240,10 @@ pub async fn read_permissions(app: AppHandle, window: WebviewWindow) -> Result<V
             &Permission::ALL
         };
         // The clipboard has to be asked there.
-        on_main_thread(&app, move || read(&here, needed))
+        on_main_thread(&app, move || {
+            items::permissions_read(&here.app);
+            read(&here, needed)
+        })
     })
     .await
     .map_err(|error| error.to_string())?
@@ -260,21 +263,36 @@ pub fn leave_permissions(app: AppHandle) {
     steps::stop_waiting(&app);
 }
 
+/// Asks macOS which apps Hako may control now, for [`are_given`]. It takes a
+/// moment, so not on the main thread.
+pub fn look() {
+    control::look();
+}
+
+/// Whether the user lets Hako control all apps, for a process that just started.
+pub fn may_control_apps() -> bool {
+    control::start() == Control::All
+}
+
 /// Asks macOS for the permissions as they are now, and does `then` on the main
 /// thread once it answered.
 pub fn once_read(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) {
     let app = app.clone();
     std::thread::spawn(move || {
-        control::look();
+        look();
         let handle = app.clone();
-        if let Err(error) = app.run_on_main_thread(move || then(&handle)) {
+        let asked = app.run_on_main_thread(move || {
+            items::permissions_read(&handle);
+            then(&handle);
+        });
+        if let Err(error) = asked {
             log::error!("failed to go on once the permissions were read: {error}");
         }
     });
 }
 
 /// Whether the user gave these permissions, as macOS said when Hako last asked
-/// ([`once_read`]). On the main thread.
+/// ([`look`]). On the main thread.
 pub fn are_given(app: &AppHandle, needed: &[Permission]) -> bool {
     let here = Here::new(app, LABEL);
     needed.iter().all(|&permission| here.is_given(permission))

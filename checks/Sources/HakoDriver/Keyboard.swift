@@ -5,6 +5,7 @@ import Foundation
 public enum Key: CGKeyCode, Sendable {
     case a = 0
     case h = 4
+    case x = 7
     case c = 8
     case v = 9
     case q = 12

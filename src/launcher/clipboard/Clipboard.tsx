@@ -71,6 +71,12 @@ export function Clipboard({ first, changes, visible }: Props) {
   const taking = useRef<object>(undefined);
   // Whether something is being deleted, until the list is without it.
   const deleting = useRef(false);
+  // Whether the user has done anything here. Until then, what was copied just before
+  // the page turned is selected once it is kept, as it is most likely what they want.
+  const touched = useRef(false);
+  const touch = () => {
+    touched.current = true;
+  };
 
   const search = useCallback(
     async (text: string) => {
@@ -79,9 +85,10 @@ export function Clipboard({ first, changes, visible }: Props) {
       const answer = await searchClips(text);
       if (asked !== searchCount.current) return;
       see();
-      setListed((current) => answered(current, text, answer));
+      const lateUntil = touched.current ? undefined : first.turnedAt;
+      setListed((current) => answered(current, text, answer, lateUntil));
     },
-    [see],
+    [see, first],
   );
 
   useEffect(() => {
@@ -180,6 +187,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   }
 
   function toggleActions() {
+    touched.current = true;
     stop();
     if (open) close();
     else if (selected) setOpen({ of: "clip", clip: selected, styled: whole?.styled ?? false });
@@ -187,6 +195,7 @@ export function Clipboard({ first, changes, visible }: Props) {
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     settle();
+    touched.current = true;
     if (isComposing(event.nativeEvent)) return;
 
     const pressed = TAKES.find(({ shortcut }) => isPressed(event, shortcut));
@@ -248,6 +257,7 @@ export function Clipboard({ first, changes, visible }: Props) {
         placeholder="クリップボード履歴"
         value={query}
         onChange={(event) => {
+          touched.current = true;
           stop();
           setQuery(event.target.value);
           void search(event.target.value);
@@ -273,10 +283,14 @@ export function Clipboard({ first, changes, visible }: Props) {
               visible={visible}
               view={listed.view}
               listRef={listRef}
-              onScroll={() => see()}
+              onScroll={() => {
+                touched.current = true;
+                see();
+              }}
               row={(index) => ({
                 id: rowId(clips[index]),
                 onClick: () => {
+                  touched.current = true;
                   stop();
                   see(index - listed.view.selected);
                 },
@@ -288,7 +302,7 @@ export function Clipboard({ first, changes, visible }: Props) {
                 ),
               })}
             />
-            <div className="selected">
+            <div className="selected" onWheel={touch} onPointerDown={touch}>
               {/* Each clip has its own, so that it starts at its top. */}
               <Whole
                 key={selected.id}

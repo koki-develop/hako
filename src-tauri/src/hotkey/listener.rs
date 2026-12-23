@@ -174,13 +174,14 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
         without
     }
 
-    /// Registers the hotkeys that are not registered yet, one by one, and gives
-    /// what came of each. One macOS does not take stays the hotkey.
-    pub fn listen(&mut self) -> Vec<(A, Result<(), String>)> {
+    /// Registers the hotkeys that are not registered yet, one by one, of the
+    /// actions that are `wanted`, and gives what came of each. One macOS does not
+    /// take stays the hotkey.
+    pub fn listen(&mut self, wanted: impl Fn(&A) -> bool) -> Vec<(A, Result<(), String>)> {
         let waiting: Vec<_> = self
             .holds
             .iter()
-            .filter(|hold| hold.id.is_none())
+            .filter(|hold| hold.id.is_none() && wanted(&hold.action))
             .map(|hold| (hold.action.clone(), hold.hotkey))
             .collect();
         waiting
@@ -622,7 +623,7 @@ mod tests {
 
     fn listening(mac: FakeMac) -> (Rc<FakeMac>, Listening) {
         let (mac, mut listener) = keeping(mac);
-        assert_eq!(listener.listen(), [(Action::Launcher, Ok(()))]);
+        assert_eq!(listener.listen(|_| true), [(Action::Launcher, Ok(()))]);
         (mac, listener)
     }
 
@@ -665,7 +666,7 @@ mod tests {
             fails: Some(Hotkey::OPTION_SPACE),
             ..mac()
         });
-        assert!(listener.listen()[0].1.is_err());
+        assert!(listener.listen(|_| true)[0].1.is_err());
         assert_eq!(
             listener.hotkey(&Action::Launcher),
             Some(Hotkey::OPTION_SPACE)
@@ -680,10 +681,21 @@ mod tests {
             listener.hotkey(&Action::Launcher),
             Some(Hotkey::OPTION_SPACE)
         );
-        assert_eq!(listener.listen(), [(Action::Launcher, Ok(()))]);
+        assert_eq!(listener.listen(|_| true), [(Action::Launcher, Ok(()))]);
         assert_works(&mac, &mut listener, Hotkey::OPTION_SPACE);
-        assert_eq!(listener.listen(), []);
+        assert_eq!(listener.listen(|_| true), []);
         assert_given_back(&mac, Hotkey::OPTION_SPACE);
+    }
+
+    #[test]
+    fn a_hotkey_is_not_registered_while_only_another_is_listened_for() {
+        let (mac, mut listener) = both(mac());
+        assert_eq!(
+            listener.listen(|action| *action == Action::Launcher),
+            [(Action::Launcher, Ok(()))]
+        );
+        assert_eq!(mac.now(), [Hotkey::OPTION_SPACE]);
+        assert_eq!(listener.listen(|_| true), [(Action::History, Ok(()))]);
     }
 
     #[test]
@@ -695,7 +707,7 @@ mod tests {
             assert_eq!(heard.ended, Some(("page", End::Changed)));
             let_go(&mut listener, pressed);
             assert_works(&mac, &mut listener, pressed.hotkey);
-            assert_eq!(listener.listen(), []);
+            assert_eq!(listener.listen(|_| true), []);
             assert_given_back(&mac, pressed.hotkey);
         }
     }
@@ -967,7 +979,12 @@ mod tests {
 
     fn both_listening(mac: FakeMac) -> (Rc<FakeMac>, Listening) {
         let (mac, mut listener) = both(mac);
-        assert!(listener.listen().iter().all(|(_, came)| came.is_ok()));
+        assert!(
+            listener
+                .listen(|_| true)
+                .iter()
+                .all(|(_, came)| came.is_ok())
+        );
         (mac, listener)
     }
 
@@ -1011,7 +1028,7 @@ mod tests {
             fails: Some(Hotkey::OPTION_SPACE),
             ..mac()
         });
-        let came = listener.listen();
+        let came = listener.listen(|_| true);
         assert_eq!(
             came,
             [
@@ -1052,7 +1069,7 @@ mod tests {
         let without = listener.start([(Action::History, Kept::Chosen(None))]);
         assert_eq!(without, []);
         assert_eq!(listener.hotkey(&Action::History), None);
-        assert_eq!(listener.listen(), []);
+        assert_eq!(listener.listen(|_| true), []);
         assert_eq!(mac.now(), []);
     }
 
@@ -1154,7 +1171,7 @@ mod tests {
         );
         assert_eq!(hotkeys(&listener), [Some(history_keys().hotkey), None]);
         assert_works(&mac, &mut listener, history_keys().hotkey);
-        assert_eq!(listener.listen(), []);
+        assert_eq!(listener.listen(|_| true), []);
     }
 
     #[test]
@@ -1163,7 +1180,7 @@ mod tests {
             fails: Some(history_keys().hotkey),
             ..mac()
         });
-        listener.listen();
+        listener.listen(|_| true);
         listener.choose(Action::Launcher, "page").expect("chooses");
         listener.key_pressed(history_keys(), false);
         assert_eq!(listener.replace(), Some(("page", End::Refused)));
@@ -1223,7 +1240,7 @@ mod tests {
             assert_eq!(remove(&mut listener), Some(("page", End::Changed)));
             assert_eq!(hotkeys(&listener), [Some(Hotkey::OPTION_SPACE), None]);
             assert_given_back(&mac, Hotkey::OPTION_SPACE);
-            assert_eq!(listener.listen(), []);
+            assert_eq!(listener.listen(|_| true), []);
 
             listener.choose(Action::Launcher, "page").expect("chooses");
             let heard = listener.key_pressed(history_keys(), false);
@@ -1293,7 +1310,7 @@ mod tests {
                 .enumerate()
                 .map(|(at, name)| (Action::App(name), Kept::Chosen(Some(given(at))))),
         );
-        listener.listen();
+        listener.listen(|_| true);
         listener
             .choose(Action::App(names[7]), "page")
             .expect("chooses");

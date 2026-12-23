@@ -3,13 +3,6 @@ mod autostart;
 mod beep;
 mod bundle;
 mod calculation;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing starts the clipboard history yet (DEV-420)"
-    )
-)]
 mod clipboard;
 mod commands;
 mod copying;
@@ -226,7 +219,8 @@ pub fn run() {
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);
-            remember(app, &remembered);
+            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
+            clipboard::screen::start(app, &after_first);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.

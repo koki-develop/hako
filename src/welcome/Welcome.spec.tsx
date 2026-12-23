@@ -4,7 +4,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { Hotkeys, InUse } from "../backend";
+import type { Hotkeys, InUse, PermissionState } from "../backend";
 import { Mark } from "../Mark";
 import Welcome from "./Welcome";
 
@@ -20,16 +20,21 @@ let change: (change: Partial<Values>) => Values | Promise<Values>;
 let chosen: (hotkey: string) => void;
 // Says that the keys that were pressed are in use.
 let refused: (inUse: InUse) => void;
+let permissions: () => PermissionState[] | Promise<PermissionState[]>;
 let reducesMotion: boolean;
 
 beforeEach(() => {
   calls = [];
-  kept = { hotkeys: { launcher: "⌥ Space" }, launchAtLogin: false };
+  kept = {
+    hotkeys: { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" },
+    launchAtLogin: false,
+  };
   read = () => kept;
   change = (wanted) => {
     kept = { ...kept, ...wanted };
     return kept;
   };
+  permissions = () => having(true);
   reducesMotion = false;
   vi.stubGlobal("matchMedia", () => ({ matches: reducesMotion }));
   mockWindows("welcome");
@@ -37,6 +42,7 @@ beforeEach(() => {
     async (command, args) => {
       calls.push({ command, args: args as Record<string, unknown> });
       if (command === "read_settings") return read();
+      if (command === "read_permissions") return permissions();
       if (command === "change_settings")
         return change((args as { change: Partial<Values> }).change);
       if (command === "stop_choosing_hotkey") chosen(kept.hotkeys.launcher!);
@@ -46,7 +52,7 @@ beforeEach(() => {
         refused = (told) => act(() => inUse.onmessage(told));
         return new Promise((resolve) => {
           chosen = (hotkey) => {
-            kept = { ...kept, hotkeys: { launcher: hotkey } };
+            kept = { ...kept, hotkeys: { ...kept.hotkeys, launcher: hotkey } };
             resolve({ how: "chosen", hotkeys: kept.hotkeys });
           };
         });
@@ -70,6 +76,14 @@ async function settle() {
 async function start() {
   render(<Welcome />);
   await settle();
+}
+
+function having(...given: boolean[]): PermissionState[] {
+  const all = [
+    { permission: "controlApps", nameInSettings: "アクセシビリティ" },
+    { permission: "readClipboard", nameInSettings: "ほかのアプリからペースト" },
+  ] as const;
+  return given.map((is, index) => ({ ...all[index], given: is }));
 }
 
 function callsOf(command: string): Record<string, unknown>[] {
@@ -113,6 +127,47 @@ test("shows once the settings are read", async () => {
   answer(kept);
   await settle();
   expect(callsOf("window_ready")).toHaveLength(1);
+});
+
+test("shows once it knows whether a permission is missing, and without that when it cannot", async () => {
+  let fail!: () => void;
+  permissions = () => new Promise((_, reject) => (fail = () => reject("not now")));
+  await start();
+  expect(callsOf("window_ready")).toHaveLength(0);
+  fail();
+  await settle();
+  expect(callsOf("window_ready")).toHaveLength(1);
+  await press("はじめる");
+  await press("起動しない");
+  expect(heading()).toBe("ホットキーで Hako を開く");
+});
+
+test("a permission that is missing has a screen before the hotkey, which can wait", async () => {
+  permissions = () => having(true, false);
+  await start();
+  await press("はじめる");
+  await press("起動しない");
+  expect(heading()).toBe("macOS の許可を設定");
+  expect(lastShown()).toEqual({ asksForHotkey: false });
+  fireEvent.click(screen.getByRole("switch", { name: "コピーした内容の読み取り" }));
+  expect(callsOf("press_permission")).toEqual([{ permission: "readClipboard" }]);
+
+  await press("あとで");
+  expect(callsOf("leave_permissions")).toHaveLength(1);
+  expect(heading()).toBe("ホットキーで Hako を開く");
+  expect(lastShown()).toEqual({ asksForHotkey: true });
+});
+
+test("the screen stays when what is missing is given before it shows", async () => {
+  permissions = () => having(false);
+  await start();
+  await press("はじめる");
+  permissions = () => having(true);
+  await press("起動しない");
+  expect(heading()).toBe("macOS の許可を設定");
+  expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+  await pressEnter();
+  expect(heading()).toBe("ホットキーで Hako を開く");
 });
 
 test("the first screen does not fade in, as the window shows with it", async () => {
@@ -249,8 +304,8 @@ test("keys that are in use can be taken, and another can be pressed instead", as
   await goToHotkey();
   await press("ホットキーを変更");
   expect(screen.queryByRole("alert")).toBeNull();
-  refused({ hotkey: "⇧ ⌘ V", by: "launcher", app: null, replaceable: true });
-  expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はランチャーで使用中");
+  refused({ hotkey: "⇧ ⌘ V", by: "clipboardHistory", app: null, replaceable: true });
+  expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
   expect(heading()).toBe("ホットキーを変更");
   await press("置き換える");
   expect(callsOf("replace_hotkey")).toHaveLength(1);
@@ -281,7 +336,7 @@ test("while another is chosen, the keys held down show for as long as they are",
 
 test("a hotkey chosen in the settings meanwhile shows once the window has the keyboard", async () => {
   await goToHotkey();
-  kept = { ...kept, hotkeys: { launcher: "⌃ ⌥ K" } };
+  kept = { ...kept, hotkeys: { ...kept.hotkeys, launcher: "⌃ ⌥ K" } };
   fireEvent.focus(window);
   await settle();
   expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();

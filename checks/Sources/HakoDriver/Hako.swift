@@ -34,10 +34,16 @@ public final class Hako {
     public var expectedErrors: [String] = []
 
     private var running: () -> Bool
+    /// The process, where it was started by its executable.
+    private let process: Process?
 
-    private init(pid: pid_t, standardError: URL, running: @escaping () -> Bool) {
+    private init(
+        pid: pid_t, standardError: URL, process: Process? = nil,
+        running: @escaping () -> Bool
+    ) {
         self.pid = pid
         self.standardError = standardError
+        self.process = process
         self.running = running
     }
 
@@ -55,9 +61,9 @@ public final class Hako {
             process.arguments = arguments
             process.standardError = try FileHandle(forWritingTo: standardError)
             try process.run()
-            return Hako(pid: process.processIdentifier, standardError: standardError) {
-                process.isRunning
-            }
+            return Hako(
+                pid: process.processIdentifier, standardError: standardError, process: process
+            ) { process.isRunning }
         case .opened:
             try run(
                 "/usr/bin/open",
@@ -71,7 +77,7 @@ public final class Hako {
             try OldLoginItem.start(arguments)
             var started: pid_t?
             try await wait(for: "launchd starts Hako") {
-                started = try processes().first
+                started = try apps().first
                 return started != nil
             }
             guard let pid = started else { throw CheckFailure("Hako has no process") }
@@ -101,9 +107,9 @@ public final class Hako {
         let before = pid
         try await wait(
             for: what, timeout: timeout,
-            seen: "the processes of Hako: \((try? Self.processes()) ?? [])"
+            seen: "the processes of Hako: \((try? Self.apps()) ?? [])"
         ) {
-            let now = try Self.processes()
+            let now = try Self.apps()
             guard now.count == 1, let pid = now.first, pid != before else { return false }
             self.pid = pid
             running = { kill(pid, 0) == 0 }
@@ -111,18 +117,35 @@ public final class Hako {
         }
     }
 
-    /// The processes that run the app under check.
-    private static func processes() throws -> [pid_t] {
+    /// What Hako starts itself with for a moment, to have a process that reads
+    /// the clipboard, converts an image, looks for files or asks for a permission.
+    private static let helping = [
+        "--read-clipboard", "--convert-image", "--find-copied-files", "--tell-control",
+        "--ask-for-control",
+    ]
+
+    /// The processes that are the app under check, and not one that helps it.
+    private static func apps() throws -> [pid_t] {
+        try processes().filter { process in
+            !helping.contains { process.command.contains(" \($0)") }
+        }.map(\.pid)
+    }
+
+    /// The processes that run the app under check, each with its arguments.
+    private static func processes() throws -> [(pid: pid_t, command: Substring)] {
         let path = NSRegularExpression.escapedPattern(for: try HakoApp.executable().path)
         // pgrep fails when it finds none.
-        let found = (try? run("/usr/bin/pgrep", ["-f", "^\(path)"])) ?? ""
-        return found.split(separator: "\n").compactMap { pid_t($0) }
+        let found = (try? run("/usr/bin/pgrep", ["-lf", "^\(path)"])) ?? ""
+        return found.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: " ", maxSplits: 1)
+            return pid_t(parts[0]).map { ($0, parts.last ?? "") }
+        }
     }
 
     /// Kills whatever runs the app under check, so that the app can be put there
     /// anew.
     public static func killAll() throws {
-        for pid in try processes() {
+        for (pid, _) in try processes() {
             kill(pid, SIGKILL)
         }
     }
@@ -144,6 +167,21 @@ public final class Hako {
 
     func remember(pasted text: String) {
         pasted.append(text)
+    }
+
+    /// Has Hako quit as macOS does when the user logs out, and checks that it did so
+    /// without a crash. Only a Hako started by its executable tells how it ended.
+    public func quit() async throws {
+        guard let process else { throw CheckFailure("Hako was not started by its executable") }
+        try check(
+            NSRunningApplication(processIdentifier: pid)?.terminate() == true,
+            "Hako could not be asked to quit")
+        try await wait(for: "Hako quits") { !process.isRunning }
+        try check(
+            process.terminationReason == .exit && process.terminationStatus == 0,
+            "Hako did not quit but ended with"
+                + " \(process.terminationReason == .exit ? "status" : "signal")"
+                + " \(process.terminationStatus)")
     }
 
     /// Stops Hako and waits until it is gone, so that the next Hako can register
