@@ -374,12 +374,25 @@ impl Shown {
     }
 
     /// The images of a clip are now as given. Gives whether the page may show
-    /// them.
+    /// them. While the history is being read it waits, as what is read can be from
+    /// before.
     pub fn put_images(&self, id: i64, images: Vec<Stored>) -> bool {
+        let mut now = self
+            .changed
+            .wait_while(self.now(), |now| {
+                matches!(
+                    now,
+                    Now::Open {
+                        clips: Clips::Reading,
+                        ..
+                    }
+                )
+            })
+            .expect("what the page shows is never poisoned");
         let Now::Open {
             clips: Clips::Read(entries),
             ..
-        } = &mut *self.now()
+        } = &mut *now
         else {
             return false;
         };
@@ -662,6 +675,26 @@ mod tests {
         assert!(!shown.put_images(3, vec![image(9, true)]));
         shown.close();
         assert!(!shown.put_images(1, vec![image(7, true)]));
+    }
+
+    #[test]
+    fn has_the_picture_of_an_image_that_was_made_while_the_history_was_read() {
+        let shown = Arc::new(Shown::default());
+        shown.open(1, Appearance::Light);
+        let made = {
+            let shown = Arc::clone(&shown);
+            std::thread::spawn(move || shown.put_images(1, vec![image(7, true)]))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+
+        // As it was before that.
+        shown.put(1, Some(vec![images(1, vec![image(7, false)])]));
+
+        assert!(made.join().unwrap());
+        let RowOf::Images { picture, .. } = rows(shown.search("")).remove(0) else {
+            panic!("no images");
+        };
+        assert!(picture.address.is_some());
     }
 
     #[test]
