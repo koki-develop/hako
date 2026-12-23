@@ -20,6 +20,9 @@ public enum SettingsWindow: OrdinaryWindow {
         case clipboardHistory = "履歴を開く"
     }
 
+    /// The name of the button that leaves an action or an app without its hotkey.
+    public static let removesHotkey = "なしにする"
+
     public static func isWhole(_ hako: Hako) -> Bool {
         Category.allCases.contains { shows($0, in: hako) }
     }
@@ -81,11 +84,11 @@ public enum SettingsWindow: OrdinaryWindow {
         rows(in: hako).first { words(of: $0).hasPrefix("\(name) ") }
     }
 
-    /// The buttons of the group that lists the apps.
+    /// The buttons of the group that lists the apps, without those that remove a hotkey.
     private static func rows(in hako: Hako) -> [AXUIElement] {
         let groups = window(of: hako).map { all("AXGroup", in: $0) } ?? []
         let list = groups.first { words(of: $0) == Category.apps.rawValue }
-        return list.map { all("AXButton", in: $0) } ?? []
+        return list.map { all("AXButton", in: $0) }?.filter { words(of: $0) != removesHotkey } ?? []
     }
 
     /// Whether the switch for starting Hako at login is on, or nil while there is

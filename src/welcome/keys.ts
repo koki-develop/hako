@@ -1,14 +1,6 @@
 // The keys of a hotkey, one by one.
 
-export const modifiers = ["control", "option", "shift", "command"] as const;
-export type Modifier = (typeof modifiers)[number];
-
-const signs: Record<string, Modifier> = {
-  "⌃": "control",
-  "⌥": "option",
-  "⇧": "shift",
-  "⌘": "command",
-};
+import { type Modifier, modifiers, signs } from "../modifiers";
 
 export type Keys = { held: Modifier[]; last: string };
 
@@ -17,6 +9,11 @@ export type Keys = { held: Modifier[]; last: string };
 export function keysOf(hotkey: string): Keys {
   const parts = hotkey.split(" ");
   const held: Modifier[] = [];
-  while (parts.length > 1 && parts[0] in signs) held.push(signs[parts.shift() as string]);
+  while (parts.length > 1) {
+    const modifier = modifiers.find((one) => signs[one] === parts[0]);
+    if (!modifier) break;
+    held.push(modifier);
+    parts.shift();
+  }
   return { held, last: parts.join(" ") };
 }

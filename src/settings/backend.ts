@@ -27,11 +27,6 @@ export function searchAppHotkeys(query: string): Promise<{ rows: AppRow[]; compl
   return invoke("search_app_hotkeys", { query });
 }
 
-// Leaves an app without a hotkey, though none is being chosen for it.
-export function removeAppHotkey(id: AppId): Promise<void> {
-  return invoke("remove_app_hotkey", { id });
-}
-
 // Has Rust look for the apps anew. It says when they have changed.
 export function refreshItems(): Promise<void> {
   return invoke("refresh_items");

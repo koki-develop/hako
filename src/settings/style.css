@@ -247,29 +247,40 @@ button:focus-visible {
   flex: none;
 }
 
+/* As wide whatever it says, with the keys in the middle, so that nothing in it moves: the button
+   that removes it has room beside the longest. */
 .hotkey {
-  min-width: 68px;
+  box-sizing: border-box;
+  width: 130px;
   height: 24px;
-  padding: 0 10px;
   border-radius: 6px;
   background: color-mix(in srgb, CanvasText 9%, transparent);
+  word-spacing: -2px;
 }
 
 .hotkey[data-choosing="true"] {
   outline: 2px solid var(--on);
   outline-offset: -2px;
   background: transparent;
-  color: var(--quiet);
 }
 
-.hotkey[data-none="true"] {
+.hotkey[data-none="true"]:not([data-choosing="true"]) {
   background: transparent;
   color: var(--quiet);
 }
 
-/* Room for the button in it that removes the hotkey. */
-.hotkey:has(+ .cross) {
-  padding-right: 27px;
+/* Under the pointer, what can be pressed looks like it. */
+.hotkey-field:hover .hotkey:enabled:not([data-choosing="true"]),
+.app:not([data-gone]):hover .hotkey:not([data-choosing="true"]) {
+  background: color-mix(in srgb, CanvasText 18%, transparent);
+  color: CanvasText;
+}
+
+/* The button in it that removes the hotkey is always there for the Tab key and assistive
+   technology, and seen when it is of use. */
+.hotkey-field:not(:hover) .hotkey:not([data-choosing="true"]) + .cross:not(:focus-visible),
+.app:not(:hover, [data-choosing="true"], [data-gone]) > .cross:not(:focus-visible) {
+  opacity: 0;
 }
 
 .hotkey-field .cross {
@@ -377,15 +388,8 @@ button.app-line:focus-visible {
 
 .app .hotkey {
   flex: none;
-  box-sizing: border-box;
   line-height: 24px;
   text-align: center;
-}
-
-/* Under the pointer, what can be pressed looks like it. */
-.app-line:hover .hotkey[data-none="true"]:not([data-choosing="true"]) {
-  background: color-mix(in srgb, CanvasText 9%, transparent);
-  color: CanvasText;
 }
 
 /* In the hotkey, with room for it there. */
@@ -393,10 +397,6 @@ button.app-line:focus-visible {
   position: absolute;
   top: 12.5px;
   right: 17px;
-}
-
-.app:has(> .cross) .hotkey {
-  padding-right: 27px;
 }
 
 .app .in-use {

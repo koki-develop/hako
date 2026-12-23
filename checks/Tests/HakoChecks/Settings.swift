@@ -217,10 +217,13 @@ extension Checks {
                 try await Keyboard.press(.space)
                 try await SettingsWindow.waitShown(
                     .clipboardHistory, hako, "Space is pressed on it")
-                for name in ["GitHub", "履歴を開く ⇧ ⌘ V"] {
+                let hotkey = "履歴を開く ⇧ ⌘ V"
+                for name in ["GitHub", hotkey, SettingsWindow.removesHotkey] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
+                try await Keyboard.press(.tab, .maskShift)
+                try await waitFocused(hotkey, hako, "Shift+Tab is pressed")
                 try await Keyboard.press(.space)
                 try await waitChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.press(.delete)
@@ -477,13 +480,13 @@ private func firstSetting(
         )
     case .apps:
         // In the first row the name is right of the icon, and the hotkey, which no app
-        // has yet, is in the middle of the 68 points at the end.
+        // has yet, is in the middle of the 130 points at the end.
         guard let row = SettingsWindow.firstAppFrame(in: hako) else {
             throw CheckFailure("the settings list no app")
         }
         return (
             CGRect(x: row.minX + 41, y: row.midY - 8, width: 40, height: 16),
-            CGRect(x: row.maxX - 66, y: row.midY - 8, width: 40, height: 16)
+            CGRect(x: row.maxX - 97, y: row.midY - 8, width: 40, height: 16)
         )
     }
 }

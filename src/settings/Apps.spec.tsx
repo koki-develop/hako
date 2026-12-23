@@ -39,6 +39,7 @@ beforeEach(() => {
       if (command === "search_app_hotkeys") {
         return { rows: await find((args as { query: string }).query), complete };
       }
+      if (command === "remove_hotkey_of") return hotkeys;
       if (command !== "choose_hotkey") return;
       const { inUse } = args as { inUse: Channel<InUse> };
       refuse = (told) => act(() => inUse.onmessage(told));
@@ -132,7 +133,7 @@ function callsOf(command: string): Record<string, unknown>[] {
 
 function waiting(): string[] {
   return rows()
-    .filter((one) => one.textContent!.includes("キーを押してください"))
+    .filter((one) => one.textContent!.includes("キーを入力"))
     .map((one) => one.querySelector(".app-name")!.textContent!);
 }
 
@@ -235,7 +236,7 @@ test("keys the launcher has cannot be taken", async () => {
 test("a hotkey is removed while its row waits, and only one there is", async () => {
   await start();
   press(button("Safari"));
-  expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
+  expect(within(row("Safari")).queryByRole("button", { name: "なしにする" })).toBeNull();
   await end("stopped");
 
   press(button("Slack"));
@@ -249,6 +250,18 @@ test("a hotkey is removed while its row waits, and only one there is", async () 
   expect(waiting()).toEqual([]);
 });
 
+test("a hotkey is removed without its row waiting", async () => {
+  await start();
+  find = () => [app("Safari"), app("Slack"), app("Zoom")];
+  press(within(row("Slack")).getByRole("button", { name: "なしにする" }));
+  await settle();
+  expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Slack") }]);
+  expect(callsOf("choose_hotkey")).toHaveLength(0);
+  expect(listed()).toEqual(["Slackなし", "Safariなし", "Zoomなし"]);
+  expect(hotkeysChosen).toHaveBeenCalledWith(hotkeys);
+  expect(document.activeElement).toBe(button("Slack"));
+});
+
 test("an app that is gone says so, and can only lose its hotkey, with which its row goes", async () => {
   find = () => [app("Slack", "⌥ S"), gone("Zoom", "⌥ Z"), app("Safari")];
   await start();
@@ -260,7 +273,7 @@ test("an app that is gone says so, and can only lose its hotkey, with which its 
   find = () => [app("Slack", "⌥ S"), app("Safari")];
   press(within(row("Zoom")).getByRole("button", { name: "なしにする" }));
   await settle();
-  expect(callsOf("remove_app_hotkey")).toEqual([{ id: idOf("Zoom") }]);
+  expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Zoom") }]);
   expect(listed()).toEqual(["Slack⌥ S", "Safariなし"]);
   expect(document.activeElement).toBe(search());
 });

@@ -87,6 +87,12 @@ export function removeHotkey(): Promise<void> {
   return invoke("remove_hotkey");
 }
 
+// Leaves the action without a hotkey, though none is being chosen for it, and
+// answers with the hotkeys as they are then.
+export function removeHotkeyOf(action: Action | AppId): Promise<Hotkeys> {
+  return invoke<Hotkeys>("remove_hotkey_of", { action });
+}
+
 // Something macOS lets Hako do only once the user allows it.
 export type Permission = "controlApps" | "readClipboard" | "controlFinder";
 

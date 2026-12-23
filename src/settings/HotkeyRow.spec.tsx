@@ -23,6 +23,10 @@ beforeEach(() => {
   calls = [];
   mockIPC((command, args) => {
     calls.push(command);
+    if (command === "remove_hotkey_of") {
+      const { action } = args as { action: Action };
+      return { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V", [action]: null };
+    }
     if (command !== "choose_hotkey") return;
     const { inUse } = args as { inUse: Channel<InUse> };
     refuse = (told) => act(() => inUse.onmessage(told));
@@ -69,15 +73,25 @@ test("an action without a hotkey says so, and can be given one", async () => {
   const onChosen = show("clipboardHistory", null);
   expect(screen.getByRole("button", { name: "履歴を開く なし" })).toBe(field());
   press(field());
-  expect(field().textContent).toBe("キーを押してください");
+  expect(field().textContent).toBe("キーを入力");
   const chosen = { launcher: "⌥ Space", clipboardHistory: "⌥ H" };
   await end(chosen);
   expect(onChosen).toHaveBeenCalledWith(chosen);
 });
 
+test("the hotkey can be removed without waiting for keys", async () => {
+  const onChosen = show("clipboardHistory", "⇧ ⌘ V");
+  await act(async () => press(button("なしにする")!));
+  expect(calls).toEqual(["remove_hotkey_of"]);
+  expect(onChosen).toHaveBeenCalledWith({ launcher: "⌥ Space", clipboardHistory: null });
+  expect(document.activeElement).toBe(field());
+  // The second click of a double click on the button.
+  fireEvent.click(field(), { detail: 2 });
+  expect(calls).toEqual(["remove_hotkey_of"]);
+});
+
 test("the hotkey can be removed while it waits for keys", () => {
   show("clipboardHistory", "⇧ ⌘ V");
-  expect(button("なしにする")).toBeNull();
   press(field());
   press(button("なしにする")!);
   expect(calls).toEqual(["choose_hotkey", "remove_hotkey"]);
@@ -98,6 +112,7 @@ test.each<[string, string | null, boolean]>([
   ["the action always has one", "⇧ ⌘ V", true],
 ])("no hotkey can be removed when %s", (_when, hotkey, required) => {
   show("clipboardHistory", hotkey, required);
+  expect(button("なしにする")).toBeNull();
   press(field());
   expect(button("なしにする")).toBeNull();
 });
@@ -122,9 +137,30 @@ test("a press on what is said, and not on a button, stops it", () => {
   expect(calls).toEqual(["choose_hotkey", "stop_choosing_hotkey"]);
 });
 
-// Tab ends the waiting, and they are gone then with the keyboard on them.
-test("Tab goes by the buttons that are there only while it waits", () => {
+test("the keys held down show as soon as they are, and are read as nothing but waiting", () => {
+  show("clipboardHistory", "⇧ ⌘ V");
+  press(field());
+  fireEvent.keyDown(field(), { key: "Alt", altKey: true });
+  expect(field().textContent).toBe("⌥");
+  fireEvent.keyDown(field(), { key: "Shift", altKey: true, shiftKey: true });
+  expect(field().textContent).toBe("⌥ ⇧");
+  expect(screen.getByRole("button", { name: "履歴を開く キーを入力" })).toBe(field());
+  fireEvent.keyUp(field(), { key: "Alt", shiftKey: true });
+  expect(field().textContent).toBe("⇧");
+  fireEvent.keyUp(field(), { key: "Shift" });
+  expect(field().textContent).toBe("キーを入力");
+});
+
+test("keys held down while it does not wait leave the hotkey shown", () => {
+  show("clipboardHistory", "⇧ ⌘ V");
+  fireEvent.keyDown(field(), { key: "Alt", altKey: true });
+  expect(field().textContent).toBe("⇧ ⌘ V");
+});
+
+// Tab ends the waiting, and what is there only meanwhile would go with the keyboard on it.
+test("Tab reaches the button that removes the hotkey, but none while it waits", () => {
   show("launcher", "⌥ H");
+  expect(button("なしにする")!.tabIndex).toBe(0);
   press(field());
   refuse(taken);
   expect(button("置き換える")).not.toBeNull();
