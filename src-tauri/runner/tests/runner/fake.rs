@@ -408,6 +408,29 @@ fn kills_what_does_not_stop() {
     assert!(asked.elapsed() >= Duration::from_secs(5));
 }
 
+/// The hooks of the user run while Claude Code stops, and can take
+/// their time.
+#[test]
+fn kills_what_does_not_stop_after_its_settings_were_not_read() {
+    let host = Host::new();
+    host.start(
+        r#"trap '' TERM; settings '{"file":"/x","path":"y","message":"z"}'; while :; do sleep 0.05; done"#,
+    );
+    assert!(matches!(host.does_not_start(), NotStarted::Settings(_)));
+}
+
+#[test]
+fn takes_nothing_more_once_it_is_to_stop() {
+    let host = Host::new();
+    host.start("trap 'sleep 0.5; exit' TERM; settings; while :; do sleep 0.05; done");
+    host.happens();
+    host.ask(Ask::Stop);
+    host.say("a", "hello");
+
+    assert_eq!(host.next(), What::NotRunning);
+    assert!(!host.end().cut_off);
+}
+
 #[test]
 fn does_not_kill_the_next_one_for_the_last() {
     let host = Host::new();

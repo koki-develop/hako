@@ -5,7 +5,7 @@ use std::mem;
 use crate::claude::{self, Says};
 use crate::kept::Kept;
 use crate::messages::{Ended, Event, NotStarted, Numbered, Unread, What};
-use crate::process::Process;
+use crate::process::{Output, Process};
 
 #[derive(Default)]
 pub struct Conversation {
@@ -62,9 +62,9 @@ impl Conversation {
         self.happened(Event::NotStarted(NotStarted::Other(why)))
     }
 
-    /// Whether it runs, so that the line can get there.
+    /// Whether it runs, and is not to stop, so that the line can get there.
     pub fn send(&mut self, line: String) -> bool {
-        let Some(run) = &mut self.run else {
+        let Some(run) = self.run.as_mut().filter(|run| run.asked.is_none()) else {
             return false;
         };
         if let Some(id) = claude::answered(&line) {
@@ -79,22 +79,16 @@ impl Conversation {
         true
     }
 
-    /// Whether it runs, so that it is to be killed if it does not stop.
+    /// Whether it runs.
     pub fn stop(&mut self) -> bool {
         let Some(run) = &mut self.run else {
             return false;
         };
         if run.asked.is_none() {
             run.asked = Some(run.at_work.clone());
+            run.process.ask_to_stop();
         }
-        run.process.ask_to_stop();
         true
-    }
-
-    pub fn kill(&mut self) {
-        if let Some(run) = &mut self.run {
-            run.process.kill();
-        }
     }
 
     pub fn catch_up(&self, after: u64) -> What {
@@ -116,8 +110,19 @@ impl Conversation {
         self.kept.forget(through);
     }
 
-    /// Takes in a line of Claude Code, and says what there is to tell.
-    pub fn line(&mut self, line: String) -> Option<What> {
+    /// Takes in what comes from the process, and says what there is to tell.
+    pub fn came(&mut self, output: Output) -> Option<What> {
+        match output {
+            Output::Line(line) => self.line(line),
+            Output::Late => {
+                self.run.as_mut()?.process.kill();
+                None
+            }
+            Output::Closed(error) => self.closed(error),
+        }
+    }
+
+    fn line(&mut self, line: String) -> Option<What> {
         let run = self.run.as_mut()?;
         let says = Says::read(&line);
         if let Some(Says::Settings(settings)) = says {
@@ -155,8 +160,7 @@ impl Conversation {
         None
     }
 
-    /// The process is at its end.
-    pub fn closed(&mut self, error: String) -> Option<What> {
+    fn closed(&mut self, error: String) -> Option<What> {
         let run = self.run.take()?;
         let status = run.process.end();
         let event = match run.phase {

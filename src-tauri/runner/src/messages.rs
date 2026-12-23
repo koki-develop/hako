@@ -17,9 +17,9 @@ pub struct Request {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Ask {
-    /// Does nothing when the conversation runs already: two Claude Codes in one
-    /// conversation would mix up what is kept of it, and Claude Code does not
-    /// stop that itself.
+    /// Does nothing when the conversation runs already, also while it stops: two
+    /// Claude Codes in one conversation would mix up what is kept of it, and
+    /// Claude Code does not prevent that itself.
     Start(Start),
     /// A line of JSON for Claude Code, as it is. What is said has a `uuid`, or
     /// the runner cannot tell whether Claude Code got to it.
@@ -82,8 +82,8 @@ pub enum What {
         /// are in `kept` or were forgotten.
         unanswered: Vec<Numbered>,
     },
-    /// What was asked for needs a conversation that runs, or, to catch up, one
-    /// that ran.
+    /// What was asked for needs a conversation that runs and is not to stop, or,
+    /// to catch up, one that ran.
     NotRunning,
 }
 

@@ -22,15 +22,10 @@ mod process;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::Duration;
 
 use conversation::Conversation;
 use messages::{Ask, Message, Request, Start, What};
 use process::{Output, Process};
-
-/// Claude Code that was asked to stop is killed after this. The Agent SDK of
-/// Anthropic waits for as long.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Takes requests, from any thread.
 #[derive(Clone)]
@@ -64,14 +59,11 @@ impl Runner {
 /// nothing is told twice or left out.
 enum Input {
     Asked(Request),
+    /// From the process with this number.
     Came {
         conversation: String,
-        output: Output,
-    },
-    /// The process with this number had the time to stop.
-    Late {
-        conversation: String,
         process: u64,
+        output: Output,
     },
 }
 
@@ -93,27 +85,17 @@ impl All {
                 }
                 Input::Came {
                     conversation,
+                    process,
                     output,
                 } => {
+                    // The last one can still have something to say once the next
+                    // one runs.
                     let what = self
                         .conversations
                         .get_mut(&conversation)
-                        .and_then(|(_, at)| match output {
-                            Output::Line(line) => at.line(line),
-                            Output::Closed(error) => at.closed(error),
-                        });
+                        .filter(|(current, _)| *current == process)
+                        .and_then(|(_, at)| at.came(output));
                     (conversation, what)
-                }
-                Input::Late {
-                    conversation,
-                    process,
-                } => {
-                    if let Some((current, at)) = self.conversations.get_mut(&conversation)
-                        && *current == process
-                    {
-                        at.kill();
-                    }
-                    continue;
                 }
             };
             if let Some(what) = what {
@@ -128,7 +110,7 @@ impl All {
         if let Ask::Start(start) = ask {
             return self.start(name, &start);
         }
-        let Some((process, at)) = self.conversations.get_mut(name) else {
+        let Some((_, at)) = self.conversations.get_mut(name) else {
             return Some(What::NotRunning);
         };
         match ask {
@@ -139,21 +121,7 @@ impl All {
                 at.forget(through);
                 None
             }
-            Ask::Stop => {
-                if !at.stop() {
-                    return Some(What::NotRunning);
-                }
-                let late = Input::Late {
-                    conversation: name.to_string(),
-                    process: *process,
-                };
-                let inputs = self.inputs.clone();
-                thread::spawn(move || {
-                    thread::sleep(PATIENCE);
-                    let _ = inputs.send(late);
-                });
-                None
-            }
+            Ask::Stop => (!at.stop()).then_some(What::NotRunning),
         }
     }
 
@@ -162,17 +130,19 @@ impl All {
         if at.is_running() {
             return None;
         }
+        self.processes += 1;
+        *process = self.processes;
+        let number = self.processes;
         let inputs = self.inputs.clone();
         let conversation = name.to_string();
         match Process::start(start, move |output| {
             let _ = inputs.send(Input::Came {
                 conversation: conversation.clone(),
+                process: number,
                 output,
             });
         }) {
             Ok(started) => {
-                self.processes += 1;
-                *process = self.processes;
                 at.started(started);
                 None
             }
