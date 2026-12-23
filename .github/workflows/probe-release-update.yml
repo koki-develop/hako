@@ -27,7 +27,7 @@ jobs:
     env:
       PROBE_OLD: 0.6.0
       PROBE_NEW: 0.7.0
-      NEXT_RUN: "51423221196"
+      NEXT_RUN: ""
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
