@@ -7,8 +7,8 @@ extension Checks {
     /// Looks at the switcher from outside, over the windows of real apps. It fails so that
     /// it is read. Not for main.
     @Suite struct LookAtSwitcher {
-        @Test(arguments: [0, 3, 0, 3])
-        func given(_ apart: Int) async throws {
+        @Test(arguments: [true, false, true, false, true])
+        func given(_ told: Bool) async throws {
             for permission in Permission.allCases { try permission.forget() }
             defer { for permission in Permission.allCases { try? permission.forget() } }
             try await withHako(japanese + ["--login"], start: .opened) { hako in
@@ -21,15 +21,18 @@ extension Checks {
                 try await Keyboard.chord(.tab, .maskAlternate)
                 try await PermissionsWindow.waitInFront(hako, "Option+Tab shows the permissions")
                 try Permission.control.give()
-                try await pause(.seconds(apart))
+                try await pause(.seconds(3))
                 try Permission.seeScreen.give()
+                if told {
+                    try run("/usr/bin/notifyutil", ["-p", "com.apple.tcc.access.changed"])
+                }
                 try await wait(for: "both switches turn on", in: hako) {
                     PermissionsWindow.switches(of: hako) == [true, true]
                 }
                 try PermissionsWindow.close(hako)
                 try await app.activate(.red)
                 try await app.activate(.green)
-                for round in 0..<4 {
+                for round in 0..<2 {
                     try await Keyboard.hold(.maskAlternate) {
                         try await Keyboard.press(.tab, .maskAlternate)
                         try await pause(.seconds(2))
@@ -38,24 +41,13 @@ extension Checks {
                                 "\($0.scale)"
                             } ?? "no picture"
                         say(
-                            "given \(apart) apart, look \(round): \(Switcher.titles(in: hako)) \(shares)"
+                            "given, macOS told \(told), look \(round): \(Switcher.titles(in: hako)) \(shares)"
                         )
-                        if round == 0 { try show("given-\(apart)-\(UUID().uuidString.prefix(4))") }
+                        if round == 0 { try show("given-\(told)-\(UUID().uuidString.prefix(4))") }
                         try await Keyboard.press(.escape, .maskAlternate)
                     }
                     try await pause(.seconds(4))
                 }
-                let told = try run(
-                    "/usr/bin/log",
-                    [
-                        "show", "--last", "45s", "--info", "--debug", "--style", "compact",
-                        "--predicate",
-                        "subsystem == \"com.apple.TCC\" && eventMessage CONTAINS \"ScreenCapture\"",
-                    ])
-                for line in told.split(separator: "\n").filter({
-                    $0.contains("hako") || $0.contains("WindowServer")
-                })
-                .prefix(40) { say("tcc: \(line.prefix(420))") }
                 throw CheckFailure("looked at")
             }
         }
