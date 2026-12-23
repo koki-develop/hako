@@ -89,7 +89,7 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
   version = () => Promise.reject(new Error("no"));
   await start();
   expect(screen.getByText("Hako")).toBeTruthy();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("says which category is shown, in the list and over its settings", async () => {
@@ -102,15 +102,15 @@ test("asks to be shown once, when it has the settings and the version", async ()
   const settings = later<Values>();
   read = () => settings.promise;
   await start();
-  expect(callsOf("settings_ready")).toHaveLength(0);
+  expect(callsOf("window_ready")).toHaveLength(0);
 
   settings.resolve(values(true));
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 
   fireEvent.click(launchAtLogin());
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("is not shown before it has the version, with the settings there already", async () => {
@@ -118,11 +118,11 @@ test("is not shown before it has the version, with the settings there already", 
   version = () => answer.promise;
   await start();
   expect(launchAtLogin().disabled).toBe(false);
-  expect(callsOf("settings_ready")).toHaveLength(0);
+  expect(callsOf("window_ready")).toHaveLength(0);
 
   answer.resolve("0.3.0");
   await settle();
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("asks to be shown with a switch that is off and cannot be pressed when the settings cannot be read", async () => {
@@ -130,7 +130,7 @@ test("asks to be shown with a switch that is off and cannot be pressed when the 
   await start();
   expect(launchAtLogin().disabled).toBe(true);
   expect(launchAtLogin().getAttribute("aria-checked")).toBe("false");
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("a press turns the setting on at once, and another turns it off", async () => {
@@ -196,7 +196,7 @@ test("shows what was changed in System Settings once the window is in front agai
   fireEvent.focus(window);
   await settle();
   expect(isOn()).toBe(false);
-  expect(callsOf("settings_ready")).toHaveLength(1);
+  expect(callsOf("window_ready")).toHaveLength(1);
 });
 
 test("a press that brings the window to the front is not undone by what was read before it", async () => {

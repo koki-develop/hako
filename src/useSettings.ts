@@ -7,7 +7,8 @@ export type Settings = {
   read: boolean;
   // Nothing until they are read, and when they cannot be.
   values: Values | null;
-  change: (change: Change) => void;
+  // Says whether it was changed.
+  change: (change: Change) => Promise<boolean>;
   // Shows what Rust has changed already.
   changed: (now: Partial<Values>) => void;
 };
@@ -29,8 +30,9 @@ export function useSettings(): Settings {
     setRead(true);
   }, []);
 
-  // What macOS keeps can change in System Settings, and macOS does not say so:
-  // they are read again each time the window comes to the front.
+  // Another window can change them, and System Settings what macOS keeps, of
+  // which macOS does not say: they are read again each time the window comes to
+  // the front.
   useEffect(() => {
     const onFocus = () => void ask(readSettings);
     onFocus();
@@ -43,10 +45,17 @@ export function useSettings(): Settings {
   }, []);
 
   const change = useCallback(
-    (wanted: Change) => {
+    async (wanted: Change) => {
       changed(wanted);
-      // When a change fails, the settings are what they were.
-      void ask(() => changeSettings(wanted).catch(readSettings));
+      let done = true;
+      await ask(() =>
+        changeSettings(wanted).catch(() => {
+          // The settings are what they were.
+          done = false;
+          return readSettings();
+        }),
+      );
+      return done;
     },
     [ask, changed],
   );
