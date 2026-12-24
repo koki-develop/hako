@@ -155,7 +155,7 @@ extension Checks {
                 try await startChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.optionSpace()
                 try await wait(for: "the settings say what has the keys", in: hako) {
-                    (try? SettingsWindow.textFrame("⌥ Space はランチャーで使用中", in: hako)) != nil
+                    (try? SettingsWindow.textFrame("オプション スペースはランチャーで使用中", in: hako)) != nil
                 }
                 try await pressed.press()
                 try await waitHotkey(pressed.name, hako, of: .clipboardHistory)

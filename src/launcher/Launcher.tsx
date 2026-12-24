@@ -16,6 +16,7 @@ import { onItemsChanged } from "../backend";
 import { inWords, keysOf } from "../hotkey";
 import { isComposing, selectionStep } from "../keys";
 import { signs } from "../modifiers";
+import { Spoken } from "../Spoken";
 import { usePointAt } from "../usePointAt";
 import {
   type Answer,
@@ -424,21 +425,18 @@ function Item({ hit, selected }: { hit: Hit; selected: boolean }) {
   );
 }
 
-// The hotkey that does the same, key by key, and in words for VoiceOver.
+// The hotkey that does the same, key by key.
 function Hotkey({ hotkey }: { hotkey: string }) {
   const { held, last } = keysOf(hotkey);
   return (
     <>
       {/* Drawn as nothing, and read as the space between the two. */}{" "}
-      <span className="hit-hotkey">
-        <span className="unseen">{inWords(hotkey)}</span>
-        <span className="keys" aria-hidden="true">
-          {held.map((modifier) => (
-            <kbd key={modifier}>{signs[modifier]}</kbd>
-          ))}
-          <kbd>{last}</kbd>
-        </span>
-      </span>
+      <Spoken className="hit-hotkey" words={inWords(hotkey)}>
+        {held.map((modifier) => (
+          <kbd key={modifier}>{signs[modifier]}</kbd>
+        ))}
+        <kbd>{last}</kbd>
+      </Spoken>
     </>
   );
 }
