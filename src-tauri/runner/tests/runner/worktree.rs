@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
 
-use crate::host::{Folder, INSIDE, one_at_a_time};
+use crate::host::{Folder, INSIDE, one_at_a_time, write_executable};
 
 /// A clone, `hako`, of the repository `origin`, whose branch is `trunk`.
 struct Clone(Folder);
@@ -33,6 +33,10 @@ impl Clone {
         let path = self.at(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    fn write_executable(&self, path: &str, text: &str) {
+        write_executable(&self.at(path), text);
     }
 
     fn git(&self, folder: &str, arguments: &[&str]) -> String {
@@ -166,8 +170,7 @@ fn begins_from_what_is_here_when_the_remote_is_out_of_reach() {
 #[test]
 fn does_not_wait_long_for_the_remote() {
     let clone = Clone::new();
-    clone.write("slow", "#!/bin/sh\nsleep 60\n");
-    fs::set_permissions(clone.at("slow"), Permissions::from_mode(0o755)).unwrap();
+    clone.write_executable("slow", "#!/bin/sh\nsleep 60\n");
     let slow = clone.at("slow");
     clone.git(
         "hako",
@@ -309,8 +312,7 @@ fn finds_the_default_branch_again_when_the_one_it_knew_is_gone() {
 fn takes_the_name_of_the_branch_for_nothing_else() {
     let clone = Clone::new();
     let ran = clone.at("ran");
-    clone.write("run", &format!("#!/bin/sh\ntouch {}\n", ran.display()));
-    fs::set_permissions(clone.at("run"), Permissions::from_mode(0o755)).unwrap();
+    clone.write_executable("run", &format!("#!/bin/sh\ntouch {}\n", ran.display()));
     let name = format!("--upload-pack={}", clone.at("run").display());
     let branch = format!("refs/heads/{name}");
     clone.git("origin", &["update-ref", &branch, "HEAD"]);
@@ -362,8 +364,7 @@ fn runs_no_hook_of_the_repository() {
     for hook in ["post-checkout", "reference-transaction"] {
         let hook = format!("hako/.git/hooks/{hook}");
         let script = format!("#!/bin/sh\ntouch {}\nexit 1\n", ran.display());
-        clone.write(&hook, &script);
-        fs::set_permissions(clone.at(&hook), Permissions::from_mode(0o755)).unwrap();
+        clone.write_executable(&hook, &script);
     }
     clone.commit("origin", "two");
     clone.make("hako", "a1");
