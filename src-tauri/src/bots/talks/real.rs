@@ -804,6 +804,19 @@ fn the_queue_waits_while_the_conversation_is_made_shorter() {
     assert!(hako.queue.is_empty() && hako.returned.is_empty());
     let shown = hako.shown();
     assert_eq!(shown[shown.len() - 3..], ["two", "three", "fine"]);
+
+    hako.send("/compact");
+    hako.send("four");
+    hako.send("five");
+    hako.until(|hako| hako.queue.len() == 2);
+    hako.talks.read_now(&bot).unwrap();
+    hako.until(|hako| hako.queue.is_empty());
+    hako.until_idle();
+    let shown = hako.shown();
+    for text in ["four", "five"] {
+        assert_eq!(shown.iter().filter(|shown| *shown == text).count(), 1);
+    }
+    assert!(hako.returned.is_empty());
 }
 
 /// Claude Code leaves a command running for it, and says so once that is done.

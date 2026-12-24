@@ -126,23 +126,25 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
   };
   place.addEventListener("compositionstart", onStart);
   place.addEventListener("compositionend", onEnd);
+  const begin = (text: string) => {
+    view.updateState(stateOf(text));
+    onText(text);
+  };
   return {
     text: () => textOf(view.state.doc),
-    begin(text) {
-      view.updateState(stateOf(text));
-      onText(text);
-    },
+    begin,
     putAbove(text) {
-      const { doc } = view.state;
-      const tr = view.state.tr.setMeta("addToHistory", false);
-      if (textOf(doc).trim() === "") {
-        const all = tr.replaceWith(0, doc.content.size, linesOf(text));
-        view.dispatch(all.setSelection(Selection.atEnd(all.doc)).scrollIntoView());
+      if (textOf(view.state.doc).trim() === "") {
+        begin(text);
+        view.dispatch(view.state.tr.scrollIntoView());
       } else {
-        view.dispatch(tr.insert(0, linesOf(text)));
+        const tr = view.state.tr.insert(0, linesOf(text));
+        view.dispatch(tr.setMeta("addToHistory", false));
       }
     },
     focus() {
+      // It would break off a conversion.
+      if (view.hasFocus()) return;
       view.focus();
       view.dispatch(view.state.tr.scrollIntoView());
     },
