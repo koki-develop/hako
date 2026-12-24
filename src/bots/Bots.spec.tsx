@@ -1603,3 +1603,21 @@ test("keeps what came in the place of an answer, with nothing to press", async (
   expect(notices()).toEqual(["エラー400"]);
   expect(read()).not.toContain("エラー");
 });
+
+test("says what the Bot waits for in the place of what it does", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  const says = "Claude Code をダウンロードしています";
+  await now({ type: "heldUp", value: { says, soFar: "126 / 332 MB" } }, true);
+  const working = () => [...document.querySelectorAll(".working")].map((it) => it.textContent);
+  expect(working()).toEqual([`${says}126 / 332 MB`]);
+  expect(document.querySelector("main")!.dataset.empty).toBe("false");
+  const read = () => screen.getAllByRole("status").map((it) => it.textContent);
+  expect(read()).toContain(says);
+  await write("次");
+  fireEvent.click(send());
+  await settle();
+  expect(callsOf("say_to_bot")).toHaveLength(1);
+  await now({ type: "idle" }, false);
+  expect(working()).toEqual([]);
+});
