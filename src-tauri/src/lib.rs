@@ -114,6 +114,7 @@ pub fn run() {
                 Box::new(apps),
                 Box::new(system_settings),
                 Box::new(commands::Commands::new()),
+                Box::new(window_management::Actions::new()),
             ],
             usage,
         ))

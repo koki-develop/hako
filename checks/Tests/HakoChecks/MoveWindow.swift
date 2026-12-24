@@ -7,6 +7,31 @@ import Testing
 private enum Place: String, CaseIterable {
     case leftHalf, rightHalf, topHalf, bottomHalf, maximized
 
+    /// The name the launcher shows for it.
+    var name: String {
+        switch self {
+        case .leftHalf: "左半分"
+        case .rightHalf: "右半分"
+        case .topHalf: "上半分"
+        case .bottomHalf: "下半分"
+        case .maximized: "最大化"
+        }
+    }
+
+    /// Its row in the launcher, which says its hotkey too while it is selected.
+    var row: String { "\(name) ウィンドウ" }
+    var selectedRow: String {
+        let key =
+            switch self {
+            case .leftHalf: "左矢印"
+            case .rightHalf: "右矢印"
+            case .topHalf: "上矢印"
+            case .bottomHalf: "下矢印"
+            case .maximized: "リターン"
+            }
+        return "\(row) コントロール オプション \(key)"
+    }
+
     func press() async throws {
         let key: Key =
             switch self {
@@ -34,7 +59,7 @@ private enum Place: String, CaseIterable {
 }
 
 extension Checks {
-    /// Moving the window of another app with a hotkey.
+    /// Moving the window of another app with a hotkey and from the search.
     @Suite struct MoveWindow {
         @Test("each hotkey moves the window in front, also from the launcher, which it closes")
         func moves() async throws {
@@ -170,6 +195,53 @@ extension Checks {
             }
         }
 
+        @Test("each place found in the search moves the window, and the ones used come first")
+        func searched() async throws {
+            try await withPermission { hako in
+                try await TextEdit.typeInEmptyDocument("1")
+                for place in Place.allCases {
+                    try await find(place, hako)
+                    // The rest of a long press would go to TextEdit.
+                    try await Keyboard.chord(.enter, [], repeats: 5)
+                    try await Launcher.waitHidden(hako, "Enter hides the launcher")
+                    try await waitTextEdit(at: place, hako, "\(place)")
+                }
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard")
+
+                try await showLauncher(hako)
+                try await waitView(hako, "the ones used come first while nothing is typed") {
+                    view in
+                    let first = Place.allCases.first { $0.selectedRow == view.selected }
+                    let rows = Place.allCases.map { $0 == first ? $0.selectedRow : $0.row }
+                    return view.input == "" && view.first == view.selected
+                        && Set(view.names.prefix(5)) == Set(rows)
+                }
+            }
+        }
+
+        @Test(
+            "without the permission, one found in the search leads to it, and closes it once given")
+        func searchedWithoutPermission() async throws {
+            try await withPermission(given: false) { hako in
+                try await TextEdit.typeInEmptyDocument("1")
+                let before = try TextEdit.frame()
+                try await find(.leftHalf, hako, says: " 許可が必要")
+                // The rest of a long press would go to TextEdit.
+                try await Keyboard.chord(.enter, [], repeats: 5)
+                try await PermissionsWindow.waitInFront(hako, "Enter shows the permissions")
+                try check(PermissionsWindow.switches(of: hako) == [false], "one is asked for")
+                try await PermissionsWindow.giveControl(hako)
+                try await find(.leftHalf, hako)
+                try await Keyboard.press(.enter)
+                try await PermissionsWindow.waitClosed(hako, "one is chosen over them")
+                try await TextEdit.waitInFront(in: hako)
+                try check(try TextEdit.frame() == before, "the window moved unseen")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "nothing else was typed")
+            }
+        }
+
         @Test("another hotkey chosen in the settings moves the window, and the first no longer")
         func chosen() async throws {
             let pressed = Pressed.controlOptionK
@@ -201,6 +273,15 @@ private func withPermission(given: Bool = true, _ body: (Hako) async throws -> V
         try await Record.wait(
             for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")
         try await body(hako)
+    }
+}
+
+/// Types the name of the place in the launcher, which lists it first.
+private func find(_ place: Place, _ hako: Hako, says: String = "") async throws {
+    try await showLauncher(hako)
+    try await Keyboard.paste(place.name, into: hako)
+    try await waitView(hako, "\(place) is the first one") {
+        $0.input == place.name && $0.selected == "\(place.selectedRow)\(says)"
     }
 }
 

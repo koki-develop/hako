@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/koki-develop/hako/compare/v0.10.0...v0.11.0) (2026-12-24)
+
+
+### Features
+
+* move the window in front from the search of the launcher ([#171](https://github.com/koki-develop/hako/issues/171)) ([0c23264](https://github.com/koki-develop/hako/commit/0c23264c5022cc276e3565bfc6c8d0da3ead10da))
+
+
+### Bug Fixes
+
+* uninstall an app without macOS saying that it stopped Hako ([#179](https://github.com/koki-develop/hako/issues/179)) ([15ceaa9](https://github.com/koki-develop/hako/commit/15ceaa9624ed2d473469ab1df1632b3f7744b8ab))
+
 ## [0.10.0](https://github.com/koki-develop/hako/compare/v0.9.0...v0.10.0) (2026-12-24)
 
 
