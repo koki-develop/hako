@@ -35,5 +35,13 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - uses: $/.github/actions/rust-cache
+      - run: cargo test --test kept_running
+        working-directory: src-tauri
+      - run: |
+          perl -0pi -e 's/unsafe \{\s+webview\.callAsync/#[cfg(any())]\n        unsafe {\n            webview.callAsync/' src/windows/platform.rs
+          git diff
+          if cargo test --test kept_running; then exit 1; fi
+          git checkout src
+        working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
