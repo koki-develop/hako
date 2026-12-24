@@ -46,6 +46,29 @@ extension Checks {
             }
         }
 
+        /// A probe, not for main: the first press after a start, on a Mac with no time to spare.
+        @Test("the first press goes one window on while the Mac is busy")
+        func busy() async throws {
+            let busy = try (0..<2 * ProcessInfo.processInfo.activeProcessorCount).map { _ in
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
+                process.standardOutput = FileHandle.nullDevice
+                try process.run()
+                return process
+            }
+            defer { for process in busy { process.terminate() } }
+            try await withWindows([.red, .green, .blue]) { hako, app in
+                try await Keyboard.hold(.maskAlternate) {
+                    try await Keyboard.press(.tab, .maskAlternate)
+                    try await Switcher.wait(
+                        for: [.blue, .green, .red], chosen: .green, in: hako,
+                        "the windows are listed")
+                    try await Keyboard.press(.escape, .maskAlternate)
+                    try await Switcher.waitHidden(hako, "Escape hides the list")
+                }
+            }
+        }
+
         @Test("Shift goes back through the list, a click goes to a window, and Escape to none")
         func choosing() async throws {
             try await withWindows([.red, .green, .blue]) { hako, app in

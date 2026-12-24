@@ -146,10 +146,14 @@ public enum Keyboard {
     }
 
     private static func post(_ key: Key, _ flags: CGEventFlags) {
+        let clock = ContinuousClock()
+        var posted: [ContinuousClock.Instant] = []
         for down in [true, false] {
+            posted.append(clock.now)
             post(key, flags, down: down)
             usleep(30_000)
         }
+        print("probe: \(key) was held down for \(posted[0].duration(to: posted[1]))")
     }
 
     private static func post(
