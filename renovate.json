@@ -15,7 +15,10 @@
     {
       "description": "Only the versions that Anthropic calls stable",
       "matchPackageNames": ["@anthropic-ai/claude-code"],
-      "followTag": "stable"
+      "followTag": "stable",
+      "prBodyNotes": [
+        "Before merging, read what the comment on `VERSION` in `src-tauri/src/bots/claude_code.rs` names."
+      ]
     }
   ]
 }
