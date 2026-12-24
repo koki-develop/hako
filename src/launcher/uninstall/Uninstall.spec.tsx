@@ -94,7 +94,9 @@ async function tell(event: string, payload?: unknown) {
   await settle();
 }
 
-const turn = (to: string, round: number) => tell("launcher-turn", { to, round });
+// Rust turns to it as a screen chosen in the items, which the user goes back to from it.
+const turn = (to: string, round: number) =>
+  tell("launcher-turn", { to, round, back: to === "uninstall" });
 
 async function changeTo(next: Partial<Uninstalling>) {
   uninstalling = { ...SLACK, ...next };

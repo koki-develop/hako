@@ -115,8 +115,9 @@ export function launcherDrawn(): Promise<void> {
   return invoke("launcher_drawn");
 }
 
-// The screen the page is to show, and the number to say back once it does.
-export type Turn = { to: "items" | "clipboard" | "uninstall"; round: number };
+// The screen the page is to show, and the number to say back once it does. The user goes
+// `back` from it to the items when they chose it there.
+export type Turn = { to: "items" | "clipboard" | "uninstall"; round: number; back: boolean };
 
 // Rust asks the page to turn to a screen.
 export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
@@ -214,6 +215,11 @@ export function takeClip(id: number, how: How): Promise<void> {
 // The user did something else before what they chose was taken: it is not any more.
 export function stopTaking(): Promise<void> {
   return invoke("stop_taking");
+}
+
+// Goes back from the history to the items it was chosen in.
+export function leaveClipboard(): Promise<void> {
+  return invoke("leave_clipboard");
 }
 
 export function deleteClip(id: number): Promise<void> {

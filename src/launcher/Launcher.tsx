@@ -70,7 +70,8 @@ export type LauncherHandle = { empty: () => void; closeActions: () => Promise<vo
 //
 // While the page shows another screen (`showing` is false), this one stays in it
 // out of sight, so that it is there at once with its list and its icons when the
-// page turns back. The page empties it as it turns to the history.
+// page turns back. The page empties it as it turns to a screen the user does not go
+// back from.
 function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<LauncherHandle> }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
@@ -232,7 +233,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     if (event.key === "Escape") {
       event.preventDefault();
-      void hideLauncher();
+      // Held down, it was pressed in a screen that went back to this one.
+      if (!event.repeat) void hideLauncher();
       return;
     }
 

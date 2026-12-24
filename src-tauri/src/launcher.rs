@@ -102,6 +102,15 @@ pub fn show(app: &AppHandle, screen: Screen) {
     refresh(app, screen);
 }
 
+/// Shows the launcher with a screen the user chose in the items, which they go back
+/// to from it. It has shown them, so its page has drawn.
+pub fn show_from_items(app: &AppHandle, screen: Screen) {
+    if let Some(visible) = is_visible() {
+        let asked = turns(app).show_from_items(screen, visible);
+        act(app, asked);
+    }
+}
+
 fn act(app: &AppHandle, asked: Do) {
     match asked {
         Do::Show => {
@@ -180,15 +189,24 @@ pub fn is_over_a_window(app: &AppHandle) -> bool {
 /// the last, macOS gives the front and the keyboard to another app then, and the
 /// launcher would lose the keyboard to it and hide.
 pub fn show_after_a_window(app: &AppHandle, screen: Screen) {
+    after_a_window(app, move |app| show(app, screen));
+}
+
+/// The same, with a screen the user chose in the items.
+pub fn show_from_items_after_a_window(app: &AppHandle, screen: Screen) {
+    after_a_window(app, move |app| show_from_items(app, screen));
+}
+
+fn after_a_window(app: &AppHandle, show: impl FnOnce(&AppHandle) + Send + 'static) {
     let handle = app.clone();
     // Off the main thread and back, as macOS is still closing the window.
     std::thread::spawn(move || {
         let app = handle.clone();
         let asked = handle.run_on_main_thread(move || {
             if windows::is_any_open(&app) {
-                show(&app, screen);
+                show(&app);
             } else {
-                platform::once_not_in_front(move || show(&app, screen));
+                platform::once_not_in_front(move || show(&app));
             }
         });
         if let Err(error) = asked {

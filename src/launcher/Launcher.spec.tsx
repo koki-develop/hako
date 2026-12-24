@@ -1198,6 +1198,8 @@ test.each([
   // WebKit reports the key that ends a composition with keyCode 229 after
   // isComposing has already gone back to false.
   { name: "on the key that ends a composition", init: { key: "Escape", keyCode: 229 } },
+  // It was pressed in a screen that went back to this one, and is still down.
+  { name: "held down", init: { key: "Escape", repeat: true } },
 ])("keeps the launcher on Escape $name", ({ init }) => {
   render(<Launcher />);
 

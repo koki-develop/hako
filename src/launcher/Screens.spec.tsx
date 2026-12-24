@@ -189,8 +189,18 @@ async function tell(event: string, payload?: unknown) {
   await settle();
 }
 
-const turn = (to: "items" | "clipboard" | "uninstall", round: number) =>
-  tell("launcher-turn", { to, round });
+const turn = (to: "items" | "clipboard" | "uninstall", round: number, back = false) =>
+  tell("launcher-turn", { to, round, back });
+
+// Turns to the history as choosing it in the items does, with `text` typed there.
+async function chooseHistory(text: string) {
+  await start();
+  await tell("launcher-shown");
+  await type(text);
+  await turn("clipboard", 1, true);
+}
+
+const backButton = () => screen.queryByRole("button", { name: "戻る" });
 
 async function start() {
   render(<Screens />);
@@ -361,6 +371,71 @@ test("turns in place without the text typed for the items, and back without the 
   expect(document.activeElement).toBe(input());
 });
 
+test("goes back from a history chosen in the items on Escape, to the text typed there", async () => {
+  await chooseHistory("Num");
+  expect(input().placeholder).toBe("クリップボード履歴");
+  expect(input().value).toBe("");
+  await type("git");
+
+  expect(await press({ key: "Escape" })).toBe(false);
+  expect(callsOf("leave_clipboard")).toHaveLength(1);
+  expect(callsOf("hide_launcher")).toEqual([]);
+
+  await turn("items", 2);
+  expect(input().placeholder).toBe("検索");
+  expect(input().value).toBe("Num");
+  expect(rows()).toEqual(["Numbers"]);
+  expect(document.activeElement).toBe(input());
+  expect(document.body.textContent).not.toContain("git");
+});
+
+test("goes back by the button beside the input, which leaves the keyboard where it is", async () => {
+  await chooseHistory("Num");
+  const button = backButton();
+  if (!button) throw new Error("no button to go back");
+
+  // The page lets no press take the keyboard from the input.
+  expect(fireEvent.mouseDown(button)).toBe(false);
+  fireEvent.click(button);
+  await settle();
+
+  expect(callsOf("leave_clipboard")).toHaveLength(1);
+  expect(document.activeElement).toBe(input());
+});
+
+test("has no way back from a history that its hotkey opened", async () => {
+  await openHistory();
+
+  expect(backButton()).toBeNull();
+  await press({ key: "Escape" });
+  expect(callsOf("leave_clipboard")).toEqual([]);
+});
+
+test("leaves no text in the items once the launcher hides with a history chosen in them", async () => {
+  await chooseHistory("Num");
+
+  await tell("launcher-hidden");
+  await turn("items", 2);
+  await tell("launcher-shown");
+
+  expect(input().value).toBe("");
+  expect(rows()).toEqual(apps);
+});
+
+test("does nothing on Escape held down, so that the screen it goes back to stays", async () => {
+  await chooseHistory("Num");
+  await press({ key: "Escape", repeat: true });
+  expect(callsOf("leave_clipboard")).toEqual([]);
+
+  await press({ key: "Escape" });
+  await turn("items", 2);
+  // The key is still down, and repeats in the input of the items.
+  expect(await press({ key: "Escape", repeat: true })).toBe(false);
+  expect(callsOf("hide_launcher")).toEqual([]);
+  await press({ key: "Escape" });
+  expect(callsOf("hide_launcher")).toHaveLength(1);
+});
+
 test("turns back to the top of the items, however far they were scrolled", async () => {
   await start();
   await turn("clipboard", 1);
@@ -410,7 +485,8 @@ test.each(["clipboard", "uninstall"] as const)(
     await openItemActions();
     const release = hold("resize_launcher");
 
-    await turn(to, 1);
+    // Its hotkey opens the history over the actions, and an action asks to uninstall.
+    await turn(to, 1, to === "uninstall");
     expect(last("resize_launcher")).toEqual({ height: 140, below: 0 });
     expect(actions()).toEqual([]);
     expect(input().placeholder).toBe("検索");
@@ -424,7 +500,7 @@ test.each(["clipboard", "uninstall"] as const)(
 test("runs nothing with a key pressed while the window gives up the room for the actions", async () => {
   await openItemActions();
   const release = hold("resize_launcher");
-  await turn("uninstall", 1);
+  await turn("uninstall", 1, true);
 
   await press({ key: "Enter" });
   await press(COMMAND_K);

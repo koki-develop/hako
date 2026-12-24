@@ -3,7 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { loaded } from "../loaded";
 import {
   firstClips,
+  hideLauncher,
   launcherTurned,
+  leaveClipboard,
   onClipsChanged,
   onLauncherHidden,
   onLauncherShown,
@@ -25,14 +27,16 @@ const PICTURE_WAIT_MS = 100;
 
 type Screen =
   | { of: "items"; round: number }
-  | { of: "clipboard"; round: number; first: First }
+  | { of: "clipboard"; round: number; first: First; back: boolean }
   | { of: "uninstall"; round: number; first: FirstUninstall };
 
 // The screens of the launcher, one at a time in its window: the items, which the
 // page starts with, the clipboard history, and uninstalling an app. Rust says when
 // to turn to one. The
 // page turns once it has what that screen shows first, and says so: Rust shows the
-// window once that is drawn, as macOS shows it with what the page drew last.
+// window once that is drawn, as macOS shows it with what the page drew last. From a
+// screen the user chose in the items they go back to them, so what they typed there
+// stays until the window hides.
 export function Screens() {
   const [screen, setScreen] = useState<Screen>({ of: "items", round: 0 });
   const [visible, setVisible] = useState(false);
@@ -49,29 +53,23 @@ export function Screens() {
   const uninstallChanged = useRef(0);
 
   useEffect(() => {
-    async function turn({ to, round }: Turn) {
+    async function turn({ to, round, back }: Turn) {
       latest.current = round;
       if (to === "items") {
         setScreen({ of: "items", round });
         return;
       }
-      if (to === "uninstall") {
-        const changes = uninstallChanged.current;
-        const read = await readUninstall();
-        if (latest.current !== round || !read) return;
-        // The text stays, for when the user goes back.
-        await itemsRef.current?.closeActions();
-        if (latest.current !== round) return;
-        setScreen({ of: "uninstall", round, first: { changes, read } });
-        return;
-      }
-      const first = await readFirst(round, changed.current, Date.now());
-      if (latest.current !== round) return;
-      // Where the window has room for the actions it is clear, and this screen would show there.
+      const next =
+        to === "uninstall"
+          ? await readUninstalling(round, uninstallChanged.current)
+          : await readHistory(round, changed.current, back);
+      if (latest.current !== round || !next) return;
+      // Where the window has room for the actions it is clear, and the screen would show there.
       await itemsRef.current?.closeActions();
       if (latest.current !== round) return;
-      itemsRef.current?.empty();
-      setScreen({ of: "clipboard", round, first });
+      // The text stays for when the user goes back.
+      if (!back) itemsRef.current?.empty();
+      setScreen(next);
     }
 
     const listening = Promise.all([
@@ -99,7 +97,14 @@ export function Screens() {
     <div ref={rootRef}>
       <Launcher ref={itemsRef} showing={screen.of === "items"} />
       {screen.of === "clipboard" && (
-        <Clipboard key={screen.round} first={screen.first} changes={changes} visible={visible} />
+        <Clipboard
+          key={screen.round}
+          first={screen.first}
+          changes={changes}
+          visible={visible}
+          onEscape={() => void (screen.back ? leaveClipboard() : hideLauncher())}
+          back={screen.back}
+        />
       )}
       {screen.of === "uninstall" && (
         <Uninstall key={screen.round} first={screen.first} changes={uninstallChanges} />
@@ -108,13 +113,17 @@ export function Screens() {
   );
 }
 
-async function readFirst(round: number, changes: number, turnedAt: number): Promise<First> {
+// The screen of the history, with what it shows first.
+async function readHistory(round: number, changes: number, back: boolean): Promise<Screen> {
+  const turnedAt = Date.now();
   const clips = await firstClips(round);
   const latest = clips.state === "read" ? clips.clips[0] : undefined;
-  return {
-    changes,
-    turnedAt,
-    clips,
-    read: latest && { id: latest.id, clip: await readClip(latest.id, "") },
-  };
+  const read = latest && { id: latest.id, clip: await readClip(latest.id, "") };
+  return { of: "clipboard", round, back, first: { changes, turnedAt, clips, read } };
+}
+
+// The screen of the app that is uninstalled, or nothing when none is any more.
+async function readUninstalling(round: number, changes: number): Promise<Screen | undefined> {
+  const read = await readUninstall();
+  return read ? { of: "uninstall", round, first: { changes, read } } : undefined;
 }

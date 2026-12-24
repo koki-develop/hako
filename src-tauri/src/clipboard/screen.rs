@@ -124,17 +124,28 @@ pub fn toggle(app: &AppHandle) {
 }
 
 /// The user chose the history in the launcher, with the permissions given: the
-/// launcher turns to it. Chosen twice at once, it stays, and nothing shows when the
-/// user has left the launcher since.
+/// launcher turns to it, and they go back from it to what they typed. Chosen twice
+/// at once, it stays, and nothing shows when the user has left the launcher since.
 pub fn open_from_launcher(app: &AppHandle) {
     let screen = launcher::Screen::Clipboard;
     if !launcher::shows(app, launcher::Screen::Items) {
         return;
     }
     if permissions::is_open(app) {
-        permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
+        permissions::close_and(app, move |app| {
+            launcher::show_from_items_after_a_window(app, screen);
+        });
     } else {
-        launcher::show(app, screen);
+        launcher::show_from_items(app, screen);
+    }
+}
+
+/// The user goes back from the history to the items they chose it in, which are as
+/// they were.
+#[tauri::command]
+pub fn leave_clipboard(app: AppHandle) {
+    if launcher::is_at(&app, launcher::Screen::Clipboard) == Some(true) {
+        launcher::show(&app, launcher::Screen::Items);
     }
 }
 
