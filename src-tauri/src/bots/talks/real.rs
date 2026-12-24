@@ -1349,11 +1349,22 @@ fn offers_the_commands_and_skills_there_are_also_new_ones() {
     hako.until(|hako| offers(hako, "").starts_with(&["first".into()]));
     assert_eq!(hako.talks.commands(&bot).missing(), Vec::<&str>::new());
 
-    skill("another");
-    hako.until(|hako| offers(hako, "").starts_with(&["another".into(), "first".into()]));
-    hako.say("/another 0.6.0");
+    // Claude Code does not hear of one that comes after it said which there are, and before
+    // it looks for new ones. It takes a moment for that.
+    let since = Instant::now();
+    let is_new = |name: &String| name.starts_with("new");
+    let mut numbers = 1..;
+    let new = loop {
+        skill(&format!("new{}", numbers.next().unwrap()));
+        thread::sleep(Duration::from_secs(2));
+        if let Some(name) = offers(&hako, "").into_iter().find(is_new) {
+            break name;
+        }
+        assert!(since.elapsed() < LIMIT);
+    };
+    hako.say(&format!("/{new} 0.6.0"));
     let question = questions.lock().unwrap().last().unwrap().clone();
-    assert!(question.contains("This is another."), "{question}");
+    assert!(question.contains(&format!("This is {new}.")), "{question}");
 }
 
 /// An image of 30x20 and one of 40x20.

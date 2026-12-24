@@ -104,7 +104,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Bots"],
         icon: "/bots.svg",
         needed: &[],
-        is_there: bots::screen::is_on_this_mac,
+        is_there: || true,
         opens: true,
         run: |app| {
             bots::screen::open(app);
@@ -322,14 +322,8 @@ mod tests {
 
     #[cfg(feature = "bots")]
     #[test]
-    fn lists_the_bots_only_on_a_mac_that_has_them() {
-        assert!(
-            Commands::new()
-                .items
-                .iter()
-                .all(|item| item.name() != "Hako Bots")
-        );
-        let all = Commands::of(COMMANDS.iter());
+    fn finds_the_bots() {
+        let all = Commands::new();
         for (query, first) in [
             ("bots", "Hako Bots"),
             ("hako b", "Hako Bots"),
