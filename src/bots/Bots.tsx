@@ -54,7 +54,11 @@ export function Bots() {
         rows={rows}
         open={making ? null : open}
         making={making}
-        onOpen={(id) => void bots.onOpen(id)}
+        onOpen={(id) => {
+          void bots.onOpen(id);
+          // Who is open already has the same box, which the press took the keyboard from.
+          box.current?.focus();
+        }}
         onExpand={bots.onExpand}
         onMake={() => bots.onAsk(true)}
         onRename={bots.onRename}
