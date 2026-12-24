@@ -13,7 +13,7 @@ use tauri::AppHandle;
 use crate::beep::beep;
 use crate::launcher;
 use crate::permissions::{self, Permission};
-pub use actions::Actions;
+pub use actions::{Actions, item};
 use moving::{Moved, Mover, Stays};
 use platform::Front;
 pub use target::Place;

@@ -17,7 +17,7 @@ export function windowReady(): Promise<void> {
 }
 
 // Rust says so each time the items of a kind have changed, such as when it has
-// rebuilt the list of apps.
+// rebuilt the list of apps, and each time a hotkey has.
 export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("items-changed", handler);
 }

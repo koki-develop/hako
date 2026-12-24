@@ -6,7 +6,7 @@ pub mod key;
 mod listener;
 mod platform;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::slice;
 use std::sync::{Mutex, MutexGuard};
@@ -17,10 +17,12 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::beep::beep;
-use crate::items::Items;
+use crate::items::{self, Items};
 use crate::search::Searchable;
 use crate::window_management::{self, Place};
-use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, switcher, welcome};
+use crate::{
+    clipboard, commands, keyboard, launcher, opening, permissions, preferences, switcher, welcome,
+};
 use apps::{App, AppHotkeys};
 use key::{Hotkey, Keys};
 use listener::{End, Heard, Kept, Listener, Purpose};
@@ -77,6 +79,17 @@ impl Action {
             Action::MoveWindow(Place::BottomHalf) => "bottomHalfHotkey",
             Action::MoveWindow(Place::Maximized) => "maximizedHotkey",
             Action::App(_) => apps::SETTING,
+        }
+    }
+
+    /// The id of the item of the launcher that does the same, which its hotkey shows on.
+    fn item(&self) -> Option<String> {
+        match self {
+            Action::Launcher => None,
+            Action::ClipboardHistory => Some(commands::id(commands::CLIPBOARD_HISTORY)),
+            Action::Switcher => Some(commands::id(commands::SWITCH_WINDOWS)),
+            Action::MoveWindow(place) => window_management::item(*place),
+            Action::App(given) => Some(given.id()),
         }
     }
 
@@ -312,6 +325,15 @@ pub fn names(app: &AppHandle) -> Names {
             let hotkey = listener.hotkey(&action);
             (action, hotkey.map(name))
         })
+        .collect()
+}
+
+/// What the hotkeys read as that do the same as an item of the launcher, by its id. On
+/// the main thread.
+pub fn names_by_item(app: &AppHandle) -> HashMap<String, String> {
+    listener(app)
+        .hotkeys()
+        .filter_map(|(action, hotkey)| Some((action.item()?, name(hotkey))))
         .collect()
 }
 
@@ -563,7 +585,9 @@ fn answer(app: &AppHandle, asked: Asked, end: End<Action>) {
     });
 }
 
-/// Keeps the hotkeys of the actions as they are now, also when one has none.
+/// Keeps the hotkeys of the actions as they are now, also when one has none. Every
+/// change of a hotkey comes here, and the pages hear that the items changed, which show
+/// theirs.
 fn keep(app: &AppHandle, actions: &[Action]) {
     for action in actions {
         let hotkey = listener(app).hotkey(action);
@@ -575,6 +599,9 @@ fn keep(app: &AppHandle, actions: &[Action]) {
             Ok(()) => log::info!("kept what the hotkey is now: {}", action.setting()),
             Err(error) => log::error!("failed to keep the hotkey that was chosen: {error}"),
         }
+    }
+    if !actions.is_empty() {
+        items::changed(app);
     }
 }
 
@@ -619,6 +646,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::commands::Commands;
+    use crate::items::Source;
 
     fn slack() -> Action {
         serde_json::from_value(json!("app:/Applications/Slack.app")).expect("an action")
@@ -642,6 +671,39 @@ mod tests {
             ]
         );
         assert_eq!(slack().setting(), "appHotkeys");
+    }
+
+    /// Under an id the launcher does not list, the hotkey would show nowhere.
+    #[test]
+    fn a_hotkey_shows_on_the_item_that_does_the_same() {
+        let listed: Vec<String> = [
+            Commands::all().listed(),
+            window_management::Actions::new().listed(),
+        ]
+        .iter()
+        .flat_map(|listed| listed.items.iter().map(|item| item.id().to_owned()))
+        .collect();
+        let ids = Action::ALL.map(|action| action.item());
+        assert_eq!(
+            ids.each_ref().map(Option::as_deref),
+            [
+                None,
+                Some("command:clipboard-history"),
+                Some("command:switch-windows"),
+                Some("window:leftHalf"),
+                Some("window:rightHalf"),
+                Some("window:topHalf"),
+                Some("window:bottomHalf"),
+                Some("window:maximized"),
+            ]
+        );
+        for id in ids.into_iter().flatten() {
+            assert!(listed.contains(&id), "{id}");
+        }
+        assert_eq!(
+            slack().item().as_deref(),
+            Some("app:/Applications/Slack.app")
+        );
     }
 
     #[test]

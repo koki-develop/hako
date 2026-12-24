@@ -6,9 +6,11 @@ import Testing
 
 private let bold = #"{\rtf1\ansi {\b styled}}"#
 
-/// What the history is called where the text is typed, and its row in the launcher.
+/// What the history is called where the text is typed, and its selected row in the
+/// launcher, without a hotkey and with its first one.
 private let placeholder = "クリップボード履歴"
-private let row = "\(placeholder) Hako"
+private let rowAlone = "\(placeholder) Hako"
+private let row = "\(rowAlone) シフト コマンド V"
 
 extension Checks {
     /// Keeping what is copied, and opening it with Shift+Command+V and from the
@@ -49,9 +51,6 @@ extension Checks {
                 try await TextEdit.wait(toHold: "1text-copied", in: hako, "TextEdit gets it")
 
                 try await findHistory(hako)
-                try check(
-                    !Accessibility.launcher(of: hako, says: "許可が必要"),
-                    "the row says that it needs a permission")
                 guard let middle = Accessibility.middle(ofRow: row, in: hako) else {
                     throw CheckFailure("the launcher has no row of the history")
                 }
@@ -177,7 +176,7 @@ extension Checks {
                 try await holds("no keys open it", in: hako, for: .seconds(2)) {
                     Launcher.windows(of: hako).isEmpty
                 }
-                try await chooseHistory(hako)
+                try await chooseHistory(hako, in: rowAlone)
                 try await waitListed(hako) { $0.names == ["text-copied"] }
             }
         }
@@ -227,10 +226,7 @@ extension Checks {
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
                 try await TextEdit.waitInFront(in: hako)
-                try await findHistory(hako)
-                try check(
-                    Accessibility.launcher(of: hako, says: "許可が必要"),
-                    "the row does not say that it needs a permission")
+                try await findHistory(hako, in: "\(row) 許可が必要")
                 try await Keyboard.press(.enter)
                 try await waitAsked(hako, "the row in the launcher")
                 try PermissionsWindow.close(hako)
@@ -513,8 +509,8 @@ private func checkOpensNothing(_ hako: Hako) async throws {
 }
 
 /// Opens the history from its row in the launcher.
-private func chooseHistory(_ hako: Hako) async throws {
-    try await findHistory(hako)
+private func chooseHistory(_ hako: Hako, in row: String = row) async throws {
+    try await findHistory(hako, in: row)
     try await Keyboard.press(.enter)
 }
 
@@ -528,13 +524,13 @@ private func calculate(_ hako: Hako) async throws {
     }
 }
 
-/// Finds the history in the launcher.
-private func findHistory(_ hako: Hako) async throws {
+/// Finds the history in the launcher, where its row reads as `row`.
+private func findHistory(_ hako: Hako, in row: String = row) async throws {
     try await Keyboard.optionSpace()
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
     try await Keyboard.type("clipboard")
     try await waitView(hako, "the history is found first") {
-        $0.input == "clipboard" && $0.selected.hasPrefix(row)
+        $0.input == "clipboard" && $0.selected == row
     }
 }
 
