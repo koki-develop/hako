@@ -13,7 +13,7 @@ import type {
   Row,
   State,
   Tool,
-  Waiting,
+  WorkerAsks,
 } from "./backend";
 import { Bots } from "./Bots";
 
@@ -88,7 +88,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
   news.onmessage({
     bot,
     type,
-    value: { items, writing: "", state: { type: "idle" }, waiting: [] },
+    value: { items, writing: "", state: { type: "idle" }, asking: [] },
   });
 }
 
@@ -144,7 +144,7 @@ test("sends what is written with Return, and is empty then", async () => {
   expect(callsOf("keep_draft").pop()).toEqual({ id: "a", draft: "やあ\n\n元気？" });
   fireEvent.keyDown(box(), { key: "Enter" });
   await settle();
-  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "やあ\n\n元気？" }]);
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "やあ\n\n元気？", answers: false }]);
   expect(box().textContent).toBe("");
   expect(callsOf("keep_draft").pop()).toEqual({ id: "a", draft: null });
 });
@@ -174,7 +174,7 @@ test("sends with a Return that comes right after a conversion", async () => {
   expect(callsOf("say_to_bot")).toEqual([]);
   fireEvent.keyDown(box(), { key: "Enter" });
   await settle();
-  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "変換" }]);
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "変換", answers: false }]);
 });
 
 test("does not keep what was sent when another Bot is opened at once", async () => {
@@ -455,7 +455,7 @@ test("sends what is written in the place of an answer", async () => {
   await write("1 はやめて");
   fireEvent.click(send());
   await now({ type: "working" }, true);
-  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "1 はやめて" }]);
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "1 はやめて", answers: true }]);
   expect(screen.queryByRole("form")).toBeNull();
   expect(screen.queryByText("修正してほしいことを入力")).toBeNull();
 });
@@ -575,14 +575,14 @@ test("shows what was answered, and what was not with what was chosen by then", a
 });
 
 test("shows what the workers wait for below all else, each answered on its own", async () => {
-  const waits = (number: number): Waiting => ({
+  const waits = (number: number): WorkerAsks => ({
     worker: `a/w${number}`,
     title: `仕事${number}`,
     question: { ...command, id: `w${number}` },
   });
   await start();
   await asks(command);
-  news.onmessage({ bot: "a", type: "waiting", value: [waits(2), waits(1)] });
+  news.onmessage({ bot: "a", type: "asking", value: [waits(2), waits(1)] });
   await settle();
   const names = () => screen.getAllByRole("form").map((form) => form.getAttribute("aria-label"));
   expect(names()).toEqual([
@@ -601,7 +601,7 @@ test("shows what the workers wait for below all else, each answered on its own",
   expect(document.activeElement).toBe(box());
 
   fireEvent.click(yes()[2]);
-  news.onmessage({ bot: "a", type: "waiting", value: [waits(2)] });
+  news.onmessage({ bot: "a", type: "asking", value: [waits(2)] });
   await settle();
   // The next one is in its place, and was not meant.
   fireEvent.click(yes()[1]);

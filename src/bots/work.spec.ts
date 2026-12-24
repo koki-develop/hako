@@ -22,7 +22,7 @@ function work(items: Item[], { writing = "", atWork = true, answered = 0 } = {})
     writing,
     state: { type: "idle" as const },
     whole: true,
-    waiting: [],
+    asking: [],
   };
   return workOf({ ...talk, answered }, atWork);
 }

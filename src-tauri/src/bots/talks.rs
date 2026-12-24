@@ -15,18 +15,18 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 
 use hako_runner::Said;
-use hako_runner::claude::{Says, State as Doing, session};
+use hako_runner::claude::{self, Model, Says, State as Doing, session};
 use hako_runner::keep;
 use hako_runner::messages::{
-    Ask, Event, Keep, Message, NotStarted, Numbered, Request, Session, Start, Unread, What, Worker,
-    Workers,
+    Ask, Choice, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Request, Session, Start,
+    Unread, What, Worker, Workers,
 };
 use serde::Serialize;
-use serde_json::json;
 
 use super::bot::{Bot, Bots};
 use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
+use super::waiting::{self, Back, Text, Waiting};
 use super::{claude_code, hako_bots, instructions, login_shell};
 
 /// How many items the window gets at once.
@@ -49,17 +49,49 @@ pub enum Told {
         /// What came so far of the answer that is on its way.
         writing: String,
         state: State,
-        waiting: Vec<Waiting>,
+        queue: Vec<Text>,
+        runs: Box<Runs>,
+        asking: Vec<WorkerAsks>,
     },
     Changed(Vec<Change>),
     Now(State),
+    /// All that is in the queue now.
+    Queue(Vec<Text>),
+    Runs(Runs),
+    /// The user gets this back in the box to write in. It is of any Bot, and comes
+    /// until the page took it ([`Talks::took_back`]).
+    Returned(Returned),
     /// What its workers wait for answers to is now this, the newest first.
-    Waiting(Vec<Waiting>),
+    Asking(Vec<WorkerAsks>),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Returned {
+    /// Higher than the one before of the same Bot.
+    pub number: u64,
+    pub text: String,
+}
+
+/// The model of a Bot and how much effort it makes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Runs {
+    pub chosen: Choice,
+    /// What it runs with, as far as it is known.
+    pub now: Option<Now>,
+    /// What there is to choose. Nothing until Claude Code ran.
+    pub models: Vec<Model>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Now {
+    /// The `id` of a model.
+    pub model: String,
+    pub effort: Option<String>,
 }
 
 /// A worker that waits for an answer.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Waiting {
+pub struct WorkerAsks {
     /// The ID of its conversation, which takes the answer.
     pub worker: String,
     pub title: String,
@@ -176,13 +208,18 @@ struct Talk {
     workers: bool,
     /// The conversations of its workers with their titles.
     titles: HashMap<String, String>,
-    waiting: Vec<Waiting>,
+    asking: Vec<WorkerAsks>,
     /// What it waits for an answer to, the oldest first. Another agent that Claude
     /// started can ask while Claude does.
     asks: Vec<Question>,
-    /// What the user said and Claude Code did not get to, with its ID. It is said
-    /// again to the next one, when this one ends before it does.
-    unreached: Vec<(String, String)>,
+    /// What the user said and Claude Code did not get to. It is said again to the
+    /// next one, when this one ends before it does.
+    waiting: Waiting,
+    /// What the page did not take back yet.
+    returned: Vec<Returned>,
+    /// How often something was returned.
+    returns: u64,
+    runs: Runs,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -277,7 +314,9 @@ impl Talks {
             items: talk.conversation.items(None, PAGE).to_vec(),
             writing: talk.conversation.writing().into(),
             state: talk.state(),
-            waiting: talk.waiting.clone(),
+            queue: talk.waiting.queue().to_vec(),
+            runs: Box::new(talk.runs.clone()),
+            asking: talk.asking.clone(),
         };
         (self.0.tell)(id, opened);
         self.see(&mut all);
@@ -329,20 +368,115 @@ impl Talks {
         }
     }
 
-    /// The user says something, which is an answer too when the Bot waits for one.
-    /// False when it is not said, as the Bot is still at work or was not opened.
-    pub fn say(&self, id: &str, text: &str) -> io::Result<bool> {
+    /// The user says something, which is in the queue while the Bot is at work. When it
+    /// `answers` what the Bot waits for, it is read at once. False when it is not said, as
+    /// the Bot was not opened.
+    pub fn say(&self, id: &str, text: &str, answers: bool) -> io::Result<bool> {
         let said = new_uuid()?;
-        let line = json!({
-            "type": "user",
-            "uuid": said,
-            "message": { "role": "user", "content": text },
-            "parent_tool_use_id": null,
-            // Without it, it is not certain that a person said it.
-            "origin": { "kind": "human" },
-        })
-        .to_string();
+        let is_said = self.act(id, |talk, ask| {
+            let answered = if answers {
+                mem::take(&mut talk.asks)
+            } else {
+                Vec::new()
+            };
+            let waits = talk.is_at_work() && answered.is_empty();
+            let changes = if talk.waiting.say(&said, text, waits) {
+                talk.conversation.say(&said, text)
+            } else {
+                Vec::new()
+            };
+            talk.give(ask);
+            // After it, as Claude goes on with what it has once these are answered.
+            for question in answered {
+                let line = question.answer(&Answer::Reply);
+                ask(Ask::Send { line });
+            }
+            changes
+        });
+        self.start(id);
+        Ok(is_said)
+    }
 
+    /// Has the Bot read all of the queue at once, and leave what it does for that.
+    pub fn read_now(&self, id: &str) -> io::Result<()> {
+        let asked = new_uuid()?;
+        self.act(id, |talk, ask| {
+            talk.waiting.go_on();
+            talk.give(ask);
+            if talk.busy {
+                let line = waiting::read_now(&asked);
+                ask(Ask::Send { line });
+            }
+            Vec::new()
+        });
+        self.start(id);
+        Ok(())
+    }
+
+    /// Stops the Bot. What it did not read goes back to the user.
+    pub fn stop(&self, id: &str) -> io::Result<()> {
+        let asked = new_uuid()?;
+        self.act(id, |talk, ask| match talk.stage {
+            Stage::On if talk.is_at_work() => {
+                let line = talk.waiting.stop(asked);
+                ask(Ask::Send { line });
+                Vec::new()
+            }
+            Stage::Preparing => {
+                let back = talk.waiting.take_all();
+                talk.get_back(back)
+            }
+            _ => Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// Takes the text with the ID `said` out of the queue, unless the Bot reads it
+    /// before. The user gets it `back`, or does not want it any more.
+    pub fn take_out(&self, id: &str, said: &str, back: bool) -> io::Result<()> {
+        let asked = new_uuid()?;
+        self.act(id, |talk, ask| {
+            let (line, back) = talk.waiting.take_one(said, back, asked);
+            if let Some(line) = line {
+                ask(Ask::Send { line });
+            }
+            talk.get_back(back)
+        });
+        Ok(())
+    }
+
+    /// What the user gets back and the page did not take yet, by the IDs of the Bots.
+    pub fn returned(&self) -> HashMap<String, Vec<Returned>> {
+        let all = self.lock();
+        let talks = all.talks.iter();
+        let talks = talks.filter(|(_, talk)| !talk.returned.is_empty());
+        talks
+            .map(|(id, talk)| (id.clone(), talk.returned.clone()))
+            .collect()
+    }
+
+    /// The page took all back up to the one with this number.
+    pub fn took_back(&self, id: &str, number: u64) {
+        if let Some(talk) = self.lock().talks.get_mut(id) {
+            talk.returned.retain(|returned| returned.number > number);
+        }
+    }
+
+    /// The user chooses what a Bot runs with, from now on.
+    pub fn choose(&self, id: &str, choice: Choice) {
+        self.act(id, |talk, ask| {
+            let chosen = talk.runs.choose(choice).clone();
+            self.write(id, |bot| bot.runs = chosen.clone());
+            if talk.stage == Stage::On {
+                ask(Ask::Choose(chosen));
+            }
+            Vec::new()
+        });
+    }
+
+    /// Changes something of a Bot that was opened, and says whether it was. What its
+    /// Claude Code is asked for meanwhile gets there only when it runs.
+    fn act(&self, id: &str, change: impl FnOnce(&mut Talk, &dyn Fn(Ask)) -> Vec<Change>) -> bool {
         let mut all = self.lock();
         let All {
             hako_bots,
@@ -350,26 +484,17 @@ impl Talks {
             view,
             ..
         } = &mut *all;
-        let can_say = |talk: &&mut Talk| !talk.is_at_work() || !talk.asks.is_empty();
-        let Some(talk) = talks.get_mut(id).filter(can_say) else {
-            return Ok(false);
+        let Some(talk) = talks.get_mut(id) else {
+            return false;
         };
-        let asks = mem::take(&mut talk.asks);
         self.change(view, id, talk, |talk| {
-            talk.unreached.push((said.clone(), line.clone()));
-            talk.conversation.say(&said, text)
+            change(talk, &|what| {
+                if let Some((_, ask)) = &hako_bots {
+                    ask(request(id, what));
+                }
+            })
         });
-        if let (Stage::On, Some((_, ask))) = (talk.stage, hako_bots) {
-            ask(request(id, Ask::Send { line }));
-            // After it, as Claude goes on with what it has once these are answered.
-            for question in asks {
-                let line = question.answer(&Answer::Reply);
-                ask(request(id, Ask::Send { line }));
-            }
-        }
-        drop(all);
-        self.start(id);
-        Ok(true)
+        true
     }
 
     /// The user answers the question with the ID `question` in the conversation of a Bot
@@ -390,11 +515,11 @@ impl Talks {
                 return;
             };
             let is_it =
-                |waiting: &&Waiting| waiting.worker == id && waiting.question.id == question;
-            let Some(waiting) = talk.waiting.iter().find(is_it) else {
+                |asking: &&WorkerAsks| asking.worker == id && asking.question.id == question;
+            let Some(asking) = talk.asking.iter().find(is_it) else {
                 return;
             };
-            let line = waiting.question.answer(answer);
+            let line = asking.question.answer(answer);
             ask(request(id, Ask::Send { line }));
             self.change(view, bot, talk, |talk| talk.answered(id, Some(question)));
             return;
@@ -436,6 +561,8 @@ impl Talks {
             talk.workers
                 || talk.stage == Stage::Preparing
                 || talk.stage == Stage::On && (talk.is_at_work() || talk.background)
+                // It is only in here.
+                || !talk.waiting.queue().is_empty()
         })
     }
 
@@ -463,9 +590,15 @@ impl Talks {
             background: false,
             workers: false,
             titles: HashMap::new(),
-            waiting: Vec::new(),
+            asking: Vec::new(),
             asks: Vec::new(),
-            unreached: Vec::new(),
+            waiting: Waiting::default(),
+            returned: Vec::new(),
+            returns: 0,
+            runs: Runs {
+                chosen: bot.runs,
+                ..Runs::default()
+            },
         };
         // It can have been read here and there at once, and be at work already.
         let mut all = self.lock();
@@ -496,7 +629,9 @@ impl Talks {
         talk: &mut Talk,
         change: impl FnOnce(&mut Talk) -> Vec<Change>,
     ) {
-        let (state, row, waiting) = (talk.state(), talk.row.clone(), talk.waiting.clone());
+        let (state, row, returns) = (talk.state(), talk.row.clone(), talk.returns);
+        let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
+        let asking = talk.asking.clone();
         let changes = change(talk);
         let only_writes = !changes.is_empty()
             && changes
@@ -510,17 +645,30 @@ impl Talks {
             return;
         }
         let now = talk.state();
-        if view.shows(id) && now != state {
-            (self.0.tell)(id, Told::Now(now));
+        if view.shows(id) {
+            if talk.waiting.queue() != queue {
+                (self.0.tell)(id, Told::Queue(talk.waiting.queue().to_vec()));
+            }
+            if talk.runs != runs {
+                (self.0.tell)(id, Told::Runs(talk.runs.clone()));
+            }
+            if now != state {
+                (self.0.tell)(id, Told::Now(now));
+            }
+            if talk.asking != asking {
+                (self.0.tell)(id, Told::Asking(talk.asking.clone()));
+            }
         }
-        if view.shows(id) && talk.waiting != waiting {
-            (self.0.tell)(id, Told::Waiting(talk.waiting.clone()));
+        for returned in &talk.returned {
+            if returned.number > returns {
+                (self.0.tell)(id, Told::Returned(returned.clone()));
+            }
         }
 
         talk.row.last = talk.conversation.last_answer();
         talk.row.at_work = talk.is_at_work() && talk.asks.is_empty();
         talk.row.asks = talk.asks.first().map(|asks| asks.about.clone());
-        let is_new = row.at_work && !talk.row.at_work || talk.waiting.len() > waiting.len();
+        let is_new = row.at_work && !talk.row.at_work || talk.asking.len() > asking.len();
         if is_new && !(view.in_front && view.shows(id)) {
             talk.row.unread = true;
         }
@@ -654,13 +802,12 @@ impl Talks {
                     logs: logs.clone(),
                     earlier,
                 }),
+                runs: bot.runs,
             }),
         ));
-        for (_, line) in &talk.unreached {
-            ask(request(id, Ask::Send { line: line.clone() }));
-        }
         self.change(view, id, talk, |talk| {
             talk.stage = Stage::On;
+            talk.give(&|what| ask(request(id, what)));
             Vec::new()
         });
         Ok(())
@@ -684,7 +831,7 @@ impl Talks {
                 for (id, talk) in talks.iter_mut() {
                     talk.workers = false;
                     self.change(view, id, talk, |talk| {
-                        talk.waiting.clear();
+                        talk.asking.clear();
                         if talk.stage == Stage::On {
                             talk.off(Some(Failure::Ended))
                         } else {
@@ -741,6 +888,7 @@ impl Talks {
                 talk.off((!ended.asked).then_some(Failure::Ended))
             }
             Event::Output { line } => {
+                let mut changes = Vec::new();
                 match Says::read(&line) {
                     Some(Says::Is(doing)) => {
                         let idle = doing == Doing::Idle;
@@ -750,17 +898,32 @@ impl Talks {
                         }
                     }
                     Some(Says::Background(runs)) => talk.background = runs,
-                    Some(Says::Began(said) | Says::Dropped(said)) => {
-                        talk.unreached.retain(|(id, _)| *id != said);
+                    Some(Says::Began(said)) => {
+                        if let Some(text) = talk.waiting.began(&said) {
+                            changes = talk.conversation.say(&text.id, &text.text);
+                        }
                     }
                     Some(Says::Asks(id, _)) => match Question::read(id, &line) {
                         Ok(question) => talk.asks.push(question),
                         Err(line) => ask(Ask::Send { line }),
                     },
                     Some(Says::TakesBack(id)) => talk.asks.retain(|asks| asks.id != id),
+                    None => match claude::answered(&line) {
+                        Some(asked) if asked == INITIALIZED => {
+                            talk.runs.models = claude::models(&line);
+                        }
+                        Some(asked) => {
+                            let back = talk.waiting.answered(&asked, &line);
+                            changes = talk.get_back(back);
+                        }
+                        None => {}
+                    },
                     _ => {}
                 }
-                talk.conversation.take(&line)
+                let back = talk.waiting.ended_one(&line);
+                changes.extend(talk.get_back(back));
+                changes.extend(talk.conversation.take(&line));
+                changes
             }
             Event::Workers(workers) => {
                 talk.workers = workers.iter().any(|worker| worker.working);
@@ -768,6 +931,10 @@ impl Talks {
                     |worker: &Worker| (format!("{id}/w{}", worker.number), worker.title.clone());
                 talk.titles = workers.iter().map(title).collect();
                 self.write(id, |bot| bot.workers = workers);
+                Vec::new()
+            }
+            Event::Runs { model, effort } => {
+                talk.runs.now = Some(Now { model, effort });
                 Vec::new()
             }
             // That is only in the conversations of the workers.
@@ -803,9 +970,9 @@ impl Talk {
                         Ok(question) if question.about != About::Plan => {
                             let title = self.titles.get(id).cloned().unwrap_or_default();
                             let worker = id.into();
-                            self.waiting.insert(
+                            self.asking.insert(
                                 0,
-                                Waiting {
+                                WorkerAsks {
                                     worker,
                                     title,
                                     question,
@@ -842,16 +1009,16 @@ impl Talk {
 
     /// The worker does not wait for an answer to this any more, or to anything.
     fn answered(&mut self, worker: &str, question: Option<&str>) -> Vec<Change> {
-        let is_it = |waiting: &Waiting| {
-            waiting.worker == worker && question.is_none_or(|id| waiting.question.id == id)
+        let is_it = |asking: &WorkerAsks| {
+            asking.worker == worker && question.is_none_or(|id| asking.question.id == id)
         };
-        self.waiting.retain(|waiting| !is_it(waiting));
+        self.asking.retain(|asking| !is_it(asking));
         Vec::new()
     }
 
     /// Whether there is something for the user to answer.
     fn waits(&self) -> bool {
-        !self.asks.is_empty() || !self.waiting.is_empty()
+        !self.asks.is_empty() || !self.asking.is_empty()
     }
 
     fn state(&self) -> State {
@@ -867,7 +1034,25 @@ impl Talk {
     /// Whether it answers, or is about to. It is idle for a moment before it gets
     /// to what was said.
     fn is_at_work(&self) -> bool {
-        self.failure.is_none() && (self.busy || !self.unreached.is_empty())
+        self.failure.is_none() && (self.busy || self.waiting.is_any_next())
+    }
+
+    /// Gives Claude Code what it does not have yet, when there is one.
+    fn give(&mut self, ask: &dyn Fn(Ask)) {
+        if self.stage == Stage::On {
+            for line in self.waiting.give() {
+                ask(Ask::Send { line });
+            }
+        }
+    }
+
+    fn get_back(&mut self, back: Back) -> Vec<Change> {
+        if let Some(text) = back.text {
+            self.returns += 1;
+            let number = self.returns;
+            self.returned.push(Returned { number, text });
+        }
+        self.conversation.unsay(&back.shown)
     }
 
     /// Nothing of it runs any more.
@@ -877,7 +1062,26 @@ impl Talk {
         self.busy = false;
         self.background = false;
         self.asks.clear();
-        self.conversation.end_all()
+        let back = self.waiting.ended();
+        [self.get_back(back), self.conversation.end_all()].concat()
+    }
+}
+
+impl Runs {
+    fn choose(&mut self, choice: Choice) -> &Choice {
+        self.chosen = choice;
+        let mut models = self.models.iter();
+        if let Some(model) = models.find(|model| Some(&model.value) == self.chosen.model.as_ref()) {
+            // An effort that this model does not make.
+            self.chosen
+                .effort
+                .take_if(|effort| !model.efforts.contains(effort));
+            let effort = self.chosen.effort.clone();
+            let model = model.id.clone();
+            // Shown at once. Claude Code says it too, when it runs.
+            self.now = Some(Now { model, effort });
+        }
+        &self.chosen
     }
 }
 
@@ -944,6 +1148,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use hako_runner::messages::{Ended, Worker};
+    use serde_json::json;
 
     use super::*;
     use crate::bots::conversation::{Part, What as Shown};
@@ -965,6 +1170,13 @@ mod tests {
     }
 
     fn outside(sessions: &[&str], claude_code: Result<PathBuf, String>) -> Outside {
+        outside_that(sessions, move || claude_code.clone())
+    }
+
+    fn outside_that(
+        sessions: &[&str],
+        claude_code: impl Fn() -> Result<PathBuf, String> + Send + Sync + 'static,
+    ) -> Outside {
         let folder = Folder::new();
         let bots = Bots::new(folder.path());
         let bot = bots.make("Hako", 0).unwrap();
@@ -977,7 +1189,7 @@ mod tests {
         let (add, hears): (Sender<Hear>, _) = channel();
         let add = Mutex::new(add);
         let means = Means {
-            claude_code: Box::new(move || claude_code.clone()),
+            claude_code: Box::new(claude_code),
             path: Box::new(|| Ok("/opt/tools:/bin".into())),
             hako_bots: Box::new(move |hear| {
                 add.lock().unwrap().send(hear).unwrap();
@@ -1055,7 +1267,12 @@ mod tests {
         }
 
         fn say(&self, text: &str) -> bool {
-            self.talks.say(&self.bot.id, text).unwrap()
+            self.talks.say(&self.bot.id, text, false).unwrap()
+        }
+
+        /// In the place of an answer to what the Bot asks.
+        fn reply(&self, text: &str) -> bool {
+            self.talks.say(&self.bot.id, text, true).unwrap()
         }
 
         /// The next one besides [`Told::Row`].
@@ -1165,10 +1382,12 @@ mod tests {
         let hako = ready(&[]);
         hako.open();
         let empty = |state| Told::Opened {
-            waiting: Vec::new(),
             items: vec![],
             writing: String::new(),
             state,
+            queue: vec![],
+            runs: Box::default(),
+            asking: vec![],
         };
         assert_eq!(hako.told(), empty(State::Idle));
         assert_eq!(hako.told(), Told::Now(State::Preparing));
@@ -1192,9 +1411,6 @@ mod tests {
         let (said, text) = hako.sent();
         assert_eq!(text, "やあ");
         assert!(hako.talks.is_any_at_work());
-        // One at a time.
-        assert!(!hako.say("もう一つ"));
-
         hako.state(&hear, "running", session);
         assert_eq!(&hako.sessions(), std::slice::from_ref(session));
         hako.line(
@@ -1217,7 +1433,7 @@ mod tests {
             items,
             writing,
             state,
-            waiting: _,
+            ..
         } = hako.told()
         else {
             panic!();
@@ -1301,17 +1517,8 @@ mod tests {
             unread: false,
             stopped: false,
         };
-        let ended = || {
-            Event::Ended(Ended {
-                asked: false,
-                cut_off: false,
-                background: false,
-                status: String::new(),
-                error: String::new(),
-            })
-        };
         hako.happens(&hear, Event::Workers(vec![worker.clone()]));
-        hako.happens(&hear, ended());
+        hako.happens(&hear, ENDED);
         assert!(hako.talks.is_any_at_work());
         named("新");
         hako.say("やあ");
@@ -1321,7 +1528,7 @@ mod tests {
         has(&workers.arguments, "You work for \"新\", another");
         assert_eq!(workers.known, std::slice::from_ref(&worker));
 
-        hako.happens(&hear, ended());
+        hako.happens(&hear, ENDED);
         assert!(hako.talks.is_any_at_work());
         hear(Said::Over(hako_runner::Over::UnknownMessage));
         assert!(!hako.talks.is_any_at_work());
@@ -1370,12 +1577,12 @@ mod tests {
                 ),
             );
         };
-        let waiting = || {
-            let Told::Waiting(waiting) = hako.told() else {
+        let asking = || {
+            let Told::Asking(asking) = hako.told() else {
                 panic!();
             };
-            let of = |waiting: Waiting| format!("{} {}", waiting.title, waiting.question.id);
-            waiting.into_iter().map(of).collect::<Vec<_>>()
+            let of = |asking: WorkerAsks| format!("{} {}", asking.title, asking.question.id);
+            asking.into_iter().map(of).collect::<Vec<_>>()
         };
         let next = |number: u64| {
             let asked = hako.asked.try_recv().ok()?;
@@ -1385,23 +1592,23 @@ mod tests {
 
         says(1, r#"{"type":"assistant","message":{"content":[]}}"#);
         asks(1, "q1", "Bash", r#"{"command":"ls"}"#);
-        assert_eq!(waiting(), ["一つ目 q1"]);
+        assert_eq!(asking(), ["一つ目 q1"]);
         // The Bot itself goes on.
         assert!(hako.row().unread && hako.say("やあ"));
         assert_eq!(hako.sent().1, "やあ");
         asks(2, "q2", "Edit", r#"{"file_path":"/a"}"#);
         while !matches!(hako.told(), Told::Changed(_)) {}
         while hako.told() != Told::Now(State::Working) {}
-        assert_eq!(waiting(), ["二つ目 q2", "一つ目 q1"]);
+        assert_eq!(asking(), ["二つ目 q2", "一つ目 q1"]);
 
         hako.talks.answer(&id(1), "q1", &Answer::Yes);
-        assert_eq!(waiting(), ["二つ目 q2"]);
+        assert_eq!(asking(), ["二つ目 q2"]);
         assert!(matches!(next(1), Some(Ask::Send { line }) if line.contains("allow")));
         hako.talks.answer(&id(1), "q1", &Answer::No);
         says(2, r#"{"type":"control_cancel_request","request_id":"q2"}"#);
-        assert!(waiting().is_empty());
+        assert!(asking().is_empty());
         asks(1, "q3", "Bash", r#"{"command":"ls"}"#);
-        assert_eq!(waiting(), ["一つ目 q3"]);
+        assert_eq!(asking(), ["一つ目 q3"]);
         let ended = Event::Ended(Ended {
             asked: false,
             cut_off: true,
@@ -1410,7 +1617,7 @@ mod tests {
             error: String::new(),
         });
         hako.happens_in(&id(1), &hear, ended);
-        assert!(waiting().is_empty());
+        assert!(asking().is_empty());
         assert_eq!(next(1), Some(Ask::Forget { through: 1 }));
 
         // Nobody could say what is to be different.
@@ -1457,16 +1664,7 @@ mod tests {
             &hear,
             &format!(r#"{{"type":"command_lifecycle","command_uuid":"{read}","state":"started"}}"#),
         );
-        let ended = |asked| {
-            Event::Ended(Ended {
-                asked,
-                cut_off: false,
-                background: false,
-                status: String::new(),
-                error: String::new(),
-            })
-        };
-        hako.happens(&hear, ended(false));
+        hako.happens(&hear, ENDED);
         assert!(!hako.talks.is_any_at_work());
 
         hako.say("まだ");
@@ -1481,7 +1679,7 @@ mod tests {
         hako.start();
         assert_eq!([hako.sent().1, hako.sent().1], ["まだ", "次"]);
         let next = hako.hears.recv().unwrap();
-        hako.happens(&hear, ended(false));
+        hako.happens(&hear, ENDED);
         while hako.told() != Told::Now(State::Working) {}
         let settings = vec![Unread {
             file: "settings.json".into(),
@@ -1492,6 +1690,273 @@ mod tests {
         hako.happens(&next, Event::NotStarted(why));
         let failed = State::Failed(Failure::Settings(settings));
         assert_eq!(hako.told(), Told::Now(failed));
+    }
+
+    const ENDED: Event = Event::Ended(Ended {
+        asked: false,
+        cut_off: false,
+        background: false,
+        status: String::new(),
+        error: String::new(),
+    });
+
+    fn began(id: &str) -> String {
+        format!(r#"{{"type":"command_lifecycle","command_uuid":"{id}","state":"started"}}"#)
+    }
+
+    /// The Bot reads the first one, and the others are in the queue. Gives the IDs.
+    fn busy(hako: &Outside, texts: &[&str]) -> (Hear, Vec<String>) {
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        let ids = texts.iter().map(|text| {
+            assert!(hako.say(text));
+            let (id, said) = hako.sent();
+            assert_eq!(said, *text);
+            id
+        });
+        let ids: Vec<_> = ids.collect();
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&ids[0]));
+        while hako.told.try_recv().is_ok() {}
+        (hear, ids)
+    }
+
+    fn in_queue(told: &Told) -> Vec<&str> {
+        let Told::Queue(queue) = told else {
+            panic!("{told:?}");
+        };
+        queue.iter().map(|text| text.text.as_str()).collect()
+    }
+
+    impl Outside {
+        /// What Claude Code is asked for, with the ID of that.
+        fn control(&self) -> (String, serde_json::Value) {
+            let Ask::Send { line } = self.asked() else {
+                panic!();
+            };
+            let mut line: serde_json::Value = serde_json::from_str(&line).unwrap();
+            let id = line["request_id"].as_str().unwrap().into();
+            (id, line["request"].take())
+        }
+
+        fn answers(&self, hear: &Hear, request: &str, answer: &serde_json::Value) {
+            let line = json!({"type": "control_response", "response": {
+                "subtype": "success", "request_id": request, "response": answer,
+            }});
+            self.line(hear, &line.to_string());
+        }
+
+        fn queue(&self) -> Vec<String> {
+            let all = self.talks.lock();
+            let queue = all.talks[&self.bot.id].waiting.queue();
+            queue.iter().map(|text| text.text.clone()).collect()
+        }
+    }
+
+    #[test]
+    fn a_text_is_in_the_queue_until_the_bot_reads_it() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["やあ"]);
+        assert!(hako.say("もう一つ"));
+        assert_eq!(in_queue(&hako.told()), ["もう一つ"]);
+        let (id, _) = hako.sent();
+        hako.open();
+        assert!(matches!(hako.told(), Told::Opened { queue, .. } if queue.len() == 1));
+
+        // It is idle for a moment before it reads it, and that is not the end.
+        hako.state(&hear, "idle", "s");
+        assert!(
+            hako.told
+                .try_iter()
+                .all(|told| matches!(told, Told::Row(row) if row.at_work))
+        );
+        hako.line(&hear, &began(&id));
+        let Told::Changed(changes) = hako.told() else {
+            panic!();
+        };
+        assert!(matches!(&changes[..], [Change::Add { item, .. }] if item.id == id));
+        assert_eq!(in_queue(&hako.told()), [""; 0]);
+        assert_eq!(hako.told(), Told::Now(State::Idle));
+    }
+
+    #[test]
+    fn a_stop_gives_the_user_back_what_is_in_the_queue() {
+        let hako = ready(&[]);
+        let (hear, ids) = busy(&hako, &["やあ", "一", "二"]);
+        hako.talks.close();
+        hako.talks.stop(&hako.bot.id).unwrap();
+        let (request, what) = hako.control();
+        assert_eq!(what["subtype"], "interrupt");
+        for id in &ids[1..] {
+            hako.line(
+                &hear,
+                &format!(
+                    r#"{{"type":"command_lifecycle","command_uuid":"{id}","state":"cancelled"}}"#
+                ),
+            );
+        }
+        assert_eq!(hako.queue(), ["一", "二"]);
+        hako.answers(&hear, &request, &json!({"cancelled": ids[1..]}));
+        assert_eq!(hako.queue(), [""; 0]);
+
+        // Also when no window is there. It is kept until a page took it.
+        let returned = Returned {
+            number: 1,
+            text: "一\n二".into(),
+        };
+        assert_eq!(hako.told(), Told::Returned(returned.clone()));
+        assert_eq!(hako.talks.returned()[&hako.bot.id], [returned]);
+        hako.talks.took_back(&hako.bot.id, 1);
+        assert!(hako.talks.returned().is_empty());
+        hako.state(&hear, "idle", "s");
+        assert!(!hako.talks.is_any_at_work());
+
+        // There is nothing to stop.
+        hako.talks.stop(&hako.bot.id).unwrap();
+        assert!(hako.say("次"));
+        assert_eq!(hako.sent().1, "次");
+    }
+
+    #[test]
+    fn what_the_bot_was_stopped_before_it_read_leaves_the_conversation() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["前"]);
+        // It made way for the next one, which it began with then.
+        hako.say("やあ");
+        let ids = [hako.sent().0];
+        hako.line(
+            &hear,
+            r#"{"type":"result","terminal_reason":"aborted_tools","num_turns":2,"queued_turn_count":1}"#,
+        );
+        hako.line(&hear, &began(&ids[0]));
+        while hako.told.try_recv().is_ok() {}
+        hako.talks.stop(&hako.bot.id).unwrap();
+        let (request, _) = hako.control();
+        hako.answers(&hear, &request, &json!({"cancelled": []}));
+        hako.line(
+            &hear,
+            r#"{"type":"result","is_error":true,"terminal_reason":"aborted_streaming","num_turns":0}"#,
+        );
+        let gone = Change::Remove(ids[0].clone());
+        assert_eq!(hako.told(), Told::Changed(vec![gone]));
+        assert!(matches!(hako.told(), Told::Returned(back) if back.text == "やあ"));
+    }
+
+    #[test]
+    fn has_the_queue_read_now_and_gives_one_of_it_back() {
+        let hako = ready(&[]);
+        let (hear, ids) = busy(&hako, &["やあ", "一", "二"]);
+        hako.talks.take_out(&hako.bot.id, &ids[1], true).unwrap();
+        let (request, what) = hako.control();
+        assert_eq!(what["message_uuid"], json!(ids[1]));
+        hako.answers(&hear, &request, &json!({"cancelled": true}));
+        assert_eq!(in_queue(&hako.told()), ["二"]);
+        assert!(matches!(hako.told(), Told::Returned(back) if back.text == "一"));
+
+        hako.talks.read_now(&hako.bot.id).unwrap();
+        let (_, what) = hako.control();
+        assert_eq!(what, json!({"subtype": "interrupt", "send_now": true}));
+        assert_eq!(hako.queue(), ["二"]);
+    }
+
+    /// Opening the Bot, or Hako Bots coming back, sends nothing by itself.
+    #[test]
+    fn the_queue_stays_when_claude_code_ends_and_is_sent_once_the_user_says_so() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["やあ", "一", "二"]);
+        hako.happens(&hear, ENDED);
+        assert_eq!(hako.told(), Told::Now(State::Failed(Failure::Ended)));
+        // An update would lose it.
+        assert!(hako.talks.is_any_at_work());
+        hako.open();
+        hako.start();
+        while hako.told() != Told::Now(State::Idle) {}
+        assert_eq!(hako.queue(), ["一", "二"]);
+        assert!(!hako.talks.rows().unwrap()[0].at_work);
+
+        hako.talks.read_now(&hako.bot.id).unwrap();
+        assert_eq!([hako.sent().1, hako.sent().1], ["一", "二"]);
+        assert_eq!(hako.told(), Told::Now(State::Working));
+
+        hako.happens(&hear, ENDED);
+        assert!(hako.say("三"));
+        hako.start();
+        let sent = [hako.sent().1, hako.sent().1, hako.sent().1];
+        assert_eq!(sent, ["一", "二", "三"]);
+    }
+
+    #[test]
+    fn a_stop_while_claude_code_is_on_its_way_gives_all_back() {
+        let (go, wait) = channel::<()>();
+        let wait = Mutex::new(wait);
+        let hako = outside_that(&[], move || {
+            let _ = wait.lock().unwrap().recv();
+            Ok("/claude".into())
+        });
+        hako.open();
+        assert!(hako.say("やあ") && hako.say("一"));
+        hako.talks.stop(&hako.bot.id).unwrap();
+        assert!(
+            matches!(&hako.talks.returned()[&hako.bot.id][..], [back] if back.text == "やあ\n一")
+        );
+        drop(go);
+        hako.start();
+        assert!(hako.say("次"));
+        assert_eq!(hako.sent().1, "次");
+    }
+
+    #[test]
+    fn runs_with_what_the_user_chose_and_says_what_there_is_to_choose() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["やあ"]);
+        let model = |value: &str, id: &str, efforts: &[&str]| json!({"value": value, "resolvedModel": id, "displayName": "x", "supportedEffortLevels": efforts});
+        hako.answers(
+            &hear,
+            INITIALIZED,
+            &json!({
+                "account": {"email": "a@a.example"},
+                "models": [model("opus", "claude-opus", &["low", "max"]), model("haiku", "claude-haiku", &[])],
+            }),
+        );
+        assert!(matches!(hako.told(), Told::Runs(runs) if runs.models.len() == 2));
+        let now = |model: &str, effort: Option<&str>| {
+            let (model, effort) = (model.into(), effort.map(String::from));
+            Some(Now { model, effort })
+        };
+        let (model, effort) = ("claude-sonnet".into(), None);
+        hako.happens(&hear, Event::Runs { model, effort });
+        assert!(matches!(hako.told(), Told::Runs(runs) if runs.now == now("claude-sonnet", None)));
+
+        let choice = |model: &str, effort: Option<&str>| Choice {
+            model: Some(model.into()),
+            effort: effort.map(String::from),
+        };
+        // The second one makes no such effort.
+        for (asked, chosen, runs_with) in [
+            (
+                choice("opus", Some("max")),
+                choice("opus", Some("max")),
+                now("claude-opus", Some("max")),
+            ),
+            (
+                choice("haiku", Some("max")),
+                choice("haiku", None),
+                now("claude-haiku", None),
+            ),
+        ] {
+            hako.talks.choose(&hako.bot.id, asked);
+            let Told::Runs(runs) = hako.told() else {
+                panic!();
+            };
+            assert_eq!((&runs.chosen, runs.now), (&chosen, runs_with));
+            assert_eq!(hako.asked(), Ask::Choose(chosen.clone()));
+            assert_eq!(hako.bots.all().unwrap().unwrap()[0].runs, chosen);
+        }
+
+        hako.happens(&hear, ENDED);
+        assert!(hako.say("次"));
+        assert_eq!(hako.start().runs, choice("haiku", None));
     }
 
     #[test]
@@ -1570,7 +2035,6 @@ mod tests {
         );
         assert_eq!(hako.told(), Told::Now(State::Working));
         assert_eq!((row().at_work, row().asks), (true, None));
-        assert!(!hako.say("まだ"));
 
         // Seen, it is not forgotten.
         asks("2");
@@ -1583,11 +2047,15 @@ mod tests {
         assert!(answered().contains("interrupt"));
         while hako.told() != Told::Now(State::Working) {}
 
-        // Something said answers all of them.
+        // What is said before the user sees them answers none, and what is said after
+        // that all of them.
         asks("3");
         asks("4");
         assert!(asked("3"));
-        assert!(hako.say("やめて"));
+        assert!(hako.say("まだ"));
+        assert_eq!(hako.sent().1, "まだ");
+        assert_eq!(row().asks, Some(About::Run));
+        assert!(hako.reply("やめて"));
         assert_eq!(hako.sent().1, "やめて");
         for id in ["3", "4"] {
             let line = answered();
@@ -1687,7 +2155,7 @@ mod tests {
         let folder = Folder::new();
         let talks = Talks::new(folder.path(), folder.path(), |_, told| panic!("{told:?}"));
         assert!(talks.open("none").is_err());
-        assert!(!talks.say("none", "やあ").unwrap());
+        assert!(!talks.say("none", "やあ", false).unwrap());
         assert_eq!(talks.output("none", "1"), None);
     }
 }

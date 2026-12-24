@@ -102,8 +102,8 @@ export function useBots() {
     void keepDraft(id, text);
   }, []);
 
-  const say = useCallback(async (id: string, text: string) => {
-    const said = await sayToBot(id, text);
+  const say = useCallback(async (id: string, text: string, answers: boolean) => {
+    const said = await sayToBot(id, text, answers);
     // Its box can be gone by now, and not empty itself.
     if (said) {
       setNow((now) =>

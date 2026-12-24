@@ -103,7 +103,7 @@ export type Question = {
 };
 
 // What a worker waits for an answer to, which goes to its conversation.
-export type Waiting = { worker: string; title: string; question: Question };
+export type WorkerAsks = { worker: string; title: string; question: Question };
 
 export type Answer =
   | { type: "yes" }
@@ -129,11 +129,16 @@ export type State =
 // opened last, and starts with `opened`.
 export type News = { bot: string } & (
   | { type: "row"; value: Row }
-  | { type: "opened"; value: { items: Item[]; writing: string; state: State; waiting: Waiting[] } }
+  | {
+      type: "opened";
+      value: { items: Item[]; writing: string; state: State; asking: WorkerAsks[] };
+    }
   | { type: "changed"; value: Change[] }
   | { type: "now"; value: State }
   // The newest first.
-  | { type: "waiting"; value: Waiting[] }
+  | { type: "asking"; value: WorkerAsks[] }
+  // What the window does not show yet.
+  | { type: "queue" | "runs" | "returned" }
 );
 
 export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
@@ -161,10 +166,10 @@ export function botsInFront(inFront: boolean): Promise<void> {
   return inTurn("bots_in_front", { inFront });
 }
 
-// Answers with whether it was said: a Bot that is at work takes nothing. One that waits
-// for an answer goes by this instead.
-export function sayToBot(id: string, text: string): Promise<boolean> {
-  return inTurn("say_to_bot", { id, text });
+// Answers with whether it was said. A Bot that is at work reads it when it gets to it, or
+// at once when it `answers` what the Bot waits for.
+export function sayToBot(id: string, text: string, answers: boolean): Promise<boolean> {
+  return inTurn("say_to_bot", { id, text, answers });
 }
 
 // `id` is of the Bot or of its worker that asks.

@@ -21,7 +21,7 @@ import {
   type Choice,
   type Part,
   type Question,
-  type Waiting,
+  type WorkerAsks,
 } from "./backend";
 import { answersOf, type Choosing } from "./choosing";
 import { Decided } from "./Decided";
@@ -166,7 +166,7 @@ export function Conversation({
     if (output) onOpened((opened) => openedOne(opened, step, output));
   };
 
-  const asking = [...(question ? [question] : []), ...talk.waiting.map(({ question }) => question)];
+  const asking = [...(question ? [question] : []), ...talk.asking.map(({ question }) => question)];
   const order = asking.map(({ id }) => id).join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const work = workOf(talk, atWork);
@@ -220,7 +220,7 @@ export function Conversation({
                 onBack={onBack}
               />
             )}
-            {talk.waiting.map(({ worker, title, question }) => (
+            {talk.asking.map(({ worker, title, question }) => (
               <Asking
                 key={question.id}
                 question={question}
@@ -234,7 +234,7 @@ export function Conversation({
         )}
       </div>
       <ReadOut text={plain(lastAnswer(talk.items))} />
-      <ReadOut text={question ? sentence(question.about) : waits(talk.waiting)} />
+      <ReadOut text={question ? sentence(question.about) : waits(talk.asking)} />
     </div>
   );
 }
@@ -243,7 +243,7 @@ function bottomOf({ offsetTop, offsetHeight }: HTMLElement): number {
   return offsetTop + offsetHeight;
 }
 
-function waits([newest]: Waiting[]): string {
+function waits([newest]: WorkerAsks[]): string {
   return newest ? `「${newest.title}」${wish(newest.question.about)}` : "";
 }
 
