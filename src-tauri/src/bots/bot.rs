@@ -38,22 +38,44 @@ pub struct Bot {
 }
 
 /// The name of a Bot is part of what Claude Code is told, so it is short and on one
-/// line: a text that is pasted there cannot pass for instructions.
+/// line, and all of it can be seen: a text that is pasted there is none that Claude
+/// could follow without the user knowing of it.
 const NAME_LENGTH: usize = 40;
 
-/// `text` as the name of a Bot. It is counted in what the eye sees as one
-/// character, and what is on no line, or changes the direction of a text, becomes
-/// a space.
+/// The most that one character of a name is made of. An emoji of a family with the
+/// colors of their skin has 11.
+const CHARACTER_LENGTH: usize = 16;
+
+/// `text` as the name of a Bot, which is empty when there is nothing to see. The
+/// length is counted in what the eye sees as one character.
 pub fn name(text: &str) -> String {
-    let is_space = |char: char| {
-        char.is_control()
-            || matches!(char, '\u{2028}' | '\u{2029}')
-            || matches!(char, '\u{61c}' | '\u{200e}' | '\u{200f}')
-            || matches!(char, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    let mut line = String::new();
+    for char in text.chars() {
+        match char {
+            // On no line, or they change the direction of the text.
+            _ if char.is_control() => line.push(' '),
+            '\u{2028}' | '\u{2029}' => line.push(' '),
+            '\u{61c}' | '\u{200e}' | '\u{200f}' => line.push(' '),
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => line.push(' '),
+            // Nobody sees them.
+            '\u{ad}' | '\u{180e}' | '\u{200b}' | '\u{2060}'..='\u{2065}' | '\u{feff}' => {}
+            '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}' => {}
+            // They say how the one before looks, so there is one at most.
+            _ if is_variation(char) && line.chars().last().is_none_or(is_variation) => {}
+            _ => line.push(char),
+        }
+    }
+    let seen = |character: &&str| {
+        let is_joiner = |char| matches!(char, '\u{200c}' | '\u{200d}') || is_variation(char);
+        character.chars().count() <= CHARACTER_LENGTH && !character.chars().all(is_joiner)
     };
-    let line = text.replace(is_space, " ");
-    let short: String = line.trim().graphemes(true).take(NAME_LENGTH).collect();
+    let characters = line.trim().graphemes(true).filter(seen);
+    let short: String = characters.take(NAME_LENGTH).collect();
     short.trim_end().into()
+}
+
+fn is_variation(char: char) -> bool {
+    matches!(char, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
 }
 
 /// The Bots in the folder `bots` of Hako's data folder.
@@ -215,6 +237,12 @@ mod tests {
             (&"a".repeat(41), &"a".repeat(40)),
             (&format!("{} b", "a".repeat(39)), &"a".repeat(39)),
             ("\n", ""),
+            ("❤️葛󠄀👩🏽‍❤️‍💋‍👨🏽", "❤️葛󠄀👩🏽‍❤️‍💋‍👨🏽"),
+            // What cannot be seen.
+            ("\u{200b}\u{feff}\u{3164}\u{200d}", ""),
+            ("🏴\u{e0072}\u{e006d}", "🏴"),
+            ("a\u{fe01}\u{fe02}\u{e0101}", "a\u{fe01}"),
+            (&format!("b{}c", "\u{301}".repeat(100)), "c"),
         ] {
             assert_eq!(name(text), shown);
         }

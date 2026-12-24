@@ -49,6 +49,9 @@ pub struct Line {
     /// In its place when there is no such command here.
     #[serde(rename = "local_command_outcome")]
     pub no_command: Option<IgnoredAny>,
+    /// The same at the end of a turn, with what came out.
+    pub local_command: Option<String>,
+    pub result: Option<Text>,
     /// The ID of what the user said, when it was such a command.
     #[serde(rename = "submitUuid")]
     pub submitted: Option<String>,

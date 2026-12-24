@@ -126,7 +126,7 @@ struct Said {
 impl Conversation {
     /// Reads what Claude Code keeps. `/clear` starts a new file, so there can be
     /// several, the oldest first. When one is gone, the conversation starts after
-    /// it.
+    /// it. What was on its way when Claude Code ended is so still, until `end_all`.
     ///
     /// It takes a moment when it is long, so it is not for the main thread.
     pub fn kept(files: &[PathBuf]) -> io::Result<Conversation> {
@@ -152,17 +152,16 @@ impl Conversation {
             }
         }
         conversation.waited.clear();
-        // Whatever it was in the middle of ended with it.
-        conversation.end_all();
         Ok(conversation)
     }
 
     /// Up to `count` items: the last ones, or the ones before the one with the ID
-    /// `before`.
+    /// `before`. None when that one is no more.
     pub fn items(&self, before: Option<&str>, count: usize) -> &[Item] {
-        let end = before
-            .and_then(|id| self.position(id))
-            .unwrap_or(self.items.len());
+        let end = match before {
+            Some(id) => self.position(id).unwrap_or(0),
+            None => self.items.len(),
+        };
         &self.items[end.saturating_sub(count)..end]
     }
 
@@ -211,7 +210,11 @@ impl Conversation {
         let kind = serde_json::from_str::<Kind>(text);
         let line = kind.and_then(|kind| {
             Ok(match (kind.r#type.as_str(), kind.subtype.as_deref()) {
-                ("user" | "assistant" | "stream_event" | "attachment" | "queue-operation", _)
+                (
+                    "user" | "assistant" | "stream_event" | "attachment" | "queue-operation"
+                    | "result",
+                    _,
+                )
                 | ("system", Some("local_command")) => {
                     Some((kind.r#type, serde_json::from_str::<Line>(text)?))
                 }
@@ -252,8 +255,20 @@ impl Conversation {
                     let what = What::Said { parts };
                     self.add(line.submitted, line.timestamp, what, changes);
                 } else {
-                    let text = between(&text, "local-command-stdout").unwrap_or_default();
+                    let text = between(&text, "local-command-stdout")
+                        .or_else(|| between(&text, "local-command-stderr"))
+                        .unwrap_or_default();
                     self.printed(line.uuid, line.timestamp, text, changes);
+                }
+            }
+            ("result", _) => {
+                // The turn is over, also when a hook kept one of the texts that
+                // waited together from Claude and the last did not come.
+                self.said = Said::default();
+                // What a skill with an agent of its own says is nowhere else.
+                if line.local_command.as_deref() == Some("custom") {
+                    let text = line.result.unwrap_or_default().0;
+                    self.printed(line.uuid, line.timestamp, &text, changes);
                 }
             }
             ("attachment", _) => {
@@ -620,6 +635,10 @@ fn apart(content: &Content, count: usize, waited: &[String]) -> Option<Vec<Strin
 /// The `count` ones of `waited`, in their order, that make up `text`.
 fn find(text: &str, count: usize, waited: &[String]) -> Option<Vec<String>> {
     waited.iter().enumerate().find_map(|(at, next)| {
+        // The same text again would not do either.
+        if waited[..at].contains(next) {
+            return None;
+        }
         let rest = text.strip_prefix(next.as_str())?;
         if count == 1 {
             return rest.is_empty().then(|| vec![next.clone()]);
@@ -1005,6 +1024,7 @@ mod tests {
         assert_eq!(work.items(Some(&all[4].id), 3), &all[1..4]);
         assert_eq!(work.items(Some(&all[1].id), 3), &all[..1]);
         assert_eq!(work.items(None, 1000), &all[..]);
+        assert_eq!(work.items(Some("gone"), 3), &[]);
         assert_eq!(Conversation::default().items(None, 5), &[]);
     }
 
@@ -1166,6 +1186,26 @@ mod tests {
         ] {
             assert_eq!(output(error, &text), Some(Output::Text(shown.into())));
         }
+    }
+
+    #[test]
+    fn shows_what_a_command_printed_when_it_failed_and_what_a_skill_said() {
+        let failed = r#"{"type":"system","subtype":"local_command","uuid":"1","content":"<local-command-stderr>a</local-command-stderr>"}"#;
+        let result = |command| {
+            format!(r#"{{"type":"result","uuid":"2","local_command":"{command}","result":"b"}}"#)
+        };
+        let (_, page) = followed([failed, &result("context"), &result("custom")]);
+        assert_eq!(words(&page), ["printed a", "printed b"]);
+    }
+
+    #[test]
+    fn a_text_that_never_got_to_claude_does_no_harm_to_the_next_one() {
+        let (_, page) = followed([
+            say("1", "", r#""a""#).as_str(),
+            r#"{"type":"result","uuid":"2","result":""}"#,
+            &say("3", AT, r#"[{"type":"text","text":"b"}]"#),
+        ]);
+        assert_eq!(words(&page), ["> a", "> b"]);
     }
 
     #[test]

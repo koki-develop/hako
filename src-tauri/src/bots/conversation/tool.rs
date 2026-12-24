@@ -216,8 +216,10 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
         return None;
     }
     if matches!(tool, Tool::Edit { .. } | Tool::Write { .. }) && outcome == Outcome::Done {
-        // Claude Code does not say what changed in a notebook.
-        return line::read::<Edited>(&line.tool_use_result).map(changes);
+        // Claude Code does not say what changed in a notebook, or when it is a lot.
+        return line::read::<Edited>(&line.tool_use_result)
+            .map(changes)
+            .filter(|output| !matches!(output, Output::Changes { created: false, hunks } if hunks.is_empty()));
     }
     if matches!(tool, Tool::Run { .. })
         && let Some(ran) = line::read::<Ran>(&line.tool_use_result)
