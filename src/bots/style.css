@@ -188,7 +188,7 @@ aside {
 
 main {
   /* How wide a scroll bar is that always shows, which does not fade out. */
-  --scroller: 16px;
+  --scroller: 11px;
   position: relative;
   container-type: inline-size;
   flex: 1;
