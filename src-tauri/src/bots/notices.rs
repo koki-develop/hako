@@ -163,8 +163,10 @@ fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex
                     new.numbers.remove(&notice.id);
                 }
                 drop(new);
-                if may_show && is_wanted {
-                    center.show(&notice);
+                match (is_wanted, may_show) {
+                    (true, true) => center.show(&notice),
+                    (true, false) => log::info!("a notice did not show, as Hako may not"),
+                    _ => {}
                 }
             }
             Task::Remove(ids) => center.remove(&ids),

@@ -400,7 +400,8 @@ impl Conversation {
         changes
     }
 
-    /// Once, and only when Claude did go on.
+    /// Once, and only when Claude did go on. Claude Code does not keep it, so it is only
+    /// there until the conversation is read again.
     fn says_that_it_pays(&mut self, kind: &str, line: &Line, changes: &mut Vec<Change>) {
         if line.is_api_error_message {
             self.pays = None;
@@ -927,10 +928,8 @@ impl Conversation {
         if !self.ids.insert(item.id.clone()) {
             return;
         }
-        if let What::Said { parts } = &item.what
-            && before.is_none()
-        {
-            self.signed_in(parts, changes);
+        if before.is_none() {
+            self.signed_in(&item.what, changes);
         }
         if item.what.is_words() {
             self.words += 1;
@@ -941,37 +940,31 @@ impl Conversation {
         changes.push(Change::Add { item, before });
     }
 
-    /// The user goes on after they were not signed in. That is not worth a line any more,
-    /// and what is said again is there only once.
-    fn signed_in(&mut self, parts: &[Part], changes: &mut Vec<Change>) {
+    /// Something comes after the line that says that the user is not signed in, which is
+    /// not worth a line any more. What is said again right after it is there only once.
+    fn signed_in(&mut self, next: &What, changes: &mut Vec<Change>) {
         if !self.trouble().is_some_and(Trouble::is_signed_out) {
             return;
         }
-        let from = self.unread_from();
-        let is_again =
-            matches!(&self.items[from].what, What::Said { parts: first } if first == parts);
-        let from = if is_again { from } else { self.items.len() - 1 };
+        let from = self.items.len() - 1;
+        let is_again = |last: &Item| matches!(next, What::Said { .. }) && last.what == *next;
+        let from = match from.checked_sub(1) {
+            Some(before) if is_again(&self.items[before]) => before,
+            _ => from,
+        };
         for item in self.items.split_off(from) {
             changes.push(Change::Remove(item.id));
         }
     }
 
-    /// Where that begins which the user said right before the last item, or that item.
-    fn unread_from(&self) -> usize {
-        let last = self.items.len().saturating_sub(1);
-        let is_said = |item: &&Item| matches!(item.what, What::Said { .. });
-        last - self.items[..last].iter().rev().take_while(is_said).count()
-    }
-
-    /// What the user said right before the last item, as they typed it.
-    pub fn unread(&self) -> Vec<Vec<Part>> {
-        let last = self.items.len().saturating_sub(1);
-        let said = self.items[self.unread_from()..last].iter();
-        said.map(|item| match &item.what {
-            What::Said { parts } => said::typed(parts),
-            _ => Vec::new(),
-        })
-        .collect()
+    /// What the user said right before the last item, as they typed it. Claude has what they
+    /// said before that too, and sees that there is no answer to it.
+    pub fn unread(&self) -> Option<Vec<Part>> {
+        let last = self.items.len().checked_sub(2)?;
+        match &self.items[last].what {
+            What::Said { parts } => Some(said::typed(parts)),
+            _ => None,
+        }
     }
 
     /// Where the item with this ID is. The ones asked for are near the end.
@@ -1663,24 +1656,26 @@ mod tests {
         say(&mut talk, "/a 一 二");
         say(&mut talk, "三");
         talk.take(&out("o1"));
-        assert_eq!(talk.unread(), [["/a 一 二".into()], ["三".into()]]);
-        let changes = say(&mut talk, "/a 一 二");
-        assert_eq!(changes.len(), 4, "{changes:?}");
-        say(&mut talk, "三");
+        assert_eq!(talk.unread(), Some(vec!["三".into()]));
+        let changes = say(&mut talk, "三");
+        assert_eq!(changes.len(), 3, "{changes:?}");
         assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三"]);
-        // Something else was said instead.
+        // Something else was said instead, also what was said before.
         talk.take(&out("o2"));
-        say(&mut talk, "四");
-        assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三", "> 四"]);
+        say(&mut talk, "/a 一 二");
+        let shown = ["> [/a] 一 二", "> 三", "> [/a] 一 二"];
+        assert_eq!(words(&talk.items), shown);
+        // Claude Code tried once more by itself.
+        talk.take(&out("o3"));
+        talk.take(&out("o4"));
+        assert_eq!(talk.items.len(), 4);
+        assert_eq!(talk.unread(), Some(vec!["/a 一 二".into()]));
         // It was in the middle of something.
         talk.take(answer);
-        talk.take(&out("o3"));
-        assert!(talk.unread().is_empty());
+        talk.take(&out("o5"));
+        assert_eq!(talk.unread(), None);
         say(&mut talk, "続けて");
-        assert_eq!(
-            words(&talk.items),
-            ["> [/a] 一 二", "> 三", "> 四", "b", "> 続けて"]
-        );
+        assert_eq!(words(&talk.items)[3..], ["b", "> 続けて"]);
     }
 
     #[test]

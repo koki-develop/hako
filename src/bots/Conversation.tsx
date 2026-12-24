@@ -4,7 +4,6 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -140,8 +139,9 @@ export function Conversation({
   });
 
   // The height also changes without a word from Rust: as the window or the box to write
-  // in does, or a line of what goes on now comes and goes.
-  useEffect(() => {
+  // in does, or a line of what goes on now comes and goes. It stops as the conversation
+  // goes, and not a moment later, when there is nothing to measure.
+  useLayoutEffect(() => {
     const box = view.current!;
     const observer = new ResizeObserver(() => {
       if (follows.current) goDown();

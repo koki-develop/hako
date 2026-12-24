@@ -431,7 +431,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
             "#!/bin/sh
             export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
             export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE
+            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST
             echo $$ >'{}/pid'
             exec '{program}' \"$@\"",
             folder.path().display(),
@@ -694,6 +694,26 @@ fn hears_of_a_worker_also_when_its_claude_code_was_killed_before_that() {
         }
         hako.until_idle();
     }
+}
+
+/// Its file is there a moment before what was said is in it, and Claude Code finds no
+/// conversation in such a one.
+#[test]
+#[ignore = "needs Claude Code"]
+fn is_talked_to_again_after_its_claude_code_was_killed_at_the_first_words() {
+    let (folder, _, bots, bot, claude_code) = ready();
+    let mut first = hako(&folder, &bot, &claude_code);
+    first.say("text-1");
+    first.quit();
+    let session = bots.all().unwrap().unwrap().remove(0).sessions.remove(0);
+    let logs = folder.join("home/.claude/projects");
+    let file = keep::find(&logs, &session).unwrap().unwrap();
+    let lines = fs::read_to_string(&file).unwrap();
+    fs::write(&file, lines.lines().next().unwrap().to_owned() + "\n").unwrap();
+
+    let mut next = hako(&folder, &bot, &claude_code);
+    next.say("text-2");
+    assert_eq!(next.shown(), ["text-2", "fine"]);
 }
 
 /// Which wakes it up once the worker is done.

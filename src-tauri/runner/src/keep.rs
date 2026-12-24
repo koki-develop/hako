@@ -6,10 +6,12 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
+
+use serde::Deserialize;
 
 const YEAR: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
@@ -63,6 +65,24 @@ pub fn find(logs: &Path, session: &str) -> io::Result<Option<PathBuf>> {
         }
     }
     Ok(None)
+}
+
+/// Whether the file of a conversation has more than what Claude Code notes for itself.
+/// It has a file a moment before what was said first is in it.
+pub fn is_anything_said(file: &Path) -> io::Result<bool> {
+    #[derive(Deserialize)]
+    struct Line {
+        r#type: String,
+    }
+    for line in BufReader::new(File::open(file)?).split(b'\n') {
+        // The last one can be cut off.
+        if let Ok(Line { r#type }) = serde_json::from_slice(&line?)
+            && matches!(r#type.as_str(), "user" | "assistant")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The name of the folder that Claude Code has for its conversations in `folder`. It has a

@@ -92,7 +92,8 @@ impl News {
                 came.over.push(id);
             }
         }
-        let broke_off = now.failed && !std::mem::replace(&mut self.failed, now.failed);
+        let had_failed = std::mem::replace(&mut self.failed, now.failed);
+        let broke_off = now.failed && !had_failed;
         if now.seen {
             self.known = now.words;
             came.seen = std::mem::take(&mut self.unread);
