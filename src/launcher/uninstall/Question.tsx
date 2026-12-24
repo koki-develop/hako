@@ -11,6 +11,7 @@ import { selectionStep } from "../../keys";
 import { onLauncherShown, resizeLauncher } from "../backend";
 import { ENTER, ESCAPE } from "../keys";
 import { ShortcutKey } from "../ShortcutKey";
+import { useAnnounceChanges } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
 import { sizeOf } from "../windowSize";
 
@@ -75,6 +76,9 @@ export function Question({
     return () => void listening.then((stop) => stop());
   }, [see]);
 
+  // VoiceOver says the first title with the screen, which has the keyboard then.
+  useAnnounceChanges(title);
+
   // The window has the height of what shows first with the turn (Screens.tsx).
   const height = useRef<number>(undefined);
   useLayoutEffect(() => {
@@ -108,9 +112,7 @@ export function Question({
     >
       <header className="uninstall-head">
         <img src={icon} alt="" draggable={false} />
-        <h1 aria-live="polite" data-failed={failed ? "" : undefined}>
-          {title}
-        </h1>
+        <h1 data-failed={failed ? "" : undefined}>{title}</h1>
       </header>
       {children}
       <footer className="uninstall-foot">

@@ -120,10 +120,12 @@ extension Checks {
                     $0.input == typed && $0.placeholder != TestExtension.title && $0.drawn == 0
                 }
                 try check(!made.isThere(), "the extension is gone from its folder")
-                let now = try countInTrash()
-                try check(
-                    now == trashed + 1,
-                    "it is in the Trash (it had \(trashed) things, and has \(now))")
+                try await wait(
+                    for: "it is in the Trash, which had \(trashed) things", in: hako,
+                    seen: "\((try? countInTrash()) ?? -1) things"
+                ) {
+                    try countInTrash() == trashed + 1
+                }
                 try await Record.wait(
                     for: "the record says that it went", in: hako,
                     lines: "moved the extension \(TestExtension.name) to the Trash")

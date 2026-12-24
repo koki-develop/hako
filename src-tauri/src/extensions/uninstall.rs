@@ -1,6 +1,7 @@
 //! Uninstalling an extension from the launcher: the user is asked first, on a screen of its
 //! own, and its folder goes to the Trash once they agree.
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::MutexGuard;
 
@@ -68,32 +69,52 @@ pub async fn uninstall_extension(app: AppHandle) -> Result<(), String> {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let folder = folder(&handle)?;
-        remove(&folder, &name, trash).inspect_err(|error| {
-            log::error!("failed to uninstall the extension {name}: {error}")
-        })?;
-        log::info!("moved the extension {name} to the Trash");
+        match remove(&folder, &name, trash) {
+            Ok(Went::ToTheTrash) => log::info!("moved the extension {name} to the Trash"),
+            Ok(Went::Before) => log::info!("the extension {name} is gone already"),
+            Err(error) => {
+                log::error!("failed to uninstall the extension {name}: {error}");
+                return Err(error);
+            }
+        }
         // Before the items show again, which would still have it for a moment.
         listed.list_now(&handle, &folder);
         let app = handle.clone();
-        on_main_thread(&handle, move || go_back(&app));
+        on_main_thread(&handle, move || {
+            // The user may be asked about another one by now.
+            let is_asked = uninstalling(&app)
+                .as_ref()
+                .is_some_and(|one| one.name == name);
+            if is_asked {
+                go_back(&app);
+            }
+        });
         Ok(())
     })
     .await
     .map_err(|error| format!("no extension could be uninstalled: {error}"))?
 }
 
+/// What became of an extension that the user wanted gone.
+#[derive(Debug, PartialEq, Eq)]
+enum Went {
+    ToTheTrash,
+    /// It was not there any more.
+    Before,
+}
+
 /// Has the extension called `name` in `folder` go. Where its folder is a link, that goes
-/// alone. One that is not there any more is gone as the user wanted.
+/// alone.
 fn remove(
     folder: &Path,
     name: &str,
     trash: impl FnOnce(&Path) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Went, String> {
     let place = folder.join(name);
-    if !place.is_symlink() && !place.exists() {
-        return Ok(());
+    match place.symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Went::Before),
+        _ => trash(&place).map(|()| Went::ToTheTrash),
     }
-    trash(&place)
 }
 
 /// The user does not want it, or was told that it did not go.
@@ -124,11 +145,11 @@ mod tests {
             fs::create_dir(folder.join(name)).unwrap();
         }
         let mut went = None;
-        remove(folder.path(), "npm", |place| {
+        let result = remove(folder.path(), "npm", |place| {
             went = Some(place.to_owned());
             Ok(())
-        })
-        .unwrap();
+        });
+        assert_eq!(result, Ok(Went::ToTheTrash));
         assert_eq!(went, Some(folder.join("npm")));
     }
 
@@ -152,7 +173,7 @@ mod tests {
     fn is_done_when_the_extension_is_gone_already() {
         let folder = Folder::new();
         let result = remove(folder.path(), "npm", |_| Err("nothing to move".to_owned()));
-        assert_eq!(result, Ok(()));
+        assert_eq!(result, Ok(Went::Before));
     }
 
     #[test]

@@ -46,6 +46,7 @@
   overflow: visible;
   line-height: 25px;
   line-break: strict;
+  overflow-wrap: anywhere;
   text-indent: -0.45em;
   text-wrap: balance;
   white-space: normal;

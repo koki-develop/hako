@@ -136,6 +136,8 @@ test("asks before it does anything", async () => {
   expect(document.activeElement).toBe(screen.getByRole("group"));
   expect(screen.getByRole("group").getAttribute("aria-label")).toBe(title());
   expect(callsOf("uninstall_extension")).toEqual([]);
+  // VoiceOver says it with the screen.
+  expect(callsOf("announce")).toEqual([]);
 });
 
 test("uninstalls it once, and not by a key pressed as the question shows", async () => {
@@ -179,6 +181,8 @@ test("says that it did not go, which Enter and Escape close", async () => {
   expect(buttons()).toEqual(["閉じる ↵"]);
   expect(danger()).toBeUndefined();
   expect(callsOf("resize_launcher").slice(-1)).toEqual([{ height: 130, below: 0 }]);
+
+  expect(callsOf("announce")).toEqual([{ text: title() }]);
 
   // Pressed for something else, as it shows by itself.
   await press({ key: "Enter" });
