@@ -239,15 +239,12 @@ body,
 
 /* Under the clipboard history, which has the keyboard: what is typed stays as it is, and
    what is under it is fainter, with no row lit, and takes neither a click nor the wheel.
-   The window is darker there, as the glass of two windows is the same otherwise. */
-.launcher[data-covered] {
-  border-radius: 16px;
-  background: rgb(0 0 0 / 8%);
-}
-
+   macOS draws the glass of a window without the keyboard grey, which is darker than the
+   history in light mode and as light as it in dark mode: there the window is darker. */
 @media (prefers-color-scheme: dark) {
   .launcher[data-covered] {
-    background: rgb(0 0 0 / 50%);
+    border-radius: 16px;
+    background: rgb(0 0 0 / 80%);
   }
 }
 
