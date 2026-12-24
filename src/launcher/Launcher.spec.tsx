@@ -1,6 +1,7 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import Launcher from "./Launcher";
 import {
@@ -510,4 +511,27 @@ test("starts the list at the top, with the first app selected, when the launcher
 
   expect(selected()).toBe("App 01");
   expect(list().scrollTop).toBe(0);
+});
+
+async function draw() {
+  await act(async () => {
+    await emit("launcher-draw");
+  });
+}
+
+test("says it has drawn two frames after Rust asks it to draw", async () => {
+  await start();
+  const frames: FrameRequestCallback[] = [];
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+
+  await draw();
+  expect(callsOf("launcher_drawn")).toEqual([]);
+  await act(async () => frames.shift()?.(0));
+  expect(callsOf("launcher_drawn")).toEqual([]);
+  await act(async () => frames.shift()?.(16));
+
+  expect(callsOf("launcher_drawn")).toHaveLength(1);
 });

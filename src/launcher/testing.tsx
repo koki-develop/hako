@@ -274,6 +274,20 @@ export async function click(element: Element, button = 0) {
 // What the bottom of the launcher shows, a key beside each.
 export const keys = () => screen.queryAllByRole("button", { hidden: false }).map(seen);
 
+export async function cover() {
+  await act(async () => {
+    await emit("launcher-covered");
+  });
+}
+
+export async function uncover() {
+  await act(async () => {
+    await emit("launcher-uncovered");
+  });
+}
+
+export const caretLine = () => document.querySelector<HTMLElement>(".caret-line");
+
 // The actions that are drawn in a way.
 export function drawn(as: string): (string | null)[] {
   const names = document.querySelectorAll(`.action[data-${as}] .action-name`);

@@ -1,4 +1,3 @@
-import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render } from "@testing-library/react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -117,29 +116,6 @@ test("does not wait for icons that had loaded before it looks at them", async ()
   await start();
 
   expect(callsOf("launcher_ready")).toHaveLength(1);
-});
-
-async function draw() {
-  await act(async () => {
-    await emit("launcher-draw");
-  });
-}
-
-test("says it has drawn two frames after Rust asks it to draw", async () => {
-  await start();
-  const frames: FrameRequestCallback[] = [];
-  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-    frames.push(callback);
-    return frames.length;
-  });
-
-  await draw();
-  expect(callsOf("launcher_drawn")).toEqual([]);
-  await act(async () => frames.shift()?.(0));
-  expect(callsOf("launcher_drawn")).toEqual([]);
-  await act(async () => frames.shift()?.(16));
-
-  expect(callsOf("launcher_drawn")).toHaveLength(1);
 });
 
 test("says it is ready only once the window has been sized", async () => {

@@ -3,18 +3,17 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import {
   callsOf,
-  copied,
   Copied,
-  HEIGHT,
+  copied,
   hold,
-  last,
+  images,
   openHistory,
   pass,
+  picture,
   press,
   rows,
   rust,
   selected,
-  settle,
   standInForRust,
   start,
   tell,
@@ -159,19 +158,7 @@ test("scrolls what is only wider than its window to the side", async () => {
   ]);
 });
 
-type Picture = { address: string | null; width: number; height: number };
-
-function picture(id: number | null, width = 1512, height = 982): Picture {
-  return { address: id === null ? null : `clipboard://localhost/image/${id}`, width, height };
-}
-
-function images(id: number, ...pictures: Picture[]): Copied {
-  return {
-    ...copied(id, ""),
-    row: { kind: "images", picture: pictures[0], others: pictures.length - 1 },
-    whole: { kind: "images", pictures },
-  };
-}
+// ---- Images and files
 
 const inRow = () => document.querySelector<HTMLImageElement>(".hit-picture img")?.src;
 
@@ -283,30 +270,6 @@ test("shows no image of a clip that the selection has left", async () => {
   expect(inWhole()).toEqual(["clipboard://localhost/image/9"]);
 });
 
-// The page has asked for its pictures, and they come.
-async function load() {
-  await act(async () => {
-    document.querySelectorAll("img").forEach((image) => fireEvent.load(image));
-  });
-  await settle();
-}
-
-test("says that it has turned once the pictures are there, and does not wait long for them", async () => {
-  rust.history = [images(5, picture(7))];
-  await start();
-  await turn("clipboard", 1);
-  expect(callsOf("launcher_turned")).toEqual([]);
-
-  await load();
-  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: HEIGHT, below: 0 }]);
-
-  await turn("items", 2);
-  await turn("clipboard", 3);
-  expect(callsOf("launcher_turned")).toHaveLength(2);
-  await pass(100);
-  expect(last("launcher_turned")).toEqual({ round: 3, height: HEIGHT, below: 0 });
-});
-
 function files(id: number, ...names: string[]): Copied {
   const icon = "clipboard://localhost/file/light/56/pdf";
   const each = names.map((name) => ({ name, marks: [], icon, folder: "~/Desktop" }));
@@ -316,8 +279,6 @@ function files(id: number, ...names: string[]): Copied {
     whole: { kind: "files", files: each },
   };
 }
-
-// ---- Images and files
 
 // Until a clip was selected this long nobody looks for its files.
 const REST = 150;

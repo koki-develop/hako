@@ -138,6 +138,20 @@ function answerWhole(id: number, query: string) {
   return { app, styled, ...(clip.whole ?? { kind: "text", text: clip.text, marks }) };
 }
 
+export type Picture = { address: string | null; width: number; height: number };
+
+export function picture(id: number | null, width = 1512, height = 982): Picture {
+  return { address: id === null ? null : `clipboard://localhost/image/${id}`, width, height };
+}
+
+export function images(id: number, ...pictures: Picture[]): Copied {
+  return {
+    ...copied(id, ""),
+    row: { kind: "images", picture: pictures[0], others: pictures.length - 1 },
+    whole: { kind: "images", pictures },
+  };
+}
+
 // Holds back the answers of a command until what it gives is called.
 export function hold(command: string): () => Promise<void> {
   let release = () => {};

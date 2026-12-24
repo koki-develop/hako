@@ -30,6 +30,10 @@ import {
 
 beforeEach(standInForRust);
 
+const COPY = { key: "Enter", metaKey: true };
+const PASTE = { key: "Enter" };
+const PASTE_TEXT_ALONE = { key: "Enter", shiftKey: true };
+
 const taken = () => callsOf("take_clip");
 
 test("shows what Enter does with a clip, and does it on a click", async () => {
@@ -186,12 +190,6 @@ test("selects a row above the selected one that is clicked", async () => {
   expect(selected()).toBe("git fetch origin main");
 });
 
-// ---- Taking a clip out of it
-
-const PASTE = { key: "Enter" };
-
-const COPY = { key: "Enter", metaKey: true };
-
 test("keeps the keys it does something with from the input", async () => {
   await openHistory();
   for (const key of [{ key: "ArrowDown" }, { key: "ArrowUp" }, PASTE, COPY, { key: "Escape" }]) {
@@ -218,7 +216,7 @@ test("lights the row under the pointer until a key is pressed, and has the actio
   expect(place()).toBe("over");
 });
 
-const PASTE_TEXT_ALONE = { key: "Enter", shiftKey: true };
+// ---- Taking a clip out of it
 
 test("takes the selected clip by Enter, with what is held saying how", async () => {
   await openHistory();

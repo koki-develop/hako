@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import {
@@ -7,9 +7,12 @@ import {
   COMMAND_K,
   HEIGHT,
   hold,
+  images,
   input,
   last,
   openHistory,
+  pass,
+  picture,
   press,
   rows,
   rust,
@@ -390,4 +393,28 @@ test("lists a history that was read while the page turned", async () => {
 
   await tell("launcher-shown");
   expect(rows()).toHaveLength(3);
+});
+
+// The page has asked for its pictures, and they come.
+async function load() {
+  await act(async () => {
+    document.querySelectorAll("img").forEach((image) => fireEvent.load(image));
+  });
+  await settle();
+}
+
+test("says that it has turned once the pictures are there, and does not wait long for them", async () => {
+  rust.history = [images(5, picture(7))];
+  await start();
+  await turn("clipboard", 1);
+  expect(callsOf("launcher_turned")).toEqual([]);
+
+  await load();
+  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: HEIGHT, below: 0 }]);
+
+  await turn("items", 2);
+  await turn("clipboard", 3);
+  expect(callsOf("launcher_turned")).toHaveLength(2);
+  await pass(100);
+  expect(last("launcher_turned")).toEqual({ round: 3, height: HEIGHT, below: 0 });
 });
