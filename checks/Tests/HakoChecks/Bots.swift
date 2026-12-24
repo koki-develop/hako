@@ -14,7 +14,7 @@ extension Checks {
             var talked: TalkedBefore?
             defer { try? talked?.restore() }
             let start: () async throws -> Void = {
-                talked = try TalkedBefore(answersBefore, server: server)
+                talked = try TalkedBefore(answersBefore, did: didBefore, server: server)
             }
             try await withHako(japanese + ["--login"], before: start) { hako in
                 try await Record.wait(
@@ -34,6 +34,8 @@ extension Checks {
                 try await wait(for: "the code is copied", in: hako) {
                     NSPasteboard.general.string(forType: .string) == "let one = 1\nlet two = 2"
                 }
+
+                try await opensWhatWasDone(hako)
 
                 try await click(box)
                 try await Keyboard.type("how are you")
@@ -56,6 +58,69 @@ extension Checks {
     }
 }
 
+/// The line of what was done opens to a list, and each row to what came out, while the
+/// row stays where it is.
+private func opensWhatWasDone(_ hako: Hako) async throws {
+    let all = "notes.txtを編集し、1件のコマンドを実行しました"
+    try await click(try BotsWindow.buttonFrame(starting: all, in: hako))
+    let command = try await waitButton("seq200", hako)
+    try await click(command)
+    try await waitButton("出力をコピー", hako)
+    // The end of the output shows, and the row has not moved.
+    let open = try BotsWindow.buttonFrame(starting: "seq200", in: hako)
+    try check(open.minY == command.minY, "it moved from \(command) to \(open)")
+    NSPasteboard.general.clearContents()
+    try await BotsWindow.press("出力をコピー", in: hako)
+    try await wait(for: "the output is copied", in: hako) {
+        NSPasteboard.general.string(forType: .string)?.hasSuffix("\n200") == true
+    }
+    try await click(command)
+
+    try await click(try await waitButton("notes.txtを編集しました", hako))
+    try await waitText("three", hako, "it shows what changed")
+    let first = try BotsWindow.textFrame("one", in: hako)
+    let last = try BotsWindow.textFrame("three", in: hako)
+    try await Pointer.click(at: CGPoint(x: first.minX + 1, y: first.midY))
+    try await Pointer.click(at: CGPoint(x: last.maxX + 20, y: last.midY), .maskShift)
+    NSPasteboard.general.clearContents()
+    try await Keyboard.press(.c, .maskCommand)
+    // Without the numbers and the signs of the lines.
+    try await wait(
+        for: "the lines are copied", in: hako,
+        seen: "\(NSPasteboard.general.string(forType: .string) ?? "nothing")"
+    ) {
+        let text = NSPasteboard.general.string(forType: .string)
+        return text?.trimmingCharacters(in: .newlines) == "one\n\nthree"
+    }
+}
+
+@discardableResult
+private func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
+    try await wait(for: "there is \(words)", in: hako) {
+        (try? BotsWindow.buttonFrame(starting: words, in: hako)) != nil
+    }
+    return try BotsWindow.buttonFrame(starting: words, in: hako)
+}
+
+private let didBefore = [
+    TalkedBefore.Did(
+        "Bash", ["command": "seq 200"],
+        told: (1...200).map(String.init).joined(separator: "\n"),
+        kept: ["stdout": "", "stderr": ""]),
+    TalkedBefore.Did(
+        "Edit", ["file_path": "/tmp/notes.txt", "old_string": "two", "new_string": "\nthree"],
+        told: "The file /tmp/notes.txt has been updated successfully.",
+        kept: [
+            "filePath": "/tmp/notes.txt",
+            "structuredPatch": [
+                [
+                    "oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 3,
+                    "lines": [" one", "+", "+three"],
+                ]
+            ],
+        ]),
+]
+
 /// Longer than the window, with one of each thing that there is in Markdown.
 private let answersBefore =
     (1...12).map { "Answer \($0) is short." } + [
@@ -75,9 +140,7 @@ private let answersBefore =
         | 24 | 50 |
 
         - https://a.example/x です
-
-        The last line.
-        """
+        """, "The last line.",
     ]
 
 private func openBots(_ hako: Hako) async throws {

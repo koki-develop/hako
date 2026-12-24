@@ -3,6 +3,24 @@ import Foundation
 /// A Mac where the user talked to a Bot before: what Hako and Claude Code keep of it,
 /// and settings that have Claude Code ask `ModelServer` in the place of Anthropic.
 public struct TalkedBefore {
+    /// A tool that Claude used, with what Claude is told of it and what Claude Code
+    /// keeps of it besides.
+    public struct Did {
+        let tool: String
+        let input: [String: Any]
+        let told: String
+        let kept: [String: Any]
+
+        public init(
+            _ tool: String, _ input: [String: Any], told: String, kept: [String: Any]
+        ) {
+            self.tool = tool
+            self.input = input
+            self.told = told
+            self.kept = kept
+        }
+    }
+
     private static let bot = "a1b2c3d4e5f6"
     private static let session = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a59"
     private let claude = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
@@ -10,9 +28,9 @@ public struct TalkedBefore {
     private let before = FileManager.default.temporaryDirectory
         .appending(path: "claude-\(UUID().uuidString)")
 
-    /// `answers` are what Claude said, each to a "question", in Markdown. Called before
-    /// Hako starts.
-    public init(_ answers: [String], server: ModelServer) throws {
+    /// `answers` are what Claude said, each to a "question", in Markdown, and `did` what it
+    /// did before the last one. Called before Hako starts.
+    public init(_ answers: [String], did: [Did], server: ModelServer) throws {
         let files = FileManager.default
         if files.fileExists(atPath: claude.path) {
             try files.moveItem(at: claude, to: before)
@@ -32,21 +50,28 @@ public struct TalkedBefore {
         try run("/usr/bin/defaults", ["write", try HakoApp.identifier(), "bots", "true"])
 
         var lines: [[String: Any]] = []
+        func add(_ type: String, _ content: Any, _ more: [String: Any]) {
+            let line: [String: Any] = [
+                "type": type, "uuid": UUID().uuidString.lowercased(),
+                "parentUuid": lines.last?["uuid"] ?? NSNull(), "isSidechain": false,
+                "sessionId": Self.session, "cwd": folder.path, "version": "2.1.352",
+                "timestamp": "2026-12-24T00:00:00.000Z", "userType": "external",
+                "message": ["role": type, "content": content],
+            ]
+            lines.append(line.merging(more) { $1 })
+        }
         for (number, answer) in answers.enumerated() {
-            for (type, role, content) in [
-                ("user", "user", "question \(number + 1)" as Any),
-                ("assistant", "assistant", [["type": "text", "text": answer]]),
-            ] {
-                var line: [String: Any] = [
-                    "type": type, "uuid": UUID().uuidString.lowercased(),
-                    "parentUuid": lines.last?["uuid"] ?? NSNull(), "isSidechain": false,
-                    "sessionId": Self.session, "cwd": folder.path, "version": "2.1.352",
-                    "timestamp": "2026-12-24T00:00:00.000Z", "userType": "external",
-                    "message": ["role": role, "content": content],
-                ]
-                if type == "user" { line["origin"] = ["kind": "human"] }
-                lines.append(line)
+            add("user", "question \(number + 1)", ["origin": ["kind": "human"]])
+            for (index, did) in did.enumerated() where number == answers.count - 1 {
+                let id = "toolu_\(index)"
+                add(
+                    "assistant",
+                    [["type": "tool_use", "id": id, "name": did.tool, "input": did.input]], [:])
+                add(
+                    "user", [["type": "tool_result", "tool_use_id": id, "content": did.told]],
+                    ["toolUseResult": did.kept])
             }
+            add("assistant", [["type": "text", "text": answer]], [:])
         }
         // Claude Code names the folder of the conversations by the one it works in.
         let named = String(
