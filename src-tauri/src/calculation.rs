@@ -13,11 +13,10 @@ mod number;
 mod tokens;
 mod units;
 
-use std::time::{Duration, Instant};
-
 use serde::Serialize;
 
 use expression::{Calculation, Stop, parse};
+use fend::Work;
 use tokens::{Token, Word};
 use units::{Dimension, UNITS, Unit};
 
@@ -40,9 +39,15 @@ pub struct Answer {
     pub copied: String,
 }
 
-/// How long the calculation of what was typed may take. The search it is part of is
-/// on the main thread, which has everything else of Hako wait.
-pub const LIMIT: Duration = Duration::from_millis(20);
+/// The most work the calculation of what was typed may be, in steps of fend. The
+/// search it is part of is on the main thread, which has everything else of Hako wait:
+/// for up to 100 ms with this much (measured on Linux). Five years of interest by the
+/// day, (1+0.0105/365)^1825, are 38,000, and a root of them is a million.
+const MOST_WORK: u32 = 600_000;
+
+/// The work of a step of a calculation with a power that is not whole, which takes
+/// about as much longer than any other: 1.05^2.333 has 36,000 of them.
+const SLOW_STEP: u32 = 12;
 
 /// The bytes of the longest text read.
 const LONGEST: usize = 200;
@@ -52,22 +57,21 @@ const LONGEST_ANSWER: usize = 40;
 
 /// How `typed` reads. While it goes on being typed, the answer is the one of what
 /// can be calculated so far.
-pub fn read(typed: &str, limit: Duration) -> Reading {
-    let started = Instant::now();
+pub fn read(typed: &str) -> Reading {
+    let work = Work::new(MOST_WORK);
     let text = tokens::tidied(typed);
-    let reading = read_tidied(&text, limit);
+    let reading = read_tidied(&text, &work);
     // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
     let Some(before) = without_latin(&text) else {
         return reading;
     };
-    let left = limit.saturating_sub(started.elapsed());
-    match (reading, read_tidied(before, left)) {
+    match (reading, read_tidied(before, &work)) {
         (answer @ Reading::Answer(_), _) | (_, answer @ Reading::Answer(_)) => answer,
         (Reading::Other, reading) | (reading, _) => reading,
     }
 }
 
-fn read_tidied(text: &str, limit: Duration) -> Reading {
+fn read_tidied(text: &str, work: &Work) -> Reading {
     if text.is_empty() || text.len() > LONGEST || is_date(text) {
         return Reading::Other;
     }
@@ -81,7 +85,7 @@ fn read_tidied(text: &str, limit: Duration) -> Reading {
     if !starts_one {
         return Reading::Other;
     }
-    calculate(tokens, limit)
+    calculate(tokens, work)
 }
 
 /// `text` without the letters at its end that a Japanese input method may not have
@@ -121,7 +125,7 @@ fn is_date(text: &str) -> bool {
     })
 }
 
-fn calculate(mut tokens: Vec<Token>, limit: Duration) -> Reading {
+fn calculate(mut tokens: Vec<Token>, work: &Work) -> Reading {
     finish_unit(&mut tokens);
     // Once it may go on, it is a calculation, whether or not it has an answer yet.
     let mut reading = Reading::Other;
@@ -130,7 +134,7 @@ fn calculate(mut tokens: Vec<Token>, limit: Duration) -> Reading {
         match parsed(&tokens) {
             // Without the 5 of "10 in + 5" it is another calculation.
             Ok(_) if lost_number => return reading,
-            Ok(calculation) => return answer(&calculation, limit),
+            Ok(calculation) => return answer(&calculation, work),
             Err(Stop::Zero | Stop::Unclear) => return Reading::Unfinished,
             // What only a % would make small enough is too large as it is: 2^150.
             Err(Stop::Size) if matches!(tokens.last(), Some(Token::Number(_))) => return reading,
@@ -313,11 +317,16 @@ fn may_go_on(tokens: &[Token]) -> bool {
     }
 }
 
-fn answer(calculation: &Calculation, limit: Duration) -> Reading {
+fn answer(calculation: &Calculation, work: &Work) -> Reading {
     let Some((question, unit)) = calculation.question() else {
         return Reading::Unfinished;
     };
-    let number = fend::ask(&question, limit)
+    let each = if calculation.has_slow_power {
+        SLOW_STEP
+    } else {
+        1
+    };
+    let number = fend::ask(&question, work, each)
         .and_then(|(number, is_exact)| number::rounded(&number, is_exact));
     let Some(number) = number else {
         return Reading::Other;
@@ -337,11 +346,8 @@ fn answer(calculation: &Calculation, limit: Duration) -> Reading {
 mod tests {
     use super::*;
 
-    /// Long enough for a busy computer to finish any calculation in.
-    const LONG: Duration = Duration::from_secs(10);
-
     fn shown(typed: &str) -> String {
-        match read(typed, LONG) {
+        match read(typed) {
             Reading::Answer(answer) => answer.shown,
             reading => panic!("{typed} reads as {reading:?}"),
         }
@@ -356,7 +362,7 @@ mod tests {
 
     fn check_all(typed: &[&str], reading: &Reading) {
         for typed in typed {
-            assert_eq!(read(typed, LONG), *reading, "{typed}");
+            assert_eq!(read(typed), *reading, "{typed}");
         }
     }
 
@@ -410,7 +416,7 @@ mod tests {
     #[test]
     fn copies_the_answer_without_commas() {
         assert_eq!(
-            read("5 GB to MB", LONG),
+            read("5 GB to MB"),
             Reading::Answer(Answer {
                 shown: "5,000 MB".to_owned(),
                 copied: "5000 MB".to_owned(),
@@ -719,7 +725,7 @@ mod tests {
             let so_far = &typed[..end + letter.len_utf8()];
             let step = steps.iter().rfind(|(step, _)| so_far.starts_with(step));
             let expected = step.map_or("", |(_, shown)| shown);
-            let shows = match read(so_far, LONG) {
+            let shows = match read(so_far) {
                 Reading::Answer(answer) => answer.shown,
                 Reading::Unfinished => String::new(),
                 Reading::Other => panic!("{so_far} reads as no calculation"),
@@ -821,7 +827,7 @@ mod tests {
         ]);
         for part in ["(1+", "(1-", "√(1+", "(", "-", "√", "2^"] {
             assert_eq!(
-                read(&part.repeat(LONGEST / part.len()), LONG),
+                read(&part.repeat(LONGEST / part.len())),
                 Reading::Other,
                 "{part}"
             );
@@ -871,6 +877,31 @@ mod tests {
         );
     }
 
+    // Interest by the day and by the month, over years, and powers that take long.
+    #[test]
+    fn has_an_answer_to_a_large_power() {
+        check(&[
+            ("(1+0.0105/365)^1825", "1.053901766"),
+            ("1000000*(1+0.0105/365)^(365*5)", "1,053,901.766"),
+            ("1.001^3000", "20.05545124"),
+            ("√(1.015^360)", "14.58436769"),
+            ("1.05^2.333", "1.120558759"),
+            ("7.25^3.333", "737.0663356"),
+        ]);
+    }
+
+    #[test]
+    fn has_no_answer_to_what_takes_too_long() {
+        check_all(
+            &[
+                "123.45^2.333",
+                "3.14159265358979^3.333",
+                "√(√((1+0.0105/365)^1825))",
+            ],
+            &Reading::Other,
+        );
+    }
+
     // Names of apps that Homebrew has. None that begins with a letter is read, and
     // the 8x8 of "8x8 Work" is as good a calculation.
     #[test]
@@ -907,10 +938,10 @@ mod tests {
         ];
         for name in names {
             for (end, _) in name.char_indices().skip(1) {
-                let reading = read(&name[..end], LONG);
+                let reading = read(&name[..end]);
                 assert!(!matches!(reading, Reading::Answer(_)), "{}", &name[..end]);
             }
-            assert_eq!(read(name, LONG), Reading::Other, "{name}");
+            assert_eq!(read(name), Reading::Other, "{name}");
         }
     }
 
@@ -967,7 +998,7 @@ mod tests {
         };
         for _ in 0..5_000 {
             let typed: String = (0..=below(8)).map(|_| parts[below(parts.len())]).collect();
-            let _ = read(&typed, LIMIT);
+            let _ = read(&typed);
         }
     }
 }

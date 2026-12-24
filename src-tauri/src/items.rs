@@ -464,7 +464,7 @@ impl Items {
                 Hit::of(item, !allowed, has_actions)
             })
             .collect();
-        let calculation = calculation::read(query, calculation::LIMIT);
+        let calculation = calculation::read(query);
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();

@@ -197,6 +197,7 @@ func waitView(
     try await wait(
         for: what, in: hako,
         seen: "read: \(Accessibility.view(of: hako).map(String.init(describing:)) ?? "nothing")"
+            + " texts=\(Accessibility.texts(in: hako))"
     ) {
         Accessibility.view(of: hako).map(holds) ?? false
     }

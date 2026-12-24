@@ -71,7 +71,7 @@ const COMMANDS: &[Command] = &[
         icon: "/log.svg",
         needed: &[],
         opens: false,
-        run: logging::show_file,
+        run: logging::export::show_file,
     },
 ];
 

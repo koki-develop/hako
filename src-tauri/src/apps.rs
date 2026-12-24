@@ -6,6 +6,7 @@
 //! `platform`.
 
 mod catalog;
+mod copies;
 mod platform;
 mod running;
 mod scan;
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 use catalog::Catalog;
+use running::{Process, ids};
 
 use crate::icon::with_pool;
 use crate::icons::{Icons, Subject, Wanted};
@@ -126,7 +128,8 @@ impl Source for Apps {
     fn actions(&self, path: &str) -> Vec<Action> {
         match listed(&self.0, path) {
             Ok(path) => {
-                let mut actions = running::actions(&path, !running_as(&path).is_empty());
+                let mut actions =
+                    running::actions(&path, !running_as(&path, &platform::running()).is_empty());
                 if uninstall::is_possible(&path) {
                     actions.push(Action::Uninstall);
                 }
@@ -179,12 +182,14 @@ impl Source for Apps {
     }
 }
 
-/// The processes of the app at `path`. Called on the main thread.
-fn running_as(path: &Path) -> Vec<i32> {
+/// Those of the processes that are `running` that are of the app at `path`. Called on the
+/// main thread.
+fn running_as(path: &Path, running: &[Process]) -> Vec<Process> {
     running::processes(
         path,
         scan::identifier(path).as_deref(),
-        &platform::running(),
+        &scan::names(path),
+        running,
         platform::places,
     )
 }
@@ -192,7 +197,7 @@ fn running_as(path: &Path) -> Vec<i32> {
 /// Has every process of the app at `path` quit, and says which they were. One that
 /// quit by itself since it was listed is what the user wanted.
 fn quit(path: &Path, action: Action) -> Result<Vec<i32>, String> {
-    let processes = running_as(path);
+    let processes = ids(&running_as(path, &platform::running()));
     let refused = processes
         .iter()
         .filter(|&&process| !platform::quit(process, action == Action::ForceQuit))
