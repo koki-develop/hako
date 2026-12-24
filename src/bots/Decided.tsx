@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Answers } from "./Answers";
 import { decided } from "./asks";
 import type { What } from "./backend";
-import { Line } from "./Line";
+import { Line, useInSight } from "./Line";
 import { Markdown } from "./Markdown";
 import { Whole } from "./Whole";
 
@@ -17,6 +17,8 @@ type DecidedProps = {
 // What stays of a question that the user did not say yes to, and of each plan.
 export function Decided({ what, chosen, onOpened }: DecidedProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const place = useRef<HTMLDivElement>(null);
+  useInSight(place, isOpen);
   const it = decided(what);
   if (it === null) return null;
   const toggle = () => {
@@ -24,7 +26,7 @@ export function Decided({ what, chosen, onOpened }: DecidedProps) {
     setIsOpen(!isOpen);
   };
   return (
-    <div className="steps">
+    <div className="steps" ref={place}>
       <Line words={it.words} isOpen={isOpen} onToggle={it.more ? toggle : undefined} />
       {isOpen && it.more && "code" in it.more && <Whole text={it.more.code} />}
       {isOpen && it.more && "plan" in it.more && (

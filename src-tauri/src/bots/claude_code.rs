@@ -32,6 +32,19 @@ use crate::backup;
 /// The version the Bots work in. Renovate raises it to the one Anthropic calls
 /// stable (`renovate.json`), and does not lower it: when Anthropic does, that is
 /// done here by hand.
+///
+/// The Bots run it with `--print`, on the Claude plan of the user. Before a new one
+/// is merged, read whether that still holds:
+///
+/// - its release notes, and those of the versions in between:
+///   <https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md>
+/// - `--print` is not `--bare` unless asked, which signs in to no plan:
+///   <https://code.claude.com/docs/en/headless>
+/// - `claude -p` counts toward the limits of the plan, which no test can see:
+///   <https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan>
+///
+/// When one of them has changed, do not merge it: the owner decides how the Bots go
+/// on.
 const VERSION: &str = "2.1.352";
 
 const RELEASES: &str = "https://downloads.claude.ai/claude-code-releases";

@@ -1,26 +1,55 @@
 import CoreGraphics
 import Foundation
 
-/// Whether a part of the screen stays as it is while something happens.
-public enum Stillness {
-    /// Films the part, given in points, while `body` runs. Gives how far the brightness
-    /// of any of its pixels went from the first frame, of 255.
-    public static func farthest(in part: CGRect, while body: () async throws -> Void)
-        async throws -> Int
-    {
+/// How far a part of the screen went from how it was while something happened.
+public struct Stillness: Sendable, CustomStringConvertible {
+    /// How far the brightness of any of its pixels went from the first frame, of
+    /// 255.
+    public let farthest: Int
+    /// The frame that went that far, counted from 1, and its time from the first
+    /// one, in seconds.
+    let frame: Int
+    let seconds: Double
+    /// How far the last frame is from the first.
+    let last: Int
+    let frames: Int
+
+    /// The brightness of each pixel is in thousandths of 255.
+    public init(_ frames: [(time: Double, pixels: [Int])]) {
+        let first = frames.first
+        let changes = frames.map { frame in
+            (zip(frame.pixels, first?.pixels ?? []).map { abs($0 - $1) }.max() ?? 0) / 1000
+        }
+        farthest = changes.max() ?? 0
+        let at = changes.firstIndex(of: farthest) ?? 0
+        frame = at + 1
+        seconds = first.map { frames[at].time - $0.time } ?? 0
+        last = changes.last ?? 0
+        self.frames = frames.count
+    }
+
+    /// Films the part, given in points, while `body` runs.
+    public static func film(
+        of part: CGRect, while body: () async throws -> Void
+    ) async throws -> Stillness {
         let part = part.integral
         let look = { @Sendable (shown: ScreenFrame) in
-            (Int(part.minY)..<Int(part.maxY)).flatMap { y in
+            let pixels = (Int(part.minY)..<Int(part.maxY)).flatMap { y in
                 (Int(part.minX)..<Int(part.maxX)).map { x in shown.brightness(x, y) }
             }
+            return (time: shown.time, pixels: pixels)
         }
         let (frames, _) = try await Film.take("the film of what stays", scale: 1, keep: look) {
             film in
             try await wait(for: "the film starts", seen: "no frame") { !film.shots.isEmpty }
             try await body()
         }
-        let first = frames.first ?? []
-        let changes = frames.map { zip($0, first).map { abs($0 - $1) }.max() ?? 0 }
-        return (changes.max() ?? 0) / 1000
+        return Stillness(frames)
+    }
+
+    public var description: String {
+        if farthest == 0 { return "0 in each of \(frames) frames" }
+        return "\(farthest) in frame \(frame) of \(frames), "
+            + String(format: "%.2f", seconds) + " s in, and \(last) in the last"
     }
 }
