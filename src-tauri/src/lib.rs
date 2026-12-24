@@ -328,7 +328,6 @@ pub fn run() {
             items::refresh(app);
             launcher::finish(app);
             switcher::start(app);
-            toast::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.
             let welcomed = shown == Shown::Welcome && welcome::open(app);
             if !welcomed {
