@@ -23,10 +23,10 @@ pub struct Extension {
     pub script: PathBuf,
 }
 
-/// Reads the extension in `folder`, which is called like it. What is wrong with it is said
+/// Reads the extension in the folder at `place`, which is called like it. What is wrong with it is said
 /// in words that go in the record.
-pub fn read(folder: &Path) -> Result<Extension, String> {
-    let folder = folder
+pub fn read(place: &Path) -> Result<Extension, String> {
+    let folder = place
         .canonicalize()
         .map_err(|error| format!("its folder cannot be read: {error}"))?;
     let written = fs::read(folder.join(FILE_NAME))
@@ -39,7 +39,7 @@ pub fn read(folder: &Path) -> Result<Extension, String> {
     if !is_name(name) {
         return Err("its name has more than small letters, digits and hyphens".to_owned());
     }
-    if folder.file_name().is_none_or(|folder| folder != name) {
+    if place.file_name().is_none_or(|called| called != name) {
         return Err("its folder is not called like it".to_owned());
     }
     text(&fields, "title")?;
@@ -63,12 +63,15 @@ pub fn is_name(name: &str) -> bool {
 /// The file at `path` in the folder of an extension, or nothing when there is none, or it
 /// is outside, wherever a link leads.
 pub fn file(folder: &Path, path: &str) -> Option<PathBuf> {
-    let path = Path::new(path);
-    let stays = path
-        .components()
-        .all(|part| matches!(part, Component::CurDir | Component::Normal(_)));
     let file = folder.join(path).canonicalize().ok()?;
-    (stays && file.starts_with(folder) && file.is_file()).then_some(file)
+    (stays_inside(path) && file.starts_with(folder) && file.is_file()).then_some(file)
+}
+
+/// Whether the path leads nowhere else than into the folder it is taken from, links aside.
+pub fn stays_inside(path: &str) -> bool {
+    Path::new(path)
+        .components()
+        .all(|part| matches!(part, Component::CurDir | Component::Normal(_)))
 }
 
 fn text<'a>(fields: &'a Map<String, Value>, name: &str) -> Result<&'a str, String> {
@@ -220,10 +223,20 @@ mod tests {
     fn reads_an_extension_whose_folder_is_a_link_to_where_it_is_written() {
         let folder = Folder::new();
         let path = extension(&folder, &npm());
-        fs::create_dir(folder.join("extensions")).unwrap();
-        let link = folder.join("extensions/npm");
-        symlink(&path, &link).unwrap();
-        assert_eq!(read(&link), read(&path));
+        let written = folder.join("written-here");
+        fs::rename(&path, &written).unwrap();
+        symlink(&written, &path).unwrap();
+        assert_eq!(
+            read(&path).unwrap().script,
+            written.canonicalize().unwrap().join("search.sh")
+        );
+
+        let other = folder.join("other");
+        symlink(&written, &other).unwrap();
+        assert_eq!(
+            read(&other),
+            Err("its folder is not called like it".to_owned())
+        );
     }
 
     #[test]

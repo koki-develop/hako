@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use tauri::Url;
 
+use super::manifest;
+
 /// A screen, as the page gets it.
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -87,10 +89,12 @@ pub fn read(written: &[u8]) -> Result<Option<Screen>, Unreadable> {
     Ok(Some(screen))
 }
 
-/// Whether these can start a script: which one it is comes first, and no program can be
-/// handed a zero. Whether the script is there is looked at when it is to run.
+/// Whether these can start a script: which one of the folder it is comes first, and no
+/// program can be handed a zero. Whether the script is there is looked at when it is to run.
 fn can_run(run: &[String]) -> bool {
-    !run.is_empty() && !run.iter().any(|part| part.contains('\0'))
+    run.first()
+        .is_some_and(|script| manifest::stays_inside(script))
+        && !run.iter().any(|part| part.contains('\0'))
 }
 
 /// The address as macOS takes it, if it is one of the web.
@@ -324,6 +328,8 @@ mod tests {
             json!([]),
             json!(["./a.sh", 1]),
             json!(["./a.sh", "a\u{0}b"]),
+            json!(["../a.sh"]),
+            json!(["/bin/echo"]),
             json!("./a.sh"),
         ] {
             assert_eq!(

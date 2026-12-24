@@ -23,7 +23,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use answer::Screen;
-use running::{Failure, NOT_STARTED, Stop};
+use platform::Stays;
+use running::{Failure, Stop};
 
 /// Where the extensions are, in the home folder.
 const FOLDER: &str = ".hako/extensions";
@@ -33,7 +34,29 @@ const LIMIT: Duration = Duration::from_secs(10);
 
 /// The search that is on its way.
 #[derive(Default)]
-pub struct State(Mutex<Stop>);
+pub struct State(Mutex<Searching>);
+
+/// The page counts what it asks for, as a search can come here after what the page asked for
+/// next: the newest counts.
+#[derive(Default)]
+struct Searching {
+    newest: u64,
+    stop: Stop,
+}
+
+impl Searching {
+    /// Stops the search there is for what the page asked for in this round, and gives what
+    /// stops the next one. When something newer was asked for, it does neither.
+    fn next(&mut self, round: u64) -> Option<Stop> {
+        if round <= self.newest {
+            return None;
+        }
+        self.newest = round;
+        self.stop.stop();
+        self.stop = Stop::default();
+        Some(self.stop.clone())
+    }
+}
 
 /// What came of a script, as the page gets it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -55,22 +78,25 @@ pub enum Came {
 
 /// Becomes the script this process was started to become, if it was: see `running`.
 pub fn become_script_if_asked(arguments: impl Iterator<Item = OsString>) {
-    if running::become_if_asked(arguments) {
-        std::process::exit(NOT_STARTED);
+    if let Some(code) = running::become_if_asked(arguments) {
+        std::process::exit(code);
     }
 }
 
 /// Runs the script of the extension with what was typed, in the place of the search before.
 /// On a screen that an action opened it is what the action ran, with what was typed last.
+/// `round` is higher with each search, and each time the screen is left.
 #[tauri::command]
 pub async fn search_extension(
     app: AppHandle,
     name: String,
     run: Option<Vec<String>>,
     text: String,
+    round: u64,
 ) -> Result<Came, String> {
-    let stop = Stop::default();
-    replace_search(&app, stop.clone());
+    let Some(stop) = next_search(&app, round) else {
+        return Ok(Came::Stopped);
+    };
     let mut arguments = run.unwrap_or_default();
     let script = (!arguments.is_empty()).then(|| arguments.remove(0));
     arguments.push(text);
@@ -110,18 +136,19 @@ pub async fn run_extension_action(
 
 /// The screen of an extension was left.
 #[tauri::command]
-pub fn leave_extension(app: AppHandle) {
-    stop_searching(&app);
+pub fn leave_extension(app: AppHandle, round: u64) {
+    next_search(&app, round);
 }
 
+/// Hako quits: no search goes on or starts any more.
 pub fn stop_searching(app: &AppHandle) {
-    replace_search(app, Stop::default());
+    next_search(app, u64::MAX);
 }
 
-fn replace_search(app: &AppHandle, with: Stop) {
+fn next_search(app: &AppHandle, round: u64) -> Option<Stop> {
     let state = app.state::<State>();
     let mut searching = state.0.lock().unwrap_or_else(PoisonError::into_inner);
-    std::mem::replace(&mut *searching, with).stop();
+    searching.next(round)
 }
 
 async fn in_the_background<T: Send + 'static>(
@@ -144,7 +171,7 @@ fn run_as_hako(
 ) -> Came {
     match std::env::current_exe() {
         Ok(hako) => came_of(&hako, folder, name, script, arguments, limit, stop),
-        Err(error) => told(name, Err(Failure::NotStarted(error))),
+        Err(error) => told(name, Err(Failure::NotRun(error))),
     }
 }
 
@@ -206,8 +233,16 @@ fn told(name: &str, written: Result<Vec<u8>, Failure>) -> Came {
             log::error!("the extension {name} took too long");
             return Came::TimedOut;
         }
-        Err(Failure::NotStarted(error)) => {
-            log::error!("the extension {name} could not be started: {error}");
+        Err(Failure::NotRun(error)) => {
+            log::error!("the extension {name} could not be run: {error}");
+            None
+        }
+        Err(Failure::NotStarted(Stays::NotStarted)) => {
+            log::error!("the script of the extension {name} cannot be started");
+            None
+        }
+        Err(Failure::NotStarted(Stays::CannotLetGo)) => {
+            log::error!("macOS lets no script go without the permissions of Hako");
             None
         }
         Err(Failure::Failed(status, said)) => {
@@ -264,6 +299,28 @@ mod tests {
         Came::Screen {
             screen: answer::read(written.as_bytes()).unwrap().unwrap(),
         }
+    }
+
+    #[test]
+    fn a_new_search_stops_the_one_before() {
+        let mut searching = Searching::default();
+        let first = searching.next(1).unwrap();
+        assert!(!first.is_stopped());
+        let second = searching.next(2).unwrap();
+        assert!(first.is_stopped());
+        assert!(!second.is_stopped());
+    }
+
+    #[test]
+    fn a_search_that_comes_late_does_not_start() {
+        let mut searching = Searching::default();
+        let second = searching.next(2).unwrap();
+        assert!(searching.next(1).is_none());
+        assert!(!second.is_stopped());
+        // Hako quits.
+        searching.next(u64::MAX);
+        assert!(second.is_stopped());
+        assert!(searching.next(3).is_none());
     }
 
     fn failed(said: Option<&str>) -> Came {

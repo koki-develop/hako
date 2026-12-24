@@ -5,8 +5,8 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
@@ -16,14 +16,16 @@ use std::time::Duration;
 
 use libc::pid_t;
 
-use super::platform;
+use super::platform::{self, Stays};
 
 /// What Hako is started with to become a script, followed by the script and what it is
 /// started with. It comes first: what the user typed comes after it, and could be anything.
 const ARGUMENT: &str = "--run-extension";
 
-/// What a process that could not become the script ends with, as with a shell.
-pub const NOT_STARTED: i32 = 126;
+/// What a process that could not become the script ends with: as a shell does, and as no
+/// script does.
+const NOT_STARTED: i32 = 126;
+const CANNOT_LET_GO: i32 = 125;
 
 /// Where commands are looked for: those of Homebrew, on Macs with Apple silicon and with
 /// Intel, and those of macOS. An app that the Finder opened has the last alone.
@@ -33,15 +35,18 @@ const PATH: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sb
 const LANGUAGE: &str = "en_US.UTF-8";
 
 /// No answer is longer. One that is goes on without its end, and is not read as one.
-const LONGEST_ANSWER: u64 = 8 * 1024 * 1024;
+const LONGEST_ANSWER: usize = 8 * 1024 * 1024;
 
 /// How far from the end of what went wrong its last line is looked for.
-const LONGEST_LINE: u64 = 4 * 1024;
+const LONGEST_LINE: usize = 4 * 1024;
 
 /// Why there is no answer.
 #[derive(Debug)]
 pub enum Failure {
-    NotStarted(io::Error),
+    /// There was no process for it.
+    NotRun(io::Error),
+    /// The process did not become the script.
+    NotStarted(Stays),
     /// The script failed, with the last line it wrote about it, if it wrote any.
     Failed(ExitStatus, Option<String>),
     TimedOut,
@@ -69,6 +74,11 @@ impl Stop {
         }
     }
 
+    #[cfg(test)]
+    pub fn is_stopped(&self) -> bool {
+        self.lock().stopped
+    }
+
     fn lock(&self) -> MutexGuard<'_, Running> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -87,23 +97,26 @@ pub fn command(hako: &Path, folder: &Path, script: &Path, arguments: &[String]) 
     command
 }
 
-/// Becomes the script this process was started to become, if it was. It returns only when
-/// that failed, and says whether it was to.
-pub fn become_if_asked(arguments: impl Iterator<Item = OsString>) -> bool {
+/// Becomes the script this process was started to become, if it was. When that failed, it
+/// gives what the process is to end with.
+pub fn become_if_asked(arguments: impl Iterator<Item = OsString>) -> Option<i32> {
     let mut arguments = arguments.skip(1);
     if arguments.next().as_deref() != Some(OsStr::new(ARGUMENT)) {
-        return false;
+        return None;
     }
-    if let Some(script) = arguments.next() {
-        platform::become_script(&script, &arguments.collect::<Vec<_>>());
-    }
-    true
+    let stays = arguments.next().map_or(Stays::NotStarted, |script| {
+        platform::become_script(&script, &arguments.collect::<Vec<_>>())
+    });
+    Some(match stays {
+        Stays::NotStarted => NOT_STARTED,
+        Stays::CannotLetGo => CANNOT_LET_GO,
+    })
 }
 
-/// Runs the command until it ends, and gives what it wrote. With a limit, nothing that it
-/// started goes on after it.
+/// Runs the command until it ends, and gives what it wrote. With a limit, what it started
+/// ends with it, unless that left its group.
 pub fn run(mut command: Command, limit: Option<Duration>, stop: &Stop) -> Result<Vec<u8>, Failure> {
-    let failed = Failure::NotStarted;
+    let failed = Failure::NotRun;
     let answer = file().map_err(failed)?;
     let trouble = file().map_err(failed)?;
     command
@@ -144,9 +157,13 @@ pub fn run(mut command: Command, limit: Option<Duration>, stop: &Stop) -> Result
     } else if timed_out {
         Err(Failure::TimedOut)
     } else if status.success() {
-        read(answer, SeekFrom::Start(0), LONGEST_ANSWER).map_err(failed)
+        read(&answer, 0, LONGEST_ANSWER).map_err(failed)
     } else {
-        Err(Failure::Failed(status, last_line(trouble)))
+        Err(match status.code() {
+            Some(NOT_STARTED) => Failure::NotStarted(Stays::NotStarted),
+            Some(CANNOT_LET_GO) => Failure::NotStarted(Stays::CannotLetGo),
+            _ => Failure::Failed(status, last_line(&trouble)),
+        })
     }
 }
 
@@ -175,17 +192,26 @@ fn file() -> io::Result<File> {
     Ok(file)
 }
 
-fn read(mut file: File, from: SeekFrom, longest: u64) -> io::Result<Vec<u8>> {
-    file.seek(from)?;
+/// Reads from there on, and leaves the place in the file alone: whatever the script left
+/// behind goes on writing at it.
+fn read(file: &File, from: u64, longest: usize) -> io::Result<Vec<u8>> {
     let mut written = Vec::new();
-    file.take(longest).read_to_end(&mut written)?;
+    let mut part = [0; 64 * 1024];
+    while written.len() < longest {
+        match file.read_at(&mut part, from + written.len() as u64) {
+            Ok(0) => break,
+            Ok(length) => written.extend_from_slice(&part[..length]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
     Ok(written)
 }
 
 /// The last line with anything in it.
-fn last_line(trouble: File) -> Option<String> {
+fn last_line(trouble: &File) -> Option<String> {
     let length = trouble.metadata().ok()?.len();
-    let from = SeekFrom::Start(length.saturating_sub(LONGEST_LINE));
+    let from = length.saturating_sub(LONGEST_LINE as u64);
     let written = read(trouble, from, LONGEST_LINE).ok()?;
     String::from_utf8_lossy(&written)
         .lines()
@@ -230,6 +256,7 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::os::unix::fs::MetadataExt;
     use std::time::Instant;
 
@@ -331,30 +358,29 @@ mod tests {
         );
     }
 
-    /// Has [`plays_a_hako_that_becomes_a_script`] become the one in the folder it is in.
+    /// Has [`plays_a_hako_that_becomes_a_script`] become this one.
     const BECOMES: &str = "HAKO_TEST_BECOMES";
 
     /// Not a test: the ones below start this one again as another process.
     #[test]
     fn plays_a_hako_that_becomes_a_script() {
-        if std::env::var_os(BECOMES).is_none() {
+        let Ok(script) = std::env::var(BECOMES) else {
             return;
-        }
-        let arguments = ["hako", ARGUMENT, "./script.sh", "a \"b\"", ARGUMENT];
-        become_if_asked(arguments.map(OsString::from).into_iter());
-        panic!("it is still a Hako");
+        };
+        let arguments = ["hako", ARGUMENT, &script, "a \"b\"", ARGUMENT];
+        let code = become_if_asked(arguments.map(OsString::from).into_iter());
+        std::process::exit(code.unwrap());
     }
 
-    /// The command that starts a Hako that becomes the script.
+    /// The command that starts a Hako that becomes the script in the folder.
     fn becoming(folder: &Folder, script: &str) -> Command {
-        write_script(&folder.join("script.sh"), script);
         let mut hako = Command::new(std::env::current_exe().unwrap());
         hako.args([
             "--exact",
             "extensions::running::tests::plays_a_hako_that_becomes_a_script",
             "--nocapture",
         ])
-        .env(BECOMES, "1")
+        .env(BECOMES, script)
         .current_dir(folder.path());
         hako
     }
@@ -362,8 +388,12 @@ mod tests {
     #[test]
     fn hako_becomes_the_script() {
         let folder = Folder::new();
-        let script = "printf '<%s>' \"$@\"; yes | head -1; echo \"${PIPESTATUS[0]}\"";
-        let written = run(becoming(&folder, script), LIMIT, &Stop::default()).unwrap();
+        write_script(
+            &folder.join("script.sh"),
+            "printf '<%s>' \"$@\"; yes | head -1; echo \"${PIPESTATUS[0]}\"",
+        );
+        let command = becoming(&folder, "./script.sh");
+        let written = run(command, LIMIT, &Stop::default()).unwrap();
         let written = String::from_utf8(written).unwrap();
         assert!(
             written.ends_with("<a \"b\"><--run-extension>y\n141\n"),
@@ -376,7 +406,8 @@ mod tests {
     #[test]
     fn the_script_answers_for_itself() {
         let folder = Folder::new();
-        let command = becoming(&folder, "echo $$ > process; sleep 60");
+        write_script(&folder.join("script.sh"), "echo $$ > process; sleep 60");
+        let command = becoming(&folder, "./script.sh");
         let stop = Stop::default();
         let running = {
             let stop = stop.clone();
@@ -391,23 +422,27 @@ mod tests {
     }
 
     #[test]
+    fn says_that_a_script_cannot_be_started() {
+        let folder = Folder::new();
+        std::fs::write(folder.join("plain.sh"), "#!/bin/sh\n").unwrap();
+        for script in ["gone.sh", "./plain.sh"] {
+            let ended = run(becoming(&folder, script), LIMIT, &Stop::default());
+            assert!(
+                matches!(ended, Err(Failure::NotStarted(Stays::NotStarted))),
+                "{script}: {ended:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_hako_that_was_not_started_for_a_script_stays_one() {
         for arguments in [
             &["hako"][..],
             &["hako", "--login"],
             &["hako", "x", ARGUMENT],
         ] {
-            assert!(!become_if_asked(arguments.iter().map(OsString::from)));
+            assert_eq!(become_if_asked(arguments.iter().map(OsString::from)), None);
         }
-        // There is none to become.
-        assert!(become_if_asked(
-            ["hako", ARGUMENT].map(OsString::from).into_iter()
-        ));
-        assert!(become_if_asked(
-            ["hako", ARGUMENT, "/there/is/no/such/script"]
-                .map(OsString::from)
-                .into_iter()
-        ));
     }
 
     #[test]
@@ -479,6 +514,16 @@ mod tests {
         let child = written_to(&folder.join("child"));
         assert!(goes_on(&child));
         Command::new("kill").arg(child.trim()).status().unwrap();
+    }
+
+    #[test]
+    fn what_an_action_leaves_behind_can_go_on_writing() {
+        let answer = file().unwrap();
+        let mut behind = answer.try_clone().unwrap();
+        behind.write_all(b"first ").unwrap();
+        assert_eq!(read(&answer, 0, LONGEST_ANSWER).unwrap(), b"first ");
+        behind.write_all(b"second").unwrap();
+        assert_eq!(read(&answer, 0, LONGEST_ANSWER).unwrap(), b"first second");
     }
 
     #[test]
