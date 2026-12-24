@@ -257,15 +257,15 @@ private func talksToWorker(_ hako: Hako) async throws {
     try await waitText("ask a worker", hako, "the Bot is there again")
 }
 
-/// With the keyboard alone once the place to make one is there.
+/// With the keyboard once the place to make one is there, but for the press that shows
+/// the marks.
 private func makesAnother(_ hako: Hako) async throws {
     try await BotsWindow.press("Bot を作成", in: hako)
     try await waitFocused("名前", hako)
     // The mark is the first that no Bot has, and the keyboard chooses another.
     try await click(try BotsWindow.buttonFrame(starting: "アイコン郵便ポスト", in: hako))
     try await waitFocused("郵便ポスト", hako)
-    // The first key shows where the keyboard is.
-    try await Keyboard.press(.right, times: 2)
+    try await Keyboard.press(.right)
     try await waitFocused("宝箱", hako)
     try await Keyboard.press(.enter)
     try await waitFocused("名前", hako)

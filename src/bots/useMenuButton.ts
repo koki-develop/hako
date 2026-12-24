@@ -7,11 +7,13 @@ import { keepKeyboard } from "./keyboard";
 export function useMenuButton(onLeave: () => void) {
   // Whether the menu is open, and was opened with the keyboard.
   const [open, setOpen] = useState<{ byKey: boolean } | null>(null);
-  // What had the keyboard gets it back, if it is still there.
+  // What had the keyboard gets it back, if it is still there. The page itself is what has
+  // it when nothing does, and cannot take it.
   const before = useRef<HTMLElement>(null);
   const close = useCallback(() => {
     setOpen(null);
-    if (before.current?.isConnected) before.current.focus({ preventScroll: true });
+    const had = before.current;
+    if (had?.isConnected && had !== document.body) had.focus({ preventScroll: true });
     else onLeave();
   }, [onLeave]);
 

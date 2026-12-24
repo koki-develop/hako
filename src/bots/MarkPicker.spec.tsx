@@ -111,6 +111,9 @@ test("goes through them with the arrow keys, six to a row", () => {
   expect(at()).toBe("テント");
   key("ArrowRight");
   expect(at()).toBe("プレゼント");
+  key("ArrowRight");
+  key("ArrowUp");
+  expect(at()).toBe("郵便ポスト");
   key("End");
   expect(at()).toBe("牛乳パック");
   key("ArrowRight");
@@ -134,13 +137,10 @@ test.each(["Enter", " "])("chooses the one the keyboard is on with %j", (chooses
   expect(document.activeElement).toBe(button());
 });
 
-test("shows where it is before the first key moves it, after a press of the pointer", () => {
+test("starts from the one that is chosen with the first key, after a press of the pointer too", () => {
   show();
   press();
-  expect(one("郵便ポスト").hasAttribute("data-selected")).toBe(false);
-  key("ArrowRight");
   expect(at()).toBe("郵便ポスト");
-  expect(one("郵便ポスト").hasAttribute("data-selected")).toBe(true);
   key("ArrowRight");
   expect(at()).toBe("宝箱");
 });
@@ -165,6 +165,13 @@ test("closes with a press elsewhere or on the button, and changes nothing", () =
   press();
   expect(menu()).toBeNull();
   expect(onMark).not.toHaveBeenCalled();
+});
+
+test("gives the keyboard to where the user writes when nothing had it", () => {
+  show();
+  press();
+  key("Escape");
+  expect(onLeave).toHaveBeenCalledTimes(1);
 });
 
 test("gives the keyboard to where the user writes when what had it is gone", () => {
