@@ -15,7 +15,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use std::{mem, thread};
+use std::{env, mem, thread};
 
 use serde_json::Value;
 
@@ -25,6 +25,7 @@ use crate::conversation::{Conversation, News};
 use crate::conversations::Conversations;
 use crate::mcp::{self, Asks, Task, Tool};
 use crate::messages::{Ended, Event, NotStarted, Session, Start, Worker, Workers};
+use crate::worktree;
 
 /// What a worker does without. The first two would have it go on by itself later,
 /// which nobody can see, and which is lost when Hako updates. It asks in its last
@@ -51,6 +52,7 @@ pub struct Team {
     start: Start,
     arguments: Vec<String>,
     logs: PathBuf,
+    worktrees: PathBuf,
     workers: Vec<Hand>,
     /// What was told of them last.
     told: Vec<Worker>,
@@ -143,6 +145,7 @@ impl Team {
             start: start.clone(),
             arguments: workers.arguments.clone(),
             logs: workers.logs.clone(),
+            worktrees: workers.worktrees.clone(),
             workers: workers.known.iter().cloned().map(Hand::known).collect(),
             told: workers.known.clone(),
             replies: Vec::new(),
@@ -182,6 +185,7 @@ impl Team {
         if let Some(workers) = &start.workers {
             self.arguments.clone_from(&workers.arguments);
             self.logs.clone_from(&workers.logs);
+            self.worktrees.clone_from(&workers.worktrees);
         }
         self.start = start;
         self.refused = false;
@@ -610,7 +614,7 @@ impl Team {
         let session = uuid();
         let mut arguments = Vec::new();
         if apart(&task, git) {
-            arguments.extend(["--worktree".into(), format!("hako-{}", &uuid()[..8])]);
+            arguments.extend(["--worktree".into(), uuid()[..8].into()]);
         }
         let start = self.start_of(&task.folder, Session::New(session.clone()), arguments);
         self.workers.push(Hand {
@@ -701,6 +705,10 @@ impl Team {
 
     fn start_of(&self, folder: &Path, session: Session, mut arguments: Vec<String>) -> Start {
         arguments.extend(["--disallowedTools".into(), NOT_FOR_WORKERS.into()]);
+        // Not knowing it has the worker not start, and say so.
+        let program = env::current_exe().unwrap_or_default();
+        let settings = worktree::settings(&program, &self.worktrees);
+        arguments.extend(["--settings".into(), settings.to_string()]);
         arguments.extend(self.arguments.iter().cloned());
         Start {
             program: self.start.program.clone(),

@@ -24,6 +24,7 @@ mod outside;
 mod permissions;
 mod process;
 mod workers;
+pub mod worktree;
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};

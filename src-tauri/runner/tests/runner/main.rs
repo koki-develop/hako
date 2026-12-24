@@ -6,6 +6,7 @@ mod fake;
 mod host;
 mod real;
 mod workers;
+mod worktree;
 
 /// Hako Bots is to go on while Hako updates, later, and so has only what it
 /// cannot do without. Tauri is not among it.

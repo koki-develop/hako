@@ -256,6 +256,7 @@ fn connects_to_the_tools_of_hako_and_says_which_models_there_are() {
             workers: has.then(|| Workers {
                 arguments: Vec::new(),
                 logs: host.folder().join("home/.claude/projects"),
+                worktrees: host.folder().join("worktrees"),
                 known: Vec::new(),
             }),
             ..new(&host)
@@ -479,6 +480,7 @@ fn team(in_repository: bool) -> (Hako, Start, Asked) {
         workers: Some(Workers {
             arguments: allowed.to_vec(),
             logs: host.folder().join("home/.claude/projects"),
+            worktrees: host.folder().join("worktrees"),
             known: Vec::new(),
         }),
         ..start
@@ -592,6 +594,45 @@ fn keeps_what_a_worker_said_when_the_bot_is_stopped() {
         text.contains("who is there?") && !text.contains("<worker id"),
         "{text}"
     );
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn puts_a_worker_in_the_folder_of_hako_and_keeps_it_from_the_one_of_the_user() {
+    let (host, start, asked) = team(true);
+    host.ask(Ask::Start(start.clone()));
+    starts_worker(&host, A, "run pwd > where");
+    let (told, _) = asked_with(&asked, "<worker id");
+    let is = host.workers(|all| all.iter().all(|is| !is.working && is.begun));
+    let apart = host.folder().join("worktrees/a");
+    assert_eq!(is[0].works_in.parent(), Some(&*apart), "{told}");
+    assert!(is[0].works_in.join("where").exists());
+    assert!(!host.folder().join("a/.claude").exists());
+
+    // Also once it was resumed.
+    host.ask_in("bot/w1", Ask::Stop);
+    host.ended("bot/w1");
+    let file = host.folder().join("a/mine");
+    let write = json!({"file_path": file, "content": "x"});
+    host.say(
+        B,
+        &format!(
+            "use mcp__hako__message_worker {}",
+            json!({"worker": "w1", "message": format!("use Write {write}")})
+        ),
+    );
+    host.line("bot/w1", "isolated in the worktree");
+    assert!(!file.exists());
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_so_when_there_is_no_worktree_to_have() {
+    let (host, start, asked) = team(false);
+    host.write("a/.git/x", "");
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run pwd");
+    asked_with(&asked, "not a git repository");
 }
 
 /// Which is while its worktree is made, too.

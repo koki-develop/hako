@@ -30,7 +30,7 @@ asks_hako() {
 for argument; do
   case "$last" in
     --session-id | --resume) session=$argument ;;
-    --worktree) cwd=$PWD/.claude/worktrees/$argument && mkdir -p "$cwd" ;;
+    --worktree) cwd=$(dirname "$PWD")/apart/$argument && mkdir -p "$cwd" ;;
   esac
   last=$argument
 done

@@ -40,6 +40,7 @@ fn bot(host: &Host, script: &str, known: Vec<Worker>) -> Start {
         workers: Some(Workers {
             arguments: vec!["--model".into(), "opus".into()],
             logs: host.folder().join("projects"),
+            worktrees: host.folder().join("worktrees"),
             known,
         }),
         ..host.fake(script)
@@ -812,11 +813,15 @@ fn puts_a_worker_in_a_worktree_of_its_own_unless_it_is_told_not_to() {
     let apart = &all[0].works_in;
     assert_eq!(all[0].folder, sub);
     let name = apart.file_name().unwrap().to_str().unwrap();
-    assert!(apart.starts_with(&sub) && name.starts_with("hako-") && name.len() == 13);
+    assert_eq!(
+        apart.parent(),
+        Some(&*host.folder().join("repository/apart"))
+    );
+    assert_eq!(name.len(), 8);
     assert_eq!(all[1].works_in, sub);
     assert_eq!(all[2].works_in, host.folder().join("plain"));
     assert_ne!(all[3].works_in, all[3].folder);
-    assert!(!all[4].works_in.to_string_lossy().contains("worktrees"));
+    assert!(!all[4].works_in.to_string_lossy().contains("apart"));
 }
 
 #[test]

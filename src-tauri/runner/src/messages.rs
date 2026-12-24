@@ -100,6 +100,8 @@ pub struct Workers {
     /// The folder where Claude Code keeps its conversations (`projects`), for the
     /// Bot to look up how a worker went about its work.
     pub logs: PathBuf,
+    /// The folder where each of them gets its worktree.
+    pub worktrees: PathBuf,
     /// What Hako kept of [`Event::Workers`]. It is looked at only when the runner
     /// does not know the Bot yet, as it knows better.
     pub known: Vec<Worker>,

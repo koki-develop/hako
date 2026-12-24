@@ -164,6 +164,13 @@ fn ask_to_stop(child: &Arc<Mutex<Child>>) {
     });
 }
 
+/// Kills one that was started in a group of its own, with all in it.
+pub fn kill_group(child: &Child) {
+    // SAFETY: killpg reads no memory of this process. The ID is still of this
+    // child, as `child` was not waited for.
+    unsafe { libc::killpg(child.id().cast_signed(), libc::SIGKILL) };
+}
+
 fn runs(child: &Arc<Mutex<Child>>) -> bool {
     matches!(lock(child).try_wait(), Ok(None))
 }

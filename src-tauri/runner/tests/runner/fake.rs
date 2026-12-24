@@ -298,6 +298,7 @@ fn begins_with_the_tools_of_hako_only_when_it_is_to_have_them() {
     let workers = Workers {
         arguments: Vec::new(),
         logs: "/".into(),
+        worktrees: "/".into(),
         known: Vec::new(),
     };
     for (workers, servers) in [(Some(workers), json!(["hako"])), (None, json!([]))] {
