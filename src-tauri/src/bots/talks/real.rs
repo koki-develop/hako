@@ -397,7 +397,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
             "#!/bin/sh
             export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
             export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE
+            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST
             echo $$ >'{}/pid'
             exec '{program}' \"$@\"",
             folder.path().display(),

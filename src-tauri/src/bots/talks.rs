@@ -13,6 +13,7 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use hako_runner::Said;
 use hako_runner::claude::{self, Model, Says, State as Doing, session};
@@ -38,6 +39,9 @@ mod deleting;
 
 /// What the user says to a Bot that broke off.
 const GO_ON: &str = "続けて";
+
+/// A user who signs in is done by then. The others closed the page, which nobody tells.
+const SIGN_IN_TIME: Duration = Duration::from_secs(10 * 60);
 
 /// How many items the window gets at once.
 const PAGE: usize = 100;
@@ -208,6 +212,7 @@ struct All {
 /// The user signs in to Claude in their browser.
 struct SignIn {
     number: u64,
+    since: Instant,
     /// The Bots that go on after it.
     bots: Vec<String>,
     /// None until the page opens. When this is dropped, it is given up.
@@ -478,6 +483,7 @@ impl Talks {
         }
         all.signing_in = Some(SignIn {
             number,
+            since: Instant::now(),
             bots,
             _going: None,
         });
@@ -486,14 +492,15 @@ impl Talks {
         thread::spawn(move || {
             let means = &talks.0.means;
             let started = (means.claude_code)(&|_, _| {});
+            let is_this = |last: &mut SignIn| last.number == number;
             let (going, is_signed_in) = match started.and_then(|path| (means.sign_in)(&path)) {
                 Ok(started) => started,
                 Err(error) => {
                     log::error!("failed to have the user sign in to Claude: {error}");
+                    talks.lock().signing_in.take_if(is_this);
                     return;
                 }
             };
-            let is_this = |last: &mut SignIn| last.number == number;
             match talks
                 .lock()
                 .signing_in
@@ -502,7 +509,7 @@ impl Talks {
             {
                 Some(this) => this._going = Some(going),
                 // Asked again meanwhile.
-                None => return,
+                None => drop(going),
             }
             let is_signed_in = is_signed_in();
             let done = talks.lock().signing_in.take_if(is_this);
@@ -526,25 +533,24 @@ impl Talks {
 
     /// Says to a Bot what it did not get, as the user was not signed in.
     fn say_again(&self, id: &str) {
+        let said = match new_uuid() {
+            Ok(said) => said,
+            Err(error) => {
+                log::error!("failed to make a UUID: {error}");
+                return;
+            }
+        };
         self.act(id, |talk, ask| {
             if !talk.is_signed_out() {
                 return Vec::new();
             }
-            let mut texts = talk.conversation.unread();
-            if texts.is_empty() {
-                // It was in the middle of something.
-                texts.push(GO_ON.into());
-            }
-            let mut changes = Vec::new();
-            for text in texts {
-                match new_uuid() {
-                    Ok(said) => {
-                        talk.waiting.say(&said, &text, false);
-                        changes.extend(talk.conversation.say(&said, &text));
-                    }
-                    Err(error) => log::error!("failed to make a UUID: {error}"),
-                }
-            }
+            // Else it was in the middle of something.
+            let text = talk.conversation.unread().unwrap_or(GO_ON.into());
+            let changes = if talk.waiting.say(&said, &text, false) {
+                talk.conversation.say(&said, &text)
+            } else {
+                Vec::new()
+            };
             talk.give(ask);
             changes
         });
@@ -846,7 +852,10 @@ impl Talks {
                 || talk.waiting.is_any_next()
                 || !talk.waiting.queue().is_empty()
         };
-        !all.deleting.is_empty() || all.talks.values().any(is_at_work)
+        let signs_in = |signing_in: &SignIn| signing_in.since.elapsed() < SIGN_IN_TIME;
+        !all.deleting.is_empty()
+            || all.signing_in.as_ref().is_some_and(signs_in)
+            || all.talks.values().any(is_at_work)
     }
 
     fn lock(&self) -> MutexGuard<'_, All> {
@@ -1571,7 +1580,7 @@ mod real;
 mod tests {
     use std::fs;
     use std::sync::mpsc::{Receiver, Sender, channel};
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
 
     use hako_runner::messages::{Ended, Worker};
 
@@ -2697,6 +2706,7 @@ mod tests {
         // The user closed the page, or said no there.
         let first = go_on();
         let second = go_on();
+        assert!(hako.talks.is_any_at_work());
         let _ = first.send(true);
         second.send(false).unwrap();
         hako.asks_nothing();
