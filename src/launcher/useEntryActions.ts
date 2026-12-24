@@ -11,19 +11,11 @@ import {
   type ItemHotkey,
   leaveUninstall,
   type Offer,
-  type TakeAnswer,
 } from "./backend";
-import { ENTER, type Shortcut, WITH_COMMAND } from "./keys";
 import type { Entry } from "./results";
 
 type Item = Extract<Entry, { kind: "item" }>;
 type Answer = Extract<Entry, { kind: "answer" }>;
-
-// What can be done with an answer, in the order the actions list it.
-export const ANSWER_ACTIONS: { how: TakeAnswer; name: string; shortcut: Shortcut }[] = [
-  { how: "copy", name: "コピー", shortcut: ENTER },
-  { how: "paste", name: "貼り付け", shortcut: WITH_COMMAND },
-];
 
 // The actions that are open, and the row they are for. It is the selected one for
 // as long as they are open, whatever the list does under them.
