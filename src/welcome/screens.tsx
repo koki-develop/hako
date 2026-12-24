@@ -8,11 +8,11 @@ import { usedBy } from "../actions";
 import { Button, Buttons, Words } from "../parts";
 import { Permissions } from "../Permissions";
 import { type Choosing, useChoosing } from "../useChoosing";
+import { useHeld } from "../useHeld";
 import type { PermissionsNow } from "../usePermissions";
 import type { Settings } from "../useSettings";
 import { Caps, EmptyCaps } from "./Caps";
 import { keysOf } from "./keys";
-import { useHeld } from "./useHeld";
 
 type ScreenProps = Pick<Settings, "values" | "change" | "hotkeysChosen"> & {
   permissions: PermissionsNow;

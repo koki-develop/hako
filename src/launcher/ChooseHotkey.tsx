@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
 import { hotkeyOf, usedBy } from "../actions";
+import { AwaitedKeys } from "../AwaitedKeys";
 import type { InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
 import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
@@ -85,12 +86,12 @@ export function ChooseHotkey(props: Props) {
         {!chosen && hotkey && <span className="hotkey-now">{hotkey}</span>}
       </p>
       <div className={chosen ? "hotkey-chosen" : "hotkey-wait"}>
+        <span id={saysId}>{chosen ? now : <AwaitedKeys />}</span>
         {chosen && hotkey && (
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M3.200 8.500l3.200 3.200 6.400-7.200" />
           </svg>
         )}
-        <span id={saysId}>{chosen ? now : "キーを押してください"}</span>
         {!chosen && hotkey && (
           <CrossButton tabIndex={-1} aria-label="なしにする" onClick={onRemove} />
         )}

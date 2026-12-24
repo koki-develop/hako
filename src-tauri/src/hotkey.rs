@@ -8,6 +8,7 @@ mod platform;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::slice;
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
@@ -392,21 +393,22 @@ pub fn remove_hotkey(app: AppHandle) {
     ended_with(&app, ended);
 }
 
-/// Leaves an app without a hotkey, though none is being chosen for it.
+/// Leaves the action without a hotkey, though none is being chosen for it, and
+/// answers with the hotkeys as they are then. On the main thread.
 #[tauri::command]
-pub fn remove_app_hotkey(app: AppHandle, id: App) {
-    forget(&app, id);
+pub fn remove_hotkey_of(app: AppHandle, action: Action) -> Names {
+    forget(&app, &action);
+    names(&app)
 }
 
 /// Leaves the app at `path` without a hotkey, as it was uninstalled. On the main thread.
 pub fn on_uninstalled(app: &AppHandle, path: &str) {
-    forget(app, App::at(path));
+    forget(app, &Action::App(App::at(path)));
 }
 
-fn forget(app: &AppHandle, id: App) {
-    let action = Action::App(id);
-    if listener(app).forget(&action) {
-        keep(app, &[action]);
+fn forget(app: &AppHandle, action: &Action) {
+    if listener(app).forget(action) {
+        keep(app, slice::from_ref(action));
     }
 }
 

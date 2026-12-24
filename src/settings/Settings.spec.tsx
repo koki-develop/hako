@@ -367,7 +367,7 @@ test("a hotkey that cannot be read cannot be pressed", async () => {
 test("pressed, it waits for keys, and shows the hotkey they became", async () => {
   await start();
   const answer = startChoosing();
-  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(hotkey().textContent).toBe("キーを入力");
   expect(document.activeElement).toBe(hotkey());
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["launcher"]);
 
@@ -379,7 +379,7 @@ test("pressed again once it ended, it waits for keys again", async () => {
   await start();
   await startChoosing()("⌃ ⌥ K");
   const answer = startChoosing();
-  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(hotkey().textContent).toBe("キーを入力");
   expect(callsOf("choose_hotkey")).toHaveLength(2);
 
   await answer("⌥ Space");
@@ -409,7 +409,7 @@ test("keys that are in use are said until it ended, and nothing is offered that 
   const answer = startChoosing();
   answer.inUse({ hotkey: "⌥ K", by: "launcher", app: null, replaceable: false });
   expect(screen.getByRole("alert").textContent).toBe("⌥ K はランチャーで使用中");
-  expect(hotkey().textContent).toBe("キーを押してください");
+  expect(hotkey().textContent).toBe("キーを入力");
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
   // The launcher always has a hotkey.
   expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
@@ -442,7 +442,7 @@ test("another category stops the waiting for keys, and its hotkey is chosen on i
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
   const history = screen.getByRole("button", { name: "履歴を開く ⇧ ⌘ V" });
   fireEvent.click(history);
-  expect(history.textContent).toBe("キーを押してください");
+  expect(history.textContent).toBe("キーを入力");
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual([
     "launcher",
     "clipboardHistory",
@@ -500,7 +500,7 @@ test("the hotkey to switch between windows is there only where macOS lets Hako d
     "最大化",
   ]);
   const hotkeys = within(screen.getByRole("group", { name: "ホットキー" }));
-  expect(hotkeys.getAllByRole("button")).toHaveLength(6);
+  expect(hotkeys.getAllByRole("button", { name: /⌥/ })).toHaveLength(6);
   fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える ⌥ ⇥" }));
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
 });

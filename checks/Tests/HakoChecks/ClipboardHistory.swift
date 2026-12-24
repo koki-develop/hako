@@ -171,8 +171,7 @@ extension Checks {
                 try await MenuBar.choose("設定…", in: hako)
                 try await SettingsWindow.waitInFront(hako, "the settings open")
                 try await SettingsWindow.show(.clipboardHistory, in: hako)
-                try await startChoosing(hako, of: .clipboardHistory)
-                try await Keyboard.press(.delete)
+                try await SettingsWindow.press(SettingsWindow.removesHotkey, in: hako)
                 try await waitHotkey("なし", hako, of: .clipboardHistory)
                 try await pressed.press()
                 try await holds("no keys open it", in: hako, for: .seconds(2)) {
