@@ -20,7 +20,7 @@
   height: 26px;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: color-mix(in srgb, CanvasText 90%, transparent);
   font: inherit;

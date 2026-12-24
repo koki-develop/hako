@@ -144,7 +144,7 @@
   height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, CanvasText 9%, transparent);
   color: CanvasText;
   font: inherit;

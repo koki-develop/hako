@@ -18,7 +18,7 @@
    windows of the same glass run into each other. */
 @media (prefers-color-scheme: dark) {
   .clipboard[data-into="launcher"] {
-    border-radius: 16px;
+    border-radius: var(--radius-window);
     background: rgb(255 255 255 / 7%);
   }
 }
@@ -73,7 +73,7 @@
   min-height: 0;
   padding: 14px 16px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-frame);
   background: var(--panel);
   color: CanvasText;
   font-size: 14px;
@@ -90,7 +90,7 @@
 }
 
 .whole mark {
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   background: var(--found);
   color: inherit;
 }
@@ -102,7 +102,7 @@
   flex: none;
   width: 43px;
   height: 28px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   pointer-events: none;
 }
 
@@ -187,7 +187,7 @@
   flex: none;
   max-width: 100%;
   margin: 0 auto;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
 }
 
 .picture:only-child {
