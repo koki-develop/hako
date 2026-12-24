@@ -244,7 +244,7 @@ impl Talk {
         let unread = self.waiting.show_all();
         let changes = unread
             .iter()
-            .flat_map(|text| self.says(&text.id, &text.text));
+            .flat_map(|text| self.says(&text.id, &text.parts));
         changes.collect()
     }
 
@@ -267,13 +267,13 @@ impl Talk {
                 if let Some(heard) = hand.heard.iter().find(|heard| heard.id == id) {
                     conversation.tell(&id, &heard.text);
                 } else if let Some(text) = self.waiting.at_work_on(&id) {
-                    conversation.say(&id, &text.text);
+                    conversation.say(&id, &text.parts);
                 }
             }
             conversation.take(&line);
         }
         for text in self.waiting.shown() {
-            conversation.say(&text.id, &text.text);
+            conversation.say(&text.id, &text.parts);
         }
         for heard in hand.heard.iter().filter(|heard| is_next && !heard.begun) {
             conversation.tell(&heard.id, &heard.text);

@@ -13,14 +13,7 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import {
-  type Answer,
-  type Item,
-  outputOfStep,
-  type Part,
-  type Question,
-  type Row,
-} from "./backend";
+import { type Answer, type Item, outputOfStep, type Question, type Row } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
@@ -28,6 +21,7 @@ import { Markdown } from "./Markdown";
 import { BotMark } from "./marks";
 import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
+import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
@@ -339,11 +333,7 @@ const Shown = memo(function Shown({
 }: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
-      return (
-        <div className="said" role="group" aria-label="自分">
-          {what.parts.map(said)}
-        </div>
-      );
+      return <Bubble parts={what.parts} />;
     case "told":
       return (
         <div className="said told" role="group" aria-label={by}>
@@ -389,7 +379,3 @@ const Shown = memo(function Shown({
       return <Trouble trouble={what} onGoOn={onGoOn} />;
   }
 });
-
-function said({ type, value }: Part, at: number): ReactNode {
-  return type === "command" ? <code key={at}>{value}</code> : <span key={at}>{value}</span>;
-}

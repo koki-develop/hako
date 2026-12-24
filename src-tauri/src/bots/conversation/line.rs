@@ -36,6 +36,9 @@ pub struct Line {
     /// Said by Claude Code itself, for Claude alone.
     #[serde(rename = "isMeta", alias = "isSynthetic", default)]
     pub meta: bool,
+    /// It goes to Claude with the line before.
+    #[serde(rename = "turnCompanion", default)]
+    pub companion: bool,
     #[serde(rename = "isCompactSummary", default)]
     pub summary: bool,
     /// It has the form of a command, but notes down that a program changed the
@@ -217,6 +220,14 @@ pub struct Block {
     pub content: Option<Content>,
     #[serde(default)]
     pub is_error: bool,
+    /// Of an image.
+    pub source: Raw,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Source {
+    /// In base64.
+    pub data: String,
 }
 
 /// A text, or what makes one up.
@@ -237,6 +248,23 @@ impl Content {
                 .map(|text| text.0.as_str())
                 .collect(),
         }
+    }
+
+    /// The images in it, in base64.
+    pub fn images(&self) -> impl Iterator<Item = String> {
+        let blocks = match self {
+            Content::Text(_) => &[][..],
+            Content::Blocks(blocks) => blocks,
+        };
+        blocks.iter().filter_map(Block::image)
+    }
+}
+
+impl Block {
+    pub fn image(&self) -> Option<String> {
+        let is_one = self.r#type == "image";
+        let source = is_one.then(|| read::<Source>(&self.source)).flatten()?;
+        Some(source.data)
     }
 }
 

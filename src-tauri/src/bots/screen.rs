@@ -9,14 +9,19 @@ use std::thread;
 
 use hako_runner::messages::Choice;
 use serde::Serialize;
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Window, WindowEvent};
+use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use tauri::http::{Request, Response, StatusCode};
+use tauri::ipc::{self, Channel, InvokeBody};
+use tauri::{AppHandle, Manager, UriSchemeResponder, Window, WindowEvent};
 
 use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::notices::{self, Notices};
+use super::picture::asked_at;
+use super::said::{Image, Part};
 use super::talks::{Returned, Row, Talks, Told, bot_of};
+use crate::beep::beep;
 use crate::{bundle, clipboard, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
@@ -343,11 +348,11 @@ pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String>
 pub async fn say_to_bot(
     app: AppHandle,
     id: String,
-    text: String,
+    parts: Vec<Part>,
     answers: bool,
 ) -> Result<bool, String> {
     let said = talks(&app)?
-        .say(&id, &text, answers)
+        .say(&id, &parts, answers)
         .map_err(|error| record(format!("failed to say something to a Bot: {error}")))?;
     let state = app.state::<State>();
     // The answer can take a while, which is when they are good for something.
@@ -355,8 +360,9 @@ pub async fn say_to_bot(
         notices.ask();
     }
     let mut drafts = lock(&state.drafts);
+    let written = serde_json::to_value(&parts).ok();
     // The page can be gone by now, and not take it back itself.
-    if said && drafts.get(&id).is_some_and(|draft| *draft == *text) {
+    if said && drafts.get(&id) == written.as_ref() {
         drafts.remove(&id);
     }
     Ok(said)
@@ -499,6 +505,58 @@ pub fn copy_from_bot(app: AppHandle, text: String) -> bool {
     copied
 }
 
+/// Keeps an image, which is the body of the request, for what the user says to a Bot.
+/// None when it is no image that Claude takes.
+#[tauri::command]
+pub async fn attach_image(
+    app: AppHandle,
+    request: ipc::Request<'_>,
+) -> Result<Option<Image>, String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Ok(None);
+    };
+    let attached = talks(&app)?.attach(data, None);
+    attached.map_err(|error| record(format!("failed to keep an image for a Bot: {error}")))
+}
+
+/// Gives the page the image that it asks for at an address.
+pub fn serve_picture(app: &AppHandle, request: &Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let id = asked_at(request.uri().path()).map(String::from);
+    let app = app.clone();
+    // It is read from the disk.
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<State>();
+        let picture = id.and_then(|id| state.talks.get()?.picture(&id));
+        let response = match picture {
+            Some((form, data)) => Response::builder()
+                .header(CONTENT_TYPE, form)
+                .header(CACHE_CONTROL, "no-store")
+                .body(data),
+            None => Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Vec::new()),
+        };
+        responder.respond(response.expect("a status and headers that are known are fine"));
+    });
+}
+
+/// Shows a file or folder in the Finder that the user gave to a Bot. The alert sounds
+/// when it is gone, as nothing else says so.
+#[tauri::command]
+pub fn show_file(app: AppHandle, path: PathBuf) {
+    // A disk that is far away can take long to answer.
+    tauri::async_runtime::spawn_blocking(move || {
+        let is_there = path.exists();
+        system::on_main_thread(&app, move || {
+            if is_there {
+                system::show_in_finder(&path);
+            } else {
+                beep();
+            }
+        });
+    });
+}
+
 /// Opens a link in what a Bot said in the browser of the user.
 #[tauri::command]
 pub fn open_link(address: String) {
@@ -610,11 +668,13 @@ mod tests {
         );
         let back = Returned {
             number: 1,
-            text: "a".into(),
+            parts: vec!["a".into()],
         };
         assert_eq!(
             news(Told::Returned(back)),
-            serde_json::json!({ "bot": "b", "type": "returned", "value": { "number": 1, "text": "a" } })
+            serde_json::json!({ "bot": "b", "type": "returned", "value": {
+                "number": 1, "parts": [{ "type": "text", "value": "a" }],
+            } })
         );
         let runs = Runs {
             now: Some(Now {

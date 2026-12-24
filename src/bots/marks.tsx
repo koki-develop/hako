@@ -133,3 +133,25 @@ export function Chevron() {
     </svg>
   );
 }
+
+export function FileMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        strokeWidth="1.3"
+        d="M9.2 1.9H4.7a1.3 1.3 0 0 0-1.3 1.3v9.6a1.3 1.3 0 0 0 1.3 1.3h6.6a1.3 1.3 0 0 0 1.3-1.3V5.3zM9.2 1.9v3.4h3.4"
+      />
+    </svg>
+  );
+}
+
+export function FolderMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        strokeWidth="1.3"
+        d="M1.9 4.3a1.2 1.2 0 0 1 1.2-1.2H6l1.5 1.7h5.4a1.2 1.2 0 0 1 1.2 1.2v5.8a1.2 1.2 0 0 1-1.2 1.2H3.1a1.2 1.2 0 0 1-1.2-1.2z"
+      />
+    </svg>
+  );
+}
