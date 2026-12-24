@@ -157,22 +157,16 @@ aside {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
+/* Its shapes say their own colours. */
 .bot-mark {
-  flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  stroke: none;
 }
 
 .bot-mark[data-small="true"] {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
-}
-
-.bot-mark svg {
-  fill: #fff8ec;
-  stroke: none;
 }
 
 .bot .words {

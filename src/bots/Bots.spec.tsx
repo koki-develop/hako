@@ -82,9 +82,8 @@ beforeEach(() => {
   begins = UNKNOWN;
   states = {};
   begin = {
-    rows: [row("a", "Hako"), row("b", "ghasec")],
+    rows: [row("a", "Hako"), row("b", "ghasec", { mark: 1 })],
     open: "a",
-    nextMark: 2,
     drafts: {},
     choosings: {},
     returned: {},
@@ -1483,10 +1482,14 @@ test("makes a Bot, and goes to it", async () => {
   fireEvent.change(nameField(), { target: { value: "調べもの" } });
   const task = screen.getByRole("textbox", { name: "任せること" });
   fireEvent.change(task, { target: { value: "比べる。\n短く。" } });
+  const shown = form.querySelector(".bot-mark")!.innerHTML;
   fireEvent.submit(form);
   fireEvent.submit(form);
   await settle();
+  // The first mark that neither of the two has.
   expect(callsOf("make_bot")).toEqual([{ name: "調べもの", mark: 2, task: "比べる。\n短く。" }]);
+  const row = screen.getByRole("button", { name: "調べもの" });
+  expect(row.querySelector(".bot-mark")!.innerHTML).toBe(shown);
   expect(callsOf("open_bot").pop()).toEqual({ id: "c" });
   expect(document.activeElement).toBe(box("調べもの"));
   expect(callsOf("bots_in_front").pop()).toEqual({ inFront: true });
@@ -1587,6 +1590,21 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("d");
   expect(box("Hako")).toBeTruthy();
+});
+
+test("gives the mark of a Bot that was deleted again", async () => {
+  await start();
+  const had = screen.getByRole("button", { name: "ghasec" }).querySelector(".bot-mark")!.innerHTML;
+  await menuOf(/ghasec/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await gone("b");
+  fireEvent.click(plus());
+  const form = nameField().form!;
+  expect(form.querySelector(".bot-mark")!.innerHTML).toBe(had);
+  fireEvent.change(nameField(), { target: { value: "調べもの" } });
+  fireEvent.submit(form);
+  await settle();
+  expect(callsOf("make_bot")).toEqual([{ name: "調べもの", mark: 1, task: "" }]);
 });
 
 test("deletes several, and keeps the question, while the next one is not there yet", async () => {
