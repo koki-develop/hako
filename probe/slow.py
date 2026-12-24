@@ -113,6 +113,9 @@ def start(label, wait="", throttle="", samples=(), limit=60, poke=True):
     with open(f"{found}/{number:03}-{label}.log", "w") as out:
         out.write(text)
     everything.append((number, label, page))
+    if page is None:
+        print(text, flush=True)
+        sys.exit("this is not the app of the probe")
     return ready, page, poked
 
 
@@ -127,7 +130,7 @@ def summary(label, starts):
 print(f"macOS {platform.mac_ver()[0]}", flush=True)
 start("first", samples=(3, 6, 10, 20))
 cold = []
-for _ in range(15):
+for _ in range(5):
     subprocess.run(["sudo", "purge"])
     cold.append(start("purged", samples=(5, 8, 20)))
 summary("purged", cold)
