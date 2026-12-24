@@ -88,7 +88,7 @@ struct Hand {
     answers: Vec<Answered>,
     /// What it waits for the user with, by the ID of the question.
     asks: Vec<(String, String)>,
-    /// What the user did not allow, unless it went on after that.
+    /// What the user did not allow since the Bot heard of it.
     not_allowed: Option<String>,
     /// What the user said to it since the Bot heard of it, and what the Bot said
     /// and it has not got to.
@@ -810,10 +810,11 @@ impl Team {
             News::Says(Says::Asks(id, what)) => {
                 let what: String = what.chars().take(ENOUGH).collect();
                 hand.asks.push((id.clone(), what.clone()));
+                let note = "The user is asked in this conversation.".to_string();
                 self.replies.push(Reply {
                     worker: hand.is.number,
                     question: Some(id),
-                    text: self.element(at, "waiting for the user", &[], &what),
+                    text: self.element(at, "waiting for the user", &[note], &what),
                     wakes: false,
                     cut_off: false,
                 });
@@ -834,12 +835,11 @@ impl Team {
             .into_iter()
             .partition(|answered| matches!(answered, Answered::Not(_)));
         let mut text = words(&answers);
-        let not_allowed = hand.not_allowed.take();
         let (state, wakes) = match answers.last() {
             Some(Answered::Done(_)) => ("done", true),
             Some(Answered::Failed(_)) => ("failed", true),
             Some(Answered::Refused(_)) => (REFUSED, false),
-            Some(Answered::Stopped) if let Some(what) = not_allowed => {
+            Some(Answered::Stopped) if let Some(what) = hand.not_allowed.take() => {
                 text = what;
                 (NOT_ALLOWED, true)
             }
@@ -919,6 +919,10 @@ impl Team {
         let mut notes = Vec::new();
         if [CUT_OFF, REFUSED].contains(&state) {
             notes.push("Ask the user before it goes on.".to_string());
+        }
+        // It went on with something else that was said to it.
+        if let Some(what) = hand.not_allowed.take() {
+            notes.push(format!("The user did not allow this: {what}"));
         }
         if background {
             notes.push("A command it started still runs.".to_string());

@@ -757,6 +757,12 @@ button.line:hover {
   overflow-wrap: anywhere;
 }
 
+/* The part that shows ends above the box to write in. */
+.asking,
+.asking :is(.yes, textarea) {
+  scroll-margin: 64px 0 var(--covered);
+}
+
 /* What a plan covers below its answers is above this one, and not this. */
 .asking + .asking {
   z-index: 2;
