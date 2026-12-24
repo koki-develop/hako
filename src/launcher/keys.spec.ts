@@ -14,7 +14,7 @@ function pressed(key: string, ...held: ("meta" | "shift" | "alt" | "ctrl")[]) {
 }
 
 test("tells Enter alone from Enter with Shift and with Command", () => {
-  const withShift: Shortcut = { key: "enter", held: "shift", name: "⇧↵" };
+  const withShift: Shortcut = { ...ENTER, held: "shift" };
   const by = [pressed("Enter"), pressed("Enter", "shift"), pressed("Enter", "meta")];
 
   expect(by.map((event) => isPressed(event, ENTER))).toEqual([true, false, false]);

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { type Action, Actions } from "./Actions";
+import { OPEN_ACTIONS } from "./keys";
 
 // What the list of actions shows and does by itself. What each screen lists in it is in the specs
 // of the screens.
@@ -68,7 +69,7 @@ test("keeps the keys it does something with, and leaves the others to the page",
   const act = vi.fn();
   show([
     { name: "開く", run: act },
-    { name: "削除", shortcut: { key: "x", name: "⌘X" }, run: act },
+    { name: "削除", shortcut: { ...OPEN_ACTIONS, key: "x" }, run: act },
   ]);
 
   for (const key of [
