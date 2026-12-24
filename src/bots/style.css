@@ -113,6 +113,12 @@ aside {
   border-radius: 10px;
 }
 
+.bot-mark[data-small="true"] {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
 .bot-mark svg {
   fill: #fff8ec;
   stroke: none;
@@ -129,6 +135,92 @@ aside {
   overflow: hidden;
   font-weight: 600;
   line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot[data-workers="true"] strong {
+  margin-right: 20px;
+}
+
+.bots > li {
+  position: relative;
+}
+
+/* Lies on the row, its button after the name wherever that ends. */
+.fold {
+  --height: 1.45em;
+  position: absolute;
+  top: calc(27px - var(--height) / 2);
+  right: 42px;
+  left: 56px;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: var(--height);
+  pointer-events: none;
+}
+
+.bot:has(small) + .fold {
+  top: calc(27px - (var(--height) + 12px * 1.4) / 2);
+}
+
+.fold::before {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  visibility: hidden;
+  content: attr(data-name);
+}
+
+.fold button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: color-mix(in srgb, var(--ink) 60%, transparent);
+  pointer-events: auto;
+}
+
+.fold svg {
+  width: 10px;
+  height: 10px;
+}
+
+.fold button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.workers {
+  margin: -2px 0 0;
+  padding: 0 0 12px;
+  list-style: none;
+}
+
+.worker {
+  box-sizing: border-box;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 56px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--ink) 74%, transparent);
+  font-size: 13px;
+}
+
+.worker[aria-current="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.worker .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -161,10 +253,14 @@ aside {
   background: var(--ink);
 }
 
-.spinner {
+.spinner,
+.rest {
   width: 12px;
   height: 12px;
   color: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+
+.spinner {
   stroke-width: 1.6;
   animation: turn 0.9s linear infinite;
 }
@@ -273,6 +369,17 @@ main::before {
 
 .said + .said {
   margin-top: -10px;
+}
+
+.told {
+  display: flex;
+  gap: 11px;
+  max-width: 484px;
+  padding-left: 13px;
+}
+
+.told .bot-mark {
+  margin-top: 1px;
 }
 
 .answer {

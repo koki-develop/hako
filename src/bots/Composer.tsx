@@ -1,5 +1,6 @@
 import {
   type MouseEvent,
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
@@ -47,6 +48,8 @@ type ComposerProps = {
   // Finds the commands and skills for what is typed after a slash.
   onFind: (typed: string, first: boolean) => Promise<Command[]>;
   atWork: boolean;
+  // Whether nobody is there to read it.
+  closed: boolean;
   // Whether there is something to answer above it, which has a button of its own.
   asks: boolean;
   onSend: (text: string) => void;
@@ -72,6 +75,7 @@ export function Composer({
   offers,
   onFind,
   atWork,
+  closed,
   asks,
   onSend,
   onStop,
@@ -96,9 +100,10 @@ export function Composer({
 
   const empty = draft.trim() === "";
   const stops = atWork && empty;
+  const sends = !closed && !empty;
   const send = () => {
     const written = editor.current!.text();
-    if (written.trim() === "") return;
+    if (closed || written.trim() === "") return;
     // First, so that Rust has it before the draft is gone.
     onSend(written);
     editor.current!.begin("");
@@ -221,7 +226,6 @@ export function Composer({
     if (document.activeElement === document.body) onLeave();
   });
 
-  const { model, effort } = choicesOf(runs);
   return (
     // For the pointer alone: what is written in it takes the keyboard by itself.
     // react-doctor-disable-next-line react-doctor/no-static-element-interactions
@@ -264,19 +268,13 @@ export function Composer({
           )}
           <Wants picked={picked} written={draft} />
         </div>
-        <div className="controls">
-          {model && (
-            <ChoiceMenu label="モデル" choices={model} onChoose={onChoose} onLeave={onLeave} />
-          )}
-          {effort && (
-            <ChoiceMenu label="effort" choices={effort} onChoose={onChoose} onLeave={onLeave} />
-          )}
+        <Controls runs={closed ? null : runs} onChoose={onChoose} onLeave={onLeave}>
           <button
             type="button"
             className="send"
             data-quiet={stops && asks}
             aria-label={stops ? "停止" : "送信"}
-            disabled={empty && !stops}
+            disabled={!stops && !sends}
             // A conversion ends as the box loses the keyboard, and is sent as it is then.
             onMouseDown={composing ? undefined : keepKeyboard}
             onKeyDown={(event) => event.repeat && event.preventDefault()}
@@ -284,8 +282,29 @@ export function Composer({
           >
             {stops ? <StopMark /> : <SendMark />}
           </button>
-        </div>
+        </Controls>
       </div>
+    </div>
+  );
+}
+
+type ControlsProps = {
+  // None when nothing of it runs any more.
+  runs: Runs | null;
+  onChoose: (choice: Choice) => void;
+  onLeave: () => void;
+  children: ReactNode;
+};
+
+function Controls({ runs, onChoose, onLeave, children }: ControlsProps) {
+  const { model = null, effort = null } = runs ? choicesOf(runs) : {};
+  return (
+    <div className="controls">
+      {model && <ChoiceMenu label="モデル" choices={model} onChoose={onChoose} onLeave={onLeave} />}
+      {effort && (
+        <ChoiceMenu label="effort" choices={effort} onChoose={onChoose} onLeave={onLeave} />
+      )}
+      {children}
     </div>
   );
 }

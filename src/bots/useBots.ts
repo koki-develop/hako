@@ -7,6 +7,7 @@ import {
   chooseForBot,
   commandsOfBot,
   earlierWithBot,
+  expandBot,
   followBots,
   keepChoosing,
   keepDraft,
@@ -112,6 +113,12 @@ export function useBots() {
     };
   }, []);
 
+  const expand = useCallback((id: string, expanded: boolean) => {
+    const changed = (row: Row) => (row.id === id ? { ...row, expanded } : row);
+    setNow((now) => ({ ...now, rows: now.rows.map(changed) }));
+    void expandBot(id, expanded);
+  }, []);
+
   // The first item that something earlier is on its way for.
   const asked = useRef("");
   const more = useCallback(async ({ bot, items, whole }: Talk) => {
@@ -151,6 +158,7 @@ export function useBots() {
   return {
     ...now,
     onOpen: open,
+    onExpand: expand,
     onMore: more,
     onDraft: draft,
     onSay: say,

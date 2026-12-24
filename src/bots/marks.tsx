@@ -13,10 +13,10 @@ const BOTS = [
 ];
 
 // The mark of a Bot, by its number.
-export function BotMark({ mark }: { mark: number }) {
+export function BotMark({ mark, small }: { mark: number; small?: boolean }) {
   const { color, path } = BOTS[mark % BOTS.length];
   return (
-    <span className="bot-mark" style={{ background: color }} aria-hidden="true">
+    <span className="bot-mark" data-small={small} style={{ background: color }} aria-hidden="true">
       <svg viewBox="0 0 24 24">
         <path fillRule="evenodd" d={path} />
       </svg>
@@ -35,6 +35,14 @@ export function Spinner({ label }: { label?: string }) {
     >
       <circle cx="6" cy="6" r="4.6" />
       <path d="M6 1.4A4.6 4.6 0 0 1 10.6 6" />
+    </svg>
+  );
+}
+
+export function RestMark({ label }: { label: string }) {
+  return (
+    <svg className="rest" viewBox="0 0 12 12" role="img" aria-label={label}>
+      <path d="M4 2.500v7M8 2.500v7" strokeWidth="1.8" />
     </svg>
   );
 }

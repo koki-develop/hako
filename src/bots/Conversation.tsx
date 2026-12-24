@@ -13,11 +13,19 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
+import {
+  type Answer,
+  type Item,
+  outputOfStep,
+  type Part,
+  type Question,
+  type Row,
+} from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
+import { BotMark } from "./marks";
 import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Steps } from "./Steps";
@@ -35,6 +43,9 @@ const OVER = 64;
 
 type ConversationProps = {
   talk: Talk;
+  // The Bot, also when it is the conversation with a worker of it.
+  bot: Row;
+  // Of whom the conversation is with.
   name: string;
   atWork: boolean;
   // Counts what the user sent from this window, which is always gone to.
@@ -57,6 +68,7 @@ type ConversationProps = {
 
 export function Conversation({
   talk,
+  bot,
   name,
   atWork,
   sent,
@@ -187,9 +199,11 @@ export function Conversation({
           part.type === "item" ? (
             <Shown
               key={part.id}
-              bot={talk.bot}
+              talk={talk.bot}
               item={part.item}
               name={name}
+              by={bot.name}
+              mark={bot.mark}
               asked={choosings[part.id]}
               onOpened={stay}
             />
@@ -261,17 +275,23 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
 });
 
 type ShownProps = {
-  bot: string;
+  // The ID of the conversation.
+  talk: string;
   item: Item;
   name: string;
+  // The Bot.
+  by: string;
+  mark: number;
   asked: Asked | undefined;
   onOpened: () => void;
 };
 
 const Shown = memo(function Shown({
-  bot,
+  talk,
   item: { id, what },
   name,
+  by,
+  mark,
   asked,
   onOpened,
 }: ShownProps): ReactNode {
@@ -280,6 +300,13 @@ const Shown = memo(function Shown({
       return (
         <div className="said" role="group" aria-label="自分">
           {what.parts.map(said)}
+        </div>
+      );
+    case "told":
+      return (
+        <div className="said told" role="group" aria-label={by}>
+          <BotMark mark={mark} small />
+          <span>{what.text}</span>
         </div>
       );
     case "answer":
@@ -297,7 +324,7 @@ const Shown = memo(function Shown({
     case "cleared":
       return <p className="cleared">会話をクリアしました</p>;
     case "compacted":
-      return <Compacted bot={bot} id={id} took={what.took} onOpened={onOpened} />;
+      return <Compacted bot={talk} id={id} took={what.took} onOpened={onOpened} />;
     case "trouble":
       return <Trouble error={what.error} text={what.text} />;
     case "step":

@@ -244,6 +244,26 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
 }
 
 impl Hako {
+    /// Goes to the conversation of another one.
+    fn open(&mut self, id: &str) {
+        self.talks.open(id).unwrap();
+        self.bot = id.into();
+        loop {
+            if let Told::Opened {
+                items,
+                state,
+                queue,
+                writing,
+                ..
+            } = self.told.recv_timeout(LIMIT).unwrap()
+            {
+                (self.items, self.state, self.queue) = (items, state, queue);
+                self.is_writing = !writing.is_empty();
+                return;
+            }
+        }
+    }
+
     fn until_idle(&mut self) {
         self.until(|hako| hako.state == State::Idle);
     }
@@ -340,6 +360,7 @@ impl Hako {
                 [Part::Text(text) | Part::Command(text), ..] => text.clone(),
                 other => panic!("{other:?}"),
             },
+            Shown::Told { text } => format!(">> {text}"),
             Shown::Answer { cut: true, .. } => "…".into(),
             Shown::Answer { text, .. } => text.clone(),
             Shown::Step { end: Some(end), .. } => format!("{:?}", end.outcome),
@@ -643,6 +664,73 @@ fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
         assert_eq!(file.exists(), answer == Answer::Yes);
         hako.until_idle();
     }
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn the_user_reads_what_a_worker_does_and_talks_to_it() {
+    let (folder, _, bots, bot, claude_code) = ready();
+    fs::create_dir(folder.join("a")).unwrap();
+    let start = |hako: &mut Hako, title: &str, prompt: &str| {
+        let task = json!({"title": title, "folder": folder.join("a"), "prompt": prompt});
+        hako.send(&format!("use mcp__hako__start_worker {task}"));
+        let is_there = || !bots.all().unwrap().unwrap()[0].workers.is_empty();
+        let since = Instant::now();
+        while !is_there() {
+            assert!(since.elapsed() < LIMIT);
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let worker = format!("{bot}/w1");
+    let mut first = hako(&folder, &bot, &claude_code);
+    start(&mut first, "題名", "long");
+    // At whatever moment it is opened, all is there once, and what it writes comes on.
+    for _ in 0..20 {
+        first.open(&worker);
+        thread::sleep(Duration::from_millis(50));
+        first.open(&bot);
+    }
+    first.open(&worker);
+    first.until(|hako| hako.is_writing);
+    assert_eq!(first.shown(), [">> long"]);
+    first.send("まだ");
+    first.until(|hako| hako.queue.len() == 1);
+    first.talks.stop(&worker).unwrap();
+    first.until(|hako| hako.returned == ["まだ"] && hako.state == State::Idle);
+    assert_eq!(first.shown(), [">> long", "…"]);
+    first.say("続けて");
+    let shown = [">> long", "…", "続けて", "fine"];
+    assert_eq!(first.shown(), shown);
+    first.open(&bot);
+    first.open(&worker);
+    assert_eq!(
+        (first.shown(), &first.state),
+        (shown.map(String::from).to_vec(), &State::Idle)
+    );
+    first.quit();
+
+    // The Bot is started for it, and the worker once there is something to do.
+    let mut next = hako(&folder, &bot, &claude_code);
+    next.open(&worker);
+    assert_eq!(next.shown(), shown);
+    next.say("また");
+    let shown = [&shown[..], &["また", "fine"]].concat();
+    assert_eq!(next.shown(), shown);
+    next.open(&bot);
+    next.open(&worker);
+    assert_eq!(next.shown(), shown);
+
+    // Its folder is gone.
+    next.quit();
+    fs::remove_dir_all(folder.join("a")).unwrap();
+    let mut last = hako(&folder, &bot, &claude_code);
+    last.open(&worker);
+    last.send("最後");
+    while !matches!(last.state, State::Failed(Failure::NotStarted(_))) || last.returned.is_empty() {
+        last.hears();
+    }
+    assert_eq!(last.returned, ["最後"]);
+    assert_eq!(last.shown(), shown);
 }
 
 /// What the documentation of Claude Code does not have is in here: `send_now`, and
