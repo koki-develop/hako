@@ -75,11 +75,15 @@ list_app_tests() {
 # a disk image. Hako asks twice a second, and a permission a test gives between
 # macOS looking at the list and writing to it is gone again.
 #
+# macOS finds no app in its own folder for temporary files either, so the copy is in
+# that of the runner, which is in the home folder.
+#
 # Nothing can be written to the folder of the copy, or Hako would replace itself with
 # a newer one while the tests run.
 use_app() {
-  local mountpoint="$workdir/mount" folder="$workdir/app"
-  mkdir "$mountpoint" "$folder"
+  local mountpoint="$workdir/mount" folder
+  folder="$(mktemp -d "${RUNNER_TEMP:-$HOME}/hako-under-check.XXXXXX")"
+  mkdir "$mountpoint"
   diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$1"
   ditto "$mountpoint/Hako.app" "$folder/Hako.app"
   diskutil eject "$mountpoint"
