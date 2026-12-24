@@ -204,6 +204,14 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::keep_draft,
             #[cfg(feature = "bots")]
+            bots::screen::stop_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::read_queue_now,
+            #[cfg(feature = "bots")]
+            bots::screen::take_out_of_queue,
+            #[cfg(feature = "bots")]
+            bots::screen::choose_for_bot,
+            #[cfg(feature = "bots")]
             bots::screen::copy_code,
             #[cfg(feature = "bots")]
             bots::screen::open_link,

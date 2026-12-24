@@ -674,7 +674,7 @@ fn goes_back_to_the_settings_before_it_reads_anything_when_it_is_resumed() {
 fn sets_no_model_that_it_has_when_it_is_resumed() {
     let host = Host::new();
     let start = host.fake(&format!(
-        r#"models='{{"value":"settled","resolvedModel":"before"}}'; {RUNS}; read -r _; say "$model reads"; stay"#
+        r#"models='{{"value":"settled","resolvedModel":"before","displayName":"x"}}'; {RUNS}; read -r _; say "$model reads"; stay"#
     ));
     host.ask(Ask::Start(Start {
         session: Session::Resume(ID.into()),

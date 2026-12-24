@@ -233,6 +233,16 @@ impl Conversation {
         changes
     }
 
+    /// What the user said with these IDs never gets to Claude.
+    pub fn unsay(&mut self, ids: &[String]) -> Vec<Change> {
+        let mut changes = Vec::new();
+        for id in ids {
+            self.sent.remove(id);
+            self.remove(id, &mut changes);
+        }
+        changes
+    }
+
     /// Takes in the next line of Claude Code.
     pub fn take(&mut self, text: &str) -> Vec<Change> {
         let mut changes = Vec::new();

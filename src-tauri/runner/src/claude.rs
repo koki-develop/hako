@@ -9,8 +9,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::mcp;
@@ -550,9 +550,22 @@ fn runs(line: &str) -> Option<Runs> {
     })
 }
 
-/// The IDs of the models that the answer to [`initialize`] has, by their names in
-/// the settings.
-pub fn models(line: &str) -> HashMap<String, String> {
+/// A model to choose.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Model {
+    /// What it is called in the settings, such as `opus`. One is `default`.
+    pub value: String,
+    #[serde(rename(deserialize = "resolvedModel"))]
+    pub id: String,
+    #[serde(rename(deserialize = "displayName"))]
+    pub name: String,
+    #[serde(rename(deserialize = "supportedEffortLevels"), default)]
+    pub efforts: Vec<String>,
+}
+
+/// The models that the answer to [`initialize`] has. The account of the user is in
+/// it too, and stays there.
+pub fn models(line: &str) -> Vec<Model> {
     #[derive(Deserialize)]
     struct Line {
         response: Response,
@@ -565,15 +578,8 @@ pub fn models(line: &str) -> HashMap<String, String> {
     struct Models {
         models: Vec<Model>,
     }
-    #[derive(Deserialize)]
-    struct Model {
-        value: String,
-        #[serde(rename = "resolvedModel")]
-        id: String,
-    }
     let models = read::<Line>(line).map(|line| line.response.response.models);
-    let models = models.unwrap_or_default().into_iter();
-    models.map(|Model { value, id }| (value, id)).collect()
+    models.unwrap_or_default()
 }
 
 /// The question that a line answers, by its ID.

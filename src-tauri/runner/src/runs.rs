@@ -5,9 +5,7 @@
 //! back to is the default of the account, not of the settings. So what was not
 //! chosen is looked up in the settings and set, each time.
 
-use std::collections::HashMap;
-
-use crate::claude::{self, Runs};
+use crate::claude::{self, Model, Runs};
 use crate::messages::{Choice, Event, Session, Start};
 
 pub struct Running {
@@ -19,8 +17,7 @@ pub struct Running {
     /// Whether an effort was set, so that the settings do not count by themselves.
     effort_set: bool,
     told: Option<Event>,
-    /// The IDs of the models, by their names in the settings.
-    models: HashMap<String, String>,
+    models: Vec<Model>,
 }
 
 /// What is done with the next answer. Each waits for the one before, as Claude Code
@@ -46,7 +43,7 @@ impl Running {
             asked: 0,
             effort_set: start.runs.effort.is_some(),
             told: None,
-            models: HashMap::new(),
+            models: Vec::new(),
         }
     }
 
@@ -61,7 +58,7 @@ impl Running {
     }
 
     /// It has read its settings now, and says which models there are.
-    pub fn begin(&mut self, models: HashMap<String, String>) -> String {
+    pub fn begin(&mut self, models: Vec<Model>) -> String {
         self.models = models;
         self.ask()
     }
@@ -93,7 +90,8 @@ impl Running {
             let model = model.unwrap_or_else(|| runs.in_settings.model());
             // Claude Code notes each change down in the conversation, for Claude to
             // read, also when it is none.
-            if self.models.get(model) != Some(&runs.model) {
+            let has = |is: &Model| is.value == model && is.id == runs.model;
+            if !self.models.iter().any(has) {
                 self.step = Step::ModelIsSet;
                 self.asked += 1;
                 return (Some(claude::set_model(self.asked, model)), None);
