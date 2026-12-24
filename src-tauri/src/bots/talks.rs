@@ -16,14 +16,15 @@ use hako_runner::Said;
 use hako_runner::claude::{Says, State as Doing, session};
 use hako_runner::keep;
 use hako_runner::messages::{
-    Ask, Event, Keep, Message, NotStarted, Request, Session, Start, Unread, What,
+    Ask, Event, Keep, Message, NotStarted, Numbered, Request, Session, Start, Unread, What, Worker,
+    Workers,
 };
 use serde::Deserialize;
 use serde_json::json;
 
-use super::bot::Bots;
+use super::bot::{Bot, Bots};
 use super::conversation::{Change, Conversation, Item, Output};
-use super::{claude_code, hako_bots, login_shell};
+use super::{claude_code, hako_bots, instructions, login_shell};
 
 /// How many items the window gets at once.
 const PAGE: usize = 100;
@@ -77,6 +78,8 @@ struct Means {
     hako_bots: Box<dyn Fn(Hear) -> Result<Asks, String> + Send + Sync>,
     /// The folder where Claude Code keeps its conversations.
     logs: PathBuf,
+    /// The folder where the workers get their worktrees.
+    worktrees: PathBuf,
 }
 
 /// All of the Bots. What is in here waits for its turn, and that can take a
@@ -109,6 +112,8 @@ struct Talk {
     busy: bool,
     /// Whether commands that it left running still do.
     background: bool,
+    /// Whether one of its workers is at work, also while the Bot does not run.
+    workers: bool,
     /// What the user said and Claude Code did not get to, with its ID. It is said
     /// again to the next one, when this one ends before it does.
     unreached: Vec<(String, String)>,
@@ -140,6 +145,7 @@ impl Talks {
                 Ok(Box::new(move |request| hako_bots.ask(request)))
             }),
             logs: home.join(".claude/projects"),
+            worktrees: home.join(".hako/worktrees"),
         };
         Talks::with(Bots::new(data), means, Box::new(tell))
     }
@@ -225,7 +231,8 @@ impl Talks {
     /// Whether quitting would cut something off.
     pub fn is_any_at_work(&self) -> bool {
         self.lock().talks.values().any(|talk| {
-            talk.stage == Stage::Preparing
+            talk.workers
+                || talk.stage == Stage::Preparing
                 || talk.stage == Stage::On && (talk.is_at_work() || talk.background)
         })
     }
@@ -235,11 +242,7 @@ impl Talks {
     }
 
     fn read(&self, id: &str) -> io::Result<Talk> {
-        let bots = self.0.bots.all()?.unwrap_or_default();
-        let bot = bots
-            .into_iter()
-            .find(|bot| bot.id == id)
-            .ok_or(io::ErrorKind::NotFound)?;
+        let bot = self.bot(id)?;
         let files: io::Result<Vec<_>> = bot.sessions.iter().map(|id| self.log(id)).collect();
         let mut conversation = Conversation::kept(&files?)?;
         conversation.end_all();
@@ -250,8 +253,15 @@ impl Talks {
             failure: None,
             busy: false,
             background: false,
+            workers: false,
             unreached: Vec::new(),
         })
+    }
+
+    fn bot(&self, id: &str) -> io::Result<Bot> {
+        let bots = self.0.bots.all()?.unwrap_or_default();
+        let bot = bots.into_iter().find(|bot| bot.id == id);
+        Ok(bot.ok_or(io::ErrorKind::NotFound)?)
     }
 
     /// The file that Claude Code keeps a conversation in, by its ID there.
@@ -355,6 +365,9 @@ impl Talks {
                 (Session::New(new), Vec::new())
             }
         };
+        // As it is now: the user can have given it another name.
+        let bot = self.bot(id).map_err(|error| error.to_string())?;
+        let logs = &self.0.means.logs;
         ask(request(
             id,
             Ask::Start(Start {
@@ -363,16 +376,18 @@ impl Talks {
                 path,
                 session,
                 arguments: [
-                    "--include-partial-messages",
-                    // It asks the user only about what it finds risky.
-                    "--permission-mode",
-                    "auto",
+                    vec!["--include-partial-messages".into()],
+                    arguments(instructions::of_bot(&bot.name)),
                 ]
-                .map(String::from)
-                .into(),
-                workers: None,
+                .concat(),
+                workers: Some(Box::new(Workers {
+                    arguments: arguments(instructions::of_worker(&bot.name)),
+                    logs: logs.clone(),
+                    worktrees: self.0.means.worktrees.clone(),
+                    known: bot.workers,
+                })),
                 keep: Some(Keep {
-                    logs: self.0.means.logs.clone(),
+                    logs: logs.clone(),
                     earlier,
                 }),
             }),
@@ -399,8 +414,11 @@ impl Talks {
         match said {
             Said::Over(_) => {
                 *hako_bots = None;
-                for (id, talk) in talks.iter_mut().filter(|(_, talk)| talk.stage == Stage::On) {
-                    self.change(id, talk, |talk| talk.off(Some(Failure::Ended)));
+                for (id, talk) in talks.iter_mut() {
+                    talk.workers = false;
+                    if talk.stage == Stage::On {
+                        self.change(id, talk, |talk| talk.off(Some(Failure::Ended)));
+                    }
                 }
             }
             Said::Message(Message {
@@ -408,6 +426,8 @@ impl Talks {
                 what: What::Happened(happened),
             }) => {
                 let Some(talk) = talks.get_mut(&id) else {
+                    // It is of a worker.
+                    hear_worker(happened, &|ask_for| ask(request(&id, ask_for)));
                     return;
                 };
                 self.change(&id, talk, |talk| {
@@ -461,8 +481,13 @@ impl Talks {
                 }
                 talk.conversation.take(&line)
             }
-            // No Bot has workers yet.
-            Event::Said { .. } | Event::Workers(_) => Vec::new(),
+            Event::Workers(workers) => {
+                talk.workers = workers.iter().any(|worker| worker.working);
+                self.keep_workers(id, workers);
+                Vec::new()
+            }
+            // That is only in the conversations of the workers.
+            Event::Said { .. } => Vec::new(),
         }
     }
 
@@ -478,6 +503,12 @@ impl Talks {
         let sessions = talk.sessions.clone();
         if let Err(error) = self.0.bots.change(id, |bot| bot.sessions = sessions) {
             log::error!("failed to keep what is known of a Bot: {error}");
+        }
+    }
+
+    fn keep_workers(&self, id: &str, workers: Vec<Worker>) {
+        if let Err(error) = self.0.bots.change(id, |bot| bot.workers = workers) {
+            log::error!("failed to keep what is known of the workers of a Bot: {error}");
         }
     }
 }
@@ -506,6 +537,37 @@ impl Talk {
         self.background = false;
         self.conversation.end_all()
     }
+}
+
+/// Nothing shows the conversation of a worker yet, so nothing of it is kept.
+/// Claude Code does.
+fn hear_worker(happened: Numbered, ask: &dyn Fn(Ask)) {
+    let is_done = match &happened.event {
+        Event::Output { line } => match Says::read(line) {
+            Some(Says::Asks(id, _)) => {
+                let line = refusal(&id, line);
+                ask(Ask::Send { line });
+                false
+            }
+            says => says == Some(Says::Is(Doing::Idle)),
+        },
+        _ => true,
+    };
+    // Not after each line, as an answer comes in a great many.
+    if is_done {
+        let through = happened.number;
+        ask(Ask::Forget { through });
+    }
+}
+
+/// What the Bots and their workers have in common. Claude Code asks the user only
+/// about what it finds risky.
+fn arguments(instructions: String) -> Vec<String> {
+    let mut arguments = ["--permission-mode", "auto", "--append-system-prompt"]
+        .map(String::from)
+        .to_vec();
+    arguments.push(instructions);
+    arguments
 }
 
 fn request(id: &str, ask: Ask) -> Request {
@@ -567,7 +629,7 @@ mod tests {
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::Duration;
 
-    use hako_runner::messages::{Ended, Numbered};
+    use hako_runner::messages::Ended;
 
     use super::*;
     use crate::bots::bot::Bot;
@@ -582,7 +644,7 @@ mod tests {
         bots: Bots,
         bot: Bot,
         told: Receiver<Told>,
-        asked: Receiver<Ask>,
+        asked: Receiver<Request>,
         /// Where each Hako Bots says something, the last one last.
         hears: Receiver<Hear>,
         logs: PathBuf,
@@ -608,10 +670,11 @@ mod tests {
                 add.lock().unwrap().send(hear).unwrap();
                 let ask = ask.clone();
                 Ok(Box::new(move |request: Request| {
-                    let _ = ask.send(request.ask);
+                    let _ = ask.send(request);
                 }))
             }),
             logs: logs.clone(),
+            worktrees: folder.join("worktrees"),
         };
         let (tell, told) = channel();
         let tell = Mutex::new(tell);
@@ -652,7 +715,9 @@ mod tests {
         }
 
         fn asks(&self) -> Ask {
-            self.asked.recv_timeout(LIMIT).unwrap()
+            let request = self.asked.recv_timeout(LIMIT).unwrap();
+            assert_eq!(request.conversation, self.bot.id);
+            request.ask
         }
 
         /// The next one besides [`Ask::Forget`].
@@ -683,8 +748,12 @@ mod tests {
         }
 
         fn happens(&self, hear: &Hear, event: Event) {
+            self.happens_in(&self.bot.id, hear, event);
+        }
+
+        fn happens_in(&self, conversation: &str, hear: &Hear, event: Event) {
             hear(Said::Message(Message {
-                conversation: self.bot.id.clone(),
+                conversation: conversation.into(),
                 what: What::Happened(Numbered { number: 1, event }),
             }));
         }
@@ -827,6 +896,97 @@ mod tests {
         hako.state(&hear, "idle", "d");
         assert_eq!(hako.sessions(), ["a", "gone", "b", "c", "d"]);
         assert_eq!(hako.bots.all().unwrap().unwrap()[0].name, "新");
+    }
+
+    #[test]
+    fn tells_a_bot_who_it_is_and_has_its_workers_go_on() {
+        let hako = ready(&[]);
+        let named = |name: &str| {
+            let change = |bot: &mut Bot| bot.name = name.into();
+            hako.bots.change(&hako.bot.id, change).unwrap();
+        };
+        let has = |arguments: &[String], part: &str| {
+            let at = arguments
+                .iter()
+                .position(|argument| argument == "--append-system-prompt");
+            assert!(arguments[at.unwrap() + 1].contains(part), "{arguments:?}");
+            assert!(arguments.contains(&"auto".into()));
+        };
+        hako.open();
+        let start = hako.start();
+        has(&start.arguments, "You are \"Hako\", a Bot in Hako");
+        let workers = start.workers.unwrap();
+        has(&workers.arguments, "You work for \"Hako\", another");
+        assert_eq!(workers.logs, hako.logs);
+        assert_eq!(workers.worktrees, hako.folder.join("worktrees"));
+        assert_eq!(workers.known, []);
+
+        let hear = hako.hears.recv().unwrap();
+        let mut worker = Worker {
+            number: 1,
+            title: "題名".into(),
+            prompt: "x".into(),
+            folder: "/a".into(),
+            works_in: "/b".into(),
+            sessions: vec!["s".into()],
+            worked: 0,
+            begun: true,
+            working: true,
+            cut_off: false,
+            unread: false,
+            stopped: false,
+        };
+        let ended = Event::Ended(Ended {
+            asked: false,
+            cut_off: false,
+            background: false,
+            status: String::new(),
+            error: String::new(),
+        });
+        hako.happens(&hear, Event::Workers(vec![worker.clone()]));
+        hako.happens(&hear, ended);
+        assert!(hako.talks.is_any_at_work());
+        named("新");
+        hako.say("やあ");
+        let start = hako.start();
+        has(&start.arguments, "You are \"新\", a Bot in Hako");
+        let workers = start.workers.unwrap();
+        has(&workers.arguments, "You work for \"新\", another");
+        assert_eq!(workers.known, std::slice::from_ref(&worker));
+
+        hear(Said::Over(hako_runner::Over::UnknownMessage));
+        assert!(!hako.talks.is_any_at_work());
+        worker.working = false;
+        hako.say("やあ");
+        let hear = hako.hears.recv().unwrap();
+        hako.happens(&hear, Event::Workers(vec![worker]));
+        assert!(!hako.bots.all().unwrap().unwrap()[0].workers[0].working);
+    }
+
+    /// It would wait for ever, and Hako Bots would keep all that it says.
+    #[test]
+    fn answers_a_worker_that_asks_and_keeps_nothing_of_it() {
+        let hako = ready(&[]);
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        let worker = format!("{}/w1", hako.bot.id);
+        for line in [
+            r#"{"type":"assistant","message":{"content":[]}}"#,
+            r#"{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#,
+            r#"{"type":"system","subtype":"session_state_changed","state":"idle","session_id":"s"}"#,
+        ] {
+            let line = line.into();
+            hako.happens_in(&worker, &hear, Event::Output { line });
+        }
+        let next = || hako.asked.try_recv().ok();
+        let asked = next().unwrap();
+        assert_eq!(asked.conversation, worker);
+        assert!(matches!(asked.ask, Ask::Send { line } if line.contains("deny")));
+        let asked = next().unwrap();
+        assert_eq!(asked.conversation, worker);
+        assert_eq!(asked.ask, Ask::Forget { through: 1 });
+        assert!(next().is_none());
     }
 
     #[test]

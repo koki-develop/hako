@@ -12,11 +12,11 @@ use std::fs::{self, Permissions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use hako_runner::HakoBots;
 use serde_json::{Value, json};
@@ -30,7 +30,8 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// All that the model was asked.
 type Questions = Arc<Mutex<Vec<String>>>;
 
-/// Stands in for the server of Anthropic. The model says "fine" to everything.
+/// Stands in for the server of Anthropic. The model says "fine" to everything, but
+/// to `use <tool> <input>`, which it does.
 fn serve() -> (String, Questions) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -68,8 +69,28 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
         return to.write_all(none.as_bytes()).ok();
     }
     let question: Value = serde_json::from_slice(&body).ok()?;
-    let questions = questions.lock();
-    questions.unwrap().push(question["messages"].to_string());
+    // Since it last answered.
+    let messages = question["messages"].as_array()?.iter().rev();
+    let messages = messages.take_while(|message| message["role"] != "assistant");
+    let said: Vec<&str> = messages.flat_map(texts).collect();
+    let to_use = said.iter().find_map(|text| {
+        let (tool, input) = text.lines().last()?.strip_prefix("use ")?.split_once(' ')?;
+        // The questions that Claude Code asks for itself have none.
+        (question["tools"][0].is_object()).then(|| (tool.to_string(), input.to_string()))
+    });
+    questions.lock().unwrap().push(question.to_string());
+    let (block, delta, reason) = match to_use {
+        Some((tool, input)) => (
+            json!({"type": "tool_use", "id": format!("toolu_{}", input.len()), "name": tool, "input": {}}),
+            json!({"type": "input_json_delta", "partial_json": input}),
+            "tool_use",
+        ),
+        None => (
+            json!({"type": "text", "text": ""}),
+            json!({"type": "text_delta", "text": "fine"}),
+            "end_turn",
+        ),
+    };
 
     let mut text = String::from(
         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n",
@@ -81,11 +102,11 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
             "usage": {"input_tokens": 1, "output_tokens": 1},
         }}),
         json!({"type": "content_block_start", "index": 0,
-            "content_block": {"type": "text", "text": ""}}),
+            "content_block": block}),
         json!({"type": "content_block_delta", "index": 0,
-            "delta": {"type": "text_delta", "text": "fine"}}),
+            "delta": delta}),
         json!({"type": "content_block_stop", "index": 0}),
-        json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null},
+        json!({"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": null},
             "usage": {"output_tokens": 1}}),
         json!({"type": "message_stop"}),
     ] {
@@ -93,6 +114,16 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
         text.push_str(&format!("event: {name}\ndata: {event}\n\n"));
     }
     to.write_all(text.as_bytes()).ok()
+}
+
+fn texts(message: &Value) -> Vec<&str> {
+    let blocks = message["content"].as_array().into_iter().flatten();
+    let texts = blocks.filter_map(|block| block["text"].as_str());
+    message["content"]
+        .as_str()
+        .into_iter()
+        .chain(texts)
+        .collect()
 }
 
 /// A Hako that was just started, and the items as a window has them that only
@@ -125,6 +156,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
         logs: folder.join("home/.claude/projects"),
+        worktrees: folder.join("home/.hako/worktrees"),
     };
     let (tell, told) = channel();
     let tell = Mutex::new(tell);
@@ -187,9 +219,8 @@ impl Hako {
     }
 }
 
-#[test]
-#[ignore = "needs Claude Code"]
-fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
+/// The Bot, and a Claude Code of its own to run.
+fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     let folder = Folder::new();
     let (address, questions) = serve();
     let claude_code = folder.join("claude");
@@ -209,6 +240,13 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
     fs::create_dir(folder.join("home")).unwrap();
     let bots = Bots::new(folder.path());
     let bot = bots.make("Hako", 0).unwrap().id;
+    (folder, questions, bots, bot, claude_code)
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
+    let (folder, questions, bots, bot, claude_code) = ready();
 
     let mut first = hako(&folder, &bot, &claude_code);
     for text in ["やあ", "/clear", "次"] {
@@ -234,5 +272,38 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
         let time = file.metadata().unwrap().modified().unwrap();
         let ahead = time.duration_since(SystemTime::now()).unwrap();
         assert!(ahead > Duration::from_secs(360 * 86400), "{ahead:?}");
+    }
+}
+
+/// Which wakes it up once the worker is done.
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_a_worker_work_and_is_told_what_it_said() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    fs::create_dir(folder.join("a")).unwrap();
+    let task = json!({"title": "題名", "folder": folder.join("a"), "prompt": "work"});
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say(&format!("use mcp__hako__start_worker {task}"));
+
+    let since = Instant::now();
+    let asked = |part: &str| {
+        while since.elapsed() < LIMIT {
+            let all = questions.lock().unwrap().clone();
+            if let Some(question) = all.iter().find(|question| question.contains(part)) {
+                return question.clone();
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        panic!("nothing with {part}");
+    };
+    asked(r#"You are \"Hako\", a Bot in Hako"#);
+    let worker = asked(r#"You work for \"Hako\", another"#);
+    assert!(!worker.contains("start_worker"));
+    asked(r#"<worker id=\"w1\""#);
+
+    let is_done = |worker: &Worker| !worker.working && !worker.unread && worker.begun;
+    while !bots.all().unwrap().unwrap()[0].workers.iter().any(is_done) {
+        assert!(since.elapsed() < LIMIT);
+        thread::sleep(Duration::from_millis(20));
     }
 }
