@@ -22,6 +22,8 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::apps::uninstall;
+#[cfg(feature = "bots")]
+use crate::bots;
 use crate::dialog::{self, Choice, Dialog};
 use crate::{bundle, clipboard, launcher, switcher, tray, windows};
 use in_use::Signs;
@@ -139,6 +141,10 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
     if !state.lock().is_waiting() {
         return None;
     }
+    #[cfg(feature = "bots")]
+    let bots_at_work = bots::screen::is_any_at_work(app);
+    #[cfg(not(feature = "bots"))]
+    let bots_at_work = false;
     let in_use = in_use::in_use(&Signs {
         launcher_shown: launcher::is_shown(app),
         switching: switcher::is_in_use(app),
@@ -147,6 +153,7 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
         untouched: platform::untouched(),
         desktop_on_screen: platform::is_desktop_on_screen(),
         writing: clipboard::screen::is_writing(app),
+        bots_at_work,
     });
     let can_replace = can_replace();
     let (step, icon) = {

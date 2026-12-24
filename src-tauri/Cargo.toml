@@ -1,9 +1,22 @@
+[workspace]
+members = ["runner"]
+# So that cargo test and cargo clippy cover both, with nothing more to say.
+default-members = [".", "runner"]
+
+# What both use.
+[workspace.dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+libc = "=0.2.191"
+
 [package]
 name = "hako"
 description = "Everyday tools in one box for macOS"
 authors = ["Koki Sato"]
 edition = "2024"
 publish = false
+# Not hako-bots, which the workspace has too.
+default-run = "hako"
 
 [lib]
 name = "hako_lib"
@@ -14,6 +27,31 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "layouts"
 harness = false
 
+# Whether Hako has the Bots, which run on Claude Code. Without this, Hako has
+# nothing of them. When it may not have them, take it out of the default, and
+# with it the app Hako Bots, which it comes with:
+#
+# - runner in the workspace and default-run, above, and the steps in
+#   .github/workflows that name hako-runner or runner
+# - bots/ and signing/HakoBots.entitlements, and what has to do with them in
+#   tauri.conf.json and package.json
+# - bots.html, src/bots/ and public/bots.svg, and the window, the font-src and
+#   the picture: of the img-src in tauri.conf.json, capabilities/bots.json and
+#   vite.config.ts, and what Info.plist says of the folders of the user
+# - Hako Bots in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
+[features]
+default = ["bots"]
+bots = [
+  "dep:base64",
+  "dep:comrak",
+  "dep:hako-runner",
+  "dep:imagesize",
+  "dep:objc2-user-notifications",
+  "dep:reqwest",
+  "dep:rustls",
+  "dep:unicode-segmentation",
+]
+
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
 
@@ -22,9 +60,9 @@ tauri = { version = "=2.13.1", features = ["tray-icon"] }
 nucleo-matcher = "=0.3.1"
 percent-encoding = "=2.3.2"
 plist = "=1.10.5"
-serde = { version = "=1.0.230", features = ["derive"] }
+serde = { workspace = true }
 # tauri::generate_context! writes the settings of the plugins with it.
-serde_json = "=1.0.157"
+serde_json = { workspace = true }
 unicode-normalization = "=0.1.26"
 # What the launcher calculates with (calculation/fend.rs).
 fend-core = "=1.5.9"
@@ -41,7 +79,31 @@ rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher", "fallible_uin
 rusqlite_migration = "=2.9.0"
 # The limit of the process that reads the clipboard (clipboard/platform.rs), and
 # the end of Hako (quit/platform.rs), and the time a thread has been at work.
-libc = "=0.2.191"
+libc = { workspace = true }
+# The app the Bots work in.
+hako-runner = { path = "runner", optional = true }
+# Getting Claude Code. The updater brings both, and has its ciphers from ring:
+# from another library, that would come along too.
+reqwest = { version = "=0.13.5", default-features = false, features = [
+  "blocking",
+  "rustls-no-provider",
+  "system-proxy",
+], optional = true }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring"], optional = true }
+# The Markdown of a Bot, which it reads as the page does: with letters that are not
+# ASCII beside the asterisks.
+comrak = { version = "=1.4.0", default-features = false, optional = true }
+# The length of the name of a Bot.
+unicode-segmentation = { version = "=1.14.0", optional = true }
+# The images that go to a Bot, which Claude Code takes and keeps in base64.
+base64 = { version = "=0.23.1", optional = true }
+# How wide and high they are, without looking at what is in them.
+imagesize = { version = "=0.15.0", default-features = false, features = [
+  "gif",
+  "jpeg",
+  "png",
+  "webp",
+], optional = true }
 
 # objc2 does not build for targets other than Apple's.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -90,11 +152,13 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSImage",
   "NSImageRep",
   "NSMenu",
+  "NSOpenPanel",
   "NSPanel",
   "NSPasteboard",
   "NSPasteboardItem",
   "NSResponder",
   "NSRunningApplication",
+  "NSSavePanel",
   "NSScreen",
   "NSStatusItem",
   "NSUserInterfaceItemIdentification",
@@ -209,12 +273,32 @@ objc2-service-management = { version = "=0.3.2", default-features = false, featu
   "objc2-foundation",
 ] }
 
-# The keychain.
+# The keychain, and the signature of Claude Code.
 objc2-security = { version = "=0.3.2", default-features = false, features = [
   "std",
+  "CSCommon",
   "SecBase",
+  "SecCode",
   "SecItem",
+  "SecRequirement",
+  "SecStaticCode",
 ] }
+
+# The notices of the Bots.
+objc2-user-notifications = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "UNError",
+  "UNNotification",
+  "UNNotificationContent",
+  "UNNotificationRequest",
+  "UNNotificationResponse",
+  "UNNotificationSettings",
+  "UNNotificationSound",
+  "UNNotificationTrigger",
+  "UNUserNotificationCenter",
+  "bitflags",
+  "block2",
+], optional = true }
 
 # What only the tests on macOS draw and press keys with.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
@@ -228,6 +312,9 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to
 # standard output or error, where nothing keeps them.
-[lints.clippy]
+[workspace.lints.clippy]
 print_stderr = "deny"
 print_stdout = "deny"
+
+[lints]
+workspace = true

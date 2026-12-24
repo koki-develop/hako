@@ -37,6 +37,10 @@ on:
         description: Run every job that keeps a cache, even when the app is not checked
         type: boolean
         default: true
+      claude-code:
+        description: Get Claude Code from Anthropic as Hako does, which is 330 MB
+        type: boolean
+        default: false
     # None is required, so that a pull request without the secrets (from a
     # fork or from Dependabot) still runs lint, test and build, and only sign
     # (_app.yml) fails, saying why.
@@ -112,6 +116,26 @@ jobs:
           cache: false
       - run: swift format lint --strict --recursive checks/Sources checks/Tests checks/Package.swift
 
+  # Hako without the Bots (src-tauri/Cargo.toml), which nothing builds until it
+  # is needed. It checks the code for macOS, as the clippy-macos hook does
+  # (lefthook.yml), and needs no Mac for it.
+  without-bots:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: rustup target add aarch64-apple-darwin
+      - run: cargo clippy --target aarch64-apple-darwin --no-default-features --all-targets -- -D warnings
+        working-directory: src-tauri
+        env:
+          CC_aarch64_apple_darwin: "true"
+          AR_aarch64_apple_darwin: "true"
+
   # The app, built and signed, and the old one that check-update updates.
   app:
     if: inputs.macos
@@ -163,6 +187,21 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
       - run: cargo test
+        working-directory: src-tauri
+      - if: inputs.claude-code
+        run: cargo test bots::claude_code -- --ignored
+        working-directory: src-tauri
+      # The same one, for the messages between it and Hako. The tests above
+      # leave none behind.
+      - if: inputs.claude-code
+        run: |
+          version="$(sed -n 's/^const VERSION: &str = "\(.*\)";$/\1/p' src/bots/claude_code.rs)"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/claude" \
+            "https://downloads.claude.ai/claude-code-releases/$version/darwin-arm64/claude"
+          chmod +x "$RUNNER_TEMP/claude"
+          export HAKO_CLAUDE_CODE="$RUNNER_TEMP/claude"
+          cargo test --package hako-runner real -- --ignored
+          cargo test bots::talks::real -- --ignored
         working-directory: src-tauri
 
   # What the app and the disk image are: how they are signed (and notarized,
