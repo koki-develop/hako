@@ -106,6 +106,11 @@ pub fn finish(app: &AppHandle) {
             Left::ForNoApp => hide(&handle),
         }
     });
+    // PROBE: on the screen from the start, out of sight.
+    if std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "unseen") {
+        let shown = place(app).and_then(|()| PANEL.show_unseen());
+        log::info!("PROBE on the screen out of sight: {shown:?}");
+    }
 }
 
 /// Records how far the page has come when it is not ready for long, as the launcher
