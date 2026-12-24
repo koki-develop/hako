@@ -436,7 +436,52 @@ impl Items {
                 Hit::of(item, !allowed)
             })
             .collect();
+        let state = |reading: &calculation::Reading| match reading {
+            calculation::Reading::Other => "other",
+            calculation::Reading::Unfinished => "unfinished",
+            calculation::Reading::Answer(_) => "answer",
+        };
+        let started = std::time::Instant::now();
         let calculation = calculation::read(query);
+        if !query.is_empty() {
+            log::info!(
+                "calculated {} letters: {} in {} us",
+                query.chars().count(),
+                state(&calculation),
+                started.elapsed().as_micros()
+            );
+            for heavy in [
+                "3.14^3.333",
+                "365991.00011^3.333",
+                "(1+0.0105/365)^1825",
+                "√(√((1+0.0105/365)^1825))",
+                "1000*(1.02^365)^0.5",
+                "1000*(1.02^365)^0.08",
+                "(1.02^365)^0.123",
+                "√(1.02^365)*√(1.02^365)^(30/365)",
+                "1.05^(1/9973)",
+                "√((1.02^365)^(34/97))+√((1.0105^(-3/366))^(32/4*2))",
+                "((1+0.0105/365)^24)^(1+2/365)/(1+1/3)^-2.575",
+                "(1234.56^2)^(1+29/9)/(1.02^365)^(33/97)",
+                "1.05^(2+1/10^17)",
+                "√(1+1.0001^3000)",
+                "√√√√√√√√√√√√2",
+                "((2^0.123)^0.123)^0.1234",
+                "(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+2^0.1234567890123",
+                "((1.05^12)^.05+1)^.85/((7^12)^0.08)^.33",
+            ] {
+                let started = std::time::Instant::now();
+                let used = crate::system::used_by_this_thread();
+                let reading = calculation::read(heavy);
+                let used = crate::system::used_by_this_thread() - used;
+                log::info!(
+                    "calculated {heavy}: {} in {} us, {} us at work",
+                    state(&reading),
+                    started.elapsed().as_micros(),
+                    used.as_micros()
+                );
+            }
+        }
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();

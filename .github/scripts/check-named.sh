@@ -65,6 +65,10 @@ run_rounds() {
   local round verdict suite=""
   if changes_icon_style "$1"; then suite="IconStyle"; fi
   for ((round = 1; round <= times; round++)); do
+    # As on a Mac that just started: nothing of the app is in memory.
+    diskutil eject "$mountpoint"
+    sudo purge
+    diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg"
     evidence="$kept/${suite:+$suite-}round-$round"
     mkdir "$evidence"
     if (run_tests "$@"); then
