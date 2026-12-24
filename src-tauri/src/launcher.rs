@@ -1,18 +1,21 @@
 //! The launcher window: showing it, hiding it, and where it appears.
 
 mod platform;
+mod progress;
 mod readiness;
 mod turns;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
+use tauri::webview::{PageLoadEvent, PageLoadPayload};
+use tauri::{AppHandle, Emitter, Manager, Theme, Webview, WebviewWindow, Window, WindowEvent};
 
 use crate::apps::uninstall;
 use crate::panel::{Left, Panel};
 use crate::placement::{self, Frame, Point};
 use crate::{clipboard, displays, hotkey, items, system, toast, windows};
+use progress::{Progress, Step};
 use readiness::{Readiness, Show};
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
@@ -47,6 +50,10 @@ const DRAW_EVENT: &str = "launcher-draw";
 /// with `launcher_turned` once what it shows is there, though not drawn yet.
 const TURN_EVENT: &str = "launcher-turn";
 
+/// How long the page can take to be ready before the record says how far it has
+/// come. The launcher goes on waiting for it.
+const SLOW_START: Duration = Duration::from_secs(10);
+
 /// How long the launcher waits for the page to draw out of sight before it
 /// goes on without: it is then shown as it comes, which a Mac where the page
 /// cannot draw out of sight still does.
@@ -56,10 +63,11 @@ const DRAW_WAIT: Duration = Duration::from_secs(2);
 /// few milliseconds.
 const LEAVE_WAIT: Duration = Duration::from_secs(1);
 
-/// Whether the launcher can be shown yet, which screen its page shows, and when
-/// Hako started, which the record measures from.
+/// Whether the launcher can be shown yet and how far its page has come, which screen
+/// the page shows, and when Hako started, which the record measures from.
 pub struct State {
     readiness: Mutex<Readiness>,
+    progress: Mutex<Progress>,
     turns: Mutex<Turns>,
     started: Instant,
 }
@@ -68,6 +76,7 @@ impl State {
     pub fn new() -> State {
         State {
             readiness: Mutex::default(),
+            progress: Mutex::default(),
             turns: Mutex::default(),
             started: Instant::now(),
         }
@@ -81,6 +90,65 @@ pub fn finish(app: &AppHandle) {
         Left::ForAnApp => hide_window(&handle),
         Left::ForNoApp => hide(&handle),
     });
+    record_a_slow_start(app);
+}
+
+/// Records how far the page has come when it is not ready for long: until then it
+/// records nothing, and the launcher does not show. Not on the main thread, which
+/// may be what holds the page up.
+fn record_a_slow_start(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SLOW_START);
+        if readiness(&app).is_loading() {
+            let state = app.state::<State>();
+            log::info!(
+                "the launcher's page is not ready {} ms after the start: {}",
+                state.started.elapsed().as_millis(),
+                progress(&app)
+            );
+        }
+    });
+}
+
+pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
+    if webview.label() != WINDOW_LABEL {
+        return;
+    }
+    let step = match payload.event() {
+        PageLoadEvent::Started => Step::Loading,
+        PageLoadEvent::Finished => Step::Loaded,
+    };
+    reached(webview.app_handle(), step);
+}
+
+/// The page asked for the items.
+pub fn asked_for_items(app: &AppHandle) {
+    reached(app, Step::Asked);
+}
+
+/// The page is given the items, with every kind of item listed.
+pub fn given_every_item(app: &AppHandle) {
+    reached(app, Step::Listed);
+}
+
+/// A page asked for an icon: the launcher's, or another.
+pub fn asked_for_icon(app: &AppHandle, label: &str) {
+    if label == WINDOW_LABEL {
+        progress(app).asked_for_icon();
+    }
+}
+
+/// A page is given an icon it asked for, or told there is none.
+pub fn given_icon(app: &AppHandle, label: &str) {
+    if label == WINDOW_LABEL {
+        progress(app).given_icon();
+    }
+}
+
+fn reached(app: &AppHandle, step: Step) {
+    let at = app.state::<State>().started.elapsed();
+    progress(app).reached(step, at);
 }
 
 /// Shows the launcher with the screen, on the display under the cursor, and
@@ -434,6 +502,7 @@ pub fn hide_launcher(app: AppHandle) {
 #[tauri::command]
 pub fn resize_launcher(app: AppHandle, height: f64, below: f64) {
     resize(&app, height, below);
+    reached(&app, Step::Sized);
 }
 
 fn resize(app: &AppHandle, height: f64, below: f64) {
@@ -517,6 +586,14 @@ fn readiness(app: &AppHandle) -> MutexGuard<'_, Readiness> {
         .readiness
         .lock()
         .expect("whether the launcher is ready is never poisoned")
+}
+
+fn progress(app: &AppHandle) -> MutexGuard<'_, Progress> {
+    app.state::<State>()
+        .inner()
+        .progress
+        .lock()
+        .expect("how far the page has come is never poisoned")
 }
 
 fn turns(app: &AppHandle) -> MutexGuard<'_, Turns> {
