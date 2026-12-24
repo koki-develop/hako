@@ -1867,7 +1867,7 @@ test("says it is ready once the window is sized to the full list and its icons h
 
   await loadIcons();
 
-  expect(callsOf("launcher_ready")).toHaveLength(1);
+  expect(callsOf("launcher_ready").map(({ args }) => args)).toEqual([{ gaveUpAfter: null }]);
   // After the window was sized to the list.
   expect(commands.indexOf("launcher_ready")).toBeGreaterThan(commands.indexOf("resize_launcher"));
 });
@@ -1920,7 +1920,7 @@ test("says it is ready without the icons that have not loaded after three second
 
   await act(() => vi.advanceTimersByTimeAsync(1));
 
-  expect(callsOf("launcher_ready")).toHaveLength(1);
+  expect(callsOf("launcher_ready").map(({ args }) => args)).toEqual([{ gaveUpAfter: 3000 }]);
 });
 
 test("does not wait for an icon that cannot be loaded before it says it is ready", async () => {

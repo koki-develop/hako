@@ -101,9 +101,11 @@ export function announce(text: string): Promise<void> {
 }
 
 // Says the page has its first full list, sized the window to it and has the
-// icons of its rows, so that Rust can have it draw once out of sight.
-export function launcherReady(): Promise<void> {
-  return invoke("launcher_ready");
+// icons of its rows, so that Rust can have it draw once out of sight. Some icons
+// may be missing when it waited for them as long as it does: `gaveUpAfter` is
+// then how long that was, in milliseconds.
+export function launcherReady(gaveUpAfter: number | null): Promise<void> {
+  return invoke("launcher_ready", { gaveUpAfter });
 }
 
 // Says the page has drawn out of sight.

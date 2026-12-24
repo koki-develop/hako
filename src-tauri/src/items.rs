@@ -20,7 +20,7 @@ use crate::launcher;
 use crate::permissions::{self, Permission};
 use crate::search::{self, Rank, Searchable};
 use crate::system::on_main_thread;
-use crate::usage::{self, Usage, Weights};
+use crate::usage::{self, Usage};
 
 /// Tells the webview the items of a source have changed, so it searches again
 /// with what is typed.
@@ -479,11 +479,6 @@ impl Items {
     pub fn of_kind(&self, kind: &str) -> Listed {
         self.source(kind)
             .map_or_else(Listed::not_yet, |source| source.listed())
-    }
-
-    /// How much each item was used lately.
-    pub fn weights(&self) -> Weights {
-        self.usage.weights(usage::now())
     }
 
     fn source(&self, kind: &str) -> Option<&dyn Source> {

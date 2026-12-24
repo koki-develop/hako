@@ -152,6 +152,7 @@ pub fn run() {
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::screen::keep_clips_for,
             clipboard::take::take_clip,
             clipboard::take::take_answer,
             clipboard::take::stop_taking,

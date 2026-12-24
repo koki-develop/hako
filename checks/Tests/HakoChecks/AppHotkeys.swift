@@ -83,9 +83,21 @@ extension Checks {
 
                 try await WayIn.menuBar.open(hako)
                 try await SettingsWindow.show(.apps, in: hako)
-                try check(
-                    SettingsWindow.apps(in: hako).first == "\(textEdit) \(pressed.name)",
-                    "the app with a hotkey is listed first")
+                try await waitHotkey(pressed.name, of: textEdit, hako)
+                let listed = {
+                    SettingsWindow.apps(in: hako).map {
+                        name(of: $0, hotkeys: ["なし", pressed.name])
+                    }
+                }
+                try await wait(
+                    for: "the apps are in the order of the Finder", in: hako,
+                    seen: "\(listed()), not \(sortedAsInFinder(listed()))"
+                ) {
+                    let names = listed()
+                    return names == sortedAsInFinder(names)
+                }
+                // The row is out of sight among them all.
+                try await find("textedit", textEdit, hako)
                 try await SettingsWindow.pressApp(textEdit, in: hako)
                 try await waitHotkey(waiting, of: textEdit, hako)
                 try await Keyboard.press(.delete)
@@ -259,6 +271,24 @@ func waitChoice(_ says: String?, _ hako: Hako) async throws {
         seen: "\(Accessibility.hotkeyChoice(in: hako) as Any)"
     ) {
         Accessibility.hotkeyChoice(in: hako) == says?.filter { $0 != " " }
+    }
+}
+
+/// The name of the app in a row, which ends with one of the hotkeys.
+private func name(of row: String, hotkeys: [String]) -> String {
+    let hotkey = hotkeys.first { row.hasSuffix(" \($0)") }
+    return String(row.dropLast(hotkey.map { $0.count + 1 } ?? 0))
+}
+
+/// In the order the Finder has names in on a Mac in Japanese, as Apple's guide to
+/// sorting strings has it.
+private func sortedAsInFinder(_ names: [String]) -> [String] {
+    let options: String.CompareOptions = [
+        .caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering,
+    ]
+    let japanese = Locale(identifier: "ja_JP")
+    return names.sorted {
+        $0.compare($1, options: options, locale: japanese) == .orderedAscending
     }
 }
 
