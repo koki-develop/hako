@@ -40,6 +40,7 @@ beforeEach(() => {
           lacksPermission: false,
           opens: true,
           hasActions: true,
+          hotkey: null,
         }));
         return { hits, complete: true, calculation: { state: "other" } };
       }
@@ -153,7 +154,7 @@ test("chosen, it is shown for a moment, and then the search goes on", async () =
   expect(menu()).toBeNull();
   expect(document.activeElement).toBe(dialog());
   expect(screen.getByRole("dialog", { name: "Slack のホットキー" }).textContent).toBe(
-    "Slack のホットキーキーを押してください",
+    "Slack のホットキーキーを入力",
   );
   expect(callsOf("choose_hotkey").map(({ action }) => action)).toEqual([slack]);
 
@@ -213,7 +214,12 @@ test("the hotkey there is stays in view while another is chosen, and can go", as
   await start();
   await openActions(1);
   await choose();
-  expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを押してください");
+  expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを入力");
+  fireEvent.keyDown(dialog()!, { key: "Alt", altKey: true });
+  expect(dialog()?.textContent).toBe("メールのホットキー⌥ M⌥");
+  expect(screen.getByRole("img", { name: "キーを入力" }).textContent).toBe("⌥");
+  fireEvent.keyUp(dialog()!, { key: "Alt" });
+  expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを入力");
   fireEvent.click(screen.getByRole("button", { name: "なしにする" }));
   expect(callsOf("remove_hotkey")).toHaveLength(1);
 

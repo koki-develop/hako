@@ -1,7 +1,8 @@
 //! The window that shows when Hako is opened for the first time, in the place
 //! of the launcher: it has the user choose the first settings one by one, and
-//! press the hotkey of the launcher at the end. That one does nothing until the
-//! window asks for it, and the others until the window closes.
+//! press the hotkey of the launcher at the end. That one does nothing but while
+//! the window asks for it, and the others until the window closes. One the user
+//! chooses in the settings works at once.
 
 mod flow;
 
@@ -10,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
 use crate::{hotkey, launcher, windows};
-use flow::{Flow, Press};
+use flow::{Flow, Hotkey, Press};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "welcome";
@@ -33,13 +34,20 @@ pub fn open(app: &AppHandle) -> bool {
 }
 
 /// The page shows another screen, which asks for the hotkey of the launcher or
-/// not. Asked for, it works from then on.
+/// not.
 #[tauri::command]
 pub fn welcome_shows(app: AppHandle, asks_for_hotkey: bool) {
-    flow(&app).shows(asks_for_hotkey);
-    if asks_for_hotkey {
-        hotkey::listen_for_the_launcher(&app);
+    let hotkey = flow(&app).shows(asks_for_hotkey);
+    match hotkey {
+        Hotkey::Works => hotkey::listen_for_the_launcher(&app),
+        Hotkey::Rests => hotkey::rest_the_launcher(&app),
+        Hotkey::AsItWas => {}
     }
+}
+
+/// The user chose the hotkey of the launcher in the window with this label.
+pub fn hotkey_chosen(app: &AppHandle, window_label: &str) {
+    flow(app).chosen(window_label == LABEL);
 }
 
 /// The page has shown that the hotkey was pressed.
