@@ -318,48 +318,6 @@ extension Checks {
             }
         }
 
-        // For one run: what the two windows look like together.
-        @Test("for one run, pictures of the history over the launcher")
-        func picturesForOnce() async throws {
-            try await withHistory { hako in
-                try await copy("one-copied")
-                try await copy("two-copied")
-                try await TextEdit.typeInEmptyDocument("1")
-                let looks = [
-                    MacLook(.dark, .black), MacLook(.dark, .white), MacLook(.light, .white),
-                    MacLook(.light, .black),
-                ]
-                for look in looks {
-                    let name = "\(look.mode.rawValue)-on-\(look.desktop.rawValue)"
-                    try await Appearance.set(look)
-                    try await pause(.seconds(1), while: "the pages turn \(look)")
-                    try await showLauncher(hako, typing: "te")
-                    try shootForOnce("\(name)-launcher", hako)
-                    try await pressOver(hako, listing: ["two-copied", "one-copied"])
-                    try await pause(.milliseconds(500), while: "the launcher dims")
-                    try shootForOnce("\(name)-over", hako)
-                    try await Keyboard.press(.escape)
-                    try await Over.waitClosed(hako, "Escape closes the history")
-                    // With what was typed selected.
-                    try await Keyboard.press(.left, .maskShift, times: 2)
-                    try await pressOver(hako, listing: ["two-copied", "one-copied"])
-                    try await pause(.milliseconds(500), while: "the launcher dims")
-                    try shootForOnce("\(name)-over-selected", hako)
-                    try await Keyboard.press(.escape)
-                    try await Over.waitClosed(hako, "Escape closes the history")
-                    // With more text than the input shows, and the cursor at its end.
-                    try await Keyboard.type(String(repeating: "long text ", count: 12))
-                    try await pressOver(hako, listing: ["two-copied", "one-copied"])
-                    try await pause(.milliseconds(500), while: "the launcher dims")
-                    try shootForOnce("\(name)-over-long", hako)
-                    try await Keyboard.press(.escape)
-                    try await Over.waitClosed(hako, "Escape closes the history")
-                    try await Keyboard.press(.escape)
-                    try await Launcher.waitHidden(hako, "Escape hides the launcher")
-                }
-            }
-        }
-
         @Test("what an input method composes is typed before the history shows, and once")
         func composing() async throws {
             let isJapanese = { (text: String) in
@@ -472,15 +430,4 @@ private func point(_ away: ClickAway, _ hako: Hako) throws -> CGPoint {
         window.contains(point) && !over.contains(point),
         "TextEdit, at \(window), shows below the history, at \(over)")
     return point
-}
-
-/// For one run: prints a picture of the launcher, and of what is over it, to the log.
-private func shootForOnce(_ name: String, _ hako: Hako) throws {
-    var frame = try Launcher.frame(of: hako)
-    if let over = Over.window(of: hako) { frame = frame.union(over.frame) }
-    frame = frame.insetBy(dx: -24, dy: -24)
-    let file = FileManager.default.temporaryDirectory.appending(path: "hako-once-\(name).jpg")
-    let region = "\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
-    try run("/usr/sbin/screencapture", ["-x", "-t", "jpg", "-R", region, file.path])
-    say("PICTURE \(name) \(try Data(contentsOf: file).base64EncodedString())")
 }
