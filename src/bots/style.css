@@ -1787,6 +1787,33 @@ main[data-empty="true"] .composer::before {
   gap: 12px;
 }
 
+/* The mark is a button, and stays where one that is none would be. */
+.named > .marks {
+  margin: -6px -5px -6px -6px;
+}
+
+.marks {
+  position: relative;
+}
+
+.marks > button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 6px 8px 6px 6px;
+  border-radius: 12px;
+  color: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+
+.marks > button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.marks > button > svg:not(.bot-mark) {
+  width: 10px;
+  height: 10px;
+}
+
 .named input {
   flex: 1;
   min-width: 0;
@@ -2073,6 +2100,42 @@ main[data-empty="true"] .composer::before {
     color-mix(in srgb, var(--delete) 10%, transparent),
     color-mix(in srgb, #ffa49d 13%, transparent)
   );
+}
+
+/* One with columns is below its button, and shows a picture in each place. */
+.menu[data-columns] {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 42px);
+  row-gap: 2px;
+  width: auto;
+  padding: 8px;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px
+      light-dark(
+        color-mix(in srgb, var(--ink) 12%, transparent),
+        color-mix(in srgb, var(--ink) 18%, transparent)
+      ),
+    0 12px 32px -4px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 50%));
+}
+.menu[data-columns] > div {
+  display: grid;
+  place-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 11px;
+}
+.menu[data-columns] > div[aria-checked="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.menu[data-columns] .bot-mark {
+  width: 34px;
+  height: 34px;
 }
 
 .menu span {

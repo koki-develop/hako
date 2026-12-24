@@ -6,7 +6,7 @@ import { BOT_MARKS } from "./botMarks";
 export function BotMark({ mark, small }: { mark: number; small?: boolean }) {
   return (
     <svg className="bot-mark" data-small={small} viewBox="0 0 96 96" aria-hidden="true">
-      {BOT_MARKS[mark % BOT_MARKS.length]}
+      {BOT_MARKS[mark % BOT_MARKS.length].shapes}
     </svg>
   );
 }
