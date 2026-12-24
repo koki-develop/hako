@@ -35,6 +35,8 @@ export function useReady(
     const icons = Array.from(list.current?.querySelectorAll("img") ?? []);
     void Promise.all([sized.current, loaded(icons, ICON_WAIT_MS)]).then(async ([, all]) => {
       await probeWait();
+      Object.assign(window, { probeReady: true });
+      dispatchEvent(new Event("probe-ready"));
       if (!unmounted.current) void launcherReady(all ? null : ICON_WAIT_MS);
     });
   }, [results, list, sized]);

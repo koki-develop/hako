@@ -133,6 +133,45 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
             log::info!("PROBE the launcher's page is in process {pid}");
         });
     }
+    #[cfg(target_os = "macos")]
+    if step == Step::Loaded && std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "hold") {
+        let app = webview.app_handle().clone();
+        let _ = webview.with_webview(move |webview| hold(&app, webview.inner()));
+    }
+}
+
+/// PROBE: WebKit keeps the page running until a script it was given has answered, which
+/// this one does once the page is ready.
+#[cfg(target_os = "macos")]
+fn hold(app: &AppHandle, webview: *mut std::ffi::c_void) {
+    use objc2::runtime::{AnyClass, AnyObject, NSObject};
+    let script = objc2_foundation::NSString::from_str(
+        "if (!window.probeReady) await new Promise((r) => addEventListener('probe-ready', r, { once: true }));",
+    );
+    let app = app.clone();
+    let done = block2::RcBlock::new(move |_: *mut AnyObject, error: *mut AnyObject| {
+        let at = app.state::<State>().started.elapsed().as_millis();
+        log::info!(
+            "PROBE let the page go at {at} ms, error: {}",
+            !error.is_null()
+        );
+    });
+    // SAFETY: PROBE. Tauri hands out its WKWebView, on the main thread.
+    unsafe {
+        let webview: &NSObject = &*webview.cast();
+        let world: *mut AnyObject =
+            objc2::msg_send![AnyClass::get(c"WKContentWorld").unwrap(), pageWorld];
+        let none: *mut AnyObject = std::ptr::null_mut();
+        let () = objc2::msg_send![
+            webview,
+            callAsyncJavaScript: &*script,
+            arguments: none,
+            inFrame: none,
+            inContentWorld: world,
+            completionHandler: &*done
+        ];
+    }
+    log::info!("PROBE holds the page");
 }
 
 /// The page asked for the items.

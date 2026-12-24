@@ -365,12 +365,14 @@ pub fn run() {
     let builder = builder.activate_ignoring_other_apps(false);
 
     let mut context: tauri::Context = tauri::generate_context!();
-    if std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "disabled") {
-        for window in &mut context.config_mut().app.windows {
-            if window.label == launcher::WINDOW_LABEL {
-                window.background_throttling =
-                    Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
-            }
+    let policy = match std::env::var("HAKO_PROBE_THROTTLE").as_deref() {
+        Ok("disabled") => Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled),
+        Ok("throttle") => Some(tauri::utils::config::BackgroundThrottlingPolicy::Throttle),
+        _ => None,
+    };
+    for window in &mut context.config_mut().app.windows {
+        if window.label == launcher::WINDOW_LABEL {
+            window.background_throttling = policy.clone();
         }
     }
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
