@@ -23,6 +23,24 @@ public enum Trial {
         }
     }
 
+    /// The frames that came after the end but say they were shown before it, how late
+    /// the frames before the end came at most, and whether their times go back.
+    public static func late(from: Double, to: Double) -> String {
+        let events = lock.withLock { lines }.compactMap { line -> (Double, Double)? in
+            let words = line.split(separator: " ")
+            guard words.first == "arrived", words.count > 5, words[5] == "0",
+                let arrived = Double(words[1]), let shown = Double(words[3])
+            else { return nil }
+            return (arrived, shown)
+        }
+        let early = events.filter { $0.0 > to && $0.1 < to }
+        let before = events.filter { $0.0 <= to && $0.1 >= from }
+        let back = zip(events, events.dropFirst()).filter { $0.1.1 < $0.0.1 }.count
+        let last = before.last.map { to - $0.0 } ?? -1
+        return "early \(early) most late \(before.map { $0.0 - $0.1 }.max() ?? -1)"
+            + " last came \(last) before the end, went back \(back) times"
+    }
+
     /// Watches the windows on the screen, and notes each time they change.
     public static func watchWindows(for seconds: Double) async throws {
         var last = ""

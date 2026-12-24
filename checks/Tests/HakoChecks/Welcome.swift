@@ -52,9 +52,9 @@ extension Checks {
             Trial.start()
             var (seen, windows, alerts) = ("", "", "")
             let look = MacLook(.dark, .white, reduceMotion: false)
-            // The film has the desktop as it was before and after Hako runs too.
+            // The film begins before Hako runs, with the desktop as it was.
             var (from, to) = (0.0, 0.0)
-            let looks = try await ShowLook.film {
+            let looks = try await ShowLook.film { film in
                 var frame = CGRect.zero
                 try await withHako(
                     japanese, first: true, look: look, start: .opened,
@@ -63,13 +63,15 @@ extension Checks {
                     try await WelcomeWindow.waitInFront(hako, "the window shows")
                     try await Trial.watchWindows(for: 2)
                     frame = try WelcomeWindow.frame(of: hako)
+                    film.end()
                     to = Frame.now()
                     seen = Trial.screen()
                     windows = Evidence.onScreenWindows()
                     alerts = (try? Desktop.alerts()) ?? "?"
                 }
                 return frame
-            }.filter { (from..<to).contains($0.time) }
+            }.filter { $0.time >= from }
+            say("TRIAL late \(time): " + Trial.late(from: from, to: to))
             let first = looks.first(where: \.shown)?.time ?? from
             say(
                 "TRIAL \(time) from \(from) to \(to) frames \(looks.count), since the first:\n"
