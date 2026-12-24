@@ -9,7 +9,7 @@ import Foundation
 /// by its executable has what the checks themselves are allowed.
 public enum Permission {
     private static let record = "/Library/Application Support/com.apple.TCC/TCC.db"
-    private static let service = "kTCCServiceAccessibility"
+    static let service = "kTCCServiceAccessibility"
 
     public static func give() throws {
         try write(allowed: true)
@@ -37,6 +37,11 @@ public enum Permission {
 
     private static func change(_ statement: String) throws {
         try HakoApp.requireCI()
+        try read(statement)
+    }
+
+    @discardableResult
+    static func read(_ statement: String) throws -> String {
         try run("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record, statement])
     }
 }
@@ -48,6 +53,17 @@ public enum PermissionsWindow: OrdinaryWindow {
 
     public static func isWhole(_ hako: Hako) -> Bool {
         !switches(of: hako).isEmpty
+    }
+
+    /// Gives the permission to control other apps while its switch shows alone, and
+    /// waits until the switch turns on.
+    public static func giveControl(_ hako: Hako) async throws {
+        let start = Date.now
+        try Permission.give()
+        try await wait(
+            for: "the switch turns on", in: hako,
+            seen: "switches: \(switches(of: hako))\n\(Permission.story(since: start))"
+        ) { switches(of: hako) == [true] }
     }
 
     /// Whether each switch is on, from the top.

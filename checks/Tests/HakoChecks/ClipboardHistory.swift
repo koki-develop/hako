@@ -222,10 +222,7 @@ extension Checks {
                 try await copy("after-copied")
                 try await pressHistory()
                 try await waitAsked(hako, "Shift+Command+V once it is taken back")
-                try Permission.give()
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                try await PermissionsWindow.giveControl(hako)
                 try await openHistory(hako, listing: ["allowed-copied"])
                 try check(
                     PermissionsWindow.windows(of: hako).isEmpty, "the permissions are closed")
@@ -411,10 +408,7 @@ extension Checks {
                 try await waitAsked(hako, "Command+Enter")
                 try check(onClipboard() == "before-copied", "the clipboard is as it was")
 
-                try Permission.give()
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                try await PermissionsWindow.giveControl(hako)
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
                 try await TextEdit.waitInFront(in: hako)
