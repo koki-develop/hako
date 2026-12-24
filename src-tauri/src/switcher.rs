@@ -545,12 +545,13 @@ impl Now {
             if let Some(counted) = self.switching.flow.counted() {
                 let Counted {
                     given,
+                    to_the_list,
                     tapped,
                     pressed,
                     repeated,
                 } = counted;
                 log::info!(
-                    "the list of windows is over: Hako was given {given} keys and the tap told of {tapped}, which came to {pressed} presses, and a key held down went on {repeated} times"
+                    "the list of windows is over: Hako was given {given} keys, {to_the_list} of them as the list had the keyboard, and the tap told of {tapped}, which came to {pressed} presses, and a key held down went on {repeated} times"
                 );
             }
         }
@@ -647,7 +648,7 @@ fn show(app: &AppHandle, hotkey: Hotkey) -> Result<(), String> {
     let given = app.clone();
     platform::hear(hotkey, move |key| {
         go_on(&given, |now, at| {
-            now.switching.flow.heard(Heard::Given(key), at)
+            now.switching.flow.given_to_the_list(key, at)
         });
     });
     PANEL.show()?;

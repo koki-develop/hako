@@ -47,11 +47,14 @@ pub struct Switch {
 }
 
 /// How many keys a list heard of and from where, for the record: of a list that went
-/// further than the user pressed, it shows which of them counted once more.
+/// further than the user pressed, it shows whether one of them counted once more.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counted {
-    /// Those Hako was given, the press that began the list among them.
+    /// Those Hako was given, what began the list among them: a press of the hotkey, or the
+    /// choice in the launcher.
     pub given: u32,
+    /// Those of them the list was given as it had the keyboard, and not as the hotkey.
+    pub to_the_list: u32,
     /// Those the tap told of.
     pub tapped: u32,
     /// The presses they came to, the one that began the list among them.
@@ -176,6 +179,14 @@ impl Flow {
     /// What the list that is over heard of, once.
     pub fn counted(&mut self) -> Option<Counted> {
         self.counted.take()
+    }
+
+    /// A key the list was given as it had the keyboard.
+    pub fn given_to_the_list(&mut self, key: Key, now: Instant) -> Vec<Do> {
+        if let Some(going) = &mut self.going {
+            going.counted.to_the_list += 1;
+        }
+        self.heard(Heard::Given(key), now)
     }
 
     pub fn heard(&mut self, heard: Heard, now: Instant) -> Vec<Do> {
@@ -437,11 +448,12 @@ mod tests {
         assert_eq!(flow.counted(), None);
         let _ = flow.heard(Heard::Opened, start + ms(10));
         let _ = flow.drawn(start + ms(20));
-        // The second press, from both places, and the third held down for two more.
+        // The second press, which the tap told of and the hotkey gave, and the third, which
+        // the list was given and which was held down for two more.
         let _ = flow.heard(Heard::Tapped(TAB), start + ms(200));
         let _ = flow.heard(Heard::Given(TAB), start + ms(201));
         let _ = flow.heard(Heard::Tapped(TAB), start + ms(300));
-        let _ = flow.heard(Heard::Given(TAB), start + ms(301));
+        let _ = flow.given_to_the_list(TAB, start + ms(301));
         let _ = until(
             &mut flow,
             start + ms(300) + REPEAT.after + REPEAT.every,
@@ -451,6 +463,7 @@ mod tests {
         let _ = flow.heard(LET_GO, start + ms(1000));
         let counted = Counted {
             given: 3,
+            to_the_list: 1,
             tapped: 2,
             pressed: 3,
             repeated: 2,
