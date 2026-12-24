@@ -323,8 +323,9 @@ fn layout(windows: &[Window], display: Size) -> Layout {
 
 #[cfg(test)]
 mod tests {
-    use super::super::order::Known;
+    use super::super::layout::Direction;
     use super::*;
+    use crate::testing::orders;
 
     const TAB: Key = Key::Tab { back: false };
     const LET_GO: Heard = Heard::LetGo {
@@ -422,6 +423,42 @@ mod tests {
             assert_eq!(came, [Do::Show]);
             assert_eq!(flow.list().unwrap().chosen, 2);
         }
+    }
+
+    #[test]
+    fn the_list_does_not_show_to_someone_who_lets_go_soon() {
+        let start = Instant::now();
+        let mut flow = flow(3, start);
+        let _ = flow.press(TAB, || begin(3, 10), start);
+        assert_eq!(flow.drawn(start + ms(20)), []);
+        assert_eq!(until(&mut flow, start + ms(99), true), []);
+        assert!(!flow.is_shown());
+        assert_eq!(until(&mut flow, start + ms(100), true), [Do::Show]);
+        assert!(flow.is_shown());
+    }
+
+    #[test]
+    fn a_key_held_down_goes_on_as_fast_as_macos_repeats_it() {
+        let start = Instant::now();
+        let mut flow = flow(9, start);
+        let _ = flow.press(TAB, || begin(9, 10), start);
+        let mut hold = |until_ms, comes: &[Do]| {
+            let came = until(&mut flow, start + ms(until_ms), true);
+            assert_eq!(came, comes, "until {until_ms}");
+        };
+        hold(499, &[]);
+        hold(500, &[Do::Choose(3)]);
+        hold(579, &[]);
+        hold(580, &[Do::Choose(4)]);
+        assert_eq!(until(&mut flow, start + ms(1000), false), []);
+
+        // The same with another key.
+        let right = Key::Arrow(Direction::Right);
+        let came = flow.heard(Heard::Tapped(right), start + ms(1000));
+        assert_eq!(came, [Do::Choose(5)]);
+        assert_eq!(until(&mut flow, start + ms(1499), true), []);
+        let came = until(&mut flow, start + ms(1500), true);
+        assert_eq!(came, [Do::Choose(6)]);
     }
 
     #[test]
@@ -552,6 +589,14 @@ mod tests {
     }
 
     #[test]
+    fn the_window_used_last_is_chosen_from_an_app_that_has_none() {
+        let start = Instant::now();
+        let mut flow = flow(3, start);
+        let _ = flow.press(TAB, || begin(3, 90), start);
+        assert_eq!(flow.list().unwrap().chosen, 1);
+    }
+
+    #[test]
     fn the_user_is_in_the_window_on_top_when_its_app_never_says_so() {
         let start = Instant::now();
         let mut flow = flow(2, start);
@@ -616,21 +661,6 @@ mod tests {
             came.retain(|what| matches!(what, Do::SwitchTo(_)));
             assert_eq!(came, [Do::SwitchTo(3)], "{took} ms");
         }
-    }
-
-    fn orders<T: Copy>(of: &[T]) -> Vec<Vec<T>> {
-        if of.is_empty() {
-            return vec![Vec::new()];
-        }
-        (0..of.len())
-            .flat_map(|first| {
-                let mut rest = of.to_vec();
-                let first = rest.remove(first);
-                orders(&rest)
-                    .into_iter()
-                    .map(move |rest| [&[first], &*rest].concat())
-            })
-            .collect()
     }
 
     /// Hako was busy, and is given the presses after the tap told of them and of the

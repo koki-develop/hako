@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { How, InUse } from "../backend";
+import { heard, seen } from "../testing";
 import Launcher from "./Launcher";
 
 // The hotkey of an app, chosen from its actions. What else the actions do is in
@@ -98,7 +99,7 @@ const input = () => screen.getByRole("combobox");
 const menu = () => screen.queryByRole("menu");
 const items = () => screen.queryAllByRole("menuitem").map((item) => item.textContent);
 const dialog = () => screen.queryByRole("dialog");
-const used = () => dialog()?.querySelector(".hotkey-used")?.textContent;
+const used = () => dialog()?.querySelector(".hotkey-used");
 const announced = () => callsOf("announce").map(({ text }) => text);
 
 function callsOf(command: string) {
@@ -160,8 +161,9 @@ test("chosen, it is shown for a moment, and then the search goes on", async () =
 
   hotkeys[slack] = "⌥ S";
   await end("chosen");
-  expect(dialog()?.textContent).toBe("Slack のホットキー⌥ S");
-  expect(announced()).toEqual(["Slack のホットキー ⌥ S"]);
+  expect(seen(dialog())).toBe("Slack のホットキー⌥ S");
+  expect(heard(dialog())).toBe("Slack のホットキーオプション S");
+  expect(announced()).toEqual(["Slack のホットキー オプション S"]);
   expect(dialog()?.querySelector("svg")).not.toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(999));
   expect(dialog()).not.toBeNull();
@@ -214,18 +216,19 @@ test("the hotkey there is stays in view while another is chosen, and can go", as
   await start();
   await openActions(1);
   await choose();
-  expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを入力");
+  expect(seen(dialog())).toBe("メールのホットキー⌥ Mキーを入力");
+  expect(heard(dialog())).toBe("メールのホットキーオプション Mキーを入力");
   fireEvent.keyDown(dialog()!, { key: "Alt", altKey: true });
-  expect(dialog()?.textContent).toBe("メールのホットキー⌥ M⌥");
+  expect(seen(dialog())).toBe("メールのホットキー⌥ M⌥");
   expect(screen.getByRole("img", { name: "キーを入力" }).textContent).toBe("⌥");
   fireEvent.keyUp(dialog()!, { key: "Alt" });
-  expect(dialog()?.textContent).toBe("メールのホットキー⌥ Mキーを入力");
+  expect(seen(dialog())).toBe("メールのホットキー⌥ Mキーを入力");
   fireEvent.click(screen.getByRole("button", { name: "なしにする" }));
   expect(callsOf("remove_hotkey")).toHaveLength(1);
 
   hotkeys[mail] = null;
   await end("chosen");
-  expect(dialog()?.textContent).toBe("メールのホットキーなし");
+  expect(seen(dialog())).toBe("メールのホットキーなし");
   expect(announced()).toEqual(["メールのホットキー なし"]);
   expect(dialog()?.querySelector("svg")).toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(1000));
@@ -244,14 +247,18 @@ test("keys in use are said with what has them, and can be taken", async () => {
   await openActions();
   await choose();
   refuse(usedBySafari);
-  expect(used()).toBe("⌥ S は Safari で使用中");
-  expect(announced()).toEqual(["⌥ S は Safari で使用中"]);
+  expect(seen(used())).toBe("⌥ S は Safari で使用中");
+  expect(heard(used())).toBe("オプション S は Safari で使用中");
+  expect(announced()).toEqual(["オプション S は Safari で使用中"]);
   fireEvent.click(screen.getByRole("button", { name: "置き換える" }));
   expect(callsOf("replace_hotkey")).toHaveLength(1);
 
   refuse({ hotkey: "⌥ Space", by: "launcher", app: null, replaceable: false });
-  expect(used()).toBe("⌥ Space はランチャーで使用中");
-  expect(announced()).toEqual(["⌥ S は Safari で使用中", "⌥ Space はランチャーで使用中"]);
+  expect(seen(used())).toBe("⌥ Space はランチャーで使用中");
+  expect(announced()).toEqual([
+    "オプション S は Safari で使用中",
+    "オプション スペースはランチャーで使用中",
+  ]);
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
 });
 

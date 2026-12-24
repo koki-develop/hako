@@ -15,7 +15,7 @@ pub struct Signs {
     pub launcher_shown: bool,
     /// Whether the list to switch between windows shows, or macOS takes a picture for it.
     pub switching: bool,
-    /// Whether any window besides those two is open.
+    /// Whether any ordinary window is open (`windows::is_any_open`).
     pub window_open: bool,
     /// Whether an app is being moved to the Trash with its files.
     pub uninstalling: bool,
