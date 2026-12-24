@@ -241,4 +241,15 @@ mod tests {
         page.begin();
         assert_eq!(scrolled(&mut page, 2), Some(0.0));
     }
+
+    #[test]
+    fn what_the_page_says_of_the_list_before_is_not_of_this_one() {
+        let mut page = Page::default();
+        page.begin();
+        let before = page.round();
+        assert!(page.is_of(before));
+        page.begin();
+        assert!(!page.is_of(before));
+        assert!(page.is_of(page.round()));
+    }
 }

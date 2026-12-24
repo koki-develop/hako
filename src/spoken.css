@@ -1,0 +1,15 @@
+/* Text that is seen one way and read another (Spoken.tsx). */
+.spoken {
+  position: relative;
+  min-width: 0;
+}
+
+/* It lies over what is seen, so that the frame of VoiceOver and what is under the pointer are
+   there. It can be longer. */
+.spoken-words {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+}

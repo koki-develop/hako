@@ -1,7 +1,10 @@
 #[cfg(target_os = "macos")]
+pub mod accessibility;
+
+#[cfg(target_os = "macos")]
 mod imp {
     use objc2_app_kit::NSWorkspace;
-    use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGRect};
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
     use objc2_core_graphics::{
         CGRectMakeWithDictionaryRepresentation, CGWindowID, CGWindowListCopyWindowInfo,
         CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
@@ -42,42 +45,62 @@ mod imp {
         pub frame: CGRect,
     }
 
+    /// What the window server says of a window, by the keys of Core Graphics.
+    pub type Described = CFDictionary<CFString, CFType>;
+
     /// The windows of every process, from the one in front to the last.
     pub fn listed(option: CGWindowListOption, relative_to: CGWindowID) -> Vec<Listed> {
+        described(option, relative_to)
+            .iter()
+            .filter_map(|window| {
+                // SAFETY: the keys are constants of Core Graphics.
+                let (pid, layer) = unsafe {
+                    (
+                        number(window, kCGWindowOwnerPID)?,
+                        number(window, kCGWindowLayer)?,
+                    )
+                };
+                Some(Listed {
+                    pid: i32::try_from(pid).ok()?,
+                    layer,
+                    frame: frame(window)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The same windows, with all that macOS says of them.
+    pub fn described(
+        option: CGWindowListOption,
+        relative_to: CGWindowID,
+    ) -> Vec<CFRetained<Described>> {
         let Some(windows) = CGWindowListCopyWindowInfo(option, relative_to) else {
             return Vec::new();
         };
         // SAFETY: this function returns an array of dictionaries, whose keys
         // are strings.
-        let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFType>>() };
-        windows
-            .iter()
-            .filter_map(|window| {
-                let number = |key: &CFString| window.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
-                // SAFETY: the keys are constants of Core Graphics.
-                let (pid, layer, bounds) = unsafe {
-                    (
-                        number(kCGWindowOwnerPID)?,
-                        number(kCGWindowLayer)?,
-                        window.get(kCGWindowBounds)?,
-                    )
-                };
-                let mut frame = CGRect::default();
-                // SAFETY: the dictionary is read as a rectangle, and the
-                // rectangle it is written to lives until after the call.
-                let read = unsafe {
-                    CGRectMakeWithDictionaryRepresentation(
-                        bounds.downcast_ref::<CFDictionary>(),
-                        &mut frame,
-                    )
-                };
-                read.then_some(Listed {
-                    pid: i32::try_from(pid).ok()?,
-                    layer,
-                    frame,
-                })
-            })
-            .collect()
+        let windows = unsafe { windows.cast_unchecked::<Described>() };
+        windows.iter().collect()
+    }
+
+    pub fn number(window: &Described, key: &CFString) -> Option<i64> {
+        window.get(key)?.downcast_ref::<CFNumber>()?.as_i64()
+    }
+
+    /// Where the window is, in points from the top left corner of the primary display.
+    pub fn frame(window: &Described) -> Option<CGRect> {
+        // SAFETY: the key is a constant of Core Graphics.
+        let bounds = window.get(unsafe { kCGWindowBounds })?;
+        let mut frame = CGRect::default();
+        // SAFETY: the dictionary is read as a rectangle, and the rectangle it is
+        // written to lives until after the call.
+        let read = unsafe {
+            CGRectMakeWithDictionaryRepresentation(
+                bounds.downcast_ref::<CFDictionary>(),
+                &mut frame,
+            )
+        };
+        read.then_some(frame)
     }
 }
 
@@ -97,5 +120,5 @@ mod imp {
 }
 
 #[cfg(target_os = "macos")]
-pub use imp::listed;
+pub use imp::{Described, described, frame, listed, number};
 pub use imp::{open_address, version};
