@@ -13,6 +13,7 @@ const talk: Talk = {
   items: [item("1"), item("2")],
   writing: "",
   state: { type: "idle" },
+  whole: false,
 };
 
 function after(...value: Change[]): Talk {
@@ -43,18 +44,21 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
   const now = { bot: "b", type: "now", value: { type: "working" } } as const;
   expect(told(talk, "a", now)).toBe(talk);
   expect(told(null, "b", now)).toBeNull();
-  const value: Omit<Talk, "bot"> = {
+  const value: Omit<Talk, "bot" | "whole"> = {
     items: [item("9")],
     writing: "い",
     state: { type: "working" },
   };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
-  expect(told(null, "b", opened)).toEqual({ bot: "b", ...value });
+  expect(told(null, "b", opened)).toEqual({ bot: "b", ...value, whole: false });
 });
 
-test("puts what came earlier above, unless another one is open by then", () => {
-  const ids = withEarlier(talk, "a", [item("0")])?.items.map(({ id }) => id);
-  expect(ids).toEqual(["0", "1", "2"]);
-  expect(withEarlier(talk, "b", [item("0")])).toBe(talk);
+test("puts what came earlier above, unless something else is open by then", () => {
+  const more = withEarlier(talk, "a", "1", [item("0")]);
+  expect(more?.items.map(({ id }) => id)).toEqual(["0", "1", "2"]);
+  expect(more?.whole).toBe(false);
+  expect(withEarlier(more, "a", "0", [])?.whole).toBe(true);
+  expect(withEarlier(talk, "b", "1", [item("0")])).toBe(talk);
+  expect(withEarlier(more, "a", "1", [item("0")])).toBe(more);
 });

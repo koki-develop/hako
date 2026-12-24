@@ -1,7 +1,7 @@
 // What the page of the Bots asks of Rust and hears from it. The names of these
 // commands are written here and nowhere else in the page.
 
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
 // What the list shows of a Bot.
 export type Row = {
@@ -83,23 +83,32 @@ export type News = { bot: string } & (
 
 export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
 
+// These run side by side in Rust, and what the user did last has to come last.
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<Answer>(command: string, args: InvokeArgs): Promise<Answer> {
+  const ask = () => invoke<Answer>(command, args);
+  const asked = last.then(ask, ask);
+  last = asked;
+  return asked;
+}
+
 // Has Rust tell of the Bots from now on, in order.
 export function followBots(onNews: (news: News) => void): Promise<Begin> {
   return invoke("follow_bots", { news: new Channel(onNews) });
 }
 
 export function openBot(id: string): Promise<void> {
-  return invoke("open_bot", { id });
+  return inTurn("open_bot", { id });
 }
 
 // Whether the window has the keyboard, and the user sees what comes.
 export function botsInFront(inFront: boolean): Promise<void> {
-  return invoke("bots_in_front", { inFront });
+  return inTurn("bots_in_front", { inFront });
 }
 
 // Answers with whether it was said: a Bot that is at work takes nothing.
 export function sayToBot(id: string, text: string): Promise<boolean> {
-  return invoke("say_to_bot", { id, text });
+  return inTurn("say_to_bot", { id, text });
 }
 
 // The items before the one with the ID `before`, none when it is the first.
@@ -109,7 +118,12 @@ export function earlierWithBot(id: string, before: string): Promise<Item[]> {
 
 // Keeps what is written and not sent, as the window can close at any time.
 export function keepDraft(id: string, draft: string): Promise<void> {
-  return invoke("keep_draft", { id, draft: draft === "" ? null : draft });
+  return inTurn("keep_draft", { id, draft: draft === "" ? null : draft });
+}
+
+// Answers with whether it is copied.
+export function copyCode(code: string): Promise<boolean> {
+  return invoke("copy_code", { code });
 }
 
 // Opens the address in the browser of the user.

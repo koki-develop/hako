@@ -14,7 +14,12 @@ import remend from "remend";
 // Claude writes. With `unfinished`, what is not closed yet at its end is taken as closed.
 export function blocksOf(text: string, unfinished: boolean): string[] {
   const whole = unfinished ? remend(text, { katex: false }) : text;
-  return marked.lexer(whole).map(({ raw }) => raw);
+  const tokens = marked.lexer(whole);
+  // What the links are for that name it elsewhere: [so][1].
+  const named = tokens.filter(({ type }) => type === "def").map(({ raw }) => raw);
+  return tokens.map(({ type, raw }) =>
+    named.length === 0 || type === "def" || type === "code" ? raw : [raw, ...named].join("\n\n"),
+  );
 }
 
 const blocks = new Set(["paragraph", "heading", "list_item", "code"]);
@@ -48,17 +53,20 @@ export function remarkGithub(this: { data: () => object }) {
   );
 }
 
-// Makes links of the addresses in the text. An address ends before the first letter that
-// is not ASCII, as Japanese goes on without a space after it.
-export function remarkAddresses() {
+// Makes links of the addresses in the text, and new lines of `<br>`, the one way to have
+// one in a table. An address ends before the first letter that is not ASCII, as Japanese
+// goes on without a space after it.
+export function remarkText() {
   return (tree: Root) => within(tree);
 }
 
 function within(node: Nodes) {
   if (!("children" in node) || node.type === "link" || node.type === "linkReference") return;
-  const children = (node.children as Nodes[]).flatMap((child): Nodes[] =>
-    child.type === "text" ? linked(child.value) : [child],
-  );
+  const children = (node.children as Nodes[]).flatMap((child): Nodes[] => {
+    if (child.type === "text") return linked(child.value);
+    if (child.type === "html" && /^<br\s*\/?>$/i.test(child.value)) return [{ type: "break" }];
+    return [child];
+  });
   children.forEach(within);
   (node as { children: Nodes[] }).children = children;
 }

@@ -10,12 +10,10 @@ const LONG = 3;
 // tool, it thinks. `asked` is right after the user said something.
 export type Work = { id: string; since: number | null; tool: Tool | null; asked: boolean };
 
-export function workOf({ items, writing, state }: Talk): Work | null {
+export function workOf({ items, writing }: Talk, atWork: boolean): Work | null {
+  if (writing !== "" || !atWork) return null;
   const last: Item | undefined = items[items.length - 1];
   const asked = last?.what.type === "said";
-  if (writing !== "" || !(state.type === "working" || (state.type === "preparing" && asked))) {
-    return null;
-  }
   for (let at = items.length - 1; at >= 0; at--) {
     const { id, at: since, what } = items[at];
     if (what.type === "said") break;

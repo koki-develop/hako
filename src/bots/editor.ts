@@ -53,12 +53,6 @@ export function edit(place: HTMLElement, { label, onText, onSend }: EditorProps)
   const view = new EditorView(place, {
     state: stateOf(""),
     attributes: { role: "textbox", "aria-multiline": "true", "aria-label": label },
-    handleKeyDown(_, event) {
-      // The Return that ends a conversion is not one to send with.
-      if (event.key !== "Enter" || event.shiftKey || isComposing(event)) return false;
-      if (!event.repeat) onSend();
-      return true;
-    },
     // Every line stays, also an empty one, and nothing of how it looked.
     handlePaste(view, event) {
       const text = event.clipboardData?.getData("text/plain");
@@ -73,13 +67,29 @@ export function edit(place: HTMLElement, { label, onText, onSend }: EditorProps)
       if (transaction.docChanged) onText(textOf(view.state.doc));
     },
   });
+  // Before ProseMirror, which leaves every Return right after a conversion to WebKit. One
+  // that ends a conversion is no Return to send with, and one with ⌘ is for something else.
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || event.shiftKey) return;
+    event.stopPropagation();
+    if (isComposing(event)) return;
+    event.preventDefault();
+    if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) onSend();
+  };
+  place.addEventListener("keydown", onKeyDown, true);
   return {
     text: () => textOf(view.state.doc),
     begin(text) {
       view.updateState(stateOf(text));
       onText(text);
     },
-    focus: () => view.focus(),
-    destroy: () => view.destroy(),
+    focus() {
+      view.focus();
+      view.dispatch(view.state.tr.scrollIntoView());
+    },
+    destroy() {
+      place.removeEventListener("keydown", onKeyDown, true);
+      view.destroy();
+    },
   };
 }

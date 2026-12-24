@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 
 import type { Item, What } from "./backend";
-import type { Talk } from "./talk";
 import { duration, saying, workOf } from "./work";
 
 const AT = "2026-12-24T00:00:00Z";
@@ -14,8 +13,8 @@ const step = (id: string, ended: string | null) =>
     end: ended ? { at: ended, outcome: "done", created: false, added: 0, removed: 0 } : null,
   });
 
-function work(items: Item[], more: Partial<Talk> = {}) {
-  return workOf({ bot: "a", items, writing: "", state: { type: "working" }, ...more });
+function work(items: Item[], { writing = "", atWork = true } = {}) {
+  return workOf({ bot: "a", items, writing, state: { type: "idle" }, whole: true }, atWork);
 }
 
 test("says how long something took, the shorter the less it matters", () => {
@@ -46,9 +45,7 @@ test("is the last thing that goes on, from when it began", () => {
 
 test("is nothing while Claude writes, or when there is nothing to do", () => {
   expect(work([said], { writing: "こん" })).toBeNull();
-  expect(work([said], { state: { type: "idle" } })).toBeNull();
-  expect(work([], { state: { type: "preparing" } })).toBeNull();
-  expect(work([said], { state: { type: "preparing" } })).toMatchObject({ asked: true });
+  expect(work([said], { atWork: false })).toBeNull();
 });
 
 test("says the name of what it works on", () => {
