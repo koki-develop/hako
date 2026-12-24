@@ -39,9 +39,9 @@ public enum WelcomeWindow: OrdinaryWindow {
         public var progress: String? {
             switch self {
             case .hello: nil
-            case .login: "3つ中1つ目"
-            case .permissions: "3つ中2つ目"
-            case .hotkey, .choosing: "3つ中3つ目"
+            case .login: "ステップ 1 / 3"
+            case .permissions: "ステップ 2 / 3"
+            case .hotkey, .choosing: "ステップ 3 / 3"
             }
         }
     }

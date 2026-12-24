@@ -235,13 +235,13 @@ fn tell(app: &AppHandle, answer: Answer) {
         },
         Answer::Latest => Dialog {
             title: "Hako は最新です".to_owned(),
-            message: format!("バージョン {} を使っています。", app.package_info().version),
+            message: format!("現在のバージョンは {} です。", app.package_info().version),
             accept: "OK",
             decline: None,
         },
         Answer::Failed => Dialog {
             title: "アップデートを確認できません".to_owned(),
-            message: "少し時間をおいてもう一度試してください。".to_owned(),
+            message: "しばらく待ってから再度試してください。".to_owned(),
             accept: "OK",
             decline: None,
         },
@@ -342,7 +342,7 @@ fn failed_to_open(error: &str) -> Dialog {
     log::error!("failed to open the newer Hako: {error}");
     Dialog {
         title: "Hako を再起動できませんでした".to_owned(),
-        message: "メニューバーの Hako からもう一度「アップデート」を選んでください。".to_owned(),
+        message: "メニューバーの Hako からもう一度「アップデート」を選択してください。".to_owned(),
         accept: "OK",
         decline: None,
     }
