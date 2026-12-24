@@ -1411,7 +1411,7 @@ main[data-empty="true"] .composer::before {
 
 /* The answers stand out more. */
 .send[data-quiet="true"] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
   color: var(--ink);
 }
 
