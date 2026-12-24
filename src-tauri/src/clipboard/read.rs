@@ -838,11 +838,21 @@ mod tests {
             let acts = [(0, Add(0, PNG, cat())), (0, Add(1, PNG, other))];
             assert_eq!(images(acts), Err(end));
         }
-        let late = Form::IsLate(1, image(PNG, 3, 2, "late").data);
+    }
+
+    #[test]
+    fn an_image_that_is_late_is_asked_for_again_after_a_while() {
+        let late = image(PNG, 3, 2, "late");
+        let (_, at_once) = reading([(0, Add(0, PNG, given(&late)))]);
+
+        let form = Form::IsLate(1, late.data.clone());
+        let (received, after) = reading([(0, Add(0, PNG, form))]);
+
         assert_eq!(
-            images([(0, Add(0, PNG, late))]),
-            Ok(vec![image(PNG, 3, 2, "late")])
+            (received.images, received.end),
+            (vec![late], Some(End::Whole))
         );
+        assert_eq!(after, at_once + SETTLED);
     }
 
     #[test]

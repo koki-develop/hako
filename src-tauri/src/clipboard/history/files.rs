@@ -135,4 +135,17 @@ mod tests {
         assert_ne!(one.name, other.name);
         assert_ne!(one.data, other.data);
     }
+
+    #[test]
+    fn there_is_nothing_to_delete_before_the_first_image() {
+        let folder = Folder::new();
+        let files = Files::new(folder.join("images"));
+
+        files.keep_only(&HashSet::new()).unwrap();
+        assert!(!folder.join("images").exists());
+
+        // A folder that cannot be read is another matter.
+        fs::write(folder.join("images"), "").unwrap();
+        assert!(files.keep_only(&HashSet::new()).is_err());
+    }
 }

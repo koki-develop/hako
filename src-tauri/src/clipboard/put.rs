@@ -158,11 +158,18 @@ mod tests {
             .unwrap()
     }
 
+    /// The bookmark of each tells its place to [`find`], and the place it is kept with
+    /// is another.
     fn keep_files(history: &History, places: &[&str]) -> i64 {
         let contents: Vec<_> = places
             .iter()
             .enumerate()
-            .flat_map(|(item, place)| [content(item, FILE, place), content(item, BOOKMARK, place)])
+            .flat_map(|(item, place)| {
+                [
+                    content(item, FILE, "file:///where/it/was"),
+                    content(item, BOOKMARK, place),
+                ]
+            })
             .collect();
         let digest = Digest::of(Kind::Files, &contents);
         history
