@@ -97,7 +97,7 @@ async function choose() {
 
 const input = () => screen.getByRole("combobox");
 const menu = () => screen.queryByRole("menu");
-const items = () => screen.queryAllByRole("menuitem").map((item) => item.textContent);
+const items = () => screen.queryAllByRole("menuitem").map(seen);
 const dialog = () => screen.queryByRole("dialog");
 const used = () => dialog()?.querySelector(".hotkey-used");
 const announced = () => callsOf("announce").map(({ text }) => text);
@@ -119,18 +119,18 @@ const isApart = () =>
 test("the hotkey of an app comes between quitting it and uninstalling it, by what there is to do", async () => {
   await start();
   await openActions();
-  expect(items()).toEqual(["開く↵", "終了", "強制終了", "ホットキーを設定…", "アンインストール…"]);
+  expect(items()).toEqual(["開く ↵", "終了", "強制終了", "ホットキーを設定…", "アンインストール…"]);
   expect(isApart()).toEqual([false, false, false, true, true]);
   await press({ key: "Escape" });
   await openActions(1);
-  expect(items()).toEqual(["開く↵", "終了", "強制終了", "ホットキーを変更…", "アンインストール…"]);
+  expect(items()).toEqual(["開く ↵", "終了", "強制終了", "ホットキーを変更…", "アンインストール…"]);
 });
 
 test("an app that does not run can have one too", async () => {
   actions = ["uninstall"];
   await start();
   await openActions();
-  expect(items()).toEqual(["開く↵", "ホットキーを設定…", "アンインストール…"]);
+  expect(items()).toEqual(["開く ↵", "ホットキーを設定…", "アンインストール…"]);
   expect(isApart()).toEqual([false, true, true]);
 });
 
@@ -250,7 +250,9 @@ test("keys in use are said with what has them, and can be taken", async () => {
   expect(seen(used())).toBe("⌥ S は Safari で使用中");
   expect(heard(used())).toBe("オプション S は Safari で使用中");
   expect(announced()).toEqual(["オプション S は Safari で使用中"]);
-  fireEvent.click(screen.getByRole("button", { name: "置き換える" }));
+  const take = screen.getByRole("button", { name: "置き換える リターン" });
+  expect(seen(take)).toBe("置き換える ↵");
+  fireEvent.click(take);
   expect(callsOf("replace_hotkey")).toHaveLength(1);
 
   refuse({ hotkey: "⌥ Space", by: "launcher", app: null, replaceable: false });
@@ -259,7 +261,7 @@ test("keys in use are said with what has them, and can be taken", async () => {
     "オプション S は Safari で使用中",
     "オプション スペースはランチャーで使用中",
   ]);
-  expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^置き換える/ })).toBeNull();
 });
 
 test.each<How>(["stopped", "refused"])("%s, it goes back to the actions", async (how) => {
@@ -326,19 +328,21 @@ test("hidden while the hotkey is shown, the next actions stay open", async () =>
 
 test("at each step the launcher stays as it is, with room below for what is shown", async () => {
   await start();
-  const heights = { menu: 204, dialog: 82, used: 154 };
+  const heights = { menu: 204, dialog: 82, used: 154, usedInTwoLines: 173 };
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (!this.classList.contains("actions")) return DOMRect.fromRect({ width: 750, height: 185 });
-    const height = menu() ? heights.menu : used() ? heights.used : heights.dialog;
+    const inUse = seen(used())?.includes("Safari") ? heights.used : heights.usedInTwoLines;
+    const height = menu() ? heights.menu : used() ? inUse : heights.dialog;
     return DOMRect.fromRect({ y: 185 + 8, width: 268, height });
   });
   calls = [];
   await openActions();
   await choose();
   refuse(usedBySafari);
+  refuse({ hotkey: "⌃ ⌥ Space", by: "switcher", app: null, replaceable: true });
   await end("chosen");
   await act(() => vi.advanceTimersByTimeAsync(1000));
   const room = (below: number) => ({ height: 185, below });
-  expect(callsOf("resize_launcher")).toEqual([213, 91, 163, 91, 0].map(room));
+  expect(callsOf("resize_launcher")).toEqual([213, 91, 163, 182, 91, 0].map(room));
   vi.restoreAllMocks();
 });
