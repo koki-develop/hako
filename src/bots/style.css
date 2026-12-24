@@ -675,6 +675,8 @@ button.line:hover {
 .row {
   display: flex;
   height: 21px;
+  font: 450 12.5px/21px var(--mono);
+  font-variant-ligatures: none;
   white-space: pre;
 }
 
