@@ -109,7 +109,8 @@ pub fn run() {
     let icons = Arc::new(icons::of_the_mac());
     let apps = apps::Apps::new(Arc::clone(&icons));
     let system_settings = system_settings::SystemSettings::new(Arc::clone(&icons));
-    let listed = (apps.clone(), system_settings.clone());
+    let extensions = extensions::Extensions::default();
+    let listed = (apps.clone(), system_settings.clone(), extensions.clone());
     let drawn = Arc::clone(&icons);
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
@@ -128,6 +129,7 @@ pub fn run() {
                 Box::new(system_settings),
                 Box::new(commands::Commands::new()),
                 Box::new(window_management::Actions::new()),
+                Box::new(extensions),
             ],
             usage,
         ))
@@ -148,7 +150,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(
             icons::SCHEME,
             move |context, request, responder| {
-                let (apps, system_settings) = &listed;
+                let (apps, system_settings, extensions) = &listed;
                 let app = context.app_handle();
                 let find = |subject: &_| {
                     apps.icon(subject)
@@ -157,9 +159,12 @@ pub fn run() {
                 };
                 let (asker, page) = (app.clone(), context.webview_label().to_owned());
                 launcher::asked_for_icon(app, &page);
-                icons::serve(&drawn, &request, responder, find, move || {
-                    launcher::given_icon(&asker, &page);
-                });
+                let given = move || launcher::given_icon(&asker, &page);
+                // Those of the extensions are files that macOS draws nothing for.
+                match extensions.icon(request.uri().path()) {
+                    Some(icon) => extensions::serve_icon(icon, responder, given),
+                    None => icons::serve(&drawn, &request, responder, find, given),
+                }
             },
         )
         .register_asynchronous_uri_scheme_protocol(
@@ -209,6 +214,10 @@ pub fn run() {
             clipboard::take::stop_taking,
             extensions::search_extension,
             extensions::run_extension_action,
+            extensions::hide_after_extension,
+            extensions::read_extension,
+            extensions::stop_extension_search,
+            extensions::open_from_extension,
             extensions::leave_extension,
             items::search_items,
             items::run_item,

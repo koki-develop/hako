@@ -27,7 +27,19 @@
   white-space: nowrap;
 }
 
+/* An extension can give an action a name of any length. */
+.footer-key:has(> .footer-name) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.footer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .footer-key .action-key {
+  flex: none;
   color: var(--quiet);
 }
 
