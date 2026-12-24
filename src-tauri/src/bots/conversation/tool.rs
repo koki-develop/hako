@@ -128,6 +128,11 @@ struct Input {
     url: Option<Text>,
 }
 
+/// The number of the worker that a `tool_use` stops, if it is for that.
+pub fn stops(name: &str, call: &Block) -> Option<u64> {
+    hako_runner::stops(name, call.input.as_deref()?.get())
+}
+
 /// The tool of a `tool_use`.
 pub fn tool(name: &str, call: &Block) -> Tool {
     let known = line::read::<Input>(&call.input).and_then(|input| {

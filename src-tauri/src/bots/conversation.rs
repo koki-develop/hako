@@ -68,6 +68,8 @@ pub enum What {
     },
     /// Claude knows nothing of what is above it.
     Cleared,
+    /// The Bot is done with the worker with this number.
+    Finished { worker: u64 },
     /// Claude Code could not go on, for the reason it gives.
     Trouble(Trouble),
 }
@@ -134,6 +136,8 @@ pub struct Conversation {
     ids: HashSet<String>,
     /// The ID of the item of a tool, by the one of its line.
     steps: HashMap<String, String>,
+    /// The number of the worker that the Bot is about to stop, by the ID of the tool.
+    stops: HashMap<String, u64>,
     /// What came out of each step, and each summary, by the ID of the item. The items
     /// go to the page without it, as it can be long and few are looked at.
     outputs: HashMap<String, Output>,
@@ -717,6 +721,9 @@ impl Conversation {
                 "tool_use" => {
                     self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
+                    if let (Some(worker), Some(id)) = (tool::stops(name, &block), &block.id) {
+                        self.stops.insert(id.clone(), worker);
+                    }
                     if tool::is_quiet(name, &block) {
                         continue;
                     }
@@ -860,11 +867,17 @@ impl Conversation {
 
     /// A tool gave something back.
     fn end(&mut self, line: &Line, result: &Block, changes: &mut Vec<Change>) {
-        let Some(at) = result
-            .tool_use_id
-            .as_deref()
-            .and_then(|id| self.position(id))
-        else {
+        let Some(id) = &result.tool_use_id else {
+            return;
+        };
+        if let Some(worker) = self.stops.remove(id) {
+            if !result.is_error {
+                let what = What::Finished { worker };
+                self.add(Some(id.clone()), line.timestamp.clone(), what, changes);
+            }
+            return;
+        }
+        let Some(at) = self.position(id) else {
             return;
         };
         let item = &mut self.items[at];
@@ -1195,6 +1208,7 @@ mod tests {
                 }
                 What::Asked { questions, reply } => format!("{questions:?} {reply:?}"),
                 What::Plan { text, reply } => format!("plan {text:?} {reply:?}"),
+                What::Finished { worker } => format!("finished {worker}"),
                 What::Printed { text } => {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }
@@ -2165,6 +2179,29 @@ mod tests {
         assert_eq!(ends("Edit", r#""a""#, "null"), (false, false));
         assert_eq!(ends("Edit", r#""a""#, &edit("update", hunk)), (false, true));
         assert_eq!(ends("Write", r#""a""#, &edit("create", "")), (true, false));
+    }
+
+    #[test]
+    fn says_when_the_bot_is_done_with_a_worker() {
+        let call = |id: u64, worker: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","message":{{"content":[{{"type":"tool_use","id":"t{id}","name":"mcp__hako__stop_worker","input":{{"worker":"{worker}"}}}}]}}}}"#
+            )
+        };
+        let result = |id: u64, is_error: bool| {
+            format!(
+                r#"{{"type":"user","uuid":"r{id}","timestamp":"{id}","message":{{"content":[{{"type":"tool_result","tool_use_id":"t{id}","is_error":{is_error},"content":"w3"}}]}}}}"#
+            )
+        };
+        let lines = [call(1, "w3"), call(2, "4"), call(3, "w9")];
+        let (mut conversation, page) = followed(lines.iter().map(String::as_str));
+        assert!(page.is_empty());
+        for line in [result(2, false), result(1, false), result(3, true)] {
+            conversation.take(&line);
+        }
+        let items = conversation.items(None, 9);
+        assert_eq!(words(items), ["finished 4", "finished 3"]);
+        assert_eq!(items[0].at.as_deref(), Some("2"));
     }
 
     #[test]
