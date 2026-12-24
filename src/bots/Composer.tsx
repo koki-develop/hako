@@ -103,7 +103,7 @@ export function Composer({
     onSend(written);
     editor.current!.begin("");
   };
-  const { list, shown, picked, pick, select, onSlash, onKey } = useOffers({
+  const { list, shown, picked, pick, select, onSlash, onKey, onWritten } = useOffers({
     editor,
     onFind,
     offers,
@@ -151,6 +151,7 @@ export function Composer({
   });
   const onText = useEffectEvent((now: string) => {
     if (took.current === null) pressed.current = -TWICE;
+    onWritten();
     if (now !== draft || took.current !== null) onDraft(now, took.current);
     took.current = null;
   });
@@ -251,9 +252,9 @@ export function Composer({
             id={list}
             commands={shown.commands}
             selected={shown.selected}
-            box={box}
             onSelect={select}
-            onPick={pick}
+            // What is converted would be left in the middle.
+            onPick={composing ? undefined : pick}
           />
         )}
         <div className="written" ref={place}>

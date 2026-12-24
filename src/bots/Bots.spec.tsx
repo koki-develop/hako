@@ -1519,9 +1519,22 @@ test("leaves the list alone during a conversion", async () => {
   await press("Escape", { isComposing: true });
   await put("dev");
   expect(offered()).toEqual(["[/dev-flow]", "/release-note", "/clear"]);
+  // Nor is anything picked with a click.
+  fireEvent.click(screen.getAllByRole("option")[1]);
+  expect(written()).toEqual(["/dev"]);
   fireEvent.compositionEnd(editable);
   await settle();
   expect(offered()).toEqual(["[/dev-flow]"]);
+});
+
+test("sends what is written as it is with the button", async () => {
+  commands = findByName;
+  await start();
+  await put("/dev");
+  fireEvent.click(send());
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "/dev", answers: false }]);
+  expect(offered()).toEqual([]);
 });
 
 test("does not open for a draft that was there", async () => {
@@ -1550,6 +1563,11 @@ test("says what to write after what the text starts with, until something is", a
   expect(wants()?.textContent).toBe("/release-note [バージョン]");
   await put("0");
   expect(wants()).toBeNull();
+  await press("a", { ctrlKey: true });
+  await put("/release-note ");
+  expect(written()).toEqual(["/release-note "]);
+  expect(wants()).toBeNull();
+  await put("0");
   await put(" /rel");
   await press("Enter");
   expect(written()).toEqual(["/release-note 0 /release-note "]);

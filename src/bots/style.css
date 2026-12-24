@@ -1331,7 +1331,7 @@ main[data-empty="true"] .composer::before {
   left: 0;
   z-index: 1;
   box-sizing: border-box;
-  max-height: min(262px, var(--room));
+  max-height: min(262px, var(--room, 262px));
   margin: 0;
   padding: 6px;
   border-radius: 16px;
@@ -1347,14 +1347,14 @@ main[data-empty="true"] .composer::before {
 }
 
 .offers li {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  height: 34px;
   padding: 0 14px;
   border-radius: 10px;
   color: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
   font-size: 13px;
+  line-height: 34px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .offers li[aria-selected="true"] {
@@ -1362,16 +1362,11 @@ main[data-empty="true"] .composer::before {
 }
 
 .offers code {
-  flex: none;
+  display: inline-block;
   min-width: 146px;
+  margin-right: 12px;
   color: var(--ink);
   font: 500 13px/1 var(--mono);
-}
-
-.offers span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .controls {
