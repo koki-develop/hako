@@ -46,15 +46,13 @@ extension Checks {
             try await race("registered")
         }
 
-        @Test("p4 given in the middle of asking, in a folder of the home, registered")
-        func p4home() async throws {
-            let copy = FileManager.default.homeDirectoryForCurrentUser
-                .appending(path: "probe-home/Hako.app").path
+        @Test("p4 given in the middle of asking, copied to the applications")
+        func p4applications() async throws {
+            let copy = "/Applications/Hako.app"
+            let start = ms()
             try run("/usr/bin/ditto", [try HakoApp.path(), copy])
-            register(copy)
-            try await pause(.seconds(1))
-            note("in the home, found at \(found())")
-            try await HakoApp.$other.withValue(copy) { try await race("home") }
+            note("copied in \(ms() - start) ms")
+            try await HakoApp.$other.withValue(copy) { try await race("applications") }
         }
     }
 }
