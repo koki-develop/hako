@@ -1,7 +1,7 @@
 // The conversation that is open, as it is after each thing Rust tells of it. Nothing
 // here draws or asks anything.
 
-import type { Change, Item, News, State } from "./backend";
+import type { Change, Item, News, Runs, State, Waiting } from "./backend";
 
 export type Talk = {
   bot: string;
@@ -9,6 +9,8 @@ export type Talk = {
   // What came so far of the answer that is on its way, which is below all items.
   writing: string;
   state: State;
+  queue: Waiting[];
+  runs: Runs;
   // Whether there is nothing before the first item.
   whole: boolean;
   // When the last question was over, in milliseconds. What it was about waited until then.
@@ -24,6 +26,8 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
     const answered = talk.state.type === "asks" ? Date.now() : talk.answered;
     return { ...talk, state: news.value, answered };
   }
+  if (news.type === "queue") return { ...talk, queue: news.value };
+  if (news.type === "runs") return { ...talk, runs: news.value };
   if (news.type === "changed") return news.value.reduce(changed, talk);
   return talk;
 }

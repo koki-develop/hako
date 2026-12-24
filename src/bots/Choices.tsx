@@ -7,12 +7,12 @@ import {
 } from "react";
 
 import { isComposing } from "../keys";
-import type { Choice } from "./backend";
+import type { ChoiceQuestion } from "./backend";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
 import { Chevron, DoneMark } from "./marks";
 
 type ChoicesProps = {
-  questions: Choice[];
+  questions: ChoiceQuestion[];
   choosing: Choosing;
   onChoosing: (choosing: Choosing) => void;
   frame: RefObject<HTMLFormElement | null>;

@@ -119,15 +119,19 @@ impl Waiting {
         self.back(&all)
     }
 
-    /// The line that stops Claude Code and has it give back what it did not read.
-    pub fn stop(&mut self, request: String) -> String {
+    /// The line that stops Claude Code and has it give back what it did not read. What
+    /// it does not have yet goes back at once, and is not given to it any more.
+    pub fn stop(&mut self, request: String) -> (String, Back) {
+        let ids = self.ids().into_iter();
+        let (given, ours): (Vec<_>, Vec<_>) = ids.partition(|id| self.given.contains(id));
+        let back = self.back(&ours);
         let line = ask(
             &request,
             json!({"subtype": "interrupt", "cancel_queued": true}),
         );
-        let what = What::Stop(self.ids());
+        let what = What::Stop(given);
         self.asked.push(Asked { request, what });
-        line
+        (line, back)
     }
 
     /// Takes the one with this ID out of the queue, for the box or to drop it. When
@@ -176,12 +180,7 @@ impl Waiting {
             asked.what,
             answer.map(|line| line.response.response.cancelled),
         ) {
-            (What::Stop(before), Ok(Cancelled::These(cancelled))) => {
-                // It does not know of what it was not given.
-                let ours = before.into_iter().filter(|id| !self.given.contains(id));
-                let all: Vec<_> = cancelled.into_iter().chain(ours).collect();
-                self.back(&all)
-            }
+            (What::Stop(_), Ok(Cancelled::These(cancelled))) => self.back(&cancelled),
             (What::One { id, back }, Ok(Cancelled::One(true))) => self.one(&id, back),
             _ => Back::default(),
         }
@@ -367,7 +366,7 @@ mod tests {
     #[test]
     fn a_stop_gives_back_what_was_not_read_in_the_order_it_was_said() {
         let mut waiting = waiting(&["a", "b", "c", "d"]);
-        let line: Value = serde_json::from_str(&waiting.stop("r".into())).unwrap();
+        let line: Value = serde_json::from_str(&waiting.stop("r".into()).0).unwrap();
         assert_eq!(line["request_id"], "r");
         assert_eq!(line["request"]["cancel_queued"], true);
         // Said and read after the stop.
@@ -381,6 +380,21 @@ mod tests {
             waiting.answered("r", &answer(&json!(["e"]))),
             Back::default()
         );
+    }
+
+    /// It went on by itself, for a worker, after the one before ended.
+    #[test]
+    fn a_stop_gives_back_at_once_what_claude_code_does_not_have() {
+        let mut waiting = waiting(&["a", "b", "c"]);
+        waiting.began("a");
+        waiting.ended();
+        assert_eq!(waiting.stop("r".into()).1, got("b\nc", &[]));
+        // Said before it answers.
+        say(&mut waiting, "d");
+        assert_eq!(ids(&waiting.give()), ["d"]);
+        let back = waiting.answered("r", &answer(&json!([])));
+        assert_eq!(back, Back::default());
+        assert_eq!(queue(&waiting), [""; 0]);
     }
 
     #[test]

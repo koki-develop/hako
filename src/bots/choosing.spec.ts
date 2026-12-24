@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 
-import type { Choice } from "./backend";
+import type { ChoiceQuestion } from "./backend";
 import { answersOf, begin, choose, isDone, next, write } from "./choosing";
 
-const choice = (several = false): Choice => ({
+const choice = (several = false): ChoiceQuestion => ({
   question: "?",
   several,
   options: ["1", "2", "3"].map((label) => ({ label, description: null })),

@@ -47,6 +47,39 @@ export function SendMark() {
   );
 }
 
+export function StopMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="3.2" y="3.2" width="9.6" height="9.6" rx="2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+// `corner-left-down` of Lucide.
+export function BackMark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m14 15-5 5-5-5M20 4h-7a4 4 0 0 0-4 4v12" strokeWidth="2.1" />
+    </svg>
+  );
+}
+
+export function CrossMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="m4 4 8 8M12 4l-8 8" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function FoldMark() {
+  return (
+    <svg viewBox="0 0 10 10" aria-hidden="true">
+      <path d="m2.4 3.8 2.6 2.6 2.6-2.6" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 export function CopyMark() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
