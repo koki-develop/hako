@@ -13,10 +13,12 @@ mod number;
 mod tokens;
 mod units;
 
+use std::time::Duration;
+
 use serde::Serialize;
 
 use expression::{Calculation, Stop, parse};
-use fend::Work;
+use fend::Limit;
 use tokens::{Token, Word};
 use units::{Dimension, UNITS, Unit};
 
@@ -39,15 +41,12 @@ pub struct Answer {
     pub copied: String,
 }
 
-/// The most work the calculation of what was typed may be, in steps of fend. The
-/// search it is part of is on the main thread, which has everything else of Hako wait:
-/// for up to 100 ms with this much (measured on Linux). Five years of interest by the
-/// day, (1+0.0105/365)^1825, are 38,000, and a root of them is a million.
-const MOST_WORK: u32 = 600_000;
-
-/// The work of a step of a calculation with a power that is not whole, which takes
-/// about as much longer than any other: 1.05^2.333 has 36,000 of them.
-const SLOW_STEP: u32 = 12;
+/// The time of the processor the calculation of what was typed may take. The search it is
+/// part of is on the main thread, which has everything else of Hako wait. Five years of
+/// interest by the day, (1+0.0105/365)^1825, take 14 ms (measured on Linux).
+const LONGEST_TIME: Duration =
+    // Without optimization, as in the tests, it all takes up to thirty times as long.
+    Duration::from_millis(if cfg!(debug_assertions) { 2_400 } else { 80 });
 
 /// The bytes of the longest text read.
 const LONGEST: usize = 200;
@@ -58,20 +57,20 @@ const LONGEST_ANSWER: usize = 40;
 /// How `typed` reads. While it goes on being typed, the answer is the one of what
 /// can be calculated so far.
 pub fn read(typed: &str) -> Reading {
-    let work = Work::new(MOST_WORK);
+    let limit = Limit::new(LONGEST_TIME);
     let text = tokens::tidied(typed);
-    let reading = read_tidied(&text, &work);
+    let reading = read_tidied(&text, &limit);
     // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
     let Some(before) = without_latin(&text) else {
         return reading;
     };
-    match (reading, read_tidied(before, &work)) {
+    match (reading, read_tidied(before, &limit)) {
         (answer @ Reading::Answer(_), _) | (_, answer @ Reading::Answer(_)) => answer,
         (Reading::Other, reading) | (reading, _) => reading,
     }
 }
 
-fn read_tidied(text: &str, work: &Work) -> Reading {
+fn read_tidied(text: &str, limit: &Limit) -> Reading {
     if text.is_empty() || text.len() > LONGEST || is_date(text) {
         return Reading::Other;
     }
@@ -85,7 +84,7 @@ fn read_tidied(text: &str, work: &Work) -> Reading {
     if !starts_one {
         return Reading::Other;
     }
-    calculate(tokens, work)
+    calculate(tokens, limit)
 }
 
 /// `text` without the letters at its end that a Japanese input method may not have
@@ -125,7 +124,7 @@ fn is_date(text: &str) -> bool {
     })
 }
 
-fn calculate(mut tokens: Vec<Token>, work: &Work) -> Reading {
+fn calculate(mut tokens: Vec<Token>, limit: &Limit) -> Reading {
     finish_unit(&mut tokens);
     // Once it may go on, it is a calculation, whether or not it has an answer yet.
     let mut reading = Reading::Other;
@@ -134,7 +133,7 @@ fn calculate(mut tokens: Vec<Token>, work: &Work) -> Reading {
         match parsed(&tokens) {
             // Without the 5 of "10 in + 5" it is another calculation.
             Ok(_) if lost_number => return reading,
-            Ok(calculation) => return answer(&calculation, work),
+            Ok(calculation) => return answer(&calculation, limit),
             Err(Stop::Zero | Stop::Unclear) => return Reading::Unfinished,
             // What only a % would make small enough is too large as it is: 2^150.
             Err(Stop::Size) if matches!(tokens.last(), Some(Token::Number(_))) => return reading,
@@ -317,16 +316,11 @@ fn may_go_on(tokens: &[Token]) -> bool {
     }
 }
 
-fn answer(calculation: &Calculation, work: &Work) -> Reading {
+fn answer(calculation: &Calculation, limit: &Limit) -> Reading {
     let Some((question, unit)) = calculation.question() else {
         return Reading::Unfinished;
     };
-    let each = if calculation.has_slow_power {
-        SLOW_STEP
-    } else {
-        1
-    };
-    let number = fend::ask(&question, work, each)
+    let number = fend::ask(&question, limit)
         .and_then(|(number, is_exact)| number::rounded(&number, is_exact));
     let Some(number) = number else {
         return Reading::Other;
@@ -887,17 +881,71 @@ mod tests {
             ("√(1.015^360)", "14.58436769"),
             ("1.05^2.333", "1.120558759"),
             ("7.25^3.333", "737.0663356"),
+            ("√(1.02^365)", "37.11345163"),
+            ("1.05^(1/365)", "1.000133681"),
         ]);
+    }
+
+    // The values are of Python's decimal, with 80 digits.
+    #[test]
+    fn has_an_answer_to_a_power_with_decimals() {
+        check(&[
+            ("1.05^0.08", "1.003910841"),
+            ("1.5^3.333", "3.862888445"),
+            ("123.45^2.333", "75,761.52761"),
+            ("3.14159265358979^3.333", "45.39421661"),
+            ("2^1.41421356237", "2.665144143"),
+            ("2^40.123", "1,197,364,880,975"),
+            ("1.05^-3.333", "0.8499161196"),
+            ("1.05^123.25", "408.8661063"),
+            ("(1+5%)^3.333", "1.176586697"),
+            ("1.05^0.08333333333", "1.004074124"),
+            ("16^0.25", "2"),
+            ("1.0773^320.54", "23,184,244,433"),
+            ("(0.1+0.2-0.3)^0.102", "0"),
+            ("1^2.345", "1"),
+            ("0^2.345", "0"),
+        ]);
+    }
+
+    #[test]
+    fn has_an_answer_to_a_power_of_a_power() {
+        check(&[
+            ("(1.02^365)^0.5", "37.11345163"),
+            ("1000*(1.02^365)^0.5", "37,113.45163"),
+            ("1000*(1.02^365)^0.08", "1,782.891915"),
+            ("√(1.02^365)*1.5^0.5", "45.45450954"),
+            ("√(1.05^360)^0.5", "80.73036505"),
+            ("√((1+0.0105/365)^365)*2^0.5", "1.4216576"),
+            ("(1.02^365)^(30/365)", "1.811361584"),
+            ("(1.02^365)^0.123", "2.4327905"),
+            ("(2^0.123)^0.456", "1.039642848"),
+            ("((2^.12)^.12)^.12", "1.001198476"),
+        ]);
+    }
+
+    // It would take fend too much of the stack.
+    #[test]
+    fn has_no_answer_to_a_power_with_very_many_decimals() {
+        check_all(
+            &["2^0.123456789012345", "(2^0.12345678)^0.12345678"],
+            &Reading::Other,
+        );
     }
 
     #[test]
     fn has_no_answer_to_what_takes_too_long() {
         check_all(
-            &[
-                "123.45^2.333",
-                "3.14159265358979^3.333",
-                "√(√((1+0.0105/365)^1825))",
-            ],
+            &["1.05^(1/9973)+1.04^(1/9973)+1.03^(1/9973)"],
+            &Reading::Other,
+        );
+    }
+
+    // As the numbers of a computer have it, the first is 1.5^2 and the base of the second 0.
+    #[test]
+    fn has_no_answer_to_a_power_that_only_seems_to_have_one() {
+        check_all(
+            &["1.5^2.0000000000000001", "(10^20-3-10^20)^0.222"],
             &Reading::Other,
         );
     }

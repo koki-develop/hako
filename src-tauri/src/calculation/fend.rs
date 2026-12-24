@@ -1,50 +1,49 @@
 //! Asks fend, the library that calculates.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use fend_core::{Context, Interrupt, evaluate_with_interrupt};
+
+use crate::system::used_by_this_thread;
 
 /// More digits than an answer shows, so that what is rounded here is right.
 const DIGITS: usize = 60;
 
-/// The work fend may still do. It asks before each step whether to stop, and the
-/// steps are counted, not timed, so that a question has the same answer on a busy Mac.
-pub struct Work(AtomicU32);
+/// The time fend may take: that of the processor and not of the clock, so that a question
+/// has the same answer on a Mac that is busy with something else.
+pub struct Limit {
+    /// What this thread will have used once it is over.
+    over_at: Duration,
+    steps: AtomicU32,
+}
 
-impl Work {
-    pub fn new(most: u32) -> Work {
-        Work(AtomicU32::new(most))
-    }
+/// The steps of fend between two looks at the time, which takes longer than most of them.
+const BETWEEN_LOOKS: u32 = 50;
 
-    #[cfg(test)]
-    fn left(&self) -> u32 {
-        self.0.load(Ordering::Relaxed)
+impl Limit {
+    pub fn new(time: Duration) -> Limit {
+        Limit {
+            over_at: used_by_this_thread() + time,
+            steps: AtomicU32::new(0),
+        }
     }
 }
 
-struct Steps<'a> {
-    left: &'a Work,
-    /// The work of each.
-    each: u32,
-}
-
-impl Interrupt for Steps<'_> {
+impl Interrupt for Limit {
     fn should_interrupt(&self) -> bool {
-        let after_one = |left: u32| left.checked_sub(self.each);
-        self.left
-            .0
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, after_one)
-            .is_err()
+        self.steps
+            .fetch_add(1, Ordering::Relaxed)
+            .is_multiple_of(BETWEEN_LOOKS)
+            && used_by_this_thread() >= self.over_at
     }
 }
 
 /// The number `question` comes to, in plain digits, and whether it is exact.
-/// Nothing if it takes more than the work `left`, of which each step is `each`, or is
-/// no plain number.
-pub fn ask(question: &str, left: &Work, each: u32) -> Option<(String, bool)> {
+/// Nothing if it takes longer than `limit`, or is no plain number.
+pub fn ask(question: &str, limit: &Limit) -> Option<(String, bool)> {
     let question = format!("{question} to {DIGITS} sf");
-    let answer =
-        evaluate_with_interrupt(&question, &mut Context::new(), &Steps { left, each }).ok()?;
+    let answer = evaluate_with_interrupt(&question, &mut Context::new(), limit).ok()?;
     let answer = answer.get_main_result();
     let (answer, exact) = match answer.strip_prefix("approx. ") {
         Some(answer) => (answer, false),
@@ -61,10 +60,8 @@ pub fn ask(question: &str, left: &Work, each: u32) -> Option<(String, bool)> {
 mod tests {
     use super::*;
 
-    const MANY: u32 = 100_000;
-
     fn answer(question: &str) -> Option<(String, bool)> {
-        ask(question, &Work::new(MANY), 1)
+        ask(question, &Limit::new(Duration::from_secs(10)))
     }
 
     #[test]
@@ -87,27 +84,27 @@ mod tests {
     }
 
     #[test]
-    fn stops_once_no_work_is_left() {
-        let work = Work::new(MANY);
-        let whole = ask("1.05^10", &work, 1);
-        assert!(whole.is_some());
-        let steps = MANY - work.left();
+    fn stops_once_the_time_is_over() {
+        assert_eq!(ask("1+1", &Limit::new(Duration::ZERO)), None);
 
-        for each in [1, 3] {
-            let enough = steps * each;
-            assert_eq!(ask("1.05^10", &Work::new(enough), each), whole);
-            assert_eq!(ask("1.05^10", &Work::new(enough - 1), each), None);
-        }
+        let limit = Limit::new(Duration::from_millis(20));
+        let before = used_by_this_thread();
+        assert_eq!(ask("1.05^(1/99991)", &limit), None);
+        let took = used_by_this_thread() - before;
+        assert!(took >= Duration::from_millis(20), "{took:?}");
+        assert!(took < Duration::from_millis(60), "{took:?}");
+
+        // What was typed may be asked in two ways, which share the time.
+        let before = used_by_this_thread();
+        assert_eq!(ask("1.05^(1/99991)", &limit), None);
+        let took = used_by_this_thread() - before;
+        assert!(took < Duration::from_millis(20), "{took:?}");
     }
 
     #[test]
-    fn has_what_one_question_left_for_the_next() {
-        let work = Work::new(MANY);
-        ask("1.05^10", &work, 1);
-        let steps = MANY - work.left();
-
-        let work = Work::new(steps * 2 - 1);
-        assert!(ask("1.05^10", &work, 1).is_some());
-        assert_eq!(ask("1.05^10", &work, 1), None);
+    fn has_an_answer_whatever_else_the_thread_waited_for() {
+        let limit = Limit::new(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(ask("1+1", &limit).is_some());
     }
 }
