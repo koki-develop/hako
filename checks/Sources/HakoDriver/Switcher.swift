@@ -56,11 +56,7 @@ public enum Switcher {
     ) -> Double {
         let pixels = picture.colours(
             in: place.applying(CGAffineTransform(scaleX: picture.scale, y: picture.scale)))
-        let (red, green, blue) = colour.parts
-        // The picture went through the colours of the display, so near enough counts.
-        let coloured = pixels.filter {
-            abs($0.0 - red) < 0.35 && abs($0.1 - green) < 0.35 && abs($0.2 - blue) < 0.35
-        }
+        let coloured = pixels.filter { colour.isNear(($0.0, $0.1, $0.2)) }
         return Double(coloured.count) / Double(max(pixels.count, 1))
     }
 

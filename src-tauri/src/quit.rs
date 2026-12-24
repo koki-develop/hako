@@ -5,7 +5,7 @@ mod platform;
 
 use tauri::{AppHandle, RunEvent};
 
-use crate::switcher;
+use crate::{extensions, switcher};
 
 pub use platform::end_at_once;
 
@@ -23,6 +23,7 @@ pub use platform::end_at_once;
 pub fn on_event(app: &AppHandle, event: &RunEvent) {
     if matches!(event, RunEvent::Exit) {
         switcher::finish_pictures();
+        extensions::stop_searching(app);
         // Tauri does this after the event.
         app.cleanup_before_exit();
         end_at_once(0);

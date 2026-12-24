@@ -184,17 +184,23 @@ fn receive_data(from: &mut impl BufRead, length: u64) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::clipboard::image::testing::image;
+pub mod testing {
+    use super::Content;
 
-    fn content(form: &str, data: &[u8]) -> Content {
+    pub fn content(item: usize, form: &str, data: impl AsRef<[u8]>) -> Content {
         Content {
-            item: 1,
+            item,
             form: form.to_owned(),
-            data: data.to_owned(),
+            data: data.as_ref().to_owned(),
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::content;
+    use super::*;
+    use crate::clipboard::image::testing::image;
 
     fn sent() -> Vec<u8> {
         let mut sender = Sender::new(Vec::new());
@@ -213,10 +219,7 @@ mod tests {
             Received {
                 began: true,
                 from_another_device: true,
-                contents: vec![
-                    content("text", "改行\nと \0".as_bytes()),
-                    content("html", b"<b>"),
-                ],
+                contents: vec![content(1, "text", "改行\nと \0"), content(1, "html", "<b>"),],
                 images: vec![image("public.png", 3, 2, "a\ncat")],
                 end: Some(End::Whole),
             }
@@ -240,7 +243,7 @@ mod tests {
 
     #[test]
     fn says_nothing_of_what_was_copied_when_it_is_recorded() {
-        let content = content("public.html", b"secret");
+        let content = content(1, "public.html", "secret");
         assert_eq!(format!("{content:?}"), "public.html of item 1 (6 bytes)");
     }
 }

@@ -58,6 +58,7 @@
       },
       {
         "label": "toast",
+        "create": false,
         "url": "toast.html",
         "title": "Hako",
         "width": 150,
@@ -65,6 +66,7 @@
         "decorations": false,
         "transparent": true,
         "visible": false,
+        "focus": false,
         "windowEffects": {
           "effects": ["liquidGlassRegular", "hudWindow"],
           "radius": 20

@@ -31,14 +31,14 @@ import { Whole } from "./Whole";
 import "./style.css";
 
 const LIST_ID = "clips";
-const DELETE: Shortcut = { key: "x", name: "⌘X" };
+const DELETE: Shortcut = { key: "x" };
 // What takes a clip out of the history, in the order the actions list it.
 const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
   { how: "paste", name: "貼り付け", shortcut: ENTER },
   {
     how: "pasteTextAlone",
     name: "文字だけ貼り付け",
-    shortcut: { key: "enter", held: "shift", name: "⇧↵" },
+    shortcut: { key: "enter", held: "shift" },
   },
   { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
 ];
@@ -63,6 +63,9 @@ type Props = {
   changes: number;
   // Whether its window is on the screen.
   visible: boolean;
+  // How often a window that stays on the screen has shown: each time gives the input
+  // the keyboard.
+  shows?: number;
   // What Escape does, which is up to where the history shows.
   onEscape: () => void;
   // Whether Escape goes back to where the user came from, which a button does then too.
@@ -77,6 +80,7 @@ export function Clipboard({
   first,
   changes,
   visible,
+  shows,
   onEscape,
   back = false,
   into = "app",
@@ -119,7 +123,7 @@ export function Clipboard({
 
   useEffect(() => {
     if (visible) inputRef.current?.focus();
-  }, [visible]);
+  }, [visible, shows]);
 
   useEffect(() => {
     if (changes !== first.changes) void search(queryRef.current);

@@ -82,6 +82,70 @@ extension Checks {
             }
         }
 
+        /// The picture can be there before the button is down. That is a click like any
+        /// other, so this tries again with another Hako. The Macs of CI with macOS 27 leave
+        /// the page out of films of the screen, so when the picture came cannot be told there.
+        @Test("a window whose picture comes while the button is down is gone to")
+        func pictureComes() async throws {
+            if #available(macOS 27, *) { return }
+            for _ in 1...3 {
+                if try await pressBeforePicture() { return }
+            }
+            throw CheckFailure("the picture was there before the button was down, 3 times")
+        }
+
+        /// Presses on a window in the list, lets go once its picture is there and checks
+        /// that this goes to the window. Gives false when it had its picture before.
+        private func pressBeforePicture() async throws -> Bool {
+            var isInTime = false
+            try await withWindows([.red, .green, .blue]) { hako, app in
+                let windows: [WindowsApp.Colour] = [.blue, .green, .red]
+                try await Keyboard.hold(.maskAlternate) {
+                    let (film, (red, pressed)) = try await ColourFilm.take {
+                        () async throws -> (CGPoint, Double) in
+                        try await Keyboard.press(.tab, .maskAlternate)
+                        // Asking for what is in it takes longer than the pictures do.
+                        try await wait(
+                            for: "the list shows", in: hako, every: .milliseconds(5)
+                        ) {
+                            Switcher.window(of: hako) != nil
+                        }
+                        guard let list = Switcher.window(of: hako)?.frame else {
+                            throw CheckFailure("the list went away")
+                        }
+                        // On the last of three alike, whose picture is taken last. It is
+                        // alone in a second row on a display as small as that of CI.
+                        let red =
+                            list.width > list.height * 2
+                            ? CGPoint(x: list.minX + list.width * 5 / 6, y: list.midY)
+                            : CGPoint(
+                                x: list.minX + list.width / 4, y: list.minY + list.height * 3 / 4)
+                        let pressed = try await Pointer.hold(at: red, .maskAlternate) {
+                            try await waitPictures(of: windows, in: hako)
+                            try check(
+                                Switcher.frame(of: .red, in: hako).contains(red),
+                                "the button is down on the red window")
+                        }
+                        return (red, pressed)
+                    }
+                    guard let came = film.first(.red, at: red) else {
+                        throw CheckFailure("the film does not have the picture")
+                    }
+                    say("the picture came \(came - pressed) seconds after the button went down")
+                    // The page has it a moment before the display does, and hears of the
+                    // button a moment late.
+                    isInTime = came - pressed > 0.1
+                    if isInTime {
+                        try await Switcher.waitHidden(
+                            hako, "letting go of the button hides the list")
+                    }
+                }
+                try await Pointer.park()
+                if isInTime { try await app.type("1", into: .red, in: hako) }
+            }
+            return isInTime
+        }
+
         @Test("another hotkey goes to the windows too, and to those of Hako")
         func hotkey() async throws {
             try await withWindows([.red, .green]) { hako, app in

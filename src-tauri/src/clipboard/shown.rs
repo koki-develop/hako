@@ -440,10 +440,9 @@ mod tests {
     use super::super::history::Kind;
     use super::super::image::About;
     use super::*;
+    use crate::testing::PATIENCE;
 
     const NOW: i64 = 1_797_000_000_000;
-
-    const PATIENCE: Duration = Duration::from_secs(20);
 
     const HOME: Option<&str> = Some("/Users/koki");
 

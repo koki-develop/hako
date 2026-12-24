@@ -26,14 +26,14 @@ type Screen =
 
 // The screens of the launcher, one at a time in its window: the items, which the
 // page starts with, the clipboard history, and uninstalling an app. Rust says when
-// to turn to one. The
-// page turns once it has what that screen shows first, and says so: Rust shows the
-// window once that is drawn, as macOS shows it with what the page drew last. From a
-// screen the user chose in the items they go back to them, so what they typed there
-// stays until the window hides.
+// to turn to one. The page turns once it has what that screen shows first, and says
+// so: Rust shows the window once that is drawn, as macOS shows it with what the page
+// drew last. From a screen the user chose in the items they go back to them, so what
+// they typed there stays until the window hides.
 export function Screens() {
   const [screen, setScreen] = useState<Screen>({ of: "items", round: 0 });
   const [visible, setVisible] = useState(false);
+  const [shows, setShows] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<LauncherHandle>(null);
   // The latest turn asked for. An earlier one that comes to its end is dropped.
@@ -68,7 +68,10 @@ export function Screens() {
 
     const listening = Promise.all([
       onLauncherTurn((asked) => void turn(asked)),
-      onLauncherShown(() => setVisible(true)),
+      onLauncherShown(() => {
+        setVisible(true);
+        setShows((count) => count + 1);
+      }),
       onLauncherHidden(() => setVisible(false)),
       onClipsChanged(() => setChanges(++changed.current)),
       onUninstallChanged(() => setUninstallChanges(++uninstallChanged.current)),
@@ -94,6 +97,7 @@ export function Screens() {
           first={screen.first}
           changes={changes}
           visible={visible}
+          shows={shows}
           onEscape={() => void (screen.back ? leaveClipboard() : hideLauncher())}
           back={screen.back}
         />

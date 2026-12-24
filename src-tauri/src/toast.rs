@@ -7,7 +7,7 @@ mod showing;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use crate::panel::Panel;
 use crate::placement::{self, Screen};
@@ -39,8 +39,16 @@ pub struct State {
     showing: Mutex<Showing>,
 }
 
-/// Moves the notice into its panel. Once, before it is first shown.
-pub fn finish(app: &AppHandle) {
+/// Makes the notice, out of sight. Once, after the launcher's page has drawn: with this page
+/// loading beside it, Hako hears that it has about 0.8 s later on macOS 26, and the launcher
+/// waits for that to show.
+pub fn make(app: &AppHandle) {
+    let made = WebviewWindowBuilder::from_config(app, windows::config(app, WINDOW_LABEL))
+        .and_then(WebviewWindowBuilder::build);
+    if let Err(error) = made {
+        log::error!("failed to make the window of the notice: {error}");
+        return;
+    }
     // It never has the keyboard to lose, and does not hear of clicks.
     PANEL.make(app, |_| {});
 }
@@ -49,6 +57,7 @@ pub fn finish(app: &AppHandle) {
 #[tauri::command]
 pub fn toast_ready(app: AppHandle) {
     showing(&app).page_ready();
+    log::info!("the page of the notice is ready");
 }
 
 /// Says that something was copied. Once the launcher has hidden, when it hides: macOS
@@ -133,10 +142,11 @@ fn place() -> Result<(), String> {
     PANEL.place(at.x, at.y)
 }
 
-/// The window Tauri made for the notice. It never shows: the notice is in its panel.
+/// The window Tauri made for the notice, which is there once its page is ready. It never
+/// shows: the notice is in its panel.
 fn window(app: &AppHandle) -> WebviewWindow {
     app.get_webview_window(WINDOW_LABEL)
-        .expect("tauri.conf.json declares the window of the notice")
+        .expect("the page of the notice is ready, so its window is there")
 }
 
 fn showing(app: &AppHandle) -> MutexGuard<'_, Showing> {

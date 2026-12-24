@@ -3,12 +3,19 @@
   display: block;
 }
 
+/* What has the keys goes under them where there is no room beside them. */
 .used-by > .spoken-seen {
   display: flex;
+  flex-wrap: wrap;
   white-space: pre;
 }
 
-/* The name of an app can be long, and gives way to the text around it. */
+.used-by-what {
+  display: flex;
+  max-width: 100%;
+}
+
+/* The name of an app can be longer than a line, and gives way to the text after it. */
 .used-by-name {
   overflow: hidden;
   text-overflow: ellipsis;
