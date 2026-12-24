@@ -31,6 +31,10 @@ harness = false
 name = "panels"
 harness = false
 
+[[test]]
+name = "kept_running"
+harness = false
+
 # Whether Hako has the Bots, which run on Claude Code. Without this, Hako has
 # nothing of them. When it may not have them, take it out of the default, and
 # with it the app Hako Bots, which it comes with:
@@ -262,6 +266,15 @@ objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false,
   "std",
   "UTCoreTypes",
   "UTType",
+] }
+# The pages, which Tauri makes with it too.
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "WKContentWorld",
+  "WKFrameInfo",
+  "WKWebView",
+  "block2",
+  "objc2-app-kit",
 ] }
 # Whether the Mac has a battery.
 objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["std", "ps"] }

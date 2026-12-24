@@ -67,7 +67,7 @@ private func settled(_ hako: Hako) async throws -> CGRect {
 }
 
 /// The launcher showed once its page had drawn out of sight, and not because
-/// the wait for it ran out.
+/// the wait for it ran out. The page was kept running for that, and no longer.
 private func checkDrawn() throws {
     try check(
         try Record.count("the launcher's page has drawn") == 1,
@@ -75,4 +75,7 @@ private func checkDrawn() throws {
     try check(
         try Record.count("did not draw within") == 0,
         "the launcher stopped waiting for its page to draw")
+    try check(
+        try Record.count("the page of launcher is no longer kept running") == 1,
+        "the record does not say the launcher's page was let go once")
 }
