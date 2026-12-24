@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use super::markdown;
 use super::trouble::Trouble;
-use line::{Block, Boundary, Compaction, Content, Kind, Line, Message, Status};
+use line::{Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -151,6 +151,8 @@ pub struct Conversation {
     compacting: Option<String>,
     /// How it did that, until the summary comes.
     compaction: Option<Compaction>,
+    /// Whether it goes on for more than the plan costs, and whether that was said.
+    pays: Option<bool>,
     /// What was said and is not read yet, as Claude Code notes it down in what it
     /// keeps. It keeps texts that waited together as one, and here they are apart.
     waited: Vec<String>,
@@ -224,7 +226,7 @@ impl Conversation {
     /// What came in the place of an answer, when that is the last thing there is.
     pub fn trouble(&self) -> Option<&Trouble> {
         match &self.items.last()?.what {
-            What::Trouble(trouble) => Some(trouble),
+            What::Trouble(trouble) if !trouble.short.is_empty() => Some(trouble),
             _ => None,
         }
     }
@@ -330,6 +332,10 @@ impl Conversation {
                     let compacts = status.status.as_deref() == Some("compacting");
                     self.compacts(status.written_at.filter(|_| compacts), &mut changes);
                 }
+                ("rate_limit_event", _) => {
+                    let pays = serde_json::from_str::<Limit>(text)?.is.pays;
+                    self.pays = pays.then(|| self.pays.unwrap_or(false));
+                }
                 ("system", Some("compact_boundary")) => {
                     self.compaction = Some(serde_json::from_str::<Boundary>(text)?.compaction);
                 }
@@ -349,6 +355,18 @@ impl Conversation {
         changes
     }
 
+    /// Once, and only when Claude did go on.
+    fn says_that_it_pays(&mut self, kind: &str, line: &Line, changes: &mut Vec<Change>) {
+        if line.is_api_error_message {
+            self.pays = None;
+        } else if self.pays == Some(false) && ["assistant", "result"].contains(&kind) {
+            self.pays = Some(true);
+            let id = line.uuid.as_ref().map(|id| format!("{id}-pays"));
+            let what = What::Trouble(Trouble::pays());
+            self.add(id, line.timestamp.clone(), what, changes);
+        }
+    }
+
     fn read(&mut self, kind: &str, mut line: Line, changes: &mut Vec<Change>) {
         if line.sidechain || line.parent_tool_use_id.is_some() {
             return;
@@ -356,6 +374,7 @@ impl Conversation {
         for id in line.retracted.iter().chain(&line.supersedes) {
             self.remove(id, changes);
         }
+        self.says_that_it_pays(kind, &line, changes);
         match (kind, line.message.take()) {
             ("user", Some(message)) => self.user(&line, message, changes),
             ("assistant", Some(message)) => self.assistant(line, message, changes),
@@ -1210,6 +1229,46 @@ mod tests {
         assert_eq!(words(&Conversation::kept(&files).unwrap().items), after);
         let files = [Some(fixture("clear-1.kept")), None];
         assert_eq!(Conversation::kept(&files).unwrap().items.len(), 2);
+    }
+
+    #[test]
+    fn says_once_that_it_goes_on_for_more_than_the_plan() {
+        let limit = |pays: bool| {
+            format!(
+                r#"{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected","isUsingOverage":{pays}}}}}"#
+            )
+        };
+        let answer = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","message":{{"role":"assistant","content":[{{"type":"text","text":"{id}"}}]}}}}"#
+            )
+        };
+        let over = r#"{"type":"assistant","uuid":"e","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"a"}]},"is_api_error_message":true,"api_error":"usage_limit_reached"}"#;
+        let ends = |id: &str| format!(r#"{{"type":"result","uuid":"{id}"}}"#);
+        let mut talk = Conversation::default();
+        for line in [
+            // It got no answer.
+            limit(true),
+            over.into(),
+            ends("r0"),
+            answer("a"),
+            limit(true),
+            ends("r1"),
+            limit(true),
+            answer("b"),
+            ends("r2"),
+            limit(false),
+            answer("c"),
+        ] {
+            talk.take(&line);
+        }
+        let pays = "! プランの上限に達しました。追加料金で続けています。 None";
+        let over = "! Claude のプランの上限に達しました。 None";
+        assert_eq!(words(&talk.items), [over, "a", pays, "b", "c"]);
+        talk.take(&limit(true));
+        talk.take(&ends("r3"));
+        assert_eq!(talk.items.len(), 6);
+        assert_eq!(talk.trouble(), None);
     }
 
     #[test]
