@@ -1320,6 +1320,7 @@ dependencies = [
  "objc2-service-management",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
+ "objc2-web-kit",
  "percent-encoding",
  "plist",
  "reqwest",
