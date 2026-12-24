@@ -320,7 +320,7 @@ main {
   /* How wide a scroll bar is that always shows, which does not fade out. */
   --scroller: 11px;
   position: relative;
-  container-type: inline-size;
+  container-type: size;
   flex: 1;
   min-width: 0;
   margin: 8px 8px 8px 0;
@@ -591,11 +591,76 @@ th {
   white-space: nowrap;
 }
 
+/* What parts the conversation: Claude does not know what is above it. */
 .cleared {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 23px;
+  margin: 20px 0 22px;
+  color: var(--quiet);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.column > .steps.compacted {
+  margin: 20px 0 22px;
+}
+
+.compacted .line {
+  width: 100%;
+}
+
+:is(.cleared, .compacted .line)::after {
+  flex: 1;
   height: 1px;
-  margin: 31px 0 33px;
-  border: 0;
+  margin-left: 16px;
   background: var(--line);
+  content: "";
+}
+
+.compacted .line::after {
+  margin-left: 6px;
+}
+
+/* There is room below it until so much is said that it is not near the top any more:
+   at the end of the conversation, it is 204px below the top. */
+.cleared::before {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: calc(100cqh - 204px);
+  content: "";
+  pointer-events: none;
+}
+
+.trouble {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  column-gap: 10px;
+  margin: 2px 0 14px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.trouble svg {
+  width: 12px;
+  height: 12px;
+  margin-top: 5px;
+}
+
+.trouble p {
+  margin: 0;
+  line-height: 22px;
+}
+
+.trouble code {
+  grid-column: 2;
+  margin-top: 3px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .working {

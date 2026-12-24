@@ -59,6 +59,8 @@ export type What =
     }
   | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | "failed" | null }
   | { type: "printed"; text: string }
+  // Claude knows a summary of what is above it. `took` is in milliseconds.
+  | { type: "compacted"; took: number | null }
   | { type: "cleared" }
   | { type: "trouble"; error: string; text: string };
 
@@ -70,7 +72,9 @@ export type Change =
   | { type: "replace"; value: Item }
   | { type: "remove"; value: string }
   | { type: "writes"; value: string }
-  | { type: "written" };
+  | { type: "written" }
+  // Since when Claude Code makes the conversation shorter, if it does.
+  | { type: "compacts"; value: string | null };
 
 export type Unread = { file: string; path: string; message: string };
 
@@ -163,6 +167,7 @@ export type News = { bot: string } &
         value: {
           items: Item[];
           writing: string;
+          compacting: string | null;
           state: State;
           queue: Waiting[];
           runs: Runs;

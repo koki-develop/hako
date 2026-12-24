@@ -6,16 +6,24 @@ import type { Talk } from "./talk";
 // From how many seconds on it is said how long it takes.
 const LONG = 3;
 
+// To make the conversation shorter is none of Claude's tools, but shows as they do.
+type Doing = Tool | { type: "compact" };
+
 // What it is doing, `id` being another one for each thing, and since when. Without a
 // tool, it thinks. `asked` is right after the user said something.
-export type Work = { id: string; since: number | null; tool: Tool | null; asked: boolean };
+export type Work = { id: string; since: number | null; tool: Doing | null; asked: boolean };
 
-export function workOf({ items, writing, answered }: Talk, atWork: boolean): Work | null {
+export function workOf(talk: Talk, atWork: boolean): Work | null {
+  const { items, writing, compacting, wentOn } = talk;
   if (writing !== "" || !atWork) return null;
-  // Not the time in which it waited for the user.
+  if (compacting !== null) {
+    const id = `compacts-${compacting}`;
+    return { id, since: time(compacting), tool: { type: "compact" }, asked: false };
+  }
+  // Not the time in which it waited.
   const from = (at: string | null) => {
     const began = time(at);
-    return began && Math.max(began, answered);
+    return began && Math.max(began, wentOn);
   };
   const last: Item | undefined = items[items.length - 1];
   const asked = last?.what.type === "said";
@@ -65,7 +73,7 @@ export function duration(milliseconds: number): string | null {
 
 // What the line says: the part in `code` is the name of something, and the rest is
 // around it.
-export function saying(tool: Tool): { code: string; rest: string } {
+export function saying(tool: Doing): { code: string; rest: string } {
   switch (tool.type) {
     case "run":
       return { code: tool.command.trim().split("\n")[0], rest: "" };
@@ -81,6 +89,8 @@ export function saying(tool: Tool): { code: string; rest: string } {
       return { code: tool.query, rest: "をウェブで検索しています" };
     case "fetch":
       return { code: siteOf(tool.url), rest: "を読み取っています" };
+    case "compact":
+      return { code: "", rest: "コンテキストを圧縮しています" };
     case "other":
       return { code: tool.name, rest: "" };
   }

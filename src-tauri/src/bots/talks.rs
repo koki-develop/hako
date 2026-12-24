@@ -54,6 +54,8 @@ pub enum Told {
         items: Vec<Item>,
         /// What came so far of the answer that is on its way.
         writing: String,
+        /// Since when Claude Code makes the conversation shorter, if it does.
+        compacting: Option<String>,
         state: State,
         queue: Vec<Text>,
         runs: Box<Runs>,
@@ -370,6 +372,7 @@ impl Talks {
         let opened = Told::Opened {
             items: talk.conversation.items(None, PAGE).to_vec(),
             writing: talk.conversation.writing().into(),
+            compacting: talk.conversation.compacting().map(String::from),
             state: talk.state(),
             queue: talk.waiting.queue().to_vec(),
             runs: Box::new(talk.runs.clone()),
@@ -1680,6 +1683,7 @@ mod tests {
         let empty = |state| Told::Opened {
             items: vec![],
             writing: String::new(),
+            compacting: None,
             state,
             queue: vec![],
             runs: Box::default(),
@@ -2098,6 +2102,25 @@ mod tests {
         hako.talks.stop(&hako.bot.id).unwrap();
         assert!(hako.say("次"));
         assert_eq!(hako.sent().1, "次");
+    }
+
+    #[test]
+    fn a_window_that_comes_later_knows_since_when_the_conversation_is_made_shorter() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["やあ"]);
+        let line = r#"{"type":"system","subtype":"status","status":"compacting","written_at":"t"}"#;
+        hako.line(&hear, line);
+        let since = Some("t".to_string());
+        assert_eq!(
+            hako.told(),
+            Told::Changed(vec![Change::Compacts(since.clone())])
+        );
+        hako.open();
+        assert!(matches!(hako.told(), Told::Opened { compacting, .. } if compacting == since));
+
+        // Claude Code is gone in the middle of it.
+        hako.happens(&hear, ENDED);
+        assert_eq!(hako.told(), Told::Changed(vec![Change::Compacts(None)]));
     }
 
     #[test]
