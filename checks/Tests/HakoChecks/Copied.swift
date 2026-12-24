@@ -1,6 +1,4 @@
-import AppKit
 import CoreGraphics
-import Foundation
 import HakoDriver
 import Testing
 
@@ -119,22 +117,6 @@ extension Checks {
             }
         }
 
-        @Test("nothing says so when a file that was copied is gone")
-        func fileGone() async throws {
-            try await withHistory { hako in
-                let file = FileManager.default.temporaryDirectory
-                    .appending(path: "hako-gone-\(UUID().uuidString).txt")
-                try Data("a".utf8).write(to: file)
-                try await copy { [file as NSURL] }
-                try FileManager.default.removeItem(at: file)
-                try await openHistory(hako, listing: [file.lastPathComponent])
-                try await Keyboard.chord(.enter, .maskCommand)
-                try await holds("the launcher stays, with no notice", in: hako, for: .seconds(2)) {
-                    Launcher.windows(of: hako).count == 1 && Notice.onScreen(of: hako) == nil
-                }
-            }
-        }
-
         @Test("macOS is told once that it was copied")
         func announced() async throws {
             try await withHakoOverTextEdit { hako in
@@ -146,7 +128,7 @@ extension Checks {
                 ) { announcements.texts.last == "コピーしました" }
                 try await Notice.waitGone(hako, "it goes away")
                 try check(
-                    announcements.texts.count { $0 == "コピーしました" } == 1,
+                    announcements.texts.filter { $0 == "コピーしました" }.count == 1,
                     "macOS is told once: \(announcements.texts)")
             }
         }

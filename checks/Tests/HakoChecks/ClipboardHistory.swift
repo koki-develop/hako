@@ -306,6 +306,21 @@ extension Checks {
             }
         }
 
+        @Test("a file that is gone is not copied, and no notice says it was")
+        func fileGone() async throws {
+            try await withHistory { hako in
+                let file = try folder().appending(path: "gone.txt")
+                try Data("a".utf8).write(to: file)
+                try await copy { [file as NSURL] }
+                try FileManager.default.removeItem(at: file)
+                try await openHistory(hako, listing: ["gone.txt"])
+                try await Keyboard.chord(.enter, .maskCommand)
+                try await holds("the launcher stays, with no notice", in: hako, for: .seconds(2)) {
+                    Launcher.windows(of: hako).count == 1 && Notice.onScreen(of: hako) == nil
+                }
+            }
+        }
+
         @Test("an image is pasted")
         func image() async throws {
             try await withHistory { hako in
@@ -477,7 +492,7 @@ private func waitAsked(_ hako: Hako, _ why: String) async throws {
 }
 
 /// Starts Hako in the background, and waits until its history is open.
-func withHistory(
+private func withHistory(
     allowed: Bool = true, remembering: Bool = false, start: Start = .opened,
     _ body: (Hako) async throws -> Void
 ) async throws {
@@ -573,7 +588,7 @@ func waitListed(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
 }
 
 /// Puts it on the clipboard as an app does, and waits until Hako has read it.
-func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
+private func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
     NSPasteboard.general.clearContents()
     try check(NSPasteboard.general.writeObjects(try objects()), "nothing was copied")
     try await pause(.seconds(1.5), while: "Hako reads what was copied")
