@@ -357,7 +357,7 @@ private func checkSettings(_ hako: Hako) async throws {
 }
 
 /// The first Option+Tab after the update, by someone whose Hako may control other apps
-/// already, asks for the screen alone, and macOS asks the rest at once.
+/// already, asks for the screen, and macOS asks the rest at once.
 private func checkAsksForTheScreen(_ hako: Hako) async throws {
     let app = try WindowsApp([.red, .green])
     defer { app.quit() }
@@ -365,14 +365,20 @@ private func checkAsksForTheScreen(_ hako: Hako) async throws {
     try await app.activate(.green)
     try await Keyboard.chord(.tab, .maskAlternate)
     try await PermissionsWindow.waitInFront(hako, "Option+Tab shows the permissions")
-    try await wait(for: "it asks for the screen alone", in: hako) {
-        PermissionsWindow.switches(of: hako) == [false]
+    try await wait(
+        for: "it says that the screen alone is missing", in: hako,
+        seen: "\(PermissionsWindow.switches(of: hako))"
+    ) {
+        PermissionsWindow.switches(of: hako) == [true, false]
     }
     try Permission.seeScreen.give(asked: false)
     try await Permission.waitAskingAboutPictures(hako, "macOS asks about pictures")
     try Permission.allowPictures()
-    try await wait(for: "the switch of the screen turns on", in: hako) {
-        PermissionsWindow.switches(of: hako) == [true]
+    try await wait(
+        for: "the switch of the screen turns on", in: hako,
+        seen: "\(PermissionsWindow.switches(of: hako))"
+    ) {
+        PermissionsWindow.switches(of: hako) == [true, true]
     }
     try PermissionsWindow.close(hako)
     try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
