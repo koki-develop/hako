@@ -169,14 +169,18 @@ jobs:
       group: release-publish
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: hako-{macos-arm64,update,latest}
           path: assets
           merge-multiple: true
-      - name: Put the disk image and the update on the draft release and publish it
+      - run: .github/scripts/pack-extension.sh npm assets/npm.hakoext
+      - name: Put the disk image, the update and the extension on the draft release and publish it
         run: |
-          assets=("assets/Hako_${VERSION}_aarch64.dmg" "assets/Hako_${VERSION}_aarch64.app.tar.gz" assets/latest.json)
+          assets=("assets/Hako_${VERSION}_aarch64.dmg" "assets/Hako_${VERSION}_aarch64.app.tar.gz" assets/latest.json assets/npm.hakoext)
           for asset in "${assets[@]}"; do
             if [[ ! -f "$asset" ]]; then
               echo "FAILED: the build made $(ls assets), not $asset for $TAG_NAME" >&2
