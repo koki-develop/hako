@@ -38,7 +38,8 @@ extension Checks {
                         "the launcher is as tall as \(count) rows need (\(before))")
 
                     // The start of what was typed, away from the caret.
-                    let typed = CGRect(x: before.minX + 20, y: before.minY, width: 40, height: 60)
+                    let typed = CGRect(
+                        x: before.maxX - 100, y: before.maxY - 100, width: 40, height: 60)
                     let moved = try await Stillness.film(of: typed) {
                         try await openAll(hako)
                         try await pause(.milliseconds(500), while: "the actions show")

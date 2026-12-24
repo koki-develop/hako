@@ -102,6 +102,7 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(
                     hako, "Option+Space shows the launcher again after \(name)")
+                try await Keyboard.type("hakocheck")
                 try await pause(.seconds(15) - (ContinuousClock.now - started))
                 return (hiding: hidingAt, picture: pictureAt, pressed: pressedAt)
             }

@@ -30,7 +30,10 @@ extension Checks {
                     try await pause(.seconds(1))
                     try await Keyboard.optionSpace()
                     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
-                    return try await settled(hako)
+                    let place = try await settled(hako)
+                    try await Keyboard.press(.escape)
+                    try await pause(.seconds(2))
+                    return place
                 }
             }
         }

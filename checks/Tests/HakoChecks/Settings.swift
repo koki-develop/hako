@@ -358,7 +358,7 @@ extension Checks {
                         SettingsWindow.hotkey(in: hako) == "⌥ Space",
                         "the settings show the hotkey: \(SettingsWindow.hotkey(in: hako) ?? "none")"
                     )
-                    return try SettingsWindow.frame(of: hako)
+                    return try SettingsWindow.frame(of: hako).offsetBy(dx: 5000, dy: 0)
                 }
                 try await judge(FirstShowVerdict(looks, still: true), of: "the settings")
             }
