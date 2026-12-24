@@ -607,7 +607,7 @@ pub fn models(line: &str) -> Vec<Model> {
 }
 
 /// A command or a skill that the user can start a text with, after a `/`.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Command {
     pub name: String,

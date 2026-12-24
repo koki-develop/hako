@@ -176,7 +176,8 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
   const onBlur = () => {
     if (slash.getState(view.state)!.now) view.dispatch(close(view.state));
   };
-  place.addEventListener("focusout", onBlur);
+  // WebKit says no `focusout` when another app comes to the front.
+  place.addEventListener("blur", onBlur, true);
   const begin = (text: string) => {
     view.updateState(stateOf(text));
     onText(text);
@@ -215,7 +216,7 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
       place.removeEventListener("keydown", onKeyDown, true);
       place.removeEventListener("compositionstart", onStart);
       place.removeEventListener("compositionend", onEnd);
-      place.removeEventListener("focusout", onBlur);
+      place.removeEventListener("blur", onBlur, true);
       view.destroy();
     },
   };

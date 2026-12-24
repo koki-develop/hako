@@ -5,7 +5,8 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -56,6 +57,23 @@ impl Changed {
         folder: SystemTime::UNIX_EPOCH,
         info_plist: SystemTime::UNIX_EPOCH,
     };
+
+    /// When the app last changed. macOS reads its icon again when its folder
+    /// changes, which setting or removing a custom icon does, and so do an update
+    /// that replaces the app and the end of a copy that keeps the times of the
+    /// original, as the Finder's does. An update that rewrites the Info.plist in
+    /// place leaves the folder as it was.
+    pub fn of(app: &Path) -> Changed {
+        let modified = |path: &Path| {
+            fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH)
+        };
+        Changed {
+            folder: modified(app),
+            info_plist: modified(&app.join("Contents/Info.plist")),
+        }
+    }
 }
 
 /// The look macOS draws the icons in: the appearance, and how many times

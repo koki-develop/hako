@@ -29,6 +29,9 @@ const SHOWN: &str = "bots";
 /// The Bot whose conversation was open last.
 const LAST_OPEN: &str = "lastBot";
 
+/// The mark that was given last. They go in turns, also when that Bot is gone.
+const LAST_MARK: &str = "lastBotMark";
+
 #[derive(Default)]
 pub struct State {
     talks: OnceLock<Talks>,
@@ -61,6 +64,8 @@ pub struct Begin {
     rows: Vec<Row>,
     /// The Bot to open first.
     open: Option<String>,
+    /// The mark that the next Bot gets.
+    next_mark: usize,
     drafts: HashMap<String, serde_json::Value>,
     choosings: HashMap<String, serde_json::Value>,
     /// What goes back into the drafts, above what is there. The page can get one as
@@ -239,11 +244,13 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
         .find(|row| Some(&row.id) == last.as_ref())
         .or(rows.first())
         .map(|row| row.id.clone());
+    let next_mark = next_mark(&rows);
     // Both at once, as `keep_draft` changes them.
     let drafts = lock(&state.drafts);
     Ok(Begin {
         rows,
         open,
+        next_mark,
         returned: talks.returned(),
         drafts: drafts.clone(),
         choosings: lock(&state.choosings).clone(),
@@ -260,6 +267,52 @@ pub async fn open_bot(app: AppHandle, id: String) -> Result<(), String> {
     })?;
     preferences::write(LAST_OPEN, &id)
         .inspect_err(|error| log::error!("failed to keep which Bot was open: {error}"))
+}
+
+fn next_mark(rows: &[Row]) -> usize {
+    let last = preferences::read(LAST_MARK).or(rows.last().map(|row| row.mark));
+    last.map_or(0, |last: usize| last + 1)
+}
+
+/// Makes a Bot, unless there is nothing to see in its name. The `task` is what the user
+/// has it do, and can be empty.
+#[tauri::command]
+pub async fn make_bot(
+    app: AppHandle,
+    name: String,
+    mark: usize,
+    task: String,
+) -> Result<Option<Row>, String> {
+    let made = talks(&app)?
+        .make(&name, mark, &task)
+        .map_err(|error| record(format!("failed to make a Bot: {error}")))?;
+    if made.is_some()
+        && let Err(error) = preferences::write(LAST_MARK, &mark)
+    {
+        log::error!("failed to keep which mark a Bot got: {error}");
+    }
+    Ok(made)
+}
+
+/// Gives a Bot another name, unless there is nothing to see in it.
+#[tauri::command]
+pub async fn rename_bot(app: AppHandle, id: String, name: String) -> Result<(), String> {
+    let renamed = talks(&app)?.rename(&id, &name);
+    renamed.map_err(|error| record(format!("failed to give a Bot another name: {error}")))
+}
+
+/// Deletes a Bot. It is gone for the page at once, and the rest takes some seconds.
+#[tauri::command]
+pub async fn delete_bot(app: AppHandle, id: String) -> Result<(), String> {
+    let talks = talks(&app)?.clone();
+    thread::spawn(move || {
+        if let Err(error) = talks.delete(&id) {
+            log::error!("failed to delete a Bot: {error}");
+            return;
+        }
+        lock(&app.state::<State>().drafts).remove(&id);
+    });
+    Ok(())
 }
 
 /// Whether the window of the Bots has the keyboard.
