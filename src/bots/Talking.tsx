@@ -27,7 +27,7 @@ type TalkingProps = {
 
 // The conversation with a Bot or a worker, and the box to write to it in.
 export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
-  const { drafts, choosings, returned } = bots;
+  const { came, drafts, choosings, returned } = bots;
   const { asks, question, isMeant, onWrite } = asked;
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
@@ -52,7 +52,7 @@ export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
         bot={who.bot}
         name={who.name}
         atWork={who.atWork}
-        sent={sent}
+        toEnd={sent + came}
         covered={writes ? height + AROUND : BELOW}
         onNearTop={() => void bots.onMore(talk)}
         question={question}

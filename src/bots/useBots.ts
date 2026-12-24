@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { windowReady } from "../backend";
 import {
@@ -40,6 +40,8 @@ export type BotsNow = {
   open: string | null;
   nextMark: number;
   talk: Talk | null;
+  // Counts how often the user came from outside the window, to see what is new.
+  came: number;
   // What is written to each Bot and not sent.
   drafts: Record<string, string>;
   // What is chosen of what they ask, by the IDs of the items.
@@ -56,6 +58,7 @@ const NOTHING: BotsNow = {
   open: null,
   nextMark: 0,
   talk: null,
+  came: 0,
   drafts: {},
   choosings: {},
   returned: {},
@@ -82,11 +85,17 @@ export function useBots() {
     },
     [show],
   );
+  const goTo = useEffectEvent((id: string) => {
+    setNow((now) => ({ ...now, came: now.came + 1 }));
+    void open(id);
+  });
 
   useEffect(() => {
     let waiting: News[] = [];
     // What comes before the rows are there is newer than they are.
     let begun = false;
+    // The one to go to, once they are.
+    let goesTo: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       clearTimeout(timer);
@@ -97,6 +106,11 @@ export function useBots() {
     };
     const begin = async () => {
       const { open: first, ...known } = await followBots((news) => {
+        if (news.type === "goTo") {
+          if (begun) goTo(news.bot);
+          else goesTo = news.bot;
+          return;
+        }
         waiting.push(news);
         if (!begun) return;
         if (!onlyWrites(news)) draw();
@@ -105,7 +119,8 @@ export function useBots() {
       setNow((now) => ({ ...now, ...known, begun: true }));
       begun = true;
       draw();
-      if (first !== null) await show(first);
+      const to = goesTo ?? first;
+      if (to !== null) await show(to);
     };
     void begin();
     return () => clearTimeout(timer);

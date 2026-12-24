@@ -11,13 +11,35 @@ const LINE: usize = 300;
 
 /// The start of the text without its Markdown, in one line.
 pub fn line(text: &str) -> String {
+    let mut line = String::new();
+    for next in lines(text) {
+        // These leave room after them already.
+        if !line.is_empty() && !line.ends_with(['。', '、', '！', '？', '」', '）']) {
+            line.push(' ');
+        }
+        line.push_str(&next);
+    }
+    line.chars().take(LINE).collect()
+}
+
+/// The first line of the text that has something in it, without its Markdown.
+pub fn first_line(text: &str) -> String {
+    let first = lines(text).into_iter().next();
+    first.unwrap_or_default().chars().take(LINE).collect()
+}
+
+/// The lines at the start of the text that have something in them.
+fn lines(text: &str) -> Vec<String> {
     // It can be cut in the middle of something, so there is more of it than is shown.
     let start: String = text.chars().take(READ).collect();
     let arena = Arena::new();
-    let mut line = String::new();
-    write(parse_document(&arena, &start, &options()), &mut line);
-    let words: Vec<_> = line.split_whitespace().collect();
-    words.join(" ").chars().take(LINE).collect()
+    let mut plain = String::new();
+    write(parse_document(&arena, &start, &options()), &mut plain);
+    let lines = plain.lines().map(|line| {
+        let words: Vec<_> = line.split_whitespace().collect();
+        words.join(" ")
+    });
+    lines.filter(|line| !line.is_empty()).collect()
 }
 
 fn options() -> Options<'static> {
@@ -30,47 +52,42 @@ fn options() -> Options<'static> {
     options
 }
 
-fn write<'a>(node: &'a AstNode<'a>, line: &mut String) {
-    let is_block = match &node.data.borrow().value {
+fn write<'a>(node: &'a AstNode<'a>, plain: &mut String) {
+    let end = match &node.data.borrow().value {
         NodeValue::Text(text) => {
-            line.push_str(text);
-            false
+            plain.push_str(text);
+            ""
         }
         NodeValue::Code(code) => {
-            line.push_str(&code.literal);
-            false
+            plain.push_str(&code.literal);
+            ""
         }
-        NodeValue::SoftBreak | NodeValue::LineBreak => {
-            line.push(' ');
-            false
-        }
+        // The page goes on in the same line.
+        NodeValue::SoftBreak => " ",
+        NodeValue::LineBreak => "\n",
         NodeValue::CodeBlock(code) => {
-            line.push_str(&code.literal);
-            true
+            plain.push_str(&code.literal);
+            "\n"
         }
+        NodeValue::TableCell => " ",
         // The one way to have a line break in a table.
-        NodeValue::HtmlInline(html) if html.starts_with("<br") => {
-            line.push(' ');
-            false
-        }
+        NodeValue::HtmlInline(html) if html.starts_with("<br") => " ",
         // It is shown as it is written, as `Vec<String>` is too.
         NodeValue::HtmlInline(html) => {
-            line.push_str(html);
-            false
+            plain.push_str(html);
+            ""
         }
         NodeValue::HtmlBlock(html) => {
-            line.push_str(&html.literal);
-            true
+            plain.push_str(&html.literal);
+            "\n"
         }
-        value => value.block(),
+        value if value.block() => "\n",
+        _ => "",
     };
     for child in node.children() {
-        write(child, line);
+        write(child, plain);
     }
-    // These leave room after them already.
-    if is_block && !line.ends_with(['。', '、', '！', '？', '」', '）']) {
-        line.push(' ');
-    }
+    plain.push_str(end);
 }
 
 #[cfg(test)]
@@ -103,6 +120,22 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(line(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn has_the_first_line_with_something_in_it() {
+        for (text, expected) in [
+            ("## 直した所\n\n1. **隠す**前に", "直した所"),
+            ("---\n\n![](a.png)\n\n終わり", "終わり"),
+            ("| 名前 | 数 |\n| --- | --- |\n| a | 1 |", "名前 数"),
+            ("```\n\nls\npwd\n```", "ls"),
+            ("一行目  \n二行目", "一行目"),
+            ("同じ\n段落", "同じ 段落"),
+            ("- **次**を\n- a", "次を"),
+            ("", ""),
+        ] {
+            assert_eq!(first_line(text), expected, "{text}");
         }
     }
 

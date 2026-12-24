@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import type { Box } from "./Composer";
 import { Make } from "./Make";
@@ -10,14 +10,21 @@ import { whoIs } from "./who";
 
 export function Bots() {
   const bots = useBots();
-  const { rows, open, making, talk } = bots;
+  const { rows, open, making, talk, came } = bots;
   const who = whoIs(rows, open);
   const asked = useQuestion(talk);
   const box = useRef<Box>(null);
 
+  // They came to see and answer, whatever had the keyboard before.
+  useEffect(() => {
+    if (came > 0) box.current?.focus();
+  }, [came]);
+
   return (
     <>
       <Sidebar
+        // What was open in it is of no use to them.
+        key={came}
         rows={rows}
         open={making ? null : open}
         making={making}

@@ -4,7 +4,6 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -48,8 +47,8 @@ type ConversationProps = {
   // Of whom the conversation is with.
   name: string;
   atWork: boolean;
-  // Counts what the user sent from this window, which is always gone to.
-  sent: number;
+  // Changes when it is to go to its end, wherever the user reads.
+  toEnd: number;
   // How much of the bottom the box to write in covers.
   covered: number;
   onNearTop: () => void;
@@ -73,7 +72,7 @@ export function Conversation({
   bot,
   name,
   atWork,
-  sent,
+  toEnd,
   covered,
   onNearTop,
   question,
@@ -125,7 +124,7 @@ export function Conversation({
 
   useLayoutEffect(() => {
     follows.current = true;
-  }, [talk.bot, sent]);
+  }, [talk.bot, toEnd]);
 
   // Opening something stops it, though the bottom may be in sight all the same.
   useLayoutEffect(() => {
@@ -146,8 +145,9 @@ export function Conversation({
   });
 
   // The height also changes without a word from Rust: as the window or the box to write
-  // in does, or a line of what goes on now comes and goes.
-  useEffect(() => {
+  // in does, or a line of what goes on now comes and goes. It stops as the conversation
+  // goes, and not a moment later, when there is nothing to measure.
+  useLayoutEffect(() => {
     const box = view.current!;
     const observer = new ResizeObserver(() => {
       if (follows.current) goDown();

@@ -231,6 +231,19 @@ impl Conversation {
         last.map(|text| markdown::line(text)).unwrap_or_default()
     }
 
+    /// The first line of the last thing that was said to the user, also of what came in
+    /// the place of an answer, among the last ones, `among` in number. Empty when nothing
+    /// of them is text.
+    pub fn last_line(&self, among: usize) -> String {
+        let last = self.items.iter().rev().filter(|item| item.what.is_words());
+        let mut lines = last.take(among).map(|item| match &item.what {
+            What::Answer { text, .. } | What::Printed { text } => markdown::first_line(text),
+            What::Trouble(trouble) => trouble.short.into(),
+            _ => String::new(),
+        });
+        lines.find(|line| !line.is_empty()).unwrap_or_default()
+    }
+
     /// What came in the place of an answer, when that is the last thing there is.
     pub fn trouble(&self) -> Option<&Trouble> {
         match &self.items.last()?.what {

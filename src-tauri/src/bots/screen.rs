@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
@@ -14,8 +15,9 @@ use tauri::{AppHandle, Manager, Window, WindowEvent};
 use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
+use super::notices::{self, Notices};
 use super::talks::{Returned, Row, Talks, Told, bot_of};
-use crate::{clipboard, preferences, system, windows};
+use crate::{bundle, clipboard, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
@@ -33,6 +35,12 @@ const LAST_MARK: &str = "lastBotMark";
 #[derive(Default)]
 pub struct State {
     talks: OnceLock<Talks>,
+    /// Not where macOS has none for Hako, as `tauri dev` runs it.
+    notices: OnceLock<Notices>,
+    /// How often a notice was pressed.
+    presses: AtomicU64,
+    /// Held while the window goes to the Bot of a notice.
+    going: Mutex<()>,
     /// Where the page hears of the Bots, while there is one.
     page: Mutex<Option<Channel<News>>>,
     /// What the user has written to each Bot and not sent, as the page gives it.
@@ -80,8 +88,74 @@ pub fn open(app: &AppHandle) {
     }
 }
 
+/// Hears of the presses on the notices, also of the one that started Hako. That is why it
+/// is before Hako runs.
+pub fn hear_of_notices(app: &AppHandle) {
+    if !has_notices() {
+        return;
+    }
+    let handle = app.clone();
+    notices::hear_of_presses(move |id| {
+        log::info!("a notice was pressed");
+        if let Some(bot) = notices::bot_of(id) {
+            go_to(&handle, bot);
+        }
+    });
+}
+
+/// macOS has them only for an app.
+fn has_notices() -> bool {
+    is_on_this_mac() && bundle::path().is_ok()
+}
+
+/// The user pressed a notice of a Bot. The conversation is open by the time the window
+/// has the keyboard: the one that was open before counts as seen otherwise.
+fn go_to(app: &AppHandle, bot: &str) {
+    let press = app.state::<State>().presses.fetch_add(1, Ordering::Relaxed) + 1;
+    let (app, bot) = (app.clone(), bot.to_owned());
+    thread::spawn(move || {
+        let state = app.state::<State>();
+        let going = lock(&state.going);
+        // The last one pressed is the one to see.
+        if state.presses.load(Ordering::Relaxed) != press {
+            return;
+        }
+        // It can be gone, and then there are the others.
+        if let Err(error) = show_bot(&app, &bot) {
+            log::error!("failed to go to the Bot of a notice: {error}");
+        }
+        drop(going);
+        open(&app);
+    });
+}
+
+/// Has the window show the conversation with a Bot, now or once it opens.
+fn show_bot(app: &AppHandle, bot: &str) -> Result<(), String> {
+    let talks = talks(app)?;
+    let rows = talks.rows().map_err(|error| error.to_string())?;
+    if !rows.iter().any(|row| row.id == bot) {
+        return Err("it is not there".into());
+    }
+    // Before the look at the page, which reads it once it is there.
+    preferences::write(LAST_OPEN, &bot)?;
+    if lock(&app.state::<State>().page).is_none() {
+        return Ok(());
+    }
+    talks.go_to(bot).map_err(|error| error.to_string())
+}
+
+/// Hako quits.
+pub fn end(app: &AppHandle) {
+    if let Some(notices) = app.state::<State>().notices.get() {
+        notices.end();
+    }
+}
+
 /// Hako started. The conversations are to last while it does so once a year.
 pub fn start(app: &AppHandle) {
+    if has_notices() {
+        let _ = app.state::<State>().notices.set(Notices::start());
+    }
     let app = app.clone();
     thread::spawn(move || {
         let kept = talks(&app).map(Talks::keep_all);
@@ -131,15 +205,21 @@ fn talks(app: &AppHandle) -> Result<&Talks, String> {
         folder(app.path().app_data_dir())?,
         folder(app.path().home_dir())?,
     );
-    let handle = app.clone();
+    let (handle, notified) = (app.clone(), app.clone());
     Ok(talks.get_or_init(|| {
-        Talks::new(&data, &home, move |bot, told| {
+        let tell = move |bot: &str, told| {
             if let Some(page) = &*lock(&handle.state::<State>().page) {
                 let bot = bot.into();
                 // The page is gone when it fails.
                 let _ = page.send(News { bot, told });
             }
-        })
+        };
+        let notify = move |told| {
+            if let Some(notices) = notified.state::<State>().notices.get() {
+                notices.tell(told);
+            }
+        };
+        Talks::new(&data, &home, tell, notify)
     }))
 }
 
@@ -270,6 +350,10 @@ pub async fn say_to_bot(
         .say(&id, &text, answers)
         .map_err(|error| record(format!("failed to say something to a Bot: {error}")))?;
     let state = app.state::<State>();
+    // The answer can take a while, which is when they are good for something.
+    if let Some(notices) = state.notices.get().filter(|_| said) {
+        notices.ask();
+    }
     let mut drafts = lock(&state.drafts);
     // The page can be gone by now, and not take it back itself.
     if said && drafts.get(&id).is_some_and(|draft| *draft == *text) {
@@ -519,6 +603,10 @@ mod tests {
         assert_eq!(
             news(Told::Now(super::super::talks::State::Working)),
             serde_json::json!({ "bot": "b", "type": "now", "value": { "type": "working" } })
+        );
+        assert_eq!(
+            news(Told::GoTo),
+            serde_json::json!({ "bot": "b", "type": "goTo" })
         );
         let back = Returned {
             number: 1,
