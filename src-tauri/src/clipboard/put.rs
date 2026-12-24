@@ -53,29 +53,34 @@ pub fn read(
     wanted: Wanted,
     find: impl FnOnce(Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>>,
 ) -> Result<Put, Nothing> {
-    let mut contents = history.contents(clip)?;
-    contents.sort_by_key(|content| content.item);
+    let contents = history.contents(clip)?;
     if contents.iter().any(|content| content.form == TEXT) {
         return text(contents, wanted).map(Put::Contents);
     }
     if wanted == Wanted::TextAlone {
         return Err(Nothing::HasNoStyles);
     }
-    contents.retain(|content| content.form == BOOKMARK);
-    if contents.is_empty() {
+    let bookmarks = bookmarks_of(contents);
+    if bookmarks.is_empty() {
         return images(history, clip).map(Put::Contents);
     }
-    let bookmarks = contents.into_iter().map(|content| content.data).collect();
     let places = find(bookmarks).map_err(|error| Nothing::Failed(error.to_string()))?;
     let places: Option<Vec<_>> = places.into_iter().collect();
     places.map(Put::Files).ok_or(Nothing::FileGone)
 }
 
+/// The bookmark of each file, the files in their order.
+pub fn bookmarks_of(mut contents: Vec<Content>) -> Vec<Vec<u8>> {
+    contents.retain(|content| content.form == BOOKMARK);
+    contents.sort_by_key(|content| content.item);
+    contents.into_iter().map(|content| content.data).collect()
+}
+
 /// The text goes last: an app that takes the first form it knows would leave the
 /// styles out.
 fn text(mut contents: Vec<Content>, wanted: Wanted) -> Result<Vec<Content>, Nothing> {
+    contents.sort_by_key(|content| (content.item, content.form == TEXT));
     if wanted == Wanted::All {
-        contents.sort_by_key(|content| (content.item, content.form == TEXT));
         return Ok(contents);
     }
     if contents.iter().all(|content| content.form == TEXT) {
@@ -120,6 +125,7 @@ mod tests {
     use crate::clipboard::history::{Clip, Digest, Kind};
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
+    use crate::clipboard::message::testing::content;
     use crate::clipboard::read::{FILE, OF_WEB_APPS};
     use crate::testing::Folder;
 
@@ -132,14 +138,6 @@ mod tests {
 
     fn open(folder: &Folder) -> History {
         History::open(folder.path(), &Memory::default(), SINCE).unwrap()
-    }
-
-    fn content(item: usize, form: &str, data: &str) -> Content {
-        Content {
-            item,
-            form: form.to_owned(),
-            data: data.as_bytes().to_owned(),
-        }
     }
 
     fn clip(kind: Kind) -> Clip {

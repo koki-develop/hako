@@ -2,11 +2,36 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Longer than anything a test waits for takes, unless it hangs.
+pub const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Waits until it is `done`, and fails with `what` it waited for.
+pub fn wait(what: &str, done: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < PATIENCE, "{what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Starts these tests again as another process that runs one `test` alone:
+/// `cargo test` has no other to start. The test prints to standard output on its
+/// own, so the pipe is handed on as another file, `/dev/fd/3`.
+pub fn another_process(test: &str) -> Command {
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", r#"exec "$0" --exact "$1" 3>&1 1>/dev/null"#])
+        .arg(std::env::current_exe().unwrap())
+        .arg(test);
+    command
+}
 
 /// A new, empty folder of its own for one test, removed when it is dropped.
 pub struct Folder(PathBuf);

@@ -299,7 +299,7 @@ mod imp {
     mod tests {
         use super::*;
         use crate::clipboard::files::BOOKMARK;
-        use crate::clipboard::message::Content;
+        use crate::clipboard::message::testing::content;
         use crate::icon::Appearance;
         use crate::icon::testing::png_size;
 
@@ -323,14 +323,6 @@ mod imp {
             }
             // A folder can have the name of a file.
             assert_eq!(icon("a.pdf/"), folder);
-        }
-
-        fn content(item: usize, form: &str, data: &str) -> Content {
-            Content {
-                item,
-                form: form.to_owned(),
-                data: data.as_bytes().to_owned(),
-            }
         }
 
         /// Puts it on a clipboard no other app has, and gives the forms and the data
