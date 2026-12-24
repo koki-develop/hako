@@ -99,6 +99,17 @@ export function DoneMark() {
   );
 }
 
+export function AlertMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <g strokeWidth="1.4">
+        <circle cx="8" cy="8" r="6.3" />
+        <path d="M8 4.9v3.7M8 11v.1" />
+      </g>
+    </svg>
+  );
+}
+
 export function Chevron() {
   return (
     <svg viewBox="0 0 10 10" aria-hidden="true">

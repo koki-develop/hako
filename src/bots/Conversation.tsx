@@ -16,12 +16,14 @@ import { Asking } from "./Asking";
 import { sentence, wish } from "./asks";
 import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
+import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Steps } from "./Steps";
 import { lastAnswer, type Talk } from "./talk";
+import { Trouble } from "./Trouble";
 import { workOf } from "./work";
 import { Working } from "./Working";
 
@@ -186,6 +188,7 @@ export function Conversation({
           part.type === "item" ? (
             <Shown
               key={part.id}
+              bot={talk.bot}
               item={part.item}
               name={name}
               asked={choosings[part.id]}
@@ -259,6 +262,7 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
 });
 
 type ShownProps = {
+  bot: string;
   item: Item;
   name: string;
   asked: Asked | undefined;
@@ -266,7 +270,8 @@ type ShownProps = {
 };
 
 const Shown = memo(function Shown({
-  item: { what },
+  bot,
+  item: { id, what },
   name,
   asked,
   onOpened,
@@ -291,7 +296,11 @@ const Shown = memo(function Shown({
         </div>
       );
     case "cleared":
-      return <hr className="cleared" />;
+      return <p className="cleared">会話をクリアしました</p>;
+    case "compacted":
+      return <Compacted bot={bot} id={id} took={what.took} onOpened={onOpened} />;
+    case "trouble":
+      return <Trouble error={what.error} text={what.text} />;
     case "step":
     case "plan":
       return <Decided what={what} chosen={undefined} onOpened={onOpened} />;
@@ -310,9 +319,6 @@ const Shown = memo(function Shown({
           onOpened={onOpened}
         />
       );
-    // What went wrong is yet to come.
-    default:
-      return null;
   }
 });
 

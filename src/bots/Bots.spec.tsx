@@ -116,6 +116,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
     value: {
       items,
       writing: "",
+      compacting: null,
       state: { type: "idle" },
       queue: [],
       runs: begins,
@@ -1051,6 +1052,58 @@ test("keeps a line of what was refused and of a plan, which opens", async () => 
   expect(document.querySelector("pre")?.textContent).toBe("git pushls");
   fireEvent.click(pressed("計画を承認しました"));
   expect(screen.getByRole("heading", { name: "計画" })).toBeTruthy();
+});
+
+const typed = (id: string, value: string): Item => ({
+  id,
+  at: null,
+  what: { type: "said", parts: [{ type: "command", value }] },
+});
+
+test("says that the conversation is made shorter, and has the summary then", async () => {
+  outputs.sum = { type: "text", value: "1. **やること**\n   直す" };
+  kept.a = [typed("1", "/compact")];
+  await start();
+  await now({ type: "working" }, true);
+  await changes({ type: "compacts", value: new Date(Date.now() - 12_000).toISOString() });
+  const working = () => document.querySelector(".working")?.textContent;
+  // It counts once a second.
+  await vi.waitFor(() => expect(working()).toMatch(/^コンテキストを圧縮しています1[123]秒$/));
+
+  const item: Item = { id: "sum", at: null, what: { type: "compacted", took: 38_400 } };
+  await changes({ type: "compacts", value: null }, { type: "add", value: { item, before: null } });
+  await now({ type: "idle" }, false);
+  expect(working()).toBeUndefined();
+  const line = pressed("コンテキストを圧縮しました 38秒");
+  expect(calls.some(({ command }) => command === "output_of_step")).toBe(false);
+  fireEvent.click(line);
+  await settle();
+  expect(screen.getByText("やること").tagName).toBe("STRONG");
+  fireEvent.click(line);
+  expect(screen.queryByText("やること")).toBeNull();
+});
+
+test("says why the conversation is not shorter, and that it was cleared", async () => {
+  const trouble = (id: string, error: string, text: string): Item => ({
+    id,
+    at: null,
+    what: { type: "trouble", error, text },
+  });
+  kept.a = [
+    trouble("1", "compaction_failed", "API Error: 500"),
+    trouble("2", "usage_limit_reached", "You've hit your limit · resets 8:43am (UTC)"),
+    trouble("3", "unknown", "API Error: 400"),
+    typed("4", "/clear"),
+    { id: "5", at: null, what: { type: "cleared" } },
+  ];
+  await start();
+  const said = [...document.querySelector(".column")!.children].map((item) => item.textContent);
+  expect(said).toEqual([
+    "コンテキストを圧縮できませんでした。API Error: 500",
+    "Claude のプランの上限に達しました。",
+    "/clear",
+    "会話をクリアしました",
+  ]);
 });
 
 const choices: Question = {
