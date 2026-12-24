@@ -76,6 +76,7 @@ extension Checks {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(start: .opened, before: before) { hako in
                 try await Launcher.waitShownOnceOpened(hako, "opening Hako shows the launcher")
+                try await Notice.waitReady(hako)
                 try await typeCalculation(hako)
                 try await Keyboard.press(.enter)
                 try await Notice.waitShown(hako, "the notice shows")
@@ -89,8 +90,8 @@ extension Checks {
         func made() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(["--login"], before: before) { hako in
-                try await waitMade(hako)
                 try await Record.waitStarted(hako)
+                try await Notice.waitReady(hako)
                 let started = try Regex(Record.started)
                 let lines = try (Record.text() ?? "").split(separator: "\n")
                 let drawn = lines.firstIndex { $0.contains(started) }
@@ -116,7 +117,7 @@ extension Checks {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, first: true, start: .opened, before: before) { hako in
                 try await WelcomeWindow.waitInFront(hako, "the welcome shows")
-                try await waitMade(hako)
+                try await Notice.waitReady(hako)
                 try await Keyboard.press(.w, .maskCommand)
                 try await WelcomeWindow.waitClosed(hako, "Command+W closes the welcome")
                 try await TextEdit.waitInFront(in: hako)
@@ -193,10 +194,6 @@ extension Checks {
     }
 }
 
-private func waitMade(_ hako: Hako) async throws {
-    try await Record.wait(for: "the notice is made", in: hako, lines: Notice.made)
-}
-
 /// Puts TextEdit in full screen, copies there, and takes it out again.
 private func checkOverFullScreen(_ hako: Hako) async throws {
     try await TextEdit.setFullScreen(true, in: hako)
@@ -216,6 +213,7 @@ private func checkOverFullScreen(_ hako: Hako) async throws {
 /// it is.
 @discardableResult
 private func copyAnswer(_ hako: Hako) async throws -> CGRect {
+    try await Notice.waitReady(hako)
     try await calculate(hako)
     try await Keyboard.press(.enter)
     return try await Notice.waitShown(hako, "the notice shows")

@@ -57,6 +57,7 @@ pub fn make(app: &AppHandle) {
 #[tauri::command]
 pub fn toast_ready(app: AppHandle) {
     showing(&app).page_ready();
+    log::info!("the page of the notice is ready");
 }
 
 /// Says that something was copied. Once the launcher has hidden: macOS looks for another

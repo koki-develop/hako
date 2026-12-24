@@ -6,8 +6,14 @@ public enum Notice {
     /// The layer of its window, which no other window of Hako is on.
     private static let layer = 4
 
-    /// What the record says once Hako has made it.
+    /// What the record says as Hako makes it.
     public static let made = "the toast shows "
+
+    /// Waits until its page can show it. Something copied before that shows none.
+    public static func waitReady(_ hako: Hako) async throws {
+        try await Record.wait(
+            for: "the notice is ready", in: hako, lines: "the page of the notice is ready")
+    }
 
     /// Its window while it is on the screen, also as it appears and fades away.
     public static func onScreen(of hako: Hako) -> ScreenWindow? {
