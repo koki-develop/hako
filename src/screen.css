@@ -113,6 +113,27 @@ button.main:hover {
   background: var(--main-hover);
 }
 
+/* The other button is as wide as when it is the main one, or it would move. */
+.buttons:has(.chosen) button {
+  padding: 0 18px;
+}
+
+.chosen {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.chosen svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 button:focus-visible {
   outline: 2px solid var(--square);
   outline-offset: 2px;
@@ -182,10 +203,10 @@ button:focus-visible {
   line-height: 20px;
 }
 
-/* Three rows have the room of two and a half. */
+/* Three rows have the room of two, under what the screen says. */
 .permissions:has(li:nth-child(3)) {
   & li {
-    height: 50px;
+    height: 45px;
   }
 
   & strong {
@@ -265,6 +286,12 @@ button:focus-visible {
   animation: turn 0.42s cubic-bezier(0.35, 0.25, 0.4, 1) both;
 }
 
+.square[data-back="true"] {
+  --turn: 270deg;
+
+  animation-timing-function: ease-in-out;
+}
+
 .square[data-whole="true"],
 .square[data-whole="true"] .turning {
   animation-duration: 0.38s;
@@ -307,7 +334,7 @@ button:focus-visible {
 
 @keyframes turn {
   from {
-    rotate: -270deg;
+    rotate: var(--turn, -270deg);
   }
 }
 

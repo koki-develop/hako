@@ -25,7 +25,7 @@ use crate::apps::uninstall;
 #[cfg(feature = "bots")]
 use crate::bots;
 use crate::dialog::{self, Choice, Dialog};
-use crate::{bundle, clipboard, launcher, tray, windows};
+use crate::{bundle, clipboard, launcher, switcher, tray, windows};
 use in_use::Signs;
 use status::{Answer, Look, Release};
 
@@ -147,6 +147,7 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
     let bots_at_work = false;
     let in_use = in_use::in_use(&Signs {
         launcher_shown: launcher::is_shown(app),
+        switching: switcher::is_in_use(app),
         window_open: windows::is_any_open(app),
         uninstalling: uninstall::is_busy(app),
         untouched: platform::untouched(),
