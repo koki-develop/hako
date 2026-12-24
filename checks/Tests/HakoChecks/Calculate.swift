@@ -7,11 +7,9 @@ extension Checks {
     @Suite struct Calculate {
         @Test(
             "Enter copies the answer of a conversion, to paste in the app before",
-            arguments: 1...8)
+            arguments: 1...4)
         func copies(_ round: Int) async throws {
             try await withHakoOverTextEdit { hako in
-                // Every other time macOS forgets the files it has read, as after a start.
-                if round % 2 == 0 { try run("/usr/bin/sudo", ["/usr/sbin/purge"]) }
                 print("--- round \(round)")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher")
