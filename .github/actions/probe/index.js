@@ -1,4 +1,4 @@
-const { createHash } = require("node:crypto");
+import { createHash } from "node:crypto";
 const url = `${process.env.ACTIONS_RESULTS_URL}twirp/github.actions.results.api.v1.CacheService/CreateCacheEntry`;
 const version = createHash("sha256").update("probe").digest("hex");
 const run = process.env.GITHUB_RUN_ID;
