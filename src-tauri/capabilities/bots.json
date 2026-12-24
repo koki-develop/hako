@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "bots",
+  "description": "What the page of the Bots may ask of Tauri",
+  "windows": ["bots"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

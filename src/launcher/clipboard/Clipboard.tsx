@@ -32,14 +32,14 @@ import { Whole } from "./Whole";
 import "./style.css";
 
 const LIST_ID = "clips";
-const DELETE: Shortcut = { key: "x", name: "⌘X" };
+const DELETE: Shortcut = { key: "x" };
 // What takes a clip out of the history, in the order the actions list it.
 const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
   { how: "paste", name: "貼り付け", shortcut: ENTER },
   {
     how: "pasteTextAlone",
     name: "文字だけ貼り付け",
-    shortcut: { key: "enter", held: "shift", name: "⇧↵" },
+    shortcut: { key: "enter", held: "shift" },
   },
   { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
 ];

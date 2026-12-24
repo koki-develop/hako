@@ -1,0 +1,110 @@
+// What a Bot is doing while it says nothing.
+
+import type { Item, Tool, What } from "./backend";
+import type { Talk } from "./talk";
+
+// From how many seconds on it is said how long it takes.
+const LONG = 3;
+
+// To make the conversation shorter is none of Claude's tools, but shows as they do.
+type Doing = Tool | { type: "compact" };
+
+// What it is doing, `id` being another one for each thing, and since when. Without a
+// tool, it thinks. `asked` is right after the user said something.
+export type Work = { id: string; since: number | null; tool: Doing | null; asked: boolean };
+
+export function workOf(talk: Talk, atWork: boolean): Work | null {
+  const { items, writing, compacting, wentOn } = talk;
+  if (writing !== "" || !atWork) return null;
+  if (compacting !== null) {
+    const id = `compacts-${compacting}`;
+    return { id, since: time(compacting), tool: { type: "compact" }, asked: false };
+  }
+  // Not the time in which it waited.
+  const from = (at: string | null) => {
+    const began = time(at);
+    return began && Math.max(began, wentOn);
+  };
+  const last: Item | undefined = items[items.length - 1];
+  const isAsked = ({ type }: What) => type === "said" || type === "told";
+  const asked = last !== undefined && isAsked(last.what);
+  for (let at = items.length - 1; at >= 0; at--) {
+    const { id, at: since, what } = items[at];
+    if (isAsked(what)) break;
+    if (what.type === "step" && what.end === null) {
+      return {
+        id,
+        since: from(since),
+        tool: known(what.tool, items.slice(0, at)),
+        asked: false,
+      };
+    }
+  }
+  const since = last?.what.type === "step" ? (last.what.end?.at ?? null) : (last?.at ?? null);
+  return { id: `after-${last?.id ?? ""}`, since: from(since), tool: null, asked };
+}
+
+// Claude Code writes over a file only once Claude has read it.
+function known(tool: Tool, before: Item[]): Tool {
+  if (tool.type !== "write") return tool;
+  const { path } = tool;
+  const isThere = before.some(({ what }) => {
+    if (what.type !== "step" || what.end?.outcome !== "done") return false;
+    return "path" in what.tool && what.tool.path === path;
+  });
+  return isThere ? { type: "edit", path } : tool;
+}
+
+export function time(at: string | null): number | null {
+  const read = at === null ? NaN : Date.parse(at);
+  return Number.isNaN(read) ? null : read;
+}
+
+// How long something took, or nothing when it was short.
+export function duration(milliseconds: number): string | null {
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds < LONG) return null;
+  if (seconds < 60) return `${seconds}秒`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 10) return seconds % 60 === 0 ? `${minutes}分` : `${minutes}分${seconds % 60}秒`;
+  if (minutes < 60) return `${minutes}分`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 === 0 ? `${hours}時間` : `${hours}時間${minutes % 60}分`;
+}
+
+// What the line says: the part in `code` is the name of something, and the rest is
+// around it.
+export function saying(tool: Doing): { code: string; rest: string } {
+  switch (tool.type) {
+    case "run":
+      return { code: tool.command.trim().split("\n")[0], rest: "" };
+    case "edit":
+      return { code: fileName(tool.path), rest: "を編集しています" };
+    case "write":
+      return { code: fileName(tool.path), rest: "を作成しています" };
+    case "read":
+      return { code: fileName(tool.path), rest: "を読み取っています" };
+    case "search":
+      return { code: tool.pattern, rest: "を検索しています" };
+    case "searchWeb":
+      return { code: tool.query, rest: "をウェブで検索しています" };
+    case "fetch":
+      return { code: siteOf(tool.url), rest: "を読み取っています" };
+    case "compact":
+      return { code: "", rest: "コンテキストを圧縮しています" };
+    case "other":
+      return { code: tool.name, rest: "" };
+  }
+}
+
+export function fileName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+export function siteOf(address: string): string {
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return address;
+  }
+}

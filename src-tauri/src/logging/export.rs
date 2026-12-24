@@ -54,7 +54,7 @@ fn hand_on(app: &AppHandle, then: impl FnOnce(&AppHandle, Result<(), String>) + 
         let failed = made.is_err();
         let handle = app.clone();
         system::on_main_thread(&app, move || {
-            let shown = made.map(|file| platform::show_in_finder(&file));
+            let shown = made.map(|file| system::show_in_finder(&file));
             then(&handle, shown);
         });
         if failed {

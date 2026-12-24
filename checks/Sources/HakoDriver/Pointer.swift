@@ -27,6 +27,38 @@ public enum Pointer {
         return released
     }
 
+    /// Holds the button down at the point while the body runs, without the pointer
+    /// moving there first, which takes time. Returns when the button went down, in the
+    /// seconds frames are timed by.
+    @discardableResult
+    public static func hold(
+        at point: CGPoint, _ flags: CGEventFlags = [], while body: () async throws -> Void
+    ) async throws -> Double {
+        let pressed = ScreenStream.now()
+        let result: Result<Void, any Error>
+        do {
+            try await post(mouse(.leftMouseDown, point), flags)
+            result = .success(try await body())
+        } catch {
+            result = .failure(error)
+        }
+        try await post(mouse(.leftMouseUp, point), flags)
+        try result.get()
+        return pressed
+    }
+
+    /// Presses at one point and lets go at the other, as to select what is between.
+    public static func drag(from: CGPoint, to: CGPoint) async throws {
+        try await move(to: from)
+        try await post(mouse(.leftMouseDown, from))
+        for part in [0.25, 0.5, 0.75, 1] {
+            let point = CGPoint(
+                x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)
+            try await post(mouse(.leftMouseDragged, point))
+        }
+        try await post(mouse(.leftMouseUp, to))
+    }
+
     /// Clicks twice, and says of the second click that it is one, as macOS does
     /// for a mouse.
     public static func doubleClick(at point: CGPoint) async throws {

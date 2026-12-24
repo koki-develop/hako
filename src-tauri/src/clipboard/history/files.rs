@@ -5,13 +5,14 @@
 //! No Tauri types.
 
 use std::collections::HashSet;
-use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+
+use super::key::{hex, random_bytes};
 
 /// The key of one file.
 pub type Key = [u8; 32];
@@ -25,24 +26,13 @@ pub struct Sealed {
 
 impl Sealed {
     pub fn new(mut data: Vec<u8>) -> Result<Sealed, String> {
-        let mut key = Key::default();
-        random(&mut key)?;
+        let key: Key = random_bytes()?;
         cipher(&key)?
             .seal_in_place_append_tag(nonce(), Aad::empty(), &mut data)
             .map_err(|_| "could not encrypt an image".to_owned())?;
-        let mut bytes = [0; 16];
-        random(&mut bytes)?;
-        let mut name = String::new();
-        for byte in bytes {
-            // Writing to a String does not fail.
-            let _ = write!(name, "{byte:02x}");
-        }
+        let name = hex(&random_bytes::<16>()?);
         Ok(Sealed { name, key, data })
     }
-}
-
-fn random(bytes: &mut [u8]) -> Result<(), String> {
-    getrandom::fill(bytes).map_err(|error| format!("could not make a key: {error}"))
 }
 
 fn cipher(key: &Key) -> Result<LessSafeKey, String> {
@@ -134,5 +124,18 @@ mod tests {
         assert_ne!(one.key, other.key);
         assert_ne!(one.name, other.name);
         assert_ne!(one.data, other.data);
+    }
+
+    #[test]
+    fn there_is_nothing_to_delete_before_the_first_image() {
+        let folder = Folder::new();
+        let files = Files::new(folder.join("images"));
+
+        files.keep_only(&HashSet::new()).unwrap();
+        assert!(!folder.join("images").exists());
+
+        // A folder that cannot be read is another matter.
+        fs::write(folder.join("images"), "").unwrap();
+        assert!(files.keep_only(&HashSet::new()).is_err());
     }
 }
