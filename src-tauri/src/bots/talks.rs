@@ -407,6 +407,8 @@ impl Talks {
     /// the Bot was not opened.
     pub fn say(&self, id: &str, text: &str, answers: bool) -> io::Result<bool> {
         let said = new_uuid()?;
+        // Claude Code reads a command only once the answer it works on is over.
+        let answers = answers && !text.starts_with('/');
         let is_said = self.act(id, |talk, ask| {
             let answered = if answers {
                 mem::take(&mut talk.asks)
@@ -460,14 +462,28 @@ impl Talks {
         let asked = new_uuid()?;
         self.act(id, |talk, ask| match talk.stage {
             Stage::On if talk.is_at_work() => {
-                // Before it, as a command would not count as refused after it.
+                // Claude Code could go on with the queue once it has an answer. The last
+                // one goes back first, as each comes above what is in the box.
+                let mut changes = Vec::new();
+                if !talk.asks.is_empty() {
+                    for (at, text) in talk.waiting.queue().to_vec().iter().enumerate().rev() {
+                        let request = format!("{asked}-{at}");
+                        let (line, back) = talk.waiting.take_one(&text.id, true, request);
+                        if let Some(line) = line {
+                            ask(Ask::Send { line });
+                        }
+                        changes.extend(talk.get_back(back));
+                    }
+                }
+                // Before it stops, as a command would not count as refused after that.
                 for question in mem::take(&mut talk.asks) {
                     let line = question.answer(&Answer::No);
                     ask(Ask::Send { line });
                 }
                 let (line, back) = talk.waiting.stop(asked);
                 ask(Ask::Send { line });
-                talk.get_back(back)
+                changes.extend(talk.get_back(back));
+                changes
             }
             Stage::Preparing => {
                 let back = talk.waiting.take_all();
@@ -2184,8 +2200,8 @@ mod tests {
         asks("3");
         asks("4");
         assert!(asked("3"));
-        assert!(hako.say("まだ"));
-        assert_eq!(hako.sent().1, "まだ");
+        assert!(hako.say("まだ") && hako.reply("/clear"));
+        assert_eq!([hako.sent().1, hako.sent().1], ["まだ", "/clear"]);
         assert_eq!(row().asks, Some(About::Run));
         assert!(hako.reply("やめて"));
         assert_eq!(hako.sent().1, "やめて");
@@ -2273,8 +2289,16 @@ mod tests {
             &hear,
             r#"{"type":"control_request","request_id":"1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}"#,
         );
+        assert!(hako.say("一") && hako.say("二"));
+        let ids = [hako.sent().0, hako.sent().0];
         hako.talks.stop(&hako.bot.id).unwrap();
-        for expected in [r#""behavior":"deny""#, r#""subtype":"interrupt""#] {
+        let expected = [
+            &ids[1],
+            &ids[0],
+            r#""behavior":"deny""#,
+            r#""subtype":"interrupt""#,
+        ];
+        for expected in expected {
             let Ask::Send { line } = hako.asked() else {
                 panic!();
             };
