@@ -8,8 +8,12 @@ import { isComposing } from "../keys";
 export function enter(frame: Element | null | undefined): boolean {
   const yes = frame?.querySelector<HTMLElement>(".yes:enabled");
   const to = yes ?? frame?.querySelector("textarea");
-  to?.focus();
-  return !!to;
+  if (!frame || !to) return false;
+  // Out from behind the box to write in, which it can be below. Of one that is higher
+  // than the window, at least where the keyboard is.
+  for (const seen of [frame, to]) seen.scrollIntoView({ block: "nearest" });
+  to.focus({ preventScroll: true });
+  return true;
 }
 
 // Whether there is another line in this direction from where the user writes.
@@ -28,7 +32,10 @@ export function go(event: KeyboardEvent<HTMLElement>, onBack: () => void) {
   const { currentTarget: frame, target, key } = event;
   const step = { ArrowUp: -1, ArrowDown: 1 }[key];
   if (step && target instanceof HTMLTextAreaElement && hasLine(target, step)) return;
-  const answers = (target as Element).closest(".choices")?.querySelectorAll("button");
+  // Below what there is to choose are no two answers.
+  const isChoice = frame.querySelector(".options") !== null;
+  const row = isChoice ? null : (target as Element).closest(".choices");
+  const answers = row?.querySelectorAll("button");
   if (key === "ArrowUp") enter(frame.previousElementSibling);
   else if (key === "Escape") onBack();
   else if (key === "ArrowDown") {

@@ -56,7 +56,9 @@ export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: Ch
     // The keys go through the lines of what is written first.
     if (at instanceof HTMLTextAreaElement && hasLine(at, step)) return;
     const rows = rowsOf(all.current!);
-    const to = rows[rows.indexOf(at as HTMLElement) + step];
+    // The buttons that turn the page are next to the last line.
+    const from = rows.includes(at as HTMLElement) ? rows.indexOf(at as HTMLElement) : rows.length;
+    const to = rows[from + step];
     // Else it goes out of the frame.
     if (!to) return;
     event.preventDefault();

@@ -14,14 +14,7 @@ import {
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
 import { sentence, wish } from "./asks";
-import {
-  type Answer,
-  type Item,
-  outputOfStep,
-  type Part,
-  type Question,
-  type WorkerAsks,
-} from "./backend";
+import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
@@ -83,7 +76,18 @@ export function Conversation({
   // `rest` is how far there was to go down.
   const seen = useRef({ first: "", height: 0, top: 0, rest: 0 });
 
-  const hasOwn = question !== null;
+  const own = question?.id;
+  const workers = talk.asking.map(({ question }) => question.id);
+  // Which workers waited when the Bot began to ask, and whether others came since. Those
+  // come below what the user answers, without a move.
+  const waited = useRef({ own, workers });
+  const cameLater = useRef(false);
+  useLayoutEffect(() => {
+    if (waited.current.own !== own) waited.current = { own, workers };
+    const isNew = (id: string) => !waited.current.workers.includes(id);
+    cameLater.current = own !== undefined && workers.some(isNew);
+  });
+
   // How far there is to go down: to the end, or to a question that would not show as it
   // goes further. Less than nothing where the user reads on below that.
   const restOf = useCallback(() => {
@@ -91,14 +95,12 @@ export function Conversation({
     let to = scrollHeight - clientHeight;
     const all = frames.current?.children;
     if (all) {
-      // The one of the Bot, below which the others come without a move, or the lowest.
-      const frame = (hasOwn ? all[0] : all[all.length - 1]) as HTMLElement;
-      const last = all[all.length - 1] as HTMLElement;
-      to -= bottomOf(last) - bottomOf(frame);
-      to = Math.min(to, frame.offsetTop - OVER);
+      const [first, last] = [all[0], all[all.length - 1]] as HTMLElement[];
+      if (cameLater.current) to -= bottomOf(last) - bottomOf(first);
+      to = Math.min(to, (own === undefined ? last : first).offsetTop - OVER);
     }
     return to - scrollTop;
-  }, [frames, hasOwn]);
+  }, [frames, own]);
   const goDown = useCallback(() => {
     const rest = restOf();
     if (rest > 0) view.current!.scrollTop += rest;
@@ -166,7 +168,7 @@ export function Conversation({
   const asking = [...(question ? [question] : []), ...talk.asking.map(({ question }) => question)];
   const chosen = question ? choosings[question.item ?? question.id]?.choosing : undefined;
   // Another page is not as high.
-  const order = [...asking.map(({ id }) => id), chosen?.page].join();
+  const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const work = workOf(talk, atWork);
   return (
@@ -234,17 +236,17 @@ export function Conversation({
       </div>
       <ReadOut text={plain(lastAnswer(talk.items))} />
       <ReadOut text={question ? sentence(question.about) : ""} />
-      <ReadOut text={waits(talk.asking)} />
+      <div className="read-out" role="log">
+        {[...talk.asking].reverse().map(({ title, question }) => (
+          <p key={question.id}>{`「${title}」${wish(question.about)}`}</p>
+        ))}
+      </div>
     </div>
   );
 }
 
 function bottomOf({ offsetTop, offsetHeight }: HTMLElement): number {
   return offsetTop + offsetHeight;
-}
-
-function waits([newest]: WorkerAsks[]): string {
-  return newest ? `「${newest.title}」${wish(newest.question.about)}` : "";
 }
 
 // VoiceOver reads each answer out once it is there whole, and what the Bot asks.

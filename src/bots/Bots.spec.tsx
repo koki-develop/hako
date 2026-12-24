@@ -44,6 +44,7 @@ const step = (id: string, tool: Tool, end: object | null = {}): Item => {
 
 let calls: Call[];
 let outputs: Record<string, Output>;
+const scrollIntoView = vi.fn();
 let begin: Begin;
 let kept: Record<string, Item[]>;
 let takes: boolean | Promise<boolean>;
@@ -51,6 +52,9 @@ let earlier: Item[][];
 let news: Channel<News>;
 
 beforeEach(() => {
+  // There is nothing to scroll in jsdom.
+  Element.prototype.scrollIntoView = scrollIntoView;
+  scrollIntoView.mockClear();
   calls = [];
   begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {}, choosings: {} };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
@@ -624,6 +628,8 @@ test("shows what the workers wait for below all else, each answered on its own",
   const yes = () => screen.getAllByRole("button", { name: "許可" });
   fireEvent.keyDown(box(), { key: "ArrowUp" });
   expect(document.activeElement).toBe(yes()[2]);
+  // It can be behind the box to write in.
+  expect(scrollIntoView.mock.contexts).toEqual([screen.getAllByRole("form")[2], yes()[2]]);
   fireEvent.keyDown(yes()[2], { key: "ArrowUp" });
   expect(document.activeElement).toBe(yes()[1]);
   fireEvent.keyDown(yes()[1], { key: "ArrowDown" });
@@ -742,3 +748,18 @@ test("the keys stay in what is written while a worker waits below it", async () 
   await settle();
   expect(document.activeElement).toBe(box());
 });
+
+test("chooses and sends at once, as nothing moved", async () => {
+  await start();
+  const one = { ...choices, shown: { ...choices.shown, questions: [question("色は？")] } };
+  await asks(one as Question);
+  await later();
+  fireEvent.click(screen.getByRole("radio", { name: "青" }), { detail: 1 });
+  fireEvent.click(screen.getAllByRole("button", { name: "送信" })[0], { detail: 1 });
+  await settle();
+  expect(callsOf("answer_bot")).toMatchObject([{ answer: { value: [["青"]] } }]);
+});
+
+function question(question: string) {
+  return { question, several: false, options: [{ label: "青", description: null }] };
+}

@@ -547,6 +547,20 @@ fn tells_the_bot_what_the_user_did_not_allow() {
     assert!(text.contains(r#"Bash {"command":"push"}"#), "{text}");
 }
 
+/// The Bot had said something to it in the meantime.
+#[test]
+fn tells_the_bot_what_the_user_did_not_allow_when_the_worker_goes_on() {
+    let host = Hako::with(&[("a", ASKS)], &format!("answers ok\n{LISTENS}"));
+    host.line("bot/w1", "requires_action");
+    allow(&host, "deny");
+    let (text, wakes) = host.letter();
+    assert!(text.contains("state=\"done\"") && wakes, "{text}");
+    assert!(
+        text.contains(r#"<note>The user did not allow this: Bash {"command":"push"}</note>"#),
+        "{text}"
+    );
+}
+
 #[test]
 fn does_not_tell_the_bot_of_a_question_that_is_gone() {
     for then in [
