@@ -80,16 +80,20 @@ export function Conversation({
   const column = useRef<HTMLDivElement>(null);
   // Whether it goes down with what comes. Not while the user reads what is above.
   const follows = useRef(true);
-  const seen = useRef({ first: "", height: 0, top: 0 });
+  // `rest` is how far there was to go down.
+  const seen = useRef({ first: "", height: 0, top: 0, rest: 0 });
 
-  // Where it goes down to: the end, or a question that would not show as it goes further.
-  const goDown = useCallback(() => {
-    const box = view.current!;
+  // How far there is to go down: to the end, or to a question that would not show as it
+  // goes further. Less than nothing where the user reads on below that.
+  const restOf = useCallback(() => {
+    const { scrollTop, scrollHeight, clientHeight } = view.current!;
     const top = frame.current ? frame.current.offsetTop - OVER : Infinity;
-    // Not back up from where the user reads on.
-    const now = Math.max(box.scrollTop, Math.min(box.scrollHeight - box.clientHeight, top));
-    if (box.scrollTop !== now) box.scrollTop = now;
+    return Math.min(scrollHeight - clientHeight, top) - scrollTop;
   }, [frame]);
+  const goDown = useCallback(() => {
+    const rest = restOf();
+    if (rest > 0) view.current!.scrollTop += rest;
+  }, [restOf]);
 
   useLayoutEffect(() => {
     follows.current = true;
@@ -97,8 +101,7 @@ export function Conversation({
 
   // Opening something stops it, though the bottom may be in sight all the same.
   useLayoutEffect(() => {
-    const { height, top } = seen.current;
-    if (height - view.current!.clientHeight - top <= NEAR) follows.current = true;
+    if (seen.current.rest <= NEAR) follows.current = true;
   }, [talk]);
 
   // What was there stays where it is when something comes above it.
@@ -109,7 +112,7 @@ export function Conversation({
     else if (first !== seen.current.first) {
       box.scrollTop += box.scrollHeight - seen.current.height;
     }
-    seen.current = { first, height: box.scrollHeight, top: box.scrollTop };
+    seen.current = { first, height: box.scrollHeight, top: box.scrollTop, rest: restOf() };
     // Also when there is too little to scroll, as not everything is shown.
     if (box.scrollTop < ABOVE) onNearTop();
   });
@@ -120,19 +123,20 @@ export function Conversation({
     const box = view.current!;
     const observer = new ResizeObserver(() => {
       if (follows.current) goDown();
-      seen.current.height = box.scrollHeight;
+      Object.assign(seen.current, { height: box.scrollHeight, rest: restOf() });
     });
     observer.observe(box);
     observer.observe(column.current!);
     return () => observer.disconnect();
-  }, [goDown]);
+  }, [goDown, restOf]);
 
   const onScroll = () => {
-    const { scrollTop, scrollHeight, clientHeight } = view.current!;
+    const { scrollTop } = view.current!;
+    const rest = restOf();
     // More can have come below since it went to the bottom, which is not the user.
-    if (scrollHeight - clientHeight - scrollTop <= NEAR) follows.current = true;
+    if (rest <= NEAR) follows.current = true;
     else if (scrollTop < seen.current.top) follows.current = false;
-    seen.current.top = scrollTop;
+    Object.assign(seen.current, { top: scrollTop, rest });
     if (scrollTop < ABOVE) onNearTop();
   };
 
