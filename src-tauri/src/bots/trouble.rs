@@ -107,7 +107,6 @@ impl Trouble {
     pub fn no_conversation(why: String) -> Trouble {
         Trouble {
             says: "会話の記録を読めませんでした。",
-            short: "記録を読めませんでした。",
             why: said(why),
             goes_on: AGAIN,
             ..Trouble::default()

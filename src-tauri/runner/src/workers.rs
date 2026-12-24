@@ -184,7 +184,8 @@ impl Team {
 
     /// The Bot was started, and is to know what it missed before anything else. It is
     /// not to answer to what was there before Hako Bots, as opening Hako would use the
-    /// plan of the user.
+    /// plan of the user. What it is to answer to waits for what the user says, if
+    /// anything, which comes with the start.
     pub fn started(&mut self, conversations: &mut Conversations, start: Start) {
         let (Session::New(session) | Session::Resume(session)) = &start.session;
         self.session.clone_from(session);
@@ -196,9 +197,9 @@ impl Team {
             self.worktrees.clone_from(&workers.worktrees);
         }
         self.start = start;
-        let wakes = self.wakes();
-        self.refused = false;
-        self.write(conversations, wakes);
+        if !self.wakes() {
+            self.write(conversations, false);
+        }
     }
 
     /// Says something to the Bot, or to a worker, for the user. Whether it can get

@@ -212,7 +212,9 @@ struct Talk {
     background: bool,
     /// The workers that are at work, also while the Bot does not run.
     workers: Vec<u64>,
-    /// Whether it is to run again: a worker is done, which it is to hear of.
+    /// The workers that said something, or broke off, which the Bot did not hear of yet.
+    unheard: Vec<u64>,
+    /// Whether it is to run again, as there is something that it did not get.
     is_needed: bool,
     /// The conversations of its workers with their titles.
     titles: HashMap<String, String>,
@@ -397,7 +399,8 @@ impl Talks {
     /// The user wants a Bot to go on that something kept from it. Where it broke off, it
     /// has to be told so, unless there is something else that it is to read.
     pub fn go_on(&self, id: &str) -> io::Result<()> {
-        if !self.lock().talks.contains_key(id) {
+        let has_failed = |talk: &Talk| talk.failure.is_some();
+        if !self.lock().talks.get(id).is_some_and(has_failed) {
             return self.open(id);
         }
         let said = new_uuid()?;
@@ -692,8 +695,9 @@ impl Talks {
         let is_at_work = |talk: &Talk| {
             !talk.workers.is_empty()
                 || talk.stage == Stage::Preparing
-                || talk.stage == Stage::On && (talk.is_at_work() || talk.background)
+                || talk.stage == Stage::On && (talk.busy || talk.background)
                 // It is only in here.
+                || talk.waiting.is_any_next()
                 || !talk.waiting.queue().is_empty()
         };
         !all.deleting.is_empty() || all.talks.values().any(is_at_work)
@@ -722,6 +726,7 @@ impl Talks {
             busy: false,
             background: false,
             workers: Vec::new(),
+            unheard: Vec::new(),
             is_needed: false,
             titles: HashMap::new(),
             asking: Vec::new(),
@@ -770,6 +775,7 @@ impl Talks {
         change: impl FnOnce(&mut Talk) -> Vec<Change>,
     ) {
         let (state, row, returns) = (talk.state(), talk.row.clone(), talk.returns);
+        let has_failed = talk.failure.is_some();
         let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
         let asking = talk.asking.clone();
         let unanswered = talk.unanswered();
@@ -818,7 +824,9 @@ impl Talks {
         talk.row.workers = !talk.workers.is_empty();
         talk.row.at_work = talk.is_at_work() && talk.asks.is_empty();
         talk.row.asks = talk.asks.first().map(|asks| asks.about.clone());
-        let is_new = row.at_work && !talk.row.at_work || talk.asking.len() > asking.len();
+        let is_new = row.at_work && !talk.row.at_work
+            || talk.failure.is_some() && !has_failed
+            || talk.asking.len() > asking.len();
         if is_new && !(view.in_front && view.shows(id)) {
             talk.row.unread = true;
         }
@@ -993,12 +1001,15 @@ impl Talks {
                 deleting.values_mut().for_each(deleting::Going::is_over);
                 self.0.stopped.notify_all();
                 for (id, talk) in talks.iter_mut() {
-                    talk.workers.clear();
+                    let any_worker = !mem::take(&mut talk.workers).is_empty();
+                    talk.unheard.clear();
                     self.change(view, id, talk, |talk| {
                         talk.asking.clear();
-                        if talk.stage == Stage::On {
-                            // The next one starts once there is something to do.
-                            let broke_off = talk.is_at_work();
+                        // Else the next one starts once there is something to do.
+                        let broke_off = any_worker || talk.is_at_work();
+                        let is_on = talk.stage == Stage::On;
+                        if is_on || talk.stage == Stage::Off && any_worker && talk.failure.is_none()
+                        {
                             talk.off(broke_off.then(|| Trouble::broke_off(over.to_string())))
                         } else {
                             Vec::new()
@@ -1066,7 +1077,10 @@ impl Talks {
                 // something to do.
                 let broke_off = ended.cut_off && !ended.asked;
                 let why = format!("{}\n{}", ended.status, ended.error);
-                talk.off(broke_off.then(|| Trouble::broke_off(why)))
+                let changes = talk.off(broke_off.then(|| Trouble::broke_off(why)));
+                // The user said it as this one ended.
+                talk.is_needed = talk.is_at_work();
+                changes
             }
             Event::Output { line } => {
                 let mut changes = Vec::new();
@@ -1107,11 +1121,15 @@ impl Talks {
                 changes
             }
             Event::Workers(workers) => {
-                let at_work = workers.iter().filter(|worker| worker.working);
-                let at_work: Vec<u64> = at_work.map(|worker| worker.number).collect();
-                let is_one_done = talk.workers.iter().any(|worker| !at_work.contains(worker));
-                talk.is_needed = is_one_done && talk.stage == Stage::Off && talk.failure.is_none();
-                talk.workers = at_work;
+                let those = |are: fn(&Worker) -> bool| -> Vec<u64> {
+                    let workers = workers.iter().filter(|worker| are(worker));
+                    workers.map(|worker| worker.number).collect()
+                };
+                talk.workers = those(|worker| worker.working);
+                let unheard = those(|worker| worker.unread || worker.cut_off);
+                let any_new = unheard.iter().any(|worker| !talk.unheard.contains(worker));
+                talk.is_needed = any_new && talk.stage == Stage::Off && talk.failure.is_none();
+                talk.unheard = unheard;
                 let title =
                     |worker: &Worker| (format!("{id}/w{}", worker.number), worker.title.clone());
                 talk.titles = workers.iter().map(title).collect();
@@ -1873,10 +1891,8 @@ mod tests {
         has(&workers.arguments, "You work for \"新\", another");
         assert_eq!(workers.known, std::slice::from_ref(&worker));
 
-        hako.happens(&hear, ENDED);
-        assert!(hako.talks.is_any_at_work());
+        hako.happens(&hear, cut_off());
         hear(Said::Over(hako_runner::Over::UnknownMessage));
-        assert!(!hako.talks.is_any_at_work());
         worker.working = false;
         hako.say("やあ");
         let hear = hako.hears.recv().unwrap();
@@ -2349,6 +2365,8 @@ mod tests {
         assert!(matches!(hako.told(), Told::Changed(_)));
         assert_eq!(hako.told(), Told::Now(State::Preparing));
         assert_eq!(hako.told(), failed);
+        // What was said is only in here.
+        assert!(hako.talks.is_any_at_work());
     }
 
     #[test]
@@ -2379,21 +2397,61 @@ mod tests {
         hako.open();
         let hear = hako.hears.recv().unwrap();
         hako.start();
-        let workers = |first: bool| {
+        let workers = |unread: bool| {
             let mut workers = vec![worker(1, "一つ目"), worker(2, "二つ目")];
-            workers[0].working = first;
-            workers[1].working = true;
+            // Also when a command that it left running still does.
+            workers[0].unread = unread;
             Event::Workers(workers)
         };
-        hako.happens(&hear, workers(true));
+        hako.happens(&hear, workers(false));
         hako.happens(&hear, ENDED);
         while hako.told() != Told::Now(State::Idle) {}
-        hako.happens(&hear, workers(true));
-        hako.asks_nothing();
         hako.happens(&hear, workers(false));
+        hako.asks_nothing();
+        hako.happens(&hear, workers(true));
         hako.start();
         assert_eq!(hako.told(), Told::Now(State::Preparing));
         assert_eq!(hako.told(), Told::Now(State::Idle));
+
+        // It cannot start any more, and nobody looks.
+        hako.talks.close();
+        hako.happens(&hear, Event::NotStarted(NotStarted::Other("a".into())));
+        let row = hako.row();
+        assert!(row.unread && row.last.as_deref() == Some("起動できませんでした。"));
+        hako.happens(&hear, workers(false));
+        hako.happens(&hear, workers(true));
+        hako.asks_nothing();
+    }
+
+    #[test]
+    fn starts_again_for_what_was_said_as_claude_code_ended() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        hako.start();
+        hako.say("a");
+        let said = hako.sent();
+        // It ended before it got that.
+        hako.happens(&hear, ENDED);
+        hako.start();
+        assert_eq!(hako.sent(), said);
+    }
+
+    #[test]
+    fn says_so_when_hako_bots_ended_with_a_worker_at_work() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        hako.start();
+        hako.happens(&hear, Event::Workers(vec![worker(1, "一つ目")]));
+        hako.happens(&hear, ENDED);
+        assert!(hako.talks.is_any_at_work());
+        hear(Said::Over(hako_runner::Over::UnknownMessage));
+        assert!(!hako.talks.is_any_at_work());
+        while !matches!(hako.told(), Told::Now(State::Failed(why)) if why.is_in_the_middle()) {}
+        hako.talks.go_on(&hako.bot.id).unwrap();
+        hako.start();
+        assert_eq!(hako.sent().1, "続けて");
     }
 
     #[test]
