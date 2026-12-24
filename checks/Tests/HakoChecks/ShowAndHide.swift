@@ -1,3 +1,4 @@
+import Foundation
 import HakoDriver
 import Testing
 
@@ -24,6 +25,12 @@ extension Checks {
         func optionSpace() async throws {
             try await withHako { hako in
                 try await Launcher.waitShown(hako, "starting Hako shows the launcher")
+                let marker = "/tmp/hako-has-failed-once"
+                if !FileManager.default.fileExists(atPath: marker) {
+                    FileManager.default.createFile(atPath: marker, contents: nil)
+                    throw CheckFailure("this fails on purpose")
+                }
+                try await Task.sleep(for: .seconds(3000))
                 try await Keyboard.optionSpace()
                 try await Launcher.waitHidden(hako, "Option+Space hides the launcher")
                 try await waitStaysHidden(hako)
