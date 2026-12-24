@@ -1,12 +1,14 @@
 //! One conversation: its process, while it runs, and what happened in it.
 
 use std::mem;
+use std::path::PathBuf;
 
 use serde_json::Value;
 
 use crate::claude::{self, Says, State};
+use crate::keep::Keeper;
 use crate::kept::Kept;
-use crate::messages::{Ended, Event, NotStarted, Numbered, Start, Unread, What};
+use crate::messages::{Ended, Event, NotStarted, Numbered, Session, Start, Unread, What};
 use crate::process::{Output, Process};
 
 #[derive(Default)]
@@ -36,6 +38,21 @@ struct Run {
     /// How it was doing when it was asked to stop. It says that all is done
     /// while it stops.
     asked: Option<AtWork>,
+    file: Option<File>,
+}
+
+/// What keeps the conversation from being deleted, when it is not to be.
+struct File {
+    keeper: Keeper,
+    logs: PathBuf,
+    /// The current one. `/clear` makes another.
+    session: String,
+}
+
+impl File {
+    fn keep(&self) {
+        self.keeper.keep(&self.logs, &self.session);
+    }
 }
 
 enum Phase {
@@ -61,7 +78,20 @@ impl Conversation {
         self.run.is_some()
     }
 
-    pub fn started(&mut self, process: Process, start: &Start) {
+    pub fn started(&mut self, process: Process, start: &Start, keeper: &Keeper) {
+        let file = start.keep.as_ref().map(|keep| {
+            for session in &keep.earlier {
+                keeper.keep(&keep.logs, session);
+            }
+            let (Session::New(session) | Session::Resume(session)) = &start.session;
+            let file = File {
+                keeper: keeper.clone(),
+                logs: keep.logs.clone(),
+                session: session.clone(),
+            };
+            file.keep();
+            file
+        });
         process.send(claude::settings_question());
         self.run = Some(Run {
             process,
@@ -70,6 +100,7 @@ impl Conversation {
             unanswered: Vec::new(),
             answered: Vec::new(),
             asked: None,
+            file,
         });
     }
 
@@ -193,9 +224,18 @@ impl Conversation {
             run.answered.swap_remove(at);
             return (None, Some(News::Says(Says::GotAnswer(id))));
         }
+        let session = matches!(says, Some(Says::Is(_)))
+            .then(|| claude::session(&line))
+            .flatten();
         let numbered = self.kept.add(Event::Output { line });
         match &says {
-            Some(Says::Is(state)) => run.at_work.busy = *state != State::Idle,
+            Some(Says::Is(state)) => {
+                run.at_work.busy = *state != State::Idle;
+                if let (Some(file), Some(session)) = (&mut run.file, session) {
+                    file.session = session;
+                    file.keep();
+                }
+            }
             Some(Says::Background(runs)) => run.at_work.background = *runs,
             Some(Says::Began(id) | Says::Dropped(id)) => {
                 run.at_work.unreached.retain(|said| said != id);
@@ -230,6 +270,9 @@ impl Conversation {
     fn closed(&mut self, error: String) -> Option<Event> {
         let run = self.run.take()?;
         let status = run.process.end();
+        if let Some(file) = &run.file {
+            file.keep();
+        }
         Some(match run.phase {
             Phase::Refused(why) => Event::NotStarted(why),
             Phase::Starting(_) if run.asked.is_none() => {

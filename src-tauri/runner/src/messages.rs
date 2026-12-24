@@ -89,7 +89,9 @@ pub struct Start {
     pub arguments: Vec<String>,
     /// What a Bot needs to have workers. A conversation without it gets no tools
     /// of Hako.
-    pub workers: Option<Workers>,
+    pub workers: Option<Box<Workers>>,
+    /// Else Claude Code deletes it when nobody goes on with it for a month.
+    pub keep: Option<Keep>,
 }
 
 /// The workers of a Bot. The conversation of the third one is `<Bot>/w3`.
@@ -133,6 +135,15 @@ pub struct Worker {
     pub unread: bool,
     /// The Bot is done with it.
     pub stopped: bool,
+}
+
+/// A conversation that Claude Code is not to delete.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Keep {
+    /// The folder where Claude Code keeps its conversations (`projects`).
+    pub logs: PathBuf,
+    /// The ones before it, which `/clear` ended, by their IDs in Claude Code.
+    pub earlier: Vec<String>,
 }
 
 /// The conversation as Claude Code knows it, by the ID it has there, a UUID.

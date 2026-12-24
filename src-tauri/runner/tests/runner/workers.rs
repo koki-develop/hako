@@ -37,12 +37,12 @@ fn bot(host: &Host, script: &str, known: Vec<Worker>) -> Start {
     };
     Start {
         session,
-        workers: Some(Workers {
+        workers: Some(Box::new(Workers {
             arguments: vec!["--model".into(), "opus".into()],
             logs: host.folder().join("projects"),
             worktrees: host.folder().join("worktrees"),
             known,
-        }),
+        })),
         ..host.fake(script)
     }
 }

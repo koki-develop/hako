@@ -23,6 +23,7 @@ use crate::Input;
 use crate::claude::{self, Answered, Says, State};
 use crate::conversation::{Conversation, News};
 use crate::conversations::Conversations;
+use crate::keep;
 use crate::mcp::{self, Asks, Task, Tool};
 use crate::messages::{Ended, Event, NotStarted, Session, Start, Worker, Workers};
 use crate::worktree;
@@ -717,6 +718,7 @@ impl Team {
             session,
             arguments,
             workers: None,
+            keep: None,
         }
     }
 
@@ -956,21 +958,10 @@ impl Team {
     /// The files that Claude Code keeps the conversations of a worker in. They
     /// are looked for: the name of the folder of each is its own business.
     fn logs_of(&self, worker: &Worker) -> Vec<PathBuf> {
-        let folders: Vec<PathBuf> = fs::read_dir(&self.logs)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|folder| folder.path())
-            .collect();
         worker
             .sessions
             .iter()
-            .flat_map(|session| {
-                folders
-                    .iter()
-                    .map(move |folder| folder.join(format!("{session}.jsonl")))
-            })
-            .filter(|log| log.exists())
+            .filter_map(|session| keep::find(&self.logs, session).ok().flatten())
             .collect()
     }
 

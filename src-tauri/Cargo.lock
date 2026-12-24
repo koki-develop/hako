@@ -1271,6 +1271,7 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-updater",
  "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]

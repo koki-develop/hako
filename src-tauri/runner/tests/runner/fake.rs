@@ -1,10 +1,12 @@
 //! With a fake Claude Code, which can be made to do what the real one does only
 //! now and then.
 
-use std::time::{Duration, Instant};
+use std::fs::File;
+use std::time::{Duration, Instant, SystemTime};
 
 use hako_runner::messages::{
-    Ask, Ended, Event, INITIALIZED, NotStarted, Numbered, Session, Start, Unread, What, Workers,
+    Ask, Ended, Event, INITIALIZED, Keep, NotStarted, Numbered, Session, Start, Unread, What,
+    Workers,
 };
 use serde_json::{Value, json};
 
@@ -295,12 +297,12 @@ fn asks_again_until_it_is_answered() {
 
 #[test]
 fn begins_with_the_tools_of_hako_only_when_it_is_to_have_them() {
-    let workers = Workers {
+    let workers = Box::new(Workers {
         arguments: Vec::new(),
         logs: "/".into(),
         worktrees: "/".into(),
         known: Vec::new(),
-    };
+    });
     for (workers, servers) in [(Some(workers), json!(["hako"])), (None, json!([]))] {
         let host = Host::new();
         host.ask(Ask::Start(Start {
@@ -519,4 +521,88 @@ fn runs_conversations_beside_each_other() {
     assert_eq!(of_the_other.conversation, "other");
     assert_eq!(of_the_other.what, What::NotRunning);
     assert!(matches!(host.next(), What::CaughtUp { running: true, .. }));
+}
+
+/// How many days from now the file of a conversation is, by its time.
+fn ahead(host: &Host, session: &str) -> i64 {
+    let file = host.folder().join(format!("logs/-a/{session}.jsonl"));
+    let time = file.metadata().unwrap().modified().unwrap();
+    match time.duration_since(SystemTime::now()) {
+        Ok(ahead) => (ahead.as_secs() / 86400).cast_signed(),
+        Err(error) => -(error.duration().as_secs() / 86400).cast_signed(),
+    }
+}
+
+/// It keeps conversations as Claude Code does, and writes once more as it ends.
+#[test]
+fn has_claude_code_keep_the_conversations_it_is_told_to() {
+    let host = Host::new();
+    let old = SystemTime::now() - Duration::from_secs(29 * 86400);
+    for session in ["earlier", "theirs"] {
+        host.write(&format!("logs/-a/{session}.jsonl"), "");
+        let file = File::open(host.folder().join(format!("logs/-a/{session}.jsonl")));
+        file.unwrap().set_modified(old).unwrap();
+    }
+    let start = host.fake(
+        r#"idle() { say "{\"type\":\"system\",\"subtype\":\"session_state_changed\",\"state\":\"idle\",\"session_id\":\"$1\"}"; }
+        trap 'sleep 0.1; echo >>logs/-a/second.jsonl; exit' TERM
+        settings
+        echo >logs/-a/first.jsonl
+        idle first
+        read -r _
+        echo >logs/-a/second.jsonl
+        idle second
+        read -r _
+        echo >>logs/-a/second.jsonl
+        say written
+        while :; do sleep 0.1; done"#,
+    );
+    host.ask(Ask::Start(Start {
+        keep: Some(Keep {
+            logs: host.folder().join("logs"),
+            earlier: vec!["earlier".into(), "gone".into()],
+        }),
+        ..start
+    }));
+    host.line_with("first");
+    assert!(ahead(&host, "first") > 360);
+    assert!(ahead(&host, "earlier") > 360);
+
+    host.say("1", "/clear");
+    host.line_with("second");
+    assert!(ahead(&host, "second") > 360);
+    host.say("2", "x");
+    host.line_with("written");
+    assert_eq!(ahead(&host, "second"), 0);
+
+    host.ask(Ask::Stop);
+    host.end();
+    assert!(ahead(&host, "second") > 360);
+    assert!(ahead(&host, "first") > 360);
+    assert!(ahead(&host, "theirs") < -28);
+}
+
+#[test]
+fn keeps_the_conversations_when_hako_quits() {
+    let mut host = Host::new();
+    host.write("logs/-a/x", "");
+    let start = host.fake(&format!(
+        "trap 'echo >>logs/-a/{ID}.jsonl; exit' TERM
+        settings
+        echo >logs/-a/{ID}.jsonl
+        say written
+        while :; do sleep 0.1; done"
+    ));
+    let keep = Keep {
+        logs: host.folder().join("logs"),
+        earlier: vec![],
+    };
+    host.ask(Ask::Start(Start {
+        keep: Some(keep),
+        ..start
+    }));
+    host.line_with("written");
+    host.close();
+    host.over();
+    assert!(ahead(&host, ID) > 360);
 }
