@@ -1,6 +1,6 @@
 //! What several parts of Hako ask of macOS itself: which version it is, to
-//! open an address, which windows there are, a turn on the main thread, and to
-//! end a process that takes too long.
+//! open an address or show a file, which windows there are, a turn on the main
+//! thread, and to end a process that takes too long.
 
 mod platform;
 
@@ -13,7 +13,7 @@ use tauri::AppHandle;
 pub use platform::listed;
 #[cfg(feature = "bots")]
 pub use platform::open_file;
-pub use platform::{open_address, version};
+pub use platform::{open_address, show_in_finder, version};
 
 /// Does `work` on the main thread and waits for it, or gives nothing when Hako is
 /// quitting. Called on another thread, which holds nothing the main one waits for.

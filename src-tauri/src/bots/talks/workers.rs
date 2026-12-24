@@ -265,8 +265,8 @@ impl Talk {
         self.asks.clear();
         let (unread, back) = self.waiting.end();
         let mut changes = self.get_back(back);
-        for Text { id, text } in unread {
-            changes.extend(self.says(&id, &text));
+        for Text { id, parts } in unread {
+            changes.extend(self.says(&id, &parts));
         }
         changes
     }
@@ -289,13 +289,13 @@ impl Talk {
                 if let Some(heard) = hand.heard.iter().find(|heard| heard.id == id) {
                     conversation.tell(&id, &heard.text);
                 } else if let Some(text) = self.waiting.at_work_on(&id) {
-                    conversation.say(&id, &text.text);
+                    conversation.say(&id, &text.parts);
                 }
             }
             conversation.take(&line);
         }
         for text in self.waiting.shown() {
-            conversation.say(&text.id, &text.text);
+            conversation.say(&text.id, &text.parts);
         }
         for heard in hand
             .heard

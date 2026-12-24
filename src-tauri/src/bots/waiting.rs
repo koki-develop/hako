@@ -13,6 +13,8 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::said::{self, Part};
+
 #[derive(Default)]
 pub struct Waiting {
     /// In the conversation already.
@@ -36,7 +38,7 @@ pub struct Waiting {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Text {
     pub id: String,
-    pub text: String,
+    pub parts: Vec<Part>,
 }
 
 /// What Claude Code was asked and did not answer yet.
@@ -56,7 +58,7 @@ enum What {
 #[derive(Debug, Default, PartialEq)]
 pub struct Back {
     /// All of it for the box, in the order it was said.
-    pub text: Option<String>,
+    pub parts: Option<Vec<Part>>,
     /// The IDs of those that are no more in the conversation.
     pub shown: Vec<String>,
 }
@@ -78,7 +80,7 @@ impl Waiting {
 
     /// The user says something. False when it is in the queue, and is not part of the
     /// conversation yet.
-    pub fn say(&mut self, id: &str, text: &str, at_work: bool) -> bool {
+    pub fn say(&mut self, id: &str, parts: Vec<Part>, at_work: bool) -> bool {
         self.held = false;
         let is_shown = !at_work && self.queue.is_empty();
         let to = if is_shown {
@@ -88,7 +90,7 @@ impl Waiting {
         };
         to.push(Text {
             id: id.into(),
-            text: text.into(),
+            parts,
         });
         is_shown
     }
@@ -98,8 +100,9 @@ impl Waiting {
         self.held = false;
     }
 
-    /// What Claude Code is to be given now, in order.
-    pub fn give(&mut self) -> Vec<String> {
+    /// What Claude Code is to be given now, in order. `content` makes what it is given of
+    /// the parts.
+    pub fn give(&mut self, content: impl Fn(&[Part]) -> Value) -> Vec<String> {
         // What is in the conversation is said again in any case, and all after it.
         self.held &= self.shown.is_empty();
         let queue = if self.held { &[][..] } else { &self.queue };
@@ -109,7 +112,7 @@ impl Waiting {
             .inspect(|text| {
                 self.told.insert(text.id.clone());
             })
-            .map(|text| said(&text.id, &text.text))
+            .map(|text| line(&text.id, &content(&text.parts)))
             .collect()
     }
 
@@ -300,9 +303,9 @@ impl Waiting {
 /// All of them, which were in the conversation.
 fn joined(texts: Vec<Text>) -> Back {
     let shown = texts.iter().map(|text| text.id.clone()).collect();
-    let texts: Vec<_> = texts.into_iter().map(|text| text.text).collect();
+    let texts: Vec<_> = texts.into_iter().map(|text| text.parts).collect();
     Back {
-        text: (!texts.is_empty()).then(|| texts.join("\n")),
+        parts: (!texts.is_empty()).then(|| said::joined(texts)),
         shown,
     }
 }
@@ -323,11 +326,11 @@ fn ask(id: &str, request: Value) -> String {
     json!({"type": "control_request", "request_id": id, "request": request}).to_string()
 }
 
-fn said(id: &str, text: &str) -> String {
+fn line(id: &str, content: &Value) -> String {
     json!({
         "type": "user",
         "uuid": id,
-        "message": { "role": "user", "content": text },
+        "message": { "role": "user", "content": content },
         "parent_tool_use_id": null,
         // Without it, it is not certain that a person said it.
         "origin": { "kind": "human" },
@@ -345,14 +348,18 @@ mod tests {
         for id in ids {
             say(&mut waiting, id);
         }
-        waiting.give();
+        give(&mut waiting);
         waiting
+    }
+
+    fn give(waiting: &mut Waiting) -> Vec<String> {
+        waiting.give(|parts| said::content(parts, |_| None))
     }
 
     /// Each says its ID.
     fn say(waiting: &mut Waiting, id: &str) -> bool {
         let at_work = waiting.is_any_next();
-        waiting.say(id, id, at_work)
+        waiting.say(id, vec![id.into()], at_work)
     }
 
     fn queue(waiting: &Waiting) -> Vec<&str> {
@@ -370,7 +377,7 @@ mod tests {
 
     fn got(text: &str, shown: &[&str]) -> Back {
         Back {
-            text: Some(text.into()),
+            parts: Some(vec![text.into()]),
             shown: shown.iter().copied().map(String::from).collect(),
         }
     }
@@ -387,17 +394,17 @@ mod tests {
         let mut waiting = Waiting::default();
         assert!(say(&mut waiting, "a"));
         assert!(!say(&mut waiting, "b"));
-        assert!(!waiting.say("c", "c", true));
-        assert_eq!(ids(&waiting.give()), ["a", "b", "c"]);
-        assert_eq!(waiting.give(), [""; 0]);
+        assert!(!waiting.say("c", vec!["c".into()], true));
+        assert_eq!(ids(&give(&mut waiting)), ["a", "b", "c"]);
+        assert_eq!(give(&mut waiting), [""; 0]);
 
         assert_eq!(waiting.began("a"), None);
-        assert_eq!(waiting.began("b").unwrap().text, "b");
+        assert_eq!(waiting.began("b").unwrap().parts, ["b".into()]);
         // Claude Code says so more than once.
         assert_eq!(waiting.began("b"), None);
         assert_eq!(queue(&waiting), ["c"]);
         // One that is said when the Bot is done does not get ahead of the queue.
-        assert!(!waiting.say("d", "d", false));
+        assert!(!waiting.say("d", vec!["d".into()], false));
         assert_eq!(queue(&waiting), ["c", "d"]);
         waiting.began("c");
         waiting.began("d");
@@ -412,7 +419,7 @@ mod tests {
         assert_eq!(line["request"]["cancel_queued"], true);
         // Said and read after the stop.
         say(&mut waiting, "e");
-        waiting.give();
+        give(&mut waiting);
         assert!(waiting.began("b").is_some());
         let back = waiting.answered("r", &answer(&json!(["d", "a", "c"])));
         assert_eq!(back, got("a\nc\nd", &["a"]));
@@ -432,7 +439,7 @@ mod tests {
         assert_eq!(waiting.stop("r".into()).1, got("b\nc", &[]));
         // Said before it answers.
         say(&mut waiting, "d");
-        assert_eq!(ids(&waiting.give()), ["d"]);
+        assert_eq!(ids(&give(&mut waiting)), ["d"]);
         let back = waiting.answered("r", &answer(&json!([])));
         assert_eq!(back, Back::default());
         assert_eq!(queue(&waiting), [""; 0]);
@@ -487,7 +494,7 @@ mod tests {
         assert_eq!(waiting.ended(), got("d", &[]));
         assert_eq!(queue(&waiting), ["c"]);
 
-        waiting.give();
+        give(&mut waiting);
         waiting.stop("r3".into());
         assert_eq!(waiting.ended(), got("a\nc", &["a"]));
         assert!(!waiting.is_any_next());
@@ -503,18 +510,18 @@ mod tests {
         };
         let mut waiting = after(&["a", "b"]);
         assert!(!waiting.is_any_next());
-        assert_eq!(waiting.give(), [""; 0]);
+        assert_eq!(give(&mut waiting), [""; 0]);
         waiting.go_on();
-        assert_eq!(ids(&waiting.give()), ["b"]);
+        assert_eq!(ids(&give(&mut waiting)), ["b"]);
 
         let mut waiting = after(&["a", "b"]);
-        assert!(!waiting.say("c", "c", false));
-        assert_eq!(ids(&waiting.give()), ["b", "c"]);
+        assert!(!waiting.say("c", vec!["c".into()], false));
+        assert_eq!(ids(&give(&mut waiting)), ["b", "c"]);
 
         // What is in the conversation is said again in any case.
         let mut waiting = self::waiting(&["a", "b"]);
         waiting.ended();
-        assert_eq!(ids(&waiting.give()), ["a", "b"]);
+        assert_eq!(ids(&give(&mut waiting)), ["a", "b"]);
     }
 
     #[test]

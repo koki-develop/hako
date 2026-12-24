@@ -65,7 +65,7 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
     writing: "い",
     compacting: null,
     state: { type: "working" },
-    queue: [{ id: "8", text: "う" }],
+    queue: [{ id: "8", parts: [{ type: "text", value: "う" }] }],
     runs: RUNS,
     asking: [],
   };

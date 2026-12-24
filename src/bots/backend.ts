@@ -62,7 +62,16 @@ export type Output =
   | { type: "changes"; value: { created: boolean; hunks: Hunk[] } };
 export type Hunk = { oldStart: number; newStart: number; lines: string[] };
 
-export type Part = { type: "text"; value: string } | { type: "command"; value: string };
+// An image that the user attached. `path` is the file that it is from, if it is from one,
+// and the size is in pixels.
+export type Image = { id: string; path: string | null; width: number; height: number };
+
+// What the user says is in parts, in their order. The path of a folder ends with a slash.
+export type Part =
+  | { type: "text"; value: string }
+  | { type: "command"; value: string }
+  | { type: "image"; value: Image }
+  | { type: "file"; value: { path: string } };
 
 export type What =
   | { type: "said"; parts: Part[] }
@@ -152,7 +161,7 @@ export type State =
   | { type: "stopped" };
 
 // What the user said to a Bot at work, which it did not read yet.
-export type Waiting = { id: string; text: string };
+export type Waiting = { id: string; parts: Part[] };
 
 // What the user chose for a Bot, as Claude Code calls it. The settings of the user say
 // what was not chosen.
@@ -171,7 +180,7 @@ export type Command = { name: string; description: string; hint: string | null }
 
 // What the user gets back in the box to write in: the Bot was stopped before it read it,
 // or it was taken out of the queue. The number is higher each time.
-export type Returned = { number: number; text: string };
+export type Returned = { number: number; parts: Part[] };
 
 // Something about the Bot with the ID `bot`. All but `row` and `returned` is only of the
 // one that was opened last, and starts with `opened`.
@@ -210,7 +219,7 @@ export type Begin = {
   open: string | null;
   // The mark that the next Bot gets.
   nextMark: number;
-  drafts: Record<string, string>;
+  drafts: Record<string, Part[]>;
   choosings: Record<string, Asked>;
   // What is not in the drafts yet.
   returned: Record<string, Returned[]>;
@@ -261,8 +270,8 @@ export function botsInFront(inFront: boolean): Promise<void> {
 
 // Answers with whether it was said. A Bot that is at work reads it when it gets to it, or
 // at once when it `answers` what the Bot waits for.
-export function sayToBot(id: string, text: string, answers: boolean): Promise<boolean> {
-  return inTurn("say_to_bot", { id, text, answers });
+export function sayToBot(id: string, parts: Part[], answers: boolean): Promise<boolean> {
+  return inTurn("say_to_bot", { id, parts, answers });
 }
 
 // `id` is of the Bot or of its worker that asks.
@@ -320,13 +329,22 @@ export function chooseForBot(id: string, choice: Choice): Promise<void> {
 
 // Keeps what is written and not sent, as the window can close at any time. What came
 // back up to the number `took` is in it now, and Rust does not keep that any more.
-export function keepDraft(id: string, draft: string, took: number | null = null): Promise<void> {
-  return inTurn("keep_draft", { id, draft: draft === "" ? null : draft, took });
+export function keepDraft(id: string, draft: Part[], took: number | null = null): Promise<void> {
+  return inTurn("keep_draft", { id, draft: draft.length === 0 ? null : draft, took });
 }
 
 // Answers with whether it is copied.
 export function copyText(text: string): Promise<boolean> {
   return invoke("copy_from_bot", { text });
+}
+
+export function addressOf({ id }: Image): string {
+  return `picture://localhost/${id}`;
+}
+
+// Shows a file or folder in the Finder.
+export function showFile(path: string): Promise<void> {
+  return invoke("show_file", { path });
 }
 
 // Opens the address in the browser of the user.

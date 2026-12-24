@@ -4,6 +4,8 @@ import { selectionStep } from "../keys";
 import type { Waiting } from "./backend";
 import { keepKeyboard } from "./keyboard";
 import { BackMark, CrossMark } from "./marks";
+import { wordsOf } from "./parts";
+import { Said } from "./Said";
 
 type QueueProps = {
   queue: Waiting[];
@@ -79,18 +81,20 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
       </div>
       <ul ref={list} role="list" data-long={queue.length > 5} onBlur={onBlur}>
         {/* The next one is under the pointer by the second click of a double click. */}
-        {queue.map(({ id, text }, at) => (
+        {queue.map(({ id, parts }, at) => (
           // Has the keyboard as a whole, with a key for each of its buttons.
           // react-doctor-disable-next-line react-doctor/no-noninteractive-element-interactions
           <li
             key={id}
             tabIndex={-1}
-            aria-label={text}
+            aria-label={wordsOf(parts)}
             onMouseDown={keepKeyboard}
             onFocus={({ target, currentTarget }) => target === currentTarget && onSelect(id)}
             onKeyDown={(event) => onKeyDown(event, at)}
           >
-            <span>{text}</span>
+            <span>
+              <Said parts={parts} />
+            </span>
             <button
               type="button"
               tabIndex={-1}

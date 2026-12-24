@@ -156,7 +156,15 @@ pub fn run() {
             |context, request, responder| {
                 clipboard::screen::serve_picture(context.app_handle(), &request, responder);
             },
-        )
+        );
+    #[cfg(feature = "bots")]
+    let builder = builder.register_asynchronous_uri_scheme_protocol(
+        bots::picture::SCHEME,
+        |context, request, responder| {
+            bots::screen::serve_picture(context.app_handle(), &request, responder);
+        },
+    );
+    let builder = builder
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
@@ -248,6 +256,10 @@ pub fn run() {
             bots::screen::choose_for_bot,
             #[cfg(feature = "bots")]
             bots::screen::copy_from_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::attach_image,
+            #[cfg(feature = "bots")]
+            bots::screen::show_file,
             #[cfg(feature = "bots")]
             bots::screen::open_link,
         ])

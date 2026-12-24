@@ -44,6 +44,8 @@ extension Checks {
                     return space > 0 && space < 80
                 }
 
+                try await showsAnImage(hako)
+
                 NSPasteboard.general.clearContents()
                 try await BotsWindow.press("コードをコピー", in: hako)
                 try await wait(for: "the code is copied", in: hako) {
@@ -80,6 +82,20 @@ extension Checks {
                 try await deletes(hako, try #require(talked))
             }
         }
+    }
+}
+
+/// An image in what was said shows large, and only while the page can read it, until Escape
+/// is pressed.
+private func showsAnImage(_ hako: Hako) async throws {
+    try await BotsWindow.press("画像1、画像", in: hako)
+    try await waitFocused("画像1、画像", hako)
+    try await holds("the image shows large", in: hako, for: .seconds(1)) {
+        BotsWindow.focused(in: hako) == "画像1、画像"
+    }
+    try await Keyboard.press(.escape)
+    try await wait(for: "the image is gone", in: hako, seen: BotsWindow.focused(in: hako)) {
+        BotsWindow.focused(in: hako) != "画像1、画像"
     }
 }
 
