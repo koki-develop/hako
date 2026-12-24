@@ -51,6 +51,13 @@ impl Conversations {
         self.get_mut(name).is_some_and(Conversation::stop)
     }
 
+    /// All that run are to stop.
+    pub fn stop_all(&mut self) {
+        for (_, at) in self.all.values_mut() {
+            at.stop();
+        }
+    }
+
     pub fn tell(&self, name: &str, what: What) {
         // Nobody may listen just now. It can be asked for again.
         let _ = self.messages.send(Message {

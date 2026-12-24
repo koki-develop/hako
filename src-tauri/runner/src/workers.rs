@@ -37,8 +37,8 @@ const CUT_OFF: &str = "cut off";
 const REFUSED: &str = "usage limit or signed out";
 const STOPPED: &str = "stopped by the user";
 
-/// How much may go with the answer of a tool, in characters. Claude Code puts a
-/// longer answer in a file.
+/// How much may go with the answer of a tool, in characters. Claude Code cuts the
+/// answer when it is too long, at some tens of thousands.
 const ROOM: usize = 10_000;
 
 /// How much of a question the Bot is told, in characters. It can be to write a
@@ -57,7 +57,7 @@ pub struct Team {
     /// What the Bot is to hear, in the order it came.
     replies: Vec<Reply>,
     /// What was said to the Bot, until it gets to it.
-    letter: Option<Letter>,
+    letters: Vec<Letter>,
     /// What went with the answers of tools, until the Bot has them.
     attached: Vec<(Call, Vec<Reply>)>,
     /// Workers to start once their folders were looked at.
@@ -146,7 +146,7 @@ impl Team {
             workers: workers.known.iter().cloned().map(Hand::known).collect(),
             told: workers.known.clone(),
             replies: Vec::new(),
-            letter: None,
+            letters: Vec::new(),
             attached: Vec::new(),
             tasks: Vec::new(),
             session: String::new(),
@@ -155,15 +155,17 @@ impl Team {
         };
         // They ran in a Hako Bots that is gone.
         for worker in workers.known.iter().filter(|worker| !worker.stopped) {
-            let (state, text) = if worker.working || worker.cut_off {
-                (CUT_OFF, "It was in the middle of its work.")
+            let state = if worker.working || worker.cut_off {
+                CUT_OFF
             } else if worker.unread {
-                (
-                    "reply lost",
-                    "It was done, but its reply could not reach you.",
-                )
+                "reply lost"
             } else {
                 continue;
+            };
+            let text = if worker.unread {
+                "What it said last could not reach you."
+            } else {
+                ""
             };
             team.reply(worker.number, state, text, false, false);
         }
@@ -175,6 +177,8 @@ impl Team {
     pub fn started(&mut self, conversations: &mut Conversations, start: Start) {
         let (Session::New(session) | Session::Resume(session)) = &start.session;
         self.session.clone_from(session);
+        // It can be that the last one could not be resumed.
+        self.cleared |= matches!(start.session, Session::New(_));
         if let Some(workers) = &start.workers {
             self.arguments.clone_from(&workers.arguments);
             self.logs.clone_from(&workers.logs);
@@ -196,8 +200,9 @@ impl Team {
         let Some(number) = worker else {
             if said.is_some() {
                 self.refused = false;
-                // What it does not know yet comes before what the user says.
-                if self.letter.is_none() && is_open(conversations, &self.bot) {
+                // What it does not know yet comes before what the user says. That
+                // has it answer, unless it is a command of Claude Code.
+                if !claude::words(&line).starts_with('/') && is_open(conversations, &self.bot) {
                     self.write(conversations, false);
                 }
             }
@@ -295,7 +300,7 @@ impl Team {
         let missed: Vec<(u64, bool)> = self
             .replies
             .iter()
-            .chain(self.letter.iter().flat_map(|letter| &letter.replies))
+            .chain(self.letters.iter().flat_map(|letter| &letter.replies))
             .chain(self.attached.iter().flat_map(|(_, replies)| replies))
             .filter(|reply| reply.question.is_none())
             .map(|reply| (reply.worker, reply.cut_off))
@@ -333,19 +338,15 @@ impl Team {
                         .flat_map(|(_, replies)| replies)
                         .collect(),
                 );
-                self.take_back_letter();
+                self.take_back_letters(|_| true);
                 return;
             }
         };
         match says {
             Says::Began(id) => {
-                self.letter.take_if(|letter| letter.id == id);
+                self.letters.retain(|letter| letter.id != id);
             }
-            Says::Dropped(id) => {
-                if self.letter.as_ref().is_some_and(|letter| letter.id == id) {
-                    self.take_back_letter();
-                }
-            }
+            Says::Dropped(id) => self.take_back_letters(|letter| letter.id == id),
             Says::Has { session, .. } if session != self.session => {
                 self.session = session;
                 self.cleared = true;
@@ -391,11 +392,15 @@ impl Team {
         self.put_back(replies);
     }
 
-    fn take_back_letter(&mut self) {
-        if let Some(letter) = self.letter.take() {
-            self.cleared |= letter.cleared;
-            self.put_back(letter.replies);
-        }
+    fn take_back_letters(&mut self, are: impl Fn(&Letter) -> bool) {
+        let letters: Vec<Letter> = self.letters.extract_if(.., |letter| are(letter)).collect();
+        self.cleared |= letters.iter().any(|letter| letter.cleared);
+        self.put_back(
+            letters
+                .into_iter()
+                .flat_map(|letter| letter.replies)
+                .collect(),
+        );
     }
 
     /// What the Bot did not get, as it was stopped or ended. It is not to answer
@@ -419,7 +424,7 @@ impl Team {
         }
         let id = uuid();
         conversations.send(&self.bot, claude::say(&id, &text.join("\n\n"), wakes));
-        self.letter = Some(Letter {
+        self.letters.push(Letter {
             id,
             replies,
             cleared,
@@ -442,8 +447,10 @@ impl Team {
                 is.works_in.display(),
                 if is.working {
                     "at work"
+                } else if is.begun {
+                    "not at work"
                 } else {
-                    "done for now"
+                    "which never started"
                 },
                 inside(&is.prompt),
             );
@@ -462,7 +469,7 @@ impl Team {
                 self.look(
                     conversations,
                     Look::Task(call.question.clone()),
-                    task.folder.clone(),
+                    vec![task.folder.clone()],
                 );
                 self.tasks.push((call, task));
             }
@@ -513,6 +520,7 @@ impl Team {
 
     /// Ends a worker for good.
     fn end(&mut self, conversations: &mut Conversations, at: usize) -> String {
+        self.forget_question(self.workers[at].is.number, None);
         let hand = &mut self.workers[at];
         hand.is.stopped = true;
         let is = hand.is.clone();
@@ -544,16 +552,20 @@ impl Team {
 
     fn look_again(&self, conversations: &Conversations, at: usize) {
         let is = &self.workers[at].is;
-        self.look(conversations, Look::Worker(is.number), is.works_in.clone());
+        let folders = vec![is.folder.clone(), is.works_in.clone()];
+        self.look(conversations, Look::Worker(is.number), folders);
     }
 
-    /// Looks at a folder on a thread of its own: macOS may ask the user first
-    /// whether Hako Bots may, and others are not to wait for that.
-    fn look(&self, conversations: &Conversations, look: Look, folder: PathBuf) {
+    /// Looks at folders on a thread of its own: macOS may ask the user first
+    /// whether Hako Bots may, and others are not to wait for that. What is found is
+    /// of the last one.
+    fn look(&self, conversations: &Conversations, look: Look, folders: Vec<PathBuf>) {
         let inputs = conversations.inputs.clone();
         let bot = self.bot.clone();
         thread::spawn(move || {
-            let found = in_repository(&folder);
+            let found = folders
+                .iter()
+                .try_fold(false, |_, folder| in_repository(folder));
             let _ = inputs.send(Input::Looked { bot, look, found });
         });
     }
@@ -656,7 +668,9 @@ impl Team {
         let refused = if is.stopped {
             Some(format!("w{} was stopped.", is.number))
         } else if let Err(why) = found {
-            Some(format!("It cannot go on, as its folder is gone. {why}"))
+            Some(format!(
+                "It cannot go on, as its folder is gone. {why}\nStart another one instead."
+            ))
         } else {
             None
         };
@@ -852,7 +866,7 @@ impl Team {
                 let why = why_over(event);
                 // The tools tell of it, and the user sees it where they wrote.
                 let owes = mem::take(&mut hand.owes) && calls.is_empty();
-                hand.said.retain(|words| !words.of_bot);
+                hand.said.retain(|words| words.read);
                 for call in calls {
                     let why = format!("It did not go on. {why}\nStart another one instead.");
                     self.answer(conversations, call, Err(why));
@@ -923,7 +937,7 @@ impl Team {
                 }
         };
         self.replies.retain(stays);
-        if let Some(letter) = &mut self.letter {
+        for letter in &mut self.letters {
             letter.replies.retain(stays);
         }
         for (_, replies) in &mut self.attached {

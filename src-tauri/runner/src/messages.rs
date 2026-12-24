@@ -65,7 +65,7 @@ pub enum Ask {
     Start(Start),
     /// A line of JSON for Claude Code, as it is. What is said has a `uuid`, or
     /// the runner cannot tell whether Claude Code got to it. Something said to a
-    /// worker that does not run starts it again.
+    /// worker that does not run has it go on, if it ever began and was not ended.
     Send { line: String },
     /// All that came after this number once more, and what comes from now on.
     CatchUp { after: u64 },

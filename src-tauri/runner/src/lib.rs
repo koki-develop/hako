@@ -63,6 +63,9 @@ impl Runner {
 
     /// Stops every Claude Code, and starts none after that.
     fn end(&self) {
+        // First, so that each conversation knows what this cuts off, whatever
+        // Claude Code says on its way out.
+        let _ = self.inputs.send(Input::End);
         self.processes.end();
     }
 }
@@ -72,6 +75,7 @@ impl Runner {
 /// nothing is told twice or left out.
 enum Input {
     Asked(Request),
+    End,
     /// From the process with this number.
     Came {
         conversation: String,
@@ -97,6 +101,10 @@ impl All {
     fn run(mut self, inputs: Receiver<Input>) {
         for input in inputs {
             let conversation = match input {
+                Input::End => {
+                    self.conversations.stop_all();
+                    continue;
+                }
                 Input::Asked(Request { conversation, ask }) => {
                     self.asked(&conversation, ask);
                     conversation

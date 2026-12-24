@@ -3,16 +3,17 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ops::Deref;
+use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::symlink;
 use std::time::{Duration, Instant};
 
+use hako_runner::Said;
 use hako_runner::messages::{
     Ask, Ended, Event, Message, NotStarted, Session, Start, What, Worker, Workers,
 };
 use serde_json::{Value, json};
 
-use crate::host::{Host, LIMIT};
+use crate::host::{Host, ID, LIMIT};
 
 /// A worker that answers each time with what it was told.
 const ECHO: &str = r#"settings; echo "$@" >>arguments; pwd >>started
@@ -27,8 +28,15 @@ fn starts(host: &Host, folder: &str) -> String {
     format!("calls start_worker '{task}'\n")
 }
 
+/// One that has workers has a conversation to go on with too.
 fn bot(host: &Host, script: &str, known: Vec<Worker>) -> Start {
+    let session = if known.is_empty() {
+        Session::New(ID.into())
+    } else {
+        Session::Resume(ID.into())
+    };
     Start {
+        session,
         workers: Some(Workers {
             arguments: vec!["--model".into(), "opus".into()],
             logs: host.folder().join("projects"),
@@ -52,6 +60,12 @@ impl Deref for Hako {
 
     fn deref(&self) -> &Host {
         &self.host
+    }
+}
+
+impl DerefMut for Hako {
+    fn deref_mut(&mut self) -> &mut Host {
+        &mut self.host
     }
 }
 
@@ -548,6 +562,14 @@ fn tells_the_bot_of_a_question_also_when_it_is_at_work() {
     assert!(text.starts_with("It waits for the user"), "{text}");
     assert!(text.contains("state=\"waiting for the user\""), "{text}");
 
+    let end = r#"calls stop_worker '{"worker":"w1"}'"#;
+    let host = Hako::with(&[("a", ASKS)], &format!("awaits go; {end}; stay"));
+    host.told();
+    host.line("bot/w1", "requires_action");
+    host.write("go", "");
+    let (text, _) = host.told();
+    assert!(!text.contains("waiting for the user"), "{text}");
+
     let host = Hako::with(&[("a", ASKS)], &format!("awaits go; answers ok; {LISTENS}"));
     host.line("bot/w1", "requires_action");
     host.say("u2", "how is it going?");
@@ -977,6 +999,8 @@ fn says_what_became_of_the_workers_before_anything_else() {
         "{text}"
     );
     assert!(text.contains("title=\"t2\" state=\"reply lost\""), "{text}");
+    let lost = text.matches("What it said last could not reach you.");
+    assert_eq!(lost.count(), 2, "{text}");
     assert!(!text.contains("t4"), "{text}");
     // No number is used twice.
     assert!(host.told().0.starts_with("w5 was started"));
@@ -1067,6 +1091,99 @@ fn starts_several_workers_at_once() {
             answer.starts_with(&format!("{name} was started")),
             "{answer}"
         );
+    }
+}
+
+/// A command does not have the Bot answer, and `/clear` has it forget.
+#[test]
+fn does_not_say_what_waits_with_a_command_of_the_user() {
+    for (command, session) in [("/cost", ""), ("/clear", "session=new;")] {
+        let host = Hako::with(
+            &[("a", "settings; hears; awaits ../done; answers first; stay")],
+            &format!("awaits go; answers ok; {session} hears; answers ok; {LISTENS}"),
+        );
+        host.told();
+        host.write("done", "");
+        host.workers(|all| all[0].unread);
+        host.say("u2", command);
+        host.is_heard("bot");
+        host.write("go", "");
+
+        host.line("bot", command);
+        let (text, wakes) = host.letter();
+        assert!(text.contains("\nfirst\n") && wakes, "{text}");
+        assert_eq!(text.starts_with("<workers>"), command == "/clear", "{text}");
+        host.line("bot", "<worker id");
+    }
+}
+
+#[test]
+fn tells_a_bot_in_a_new_conversation_who_there_is() {
+    let host = Hako::new();
+    let known = vec![
+        worker(&host, 1),
+        Worker {
+            begun: false,
+            ..worker(&host, 2)
+        },
+    ];
+    let start = bot(&host, &format!("settings; {LISTENS}"), known);
+    host.ask(Ask::Start(Start {
+        session: Session::New(ID.into()),
+        ..start
+    }));
+    let (text, wakes) = host.letter();
+    assert!(text.contains("w1 \"t1\"") && !wakes, "{text}");
+    assert!(text.contains("which never started"), "{text}");
+}
+
+/// The second one was asked while the first still waited for the Bot.
+#[test]
+fn tells_the_bot_of_each_question_with_what_the_user_says_next() {
+    let host = Hako::with(
+        &[
+            ("a", &format!("awaits ../a2; {ASKS}")),
+            ("b", &format!("awaits ../b2; {ASKS}")),
+        ],
+        &format!("awaits go; answers ok; {LISTENS}"),
+    );
+    host.told();
+    host.told();
+    host.write("a2", "");
+    host.line("bot/w1", "requires_action");
+    host.say("u2", "one");
+    host.is_heard("bot");
+    host.write("b2", "");
+    host.line("bot/w2", "requires_action");
+    host.say("u3", "two");
+    host.is_heard("bot");
+    host.write("go", "");
+    assert!(host.letter().0.contains("id=\"w1\""));
+    assert!(host.letter().0.contains("id=\"w2\""));
+}
+
+/// Hako quits. As the real one does, a worker says on its way out that all is
+/// done.
+#[test]
+fn knows_what_the_end_of_all_cut_off() {
+    let mut host = Hako::with(
+        &[(
+            "a",
+            r#"trap 'background; state idle; exit' TERM; settings; hears; background '{"task_id":"t"}'
+            answers ok; while :; do sleep 0.05; done"#,
+        )],
+        &format!("answers ok; {LISTENS}"),
+    );
+    host.letter();
+    host.is_heard("bot");
+    host.close();
+    // It may be gone before it told of it. Then it was at work, last.
+    while let Said::Message(message) = host.said() {
+        if let What::Happened(numbered) = message.what
+            && let Event::Workers(all) = numbered.event
+        {
+            assert!(all[0].working || all[0].cut_off, "{all:?}");
+        }
     }
 }
 
