@@ -309,7 +309,8 @@ extension Checks {
                 try Data("a".utf8).write(to: file)
                 try await copy { [file as NSURL] }
                 try FileManager.default.removeItem(at: file)
-                try await openHistory(hako, listing: ["gone.txt"])
+                // The row says that the file is gone once Hako has looked for it.
+                try await openHistory(hako) { $0.names.first?.hasPrefix("gone.txt") == true }
                 try await Keyboard.chord(.enter, .maskCommand)
                 try await holds("the launcher stays, with no notice", in: hako, for: .seconds(2)) {
                     Launcher.windows(of: hako).count == 1 && Notice.onScreen(of: hako) == nil

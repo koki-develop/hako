@@ -503,7 +503,7 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
 
 /// Puts the launcher where it shows: on the display under the cursor.
 fn place(app: &AppHandle) -> Result<(), String> {
-    let width = PANEL.frame()?.width;
+    let width = PANEL.width()?;
     let position = position(app, width).map_err(|error| error.to_string())?;
     match position {
         Some(point) => PANEL.place(point.x, point.y),

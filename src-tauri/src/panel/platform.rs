@@ -298,6 +298,11 @@ mod imp {
             })
         }
 
+        /// How wide the panel is, in points.
+        pub fn width(self) -> Result<f64, String> {
+            self.with(|made| made.panel.frame().size.width)
+        }
+
         /// Where the panel is, in points from the top left corner of the primary display.
         pub fn frame(self) -> Result<Frame, String> {
             let primary = primary_height()?;
@@ -484,6 +489,10 @@ mod imp {
 
         pub fn fade(self, _alpha: f64, _within: Duration) -> Result<(), String> {
             Ok(())
+        }
+
+        pub fn width(self) -> Result<f64, String> {
+            Ok(0.0)
         }
 
         pub fn frame(self) -> Result<Frame, String> {
