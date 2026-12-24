@@ -10,6 +10,7 @@ export function Press({ alarming = false, children }: { alarming?: boolean; chil
 const signs = {
   plus: { name: "＋", stroke: "M8 3v10M3 8h10" },
   minus: { name: "−", stroke: "M3 8h10" },
+  open: { name: "開閉ボタン", stroke: "M6 3l5 5-5 5" },
 };
 
 export function Sign({ of }: { of: keyof typeof signs }) {
@@ -17,6 +18,16 @@ export function Sign({ of }: { of: keyof typeof signs }) {
   return (
     <svg className="press sign" viewBox="0 0 22 22" role="img" aria-label={name}>
       <path d={stroke} transform="translate(5.7 5.7) scale(0.66)" />
+    </svg>
+  );
+}
+
+// A switch that is on.
+export function Switch() {
+  return (
+    <svg className="switch" viewBox="0 0 30 18" role="img" aria-label="スイッチ">
+      <rect width="30" height="18" rx="9" />
+      <rect className="knob" x="11" y="2" width="17" height="14" rx="7" />
     </svg>
   );
 }

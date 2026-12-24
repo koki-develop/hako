@@ -81,14 +81,20 @@ test("has the user add Hako again when some apps alone are allowed", async () =>
   expect(heights).toBe(2);
 });
 
-test.each<[StepsTo, string]>([
-  ["allowAllApps", "すべてのアプリの操作を許可してください。"],
-  ["allowReading", "「ほかのアプリからペースト」で許可してください。"],
-  ["allowFinder", "「オートメーション」で許可してください。"],
-])("says what to allow where the steps are not known: %s", async (which, line) => {
+test.each<[StepsTo, string[]]>([
+  ["allowReading", ["Hako を許可にする"]],
+  ["allowFinder", ["Hako の開閉ボタンを押す", "Finder のスイッチをオンにする"]],
+])("says what to do where Hako is listed already: %s", async (which, listed) => {
   to = which;
   await start();
-  expect(screen.getByText(line)).toBeTruthy();
+  expect(heading()).toBe("システム設定で Hako を許可");
+  expect(steps()).toEqual(listed);
+});
+
+test("says what to allow where the steps are not known", async () => {
+  to = "allowAllApps";
+  await start();
+  expect(screen.getByText("すべてのアプリの操作を許可してください。")).toBeTruthy();
   expect(steps()).toEqual([]);
 });
 

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { onStepsChanged, readSteps, stepsDrawn, type StepsTo } from "./backend";
-import { Hako, Press, Sign, Warnings } from "./parts";
+import { Hako, Press, Sign, Switch, Warnings } from "./parts";
 
 type Step = { key: string; shows: ReactNode };
 type Said = { heading: string; line?: string; steps?: Step[] };
@@ -62,6 +62,42 @@ const remove: Step = {
   ),
 };
 
+// What the panes show in Japanese on macOS 26 and 27.
+const reading: Step[] = [
+  {
+    key: "allow",
+    shows: (
+      <>
+        <Hako /> を<Press>許可</Press>
+        にする
+      </>
+    ),
+  },
+];
+
+const finder: Step[] = [
+  {
+    key: "open",
+    shows: (
+      <>
+        <Hako /> の
+        <Sign of="open" />
+        を押す
+      </>
+    ),
+  },
+  {
+    key: "turn on",
+    shows: (
+      <>
+        Finder の
+        <Switch />
+        をオンにする
+      </>
+    ),
+  },
+];
+
 const says: Record<StepsTo, Said> = {
   add: { heading: "システム設定で Hako を許可", steps: add },
   addAgain: {
@@ -75,11 +111,11 @@ const says: Record<StepsTo, Said> = {
   },
   allowReading: {
     heading: "システム設定で Hako を許可",
-    line: "「ほかのアプリからペースト」で許可してください。",
+    steps: reading,
   },
   allowFinder: {
     heading: "システム設定で Hako を許可",
-    line: "「オートメーション」で許可してください。",
+    steps: finder,
   },
 };
 

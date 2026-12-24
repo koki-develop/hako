@@ -9,6 +9,7 @@
   --warning: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 6%));
   --press: light-dark(#e3e3e7, #3f3f42);
   --press-ink: light-dark(#1d1d1f, #fff);
+  --on: light-dark(#08f, #0a84ff);
   --alarming: light-dark(#c81e1a, #ff6b64);
 }
 
@@ -89,6 +90,11 @@ ol > li::before {
   content: counter(step);
 }
 
+/* One step alone has no number. */
+ol > li:only-child::before {
+  display: none;
+}
+
 /* The warnings under their step, as wide as what is beside its number. */
 ul {
   display: grid;
@@ -139,6 +145,16 @@ ul .press {
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.switch {
+  width: 30px;
+  height: 18px;
+  fill: var(--on);
+}
+
+.switch .knob {
+  fill: #fff;
 }
 
 .hako {
