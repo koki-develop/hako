@@ -249,8 +249,10 @@ jobs:
     strategy:
       # The others go on when one fails, so that what they check is known.
       fail-fast: false
+      # With check-update these are the five Macs that the account runs at once: one
+      # waits while package still has a Mac, for 2 minutes or so.
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:

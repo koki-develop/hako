@@ -1,18 +1,19 @@
 /* The list of actions over a screen, above the button that opens it. It is nearly opaque, as what
    is under it is text too. The launcher counts on it being 204px high at most (list.ts): over six
-   rows it then covers the last 4px of the first. */
+   rows it then covers the last 4px of the first. An extension can give a row more than fit in that,
+   which scroll. */
 .actions {
   --menu: rgb(250 250 251 / 97%);
   --edge: rgb(0 0 0 / 20%);
-  --danger: #b8001c;
-  --danger-selected: #c9252d;
 
   position: absolute;
   right: 8px;
   bottom: 38px;
   box-sizing: border-box;
   width: 268px;
+  max-height: 204px;
   padding: 6px;
+  overflow-y: auto;
   border-radius: 13px;
   outline: 0;
   background: var(--menu);
@@ -25,7 +26,6 @@
   .actions {
     --menu: rgb(44 46 50 / 97%);
     --edge: rgb(255 255 255 / 22%);
-    --danger: #ff8a8a;
   }
 }
 
@@ -109,7 +109,7 @@ button.action {
   flex: none;
   align-items: center;
   gap: 8px;
-  color: color-mix(in srgb, CanvasText 74%, transparent);
+  color: var(--quiet);
   font-size: 13px;
 }
 
@@ -142,7 +142,7 @@ button.action {
 }
 
 .action[data-danger][data-selected] {
-  background: var(--danger-selected);
+  background: var(--danger-fill);
   color: #fff;
 }
 

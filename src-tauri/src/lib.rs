@@ -115,7 +115,8 @@ pub fn run() {
     let icons = Arc::new(icons::of_the_mac());
     let apps = apps::Apps::new(Arc::clone(&icons));
     let system_settings = system_settings::SystemSettings::new(Arc::clone(&icons));
-    let listed = (apps.clone(), system_settings.clone());
+    let extensions = extensions::Extensions::default();
+    let listed = (apps.clone(), system_settings.clone(), extensions.clone());
     let drawn = Arc::clone(&icons);
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
@@ -134,10 +135,12 @@ pub fn run() {
                 Box::new(system_settings),
                 Box::new(commands::Commands::new()),
                 Box::new(window_management::Actions::new()),
+                Box::new(extensions),
             ],
             usage,
         ))
         .manage(apps::uninstall::State::default())
+        .manage(clipboard::over::State::default())
         .manage(clipboard::screen::State::default())
         .manage(clipboard::take::State::default())
         .manage(extensions::State::default())
@@ -153,7 +156,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(
             icons::SCHEME,
             move |context, request, responder| {
-                let (apps, system_settings) = &listed;
+                let (apps, system_settings, extensions) = &listed;
                 let app = context.app_handle();
                 let find = |subject: &_| {
                     apps.icon(subject)
@@ -162,9 +165,12 @@ pub fn run() {
                 };
                 let (asker, page) = (app.clone(), context.webview_label().to_owned());
                 launcher::asked_for_icon(app, &page);
-                icons::serve(&drawn, &request, responder, find, move || {
-                    launcher::given_icon(&asker, &page);
-                });
+                let given = move || launcher::given_icon(&asker, &page);
+                // Those of the extensions are files that macOS draws nothing for.
+                match extensions.icon(request.uri().path()) {
+                    Some(icon) => extensions::serve_icon(icon, responder, given),
+                    None => icons::serve(&drawn, &request, responder, find, given),
+                }
             },
         )
         .register_asynchronous_uri_scheme_protocol(
@@ -199,10 +205,14 @@ pub fn run() {
             switcher::switcher_drawn,
             switcher::switch_to,
             toast::toast_ready,
+            clipboard::over::over_ready,
+            clipboard::over::over_opened,
+            clipboard::over::close_over,
             clipboard::screen::first_clips,
             clipboard::screen::search_clips,
             clipboard::screen::read_clip,
             clipboard::screen::find_files,
+            clipboard::screen::leave_clipboard,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
             clipboard::screen::keep_clips_for,
@@ -211,6 +221,10 @@ pub fn run() {
             clipboard::take::stop_taking,
             extensions::search_extension,
             extensions::run_extension_action,
+            extensions::hide_after_extension,
+            extensions::read_extension,
+            extensions::stop_extension_search,
+            extensions::open_from_extension,
             extensions::leave_extension,
             items::search_items,
             items::run_item,
@@ -395,12 +409,25 @@ pub fn run() {
         }
         quit::on_event(app, &event);
         // Opening Hako while it is already running brings its windows forward,
-        // which macOS does itself, or shows the launcher when none is open.
+        // which macOS does itself, or shows the launcher when none is open or about to.
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::is_any_open(app)
+            && !is_coming(app)
         {
             launcher::show(app, launcher::Screen::Items);
         }
     });
+}
+
+/// Whether a window is about to open for something the user pressed.
+#[cfg(target_os = "macos")]
+fn is_coming(app: &tauri::AppHandle) -> bool {
+    #[cfg(feature = "bots")]
+    return bots::screen::is_coming(app);
+    #[cfg(not(feature = "bots"))]
+    {
+        let _ = app;
+        false
+    }
 }

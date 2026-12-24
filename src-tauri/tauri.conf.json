@@ -41,6 +41,22 @@
         }
       },
       {
+        "label": "over",
+        "create": false,
+        "url": "over.html",
+        "title": "クリップボード履歴",
+        "width": 750,
+        "height": 385,
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "focus": false,
+        "windowEffects": {
+          "effects": ["liquidGlassRegular", "hudWindow"],
+          "radius": 16
+        }
+      },
+      {
         "label": "toast",
         "create": false,
         "url": "toast.html",

@@ -6,12 +6,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { heard, seen } from "../../testing";
 import type { Uninstalling } from "../backend";
 import { Screens } from "../Screens";
+import { alone, drawn, itemOf } from "../testing";
 
 const MB = 1_000_000;
 const APPS = ["Slack", "Zoom"].map((name) => ({
   id: `app:/Applications/${name}.app`,
   name,
   icon: `icon://localhost/${name}`,
+  ...alone,
 }));
 const SLACK: Uninstalling = {
   name: "Slack",
@@ -50,15 +52,7 @@ beforeEach(() => {
       switch (command) {
         case "search_items":
           return {
-            hits: APPS.filter(({ name }) => name.includes(given.query)).map((app) => ({
-              ...app,
-              place: null,
-              inside: false,
-              lacksPermission: false,
-              opens: true,
-              hasActions: true,
-              hotkey: null,
-            })),
+            hits: APPS.filter(({ name }) => name.includes(given.query)).map(itemOf),
             complete: true,
             calculation: { state: "other" },
           };
@@ -95,7 +89,9 @@ async function tell(event: string, payload?: unknown) {
   await settle();
 }
 
-const turn = (to: string, round: number) => tell("launcher-turn", { to, round });
+// Rust turns to it as a screen chosen in the items, which the user goes back to from it.
+const turn = (to: string, round: number) =>
+  tell("launcher-turn", { to, round, back: to === "uninstall" });
 
 async function changeTo(next: Partial<Uninstalling>) {
   uninstalling = { ...SLACK, ...next };
@@ -133,12 +129,6 @@ async function ask() {
 
 function callsOf(command: string) {
   return calls.filter((call) => call.command === command).map((call) => call.args);
-}
-
-// The actions that are drawn in a way.
-function drawn(as: string): (string | null)[] {
-  const names = document.querySelectorAll(`.action[data-${as}] .action-name`);
-  return Array.from(names, (name) => name.textContent);
 }
 
 const group = () => screen.queryByRole("group");

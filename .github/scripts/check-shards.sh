@@ -64,11 +64,11 @@ check_app() {
   "$scripts/check-app.sh" Hako.dmg "$@" >"$workdir/output" 2>&1
 }
 
-# Runs the tests on 1, 2, 3 and 5 Macs, and checks that each runs once.
+# Runs the tests on 1, 2, 4 and 5 Macs, and checks that each runs once.
 expect_each_once() {
   local what="$1" expected ran count shard
   expected="$(grep -v '/Update/' "$workdir/tests" | LC_ALL=C sort)"
-  for count in 1 2 3 5; do
+  for count in 1 2 4 5; do
     : >"$workdir/ran"
     for ((shard = 1; shard <= count; shard++)); do
       check_app "$shard" "$count" || fail "shard $shard of $count fails with $what"
