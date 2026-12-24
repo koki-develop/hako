@@ -172,6 +172,7 @@ impl All {
                 }
                 self.conversations.stop(name)
             }
+            Ask::StopOne => self.conversations.stop(name),
             Ask::CatchUp { after } => match self.conversations.get(name) {
                 Some(at) => {
                     self.conversations.tell(name, at.catch_up(after));

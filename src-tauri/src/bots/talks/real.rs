@@ -632,7 +632,6 @@ fn the_queue_is_read_in_the_place_of_an_answer() {
     assert!(last.contains("Follow it.") && last.contains("next"));
 }
 
-/// The one that runs gets to know of it by itself.
 #[test]
 #[ignore = "needs Claude Code"]
 #[cfg(not(target_os = "macos"))]
@@ -649,10 +648,13 @@ fn goes_on_by_itself_once_the_user_signed_in() {
     );
     assert!(questions.lock().unwrap().is_empty());
 
+    let runs = || fs::read_to_string(folder.join("pid")).unwrap();
+    let before = runs();
     hako.talks.go_on(&bot).unwrap();
     hako.until(|hako| hako.state == State::Working);
     hako.until_idle();
     assert_eq!(hako.shown(), ["text-1", "fine"]);
+    assert_ne!(runs(), before);
     let items = hako.quit();
     assert_eq!(self::hako(&folder, &bot, &claude_code).items, items);
 }

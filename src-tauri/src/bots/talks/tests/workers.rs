@@ -654,19 +654,23 @@ type Does<'a> = &'a dyn Fn(&Outside, &Hear);
 #[test]
 fn what_a_bot_said_and_its_worker_never_reads_goes_from_the_conversation() {
     let dropped = |id: &str| began(id).replace("started", "cancelled");
-    let after: [Does; 3] = [
+    // The last one ends Hako Bots.
+    let after: [(Does, bool); 3] = [
         // The user stopped it.
-        &|hako, hear| {
-            hako.says(hear, 4, &dropped("二つ目"));
-            // One that it did not end the answer to, which it says so too.
-            hako.says(hear, 5, &dropped("一つ目"));
-            hako.is(hear, 6, IDLE);
-        },
-        &|hako, hear| hako.of_worker(hear, 4, ENDED),
-        &|_, hear| hear(OVER),
+        (
+            &|hako, hear| {
+                hako.says(hear, 4, &dropped("二つ目"));
+                // One that it did not end the answer to, which it says so too.
+                hako.says(hear, 5, &dropped("一つ目"));
+                hako.is(hear, 6, IDLE);
+            },
+            false,
+        ),
+        (&|hako, hear| hako.of_worker(hear, 4, ENDED), false),
+        (&|_, hear| hear(OVER), true),
     ];
     for is_read in [true, false] {
-        for after in after {
+        for (after, is_over) in after {
             let (hako, hear) = running();
             hako.open_worker();
             hako.catches_up(&hear, vec![]);
@@ -687,6 +691,11 @@ fn what_a_bot_said_and_its_worker_never_reads_goes_from_the_conversation() {
             assert_eq!(hako.shown(), left);
             // Nor does it come back.
             hako.open();
+            // Then it is the next one that says what there is.
+            let hear = match is_over {
+                true => hako.hears.recv_timeout(LIMIT).unwrap(),
+                false => hear,
+            };
             hako.settle(&hear);
             hako.open_worker();
             hako.catches_up(&hear, vec![]);
@@ -949,6 +958,7 @@ fn a_worker_goes_on_once_the_user_signed_in_for_it() {
         hako.open_worker();
         hako.catches_up(&hear, vec![]);
         while !matches!(hako.told(), Told::Opened { .. }) {}
+        hako.of_worker(&hear, 10, Event::Started);
         hako.talks.go_on(&hako.worker()).unwrap();
         let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
         if leaves {
@@ -956,11 +966,49 @@ fn a_worker_goes_on_once_the_user_signed_in_for_it() {
         }
         hako.settle(&hear);
         signs_in.send(true).unwrap();
-        let asked = hako.asked.recv_timeout(LIMIT).unwrap();
-        assert_eq!(asked.conversation, hako.worker());
-        assert!(matches!(asked.ask, Ask::Send { line } if line.contains("続けて")));
+        hako.make_way(&hear, &hako.worker());
+        let asked = hako.asked_of_worker();
+        let says = |ask: &Ask| matches!(ask, Ask::Send { line } if line.contains("続けて"));
+        assert_eq!(asked.iter().filter(|ask| says(ask)).count(), 1);
         if !leaves {
             assert_eq!(hako.shown(), ["> 続けて"]);
+        }
+    }
+}
+
+/// What was said to it, or waited in its queue, also when the user does not press the button.
+#[test]
+fn a_worker_that_waits_for_the_user_to_sign_in_gets_all_that_waits_once() {
+    for types in [false, true] {
+        let (hako, hear) = running();
+        hako.open_worker();
+        hako.catches_up(&hear, vec![]);
+        hako.of_worker(&hear, 10, Event::Started);
+        hako.is(&hear, 11, RUNNING);
+        let say = |text: &str| hako.talks.say(&hako.worker(), &[text.into()], false);
+        assert!(say("待つ").unwrap());
+        hako.of_worker(&hear, 12, cut_off());
+        // Its Bot told it something.
+        hako.of_worker(&hear, 13, Event::Started);
+        hako.is(&hear, 14, RUNNING);
+        hako.says(&hear, 15, SIGNED_OUT);
+        hako.is(&hear, 16, IDLE);
+        hako.settle(&hear);
+        if types {
+            assert!(say("打つ").unwrap());
+        } else {
+            hako.talks.go_on(&hako.worker()).unwrap();
+            let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
+            signs_in.send(true).unwrap();
+        }
+        hako.make_way(&hear, &hako.worker());
+        let next = if types { "打つ" } else { "続けて" };
+        let asked = hako.asked_of_worker();
+        let is_of =
+            |ask: &Ask, text: &str| matches!(ask, Ask::Send { line } if line.contains(text));
+        for text in ["待つ", next] {
+            let times = asked.iter().filter(|ask| is_of(ask, text)).count();
+            assert_eq!(times, 1, "{text}: {asked:?}");
         }
     }
 }
@@ -1057,9 +1105,8 @@ fn the_user_gets_back_what_nobody_got_from_hako() {
         .say(&hako.worker(), &["あと".into()], false)
         .unwrap();
     hear(OVER);
-    hako.open();
     hako.settle(&hear);
-    hako.talks.go_on(&hako.bot.id).unwrap();
+    hako.open();
     hako.start();
     let hear = hako.hears.recv_timeout(LIMIT).unwrap();
     let stopped = Worker {
@@ -1102,6 +1149,8 @@ fn needs_one_sign_in_for_the_bot_and_its_workers() {
     hako.talks.go_on(&hako.bot.id).unwrap();
     let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
     signs_in.send(true).unwrap();
+    hako.make_way(&hear, &hako.bot.id);
+    hako.start();
     assert_eq!(hako.sent().1, "続けて");
     hako.open_worker();
     hako.catches_up(&hear, vec![]);
