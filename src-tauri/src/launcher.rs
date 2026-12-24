@@ -513,6 +513,17 @@ pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
 #[tauri::command]
 pub fn launcher_drawn(app: AppHandle) {
     drawn(&app, true);
+    // PROBE: out of sight as it is nearly all the time.
+    if std::env::var("HAKO_PROBE_HIDE").is_ok() {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                hide(&handle);
+                log::info!("PROBE hid the launcher, seen: {:?}", is_visible());
+            });
+        });
+    }
 }
 
 /// Hides the panel the page drew in out of sight, and shows the launcher
