@@ -709,6 +709,32 @@ fn changes_what_it_runs_with_and_goes_back_to_the_settings() {
     assert_eq!(host.next(), What::NotRunning);
 }
 
+/// It asks Anthropic about a model that it does not know, however long that takes.
+#[test]
+fn stops_while_a_model_is_being_set() {
+    let host = Host::new();
+    // Like `read`, but it never says that the model is set.
+    let hears = r#"while command read -r taken; do
+        case "$taken" in
+          *'"set_model"'*) say setting ;;
+          *'"hako-runner-runs'*) runs ;;
+          *) say "gets $taken" ;;
+        esac
+      done"#;
+    host.start(&format!("model=settled; {RUNS}; {hears}"));
+    runs(&host);
+    host.ask(Ask::Choose(choice(Some("other"), None)));
+    host.line_with("setting");
+    host.say("a", "one");
+    let line = r#"{"type":"control_request","request_id":"stop"}"#.into();
+    host.ask(Ask::Send { line });
+    host.say("b", "two");
+    host.line_with("one");
+    host.line_with("stop");
+    let all = format!("{:?}", host.catch_up(0).kept);
+    assert!(!all.contains("two"), "{all}");
+}
+
 #[test]
 fn says_so_when_the_user_changed_what_it_runs_with_in_the_conversation() {
     let host = Host::new();

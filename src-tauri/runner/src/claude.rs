@@ -568,12 +568,15 @@ pub fn models(line: &str) -> HashMap<String, String> {
     #[derive(Deserialize)]
     struct Model {
         value: String,
+        /// It may leave this out.
         #[serde(rename = "resolvedModel")]
-        id: String,
+        id: Option<String>,
     }
     let models = read::<Line>(line).map(|line| line.response.response.models);
     let models = models.unwrap_or_default().into_iter();
-    models.map(|Model { value, id }| (value, id)).collect()
+    models
+        .map(|Model { value, id }| (value.clone(), id.unwrap_or(value)))
+        .collect()
 }
 
 /// The question that a line answers, by its ID.
