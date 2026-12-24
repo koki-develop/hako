@@ -4,7 +4,7 @@ import HakoDriver
 import Testing
 
 /// What the field says while it waits for keys.
-let waiting = "キーを押してください"
+let waiting = "キーを入力"
 
 /// What the record says each time the hotkey is pressed.
 let hotkeyPressed = "the hotkey of the launcher was pressed"

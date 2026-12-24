@@ -3,14 +3,16 @@ import Foundation
 
 /// One frame of the screen that changed: how bright the input of the launcher is
 /// on average, and how many pixels of its text area are an edge of a letter.
-public struct Frame: Sendable, CustomStringConvertible {
+public struct Frame: Sendable, CustomStringConvertible, FilmedFrame {
     /// When the screen showed it, in the seconds of `Frame.now()`.
     public let time: Double
+    public let cameAt: Double
     public let brightness: Int
     public let edges: Int
 
-    public init(time: Double, brightness: Int, edges: Int) {
+    public init(time: Double, cameAt: Double, brightness: Int, edges: Int) {
         self.time = time
+        self.cameAt = cameAt
         self.brightness = brightness
         self.edges = edges
     }
@@ -18,7 +20,7 @@ public struct Frame: Sendable, CustomStringConvertible {
     public var look: Look { Look(brightness: brightness, edges: edges) }
 
     public var description: String {
-        String(format: "%.3f %d %d", time, brightness, edges)
+        String(format: "%.3f (came %.3f) %d %d", time, cameAt, brightness, edges)
     }
 
     /// The time of the clock frames are timed by, in seconds.
@@ -32,7 +34,9 @@ public struct Frame: Sendable, CustomStringConvertible {
     ) async throws -> (shots: [Frame], outcome: Outcome) {
         let measure = { @Sendable (shown: ScreenFrame) in
             let look = Look.measure(shown, left: left, top: top, width: width)
-            return Frame(time: shown.time, brightness: look.brightness, edges: look.edges)
+            return Frame(
+                time: shown.time, cameAt: shown.cameAt, brightness: look.brightness,
+                edges: look.edges)
         }
         return try await Film.take("the recording", scale: 1, keep: measure) { _ in
             try await body()
@@ -93,9 +97,10 @@ public struct Look: Sendable, CustomStringConvertible {
             order: CGImageAlphaInfo.premultipliedFirst.rawValue
                 | CGBitmapInfo.byteOrder32Little.rawValue)
         return drawn.pixels.withUnsafeBufferPointer { buffer in
-            measure(
+            let now = ScreenStream.now()
+            return measure(
                 ScreenFrame(
-                    time: ScreenStream.now(), pixels: buffer.baseAddress!,
+                    time: now, cameAt: now, pixels: buffer.baseAddress!,
                     rowBytes: drawn.width * 4, width: drawn.width, height: drawn.height),
                 left: left, top: top, width: width)
         }
@@ -125,6 +130,9 @@ public struct ReopenVerdict {
     public let shownAgain: Int
     /// Where the launcher was, while it was hidden.
     public let whileHidden: Look
+    /// The whole recording, in words: how it ended, when the check did what, and
+    /// the brightness and edges of the frames, with how many in a row had each.
+    public let recording: String
 
     /// The times are the ones the check took: before it hid the launcher, after
     /// it took the picture `whileHidden` is measured in, and before it pressed
@@ -142,6 +150,13 @@ public struct ReopenVerdict {
         firstText = textAgain.min().map { $0 - pressedAt }
         shownAgain = frames.filter { $0.time >= pressedAt && $0.look.bright }.count
         self.whileHidden = whileHidden
+        recording =
+            frames.ending
+            + String(
+                format: "; the launcher hidden at %.3f, the picture %.2f s after that,"
+                    + " Option+Space %.2f s after it; brightness and edges, in seconds from then: ",
+                hidingAt, pictureAt - hidingAt, pressedAt - hidingAt)
+            + Self.summary(frames, from: hidingAt)
     }
 
     /// What is wrong, for the launcher hidden that way, or nothing.
@@ -172,18 +187,27 @@ public struct ReopenVerdict {
         return problems
     }
 
-    /// The brightness and edges of the frames, with how many frames in a row had
-    /// each.
-    public static func summary(_ frames: [Frame]) -> String {
-        var runs: [(String, Int)] = []
+    /// What a check that found something wrong says: what that is, and the
+    /// recording. Nothing when nothing is wrong.
+    public func failure(hiddenBy way: String) -> String? {
+        let problems = problems(hiddenBy: way)
+        return problems.isEmpty ? nil : problems.joined(separator: "; ") + " (\(recording))"
+    }
+
+    private static func summary(_ frames: [Frame], from start: Double) -> String {
+        var runs: [(first: Frame, count: Int)] = []
         for frame in frames {
-            let key = "\(frame.brightness) \(frame.edges)"
-            if let last = runs.last, last.0 == key {
-                runs[runs.count - 1].1 += 1
+            if let last = runs.last?.first, last.brightness == frame.brightness,
+                last.edges == frame.edges
+            {
+                runs[runs.count - 1].count += 1
             } else {
-                runs.append((key, 1))
+                runs.append((frame, 1))
             }
         }
-        return runs.map { "\($0.0) x\($0.1)" }.joined(separator: ", ")
+        return runs.map { first, count in
+            String(format: "%.2f s (came %.2f s) ", first.time - start, first.cameAt - start)
+                + "\(first.brightness) \(first.edges) x\(count)"
+        }.joined(separator: ", ")
     }
 }

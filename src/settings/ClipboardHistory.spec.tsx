@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
 import type { Period, Values } from "../backend";
+import { firstHotkeys } from "../testing";
 import Settings from "./Settings";
 
 import "./style.css";
@@ -19,7 +20,7 @@ let read: () => Values | Promise<Values>;
 
 beforeEach(() => {
   kept = {
-    hotkeys: { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" },
+    hotkeys: firstHotkeys,
     launchAtLogin: false,
     keepClipsFor: "month",
   };

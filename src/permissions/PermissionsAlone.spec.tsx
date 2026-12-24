@@ -65,6 +65,9 @@ test("the mark is whole once every permission is given", async () => {
   expect(square()?.dataset.whole).toBe("false");
   await give(true, true);
   expect(square()?.dataset.whole).toBe("true");
+  await give(true, false);
+  expect(square()?.dataset.whole).toBe("false");
+  expect(square()?.style.getPropertyValue("--from")).toBe("1");
 });
 
 test("it closes with its button at any time, and with Return once every one is given", async () => {

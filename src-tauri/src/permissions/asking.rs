@@ -27,7 +27,7 @@ pub fn answer_if_asked(arguments: impl Iterator<Item = String>) -> Option<i32> {
         arguments
             .into_iter()
             .find_map(|argument| match argument.as_str() {
-                control::TELL => Some((|| platform::control().code()) as fn() -> i32),
+                control::TELL => Some((|| control::Allowed::now().code()) as fn() -> i32),
                 control::ASK => Some(|| {
                     platform::ask_to_control_apps();
                     0
