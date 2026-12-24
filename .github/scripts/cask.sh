@@ -59,6 +59,7 @@ cask "hako" do
         print_stderr: false,
       },
       trash:      [
+        "~/.hako/extensions",
         "~/Library/Application Support/me.koki.hako",
         "~/Library/Caches/me.koki.hako",
         "~/Library/HTTPStorages/me.koki.hako",

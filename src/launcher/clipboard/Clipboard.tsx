@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { isComposing, selectionStep } from "../../keys";
+import { ENTER, type Shortcut } from "../../shortcuts";
 import { usePointAt } from "../../usePointAt";
 import { type Action, Actions } from "../Actions";
 import { Back } from "../Back";
@@ -14,7 +15,7 @@ import {
   takeClip,
 } from "../backend";
 import { Footer } from "../Footer";
-import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "../keys";
+import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "../keys";
 import { Listbox } from "../Listbox";
 import { SearchInput } from "../SearchInput";
 import { useAnnounce } from "../useAnnounce";
