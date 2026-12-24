@@ -358,8 +358,12 @@ func openBots(_ hako: Hako) async throws {
     try await BotsWindow.waitInFront(hako, "the window of the Bots shows, with the keyboard")
 }
 
-func waitText(_ text: String, _ hako: Hako, _ what: String) async throws {
-    try await wait(for: what, in: hako, seen: "\(BotsWindow.texts(in: hako).suffix(20))") {
+func waitText(
+    _ text: String, _ hako: Hako, _ what: String, timeout: Duration = patience
+) async throws {
+    try await wait(
+        for: what, in: hako, timeout: timeout, seen: "\(BotsWindow.texts(in: hako).suffix(20))"
+    ) {
         BotsWindow.texts(in: hako).contains(text)
     }
 }

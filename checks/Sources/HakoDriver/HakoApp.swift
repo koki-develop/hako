@@ -7,15 +7,15 @@ public enum HakoApp {
     @TaskLocal public static var other: String?
 
     /// The checks delete Hako's record, settings and what it remembers, close the Finder's
-    /// windows, make apps in ~/Applications and delete the files Hako makes in
-    /// ~/Downloads, so they run on CI alone.
+    /// windows, make apps in ~/Applications and /Applications and delete the files Hako
+    /// makes in ~/Downloads, so they run on CI alone.
     public static func requireCI() throws {
         try check(
             ProcessInfo.processInfo.environment["CI"] == "true",
             "the checks run on CI alone: they delete ~/Library/Logs/<Hako>,"
                 + " ~/Library/Application Support/<Hako> and Hako's settings, close the Finder's"
-                + " windows, make apps in ~/Applications and delete the files Hako makes in"
-                + " ~/Downloads")
+                + " windows, make apps in ~/Applications and /Applications and delete the files"
+                + " Hako makes in ~/Downloads")
     }
 
     /// Where the app is, or is to be put.

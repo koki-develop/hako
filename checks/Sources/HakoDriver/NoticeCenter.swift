@@ -7,20 +7,40 @@ public enum NoticeCenter {
     private static let agent = "com.apple.notificationcenterui"
     private static var domain: String { "gui/\(getuid())" }
 
-    /// The runners have it off, and macOS refuses all notices then.
-    public static func start() async throws {
+    /// Has macOS show notices while the body runs. The runners have that off, and macOS
+    /// refuses all notices then. After it they are off again, so that none is over what
+    /// another check does.
+    public static func on(_ body: () async throws -> Void) async throws {
+        try HakoApp.requireCI()
+        guard app() == nil else { return try await body() }
+        defer {
+            _ = try? run("/bin/launchctl", ["bootout", "\(domain)/\(agent).agent"])
+            _ = try? run("/bin/launchctl", ["disable", "\(domain)/\(agent).agent"])
+        }
         try run("/bin/launchctl", ["enable", "\(domain)/\(agent).agent"])
-        // It fails when it runs already.
-        _ = try? run(
+        try run(
             "/bin/launchctl",
             ["bootstrap", domain, "/System/Library/LaunchAgents/\(agent).plist"])
         try await wait(for: "macOS can show notices", timeout: .seconds(20)) { app() != nil }
+        try await body()
     }
 
-    /// As it was, so that no notice is over what another check does.
-    public static func stop() throws {
-        _ = try? run("/bin/launchctl", ["bootout", "\(domain)/\(agent).agent"])
-        try run("/bin/launchctl", ["disable", "\(domain)/\(agent).agent"])
+    /// Opens the list of all notices, which a notice stays in once it is out of sight, or
+    /// closes it.
+    public static func toggleList() async throws {
+        let wasOpen = isListOpen()
+        // The clock.
+        let display = CGDisplayBounds(CGMainDisplayID())
+        try await Pointer.click(at: CGPoint(x: display.maxX - 30, y: display.minY + 12))
+        try await wait(
+            for: "the list of the notices \(wasOpen ? "closes" : "opens")", seen: "\(texts())"
+        ) { isListOpen() != wasOpen }
+    }
+
+    private static func isListOpen() -> Bool {
+        elements().contains {
+            Accessibility.attribute($0, "AXIdentifier") as? String == "widget-editor-button"
+        }
     }
 
     /// Whether something there says the words.

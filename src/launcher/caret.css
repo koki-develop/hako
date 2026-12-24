@@ -1,0 +1,30 @@
+/* Over the input, with its text in the same place and out of sight: only the cursor shows. */
+.caret-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.caret-line[hidden] {
+  display: none;
+}
+
+.caret-line > span {
+  flex: none;
+  visibility: hidden;
+}
+
+/* As tall as the one WebKit draws in the input, and fainter: it does not blink, and no key
+   goes to it. */
+.caret-line > i {
+  flex: none;
+  width: 2px;
+  height: 26px;
+  margin: 0 -1px;
+  background: color-mix(in srgb, CanvasText 40%, transparent);
+}

@@ -4,7 +4,7 @@ import Testing
 
 /// Every check of the built app. They run one at a time, whether or not
 /// `swift test` is told to: they share one screen, one keyboard and one pointer.
-@Suite(.serialized, .timeLimit(.minutes(14)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct Checks {}
 
 /// Starts Hako from nothing on a tidy desktop, runs the check, then checks the
@@ -34,6 +34,7 @@ func withHako(
     var failure: (any Error)?
     do {
         try await Appearance.restore()
+        try await InputSource.restore()
         tidyDesktop()
         if !remembering {
             try Remembered.clear()

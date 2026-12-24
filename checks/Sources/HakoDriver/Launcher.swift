@@ -23,6 +23,9 @@ public enum Height: CustomStringConvertible {
 }
 
 public enum Launcher {
+    /// What assistive technology knows the window of the launcher by.
+    public static let panel = "launcher"
+
     /// The height of the input, in points.
     public static let inputHeight: CGFloat = 60
 

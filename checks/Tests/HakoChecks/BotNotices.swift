@@ -22,40 +22,48 @@ extension Checks {
             let start: () async throws -> Void = {
                 talked = try TalkedBefore(["Said before."], did: [], server: server)
             }
-            try await NoticeCenter.start()
-            defer { try? NoticeCenter.stop() }
+            try await NoticeCenter.on {
+                try await withInstalled {
+                    try await withHako(japanese + ["--login"], before: start) { hako in
+                        try await Record.wait(
+                            for: "Hako listens for Option+Space", in: hako,
+                            lines: "registered the global hotkeys")
+                        try await openBots(hako)
+                        try await say("hello", hako)
+                        // Claude Code is downloaded first.
+                        try await waitText(
+                            "残りは明日見ます。", hako, "the Bot answers", timeout: .seconds(100))
+                        try await allowNotices()
 
-            try await withInstalled {
-                try await withHako(japanese + ["--login"], before: start) { hako in
-                    try await Record.wait(
-                        for: "Hako listens for Option+Space", in: hako,
-                        lines: "registered the global hotkeys")
-                    try await openBots(hako)
-                    try await say("hello", hako)
-                    try await wait(
-                        for: "macOS asks about the notices", in: hako, timeout: .seconds(60),
-                        seen: "\(NoticeCenter.texts())"
-                    ) { NoticeCenter.says("“Hako” Notifications") }
-                    try NoticeCenter.allow("Hako")
-                    try await waitText("残りは明日見ます。", hako, "the Bot answers")
+                        try await say("again", hako)
+                        try BotsWindow.close(hako)
+                        let answer = "カバレッジは100%です。"
+                        try await waitNotice(answer, hako)
+                        try await pressNotice(answer, hako)
+                        // macOS asks Hako to open again too, which shows it otherwise.
+                        try await holds(
+                            "the launcher stays away", in: hako, for: .seconds(1),
+                            every: .milliseconds(10)
+                        ) { Launcher.windows(of: hako).isEmpty }
+                        try await BotsWindow.waitInFront(
+                            hako, "a press on the notice opens the window")
+                        try await waitText("again", hako, "it shows the conversation")
 
-                    try await say("again", hako)
-                    try BotsWindow.close(hako)
-                    let answer = "カバレッジは100%です。"
-                    try await waitNotice(answer, hako)
-                    let notice = try #require(NoticeCenter.frame(saying: answer))
-                    try await Pointer.click(at: CGPoint(x: notice.midX, y: notice.midY))
-                    try await BotsWindow.waitInFront(
-                        hako, "a press on the notice opens the window")
-                    try await waitText("again", hako, "it shows the conversation")
-                    try await waitGone(answer, hako)
-
-                    try await say("make a file", hako)
-                    try Desktop.activateFinder()
-                    let question = "このコマンドの実行を許可しますか？"
-                    try await waitNotice(question, hako)
-                    try await openBots(hako)
-                    try await waitGone(question, hako)
+                        try await say("make a file", hako)
+                        try Desktop.activateFinder()
+                        let question = "このコマンドの実行を許可しますか？"
+                        try await waitNotice(question, hako)
+                        try await NoticeCenter.toggleList()
+                        try await waitNotice(question, hako)
+                        try await NoticeCenter.toggleList()
+                        try await openBots(hako)
+                        // Out of the list too: from the top right it goes by itself.
+                        try await NoticeCenter.toggleList()
+                        try await wait(for: "the notice is gone", in: hako) {
+                            !NoticeCenter.says(question)
+                        }
+                        try await NoticeCenter.toggleList()
+                    }
                 }
             }
         }
@@ -68,11 +76,14 @@ private func withInstalled(_ body: () async throws -> Void) async throws {
     let installed = "/Applications/Hako.app"
     let files = FileManager.default
     try check(!files.fileExists(atPath: installed), "there is no Hako in /Applications")
-    try run("/usr/bin/ditto", [try HakoApp.path(), installed])
-    defer { try? files.removeItem(atPath: installed) }
     let register =
         "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
         + "LaunchServices.framework/Support/lsregister"
+    defer {
+        _ = try? run(register, ["-u", installed])
+        try? files.removeItem(atPath: installed)
+    }
+    try run("/usr/bin/ditto", [try HakoApp.path(), installed])
     try run(register, ["-f", installed])
     try await Task.sleep(for: .seconds(3))
     try await HakoApp.$other.withValue(installed) { try await body() }
@@ -92,9 +103,23 @@ private func waitNotice(_ words: String, _ hako: Hako) async throws {
     ) { NoticeCenter.says(words) }
 }
 
-private func waitGone(_ words: String, _ hako: Hako) async throws {
-    try await wait(
-        for: "the notice that says \(words) is gone", in: hako,
-        seen: "\(NoticeCenter.texts())"
-    ) { !NoticeCenter.says(words) }
+/// Presses the notice once it is where it stays: it slides in.
+private func pressNotice(_ words: String, _ hako: Hako) async throws {
+    var last: CGRect?
+    try await wait(for: "the notice is still", in: hako, every: .milliseconds(200)) {
+        let now = NoticeCenter.frame(saying: words)
+        defer { last = now }
+        return now != nil && now == last
+    }
+    guard let last else { return }
+    try await Pointer.click(at: CGPoint(x: last.midX, y: last.midY))
+}
+
+/// Says yes when macOS asks. It has asked by the time the Bot answers, though not on a Mac
+/// where this ran before, which keeps the answer.
+private func allowNotices() async throws {
+    for _ in 0..<20 where !NoticeCenter.says("“Hako” Notifications") {
+        try await Task.sleep(for: .milliseconds(500))
+    }
+    if NoticeCenter.says("“Hako” Notifications") { try NoticeCenter.allow("Hako") }
 }

@@ -125,8 +125,7 @@ fn go_to(app: &AppHandle, bot: &str) {
         // macOS brings Hako to the front for the press, a moment before or after it
         // tells of it. When that comes as Hako gets its Dock icon, the menu bar can stay
         // the one of the app before, so it has to be over by then.
-        let way = std::fs::read_to_string("/tmp/hako-try").unwrap_or_default();
-        if !windows::is_any_open(&app) && way.trim() != "none" {
+        if !windows::is_any_open(&app) {
             launcher::wait_forward(&app);
         }
         open(&app);

@@ -27,8 +27,7 @@ pub struct Panel {
     /// rest, which are on `NSFloatingWindowLevel`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub above_floating: isize,
-    /// Whether it can have the keyboard. macOS gives it to a panel that can as another
-    /// window of Hako hides.
+    /// Whether it can have the keyboard, which it has while it is in sight alone.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub takes_keyboard: bool,
 }
@@ -77,6 +76,16 @@ fn left_by_click(owner: Owner, layer: i64, in_the_menu_bar: bool, plain: bool) -
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn keeps_from_the_menu(key: &str) -> bool {
     ["q", "h"].iter().any(|kept| key.eq_ignore_ascii_case(kept))
+}
+
+/// Whether a panel can have the keyboard now, which macOS asks before it gives it
+/// one: also as another window of Hako hides, when the keyboard goes to the window
+/// behind it that can have it. A panel that is on the screen out of sight, for its
+/// page to draw, is asked too, and would keep what the user types next from the app
+/// they work in. `alpha` is how much of the panel is seen, from 0 to 1.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn can_have_keyboard(takes_keyboard: bool, alpha: f64) -> bool {
+    takes_keyboard && alpha > 0.0
 }
 
 /// How far the glass is tinted toward black in dark mode and toward white in
@@ -141,6 +150,24 @@ mod tests {
     fn the_glass_is_tinted_less_from_macos_27_which_draws_it_darker() {
         assert_eq!(glass_tint(27), 0.3);
         assert_eq!(glass_tint(28), 0.3);
+    }
+
+    #[test]
+    fn a_panel_in_sight_can_have_the_keyboard() {
+        assert!(can_have_keyboard(true, 1.0));
+        // As a panel that fades is, on its way.
+        assert!(can_have_keyboard(true, 0.1));
+    }
+
+    #[test]
+    fn a_panel_out_of_sight_can_have_no_keyboard() {
+        assert!(!can_have_keyboard(true, 0.0));
+    }
+
+    #[test]
+    fn a_panel_that_takes_no_keyboard_can_have_none_in_sight_either() {
+        assert!(!can_have_keyboard(false, 1.0));
+        assert!(!can_have_keyboard(false, 0.0));
     }
 
     #[test]

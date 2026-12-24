@@ -21,7 +21,7 @@ use tauri::{
 };
 
 use crate::permissions::steps;
-use crate::{displays, launcher, placement, switcher, toast};
+use crate::{clipboard, displays, launcher, placement, switcher, toast};
 use opening::{Ask, Opening, Openings};
 pub use platform::once_drawn;
 
@@ -149,18 +149,12 @@ fn try_show(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(label) else {
         return Ok(());
     };
-    try_front(app, "before it shows");
     #[cfg(target_os = "macos")]
     app.show()?;
     if window.is_minimized()? {
         window.unminimize()?;
     }
     window.show()?;
-    let later = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        try_front(&later, "settled");
-    });
     window.set_focus()
 }
 
@@ -221,39 +215,6 @@ fn follow(app: &AppHandle) {
     set_in_the_dock(app, is_any_open(app));
 }
 
-/// TRY: says who is in front, and gives up the front in one of the ways.
-fn try_front(app: &AppHandle, when: &'static str) {
-    #[cfg(target_os = "macos")]
-    if let Err(error) = app.run_on_main_thread(move || {
-        use objc2_app_kit::{NSApplication, NSRunningApplication, NSWorkspace};
-        use objc2_foundation::MainThreadMarker;
-        let Some(main) = MainThreadMarker::new() else {
-            return;
-        };
-        let ours = NSApplication::sharedApplication(main);
-        let way = std::fs::read_to_string("/tmp/hako-try").unwrap_or_default();
-        let say = |what: &str| {
-            let workspace = NSWorkspace::sharedWorkspace();
-            let name = |app: Option<objc2::rc::Retained<NSRunningApplication>>| {
-                app.and_then(|app| app.localizedName())
-                    .map(|name| name.to_string())
-            };
-            log::info!(
-                "TRY {when} {what} ({}): active {}, in front {:?}, menu bar {:?}",
-                way.trim(),
-                ours.isActive(),
-                name(workspace.frontmostApplication()),
-                name(workspace.menuBarOwningApplication()),
-            );
-        };
-        say("was");
-    }) {
-        log::error!("TRY {error}");
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (app, when);
-}
-
 fn set_in_the_dock(app: &AppHandle, in_the_dock: bool) {
     let before = app
         .state::<State>()
@@ -261,9 +222,6 @@ fn set_in_the_dock(app: &AppHandle, in_the_dock: bool) {
         .swap(in_the_dock, Ordering::Relaxed);
     if before == in_the_dock {
         return;
-    }
-    if in_the_dock {
-        try_front(app, "before the Dock");
     }
     #[cfg(target_os = "macos")]
     {
@@ -285,11 +243,12 @@ fn any_ordinary<'a>(labels: impl IntoIterator<Item = &'a String>) -> bool {
     labels.into_iter().any(|label| is_ordinary(label))
 }
 
-/// Neither the launcher, the list to switch between windows, the notice that something was
-/// copied nor the steps beside System Settings are.
+/// Neither the launcher, the clipboard history over it, the list to switch between windows,
+/// the notice that something was copied nor the steps beside System Settings are.
 fn is_ordinary(label: &str) -> bool {
     ![
         launcher::WINDOW_LABEL,
+        clipboard::over::WINDOW_LABEL,
         switcher::WINDOW_LABEL,
         steps::WINDOW_LABEL,
         toast::WINDOW_LABEL,
@@ -308,7 +267,7 @@ mod tests {
     #[test]
     fn the_launcher_alone_is_no_open_window() {
         assert!(!open(&["launcher"]));
-        assert!(!open(&["launcher", "switcher", "steps", "toast"]));
+        assert!(!open(&["launcher", "over", "switcher", "steps", "toast"]));
     }
 
     #[test]

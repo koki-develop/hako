@@ -16,9 +16,8 @@ mod imp {
     use objc2_app_kit::{
         NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
         NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
-        NSAccessibilityPriorityLevel, NSApplication, NSApplicationDidBecomeActiveNotification,
-        NSApplicationDidResignActiveNotification, NSRunningApplication,
-        NSWindowDidResignKeyNotification, NSWorkspace,
+        NSAccessibilityPriorityLevel, NSApplication, NSApplicationDidResignActiveNotification,
+        NSRunningApplication, NSWindowDidResignKeyNotification, NSWorkspace,
         NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
@@ -91,11 +90,12 @@ mod imp {
     /// Calls `then` once macOS has brought Hako to the front, which may be now. Both
     /// have to say so: Hako counts itself as active under the launcher too, and what
     /// macOS says comes at another time.
+    #[cfg(feature = "bots")]
     pub fn once_brought_forward(then: impl FnOnce() + 'static) {
         // SAFETY: the names are constants of AppKit.
         let (active, came) = unsafe {
             (
-                NSApplicationDidBecomeActiveNotification,
+                objc2_app_kit::NSApplicationDidBecomeActiveNotification,
                 NSWorkspaceDidActivateApplicationNotification,
             )
         };
@@ -245,6 +245,7 @@ mod imp {
         then();
     }
 
+    #[cfg(feature = "bots")]
     pub fn once_brought_forward(then: impl FnOnce() + 'static) {
         then();
     }
@@ -266,7 +267,8 @@ mod imp {
     pub fn unhide() {}
 }
 
+#[cfg(feature = "bots")]
+pub use imp::once_brought_forward;
 pub use imp::{
-    announce, is_frontmost, is_in_front, once_brought_forward, once_left, once_not_in_front, stay,
-    stop_leaving, unhide,
+    announce, is_frontmost, is_in_front, once_left, once_not_in_front, stay, stop_leaving, unhide,
 };
