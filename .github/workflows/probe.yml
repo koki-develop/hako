@@ -21,6 +21,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         os: [xcode-27, macos-latest] # macOS 27 and 26
     runs-on: ${{ matrix.os }}
