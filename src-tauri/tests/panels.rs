@@ -57,6 +57,8 @@ mod macos {
                 for panel in [BEHIND, IN_FRONT] {
                     panel.make_empty(|_| {}).expect("a panel");
                     panel.set_size(300.0, 200.0).expect("a size");
+                    // On the display, as the panels of Hako are.
+                    panel.place(100.0, 100.0).expect("a place");
                 }
                 a_panel_in_sight_gets_the_keyboard_as_another_hides();
                 a_panel_out_of_sight_gets_no_keyboard_as_another_hides();
