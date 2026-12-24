@@ -403,6 +403,15 @@ test("goes back by the button beside the input, which leaves the keyboard where 
   expect(document.activeElement).toBe(input());
 });
 
+test("tells assistive technology of the button only while the launcher is on the screen", async () => {
+  await start();
+  await turn("clipboard", 1, true);
+  expect(backButton()).toBeNull();
+
+  await tell("launcher-shown");
+  expect(backButton()).not.toBeNull();
+});
+
 test("has no way back from a history that its hotkey opened", async () => {
   await openHistory();
 

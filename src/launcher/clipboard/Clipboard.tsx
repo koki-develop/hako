@@ -249,7 +249,7 @@ export function Clipboard({ first, changes, visible, onEscape, back = false }: P
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open && "over"}
     >
-      {back && <Back onClick={onEscape} />}
+      {back && <Back visible={visible} onClick={onEscape} />}
       <input
         ref={inputRef}
         className="search"

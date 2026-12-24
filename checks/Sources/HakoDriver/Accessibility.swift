@@ -157,10 +157,12 @@ public enum Accessibility {
         }
     }
 
-    /// The bottom of the launcher, by the last of its buttons, which is in the middle of
-    /// it. The first can be the one before the input that goes back.
+    /// The bottom of the launcher, by a button under the input, which is in the middle of
+    /// it. The one that goes back is beside the input, and can be the only one.
     private static func footer(in window: AXUIElement) -> CGRect? {
-        guard let key = keys(window).last.map({ frame($0) }) else { return nil }
+        let input = find("AXComboBox", in: window).map { frame($0).maxY } ?? -.infinity
+        guard let key = keys(window).map({ frame($0) }).last(where: { $0.minY >= input })
+        else { return nil }
         return CGRect(
             x: key.minX, y: key.midY - Launcher.footerHeight / 2, width: key.width,
             height: Launcher.footerHeight)

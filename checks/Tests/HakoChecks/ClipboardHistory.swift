@@ -77,6 +77,7 @@ extension Checks {
                 }
 
                 try await findHistory(hako)
+                try await pause(.milliseconds(500), while: "the window takes the size of the list")
                 let frame = try Launcher.frame(of: hako)
                 try await chooseAgain()
                 // Held down, it goes back once, and hides nothing after that.
@@ -114,6 +115,13 @@ extension Checks {
                 try await chooseAgain()
                 try await Keyboard.optionSpace()
                 try await waitView(hako, "Option+Space shows the launcher with it", typed)
+
+                try await chooseAgain()
+                try hako.openAgain()
+                try await waitView(hako, "opening Hako again shows the launcher with it", typed)
+                try await holds("the launcher stays", in: hako, for: .seconds(1)) {
+                    Accessibility.view(of: hako).map(typed) ?? false
+                }
 
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides the launcher then")
