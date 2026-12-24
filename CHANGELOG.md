@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.0](https://github.com/koki-develop/hako/compare/v0.9.0...v0.10.0) (2026-12-24)
+
+
+### Features
+
+* go back in the first start, and show how far it is ([#152](https://github.com/koki-develop/hako/issues/152)) ([15b0243](https://github.com/koki-develop/hako/commit/15b0243f553c7e99746c3b09f6aa322ebc6ad837))
+* move the window in front to a half of the display with a hotkey ([#139](https://github.com/koki-develop/hako/issues/139)) ([4b21132](https://github.com/koki-develop/hako/commit/4b211324613ef56766b9db094cd5493ee6ca0d27))
+* remove a hotkey without choosing one, and show the keys held ([#151](https://github.com/koki-develop/hako/issues/151)) ([ff8db04](https://github.com/koki-develop/hako/commit/ff8db048ee4267d1d6cf1186bee98ca7045dca48))
+* switch between windows with Option+Tab ([#136](https://github.com/koki-develop/hako/issues/136)) ([9c36b0f](https://github.com/koki-develop/hako/commit/9c36b0f69d931f7a00261f06629a38a9168762f6))
+
 ## [0.9.0](https://github.com/koki-develop/hako/compare/v0.8.0...v0.9.0) (2026-12-24)
 
 
