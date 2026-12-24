@@ -89,5 +89,6 @@ test("has the plain text of it in one line for the list", () => {
     "直した所 隠す前にa 次",
   );
   expect(plain("```\nls\n```\n終わり")).toBe("ls 終わり");
+  expect(plain("直しました。\n\n- 「次」\n- a")).toBe("直しました。「次」a");
   expect(plain("a < b & `<c>` \\*d")).toBe("a < b & <c> *d");
 });
