@@ -125,7 +125,7 @@ public final class ModelServer: Sendable {
             block =
                 #"{"type":"tool_use","id":"toolu_use\#(number)","name":"\#(use.tool)","input":{}}"#
             delta =
-                #"{"type":"input_json_delta","partial_json":\#(quoted(use.input.replacing("PLANFILE", with: plan(in: body))))}"#
+                #"{"type":"input_json_delta","partial_json":\#(quoted(use.input.contains("PLANFILE") ? use.input.replacing("PLANFILE", with: plan(in: body)) : use.input))}"#
         } else {
             block = #"{"type":"text","text":""}"#
             delta = #"{"type":"text_delta","text":\#(quoted(answer))}"#
@@ -149,8 +149,15 @@ public final class ModelServer: Sendable {
 
     /// The file that Claude Code has the plan written into.
     private func plan(in body: String) -> String {
-        body.matches(of: #/\/[\w.\/-]*\/\.claude\/plans\/[\w-]+\.md/#).last.map { String($0.0) }
-            ?? "/none"
+        guard let folder = body.range(of: "/.claude/plans/", options: .backwards) else {
+            return "/none"
+        }
+        let isPath = { (char: Character) in
+            char.isASCII && (char.isLetter || char.isNumber || "/._-".contains(char))
+        }
+        let before = body[..<folder.lowerBound].reversed().prefix(while: isPath).reversed()
+        let after = body[folder.lowerBound...].prefix(while: isPath)
+        return String(before) + after
     }
 
     private func quoted(_ text: String) -> String {
