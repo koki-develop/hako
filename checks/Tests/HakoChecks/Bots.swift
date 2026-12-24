@@ -32,12 +32,17 @@ extension Checks {
                     lines: "registered the global hotkeys")
                 try await openBots(hako)
                 try await waitText("The last line.", hako, "it shows what was said before")
-                // The end of it, above the box to write in.
-                let last = try BotsWindow.textFrame("The last line.", in: hako)
+                // The end of it, above the box to write in. Hako gets Claude Code first, which
+                // is a download, and says so between the two.
                 let box = try BotsWindow.boxFrame(in: hako)
-                try check(
-                    last.maxY < box.minY && box.minY - last.maxY < 80,
-                    "the end of the conversation is at \(last), and the box at \(box)")
+                let last = { try BotsWindow.textFrame("The last line.", in: hako) }
+                try await wait(
+                    for: "the end of the conversation is above the box at \(box)", in: hako,
+                    timeout: .seconds(120), seen: "it is at \(String(describing: try? last()))"
+                ) {
+                    let space = box.minY - (try last()).maxY
+                    return space > 0 && space < 80
+                }
 
                 NSPasteboard.general.clearContents()
                 try await BotsWindow.press("コードをコピー", in: hako)
@@ -51,7 +56,6 @@ extension Checks {
                 try await Keyboard.type("how are you")
                 try await Keyboard.press(.enter)
                 try await waitText("how are you", hako, "what is said shows at once")
-                // Hako gets Claude Code first, which is a download.
                 try await wait(
                     for: "Claude answers", in: hako, timeout: .seconds(120),
                     seen: "\(BotsWindow.texts(in: hako).suffix(5))"
