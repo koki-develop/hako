@@ -160,10 +160,7 @@ extension Checks {
                 try await Place.leftHalf.press()
                 try await PermissionsWindow.waitInFront(hako, "the hotkey shows the permissions")
                 try check(PermissionsWindow.switches(of: hako) == [false], "one is asked for")
-                try Permission.control.give()
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                try await PermissionsWindow.giveControl(hako)
                 try await Place.leftHalf.press()
                 try await PermissionsWindow.waitClosed(hako, "the hotkey is pressed over them")
                 try await TextEdit.waitInFront(in: hako)

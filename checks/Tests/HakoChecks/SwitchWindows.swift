@@ -159,10 +159,7 @@ extension Checks {
                 try await wait(for: "it asks for the other alone", in: hako) {
                     PermissionsWindow.switches(of: hako) == [false]
                 }
-                try Permission.control.give()
-                try await wait(for: "its switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                try await PermissionsWindow.giveControl(hako)
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed again")
 

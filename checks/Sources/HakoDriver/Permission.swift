@@ -59,10 +59,15 @@ public enum Permission: String, CaseIterable, Sendable {
 
     private static func change(_ statement: String) throws {
         try HakoApp.requireCI()
-        try run("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record, statement])
+        try read(statement)
         // macOS says so with each change of its own. What keeps an answer, as the window
         // server does, asks again only then.
         try run("/usr/bin/notifyutil", ["-p", "com.apple.tcc.access.changed"])
+    }
+
+    @discardableResult
+    static func read(_ statement: String) throws -> String {
+        try run("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record, statement])
     }
 
     /// macOS asks the user the first time an app takes a picture of the screen, and again
@@ -102,6 +107,17 @@ public enum PermissionsWindow: OrdinaryWindow {
 
     public static func isWhole(_ hako: Hako) -> Bool {
         !switches(of: hako).isEmpty
+    }
+
+    /// Gives the permission to control other apps while its switch shows alone, and
+    /// waits until the switch turns on.
+    public static func giveControl(_ hako: Hako) async throws {
+        let start = Date.now
+        try Permission.control.give()
+        try await wait(
+            for: "the switch turns on", in: hako,
+            seen: "switches: \(switches(of: hako))\n\(Permission.control.story(since: start))"
+        ) { switches(of: hako) == [true] }
     }
 
     /// Whether each switch is on, from the top.
