@@ -77,6 +77,12 @@ extension Checks {
                         at: CGPoint(x: window.minX + 140, y: window.minY + 85 + 58 * Double(bot)))
                     try await Task.sleep(for: .seconds(1))
                 }
+                func tell(_ when: String) {
+                    let all = BotsWindow.texts(in: hako)
+                    print("KEYS \(when) \(all.filter { $0.hasPrefix("KEYS") })")
+                    print("FOCUS \(when) \(BotsWindow.focused(in: hako))")
+                    print("TEXTS \(when) \(all.filter { !$0.hasPrefix("KEYS") }.suffix(25))")
+                }
                 /// Goes on with the next one, as a run on a Mac takes long.
                 func stage(_ name: String, _ look: () async throws -> Void) async throws {
                     guard stages.contains(name) else { return }
@@ -89,12 +95,6 @@ extension Checks {
                 }
                 try await wait(for: "Claude Code is there", in: hako, timeout: .seconds(120)) {
                     (try? BotsWindow.buttonFrame(starting: "Hakoダウンロード", in: hako)) == nil
-                }
-                func tell(_ when: String) {
-                    let all = BotsWindow.texts(in: hako)
-                    print("KEYS \(when) \(all.filter { $0.hasPrefix("KEYS") })")
-                    print("FOCUS \(when) \(BotsWindow.focused(in: hako))")
-                    print("TEXTS \(when) \(all.filter { !$0.hasPrefix("KEYS") }.suffix(25))")
                 }
                 try await stage("slash") {
                     try await say(0, "こんにちは", "はい、わかりました。")
