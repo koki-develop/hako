@@ -4,8 +4,7 @@
   font-size: 15px;
   line-height: 1.8;
 
-  --seed: "LINE Seed JP", -apple-system, system-ui, sans-serif;
-  --mono: "JetBrains Mono", "LINE Seed JP", ui-monospace, monospace;
+  --mono: "JetBrains Mono", ui-monospace, -apple-system, monospace;
 
   --frame: light-dark(#eeece8, #141312);
   --paper: light-dark(#f9f8f5, #1e1d1b);
@@ -124,8 +123,8 @@ aside {
 .bot strong {
   display: block;
   overflow: hidden;
-  font: 700 15px/1.45 var(--seed);
-  font-feature-settings: "palt";
+  font-weight: 600;
+  line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -279,8 +278,13 @@ main::before {
 
 .answer :is(h1, h2, h3, h4, h5, h6) {
   margin: 16px 0 4px;
-  font: 700 15px/1.6 var(--seed);
-  font-feature-settings: "palt";
+  font-weight: 600;
+  line-height: 1.6;
+  font-size: 15px;
+}
+
+.answer strong {
+  font-weight: 600;
 }
 
 .answer > :first-child {
@@ -315,7 +319,7 @@ main::before {
 }
 
 .answer ol > li::before {
-  font: 700 15px/1.8 var(--seed);
+  font-weight: 600;
   content: counter(number);
 }
 
@@ -390,7 +394,7 @@ table {
 
 th {
   border-color: var(--line);
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
