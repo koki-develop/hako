@@ -1468,7 +1468,7 @@ function question(question: string) {
 }
 
 const nameField = () => screen.getByRole<HTMLInputElement>("textbox", { name: "名前" });
-const plus = () => screen.getByRole("button", { name: "Bot を作る", pressed: false });
+const plus = () => screen.getByRole("button", { name: "Bot を作成", pressed: false });
 
 test("makes a Bot, and goes to it", async () => {
   await start();
@@ -1477,8 +1477,10 @@ test("makes a Bot, and goes to it", async () => {
   expect(document.activeElement).toBe(nameField());
   await settle();
   expect(callsOf("bots_in_front").pop()).toEqual({ inFront: false });
+  expect(nameField().placeholder).toBe("Bot の名前");
   const form = nameField().form!;
-  const submit = form.querySelector("button")!;
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  expect(submit.textContent).toBe("Bot を作成");
   expect(submit.disabled).toBe(true);
   fireEvent.change(nameField(), { target: { value: "調べもの" } });
   const task = screen.getByRole("textbox", { name: "この Bot の役割、ルール、返答のスタイルなど" });
@@ -1494,6 +1496,40 @@ test("makes a Bot, and goes to it", async () => {
   expect(callsOf("open_bot").pop()).toEqual({ id: "c" });
   expect(document.activeElement).toBe(box("調べもの"));
   expect(callsOf("bots_in_front").pop()).toEqual({ inFront: true });
+});
+
+const markButton = () => screen.getByRole("button", { name: /^アイコン/ });
+
+test("makes a Bot with the mark that the user chose", async () => {
+  await start();
+  fireEvent.click(plus());
+  // The first that neither of the two has, until another is chosen.
+  expect(markButton().getAttribute("aria-label")).toBe("アイコン 宝箱");
+  fireEvent.click(markButton());
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "鍋" }));
+  expect(markButton().getAttribute("aria-label")).toBe("アイコン 鍋");
+  expect(document.activeElement).toBe(nameField());
+  // A colour that the pot alone has.
+  expect(markButton().querySelector(".bot-mark")!.innerHTML).toContain("#e9b93b");
+  fireEvent.change(nameField(), { target: { value: "調べもの" } });
+  fireEvent.submit(nameField().form!);
+  await settle();
+  expect(callsOf("make_bot")).toEqual([{ name: "調べもの", mark: 10, task: "" }]);
+  const row = screen.getByRole("button", { name: "調べもの" });
+  expect(row.querySelector(".bot-mark")!.innerHTML).toContain("#e9b93b");
+});
+
+test("closes the marks alone with Escape, and the place to make a Bot with the next", async () => {
+  await start();
+  fireEvent.click(plus());
+  fireEvent.click(markButton());
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(markButton().getAttribute("aria-label")).toBe("アイコン 宝箱");
+  expect(document.activeElement).toBe(nameField());
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  await settle();
+  expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
 });
 
 test("goes back with Escape or to another Bot, and makes nothing", async () => {

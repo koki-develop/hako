@@ -53,7 +53,7 @@ export function Sidebar(props: SidebarProps) {
       <button
         type="button"
         className="new"
-        aria-label="Bot を作る"
+        aria-label="Bot を作成"
         aria-pressed={making}
         onMouseDown={keepKeyboard}
         onClick={onMake}

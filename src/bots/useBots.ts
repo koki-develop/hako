@@ -146,20 +146,20 @@ export function useBots() {
     };
   }, [making]);
 
-  // The mark that the next Bot gets.
+  // The mark that the next Bot gets, when the user chooses no other.
   const nextMark = freeMark(now.rows.map(({ mark }) => mark));
   // A second Return would make another one.
   const makes = useRef(false);
   const make = useCallback(
-    async (name: string, task: string) => {
+    async (name: string, mark: number, task: string) => {
       if (makes.current) return;
       makes.current = true;
-      const row = await makeBot(name, nextMark, task).finally(() => (makes.current = false));
+      const row = await makeBot(name, mark, task).finally(() => (makes.current = false));
       if (row === null) return;
       setNow((now) => ({ ...now, rows: withRow(now.rows, row) }));
       await open(row.id);
     },
-    [nextMark, open],
+    [open],
   );
 
   const rename = useCallback((id: string, name: string) => {
