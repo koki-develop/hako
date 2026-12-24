@@ -385,7 +385,8 @@ pub fn run() {
         _ => None,
     };
     for window in &mut context.config_mut().app.windows {
-        if window.label == launcher::WINDOW_LABEL {
+        if [launcher::WINDOW_LABEL, clipboard::over::WINDOW_LABEL].contains(&window.label.as_str())
+        {
             window.background_throttling = policy.clone();
         }
     }

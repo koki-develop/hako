@@ -201,7 +201,14 @@ pub fn turn_away(app: &AppHandle) {
 /// What the page shows of the history first, for the turn `round`.
 #[tauri::command]
 pub async fn first_clips(app: AppHandle, round: u64) -> Result<Answer, String> {
-    in_the_background(move || app.state::<State>().view.shown.first(round)).await
+    in_the_background(move || {
+        // PROBE: a history that takes its time.
+        if let Ok(Ok(wait)) = std::env::var("HAKO_PROBE_CLIPS").map(|wait| wait.parse()) {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+        }
+        app.state::<State>().view.shown.first(round)
+    })
+    .await
 }
 
 /// What was copied that has every word of the query.

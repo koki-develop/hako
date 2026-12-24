@@ -137,6 +137,18 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
         PageLoadEvent::Finished => Step::Loaded,
     };
     reached(webview.app_handle(), step);
+    if step == Step::Loaded
+        && let Some(wait) = std::env::var("HAKO_PROBE_SHOW")
+            .ok()
+            .and_then(|wait| wait.parse().ok())
+    {
+        let app = webview.app_handle().clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(wait));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || show(&handle, Screen::Items));
+        });
+    }
     #[cfg(target_os = "macos")]
     if step == Step::Loading {
         let _ = webview.with_webview(|webview| {
@@ -630,6 +642,30 @@ pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
 #[tauri::command]
 pub fn launcher_drawn(app: AppHandle) {
     drawn(&app, true);
+    // PROBE: whether it shows, and the history over it for the first time.
+    {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                log::info!("PROBE the launcher shows: {:?}", is_visible());
+                let _ = &handle;
+            });
+            let Some(wait) = std::env::var("HAKO_PROBE_OVER")
+                .ok()
+                .and_then(|wait| wait.parse().ok())
+            else {
+                return;
+            };
+            std::thread::sleep(Duration::from_secs(wait));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                log::info!("PROBE asks for the history over the launcher");
+                clipboard::over::open(&handle);
+            });
+        });
+    }
     // PROBE: out of sight as it is nearly all the time.
     if std::env::var("HAKO_PROBE_HIDE").is_ok() {
         std::thread::spawn(move || {

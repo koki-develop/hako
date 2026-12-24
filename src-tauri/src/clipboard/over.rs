@@ -80,6 +80,16 @@ fn a_turn_later(app: &AppHandle, what: impl FnOnce(&AppHandle) + Send + 'static)
 #[tauri::command]
 pub fn over_ready(app: AppHandle) {
     let asked = showing(&app).page_ready();
+    #[cfg(target_os = "macos")]
+    let _ = window(&app).with_webview(|webview| {
+        // SAFETY: PROBE. Tauri hands out its WKWebView, on the main thread, and the method
+        // returns a pid.
+        let pid: i32 = unsafe {
+            let webview: &objc2::runtime::NSObject = &*webview.inner().cast();
+            objc2::msg_send![webview, _webProcessIdentifier]
+        };
+        log::info!("PROBE the history's page is in process {pid}");
+    });
     log::info!("the page of the history over the launcher is ready");
     if let Some(round) = asked {
         ask_the_page(&app, round);
@@ -142,6 +152,7 @@ fn drawn(app: &AppHandle, round: u64) {
         return;
     }
     launcher::cover(app);
+    log::info!("PROBE the history shows over the launcher");
     if !showing(app).show(round) {
         return;
     }
