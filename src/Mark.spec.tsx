@@ -27,13 +27,17 @@ test.each([2, 3, 5])("the square grows by as much with each of %i screens", (all
 
 test("the square turns the other way as the user goes back", () => {
   const { container, rerender } = render(<Mark done={1} all={3} />);
-  // Where the square turns from, which screen.css sets as the user goes back
-  // and leaves to the keyframes otherwise.
-  const turn = () =>
-    getComputedStyle(container.querySelector(".square")!).getPropertyValue("--turn");
-  expect(turn()).toBe("");
+  // What turns starts from the angle of the keyframes, which is the one
+  // screen.css sets as the user goes back, and the opposite otherwise.
+  const turning = () => getComputedStyle(container.querySelector(".turning")!);
+  const start = [...document.styleSheets]
+    .flatMap((sheet) => [...sheet.cssRules])
+    .filter((rule) => rule instanceof CSSKeyframesRule)
+    .find((keyframes) => keyframes.name === turning().animationName)!.cssRules[0];
+  expect((start as CSSKeyframeRule).style.rotate).toBe("var(--turn, -270deg)");
+  expect(turning().getPropertyValue("--turn")).toBe("");
   rerender(<Mark done={0} all={3} />);
-  expect(turn()).toBe("270deg");
+  expect(turning().getPropertyValue("--turn")).toBe("270deg");
   rerender(<Mark done={1} all={3} />);
-  expect(turn()).toBe("");
+  expect(turning().getPropertyValue("--turn")).toBe("");
 });
