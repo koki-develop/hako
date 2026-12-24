@@ -430,6 +430,18 @@ mod tests {
         assert_eq!(keys.on(Heard::Time, now + APART), [Did::Press(RIGHT)]);
     }
 
+    /// A Mac that is busy gives Hako a key long after the tap told of it.
+    #[test]
+    fn a_key_the_tap_told_of_counts_once_however_late_hako_is_given_it() {
+        let opened = Instant::now();
+        let mut keys = opened_at(opened);
+        assert_eq!(keys.on(Heard::Tapped(TAB), opened), [Did::Press(TAB)]);
+        let late = opened + APART * 10;
+        assert_eq!(keys.on(Heard::Time, late), []);
+        assert_eq!(keys.on(Heard::Given(TAB), late), []);
+        assert_eq!(keys.wakes_at(), None);
+    }
+
     #[test]
     fn a_key_another_app_was_given_holds_up_nothing() {
         let opened = Instant::now();
