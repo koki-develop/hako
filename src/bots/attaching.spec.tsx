@@ -106,6 +106,7 @@ function tellOfTalk(bot: string) {
       queue: [],
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
+      finished: [],
     },
   });
 }

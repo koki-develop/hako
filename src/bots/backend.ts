@@ -89,6 +89,8 @@ export type What =
   // Claude knows a summary of what is above it. `took` is in milliseconds.
   | { type: "compacted"; took: number | null }
   | { type: "cleared" }
+  // The Bot is done with the worker with this number.
+  | { type: "finished"; worker: number }
   | ({ type: "trouble" } & Trouble);
 
 // `at` is when it was said or began.
@@ -143,6 +145,9 @@ export type Question = {
 // What a worker waits for an answer to, which goes to its conversation. The wish is what it
 // wants, after its title.
 export type WorkerAsks = { worker: string; title: string; wish: string; question: Question };
+
+// A worker that its Bot is done with, `worker` being its ID. `worked` is in milliseconds.
+export type Finished = { number: number; worker: string; title: string; worked: number };
 
 export type Answer =
   | { type: "yes" }
@@ -199,6 +204,7 @@ export type News = { bot: string } &
           queue: Waiting[];
           runs: Runs;
           asking: WorkerAsks[];
+          finished: Finished[];
         };
       }
     | { type: "changed"; value: Change[] }
@@ -212,6 +218,7 @@ export type News = { bot: string } &
     | { type: "asking"; value: WorkerAsks[] }
     // The user pressed something outside the window that is of it, as a notice.
     | { type: "goTo" }
+    | { type: "finished"; value: Finished[] }
   );
 
 export type Begin = {
