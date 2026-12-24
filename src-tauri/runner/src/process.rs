@@ -210,6 +210,7 @@ mod tests {
             session: Session::New(String::new()),
             arguments: Vec::new(),
             tools: false,
+            keep: None,
         };
         let processes = Processes::default();
         assert!(processes.start(&start, |_| {}).is_ok());

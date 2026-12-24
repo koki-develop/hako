@@ -13,7 +13,7 @@ use std::io::{self, BufRead, BufReader};
 use std::path::PathBuf;
 
 use line::{Block, Content, Kind, Line, Message};
-use tool::{Outcome, Output, Tool};
+pub use tool::{Outcome, Output, Tool};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
@@ -112,6 +112,8 @@ pub struct Conversation {
     /// What was said and is not read yet, as Claude Code notes it down in what it
     /// keeps. It keeps texts that waited together as one, and here they are apart.
     waited: Vec<String>,
+    /// The IDs of what the user said in Hako, until Claude Code says it too.
+    sent: HashSet<String>,
 }
 
 /// Texts that waited together, before the last one comes with all of them.
@@ -127,20 +129,18 @@ impl Conversation {
     /// Reads what Claude Code keeps. `/clear` starts a new file, so there can be
     /// several, the oldest first. When one is gone, the conversation starts after
     /// it. What was on its way when Claude Code ended is so still, until `end_all`.
+    /// None is one that is gone.
     ///
     /// It takes a moment when it is long, so it is not for the main thread.
-    pub fn kept(files: &[PathBuf]) -> io::Result<Conversation> {
+    pub fn kept(files: &[Option<PathBuf>]) -> io::Result<Conversation> {
         let mut conversation = Conversation::default();
         let mut gone = false;
         for file in files {
-            let file = match File::open(file) {
-                Ok(file) => file,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    gone = true;
-                    continue;
-                }
-                Err(error) => return Err(error),
+            let Some(file) = file else {
+                gone = true;
+                continue;
             };
+            let file = File::open(file)?;
             if std::mem::take(&mut gone) {
                 conversation = Conversation::default();
             }
@@ -201,6 +201,16 @@ impl Conversation {
             }
             changes.push(Change::Replace(item.clone()));
         }
+        changes
+    }
+
+    /// The user says something. It is shown at once: Claude Code says it too, with
+    /// the same ID, but only once it gets to it, and that can take long.
+    pub fn say(&mut self, id: &str, text: &str) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let parts = typed(text);
+        self.add(Some(id.into()), None, What::Said { parts }, &mut changes);
+        self.sent.insert(id.into());
         changes
     }
 
@@ -333,7 +343,8 @@ impl Conversation {
     }
 
     fn said(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
-        if line.uuid.as_ref().is_some_and(|id| self.ids.contains(id)) {
+        let id = line.uuid.as_ref();
+        if id.is_some_and(|id| self.ids.contains(id) && !self.sent.contains(id)) {
             return;
         }
         let at = line.timestamp.clone();
@@ -390,7 +401,7 @@ impl Conversation {
             }
             None => None,
         };
-        let is_first = self.items.is_empty();
+        let is_first = self.items.iter().all(|item| Some(&item.id) == id);
         // What a command printed is said before its name, and kept after it.
         let before = self.printed.take_if(|_| name.is_some());
         let id = line.uuid.clone();
@@ -583,12 +594,21 @@ impl Conversation {
         before: Option<String>,
         changes: &mut Vec<Change>,
     ) {
-        // Each line that becomes an item has one. One that is there already comes
-        // again when it is sent again.
-        let Some(id) = id.filter(|id| self.ids.insert(id.clone())) else {
-            return;
-        };
+        // Each line that becomes an item has one.
+        let Some(id) = id else { return };
         let item = Item { id, at, what };
+        if self.sent.remove(&item.id) {
+            // It can be a command after all, or none.
+            if let Some(position) = self.position(&item.id) {
+                self.items[position] = item.clone();
+                changes.push(Change::Replace(item));
+            }
+            return;
+        }
+        // One that is there already comes again when it is sent again.
+        if !self.ids.insert(item.id.clone()) {
+            return;
+        }
         let position = before.as_deref().and_then(|id| self.position(id));
         self.items
             .insert(position.unwrap_or(self.items.len()), item.clone());
@@ -657,6 +677,20 @@ fn parts(text: String) -> Vec<Part> {
     }
 }
 
+/// The same for what the user typed, which has no tags yet.
+fn typed(text: &str) -> Vec<Part> {
+    let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    let is_command = name.strip_prefix('/').is_some_and(|name| {
+        let is_in_names = |char: char| char.is_ascii_alphanumeric() || "-_:".contains(char);
+        !name.is_empty() && name.chars().all(is_in_names)
+    });
+    if is_command {
+        command(name, arguments)
+    } else {
+        vec![Part::Text(text.into())]
+    }
+}
+
 fn command(name: &str, arguments: &str) -> Vec<Part> {
     let mut parts = vec![Part::Command(name.into())];
     if !arguments.is_empty() {
@@ -687,7 +721,7 @@ mod tests {
 
     fn kept(names: &[&str]) -> Conversation {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
-        assert!(files.iter().all(|file| file.is_file()), "{files:?}");
+        let files: Vec<_> = files.into_iter().map(Some).collect();
         Conversation::kept(&files).unwrap()
     }
 
@@ -960,9 +994,9 @@ mod tests {
         );
 
         // Without the one before, there is nothing to part.
-        let files = ["work.kept", "gone", "clear-2.kept"].map(fixture);
+        let files = [Some("work.kept"), None, Some("clear-2.kept")].map(|name| name.map(fixture));
         assert_eq!(words(&Conversation::kept(&files).unwrap().items), after);
-        let files = ["clear-1.kept", "gone"].map(fixture);
+        let files = [Some(fixture("clear-1.kept")), None];
         assert_eq!(Conversation::kept(&files).unwrap().items.len(), 2);
     }
 
@@ -1158,7 +1192,7 @@ mod tests {
         std::fs::write(&files[0], first.join("\n")).unwrap();
         std::fs::write(&files[1], say("4", &merged, r#""a\nb\nc""#)).unwrap();
         assert_eq!(
-            words(&Conversation::kept(&files).unwrap().items),
+            words(&Conversation::kept(&files.map(Some)).unwrap().items),
             ["> a", "> b|c", "> a|b", "> c"]
         );
     }
@@ -1196,6 +1230,45 @@ mod tests {
         };
         let (_, page) = followed([failed, &result("context"), &result("custom")]);
         assert_eq!(words(&page), ["printed a", "printed b"]);
+    }
+
+    #[test]
+    fn shows_at_once_what_the_user_says_in_hako() {
+        let mut talk = Conversation::default();
+        let text = |id, text| say(id, AT, &format!("\"{text}\""));
+        let printed = r#"{"type":"assistant","uuid":"p","local_command_run":{},"message":{"model":"<synthetic>","content":[{"type":"text","text":"a"}]}}"#;
+        assert_eq!(talk.say("1", "やあ").len(), 1);
+        assert_eq!(talk.take(&text("1", "やあ")).len(), 1);
+        assert_eq!(talk.items[0].at.as_deref(), Some("t"));
+        assert_eq!(talk.take(&text("1", "やあ")), []);
+
+        // It prints before Claude Code says its name.
+        talk.say("2", "/context");
+        talk.take(printed);
+        talk.take(&text("2", "<command-name>/context</command-name>"));
+        // Neither of these is one after all.
+        talk.say("3", "/fork 1");
+        talk.take(&text("3", "/fork 1"));
+        talk.say("4", "/Users/a を見て");
+        talk.say("5", "/clear");
+        talk.take(&text("5", "<command-name>/clear</command-name>"));
+        assert_eq!(
+            words(&talk.items),
+            [
+                "> やあ",
+                "> [/context]",
+                "printed a",
+                "> /fork 1",
+                "> /Users/a を見て",
+                "> [/clear]",
+                "---"
+            ]
+        );
+
+        let mut talk = Conversation::default();
+        talk.say("1", "/clear");
+        talk.take(&text("1", "<command-name>/clear</command-name>"));
+        assert_eq!(words(&talk.items), ["> [/clear]"]);
     }
 
     #[test]

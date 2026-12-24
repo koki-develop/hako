@@ -163,6 +163,7 @@ impl Host {
             session: Session::New(ID.into()),
             arguments: Vec::new(),
             tools: false,
+            keep: None,
         }
     }
 

@@ -14,8 +14,9 @@
 //!   had.
 
 pub mod app;
-mod claude;
+pub mod claude;
 mod conversation;
+pub mod keep;
 mod kept;
 mod mcp;
 pub mod messages;
@@ -28,6 +29,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use conversation::Conversation;
+use keep::Keeper;
 use messages::{Ask, Message, Request, Start, What};
 pub use outside::{HakoBots, Over, Said};
 use process::{Output, Processes};
@@ -37,6 +39,7 @@ use process::{Output, Processes};
 struct Runner {
     inputs: Sender<Input>,
     processes: Processes,
+    keeper: Keeper,
 }
 
 impl Runner {
@@ -44,15 +47,21 @@ impl Runner {
     fn new(messages: Sender<Message>) -> Runner {
         let (inputs, received) = channel();
         let processes = Processes::default();
+        let keeper = Keeper::default();
         let all = All {
             conversations: HashMap::new(),
             started: 0,
             processes: processes.clone(),
+            keeper: keeper.clone(),
             inputs: inputs.clone(),
             messages,
         };
         thread::spawn(move || all.run(received));
-        Runner { inputs, processes }
+        Runner {
+            inputs,
+            processes,
+            keeper,
+        }
     }
 
     /// Does not wait for it to be done.
@@ -64,6 +73,7 @@ impl Runner {
     /// Stops every Claude Code, and starts none after that.
     fn end(&self) {
         self.processes.end();
+        self.keeper.keep_all();
     }
 }
 
@@ -85,6 +95,7 @@ struct All {
     /// How many were started, which is the number of the last one.
     started: u64,
     processes: Processes,
+    keeper: Keeper,
     inputs: Sender<Input>,
     messages: Sender<Message>,
 }
@@ -157,7 +168,7 @@ impl All {
             });
         }) {
             Ok(started) => {
-                at.started(started, start);
+                at.started(started, start, &self.keeper);
                 None
             }
             Err(error) => Some(at.did_not_start(format!(

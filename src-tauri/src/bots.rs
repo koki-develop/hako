@@ -10,6 +10,7 @@ pub mod claude_code;
 pub mod conversation;
 pub mod hako_bots;
 pub mod login_shell;
+pub mod talks;
 
 use std::fs::File;
 use std::io;

@@ -93,6 +93,17 @@ pub struct Start {
     pub arguments: Vec<String>,
     /// Whether it gets the tools of Hako.
     pub tools: bool,
+    /// Else Claude Code deletes it when nobody goes on with it for a month.
+    pub keep: Option<Keep>,
+}
+
+/// A conversation that Claude Code is not to delete.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Keep {
+    /// The folder where Claude Code keeps its conversations (`projects`).
+    pub logs: PathBuf,
+    /// The ones before it, which `/clear` ended, by their IDs in Claude Code.
+    pub earlier: Vec<String>,
 }
 
 /// The conversation as Claude Code knows it, by the ID it has there, a UUID.
