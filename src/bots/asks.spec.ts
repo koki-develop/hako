@@ -27,12 +27,13 @@ test("says what the user refused, and what became of a plan", () => {
   expect(line(refused({ type: "fetch", url: "https://a.b" }))).toBe(
     "[WebFetch]の使用を拒否しました",
   );
-  const plan = (reply: "approved" | "replied" | "stopped" | null) =>
+  const plan = (reply: Extract<What, { type: "plan" }>["reply"]) =>
     line({ type: "plan", text: "a", reply });
-  expect([plan("approved"), plan("replied"), plan("stopped"), plan(null)]).toEqual([
+  expect([plan("approved"), plan("replied"), plan("stopped"), plan("failed"), plan(null)]).toEqual([
     "計画を承認しました",
     "計画に返信しました",
     "計画を中止しました",
+    undefined,
     undefined,
   ]);
   expect(line(refused({ type: "run", command: "ls" }, "done"))).toBeUndefined();

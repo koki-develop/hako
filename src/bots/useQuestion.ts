@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { NEW } from "./asks";
 import type { Question } from "./backend";
 import type { Talk } from "./talk";
 
@@ -11,6 +12,8 @@ type Asked = {
   // Whether the Bot waits for an answer, also before the question shows.
   asks: boolean;
   question: Question | null;
+  // Whether what the user sends now is meant for it.
+  isMeant: () => boolean;
   // The user wrote, and this is what there is now.
   onWrite: (text: string) => void;
 };
@@ -34,6 +37,14 @@ export function useQuestion(talk: Talk | null): Asked {
     return () => clearTimeout(timer);
   }, [id, written]);
 
+  const question = id === shown ? asked : null;
+  const since = useRef(Infinity);
+  const isThere = question !== null;
+  useEffect(() => {
+    since.current = isThere ? performance.now() : Infinity;
+  }, [isThere, id]);
+  const isMeant = useCallback(() => performance.now() - since.current >= NEW, []);
+
   const onWrite = useCallback((text: string) => {
     // It also empties itself, once what was in it is sent.
     if (text === "") return;
@@ -41,5 +52,5 @@ export function useQuestion(talk: Talk | null): Asked {
     setWritten((written) => written + 1);
   }, []);
 
-  return { asks: asked !== null, question: id === shown ? asked : null, onWrite };
+  return { asks: asked !== null, question, isMeant, onWrite };
 }

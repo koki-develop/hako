@@ -3,6 +3,8 @@
 
 import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
+import type { Asked } from "./choosing";
+
 // What the list shows of a Bot.
 export type Row = {
   id: string;
@@ -53,7 +55,7 @@ export type What =
       questions: string[];
       reply: { type: "answers"; value: string[][] } | { type: "skipped" } | null;
     }
-  | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | null }
+  | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | "failed" | null }
   | { type: "printed"; text: string }
   | { type: "cleared" }
   | { type: "trouble"; error: string; text: string };
@@ -141,7 +143,12 @@ export type News = { bot: string } & (
   | { type: "queue" | "runs" | "returned" }
 );
 
-export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
+export type Begin = {
+  rows: Row[];
+  open: string | null;
+  drafts: Record<string, string>;
+  choosings: Record<string, Asked>;
+};
 
 // These run side by side in Rust, and what the user did last has to come last.
 let last: Promise<unknown> = Promise.resolve();
@@ -187,6 +194,11 @@ export function outputOfStep(id: string, step: string): Promise<Output | null> {
 }
 
 // Keeps what is written and not sent, as the window can close at any time.
+// Keeps what the user chose of what the item with this ID asks.
+export function keepChoosing(item: string, asked: Asked): Promise<void> {
+  return inTurn("keep_choosing", { item, asked });
+}
+
 export function keepDraft(id: string, draft: string): Promise<void> {
   return inTurn("keep_draft", { id, draft: draft === "" ? null : draft });
 }

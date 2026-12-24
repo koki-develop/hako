@@ -1,19 +1,22 @@
-import { type KeyboardEvent, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "react";
 
 import { isComposing } from "../keys";
 import type { Choice } from "./backend";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
+import { hasLine } from "./frames";
 import { Chevron, DoneMark } from "./marks";
 
 type ChoicesProps = {
   questions: Choice[];
   choosing: Choosing;
   onChoosing: (choosing: Choosing) => void;
+  // Whether a press now is for what shows, and not for what was there before.
+  isMeant: () => boolean;
   onSend: () => void;
 };
 
 // The questions of a Bot, one at a time, each with its options and a line for other words.
-export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProps) {
+export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: ChoicesProps) {
   const all = useRef<HTMLDivElement>(null);
   const { page, chosen } = choosing;
   const question = questions[page];
@@ -23,28 +26,35 @@ export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProp
   const role = question.several ? "checkbox" : "radio";
 
   // The keyboard goes on where the user does, when it is here.
-  const goesOn = useRef(false);
-  const goOn = useEffectEvent(() => {
-    if (!goesOn.current) return;
-    goesOn.current = false;
+  const goesTo = useRef<"question" | "send" | null>(null);
+  useLayoutEffect(() => {
+    if (goesTo.current === null) return;
     const rows = rowsOf(all.current!);
-    (done ? rows[rows.length - 1] : rows[0]).focus();
-  });
-  useLayoutEffect(() => goOn(), [choosing]);
+    (goesTo.current === "send" ? rows[rows.length - 1] : rows[0]).focus();
+    goesTo.current = null;
+  }, [choosing]);
   const change = (to: Choosing) => {
-    const isOver = isDone(to) && !(question.several && to.page === page);
-    goesOn.current = (to.page !== page || isOver) && all.current!.contains(document.activeElement);
+    if (all.current!.contains(document.activeElement)) {
+      if (to.page !== page) goesTo.current = "question";
+      else if (isDone(to) && !question.several) goesTo.current = "send";
+    }
     onChoosing(to);
+  };
+
+  // The keyboard goes along with what shows, and the pointer stays where it is.
+  const press = (act: () => void) => (event: MouseEvent) => {
+    if (event.detail === 0 || isMeant()) act();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (isComposing(event.nativeEvent)) return;
+    // One that is held down answers only what showed when it was pressed.
+    if (event.repeat && event.key === "Enter") event.preventDefault();
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
     const at = event.target;
+    if (step === undefined) return;
     // The keys go through the lines of what is written first.
-    if (step === undefined || (at instanceof HTMLTextAreaElement && at.value.includes("\n"))) {
-      return;
-    }
+    if (at instanceof HTMLTextAreaElement && hasLine(at, step)) return;
     const rows = rowsOf(all.current!);
     const to = rows[rows.indexOf(at as HTMLElement) + step];
     // Else it goes out of the frame.
@@ -54,12 +64,16 @@ export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProp
     to.focus();
   };
 
-  const canGoOn = page < questions.length - 1;
+  const isLast = page === questions.length - 1;
   // Choosing one goes on by itself. This does not.
-  const waits = canGoOn && isAnswered(now) && !done && (question.several || now.writes);
+  const waits = isAnswered(now) && !done && (question.several || now.writes);
   return (
     <div ref={all} onKeyDown={onKeyDown}>
-      <div className="options" role={question.several ? "group" : "radiogroup"}>
+      <div
+        className="options"
+        role={question.several ? "group" : "radiogroup"}
+        aria-label={question.question}
+      >
         {question.options.map(({ label, description }, option) => (
           <button
             key={`${page}-${option}`}
@@ -69,7 +83,7 @@ export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProp
             aria-checked={isChosen(option)}
             data-row
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => change(choose(choosing, question, option))}
+            onClick={press(() => change(choose(choosing, question, option)))}
           >
             <Mark role={role} />
             <strong>{label}</strong>
@@ -89,7 +103,11 @@ export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProp
                 if (event.key !== "Enter" || event.shiftKey) return;
                 if (isComposing(event.nativeEvent)) return;
                 event.preventDefault();
-                if (done) onSend();
+                if (event.repeat) return;
+                // What the user is at counts, also when an option was chosen since.
+                const isUnused = !now.writes && now.written.trim() !== "";
+                if (isUnused) change(next(write(choosing, question, now.written)));
+                else if (done) onSend();
                 else if (isAnswered(now)) change(next(choosing));
               }}
             />
@@ -104,7 +122,7 @@ export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProp
               className="page back"
               aria-label="前の質問"
               disabled={page === 0}
-              onClick={() => onChoosing({ ...choosing, page: page - 1 })}
+              onClick={() => change({ ...choosing, page: page - 1 })}
             >
               <Chevron />
             </button>
@@ -116,14 +134,14 @@ export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProp
               className="page"
               aria-label="次の質問"
               data-waits={waits}
-              disabled={!canGoOn}
-              onClick={() => onChoosing({ ...choosing, page: page + 1 })}
+              disabled={isLast && !waits}
+              onClick={() => change(isLast ? next(choosing) : { ...choosing, page: page + 1 })}
             >
               <Chevron />
             </button>
           </div>
         )}
-        <button type="button" className="yes" data-row disabled={!done} onClick={onSend}>
+        <button type="button" className="yes" data-row disabled={!done} onClick={press(onSend)}>
           送信
         </button>
       </div>

@@ -16,6 +16,9 @@ export type Choosing = {
   chosen: Chosen[];
 };
 
+// What the user chose and what from, by which the line of what was not answered goes.
+export type Asked = { questions: Choice[]; choosing: Choosing };
+
 export function begin(questions: Choice[]): Choosing {
   const chosen = questions.map(() => ({ options: [], written: "", writes: false }));
   return { page: 0, chosen };

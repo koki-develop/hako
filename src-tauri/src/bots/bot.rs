@@ -40,6 +40,10 @@ pub struct Bot {
     /// The model and the effort that the user chose.
     #[serde(default)]
     pub runs: Choice,
+    /// What it asked the user and got no answer to before Claude Code ended, by the
+    /// IDs of the items. Claude Code notes them down as if they were cut off.
+    #[serde(default)]
+    pub unanswered: Vec<String>,
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -139,6 +143,7 @@ impl Bots {
             unread: false,
             workers: Vec::new(),
             runs: Choice::default(),
+            unanswered: Vec::new(),
             rest: Map::new(),
         };
         fs::create_dir_all(self.folder(&bot.id))?;
@@ -297,7 +302,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "runs": {"model": null, "effort": null}, "others": [{"name": "w1"}], "later": null,
+                "workers": [], "runs": {"model": null, "effort": null}, "unanswered": [], "others": [{"name": "w1"}], "later": null,
             })
         );
     }
