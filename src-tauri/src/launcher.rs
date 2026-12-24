@@ -5,7 +5,7 @@ mod progress;
 mod readiness;
 mod turns;
 
-use std::sync::{Mutex, MutexGuard, mpsc};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
@@ -71,10 +71,6 @@ const DRAW_WAIT: Duration = Duration::from_secs(2);
 /// How long after the launcher hid an app can get what was meant for it. It takes a
 /// few milliseconds.
 const LEAVE_WAIT: Duration = Duration::from_secs(1);
-
-/// How long macOS can take to bring Hako to the front for something the user pressed
-/// outside it. It takes some milliseconds.
-const FORWARD_WAIT: Duration = Duration::from_secs(1);
 
 /// Whether the launcher can be shown yet and how far its page has come, which screen
 /// the page shows, and when Hako started, which the record measures from.
@@ -305,11 +301,16 @@ fn after_a_window(app: &AppHandle, show: impl FnOnce(&AppHandle) + Send + 'stati
     });
 }
 
-/// Waits until macOS has brought Hako to the front, though not for long. Not on the
-/// main thread.
+/// Waits until macOS has brought Hako to the front for something the user pressed outside
+/// it. The launcher makes room at once. Not on the main thread.
+#[cfg(feature = "bots")]
 pub fn wait_forward(app: &AppHandle) {
-    let (tell, came) = mpsc::channel();
+    // It takes some milliseconds.
+    const WAIT: Duration = Duration::from_secs(1);
+    let (tell, came) = std::sync::mpsc::channel();
+    let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
+        give_way(&handle);
         // Nobody waits any more when it took too long.
         platform::once_brought_forward(move || {
             let _ = tell.send(());
@@ -319,7 +320,7 @@ pub fn wait_forward(app: &AppHandle) {
         log::error!("failed to wait for Hako to come to the front: {error}");
         return;
     }
-    if came.recv_timeout(FORWARD_WAIT).is_err() {
+    if came.recv_timeout(WAIT).is_err() {
         log::info!("macOS did not bring Hako to the front in time");
     }
 }
@@ -496,9 +497,9 @@ pub fn hide_window(app: &AppHandle) {
     }
 }
 
-/// Another app was asked to the front, though not from the launcher. It hides alone
-/// when it shows, and does not show any more when it was about to, over that app.
-/// One that is out of sight is left as it is.
+/// Another app, or a window of Hako, was asked to the front, though not from the
+/// launcher. It hides alone when it shows, and does not show any more when it was about
+/// to, over that. One that is out of sight is left as it is.
 pub fn give_way(app: &AppHandle) {
     let ready = readiness(app).hide();
     if !ready {
