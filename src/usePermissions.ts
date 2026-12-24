@@ -24,8 +24,9 @@ export type PermissionsNow = {
 
 // The permissions the user is to give, as they are now. One that macOS gave by
 // itself is not among them: some versions ask for it and some do not. One that
-// was missing stays, so that the user sees that it is given. They are read once as
-// the window opens, and again and again while they are `inSight`.
+// was missing stays, so that the user sees that it is given. They are read as the
+// window opens and as they go out of sight, and again and again while they are
+// `inSight`.
 export function usePermissions(inSight = true): PermissionsNow {
   const [read, setRead] = useState(false);
   const [now, setNow] = useState<PermissionState[]>([]);

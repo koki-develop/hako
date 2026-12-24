@@ -306,6 +306,19 @@ test("back before an answer is kept, it does not go on once it is", async () => 
   expect(heading()).toBe("Hako へようこそ");
 });
 
+test("nor does it from the same screen, once the user is there again", async () => {
+  let answer!: () => void;
+  change = () => new Promise((resolve) => (answer = () => resolve(kept)));
+  await start();
+  await press("はじめる");
+  await press("起動しない");
+  await press("戻る");
+  await press("はじめる");
+  answer();
+  await settle();
+  expect(heading()).toBe("ログイン時に自動で起動しますか？");
+});
+
 test("back at the permissions, they show at once and the one given meanwhile stays", async () => {
   permissions = () => having(true, false);
   await start();

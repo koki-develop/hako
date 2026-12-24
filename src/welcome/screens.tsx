@@ -21,7 +21,7 @@ type ScreenProps = Pick<Settings, "values" | "change" | "hotkeysChosen"> & {
   answered: boolean;
   onAnswered: () => void;
   // Goes on to the next screen, or back to the one before. Neither does anything
-  // once the user is on another.
+  // once the user has left the screen that was given it.
   next: () => void;
   back: () => void;
 };

@@ -118,6 +118,14 @@ extension Checks {
                 try await waitStartsAtLogin(false, hako)
                 try checkLine("⌃ ⌥ K を押してください。", hako)
 
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.permissions, hako)
+                try await checkOpens(.controlOptionK, hako)
+                try await clickBeside(hako)
+                try await WelcomeWindow.waitInFront(hako, "a click brings the window forward")
+                try await WelcomeWindow.press("あとで", in: hako)
+                try await waitStep(.hotkey, hako)
+
                 try await Pressed.controlOptionK.press()
                 try await checkEnds(hako)
                 try check(

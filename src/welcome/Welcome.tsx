@@ -13,13 +13,14 @@ import { Steps } from "./Steps";
 const CHECKED_MS = 540;
 const STAYS_MS = 600;
 
+type Shown = { key: ScreenKey; moves: number };
+
 // The window of the first start: one screen after another on the left, with how
 // far the user is above it, which the mark on the right says too.
 function Welcome() {
   const { read, values, change, hotkeysChosen } = useSettings();
-  const [key, setKey] = useState<ScreenKey>("hello");
-  // Whether the user has gone to another screen yet.
-  const [moved, setMoved] = useState(false);
+  // The screen that shows, and how many times the user went to another.
+  const [{ key, moves }, setShown] = useState<Shown>({ key: "hello", moves: 0 });
   const [answered, setAnswered] = useState(false);
   const [finishing, setFinishing] = useState(false);
   // Rust says why when they cannot be read. What needs one asks for it later.
@@ -27,10 +28,10 @@ function Welcome() {
   const screens = screensFor(permissions.lacked);
   const at = screens.findIndex((screen) => screen.key === key);
   const { asksForHotkey, Page } = screens[at];
-  // What a screen waited for can come once the user is on another.
+  // What a screen waited for can come once the user has left it.
   const goTo = (screen: number) => {
-    setMoved(true);
-    setKey((now) => (now === key ? screens[screen].key : now));
+    const next = { key: screens[screen].key, moves: moves + 1 };
+    setShown((now) => (now.moves === moves ? next : now));
   };
 
   useEffect(() => {
@@ -72,7 +73,7 @@ function Welcome() {
     <main className="welcome">
       <div className="title-bar" data-tauri-drag-region />
       {at > 0 && <Steps at={finishing ? screens.length - 1 : at - 1} all={screens.length - 1} />}
-      <div className="screen" data-first={!moved} inert={finishing}>
+      <div className="screen" data-first={moves === 0} inert={finishing}>
         <Page
           key={key}
           values={values}
