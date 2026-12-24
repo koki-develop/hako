@@ -103,13 +103,16 @@ Thread {
       for one in TISCreateInputSourceList([kTISPropertyInputSourceID as String: id] as CFDictionary, true).takeRetainedValue() as! [TISInputSource] { say("enable \(id): \(TISEnableInputSource(one))") }
     }
   }
-  editor("proseMirror")
-  editor("lexical")
+  _ = js("probe.open('proseMirror')")
+  source(japanese)
+  set("['前','@','後']", 2); shoot("caret-after-mark"); set("['前','@']", 2); shoot("caret-at-the-end")
+  set("[]", 0)
+  type("neko\n"); state("neko and Enter"); type("\n"); state("Enter alone"); type("\n"); state("Enter alone again")
+  type("neko \n\n"); state("neko, Space, Enter, Enter"); type("\n"); state("Enter alone"); press(6, .maskCommand); usleep(300_000); state("Command+Z")
   say("=== name")
   _ = js("probe.open('name')")
-  source(japanese)
   set("['\(String(repeating: "あ", count: 39))']", 0)
-  type("nihongo"); state("39 and nihongo"); type(" "); state("space"); shoot("name"); type("\n"); state("Enter")
+  type("nihongo"); state("39 and nihongo"); type("\n"); state("Enter"); type("neko\n"); state("neko and Enter at 40"); shoot("name")
   say("done"); exit(0)
 }.start()
 DispatchQueue.main.asyncAfter(deadline: .now() + 240) { say("too long"); exit(1) }
