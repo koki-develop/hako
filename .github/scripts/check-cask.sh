@@ -172,10 +172,17 @@ echo "ok: an upgrade leaves a Hako alone that has updated itself"
 wait_until "Hako wrote no record in ~/Library/Logs" wrote_record
 wait_until "Hako wrote no data in ~/Library/Application Support" wrote_data
 echo "ok: Hako wrote its record and its data"
+# A hotkey the user chose, as Hako keeps it (preferences.rs).
+defaults write me.koki.hako launcherHotkey -string '{"key":49,"control":true,"option":true}'
+
+# A Hako that hangs does not quit when it is asked to, and one left running goes on
+# with its settings in the place of one installed later. The upgrade above shows
+# that Homebrew quits one that does not hang.
+kill -STOP "$(running)"
 
 brew uninstall --cask --zap "$cask"
-wait_until "Hako still runs after it was uninstalled" stopped
-echo "ok: uninstalling quits Hako"
+wait_until "a Hako that hangs still runs after it was uninstalled" stopped
+echo "ok: uninstalling ends a Hako that hangs"
 [[ ! -e "$app" ]] || fail "the cask left $app behind"
 echo "ok: uninstalling removes $app"
 
@@ -183,6 +190,13 @@ echo "ok: uninstalling removes $app"
 left="$(login_items name)"
 if grep -qx Hako <<<"$left"; then fail "zapping the cask left the login item behind"; fi
 echo "ok: zapping the cask removes the login item"
+
+# Asked of macOS, as a Hako installed later asks: it does not only go by the file.
+if left="$(defaults read me.koki.hako 2>/dev/null)"; then
+  fail "zapping the cask left these settings behind:
+$left"
+fi
+echo "ok: zapping the cask removes the settings"
 
 # What Hako wrote in the Library is under its identifier, or its name for the
 # file of the login item of an older one.

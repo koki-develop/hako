@@ -605,8 +605,9 @@ fn configure(connection: &Connection, key: Option<&Key>) -> rusqlite::Result<()>
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::process::ExitStatusExt;
     use std::path::PathBuf;
-    use std::process::Command;
+    use std::process::{Command, ExitStatus};
     use std::sync::mpsc::channel;
     use std::thread;
 
@@ -1492,7 +1493,10 @@ mod tests {
     /// What it ends with, which the tests do not end with on their own.
     const QUIT: i32 = 42;
 
-    /// Not a test: the test below starts this one again as another process.
+    /// Set to have it ended from outside, as Homebrew does with one that hangs.
+    const TERMINATED: &str = "HAKO_TEST_TERMINATED";
+
+    /// Not a test: the tests below start this one again as another process.
     #[test]
     fn plays_a_hako_that_quits_while_it_keeps() {
         let Some(folder) = std::env::var_os(QUITS_IN) else {
@@ -1508,34 +1512,53 @@ mod tests {
             }
         });
         assert_eq!(kept.iter().take(KEPT_FIRST).count(), KEPT_FIRST);
+        if std::env::var_os(TERMINATED).is_some() {
+            // SAFETY: it takes any signal.
+            unsafe { libc::raise(libc::SIGTERM) };
+        }
         crate::quit::end_at_once(QUIT);
+    }
+
+    /// Has a Hako end while it keeps clips, checks the history it leaves, and gives
+    /// what it ended with.
+    fn end_while_it_keeps(terminated: bool) -> ExitStatus {
+        let folder = Folder::new();
+        let mut hako = Command::new(std::env::current_exe().unwrap());
+        hako.args([
+            "--exact",
+            "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
+        ])
+        .env(QUITS_IN, folder.path());
+        if terminated {
+            hako.env(TERMINATED, "1");
+        }
+        let ended = hako.output().unwrap();
+
+        // Unlike `open`, this does not start a broken one again.
+        let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
+        let texts = texts(&history, NOW);
+        let kept = texts.len();
+        assert!(kept >= KEPT_FIRST, "{ended:?}");
+        assert!(
+            texts
+                .into_iter()
+                .eq((0..kept).rev().map(|number| number.to_string()))
+        );
+        ended.status
     }
 
     #[test]
     fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
         // On a Mac, an exit that runs the handlers crashes only some of the times.
         for _ in 0..80 {
-            let folder = Folder::new();
-            let ended = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
-                ])
-                .env(QUITS_IN, folder.path())
-                .output()
-                .unwrap();
+            assert_eq!(end_while_it_keeps(false).code(), Some(QUIT));
+        }
+    }
 
-            assert_eq!(ended.status.code(), Some(QUIT), "{ended:?}");
-            // Unlike `open`, this does not start a broken one again.
-            let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
-            let texts = texts(&history, NOW);
-            let kept = texts.len();
-            assert!(kept >= KEPT_FIRST);
-            assert!(
-                texts
-                    .into_iter()
-                    .eq((0..kept).rev().map(|number| number.to_string()))
-            );
+    #[test]
+    fn being_terminated_while_a_clip_is_kept_does_not_break_the_history() {
+        for _ in 0..80 {
+            assert_eq!(end_while_it_keeps(true).signal(), Some(libc::SIGTERM));
         }
     }
 }

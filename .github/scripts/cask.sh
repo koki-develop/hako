@@ -14,6 +14,11 @@ url="$3"
 # goes by the version of the app that is installed, and `brew upgrade` leaves
 # alone one that is as new as the cask or newer.
 #
+# Homebrew asks Hako to quit and, after 10 seconds, removes it even while it runs.
+# The one left running goes on with its settings, also in the place of a Hako
+# installed later, so `signal` ends one that did not quit. The clipboard history
+# takes that (history.rs). An upgrade leaves the signal out.
+#
 # What Hako leaves outside the app: what it remembers (store.rs), the record
 # (logging.rs), its login item (autostart.rs) and the file that was it up to
 # 0.3.0, and what the web view and macOS keep for it. An upgrade runs
@@ -40,7 +45,8 @@ cask "hako" do
 
   app "Hako.app"
 
-  uninstall quit: "me.koki.hako"
+  uninstall quit:   "me.koki.hako",
+            signal: [["TERM", "me.koki.hako"]]
 
   zap login_item: "Hako",
       trash:      [
