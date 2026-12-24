@@ -68,8 +68,8 @@ const LARGEST_POWER: f64 = 4_000.0;
 /// which takes some of the stack to read.
 const DEEPEST: usize = 12;
 
-/// The digits a power that is not whole may have: 0.333 takes fend a third of the
-/// time it may take, and each digit more takes it sixty times as long.
+/// The digits a power that is not whole may have. Each more takes fend sixty times
+/// as long.
 const MOST_ROOT_DIGITS: f64 = 5.0;
 
 /// About the largest number, past what an answer has room for.
@@ -198,6 +198,8 @@ fn below(unit: &Unit) -> Option<&'static Unit> {
 pub struct Calculation {
     expression: Expression,
     target: Option<&'static Unit>,
+    /// Whether it has a power that is not whole, of which each step takes fend long.
+    pub has_slow_power: bool,
 }
 
 impl Calculation {
@@ -225,12 +227,14 @@ pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
     let mut parser = Parser {
         left: tokens,
         depth: 0,
+        has_slow_power: false,
     };
     let expression = parser.sum()?;
     if parser.left.is_empty() {
         return Ok(Calculation {
             expression,
             target: None,
+            has_slow_power: parser.has_slow_power,
         });
     }
     let says_to = parser.takes(&Token::Word(Word::To));
@@ -254,6 +258,7 @@ pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
         Ok(Calculation {
             expression,
             target: Some(target),
+            has_slow_power: parser.has_slow_power,
         })
     }
 }
@@ -262,6 +267,7 @@ struct Parser<'a> {
     left: &'a [Token],
     /// How many parts of the calculation what is left is in.
     depth: usize,
+    has_slow_power: bool,
 }
 
 impl Parser<'_> {
@@ -422,6 +428,7 @@ impl Parser<'_> {
         if power.near.abs() > LARGEST_POWER || !is_whole && power.digits > MOST_ROOT_DIGITS {
             return Err(Stop::Size);
         }
+        self.has_slow_power |= !is_whole;
         Expression::calculated(
             format!("({}^{})", base.text, power.text),
             Counts::Nothing,

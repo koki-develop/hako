@@ -16,7 +16,7 @@ mod units;
 use serde::Serialize;
 
 use expression::{Calculation, Stop, parse};
-use fend::Steps;
+use fend::Work;
 use tokens::{Token, Word};
 use units::{Dimension, UNITS, Unit};
 
@@ -39,10 +39,15 @@ pub struct Answer {
     pub copied: String,
 }
 
-/// The most steps the calculation of what was typed may take. The search it is part
-/// of is on the main thread, which has everything else of Hako wait: for up to 90 ms
-/// with this many (measured on Linux). The payment of a loan takes 8,000.
-const MOST_STEPS: u32 = 30_000;
+/// The most work the calculation of what was typed may be, in steps of fend. The
+/// search it is part of is on the main thread, which has everything else of Hako wait:
+/// for up to 100 ms with this much (measured on Linux). Five years of interest by the
+/// day, (1+0.0105/365)^1825, are 38,000, and a root of them is a million.
+const MOST_WORK: u32 = 600_000;
+
+/// The work of a step of a calculation with a power that is not whole, which takes
+/// about as much longer than any other: 1.05^2.333 has 36,000 of them.
+const SLOW_STEP: u32 = 12;
 
 /// The bytes of the longest text read.
 const LONGEST: usize = 200;
@@ -53,20 +58,20 @@ const LONGEST_ANSWER: usize = 40;
 /// How `typed` reads. While it goes on being typed, the answer is the one of what
 /// can be calculated so far.
 pub fn read(typed: &str) -> Reading {
-    let steps = Steps::new(MOST_STEPS);
+    let work = Work::new(MOST_WORK);
     let text = tokens::tidied(typed);
-    let reading = read_tidied(&text, &steps);
+    let reading = read_tidied(&text, &work);
     // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
     let Some(before) = without_latin(&text) else {
         return reading;
     };
-    match (reading, read_tidied(before, &steps)) {
+    match (reading, read_tidied(before, &work)) {
         (answer @ Reading::Answer(_), _) | (_, answer @ Reading::Answer(_)) => answer,
         (Reading::Other, reading) | (reading, _) => reading,
     }
 }
 
-fn read_tidied(text: &str, steps: &Steps) -> Reading {
+fn read_tidied(text: &str, work: &Work) -> Reading {
     if text.is_empty() || text.len() > LONGEST || is_date(text) {
         return Reading::Other;
     }
@@ -80,7 +85,7 @@ fn read_tidied(text: &str, steps: &Steps) -> Reading {
     if !starts_one {
         return Reading::Other;
     }
-    calculate(tokens, steps)
+    calculate(tokens, work)
 }
 
 /// `text` without the letters at its end that a Japanese input method may not have
@@ -120,7 +125,7 @@ fn is_date(text: &str) -> bool {
     })
 }
 
-fn calculate(mut tokens: Vec<Token>, steps: &Steps) -> Reading {
+fn calculate(mut tokens: Vec<Token>, work: &Work) -> Reading {
     finish_unit(&mut tokens);
     // Once it may go on, it is a calculation, whether or not it has an answer yet.
     let mut reading = Reading::Other;
@@ -129,7 +134,7 @@ fn calculate(mut tokens: Vec<Token>, steps: &Steps) -> Reading {
         match parsed(&tokens) {
             // Without the 5 of "10 in + 5" it is another calculation.
             Ok(_) if lost_number => return reading,
-            Ok(calculation) => return answer(&calculation, steps),
+            Ok(calculation) => return answer(&calculation, work),
             Err(Stop::Zero | Stop::Unclear) => return Reading::Unfinished,
             // What only a % would make small enough is too large as it is: 2^150.
             Err(Stop::Size) if matches!(tokens.last(), Some(Token::Number(_))) => return reading,
@@ -312,11 +317,16 @@ fn may_go_on(tokens: &[Token]) -> bool {
     }
 }
 
-fn answer(calculation: &Calculation, steps: &Steps) -> Reading {
+fn answer(calculation: &Calculation, work: &Work) -> Reading {
     let Some((question, unit)) = calculation.question() else {
         return Reading::Unfinished;
     };
-    let number = fend::ask(&question, steps)
+    let each = if calculation.has_slow_power {
+        SLOW_STEP
+    } else {
+        1
+    };
+    let number = fend::ask(&question, work, each)
         .and_then(|(number, is_exact)| number::rounded(&number, is_exact));
     let Some(number) = number else {
         return Reading::Other;
@@ -867,10 +877,29 @@ mod tests {
         );
     }
 
+    // Interest by the day and by the month, over years, and powers that take long.
     #[test]
-    fn has_no_answer_to_what_takes_too_many_steps() {
-        check(&[("1.5^3.333", "3.862888445")]);
-        check_all(&["3.14159265358979^3.333"], &Reading::Other);
+    fn has_an_answer_to_a_large_power() {
+        check(&[
+            ("(1+0.0105/365)^1825", "1.053901766"),
+            ("1000000*(1+0.0105/365)^(365*5)", "1,053,901.766"),
+            ("1.001^3000", "20.05545124"),
+            ("√(1.015^360)", "14.58436769"),
+            ("1.05^2.333", "1.120558759"),
+            ("7.25^3.333", "737.0663356"),
+        ]);
+    }
+
+    #[test]
+    fn has_no_answer_to_what_takes_too_long() {
+        check_all(
+            &[
+                "123.45^2.333",
+                "3.14159265358979^3.333",
+                "√(√((1+0.0105/365)^1825))",
+            ],
+            &Reading::Other,
+        );
     }
 
     // Names of apps that Homebrew has. None that begins with a letter is read, and
