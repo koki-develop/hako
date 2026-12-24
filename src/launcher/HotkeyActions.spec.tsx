@@ -326,19 +326,21 @@ test("hidden while the hotkey is shown, the next actions stay open", async () =>
 
 test("at each step the launcher stays as it is, with room below for what is shown", async () => {
   await start();
-  const heights = { menu: 204, dialog: 82, used: 154 };
+  const heights = { menu: 204, dialog: 82, used: 154, usedInTwoLines: 173 };
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (!this.classList.contains("actions")) return DOMRect.fromRect({ width: 750, height: 185 });
-    const height = menu() ? heights.menu : used() ? heights.used : heights.dialog;
+    const inUse = seen(used())?.includes("Safari") ? heights.used : heights.usedInTwoLines;
+    const height = menu() ? heights.menu : used() ? inUse : heights.dialog;
     return DOMRect.fromRect({ y: 185 + 8, width: 268, height });
   });
   calls = [];
   await openActions();
   await choose();
   refuse(usedBySafari);
+  refuse({ hotkey: "⌃ ⌥ Space", by: "switcher", app: null, replaceable: true });
   await end("chosen");
   await act(() => vi.advanceTimersByTimeAsync(1000));
   const room = (below: number) => ({ height: 185, below });
-  expect(callsOf("resize_launcher")).toEqual([213, 91, 163, 91, 0].map(room));
+  expect(callsOf("resize_launcher")).toEqual([213, 91, 163, 182, 91, 0].map(room));
   vi.restoreAllMocks();
 });
