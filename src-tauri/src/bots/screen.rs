@@ -27,7 +27,7 @@ use super::picture::asked_at;
 use super::said::Part;
 use super::talks::{Returned, Row, Talks, Told, bot_of};
 use crate::beep::beep;
-use crate::{bundle, clipboard, preferences, system, windows};
+use crate::{bundle, clipboard, launcher, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
@@ -122,6 +122,12 @@ fn go_to(app: &AppHandle, bot: &str) {
             log::error!("failed to go to the Bot of a notice: {error}");
         }
         drop(going);
+        // macOS brings Hako to the front for the press, a moment before or after it
+        // tells of it. When that comes as Hako gets its Dock icon, the menu bar can stay
+        // the one of the app before, so it has to be over by then.
+        if !windows::is_any_open(&app) {
+            launcher::wait_forward(&app);
+        }
         open(&app);
     });
 }
