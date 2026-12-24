@@ -113,17 +113,19 @@ export function useBots() {
     setNow((now) => {
       const drafts = { ...now.drafts, [id]: text };
       if (took === null) return { ...now, drafts };
-      const returned = (now.returned[id] ?? []).filter(({ number }) => number > took);
+      const returned = (now.returned[id] ?? []).filter(({ number }) => number !== took);
       const all = { ...now.took, [id]: Math.max(took, now.took[id] ?? 0) };
       return { ...now, drafts, returned: { ...now.returned, [id]: returned }, took: all };
     });
-    void keepDraft(id, text, took);
+    void keepDraft(id, text, took !== null && took > 0 ? took : null);
   }, []);
 
+  // Each one that was not sent has a number of its own, below those of Rust.
+  const refused = useRef(0);
   const say = useCallback(async (id: string, text: string, answers: boolean) => {
     const said = await sayToBot(id, text, answers).catch(() => false);
     // It goes back like what a Bot gives back, which Rust does not have.
-    const back = { bot: id, type: "returned", value: { number: 0, text } } as const;
+    const back = { bot: id, type: "returned", value: { number: --refused.current, text } } as const;
     if (!said) setNow((now) => after(now, back));
   }, []);
 
