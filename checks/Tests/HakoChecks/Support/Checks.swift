@@ -34,6 +34,7 @@ func withHako(
     var failure: (any Error)?
     do {
         try await Appearance.restore()
+        try await InputSource.restore()
         tidyDesktop()
         if !remembering {
             try Remembered.clear()

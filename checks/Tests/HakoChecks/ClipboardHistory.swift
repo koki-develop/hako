@@ -450,7 +450,10 @@ extension Checks {
                 try hako.openAgain()
                 try await Launcher.waitShownOnceOpened(
                     hako, "opening Hako again shows the launcher")
-                try await openHistory(hako, listing: ["text-copied"])
+                try await Keyboard.type("clipboard")
+                try await waitView(hako, "the history is found first") { $0.selected == row }
+                try await Keyboard.press(.enter)
+                try await waitListed(hako) { $0.names == ["text-copied"] }
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "1text-copied", in: hako, "TextEdit gets it")
             }
@@ -550,7 +553,7 @@ private func waitAsked(_ hako: Hako, _ why: String) async throws {
 }
 
 /// Starts Hako in the background, and waits until its history is open.
-private func withHistory(
+func withHistory(
     allowed: Bool = true, remembering: Bool = false, start: Start = .opened,
     _ body: (Hako) async throws -> Void
 ) async throws {
@@ -583,7 +586,7 @@ private func backButton(_ hako: Hako) -> CGRect? {
 }
 
 /// Shift+Command+V, which shows the history and hides it.
-private func pressHistory() async throws {
+func pressHistory() async throws {
     try await Keyboard.press(.v, [.maskShift, .maskCommand])
 }
 
@@ -670,7 +673,7 @@ private func copy(styled text: String, rtf: String) async throws {
     }
 }
 
-private func onClipboard() -> String? {
+func onClipboard() -> String? {
     NSPasteboard.general.string(forType: .string)
 }
 

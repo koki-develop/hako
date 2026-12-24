@@ -35,9 +35,10 @@ public struct LauncherView: CustomStringConvertible {
 
 public enum Accessibility {
     /// What the launcher shows, or nil while the page is not there to read: the
-    /// first time anything asks, WebKit has not made it yet.
-    public static func view(of hako: Hako) -> LauncherView? {
-        guard let launcher = read(hako) else { return nil }
+    /// first time anything asks, WebKit has not made it yet. Another `panel` of Hako
+    /// that shows the same, the clipboard history over the launcher, is read the same way.
+    public static func view(of hako: Hako, panel: String = Launcher.panel) -> LauncherView? {
+        guard let launcher = read(hako, panel) else { return nil }
         let whole = launcher.rows.filter(launcher.isWhole)
         let selected = launcher.rows.first(where: isSelected)
         let pointedAt = attribute(launcher.input, "AXSelectedChildren") as? [AXUIElement] ?? []
@@ -55,15 +56,19 @@ public enum Accessibility {
 
     /// The middle of the row with the name, in points from the top left of the
     /// screens.
-    public static func middle(ofRow named: String, in hako: Hako) -> CGPoint? {
-        guard let frame = frame(ofRow: named, in: hako) else { return nil }
+    public static func middle(
+        ofRow named: String, in hako: Hako, panel: String = Launcher.panel
+    ) -> CGPoint? {
+        guard let frame = frame(ofRow: named, in: hako, panel: panel) else { return nil }
         return CGPoint(x: frame.midX, y: frame.midY)
     }
 
     /// Where the row with the name is, in points from the top left of the
     /// screens.
-    public static func frame(ofRow named: String, in hako: Hako) -> CGRect? {
-        guard let launcher = read(hako),
+    public static func frame(
+        ofRow named: String, in hako: Hako, panel: String = Launcher.panel
+    ) -> CGRect? {
+        guard let launcher = read(hako, panel),
             let row = launcher.rows.first(where: { name($0) == named })
         else { return nil }
         return frame(row)
@@ -71,13 +76,14 @@ public enum Accessibility {
 
     /// Where the input is, in points from the top left of the screens.
     public static func inputFrame(in hako: Hako) -> CGRect? {
-        read(hako).map { frame($0.input) }
+        read(hako, Launcher.panel).map { frame($0.input) }
     }
 
     /// A point in the list's padding, left of the first row in the window: the
     /// rows start 8 points in from the edge of the window.
     public static func padding(in hako: Hako) -> CGPoint? {
-        guard let launcher = read(hako), let row = launcher.rows.first(where: launcher.isWhole)
+        guard let launcher = read(hako, Launcher.panel),
+            let row = launcher.rows.first(where: launcher.isWhole)
         else { return nil }
         return CGPoint(x: launcher.bounds.minX + 4, y: frame(row).midY)
     }
@@ -95,8 +101,8 @@ public enum Accessibility {
 
     /// What the list of actions says, one action to an element, or nil while it is
     /// not open.
-    public static func actions(in hako: Hako) -> [String]? {
-        window(of: hako).flatMap { find("AXMenu", in: $0) }.map { children($0).map(name) }
+    public static func actions(in hako: Hako, panel: String = Launcher.panel) -> [String]? {
+        window(of: hako, panel).flatMap { find("AXMenu", in: $0) }.map { children($0).map(name) }
     }
 
     /// What the launcher says while the hotkey of an app is chosen, or nil while
@@ -133,15 +139,19 @@ public enum Accessibility {
     }
 
     /// Where an action is.
-    public static func frame(ofAction named: String, in hako: Hako) -> CGRect? {
-        window(of: hako).flatMap { find("AXMenu", in: $0) }
+    public static func frame(
+        ofAction named: String, in hako: Hako, panel: String = Launcher.panel
+    ) -> CGRect? {
+        window(of: hako, panel).flatMap { find("AXMenu", in: $0) }
             .flatMap { children($0).first { name($0).hasPrefix(named) } }.map { frame($0) }
     }
 
     /// Where the buttons are, by what they say: the one that goes back, where there is
     /// one, and the keys at the bottom from the left.
-    public static func keys(in hako: Hako) -> [(name: String, frame: CGRect)] {
-        guard let window = window(of: hako) else { return [] }
+    public static func keys(
+        in hako: Hako, panel: String = Launcher.panel
+    ) -> [(name: String, frame: CGRect)] {
+        guard let window = window(of: hako, panel) else { return [] }
         return keys(window).map { (name: name($0), frame: frame($0)) }
     }
 
@@ -182,15 +192,15 @@ public enum Accessibility {
     }
 
     /// The window of the launcher, or of another panel of Hako.
-    static func window(of hako: Hako, _ label: String = "launcher") -> AXUIElement? {
+    static func window(of hako: Hako, _ label: String = Launcher.panel) -> AXUIElement? {
         children(AXUIElementCreateApplication(hako.pid)).first {
             attribute($0, "AXIdentifier") as? String == label
         }
     }
 
-    private static func read(_ hako: Hako) -> Read? {
+    private static func read(_ hako: Hako, _ panel: String) -> Read? {
         guard
-            let window = window(of: hako),
+            let window = window(of: hako, panel),
             let input = find("AXComboBox", in: window)
         else { return nil }
         return Read(

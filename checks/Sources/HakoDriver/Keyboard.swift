@@ -125,6 +125,18 @@ public enum Keyboard {
         }
     }
 
+    /// Presses the keys with those codes one after another, for what an input method
+    /// composes: it takes the keys, and not the characters `type` sends.
+    public static func type(codes: [CGKeyCode]) async throws {
+        try await pause(beforePress)
+        for code in codes {
+            for down in [true, false] {
+                post(code, [], down: down)
+                try await pause(repeatInterval)
+            }
+        }
+    }
+
     /// Pastes text through the clipboard: Japanese cannot be typed with key
     /// events. The record must not keep it.
     public static func paste(_ text: String, into hako: Hako) async throws {

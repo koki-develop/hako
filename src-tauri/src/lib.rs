@@ -132,6 +132,7 @@ pub fn run() {
             usage,
         ))
         .manage(apps::uninstall::State::default())
+        .manage(clipboard::over::State::default())
         .manage(clipboard::screen::State::default())
         .manage(clipboard::take::State::default())
         .manage(extensions::State::default())
@@ -192,6 +193,9 @@ pub fn run() {
             switcher::switcher_drawn,
             switcher::switch_to,
             toast::toast_ready,
+            clipboard::over::over_ready,
+            clipboard::over::over_opened,
+            clipboard::over::close_over,
             clipboard::screen::first_clips,
             clipboard::screen::search_clips,
             clipboard::screen::read_clip,

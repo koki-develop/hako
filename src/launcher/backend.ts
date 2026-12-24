@@ -1,8 +1,9 @@
 // What the launcher's page asks of Rust and hears from it, besides what every
 // page does. The names of these commands and events are written here and nowhere
 // else in the page. Rust sends launcher-draw, launcher-shown, launcher-hidden,
-// launcher-turn, clips-changed and uninstall-changed to this window, but Tauri also gives them to a
-// listen without a target in any other page: do not listen for these names there.
+// launcher-turn, launcher-covered, launcher-uncovered, clips-changed and uninstall-changed to this
+// window, but Tauri also gives them to a listen without a target in any other page: do not listen
+// for these names there.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -145,6 +146,17 @@ export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-hidden", handler);
 }
 
+// Rust says so when the clipboard history shows over the launcher, which has lost the
+// keyboard to it.
+export function onLauncherCovered(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-covered", handler);
+}
+
+// Rust says so when that history closed alone: the launcher has the keyboard again.
+export function onLauncherUncovered(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-uncovered", handler);
+}
+
 // An image that was copied: where the page gets it, once there is one it can show,
 // and its size in pixels.
 export type Picture = { address: string | null; width: number; height: number };
@@ -206,8 +218,9 @@ export function findFiles(id: number): Promise<Found[]> {
 // only leave it on the clipboard.
 export type How = "paste" | "pasteTextAlone" | "copy";
 
-// Takes a clip out of the history, which hides the launcher. It answers once that is
-// done, or once nothing comes of it: reading it can take a few seconds.
+// Takes a clip out of the history, which hides the launcher, or the history alone when
+// it is over the launcher. It answers once that is done, or once nothing comes of it:
+// reading it can take a few seconds.
 export function takeClip(id: number, how: How): Promise<void> {
   return invoke("take_clip", { id, how });
 }
