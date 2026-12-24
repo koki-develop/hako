@@ -160,7 +160,7 @@ extension Checks {
                 try await Place.leftHalf.press()
                 try await PermissionsWindow.waitInFront(hako, "the hotkey shows the permissions")
                 try check(PermissionsWindow.switches(of: hako) == [false], "one is asked for")
-                try Permission.give()
+                try Permission.control.give()
                 try await wait(for: "the switch turns on", in: hako) {
                     PermissionsWindow.switches(of: hako) == [true]
                 }
@@ -198,8 +198,8 @@ extension Checks {
 
 /// Starts Hako in the background, opened as it has to be for the permission to count.
 private func withPermission(given: Bool = true, _ body: (Hako) async throws -> Void) async throws {
-    if given { try Permission.give() } else { try Permission.forget() }
-    defer { try? Permission.forget() }
+    if given { try Permission.control.give() } else { try Permission.control.forget() }
+    defer { try? Permission.control.forget() }
     try await withHako(japanese + ["--login"], start: .opened) { hako in
         try await Record.wait(
             for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")
