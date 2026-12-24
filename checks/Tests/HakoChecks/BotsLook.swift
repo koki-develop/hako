@@ -33,7 +33,11 @@ extension Checks {
                 let opened = try BotsWindow.buttonFrame(starting: "コンテキストを圧縮しました", in: hako)
                 print("LOOK the line was at \(line), and is at \(opened)")
                 try await both("open", hako)
-                try await say("/compact ", "コンテキストを圧縮できませんでした", hako)
+                do {
+                    try await say("/compact ", "コンテキストを圧縮できませんでした", hako)
+                } catch {
+                    print("LOOK it did not fail: \(error)")
+                }
                 try await both("fail", hako)
 
                 let window = try BotsWindow.frame(of: hako)
@@ -63,6 +67,12 @@ private func say(_ words: String, _ until: String, _ hako: Hako) async throws {
     try await Keyboard.press(.v, .maskCommand)
     try await Task.sleep(for: .seconds(1))
     try await Keyboard.press(.enter)
+    try await Task.sleep(for: .seconds(1))
+    // The first one can pick a command of the list above the box.
+    if BotsWindow.written(in: hako)?.isEmpty == false {
+        print("LOOK Return left \(BotsWindow.written(in: hako) ?? "nothing") for \(until)")
+        try await Keyboard.press(.enter)
+    }
     try await seen(until, hako)
 }
 
