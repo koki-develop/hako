@@ -40,6 +40,11 @@ extension Checks {
                         let answer = "カバレッジは100%です。"
                         try await waitNotice(answer, hako)
                         try await pressNotice(answer, hako)
+                        // macOS asks Hako to open again too, which shows it otherwise.
+                        try await holds(
+                            "the launcher stays away", in: hako, for: .seconds(1),
+                            every: .milliseconds(10)
+                        ) { Launcher.windows(of: hako).isEmpty }
                         try await BotsWindow.waitInFront(
                             hako, "a press on the notice opens the window")
                         try await waitText("again", hako, "it shows the conversation")
@@ -54,7 +59,7 @@ extension Checks {
                         try await openBots(hako)
                         // Out of the list too: from the top right it goes by itself.
                         try await NoticeCenter.toggleList()
-                        try await holds("the notice is gone", in: hako, for: .seconds(1)) {
+                        try await wait(for: "the notice is gone", in: hako) {
                             !NoticeCenter.says(question)
                         }
                         try await NoticeCenter.toggleList()

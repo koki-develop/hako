@@ -1,7 +1,7 @@
 //! What only macOS can do for the launcher, besides its panel (`panel.rs`):
-//! tell whether Hako is in front and when it no longer is, tell when another app
-//! has the keyboard after it, take it out of hiding, and announce something
-//! through assistive technology.
+//! tell whether Hako is in front, when it comes there and when it no longer is, tell
+//! when another app has the keyboard after it, take it out of hiding, and announce
+//! something through assistive technology.
 
 #[cfg(target_os = "macos")]
 mod imp {

@@ -6,7 +6,7 @@ mod platform;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 
@@ -44,6 +44,8 @@ pub struct State {
     presses: AtomicU64,
     /// Held while the window goes to the Bot of a notice.
     going: Mutex<()>,
+    /// How many presses on a notice have not opened the window yet.
+    coming: AtomicUsize,
     /// Where the page hears of the Bots, while there is one.
     page: Mutex<Option<Channel<News>>>,
     /// What the user has written to each Bot and not sent, as the page gives it.
@@ -76,9 +78,15 @@ pub struct Begin {
 
 /// Opens the window, or brings it forward when it is open.
 pub fn open(app: &AppHandle) {
+    open_and(app, || {});
+}
+
+/// Opens it, and calls `then` once there is one.
+fn open_and(app: &AppHandle, then: impl FnOnce() + Send + 'static) {
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
         windows::open(&handle, LABEL);
+        then();
     });
     if let Err(error) = asked {
         log::error!("failed to open the window of the Bots: {error}");
@@ -105,10 +113,35 @@ fn has_notices() -> bool {
     bundle::path().is_ok()
 }
 
+/// A press on a notice, until the window is there for it.
+struct Coming(AppHandle);
+
+impl Coming {
+    fn start(app: &AppHandle) -> Coming {
+        app.state::<State>().coming.fetch_add(1, Ordering::Relaxed);
+        Coming(app.clone())
+    }
+}
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        let state = self.0.state::<State>();
+        state.coming.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether the window is about to open for a notice. macOS also asks Hako to open again
+/// for the press, which is not for the launcher then.
+#[cfg(target_os = "macos")]
+pub fn is_coming(app: &AppHandle) -> bool {
+    app.state::<State>().coming.load(Ordering::Relaxed) > 0
+}
+
 /// The user pressed a notice of a Bot. The conversation is open by the time the window
 /// has the keyboard: the one that was open before counts as seen otherwise.
 fn go_to(app: &AppHandle, bot: &str) {
     let press = app.state::<State>().presses.fetch_add(1, Ordering::Relaxed) + 1;
+    let coming = Coming::start(app);
     let (app, bot) = (app.clone(), bot.to_owned());
     thread::spawn(move || {
         let state = app.state::<State>();
@@ -128,7 +161,7 @@ fn go_to(app: &AppHandle, bot: &str) {
         if !windows::is_any_open(&app) {
             launcher::wait_forward(&app);
         }
-        open(&app);
+        open_and(&app, move || drop(coming));
     });
 }
 
