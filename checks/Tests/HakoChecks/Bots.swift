@@ -141,9 +141,10 @@ private func opensWhatWasDone(_ hako: Hako) async throws {
 private func offersAfterASlash(_ hako: Hako) async throws {
     try await Keyboard.type("/compact")
     try await wait(
-        for: "the row of the command is selected", in: hako, seen: BotsWindow.focused(in: hako)
-    ) { BotsWindow.focused(in: hako).contains("会話を要約") }
-    let row = try BotsWindow.focusedFrame(in: hako)
+        for: "the row of the command is selected", in: hako,
+        seen: "\(BotsWindow.offered(in: hako)?.name ?? "none") in \(BotsWindow.texts(in: hako))"
+    ) { BotsWindow.offered(in: hako)?.name.hasPrefix("/compact") == true }
+    let row = try #require(BotsWindow.offered(in: hako)).frame
     let box = try BotsWindow.boxFrame(in: hako)
     try check(
         row.maxY < box.minY && box.minY - row.maxY < 80,
