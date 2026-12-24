@@ -5,9 +5,11 @@ import ScreenCaptureKit
 /// One frame of the main display that changed, for as long as the function it
 /// is handed to runs.
 struct ScreenFrame {
-    /// When the screen showed it, in the seconds of `ScreenStream.now()`.
-    /// Frames can wait in the queue while the ones before them are measured, so
-    /// this is not when the frame arrived.
+    /// When macOS says the screen showed it, in the seconds of
+    /// `ScreenStream.now()`. Frames can wait in the queue while the ones before
+    /// them are measured, so this is not when the frame arrived. The first one
+    /// after some seconds without a change can say a time up to 3.6 seconds too
+    /// early, though not one before that of the frame before it.
     let time: Double
     /// Its pixels, in BGRA.
     let pixels: UnsafePointer<UInt8>

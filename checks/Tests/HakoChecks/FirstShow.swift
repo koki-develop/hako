@@ -13,7 +13,7 @@ extension Checks {
         @Test("Hako started shows the launcher whole from its first frame", arguments: 1...2)
         func started(_ time: Int) async throws {
             try await filming("the launcher started (\(time))") { hako in
-                try await ShowLook.film {
+                try await ShowLook.film { _ in
                     try await Launcher.waitShown(hako, "starting Hako shows the launcher")
                     return try await settled(hako)
                 }
@@ -26,7 +26,7 @@ extension Checks {
                 try await Record.wait(
                     for: "the page draws out of sight after a start at login", in: hako,
                     lines: "the launcher's page has drawn")
-                return try await ShowLook.film {
+                return try await ShowLook.film { _ in
                     try await pause(.seconds(1))
                     try await Keyboard.optionSpace()
                     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
