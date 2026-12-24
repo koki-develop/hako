@@ -27,8 +27,9 @@ use super::bot::{Bot, Bots};
 use super::commands::Commands;
 use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
+use super::news::{self, News};
 use super::waiting::{self, Back, Text, Waiting};
-use super::{claude_code, hako_bots, instructions, login_shell};
+use super::{claude_code, hako_bots, instructions, login_shell, words};
 
 /// How many items the window gets at once.
 const PAGE: usize = 100;
@@ -100,6 +101,8 @@ pub struct WorkerAsks {
     /// The ID of its conversation, which takes the answer.
     pub worker: String,
     pub title: String,
+    /// What it wants, after its title.
+    pub wish: String,
     pub question: Question,
 }
 
@@ -137,14 +140,13 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub mark: usize,
-    /// The start of the last thing it said, in Markdown.
-    pub last: Option<String>,
-    /// Whether it said something that the user has not seen.
+    /// What it asks, or else the last thing it said, in one line. Empty when it said
+    /// nothing yet.
+    pub says: String,
+    /// Whether there is something that the user has not seen.
     pub unread: bool,
     /// Not while it waits for an answer.
     pub at_work: bool,
-    /// What the answer that it waits for is about.
-    pub asks: Option<About>,
 }
 
 type Tell = Box<dyn Fn(&str, Told) + Send + Sync>;
@@ -228,6 +230,7 @@ struct Talk {
     returns: u64,
     runs: Runs,
     commands: Arc<Commands>,
+    news: News,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -369,7 +372,8 @@ impl Talks {
         let Some(id) = view.open.as_ref().filter(|_| view.in_front) else {
             return;
         };
-        if let Some(talk) = talks.get_mut(id).filter(|talk| talk.row.unread) {
+        // Also when there is nothing new, as the Bot can be at work and have said a part.
+        if let Some(talk) = talks.get_mut(id) {
             self.change(view, id, talk, |talk| {
                 talk.row.unread = false;
                 Vec::new()
@@ -435,6 +439,7 @@ impl Talks {
         let asked = new_uuid()?;
         self.act(id, |talk, ask| match talk.stage {
             Stage::On if talk.is_at_work() => {
+                talk.news.stop();
                 // Before it, as a command would not count as refused after it.
                 for question in mem::take(&mut talk.asks) {
                     let line = question.answer(&Answer::No);
@@ -556,6 +561,9 @@ impl Talks {
         ask(request(id, Ask::Send { line }));
         self.change(view, id, talk, |talk| {
             talk.asks.remove(at);
+            if *answer == Answer::No {
+                talk.news.stop();
+            }
             Vec::new()
         });
     }
@@ -610,6 +618,7 @@ impl Talks {
         let mut conversation = Conversation::kept(&files?)?;
         conversation.end_all(&bot.unanswered);
         let talk = Talk {
+            news: News::new(conversation.words()),
             row: row(&bot),
             sessions: bot.sessions,
             conversation,
@@ -705,13 +714,13 @@ impl Talks {
             }
         }
 
-        talk.row.last = talk.conversation.last_answer();
+        talk.row.says = match talk.asks.first() {
+            Some(asks) => asks.sentence.clone(),
+            None => talk.conversation.last_words(),
+        };
         talk.row.at_work = talk.is_at_work() && talk.asks.is_empty();
-        talk.row.asks = talk.asks.first().map(|asks| asks.about.clone());
-        let is_new = row.at_work && !talk.row.at_work || talk.asking.len() > asking.len();
-        if is_new && !(view.in_front && view.shows(id)) {
-            talk.row.unread = true;
-        }
+        let now = talk.now(view.in_front && view.shows(id));
+        talk.row.unread |= talk.news.is_any(now);
         if talk.row == row {
             return;
         }
@@ -942,6 +951,7 @@ impl Talks {
                     }
                     Some(Says::Background(runs)) => talk.background = runs,
                     Some(Says::Began(said)) => {
+                        talk.news.go_on();
                         if let Some(text) = talk.waiting.began(&said) {
                             changes = talk.conversation.say(&text.id, &text.text);
                         }
@@ -1018,6 +1028,7 @@ impl Talk {
                                 WorkerAsks {
                                     worker,
                                     title,
+                                    wish: words::wish(&question.about),
                                     question,
                                 },
                             );
@@ -1078,6 +1089,20 @@ impl Talk {
     /// to what was said.
     fn is_at_work(&self) -> bool {
         self.failure.is_none() && (self.busy || self.waiting.is_any_next())
+    }
+
+    /// What there is to see of it, by the user when it is `seen`.
+    fn now(&self, seen: bool) -> news::Now {
+        let asks = self.asks.iter().map(|asks| asks.id.clone());
+        let workers = self.asking.iter();
+        let workers = workers.map(|asking| format!("{}/{}", asking.worker, asking.question.id));
+        news::Now {
+            seen,
+            at_work: self.row.at_work,
+            failed: self.failure.is_some(),
+            words: self.conversation.words(),
+            asks: asks.chain(workers).collect(),
+        }
     }
 
     /// Gives Claude Code what it does not have yet, when there is one.
@@ -1152,10 +1177,9 @@ fn row(bot: &Bot) -> Row {
         id: bot.id.clone(),
         name: bot.name.clone(),
         mark: bot.mark,
-        last: None,
+        says: String::new(),
         unread: bot.unread,
         at_work: false,
-        asks: None,
     }
 }
 
@@ -1761,6 +1785,8 @@ mod tests {
         assert_eq!(hako.told(), Told::Now(failed));
     }
 
+    const RUN: &str = "このコマンドの実行を許可しますか？";
+
     const ENDED: Event = Event::Ended(Ended {
         asked: false,
         cut_off: false,
@@ -2172,7 +2198,7 @@ mod tests {
         asks("1");
         assert!(asked("1"));
         asks("2");
-        assert_eq!((row().at_work, row().asks), (false, Some(About::Run)));
+        assert_eq!((row().at_work, row().says.as_str()), (false, RUN));
         assert!(row().unread && hako.talks.is_any_at_work());
         hako.talks.answer(&hako.bot.id, "1", &Answer::Yes);
         assert!(asked("2"));
@@ -2184,7 +2210,7 @@ mod tests {
             r#"{"type":"control_cancel_request","request_id":"2"}"#,
         );
         assert_eq!(hako.told(), Told::Now(State::Working));
-        assert_eq!((row().at_work, row().asks), (true, None));
+        assert_eq!((row().at_work, row().says.as_str()), (true, "a"));
 
         // Seen, it is not forgotten.
         asks("2");
@@ -2204,7 +2230,7 @@ mod tests {
         assert!(asked("3"));
         assert!(hako.say("まだ"));
         assert_eq!(hako.sent().1, "まだ");
-        assert_eq!(row().asks, Some(About::Run));
+        assert_eq!(row().says, RUN);
         assert!(hako.reply("やめて"));
         assert_eq!(hako.sent().1, "やめて");
         for id in ["3", "4"] {
@@ -2224,7 +2250,7 @@ mod tests {
             }),
         );
         while hako.told() != Told::Now(State::Failed(Failure::Ended)) {}
-        assert_eq!(row().asks, None);
+        assert_eq!(row().says, "a");
     }
 
     /// Claude Code notes it down as if it was cut off while it ran.
@@ -2298,7 +2324,7 @@ mod tests {
             };
             assert!(line.contains(expected), "{line}");
         }
-        assert_eq!(hako.talks.rows().unwrap()[0].asks, None);
+        assert_eq!(hako.talks.rows().unwrap()[0].says, "");
     }
 
     #[test]
@@ -2314,9 +2340,9 @@ mod tests {
     fn says_in_the_list_what_a_bot_said_last_and_whether_the_user_saw_it() {
         let hako = ready(&["a"]);
         hako.log("a", &(answer("1", "**前**") + "\n"));
-        assert_eq!(hako.talks.rows().unwrap()[0].last, None);
+        assert_eq!(hako.talks.rows().unwrap()[0].says, "");
         hako.talks.read_all().unwrap();
-        assert_eq!(hako.row().last.unwrap(), "**前**");
+        assert_eq!(hako.row().says, "前");
         // Nothing of a conversation that is not open.
         assert!(hako.told.try_recv().is_err());
 
@@ -2336,7 +2362,7 @@ mod tests {
                 ),
             );
             hako.line(&hear, &answer(text, text));
-            assert_eq!(hako.row().last.unwrap(), text);
+            assert_eq!(hako.row().says, text);
             hako.state(&hear, "idle", "a");
             hako.row()
         };
@@ -2354,14 +2380,176 @@ mod tests {
         // The window closes, and opens again.
         hako.talks.close();
         assert!(answers("閉じた").unread);
-        assert_eq!(
-            hako.talks.rows().unwrap()[0].last.as_deref(),
-            Some("閉じた")
-        );
+        assert_eq!(hako.talks.rows().unwrap()[0].says, "閉じた");
         hako.talks.in_front(true);
         assert!(hako.told.try_recv().is_err());
         hako.open();
         assert!(!hako.row().unread);
+    }
+
+    /// What happens to a Bot whose conversation nobody looks at, and whether there is
+    /// something new in it then.
+    #[test]
+    fn has_something_new_only_when_there_is_something_to_see() {
+        type Step = fn(&Outside, &Hear);
+        let begins: Step = |hako, hear| {
+            assert!(hako.say("やあ"));
+            let (said, _) = hako.sent();
+            hako.state(hear, "running", "a");
+            hako.line(hear, &began(&said));
+        };
+        let says: Step = |hako, hear| hako.line(hear, &answer("2", "調べました"));
+        let is_done: Step = |hako, hear| hako.state(hear, "idle", "a");
+        let asks: Step = |hako, hear| hako.line(hear, &asks_to_run("q", "ls"));
+        let refused: Step = |hako, _| hako.talks.answer(&hako.bot.id, "q", &Answer::No);
+        let allowed: Step = |hako, _| hako.talks.answer(&hako.bot.id, "q", &Answer::Yes);
+        let ends: Step = |hako, hear| hako.happens(hear, ENDED);
+
+        let cases: &[(&str, bool, &[Step])] = &[
+            ("it answered", true, &[begins, says, is_done]),
+            ("it is not done", false, &[begins, says]),
+            (
+                "it was woken for nothing",
+                false,
+                &[
+                    |hako, hear| hako.state(hear, "running", "a"),
+                    |hako, hear| {
+                        hako.line(hear, r#"{"type":"result","num_turns":0,"result":""}"#);
+                    },
+                    is_done,
+                ],
+            ),
+            (
+                "it was woken and answered",
+                true,
+                &[|hako, hear| hako.state(hear, "running", "a"), says, is_done],
+            ),
+            ("it said nothing", false, &[begins, is_done]),
+            (
+                "a command printed something",
+                true,
+                &[
+                    begins,
+                    |hako, hear| {
+                        hako.line(
+                            hear,
+                            r#"{"type":"assistant","uuid":"2","message":{"model":"<synthetic>","content":[{"type":"text","text":"ok"}]},"local_command_run":{"command":"usage"}}"#,
+                        );
+                    },
+                    is_done,
+                ],
+            ),
+            ("it asks", true, &[begins, asks]),
+            (
+                "the user stopped it",
+                false,
+                &[
+                    begins,
+                    says,
+                    |hako, _| hako.talks.stop(&hako.bot.id).unwrap(),
+                    is_done,
+                ],
+            ),
+            (
+                "the user said no",
+                false,
+                &[begins, asks, SEEN, refused, says, is_done],
+            ),
+            (
+                "the user said no, and the queue was read",
+                true,
+                &[
+                    begins,
+                    asks,
+                    SEEN,
+                    |hako, _| {
+                        assert!(hako.say("次"));
+                    },
+                    refused,
+                    |hako, hear| {
+                        let (said, _) = hako.sent();
+                        hako.line(hear, &began(&said));
+                    },
+                    says,
+                    is_done,
+                ],
+            ),
+            (
+                "the user said yes",
+                true,
+                &[begins, asks, SEEN, allowed, says, is_done],
+            ),
+            (
+                "it asks something else before the first is answered",
+                true,
+                &[begins, asks, SEEN, |hako, hear| {
+                    hako.line(hear, &asks_to_run("r", "pwd"))
+                }],
+            ),
+            (
+                "the user saw all that it said",
+                false,
+                &[begins, says, SEEN, is_done],
+            ),
+            (
+                "it answered after the user said no to a worker",
+                true,
+                &[
+                    |hako, hear| {
+                        let line = asks_to_run("q", "ls");
+                        hako.happens_in(&worker(hako), hear, Event::Output { line });
+                    },
+                    SEEN,
+                    |hako, _| hako.talks.answer(&worker(hako), "q", &Answer::No),
+                    |hako, hear| hako.state(hear, "running", "a"),
+                    says,
+                    is_done,
+                ],
+            ),
+            (
+                "Hako Bots broke off",
+                true,
+                &[begins, |_, hear| {
+                    hear(Said::Over(hako_runner::Over::UnknownMessage))
+                }],
+            ),
+            ("it broke off", true, &[begins, ends]),
+            ("it ended with nothing to do", false, &[ends]),
+            (
+                "it ended after the user saw its answer",
+                false,
+                &[begins, says, is_done, SEEN, ends],
+            ),
+        ];
+        for (what, expected, steps) in cases {
+            let hako = ready(&["a"]);
+            hako.log("a", &(answer("1", "前") + "\n"));
+            hako.open();
+            hako.start();
+            let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+            while hako.told() != Told::Now(State::Idle) {}
+            for step in *steps {
+                step(&hako, &hear);
+            }
+            let is_new = hako.talks.rows().unwrap()[0].unread;
+            assert_eq!(is_new, *expected, "{what}");
+        }
+    }
+
+    fn worker(hako: &Outside) -> String {
+        format!("{}/w1", hako.bot.id)
+    }
+
+    /// The window comes to the front for a moment.
+    const SEEN: fn(&Outside, &Hear) = |hako, _| {
+        hako.talks.in_front(true);
+        hako.talks.in_front(false);
+    };
+
+    fn asks_to_run(id: &str, command: &str) -> String {
+        format!(
+            r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"can_use_tool","tool_name":"Bash","input":{{"command":"{command}"}}}}}}"#
+        )
     }
 
     #[test]

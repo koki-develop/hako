@@ -15,11 +15,9 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use super::markdown;
 use line::{Block, Boundary, Compaction, Content, Kind, Line, Message, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
-
-/// Of the last answer, the list of the Bots shows no more than fits one line.
-const LAST_ANSWER: usize = 300;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +64,16 @@ pub enum What {
     Cleared,
     /// Claude Code could not go on, for the reason it gives.
     Trouble { error: String, text: String },
+}
+
+impl What {
+    /// Whether it tells the user something.
+    fn is_words(&self) -> bool {
+        matches!(
+            self,
+            What::Answer { .. } | What::Printed { .. } | What::Trouble { .. }
+        )
+    }
 }
 
 /// What the user says is in parts, as not all of it is text.
@@ -123,6 +131,8 @@ pub enum Change {
 #[derive(Default)]
 pub struct Conversation {
     items: Vec<Item>,
+    /// How many of the items there ever were are words ([`What::is_words`]).
+    words: usize,
     /// The IDs of the items.
     ids: HashSet<String>,
     /// The ID of the item of a tool, by the one of its line.
@@ -196,12 +206,18 @@ impl Conversation {
         &self.items[end.saturating_sub(count)..end]
     }
 
-    /// The start of the last thing Claude said, in Markdown.
-    pub fn last_answer(&self) -> Option<String> {
-        self.items.iter().rev().find_map(|item| match &item.what {
-            What::Answer { text, .. } => Some(text.chars().take(LAST_ANSWER).collect()),
+    /// How often something was said to the user, which is only ever more.
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    /// The last thing that was said to the user, in one line. Not what went wrong.
+    pub fn last_words(&self) -> String {
+        let last = self.items.iter().rev().find_map(|item| match &item.what {
+            What::Answer { text, .. } | What::Printed { text } => Some(text),
             _ => None,
-        })
+        });
+        last.map(|text| markdown::line(text)).unwrap_or_default()
     }
 
     /// What Claude wrote so far of the answer that is on its way.
@@ -741,6 +757,9 @@ impl Conversation {
         // One that is there already comes again when it is sent again.
         if !self.ids.insert(item.id.clone()) {
             return;
+        }
+        if item.what.is_words() {
+            self.words += 1;
         }
         let position = before.as_deref().and_then(|id| self.position(id));
         self.items

@@ -1,11 +1,5 @@
-import { sentence } from "./asks";
 import type { Row } from "./backend";
 import { BotMark, Spinner } from "./marks";
-import { plain } from "./markup";
-
-function says({ asks, last }: Row): string {
-  return asks ? sentence(asks) : plain(last ?? "");
-}
 
 type SidebarProps = { rows: Row[]; open: string | null; onOpen: (id: string) => void };
 
@@ -25,7 +19,7 @@ export function Sidebar({ rows, open, onOpen }: SidebarProps) {
               <BotMark mark={row.mark} />
               <span className="words">
                 <strong>{row.name}</strong>
-                {says(row) && <small>{says(row)}</small>}
+                {row.says && <small>{row.says}</small>}
               </span>
               <span className="sign">
                 {row.unread ? (

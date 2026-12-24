@@ -84,7 +84,7 @@ test("copies all of a code block", async () => {
   expect((await screen.findByText("コピーしました")).role).toBe("status");
 });
 
-test("has the plain text of it in one line for the list", () => {
+test("has the plain text of it in one line for VoiceOver", () => {
   expect(plain("## 直した所\n\n1. **隠す**前に`a`\n2. [次](https://a.example)\n")).toBe(
     "直した所 隠す前にa 次",
   );
