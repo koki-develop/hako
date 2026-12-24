@@ -1,0 +1,6 @@
+name: Probe
+description: See how long a cache that was reserved and never saved blocks its key
+
+runs:
+  using: node24
+  main: index.js

@@ -1,0 +1,16 @@
+name: Throwaway
+
+permissions: {}
+
+on:
+  push:
+    branches: [rebuild-caches-probe]
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: $/.github/actions/probe
