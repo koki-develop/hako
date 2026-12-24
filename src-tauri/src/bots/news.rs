@@ -17,7 +17,7 @@ pub struct News {
 pub struct Now {
     /// Whether the user looks at its conversation.
     pub seen: bool,
-    /// Not while it waits for an answer.
+    /// Also while it waits for an answer.
     pub at_work: bool,
     pub failed: bool,
     /// How often it said something that there is to read.
