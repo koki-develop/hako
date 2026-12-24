@@ -154,8 +154,8 @@ export function useBots() {
       // It takes a moment, and nothing can be done with the Bot from here on. Its row
       // comes again when it could not be deleted.
       setNow((now) => without(now, id));
-      if (id === opened && next) void show(next.id);
       void deleteBot(id);
+      if (id === opened && next) void show(next.id);
     },
     [rows, opened, show],
   );

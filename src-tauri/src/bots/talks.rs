@@ -22,6 +22,7 @@ use hako_runner::messages::{
     Unread, What, Worker, Workers,
 };
 use serde::Serialize;
+use serde_json::json;
 
 use super::bot::{self, Bot, Bots};
 use super::conversation::question::{About, Answer, Question};
@@ -449,6 +450,12 @@ impl Talks {
         });
         self.start(id);
         Ok(is_said)
+    }
+
+    /// Where Claude Code has the conversations of a Bot, and what it remembers.
+    fn kept_of(&self, id: &str) -> PathBuf {
+        let folder = self.0.bots.folder(id);
+        self.0.means.logs.join(keep::project_of(&folder))
     }
 
     /// Has the Bot read all of the queue at once, and leave what it does for that.
@@ -883,7 +890,13 @@ impl Talks {
                 path,
                 session,
                 arguments: [
-                    vec!["--include-partial-messages".into()],
+                    vec![
+                        "--include-partial-messages".into(),
+                        "--settings".into(),
+                        // Else it can be the one of a git repository above the folder, and
+                        // what the Bot remembers mixes with what is the user's.
+                        json!({"autoMemoryDirectory": self.kept_of(id).join("memory")}).to_string(),
+                    ],
                     arguments(instructions::of_bot(&bot.name)),
                 ]
                 .concat(),
@@ -1272,7 +1285,6 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use hako_runner::messages::{Ended, Worker};
-    use serde_json::json;
 
     use super::*;
     use crate::bots::conversation::{Outcome, Part, What as Shown};

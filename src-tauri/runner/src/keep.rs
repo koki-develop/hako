@@ -64,3 +64,26 @@ pub fn find(logs: &Path, session: &str) -> io::Result<Option<PathBuf>> {
     }
     Ok(None)
 }
+
+/// The name of the folder that Claude Code has for its conversations in `folder`. It has a
+/// dash for all but letters and digits, each unit of UTF-16 on its own.
+pub fn project_of(folder: &Path) -> String {
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.into());
+    let dashes = |char: char| match char {
+        'a'..='z' | 'A'..='Z' | '0'..='9' => char.to_string(),
+        _ => "-".repeat(char.len_utf16()),
+    };
+    folder.to_string_lossy().chars().map(dashes).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn has_the_name_of_the_folder_of_claude_code() {
+        let folder = Path::new("/nowhere/Application Support/me.koki.hako/山😀/a1");
+        let name = "-nowhere-Application-Support-me-koki-hako-----a1";
+        assert_eq!(project_of(folder), name);
+    }
+}

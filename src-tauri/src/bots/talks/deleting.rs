@@ -4,8 +4,8 @@
 //!
 //! `claude purge` is not for this. Where a folder above is in a git repository, as with
 //! one for the settings in the home folder, it deletes what the user has there as well.
-//! All that stays without it is an entry with the path of the folder in `~/.claude.json`,
-//! which is the user's file too.
+//! Without it, an entry with the path of the folder stays in `~/.claude.json`, and so do
+//! the plans, which Claude Code deletes itself after a month.
 
 use std::collections::HashSet;
 use std::fs;
@@ -145,7 +145,7 @@ impl Talks {
     fn delete_files(&self, id: &str, workers: &[Worker]) -> Result<(), String> {
         let bot = self.bot(id).map_err(|error| error.to_string())?;
         let folder = self.0.bots.folder(id);
-        let kept = self.0.means.logs.join(project_of(&folder));
+        let kept = self.kept_of(id);
         if folder.exists() {
             (self.0.means.trash)(&folder)?;
         }
@@ -161,17 +161,6 @@ impl Talks {
     }
 }
 
-/// The name of the folder in `logs` that is of the work in `folder`. Claude Code has a dash
-/// there for all but letters and digits, each unit of UTF-16 on its own.
-fn project_of(folder: &Path) -> String {
-    let folder = folder.canonicalize().unwrap_or_else(|_| folder.into());
-    let dashes = |char: char| match char {
-        'a'..='z' | 'A'..='Z' | '0'..='9' => char.to_string(),
-        _ => "-".repeat(char.len_utf16()),
-    };
-    folder.to_string_lossy().chars().map(dashes).collect()
-}
-
 /// Deletes the conversation with this ID, and what there is of it elsewhere: what was too
 /// long for it, the list of what is to be done, and the files as they were before it
 /// changed them. The user can have conversations of their own in the same folder.
@@ -184,7 +173,7 @@ fn delete_conversation(logs: &Path, session: &str) -> io::Result<()> {
         delete_folder(&file.with_extension(""))?;
         fs::remove_file(file)?;
     }
-    for more in ["../file-history", "../tasks"] {
+    for more in ["../file-history", "../tasks", "../session-env"] {
         delete_folder(&logs.join(more).join(session))?;
     }
     Ok(())
@@ -237,12 +226,5 @@ mod tests {
             assert!(delete_conversation(logs, id).is_err(), "{id}");
         }
         assert!(logs.join("-a").is_dir() && home.join("tasks").is_dir());
-    }
-
-    #[test]
-    fn finds_what_claude_code_keeps_of_a_folder() {
-        let folder = Path::new("/nowhere/Application Support/me.koki.hako/山😀/a1");
-        let name = "-nowhere-Application-Support-me-koki-hako-----a1";
-        assert_eq!(project_of(folder), name);
     }
 }
