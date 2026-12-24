@@ -784,6 +784,8 @@ fn goes_on_when_it_does_not_say_what_it_runs_with() {
     }));
     host.say("a", "one");
     host.line_with(r#""result":"ok""#);
+    // It is at work until it says this, which is after its answer.
+    host.line_with(r#""state":"idle""#);
     host.ask(Ask::Stop);
     assert!(!host.end().cut_off);
 }
