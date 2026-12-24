@@ -13,7 +13,11 @@ const SCRIPT: &str = r#"
 login=$!
 exec 3<&0
 { read -r _ <&3; kill "$login"; } 2>/dev/null &
-wait "$login" && exec "$0" auth status </dev/null
+given_up=$!
+wait "$login"
+ended=$?
+kill "$given_up" 2>/dev/null
+[ "$ended" -eq 0 ] && exec "$0" auth status </dev/null
 "#;
 
 /// It is given up when this is dropped.
