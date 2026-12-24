@@ -11,9 +11,14 @@ extension Checks {
             let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
             defer { try? FileManager.default.removeItem(at: asked) }
             let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
+            let folder = asked.deletingLastPathComponent().path
+            let task = #"{"title":"ログイン","folder":"\#(folder)","prompt":"Look at it."}"#
             let server = try ModelServer(
                 saying: "Fine, **thanks**.",
-                uses: [.init(when: "make a file", tool: "Bash", input: input)])
+                uses: [
+                    .init(when: "make a file", tool: "Bash", input: input),
+                    .init(when: "ask a worker", tool: "mcp__hako__start_worker", input: task),
+                ])
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -39,6 +44,8 @@ extension Checks {
                     return space > 0 && space < 80
                 }
 
+                try await showsAnImage(hako)
+
                 NSPasteboard.general.clearContents()
                 try await BotsWindow.press("コードをコピー", in: hako)
                 try await wait(for: "the code is copied", in: hako) {
@@ -47,7 +54,9 @@ extension Checks {
 
                 try await opensWhatWasDone(hako)
 
+                // The press on the Bot that is open leaves the keyboard in the box.
                 try await click(box)
+                try await click(try BotsWindow.buttonFrame(starting: "Hako", in: hako))
                 try await Keyboard.type("how are you")
                 try await Keyboard.press(.enter)
                 try await waitText("how are you", hako, "what is said shows at once")
@@ -59,10 +68,13 @@ extension Checks {
                 }
 
                 try await offersAfterASlash(hako)
+                try await attaches(hako)
 
                 try await Keyboard.type("make a file")
                 try await Keyboard.press(.enter)
                 try await asksFirst(hako, asked)
+
+                try await talksToWorker(hako)
 
                 try BotsWindow.close(hako)
                 try await BotsWindow.waitClosed(hako, "the window closes")
@@ -73,6 +85,20 @@ extension Checks {
                 try await deletes(hako, try #require(talked))
             }
         }
+    }
+}
+
+/// An image in what was said shows large, and only while the page can read it, until Escape
+/// is pressed.
+private func showsAnImage(_ hako: Hako) async throws {
+    try await BotsWindow.press("画像1、画像", in: hako)
+    try await waitFocused("画像1、画像", hako)
+    try await holds("the image shows large", in: hako, for: .seconds(1)) {
+        BotsWindow.focused(in: hako) == "画像1、画像"
+    }
+    try await Keyboard.press(.escape)
+    try await wait(for: "the image is gone", in: hako, seen: BotsWindow.focused(in: hako)) {
+        BotsWindow.focused(in: hako) != "画像1、画像"
     }
 }
 
@@ -121,9 +147,10 @@ private func opensWhatWasDone(_ hako: Hako) async throws {
 private func offersAfterASlash(_ hako: Hako) async throws {
     try await Keyboard.type("/compact")
     try await wait(
-        for: "the row of the command is selected", in: hako, seen: BotsWindow.focused(in: hako)
-    ) { BotsWindow.focused(in: hako).contains("会話を要約") }
-    let row = try BotsWindow.focusedFrame(in: hako)
+        for: "the row of the command is selected", in: hako,
+        seen: "\(BotsWindow.offered(in: hako)?.name ?? "none") in \(BotsWindow.texts(in: hako))"
+    ) { BotsWindow.offered(in: hako)?.name.hasPrefix("/compact") == true }
+    let row = try #require(BotsWindow.offered(in: hako)).frame
     let box = try BotsWindow.boxFrame(in: hako)
     try check(
         row.maxY < box.minY && box.minY - row.maxY < 80,
@@ -132,6 +159,45 @@ private func offersAfterASlash(_ hako: Hako) async throws {
     try await wait(
         for: "the command is in the box", in: hako, seen: BotsWindow.written(in: hako) ?? "nothing"
     ) { BotsWindow.written(in: hako)?.trimmingCharacters(in: .whitespaces) == "/compact" }
+    try await empty(hako)
+}
+
+/// Files that are pasted or chosen, and an image that is in no file, are put into the box
+/// with their names. WebKit does not tell the page where a file is, and macOS does.
+private func attaches(_ hako: Hako) async throws {
+    let folder = URL(filePath: "/tmp/attached-\(UUID())", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (image, log) = (folder.appending(path: "one.png"), folder.appending(path: "two.log"))
+    try png().write(to: image)
+    try Data("a".utf8).write(to: log)
+
+    try await copy { [image as NSURL, log as NSURL] }
+    try await Keyboard.press(.v, .maskCommand)
+    try await waitButton("one.png、画像", hako)
+    try await waitButton("two.log、ファイル", hako)
+    try await copy { [NSPasteboardItem.of(.png, try png())] }
+    // One of these is in the conversation already.
+    try await Keyboard.press(.v, .maskCommand)
+    try await Keyboard.press(.v, .maskCommand)
+    try await waitButton("画像2、画像", hako)
+    try await empty(hako)
+
+    try await BotsWindow.press("ファイルを追加", in: hako)
+    try await pause(.seconds(2), while: "macOS shows its window to choose in")
+    // It asks for a folder to go to after a slash.
+    try await Keyboard.type("/")
+    try await pause(.seconds(1), while: "macOS asks for a folder")
+    try await Keyboard.type(String(log.path.dropFirst()))
+    try await pause(.seconds(1), while: "macOS finds the file")
+    try await Keyboard.press(.enter)
+    try await pause(.seconds(1), while: "macOS goes to the file")
+    try await Keyboard.press(.enter)
+    try await waitButton("two.log、ファイル", hako)
+    try await empty(hako)
+}
+
+private func empty(_ hako: Hako) async throws {
     try await Keyboard.press(.a, .maskCommand)
     try await Keyboard.press(.delete)
     try await wait(for: "the box is empty again", in: hako) {
@@ -164,6 +230,31 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
     try await wait(for: "the question is gone", in: hako) {
         !BotsWindow.texts(in: hako).contains("Make a file")
     }
+}
+
+/// A worker is below its Bot in the list, and is talked to in the same way.
+private func talksToWorker(_ hako: Hako) async throws {
+    try await Keyboard.type("ask a worker")
+    try await Keyboard.press(.enter)
+    try await click(try await waitButton("Hakoのワーカーを表示", hako))
+    let bot = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
+    let worker = try await waitButton("ログイン", hako)
+    try check(worker.minY >= bot.maxY, "the worker is at \(worker), and the Bot at \(bot)")
+    try await click(worker)
+    try await waitText("Look at it.", hako, "it shows what the Bot said to the worker")
+    try await waitText("thanks", hako, "the worker answers")
+    try await Keyboard.type("go on")
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the worker answers the user", in: hako,
+        seen: "\(BotsWindow.texts(in: hako).suffix(10))"
+    ) {
+        let texts = BotsWindow.texts(in: hako)
+        guard let said = texts.firstIndex(of: "go on") else { return false }
+        return texts[said...].contains("thanks")
+    }
+    try await click(bot)
+    try await waitText("ask a worker", hako, "the Bot is there again")
 }
 
 /// With the keyboard alone once the place to make one is there.

@@ -13,10 +13,10 @@ const BOTS = [
 ];
 
 // The mark of a Bot, by its number.
-export function BotMark({ mark }: { mark: number }) {
+export function BotMark({ mark, small }: { mark: number; small?: boolean }) {
   const { color, path } = BOTS[mark % BOTS.length];
   return (
-    <span className="bot-mark" style={{ background: color }} aria-hidden="true">
+    <span className="bot-mark" data-small={small} style={{ background: color }} aria-hidden="true">
       <svg viewBox="0 0 24 24">
         <path fillRule="evenodd" d={path} />
       </svg>
@@ -35,6 +35,14 @@ export function Spinner({ label }: { label?: string }) {
     >
       <circle cx="6" cy="6" r="4.6" />
       <path d="M6 1.4A4.6 4.6 0 0 1 10.6 6" />
+    </svg>
+  );
+}
+
+export function RestMark({ label }: { label: string }) {
+  return (
+    <svg className="rest" viewBox="0 0 12 12" role="img" aria-label={label}>
+      <path d="M4 2.500v7M8 2.500v7" strokeWidth="1.8" />
     </svg>
   );
 }
@@ -76,6 +84,14 @@ export function CrossMark() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="m4 4 8 8M12 4l-8 8" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function AddMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -122,6 +138,28 @@ export function Chevron() {
   return (
     <svg viewBox="0 0 10 10" aria-hidden="true">
       <path d="m2.4 3.8 2.6 2.6 2.6-2.6" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function FileMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        strokeWidth="1.3"
+        d="M9.2 1.9H4.7a1.3 1.3 0 0 0-1.3 1.3v9.6a1.3 1.3 0 0 0 1.3 1.3h6.6a1.3 1.3 0 0 0 1.3-1.3V5.3zM9.2 1.9v3.4h3.4"
+      />
+    </svg>
+  );
+}
+
+export function FolderMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        strokeWidth="1.3"
+        d="M1.9 4.3a1.2 1.2 0 0 1 1.2-1.2H6l1.5 1.7h5.4a1.2 1.2 0 0 1 1.2 1.2v5.8a1.2 1.2 0 0 1-1.2 1.2H3.1a1.2 1.2 0 0 1-1.2-1.2z"
+      />
     </svg>
   );
 }

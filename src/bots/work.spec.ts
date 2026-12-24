@@ -6,6 +6,7 @@ import { duration, saying, workOf } from "./work";
 const AT = "2026-12-24T00:00:00Z";
 const item = (id: string, what: What, at: string | null = AT): Item => ({ id, at, what });
 const said = item("said", { type: "said", parts: [] });
+const told = item("told", { type: "told", text: "" }, null);
 const step = (id: string, ended: string | null) =>
   item(id, {
     type: "step",
@@ -111,4 +112,13 @@ test("says the name of what it works on", () => {
   expect(words({ type: "write", path: "b.md" })).toBe("b.md を作成しています");
   expect(words({ type: "fetch", url: "https://a.example/b" })).toBe("a.example を読み取っています");
   expect(words({ type: "fetch", url: "?" })).toBe("? を読み取っています");
+});
+
+test("what a Bot says to its worker begins something as what the user says does", () => {
+  expect(work([step("a", null), told])).toEqual({
+    id: "after-told",
+    since: null,
+    tool: null,
+    asked: true,
+  });
 });

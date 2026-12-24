@@ -1,50 +1,72 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
-import type { Returned } from "./backend";
-import { type Box, Composer } from "./Composer";
-import { Conversation } from "./Conversation";
-import { enter } from "./frames";
+import { droppedFiles } from "./backend";
+import type { Box } from "./Composer";
 import { Make } from "./Make";
+import { loaded } from "./parts";
 import { Sidebar } from "./Sidebar";
+import { Talking } from "./Talking";
+import { useAttaching } from "./useAttaching";
 import { useBots } from "./useBots";
+import { useDrop } from "./useDrop";
 import { useQuestion } from "./useQuestion";
-
-// How much room there is between the conversation and the box to write in, and below it.
-const AROUND = 36 + 16;
-
-const NONE: Returned[] = [];
+import { whoIs } from "./who";
 
 export function Bots() {
   const bots = useBots();
-  const { rows, open, making, talk, drafts, choosings, returned } = bots;
-  const [sent, setSent] = useState(0);
-  const [height, setHeight] = useState(0);
-  const bot = rows.find(({ id }) => id === open);
-
-  const { asks, question, isMeant, onWrite } = useQuestion(talk);
-  // The plan that the user wants to be different.
-  const [revised, setRevised] = useState("");
+  const { rows, open, making, talk, came } = bots;
+  const who = whoIs(rows, open);
+  const asked = useQuestion(talk);
   const box = useRef<Box>(null);
-  const frames = useRef<HTMLDivElement>(null);
 
-  const send = (id: string, text: string) => {
-    setSent((sent) => sent + 1);
-    void bots.onSay(id, text, isMeant());
-  };
+  // Before who the conversation is with, as the user can go to another one before what
+  // they attached is there.
+  const attaching = useAttaching();
+  const { found } = attaching;
+  // The box of who is open does so by itself, as the user can be converting in it.
+  const boxed = making ? null : open;
+  const onFound = useEffectEvent(() => {
+    for (const [id, draft] of Object.entries(bots.drafts)) {
+      const isLoading = draft.some((part) => part.type === "loading" && found[part.key]);
+      if (isLoading && id !== boxed) bots.onDraft(id, loaded(draft, found), null);
+    }
+  });
+  useEffect(() => onFound(), [found]);
+  const place = useRef<HTMLElement>(null);
+  // There can be nobody to give it to.
+  const takes = !making && who !== null && talk !== null && talk.state.type !== "stopped";
+  const isOver = useDrop(takes ? place : null, ({ dataTransfer, clientX: left, clientY: top }) => {
+    const files = Array.from(dataTransfer!.files);
+    const attached = attaching.attachFiles(who!.id, files, droppedFiles());
+    box.current?.attach?.(attached, { left, top });
+  });
+
+  // They came to see and answer, whatever had the keyboard before.
+  useEffect(() => {
+    if (came > 0) box.current?.focus();
+  }, [came]);
 
   return (
     <>
       <Sidebar
+        // What was open in it is of no use to them.
+        key={came}
         rows={rows}
         open={making ? null : open}
         making={making}
-        onOpen={(id) => void bots.onOpen(id)}
+        onOpen={(id) => {
+          void bots.onOpen(id);
+          // Who is open already has the same box, which the press took the keyboard from.
+          box.current?.focus();
+        }}
+        onExpand={bots.onExpand}
         onMake={() => bots.onAsk(true)}
         onRename={bots.onRename}
         onDelete={bots.onDelete}
         onLeave={() => box.current?.focus()}
       />
       <main
+        ref={place}
         data-empty={
           making || (talk?.items.length === 0 && !["failed", "heldUp"].includes(talk.state.type))
         }
@@ -57,59 +79,16 @@ export function Bots() {
             onCancel={open !== null ? () => bots.onAsk(false) : undefined}
           />
         )}
-        {!making && bot && talk && (
-          <>
-            <Conversation
-              key={bot.id}
-              talk={talk}
-              name={bot.name}
-              atWork={bot.atWork}
-              sent={sent}
-              covered={height + AROUND}
-              onNearTop={() => void bots.onMore(talk)}
-              question={question}
-              frames={frames}
-              onAnswer={(id, question, answer) => void bots.onAnswer(id, question, answer)}
-              choosings={choosings}
-              onChoosing={({ id, item, shown }, choosing) => {
-                if (shown.type !== "choices") return;
-                bots.onChoosing(item ?? id, { questions: shown.questions, choosing });
-              }}
-              onRevise={(question) => {
-                setRevised(question);
-                box.current?.focus();
-              }}
-              onOpenFile={() => void bots.onOpenFile(bot.id)}
-              onGoOn={() => void bots.onGoOn(bot.id)}
-              onBack={() => box.current?.focus()}
-            />
-            <Composer
-              key={`${bot.id}-to`}
-              ref={box}
-              name={bot.name}
-              hint={question && question.id === revised ? "修正してほしいことを入力" : null}
-              draft={drafts[bot.id] ?? ""}
-              onDraft={(text, took) => {
-                onWrite(text);
-                bots.onDraft(bot.id, text, took);
-              }}
-              returned={returned[bot.id] ?? NONE}
-              queue={talk.queue}
-              runs={talk.runs}
-              offers={talk.offers}
-              onFind={(typed, first) => bots.onFind(bot.id, typed, first)}
-              // Its question can be stopped too.
-              atWork={bot.atWork || asks}
-              asks={question !== null || talk.asking.length > 0}
-              onSend={(text) => send(bot.id, text)}
-              onStop={() => void bots.onStop(bot.id)}
-              onNow={() => void bots.onNow(bot.id)}
-              onTakeOut={(id, back) => void bots.onTakeOut(bot.id, id, back)}
-              onChoose={(choice) => void bots.onChoose(bot.id, choice)}
-              onHeight={setHeight}
-              onAbove={() => enter(frames.current?.lastElementChild)}
-            />
-          </>
+        {!making && who && talk && (
+          <Talking
+            bots={bots}
+            who={who}
+            talk={talk}
+            asked={asked}
+            box={box}
+            attaching={attaching}
+            isOver={isOver}
+          />
         )}
       </main>
     </>

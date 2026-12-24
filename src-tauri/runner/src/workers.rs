@@ -366,6 +366,10 @@ impl Team {
             is.cut_off = missed.contains(&(is.number, true));
             is.unread = missed.contains(&(is.number, false));
         }
+        self.tell(conversations);
+    }
+
+    fn tell(&mut self, conversations: &mut Conversations) {
         if !self.workers.iter().map(|hand| &hand.is).eq(&self.told) {
             self.told = self.workers.iter().map(|hand| hand.is.clone()).collect();
             conversations.happened(&self.bot, Event::Workers(self.told.clone()));
@@ -717,6 +721,9 @@ impl Team {
         };
         match conversations.start(&self.name(number), &start) {
             Ok(()) => {
+                // Before what is said to it.
+                self.workers[at].is.working = true;
+                self.tell(conversations);
                 self.say(conversations, at, words);
                 format!(
                     "w{number} was started. Its reply comes to you as a message after your turn."
@@ -741,11 +748,15 @@ impl Team {
             return;
         }
         let refused = if is.stopped {
-            Some(format!("w{} was stopped.", is.number))
+            Some(NotStarted::Other(format!("w{} was stopped.", is.number)))
         } else if let Err(why) = found {
-            Some(format!(
-                "It cannot go on, as its folder is gone. {why}\nStart another one instead."
-            ))
+            let folders = [&is.folder, &is.works_in];
+            let is_gone = |folder: &&PathBuf| matches!(folder.try_exists(), Ok(false));
+            Some(if folders.iter().any(is_gone) {
+                NotStarted::NoFolder(why)
+            } else {
+                NotStarted::Other(why)
+            })
         } else {
             None
         };
@@ -756,7 +767,6 @@ impl Team {
         };
         let started = match refused {
             Some(why) => {
-                let why = NotStarted::Other(why);
                 conversations.happened(&name, Event::NotStarted(why.clone()));
                 Err(reason(why))
             }
@@ -1188,6 +1198,9 @@ fn why_over(event: Event) -> String {
 fn reason(why: NotStarted) -> String {
     match why {
         NotStarted::Other(why) => why,
+        NotStarted::NoFolder(why) => {
+            format!("It cannot go on, as its folder is gone. {why}\nStart another one instead.")
+        }
         NotStarted::Settings(unread) => {
             let mut text = String::from("Claude Code cannot read its settings:");
             for setting in unread {

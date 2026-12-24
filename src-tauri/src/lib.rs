@@ -93,6 +93,10 @@ pub fn run() {
     {
         return;
     }
+    #[cfg(feature = "bots")]
+    if bots::attach::look_if_asked(std::env::args()) {
+        return;
+    }
     // Or to ask macOS about a permission.
     if let Some(code) = permissions::answer_if_asked(std::env::args()) {
         std::process::exit(code);
@@ -156,7 +160,15 @@ pub fn run() {
             |context, request, responder| {
                 clipboard::screen::serve_picture(context.app_handle(), &request, responder);
             },
-        )
+        );
+    #[cfg(feature = "bots")]
+    let builder = builder.register_asynchronous_uri_scheme_protocol(
+        bots::picture::SCHEME,
+        |context, request, responder| {
+            bots::screen::serve_picture(context.app_handle(), &request, responder);
+        },
+    );
+    let builder = builder
         .invoke_handler(tauri::generate_handler![
             launcher::hide_launcher,
             launcher::resize_launcher,
@@ -211,6 +223,8 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::open_bot,
             #[cfg(feature = "bots")]
+            bots::screen::expand_bot,
+            #[cfg(feature = "bots")]
             bots::screen::make_bot,
             #[cfg(feature = "bots")]
             bots::screen::rename_bot,
@@ -246,6 +260,18 @@ pub fn run() {
             bots::screen::choose_for_bot,
             #[cfg(feature = "bots")]
             bots::screen::copy_from_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::pasted_files,
+            #[cfg(feature = "bots")]
+            bots::screen::dropped_files,
+            #[cfg(feature = "bots")]
+            bots::screen::choose_files,
+            #[cfg(feature = "bots")]
+            bots::screen::attach_file,
+            #[cfg(feature = "bots")]
+            bots::screen::attach_data,
+            #[cfg(feature = "bots")]
+            bots::screen::show_file,
             #[cfg(feature = "bots")]
             bots::screen::open_link,
         ])
@@ -323,7 +349,14 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+    #[cfg(feature = "bots")]
+    bots::screen::hear_of_notices(app.handle());
+
     app.run(|app, event| {
+        #[cfg(feature = "bots")]
+        if matches!(event, tauri::RunEvent::Exit) {
+            bots::screen::end(app);
+        }
         quit::on_event(app, &event);
         // Opening Hako while it is already running brings its windows forward,
         // which macOS does itself, or shows the launcher when none is open.

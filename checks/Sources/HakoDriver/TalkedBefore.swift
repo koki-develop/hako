@@ -31,8 +31,14 @@ public struct TalkedBefore {
     /// What there is of the Bot: what Hako keeps, its folder and its conversations.
     private let all: [URL]
 
+    /// 30 pixels wide and 20 high, in one color.
+    private static let image =
+        "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIUlEQVR4nGP8z0ArwEQzk0eNHjV61OhRo0eNHjWa"
+        + "hkYDAKmaASfq+1XNAAAAAElFTkSuQmCC"
+
     /// `answers` are what Claude said, each to a "question", in Markdown, and `did` what it
-    /// did before the last one. Called before Hako starts.
+    /// did before the last one, which the user asked with an image. Called before Hako
+    /// starts.
     public init(_ answers: [String], did: [Did], server: ModelServer) throws {
         let files = FileManager.default
         let bots = try Remembered.folder().appending(path: "bots")
@@ -73,8 +79,14 @@ public struct TalkedBefore {
             lines.append(line.merging(more) { $1 })
         }
         for (number, answer) in answers.enumerated() {
-            add("user", "question \(number + 1)", ["origin": ["kind": "human"]])
-            for (index, did) in did.enumerated() where number == answers.count - 1 {
+            let isLast = number == answers.count - 1
+            let question = "question \(number + 1)"
+            let source = ["type": "base64", "media_type": "image/png", "data": Self.image]
+            let withImage: [[String: Any]] = [
+                ["type": "text", "text": "\(question) [画像1]"], ["type": "image", "source": source],
+            ]
+            add("user", isLast ? withImage : question, ["origin": ["kind": "human"]])
+            for (index, did) in did.enumerated() where isLast {
                 let id = "toolu_\(index)"
                 add(
                     "assistant",

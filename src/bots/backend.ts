@@ -14,9 +14,27 @@ export type Row = {
   says: string;
   unread: boolean;
   atWork: boolean;
-  // Whether one of its workers is at work.
-  workers: boolean;
+  // The ones that it is not done with, the oldest first.
+  workers: WorkerRow[];
+  // Whether they are shown.
+  expanded: boolean;
 };
+
+// All that can be done with a Bot can be done with a worker, by its ID.
+export type WorkerRow = {
+  id: string;
+  title: string;
+  // Also while only a command that it left running still runs.
+  runs: boolean;
+  atWork: boolean;
+  // Whether it waits for an answer.
+  asks: boolean;
+};
+
+// The ID of the Bot that has the worker with this ID, or that has it itself.
+export function botOf(id: string): string {
+  return id.split("/")[0];
+}
 
 export type Tool =
   | { type: "run"; command: string }
@@ -44,10 +62,21 @@ export type Output =
   | { type: "changes"; value: { created: boolean; hunks: Hunk[] } };
 export type Hunk = { oldStart: number; newStart: number; lines: string[] };
 
-export type Part = { type: "text"; value: string } | { type: "command"; value: string };
+// An image that the user attached. `path` is the file that it is from, if it is from one,
+// and the size is in pixels.
+export type Image = { id: string; path: string | null; width: number; height: number };
+
+// What the user says is in parts, in their order. The path of a folder ends with a slash.
+export type Part =
+  | { type: "text"; value: string }
+  | { type: "command"; value: string }
+  | { type: "image"; value: Image }
+  | { type: "file"; value: { path: string } };
 
 export type What =
   | { type: "said"; parts: Part[] }
+  // To a worker, by its Bot.
+  | { type: "told"; text: string }
   | { type: "answer"; text: string; cut: boolean }
   | { type: "step"; tool: Tool; end: End | null }
   | {
@@ -127,10 +156,12 @@ export type State =
   | { type: "working" }
   | { type: "heldUp"; value: Holdup }
   | { type: "asks"; value: Question }
-  | { type: "failed"; value: Trouble };
+  | { type: "failed"; value: Trouble }
+  // Its Bot is done with it, and it can only be read.
+  | { type: "stopped" };
 
 // What the user said to a Bot at work, which it did not read yet.
-export type Waiting = { id: string; text: string };
+export type Waiting = { id: string; parts: Part[] };
 
 // What the user chose for a Bot, as Claude Code calls it. The settings of the user say
 // what was not chosen.
@@ -149,7 +180,7 @@ export type Command = { name: string; description: string; hint: string | null }
 
 // What the user gets back in the box to write in: the Bot was stopped before it read it,
 // or it was taken out of the queue. The number is higher each time.
-export type Returned = { number: number; text: string };
+export type Returned = { number: number; parts: Part[] };
 
 // Something about the Bot with the ID `bot`. All but `row` and `returned` is only of the
 // one that was opened last, and starts with `opened`.
@@ -179,6 +210,8 @@ export type News = { bot: string } &
     | { type: "commands" }
     // The newest first.
     | { type: "asking"; value: WorkerAsks[] }
+    // The user pressed something outside the window that is of it, as a notice.
+    | { type: "goTo" }
   );
 
 export type Begin = {
@@ -186,7 +219,7 @@ export type Begin = {
   open: string | null;
   // The mark that the next Bot gets.
   nextMark: number;
-  drafts: Record<string, string>;
+  drafts: Record<string, Part[]>;
   choosings: Record<string, Asked>;
   // What is not in the drafts yet.
   returned: Record<string, Returned[]>;
@@ -208,6 +241,11 @@ export function followBots(onNews: (news: News) => void): Promise<Begin> {
 
 export function openBot(id: string): Promise<void> {
   return inTurn("open_bot", { id });
+}
+
+// Shows the workers of a Bot in the list, or hides them, also the next time.
+export function expandBot(id: string, expanded: boolean): Promise<void> {
+  return inTurn("expand_bot", { id, expanded });
 }
 
 // Makes a Bot that is to do the `task`. Nothing when there is nothing to see in the name.
@@ -232,8 +270,8 @@ export function botsInFront(inFront: boolean): Promise<void> {
 
 // Answers with whether it was said. A Bot that is at work reads it when it gets to it, or
 // at once when it `answers` what the Bot waits for.
-export function sayToBot(id: string, text: string, answers: boolean): Promise<boolean> {
-  return inTurn("say_to_bot", { id, text, answers });
+export function sayToBot(id: string, parts: Part[], answers: boolean): Promise<boolean> {
+  return inTurn("say_to_bot", { id, parts, answers });
 }
 
 // `id` is of the Bot or of its worker that asks.
@@ -291,13 +329,46 @@ export function chooseForBot(id: string, choice: Choice): Promise<void> {
 
 // Keeps what is written and not sent, as the window can close at any time. What came
 // back up to the number `took` is in it now, and Rust does not keep that any more.
-export function keepDraft(id: string, draft: string, took: number | null = null): Promise<void> {
-  return inTurn("keep_draft", { id, draft: draft === "" ? null : draft, took });
+export function keepDraft(id: string, draft: Part[], took: number | null = null): Promise<void> {
+  return inTurn("keep_draft", { id, draft: draft.length === 0 ? null : draft, took });
 }
 
 // Answers with whether it is copied.
 export function copyText(text: string): Promise<boolean> {
   return invoke("copy_from_bot", { text });
+}
+
+// The URLs of the files that the user just pasted, dropped or chose. What is no file of
+// this Mac has none.
+export function pastedFiles(): Promise<string[]> {
+  return invoke("pasted_files");
+}
+export function droppedFiles(): Promise<string[]> {
+  return invoke("dropped_files");
+}
+export function chooseFiles(): Promise<string[]> {
+  return invoke("choose_files");
+}
+
+// What there is at a URL, as something that the user can say.
+export function attachFile(url: string): Promise<Part | null> {
+  return invoke("attach_file", { url });
+}
+
+// The same for a file that has no URL. It is kept for as long as the Bot is there, unless
+// it is an image.
+export async function attachData(bot: string, file: File): Promise<Part | null> {
+  const headers = { bot, name: encodeURIComponent(file.name) };
+  return invoke("attach_data", await file.arrayBuffer(), { headers });
+}
+
+export function addressOf({ id }: Image): string {
+  return `picture://localhost/${id}`;
+}
+
+// Shows a file or folder in the Finder.
+export function showFile(path: string): Promise<void> {
+  return invoke("show_file", { path });
 }
 
 // Opens the address in the browser of the user.

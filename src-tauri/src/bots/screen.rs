@@ -1,21 +1,33 @@
 //! The window of the Bots: opens it, and has its page show what goes on in
 //! `talks.rs` and do what the user does in it.
 
+mod platform;
+
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 
 use hako_runner::messages::Choice;
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Window, WindowEvent};
+use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use tauri::http::{Request, Response, StatusCode};
+use tauri::ipc::{self, Channel, InvokeBody};
+use tauri::{AppHandle, Manager, UriSchemeResponder, WebviewWindow, Window, WindowEvent};
 
+use super::attach::{self, Source};
 use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
-use super::talks::{Returned, Row, Talks, Told};
-use crate::{clipboard, preferences, system, windows};
+use super::notices::{self, Notices};
+use super::picture::asked_at;
+use super::said::Part;
+use super::talks::{Returned, Row, Talks, Told, bot_of};
+use crate::beep::beep;
+use crate::{bundle, clipboard, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
@@ -24,7 +36,7 @@ const LABEL: &str = "bots";
 /// `defaults write me.koki.hako bots true`.
 const SHOWN: &str = "bots";
 
-/// The Bot whose conversation was open last.
+/// The Bot whose conversation was open last, or the one of a worker of it.
 const LAST_OPEN: &str = "lastBot";
 
 /// The mark that was given last. They go in turns, also when that Bot is gone.
@@ -33,6 +45,12 @@ const LAST_MARK: &str = "lastBotMark";
 #[derive(Default)]
 pub struct State {
     talks: OnceLock<Talks>,
+    /// Not where macOS has none for Hako, as `tauri dev` runs it.
+    notices: OnceLock<Notices>,
+    /// How often a notice was pressed.
+    presses: AtomicU64,
+    /// Held while the window goes to the Bot of a notice.
+    going: Mutex<()>,
     /// Where the page hears of the Bots, while there is one.
     page: Mutex<Option<Channel<News>>>,
     /// What the user has written to each Bot and not sent, as the page gives it.
@@ -80,8 +98,74 @@ pub fn open(app: &AppHandle) {
     }
 }
 
+/// Hears of the presses on the notices, also of the one that started Hako. That is why it
+/// is before Hako runs.
+pub fn hear_of_notices(app: &AppHandle) {
+    if !has_notices() {
+        return;
+    }
+    let handle = app.clone();
+    notices::hear_of_presses(move |id| {
+        log::info!("a notice was pressed");
+        if let Some(bot) = notices::bot_of(id) {
+            go_to(&handle, bot);
+        }
+    });
+}
+
+/// macOS has them only for an app.
+fn has_notices() -> bool {
+    is_on_this_mac() && bundle::path().is_ok()
+}
+
+/// The user pressed a notice of a Bot. The conversation is open by the time the window
+/// has the keyboard: the one that was open before counts as seen otherwise.
+fn go_to(app: &AppHandle, bot: &str) {
+    let press = app.state::<State>().presses.fetch_add(1, Ordering::Relaxed) + 1;
+    let (app, bot) = (app.clone(), bot.to_owned());
+    thread::spawn(move || {
+        let state = app.state::<State>();
+        let going = lock(&state.going);
+        // The last one pressed is the one to see.
+        if state.presses.load(Ordering::Relaxed) != press {
+            return;
+        }
+        // It can be gone, and then there are the others.
+        if let Err(error) = show_bot(&app, &bot) {
+            log::error!("failed to go to the Bot of a notice: {error}");
+        }
+        drop(going);
+        open(&app);
+    });
+}
+
+/// Has the window show the conversation with a Bot, now or once it opens.
+fn show_bot(app: &AppHandle, bot: &str) -> Result<(), String> {
+    let talks = talks(app)?;
+    let rows = talks.rows().map_err(|error| error.to_string())?;
+    if !rows.iter().any(|row| row.id == bot) {
+        return Err("it is not there".into());
+    }
+    // Before the look at the page, which reads it once it is there.
+    preferences::write(LAST_OPEN, &bot)?;
+    if lock(&app.state::<State>().page).is_none() {
+        return Ok(());
+    }
+    talks.go_to(bot).map_err(|error| error.to_string())
+}
+
+/// Hako quits.
+pub fn end(app: &AppHandle) {
+    if let Some(notices) = app.state::<State>().notices.get() {
+        notices.end();
+    }
+}
+
 /// Hako started. The conversations are to last while it does so once a year.
 pub fn start(app: &AppHandle) {
+    if has_notices() {
+        let _ = app.state::<State>().notices.set(Notices::start());
+    }
     let app = app.clone();
     thread::spawn(move || {
         let kept = talks(&app).map(Talks::keep_all);
@@ -131,15 +215,21 @@ fn talks(app: &AppHandle) -> Result<&Talks, String> {
         folder(app.path().app_data_dir())?,
         folder(app.path().home_dir())?,
     );
-    let handle = app.clone();
+    let (handle, notified) = (app.clone(), app.clone());
     Ok(talks.get_or_init(|| {
-        Talks::new(&data, &home, move |bot, told| {
+        let tell = move |bot: &str, told| {
             if let Some(page) = &*lock(&handle.state::<State>().page) {
                 let bot = bot.into();
                 // The page is gone when it fails.
                 let _ = page.send(News { bot, told });
             }
-        })
+        };
+        let notify = move |told| {
+            if let Some(notices) = notified.state::<State>().notices.get() {
+                notices.tell(told);
+            }
+        };
+        Talks::new(&data, &home, tell, notify)
     }))
 }
 
@@ -183,7 +273,8 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
     })
 }
 
-/// The user goes to the conversation with a Bot.
+/// The user goes to the conversation with a Bot, or with a worker, which has a name that
+/// the row of its Bot gives. What else is done with a Bot is done with a worker the same.
 #[tauri::command]
 pub async fn open_bot(app: AppHandle, id: String) -> Result<(), String> {
     talks(&app)?.open(&id).map_err(|error| {
@@ -191,8 +282,15 @@ pub async fn open_bot(app: AppHandle, id: String) -> Result<(), String> {
             "failed to open the conversation with a Bot: {error}"
         ))
     })?;
-    preferences::write(LAST_OPEN, &id)
+    preferences::write(LAST_OPEN, &bot_of(&id))
         .inspect_err(|error| log::error!("failed to keep which Bot was open: {error}"))
+}
+
+/// The user shows the workers of a Bot in the list, or hides them.
+#[tauri::command]
+pub async fn expand_bot(app: AppHandle, id: String, expanded: bool) -> Result<(), String> {
+    talks(&app)?.expand(&id, expanded);
+    Ok(())
 }
 
 fn next_mark(rows: &[Row]) -> usize {
@@ -236,7 +334,7 @@ pub async fn delete_bot(app: AppHandle, id: String) -> Result<(), String> {
             log::error!("failed to delete a Bot: {error}");
             return;
         }
-        lock(&app.state::<State>().drafts).remove(&id);
+        lock(&app.state::<State>().drafts).retain(|of, _| bot_of(of) != id);
     });
     Ok(())
 }
@@ -255,16 +353,21 @@ pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String>
 pub async fn say_to_bot(
     app: AppHandle,
     id: String,
-    text: String,
+    parts: Vec<Part>,
     answers: bool,
 ) -> Result<bool, String> {
     let said = talks(&app)?
-        .say(&id, &text, answers)
+        .say(&id, &parts, answers)
         .map_err(|error| record(format!("failed to say something to a Bot: {error}")))?;
     let state = app.state::<State>();
+    // The answer can take a while, which is when they are good for something.
+    if let Some(notices) = state.notices.get().filter(|_| said) {
+        notices.ask();
+    }
     let mut drafts = lock(&state.drafts);
+    let written = serde_json::to_value(&parts).ok();
     // The page can be gone by now, and not take it back itself.
-    if said && drafts.get(&id).is_some_and(|draft| *draft == *text) {
+    if said && drafts.get(&id) == written.as_ref() {
         drafts.remove(&id);
     }
     Ok(said)
@@ -407,6 +510,126 @@ pub fn copy_from_bot(app: AppHandle, text: String) -> bool {
     copied
 }
 
+/// The URLs of the files that the user just pasted. On the main thread, as every command
+/// that is not `async`.
+#[tauri::command]
+pub fn pasted_files() -> Vec<String> {
+    attach::platform::copied()
+}
+
+/// The URLs of the files that the user just dropped.
+#[tauri::command]
+pub fn dropped_files() -> Vec<String> {
+    attach::platform::dropped()
+}
+
+/// Has the user choose files and folders, and gives their URLs.
+#[tauri::command]
+pub async fn choose_files(app: AppHandle, window: WebviewWindow) -> Result<Vec<String>, String> {
+    let (tell, told) = mpsc::channel();
+    let shown = system::on_main_thread(&app, move || {
+        platform::choose_files(&window, move |urls| {
+            // The page waits for it, unless it is gone.
+            let _ = tell.send(urls);
+        })
+    });
+    shown
+        .unwrap_or(Ok(()))
+        .map_err(|error| record(format!("failed to have files chosen: {error}")))?;
+    let chosen = tauri::async_runtime::spawn_blocking(move || told.recv());
+    Ok(chosen.await.ok().and_then(Result::ok).unwrap_or_default())
+}
+
+/// The file or folder of a URL, as a part of what the user says. None when nothing tells
+/// where it is.
+#[tauri::command]
+pub async fn attach_file(app: AppHandle, url: String) -> Result<Option<Part>, String> {
+    attached(&app, Some(Source::Url(url)), |_| Ok(None)).await
+}
+
+/// The same for what is in a file that is nowhere, which is the body of the request. Its
+/// name and the ID of the Bot are in the headers.
+#[tauri::command]
+pub async fn attach_data(
+    app: AppHandle,
+    request: ipc::Request<'_>,
+) -> Result<Option<Part>, String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Ok(None);
+    };
+    let header = |name: &str| {
+        let value = request.headers().get(name)?.to_str().ok()?;
+        Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
+    };
+    let (Some(bot), Some(name)) = (header("bot"), header("name")) else {
+        return Ok(None);
+    };
+    let file = data.clone();
+    let source = attach::is_of_image(Path::new(&name)).then(|| Source::Data(data.clone()));
+    attached(&app, source, move |talks| {
+        talks.keep_file(&bot, &name, &file).map(Some)
+    })
+    .await
+}
+
+/// `or` is for what is no image and has no file. Without a source there is nothing to
+/// look at.
+async fn attached(
+    app: &AppHandle,
+    source: Option<Source>,
+    or: impl FnOnce(&Talks) -> io::Result<Option<Part>> + Send + 'static,
+) -> Result<Option<Part>, String> {
+    let talks = talks(app)?.clone();
+    // It waits for a process.
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        let part = match source {
+            Some(source) => talks.attach(attach::look(source)?)?,
+            None => None,
+        };
+        part.map_or_else(|| or(&talks), |part| Ok(Some(part)))
+    });
+    let found = found.await.map_err(io::Error::other).flatten();
+    found.map_err(|error| record(format!("failed to attach something: {error}")))
+}
+
+/// Gives the page the image that it asks for at an address.
+pub fn serve_picture(app: &AppHandle, request: &Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let id = asked_at(request.uri().path()).map(String::from);
+    let app = app.clone();
+    // It is read from the disk.
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<State>();
+        let picture = id.and_then(|id| state.talks.get()?.picture(&id));
+        let response = match picture {
+            Some((form, data)) => Response::builder()
+                .header(CONTENT_TYPE, form)
+                .header(CACHE_CONTROL, "no-store")
+                .body(data),
+            None => Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Vec::new()),
+        };
+        responder.respond(response.expect("a status and headers that are known are fine"));
+    });
+}
+
+/// Shows a file or folder in the Finder that the user gave to a Bot. The alert sounds
+/// when it is gone, as nothing else says so.
+#[tauri::command]
+pub fn show_file(app: AppHandle, path: PathBuf) {
+    // A disk that is far away can take long to answer.
+    tauri::async_runtime::spawn_blocking(move || {
+        let is_there = path.exists();
+        system::on_main_thread(&app, move || {
+            if is_there {
+                system::show_in_finder(&path);
+            } else {
+                beep();
+            }
+        });
+    });
+}
+
 /// Opens a link in what a Bot said in the browser of the user.
 #[tauri::command]
 pub fn open_link(address: String) {
@@ -512,13 +735,19 @@ mod tests {
             news(Told::Now(super::super::talks::State::Working)),
             serde_json::json!({ "bot": "b", "type": "now", "value": { "type": "working" } })
         );
+        assert_eq!(
+            news(Told::GoTo),
+            serde_json::json!({ "bot": "b", "type": "goTo" })
+        );
         let back = Returned {
             number: 1,
-            text: "a".into(),
+            parts: vec!["a".into()],
         };
         assert_eq!(
             news(Told::Returned(back)),
-            serde_json::json!({ "bot": "b", "type": "returned", "value": { "number": 1, "text": "a" } })
+            serde_json::json!({ "bot": "b", "type": "returned", "value": {
+                "number": 1, "parts": [{ "type": "text", "value": "a" }],
+            } })
         );
         let runs = Runs {
             now: Some(Now {

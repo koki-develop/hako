@@ -12,12 +12,15 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::Serialize;
 
 use super::markdown;
+use super::picture::{About, Line as Where, Place};
+use super::said::{self, Image, Part};
 use super::trouble::Trouble;
-use line::{Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Status};
+use line::{Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -35,6 +38,8 @@ pub struct Item {
 pub enum What {
     /// The user said it.
     Said { parts: Vec<Part> },
+    /// To a worker, by its Bot.
+    Told { text: String },
     /// Claude said it, in Markdown.
     Answer {
         text: String,
@@ -75,15 +80,6 @@ impl What {
             What::Answer { .. } | What::Printed { .. } | What::Trouble(_)
         )
     }
-}
-
-/// What the user says is in parts, as not all of it is text.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "type", content = "value", rename_all = "camelCase")]
-pub enum Part {
-    Text(String),
-    /// A command or skill by its name, such as `/context`.
-    Command(String),
 }
 
 /// How a step ended.
@@ -158,6 +154,15 @@ pub struct Conversation {
     waited: Vec<String>,
     /// The IDs of what the user said in Hako, until Claude Code says it too.
     sent: HashSet<String>,
+    /// Whether it is the one of a worker, and shows what the Bot says there.
+    of_worker: bool,
+    /// Where the line that is read is kept. None for one that Claude Code says.
+    line: Option<Where>,
+    /// Where the images in the lines that are kept are, by their IDs.
+    pictures: Vec<(String, Place)>,
+    /// The ID of a skill whose images are yet to come: Claude Code keeps them with the
+    /// next thing it says to Claude.
+    skill: Option<String>,
 }
 
 /// Texts that waited together, before the last one comes with all of them.
@@ -176,27 +181,45 @@ impl Conversation {
     /// None is one that is gone.
     ///
     /// It takes a moment when it is long, so it is not for the main thread.
-    pub fn kept(files: &[Option<PathBuf>]) -> io::Result<Conversation> {
-        let mut conversation = Conversation::default();
+    pub fn kept(files: &[Option<PathBuf>], of_worker: bool) -> io::Result<Conversation> {
+        let new = || Conversation {
+            of_worker,
+            ..Conversation::default()
+        };
+        let mut conversation = new();
         let mut gone = false;
         for file in files {
             let Some(file) = file else {
                 gone = true;
                 continue;
             };
-            let file = File::open(file)?;
+            let opened = File::open(file)?;
             if std::mem::take(&mut gone) {
-                conversation = Conversation::default();
+                conversation = new();
             }
-            let mut from = BufReader::new(file);
+            let mut from = BufReader::new(opened);
             let mut line = Vec::new();
+            let (file, mut at) = (Arc::from(file.as_path()), 0);
             while from.read_until(b'\n', &mut line)? > 0 {
+                conversation.line = Some(Where {
+                    file: Arc::clone(&file),
+                    at,
+                    length: line.len(),
+                });
                 conversation.take(&String::from_utf8_lossy(&line));
+                at += line.len() as u64;
                 line.clear();
             }
         }
         conversation.waited.clear();
+        conversation.line = None;
         Ok(conversation)
+    }
+
+    /// Where the images are that were read with what is kept, by their IDs. They are here
+    /// once.
+    pub fn take_pictures(&mut self) -> Vec<(String, Place)> {
+        std::mem::take(&mut self.pictures)
     }
 
     /// Up to `count` items: the last ones, or the ones before the one with the ID
@@ -221,6 +244,19 @@ impl Conversation {
             _ => None,
         });
         last.map(|text| markdown::line(text)).unwrap_or_default()
+    }
+
+    /// The first line of the last thing that was said to the user, also of what came in
+    /// the place of an answer, among the last ones, `among` in number. Empty when nothing
+    /// of them is text.
+    pub fn last_line(&self, among: usize) -> String {
+        let last = self.items.iter().rev().filter(|item| item.what.is_words());
+        let mut lines = last.take(among).map(|item| match &item.what {
+            What::Answer { text, .. } | What::Printed { text } => markdown::first_line(text),
+            What::Trouble(trouble) => trouble.short.into(),
+            _ => String::new(),
+        });
+        lines.find(|line| !line.is_empty()).unwrap_or_default()
     }
 
     /// What came in the place of an answer, when that is the last thing there is.
@@ -295,11 +331,20 @@ impl Conversation {
 
     /// The user says something. It is shown at once: Claude Code says it too, with
     /// the same ID, but only once it gets to it, and that can take long.
-    pub fn say(&mut self, id: &str, text: &str) -> Vec<Change> {
+    pub fn say(&mut self, id: &str, parts: &[Part]) -> Vec<Change> {
         let mut changes = Vec::new();
-        let parts = typed(text);
+        let parts = typed(&said::text(parts), images(parts));
         self.add(Some(id.into()), None, What::Said { parts }, &mut changes);
         self.sent.insert(id.into());
+        changes
+    }
+
+    /// The Bot says something to its worker. Claude Code says it too, with the same ID,
+    /// but not always.
+    pub fn tell(&mut self, id: &str, text: &str) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let text = text.into();
+        self.add(Some(id.into()), None, What::Told { text }, &mut changes);
         changes
     }
 
@@ -385,7 +430,8 @@ impl Conversation {
                 if line.submitted.is_some() {
                     // A command that is not there, which comes as it was typed.
                     let (name, arguments) = text.split_once(' ').unwrap_or((&text, ""));
-                    let parts = command(name, arguments);
+                    let images = line.submitted.as_ref().and_then(|id| self.sent_images(id));
+                    let parts = command(name, arguments, images.unwrap_or_default());
                     let what = What::Said { parts };
                     self.add(line.submitted, line.timestamp, what, changes);
                 } else if line.is_of_command() {
@@ -409,12 +455,20 @@ impl Conversation {
                 let Some(said) = line.attachment else { return };
                 if said.r#type == "queued_command"
                     && said.mode.as_deref() == Some("prompt")
-                    && said.origin.is_none_or(|origin| origin.kind == "human")
                     && let Some(prompt) = said.prompt
                 {
-                    let parts = parts(prompt.text());
+                    let what = if self.is_of_bot(said.origin.as_ref()) {
+                        let text = prompt.text();
+                        What::Told { text }
+                    } else if said.origin.is_none_or(|origin| origin.kind == "human") {
+                        let images = self.images(line.uuid.as_ref(), &prompt);
+                        let parts = parts(&prompt.text(), images);
+                        What::Said { parts }
+                    } else {
+                        return;
+                    };
                     let id = said.source_uuid.or(line.uuid);
-                    self.add(id, line.timestamp, What::Said { parts }, changes);
+                    self.add(id, line.timestamp, what, changes);
                 }
             }
             ("queue-operation", _) => {
@@ -445,11 +499,22 @@ impl Conversation {
                 return;
             }
         }
-        // The next thing that Claude Code says to Claude is the summary.
+        // The next thing that Claude Code says to Claude has the images of a skill.
+        if line.companion
+            && let Some(skill) = self.skill.take()
+        {
+            let images = self.images(line.uuid.as_ref(), &message.content);
+            self.fill(&skill, images, changes);
+        }
+        // Or it is the summary.
         if (line.meta || line.summary)
             && let Some(compaction) = self.compaction.take()
         {
             self.compacted(line, &compaction, &message.content.text(), changes);
+            return;
+        }
+        if self.is_of_bot(line.origin.as_ref()) {
+            self.told(line, &message.content.text(), changes);
             return;
         }
         // Whatever Claude Code says to Claude is a `user` too.
@@ -472,6 +537,24 @@ impl Conversation {
             }
         }
         self.said(line, message.content, changes);
+    }
+
+    /// Whether the Bot said it to its worker. Nothing else that no person says has this
+    /// origin.
+    fn is_of_bot(&self, origin: Option<&Origin>) -> bool {
+        self.of_worker && origin.is_some_and(|origin| origin.kind == "unclassified")
+    }
+
+    /// Texts that waited together are kept as one, as the ones of the user are.
+    fn told(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) {
+        let text = text.strip_prefix(NOT_OF_USER).unwrap_or(text);
+        let texts = find(text, line.merged.len() + 1, &self.waited);
+        let ids = line.merged.iter().chain(&line.uuid);
+        for (id, text) in ids.zip(texts.unwrap_or_else(|| vec![text.into()])) {
+            self.read_one(|waited| waited == text);
+            let at = line.timestamp.clone();
+            self.add(Some(id.clone()), at, What::Told { text }, changes);
+        }
     }
 
     /// The conversation is shorter from here on, for Claude.
@@ -510,6 +593,8 @@ impl Conversation {
     fn said(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
         let id = line.uuid.as_ref();
         if id.is_some_and(|id| self.ids.contains(id) && !self.sent.contains(id)) {
+            // What it printed is after it already.
+            self.printed = None;
             return;
         }
         let at = line.timestamp.clone();
@@ -518,13 +603,13 @@ impl Conversation {
         // which has the ID of the last. Only that one is kept.
         if at.is_none() {
             let text = content.text();
+            let parts = parts(&text, self.images(id, &content));
             self.said.text.push_str(&text);
             self.said.text.push('\n');
             self.said.blocks += match &content {
                 Content::Text(_) => 1,
                 Content::Blocks(blocks) => blocks.len(),
             };
-            let parts = parts(text);
             self.add(line.uuid.clone(), None, What::Said { parts }, changes);
             return;
         }
@@ -535,14 +620,18 @@ impl Conversation {
             apart(&content, line.merged.len() + 1, &self.waited)
         };
         if let Some(texts) = texts {
+            let mut kept = self.kept_images(id, &content).into_iter();
             let ids = line.merged.iter().chain(&line.uuid);
-            for (id, text) in ids.zip(texts) {
+            for (id, Apart { text, images }) in ids.zip(texts) {
                 self.read_one(|waited| waited == text);
-                let parts = parts(text);
+                let kept = kept.by_ref().take(images).collect();
+                let images = self.sent_images(id).unwrap_or(kept);
+                let parts = parts(&text, images);
                 self.add(Some(id.clone()), at.clone(), What::Said { parts }, changes);
             }
             return;
         }
+        let images = self.images(id, &content);
         let text = match content {
             Content::Blocks(mut blocks) => {
                 blocks.drain(..before.blocks.min(blocks.len()));
@@ -554,18 +643,19 @@ impl Conversation {
             },
         };
 
-        let parts = parts(text);
+        let has_images = !images.is_empty();
+        let parts = parts(&text, images);
         let name = match parts.first() {
             Some(Part::Command(name)) => {
                 self.read_one(|waited| waited.split_whitespace().next() == Some(name));
                 Some(name.clone())
             }
-            Some(Part::Text(text)) => {
+            _ => {
                 self.read_one(|waited| waited == text);
                 None
             }
-            None => None,
         };
+        self.skill = id.filter(|_| name.is_some() && !has_images).cloned();
         let is_first = self.items.iter().all(|item| Some(&item.id) == id);
         // What a command printed is said before its name, and kept after it.
         let before = self.printed.take_if(|_| name.is_some());
@@ -698,6 +788,59 @@ impl Conversation {
         self.items.len() > count
     }
 
+    /// The images in what the user said with this ID.
+    fn images(&mut self, id: Option<&String>, content: &Content) -> Vec<Image> {
+        let sent = id.and_then(|id| self.sent_images(id));
+        sent.unwrap_or_else(|| self.kept_images(id, content))
+    }
+
+    /// The ones in what the user said in Hako, where they are still as they were attached.
+    fn sent_images(&self, id: &str) -> Option<Vec<Image>> {
+        let item = &self.items[self.position(id)?];
+        match &item.what {
+            What::Said { parts } => Some(images(parts)),
+            _ => None,
+        }
+    }
+
+    /// The ones in the line with this ID that is kept.
+    fn kept_images(&mut self, id: Option<&String>, content: &Content) -> Vec<Image> {
+        let (Some(id), Some(line)) = (id, &self.line) else {
+            return Vec::new();
+        };
+        let mut images = Vec::new();
+        for (before, data) in content.images().enumerate() {
+            let Some(About { width, height, .. }) = About::of_base64(&data) else {
+                continue;
+            };
+            let id = format!("{id}-{before}");
+            let line = line.clone();
+            self.pictures
+                .push((id.clone(), Place::Line { line, before }));
+            images.push(Image {
+                id,
+                path: None,
+                width,
+                height,
+            });
+        }
+        images
+    }
+
+    /// Puts the images where their names are in what the user said with this ID.
+    fn fill(&mut self, id: &str, images: Vec<Image>, changes: &mut Vec<Change>) {
+        let Some(at) = self.position(id).filter(|_| !images.is_empty()) else {
+            return;
+        };
+        let item = &mut self.items[at];
+        if let What::Said { parts } = &mut item.what
+            && let [Part::Command(name), arguments @ ..] = &parts[..]
+        {
+            *parts = command(name, &said::text(arguments), images);
+            changes.push(Change::Replace(item.clone()));
+        }
+    }
+
     /// What was said is read.
     fn read_one(&mut self, is_it: impl Fn(&str) -> bool) {
         if let Some(at) = self.waited.iter().position(|waited| is_it(waited)) {
@@ -814,17 +957,14 @@ impl Conversation {
         }
     }
 
-    /// What the user said right before the last item. Claude has what they said before
-    /// that too, and sees that there is no answer to it.
-    pub fn unread(&self) -> Option<String> {
+    /// What the user said right before the last item, as they typed it. Claude has what they
+    /// said before that too, and sees that there is no answer to it.
+    pub fn unread(&self) -> Option<Vec<Part>> {
         let last = self.items.len().checked_sub(2)?;
-        let What::Said { parts } = &self.items[last].what else {
-            return None;
-        };
-        let parts = parts.iter().map(|part| match part {
-            Part::Text(text) | Part::Command(text) => text.as_str(),
-        });
-        Some(parts.collect::<Vec<_>>().join(" "))
+        match &self.items[last].what {
+            What::Said { parts } => Some(said::typed(parts)),
+            _ => None,
+        }
     }
 
     /// Where the item with this ID is. The ones asked for are near the end.
@@ -850,29 +990,49 @@ const INTERRUPTED: [&str; 2] = [
     "[Request interrupted by user for tool use]",
 ];
 
+/// What Claude Code puts before what no person said, in what it keeps.
+const NOT_OF_USER: &str = "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n";
+
+/// One of the texts that waited together, and how many images are in it.
+#[derive(Default)]
+struct Apart {
+    text: String,
+    images: usize,
+}
+
 /// The `count` texts that `content` was made of. As a text it has a line break
 /// between them, and `waited` has each, among others that may be there still. In
-/// blocks they are apart, unless there is something else than text.
-fn apart(content: &Content, count: usize, waited: &[String]) -> Option<Vec<String>> {
-    match content {
-        Content::Text(text) => find(text, count, waited),
-        Content::Blocks(blocks) => {
-            let texts: Vec<String> = blocks
-                .iter()
-                .map(|block| Some(block.text.as_ref()?.0.clone()))
-                .collect::<Option<_>>()?;
-            let last = texts.len().checked_sub(1)?;
-            (texts.len() == count).then(|| {
-                let texts = texts.into_iter().enumerate();
-                texts
-                    .map(|(at, text)| match text.strip_suffix('\n') {
-                        Some(without) if at < last => without.into(),
-                        _ => text,
-                    })
-                    .collect()
-            })
+/// blocks there is one at the end of each but the last. Nothing tells where one ends
+/// whose last part is an image.
+fn apart(content: &Content, count: usize, waited: &[String]) -> Option<Vec<Apart>> {
+    let blocks = match content {
+        Content::Text(text) => {
+            let texts = find(text, count, waited)?.into_iter();
+            return Some(texts.map(|text| Apart { text, images: 0 }).collect());
         }
+        Content::Blocks(blocks) => blocks,
+    };
+    let mut all = vec![Apart::default()];
+    let mut after_text = false;
+    for block in blocks {
+        let is_image = block.r#type == "image";
+        let mut last = all.pop()?;
+        // The name of an image is right before it.
+        if after_text && (!is_image || last.text.ends_with('\n')) {
+            if last.text.ends_with('\n') {
+                last.text.pop();
+            }
+            all.push(std::mem::take(&mut last));
+        }
+        if is_image {
+            last.images += 1;
+        } else {
+            last.text.push_str(&block.text.as_ref()?.0);
+        }
+        all.push(last);
+        after_text = !is_image;
     }
+    (all.len() == count).then_some(all)
 }
 
 /// The `count` ones of `waited`, in their order, that make up `text`.
@@ -893,33 +1053,50 @@ fn find(text: &str, count: usize, waited: &[String]) -> Option<Vec<String>> {
 
 /// The parts of what the user said. Claude Code puts a command in tags, and has
 /// nothing before them.
-fn parts(text: String) -> Vec<Part> {
-    match between(&text, "command-name").filter(|_| text.starts_with("<command-")) {
-        Some(name) => command(name, between(&text, "command-args").unwrap_or_default()),
-        None => vec![Part::Text(text)],
+fn parts(text: &str, images: Vec<Image>) -> Vec<Part> {
+    match between(text, "command-name").filter(|_| text.starts_with("<command-")) {
+        Some(name) => {
+            let arguments = between(text, "command-args").unwrap_or_default();
+            command(name, arguments, images)
+        }
+        None => said::parts(text, images),
     }
 }
 
 /// The same for what the user typed, which has no tags yet.
-fn typed(text: &str) -> Vec<Part> {
+fn typed(text: &str, images: Vec<Image>) -> Vec<Part> {
     let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
     let is_command = name.strip_prefix('/').is_some_and(|name| {
         let is_in_names = |char: char| char.is_ascii_alphanumeric() || "-_:".contains(char);
         !name.is_empty() && name.chars().all(is_in_names)
     });
     if is_command {
-        command(name, arguments)
+        command(name, arguments, images)
     } else {
-        vec![Part::Text(text.into())]
+        said::parts(text, images)
     }
 }
 
-fn command(name: &str, arguments: &str) -> Vec<Part> {
+fn command(name: &str, arguments: &str, images: Vec<Image>) -> Vec<Part> {
     let mut parts = vec![Part::Command(name.into())];
-    if !arguments.is_empty() {
-        parts.push(Part::Text(arguments.into()));
-    }
+    parts.extend(said::parts(arguments, images));
     parts
+}
+
+fn images(parts: &[Part]) -> Vec<Image> {
+    let images = parts.iter().filter_map(|part| match part {
+        Part::Image(image) => Some(image.clone()),
+        _ => None,
+    });
+    images.collect()
+}
+
+/// The image, in base64, that has this many `before` it in a line that is kept.
+pub fn image_in(line: &[u8], before: usize) -> Option<String> {
+    let line: Line = serde_json::from_slice(line).ok()?;
+    let prompt = line.attachment.and_then(|said| said.prompt);
+    let content = line.message.map(|message| message.content).or(prompt)?;
+    content.images().nth(before)
 }
 
 fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
@@ -930,6 +1107,7 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::picture::Pictures;
     use super::*;
     use crate::testing::Folder;
 
@@ -945,7 +1123,7 @@ mod tests {
     fn kept(names: &[&str]) -> Conversation {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
-        Conversation::kept(&files).unwrap()
+        Conversation::kept(&files, false).unwrap()
     }
 
     /// The conversation, and the items of a page that only followed the changes.
@@ -995,9 +1173,15 @@ mod tests {
                     let parts = parts.iter().map(|part| match part {
                         Part::Text(text) => short(text),
                         Part::Command(name) => format!("[{name}]"),
+                        Part::Image(image) => {
+                            let name = image.path.as_deref().unwrap_or_default();
+                            format!("<{name} {}x{}>", image.width, image.height)
+                        }
+                        Part::File(file) => format!("<{}>", file.path),
                     });
                     format!("> {}", parts.collect::<Vec<_>>().join(" "))
                 }
+                What::Told { text } => format!(">> {}", short(text)),
                 What::Answer { text, cut } => {
                     let start: String = text.chars().take(10).collect();
                     let end = if *cut { "…" } else { "" };
@@ -1054,6 +1238,79 @@ mod tests {
             assert_eq!(timeless(&conversation.items), items);
             assert_eq!(conversation.items, page, "{lines}");
             assert_eq!(conversation.outputs, kept.outputs, "{lines}");
+        }
+    }
+
+    #[test]
+    fn has_each_image_where_the_user_put_it() {
+        let mut kept = kept(&["images.kept"]);
+        assert_eq!(
+            words(&kept.items)
+                .iter()
+                .filter(|item| item.starts_with('>'))
+                .collect::<Vec<_>>(),
+            [
+                "> 一覧、 < 30x20>  は下が切れてる。 </a b/ui [1].png 40x20>",
+                "> [/release-note] 0.6.0  < 50x20>  を見て",
+                "> /Users/a を  < 60x20>",
+                "> [/context] < 70x20>",
+                "> CALL [[\"Bash\",{\"command\":\"sleep 2; echo hi\"}]]",
+                "> 途中  < 80x20>  後",
+                "> SLOWTEXT",
+                "> ひとつ  < 90x20>  と",
+                "> ふたつ",
+                "> < 100x20>",
+                "> SLOWTEXT",
+                // Claude Code has them as one, and nothing in it says where one ends.
+                "> < 110x20> まとめて",
+            ]
+        );
+
+        // Each is read again from where it is kept.
+        let folder = Folder::new();
+        let pictures = Pictures::new(folder.join("attached"));
+        pictures.add(kept.take_pictures());
+        let mut count = 0;
+        for item in &kept.items {
+            let What::Said { parts } = &item.what else {
+                continue;
+            };
+            for image in images(parts) {
+                let (_, data) = pictures.read(&image.id).unwrap();
+                assert_eq!(About::of(&data).unwrap().width, image.width);
+                count += 1;
+            }
+        }
+        assert_eq!(count, 9);
+    }
+
+    /// Claude Code says less of them while it works than it keeps.
+    #[test]
+    fn the_images_stay_as_they_were_attached() {
+        let lines = std::fs::read_to_string(fixture("images.live")).unwrap();
+        let mut conversation = Conversation::default();
+        let sent = |parts: &[Part]| {
+            let images = images(parts).into_iter();
+            images.map(|image| image.id).collect::<Vec<_>>()
+        };
+        for item in kept(&["images.kept"]).items {
+            if let What::Said { parts } = &item.what {
+                conversation.say(&item.id, parts);
+            }
+        }
+        let before: Vec<_> = conversation.items.clone();
+        for line in lines.lines() {
+            conversation.take(line);
+        }
+        for item in before {
+            let What::Said { parts } = &item.what else {
+                panic!("{item:?}");
+            };
+            let now = &conversation.items[conversation.position(&item.id).unwrap()].what;
+            let What::Said { parts: now } = now else {
+                panic!("{now:?}");
+            };
+            assert_eq!(sent(now), sent(parts));
         }
     }
 
@@ -1238,6 +1495,115 @@ mod tests {
         );
     }
 
+    /// When a worker is opened, some of what Hako Bots has is in what Claude Code keeps
+    /// too, however far that got.
+    #[test]
+    fn stays_as_it_is_when_a_line_that_was_kept_comes_again() {
+        for name in ["work", "asks", "plan", "queue", "compact", "worker"] {
+            let read = |kind| std::fs::read_to_string(fixture(&format!("{name}.{kind}"))).unwrap();
+            let (file, lines) = (read("kept"), read("live"));
+            let file: Vec<_> = file.lines().collect();
+            let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], true);
+            let whole = whole.unwrap().items;
+            // Not of what Claude Code itself says to Claude, such as a skill.
+            let is_told = |item: &Item| matches!(item.what, What::Told { .. });
+            assert_eq!(whole.iter().any(is_told), name == "worker", "{name}");
+            // Hako Bots has what came since the last answer ended.
+            let ends = lines.lines().enumerate();
+            let ends = ends.filter(|(_, line)| line.contains(r#""state":"idle""#));
+            let answers = ends.map(|(at, _)| {
+                let lines = lines.lines().take(at + 1);
+                (at + 1, followed(lines).1)
+            });
+            let answers: Vec<_> = answers.collect();
+            for count in 0..=file.len() {
+                let mut conversation = Conversation {
+                    of_worker: true,
+                    ..Conversation::default()
+                };
+                for line in &file[..count] {
+                    conversation.take(line);
+                }
+                let is_there = |item: &Item| {
+                    let mut items = conversation.items.iter();
+                    items.any(|one| (&one.id, &one.what) == (&item.id, &item.what))
+                };
+                let is_in = |(_, items): &&(usize, Vec<Item>)| items.iter().all(is_there);
+                let from = answers.iter().rfind(is_in).map_or(0, |(from, _)| *from);
+                for line in lines.lines().skip(from) {
+                    conversation.take(line);
+                }
+                let what = format!("{name} {count}");
+                // Claude Code does not say what was said to it, but Hako knows that.
+                let is_there = |item: &&Item| conversation.ids.contains(&item.id);
+                let (expected, missing): (Vec<_>, Vec<_>) =
+                    whole.iter().cloned().partition(|item| is_there(&item));
+                let is_known =
+                    |item: &Item| matches!(item.what, What::Said { .. } | What::Told { .. });
+                assert!(missing.iter().all(is_known), "{what} {:?}", words(&missing));
+                assert_eq!(words(&conversation.items), words(&expected), "{what}");
+                assert_eq!(conversation.writing(), "");
+            }
+        }
+    }
+
+    #[test]
+    fn a_worker_shows_what_its_bot_says_to_it() {
+        let file = [Some(fixture("worker.kept"))];
+        let kept = Conversation::kept(&file, true).unwrap();
+        let shown = [
+            ">> ログインを直してください",
+            "ok 5faf",
+            "> RUN:sleep 2;; 途中",
+            "Run { command: \"sleep 2\" } Some((Done, 0, 0))",
+            ">> テストも足して",
+            ">> CI も見て",
+            "> 急がなくていい",
+            "ok",
+            "> SLOW ゆっくり",
+            "0 1 2 3 4 ",
+            ">> ひとつ目",
+            ">> ふたつ目",
+            "ok",
+        ];
+        let start = |words: &[String]| -> Vec<String> {
+            let is_said = |words: &&String| words.contains('>') || words.starts_with('0');
+            words.iter().filter(is_said).cloned().collect()
+        };
+        let expected: Vec<String> = shown.map(String::from).to_vec();
+        assert_eq!(start(&words(&kept.items)), start(&expected));
+        assert_eq!(kept.items.len(), shown.len());
+
+        // Hako says what Claude Code only tells the ID of.
+        let lines = std::fs::read_to_string(fixture("worker.live")).unwrap();
+        let mut live = Conversation {
+            of_worker: true,
+            ..Conversation::default()
+        };
+        for line in lines.lines() {
+            let read: serde_json::Value = serde_json::from_str(line).unwrap();
+            let is_it = |item: &&Item| read["command_uuid"] == item.id;
+            if read["state"] == "started"
+                && let Some(item) = kept.items.iter().find(is_it)
+                && let What::Told { text } = &item.what
+            {
+                live.tell(&item.id, text);
+            }
+            live.take(line);
+        }
+        let ids = |conversation: &Conversation| -> Vec<_> {
+            let items = conversation.items.iter();
+            items
+                .map(|item| (item.id.clone(), item.what.clone()))
+                .collect()
+        };
+        assert_eq!(ids(&live), ids(&kept));
+
+        // In the one of a Bot it is what a worker said, which it has no use for.
+        let of_bot = Conversation::kept(&file, false).unwrap();
+        assert!(!format!("{:?}", of_bot.items).contains("ひとつ目"));
+    }
+
     #[test]
     fn a_line_parts_what_was_said_before_clear() {
         let after = [
@@ -1260,9 +1626,12 @@ mod tests {
 
         // Without the one before, there is nothing to part.
         let files = [Some("work.kept"), None, Some("clear-2.kept")].map(|name| name.map(fixture));
-        assert_eq!(words(&Conversation::kept(&files).unwrap().items), after);
+        assert_eq!(
+            words(&Conversation::kept(&files, false).unwrap().items),
+            after
+        );
         let files = [Some(fixture("clear-1.kept")), None];
-        assert_eq!(Conversation::kept(&files).unwrap().items.len(), 2);
+        assert_eq!(Conversation::kept(&files, false).unwrap().items.len(), 2);
     }
 
     #[test]
@@ -1282,12 +1651,12 @@ mod tests {
         let mut talk = Conversation::default();
         let mut say = |talk: &mut Conversation, text: &str| {
             let (id, text) = said(text);
-            talk.say(&id, &text)
+            talk.say(&id, &[text.as_str().into()])
         };
         say(&mut talk, "/a 一 二");
         say(&mut talk, "三");
         talk.take(&out("o1"));
-        assert_eq!(talk.unread().as_deref(), Some("三"));
+        assert_eq!(talk.unread(), Some(vec!["三".into()]));
         let changes = say(&mut talk, "三");
         assert_eq!(changes.len(), 3, "{changes:?}");
         assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三"]);
@@ -1300,7 +1669,7 @@ mod tests {
         talk.take(&out("o3"));
         talk.take(&out("o4"));
         assert_eq!(talk.items.len(), 4);
-        assert_eq!(talk.unread().as_deref(), Some("/a 一 二"));
+        assert_eq!(talk.unread(), Some(vec!["/a 一 二".into()]));
         // It was in the middle of something.
         talk.take(answer);
         talk.take(&out("o5"));
@@ -1646,7 +2015,7 @@ mod tests {
         std::fs::write(&files[0], first.join("\n")).unwrap();
         std::fs::write(&files[1], say("4", &merged, r#""a\nb\nc""#)).unwrap();
         assert_eq!(
-            words(&Conversation::kept(&files.map(Some)).unwrap().items),
+            words(&Conversation::kept(&files.map(Some), false).unwrap().items),
             ["> a", "> b|c", "> a|b", "> c"]
         );
     }
@@ -1691,20 +2060,20 @@ mod tests {
         let mut talk = Conversation::default();
         let text = |id, text| say(id, AT, &format!("\"{text}\""));
         let printed = r#"{"type":"assistant","uuid":"p","local_command_run":{},"message":{"model":"<synthetic>","content":[{"type":"text","text":"a"}]}}"#;
-        assert_eq!(talk.say("1", "やあ").len(), 1);
+        assert_eq!(talk.say("1", &["やあ".into()]).len(), 1);
         assert_eq!(talk.take(&text("1", "やあ")).len(), 1);
         assert_eq!(talk.items[0].at.as_deref(), Some("t"));
         assert_eq!(talk.take(&text("1", "やあ")), []);
 
         // It prints before Claude Code says its name.
-        talk.say("2", "/context");
+        talk.say("2", &["/context".into()]);
         talk.take(printed);
         talk.take(&text("2", "<command-name>/context</command-name>"));
         // Neither of these is one after all.
-        talk.say("3", "/fork 1");
+        talk.say("3", &["/fork 1".into()]);
         talk.take(&text("3", "/fork 1"));
-        talk.say("4", "/Users/a を見て");
-        talk.say("5", "/clear");
+        talk.say("4", &["/Users/a を見て".into()]);
+        talk.say("5", &["/clear".into()]);
         talk.take(&text("5", "<command-name>/clear</command-name>"));
         assert_eq!(
             words(&talk.items),
@@ -1720,7 +2089,7 @@ mod tests {
         );
 
         let mut talk = Conversation::default();
-        talk.say("1", "/clear");
+        talk.say("1", &["/clear".into()]);
         talk.take(&text("1", "<command-name>/clear</command-name>"));
         assert_eq!(words(&talk.items), ["> [/clear]"]);
     }

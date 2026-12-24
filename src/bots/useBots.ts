@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { windowReady } from "../backend";
 import {
   answerBot,
+  botOf,
   botsInFront,
   chooseForBot,
   commandsOfBot,
   deleteBot,
   earlierWithBot,
+  expandBot,
   followBots,
   goOnWithBot,
   keepChoosing,
@@ -16,6 +18,7 @@ import {
   type News,
   openBot,
   openSettingsOfBot,
+  type Part,
   readQueueNow,
   renameBot,
   type Returned,
@@ -25,6 +28,7 @@ import {
   takeOutOfQueue,
 } from "./backend";
 import type { Asked } from "./choosing";
+import { type Draft, withoutLoading } from "./parts";
 import { type Talk, told, withEarlier } from "./talk";
 
 // How long what Claude writes is gathered before it is drawn, in milliseconds: about as
@@ -38,8 +42,10 @@ export type BotsNow = {
   open: string | null;
   nextMark: number;
   talk: Talk | null;
+  // Counts how often the user came from outside the window, to see what is new.
+  came: number;
   // What is written to each Bot and not sent.
-  drafts: Record<string, string>;
+  drafts: Record<string, Draft>;
   // What is chosen of what they ask, by the IDs of the items.
   choosings: Record<string, Asked>;
   // What goes back into the drafts, once the box to write in is there.
@@ -54,6 +60,7 @@ const NOTHING: BotsNow = {
   open: null,
   nextMark: 0,
   talk: null,
+  came: 0,
   drafts: {},
   choosings: {},
   returned: {},
@@ -80,11 +87,17 @@ export function useBots() {
     },
     [show],
   );
+  const goTo = useEffectEvent((id: string) => {
+    setNow((now) => ({ ...now, came: now.came + 1 }));
+    void open(id);
+  });
 
   useEffect(() => {
     let waiting: News[] = [];
     // What comes before the rows are there is newer than they are.
     let begun = false;
+    // The one to go to, once they are.
+    let goesTo: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       clearTimeout(timer);
@@ -95,6 +108,11 @@ export function useBots() {
     };
     const begin = async () => {
       const { open: first, ...known } = await followBots((news) => {
+        if (news.type === "goTo") {
+          if (begun) goTo(news.bot);
+          else goesTo = news.bot;
+          return;
+        }
         waiting.push(news);
         if (!begun) return;
         if (!onlyWrites(news)) draw();
@@ -103,7 +121,8 @@ export function useBots() {
       setNow((now) => ({ ...now, ...known, begun: true }));
       begun = true;
       draw();
-      if (first !== null) await show(first);
+      const to = goesTo ?? first;
+      if (to !== null) await show(to);
     };
     void begin();
     return () => clearTimeout(timer);
@@ -149,6 +168,12 @@ export function useBots() {
     void renameBot(id, name);
   }, []);
 
+  const expand = useCallback((id: string, expanded: boolean) => {
+    const changed = (row: Row) => (row.id === id ? { ...row, expanded } : row);
+    setNow((now) => ({ ...now, rows: now.rows.map(changed) }));
+    void expandBot(id, expanded);
+  }, []);
+
   const { rows, open: opened } = now;
   const remove = useCallback(
     (id: string) => {
@@ -158,7 +183,7 @@ export function useBots() {
       // comes again when it could not be deleted.
       setNow((now) => without(now, id));
       void deleteBot(id);
-      if (id === opened && next) void show(next.id);
+      if (opened !== null && botOf(opened) === id && next) void show(next.id);
     },
     [rows, opened, show],
   );
@@ -174,15 +199,15 @@ export function useBots() {
     setNow((now) => ({ ...now, talk: withEarlier(now.talk, bot, first, earlier) }));
   }, []);
 
-  const draft = useCallback((id: string, text: string, took: number | null) => {
+  const draft = useCallback((id: string, draft: Draft, took: number | null) => {
     setNow((now) => {
-      const drafts = { ...now.drafts, [id]: text };
+      const drafts = { ...now.drafts, [id]: draft };
       if (took === null) return { ...now, drafts };
       const returned = (now.returned[id] ?? []).filter(({ number }) => number !== took);
       const all = { ...now.took, [id]: Math.max(took, now.took[id] ?? 0) };
       return { ...now, drafts, returned: { ...now.returned, [id]: returned }, took: all };
     });
-    void keepDraft(id, text, took !== null && took > 0 ? took : null);
+    void keepDraft(id, withoutLoading(draft), took !== null && took > 0 ? took : null);
   }, []);
 
   const choose = useCallback((item: string, asked: Asked) => {
@@ -192,10 +217,14 @@ export function useBots() {
 
   // Each one that was not sent has a number of its own, below those of Rust.
   const refused = useRef(0);
-  const say = useCallback(async (id: string, text: string, answers: boolean) => {
-    const said = await sayToBot(id, text, answers).catch(() => false);
+  const say = useCallback(async (id: string, parts: Part[], answers: boolean) => {
+    const said = await sayToBot(id, parts, answers).catch(() => false);
     // It goes back like what a Bot gives back, which Rust does not have.
-    const back = { bot: id, type: "returned", value: { number: --refused.current, text } } as const;
+    const back = {
+      bot: id,
+      type: "returned",
+      value: { number: --refused.current, parts },
+    } as const;
     if (!said) setNow((now) => after(now, back));
   }, []);
 
@@ -203,6 +232,7 @@ export function useBots() {
     ...now,
     making,
     onOpen: open,
+    onExpand: expand,
     onAsk: setAsks,
     onMake: make,
     onRename: rename,
@@ -234,7 +264,8 @@ function withRow(rows: Row[], row: Row): Row[] {
 
 function without(now: BotsNow, bot: string): BotsNow {
   const rows = now.rows.filter(({ id }) => id !== bot);
-  return now.open === bot ? { ...now, rows, open: null, talk: null } : { ...now, rows };
+  const isOpen = now.open !== null && botOf(now.open) === bot;
+  return isOpen ? { ...now, rows, open: null, talk: null } : { ...now, rows };
 }
 
 function after(now: BotsNow, news: News): BotsNow {

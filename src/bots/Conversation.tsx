@@ -4,7 +4,6 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -13,13 +12,15 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
+import { type Answer, type Item, outputOfStep, type Question, type Row } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
+import { BotMark } from "./marks";
 import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
+import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
@@ -35,10 +36,13 @@ const OVER = 64;
 
 type ConversationProps = {
   talk: Talk;
+  // The Bot, also when it is the conversation with a worker of it.
+  bot: Row;
+  // Of whom the conversation is with.
   name: string;
   atWork: boolean;
-  // Counts what the user sent from this window, which is always gone to.
-  sent: number;
+  // Changes when it is to go to its end, wherever the user reads.
+  toEnd: number;
   // How much of the bottom the box to write in covers.
   covered: number;
   onNearTop: () => void;
@@ -59,9 +63,10 @@ type ConversationProps = {
 
 export function Conversation({
   talk,
+  bot,
   name,
   atWork,
-  sent,
+  toEnd,
   covered,
   onNearTop,
   question,
@@ -113,7 +118,7 @@ export function Conversation({
 
   useLayoutEffect(() => {
     follows.current = true;
-  }, [talk.bot, sent]);
+  }, [talk.bot, toEnd]);
 
   // Opening something stops it, though the bottom may be in sight all the same.
   useLayoutEffect(() => {
@@ -134,8 +139,9 @@ export function Conversation({
   });
 
   // The height also changes without a word from Rust: as the window or the box to write
-  // in does, or a line of what goes on now comes and goes.
-  useEffect(() => {
+  // in does, or a line of what goes on now comes and goes. It stops as the conversation
+  // goes, and not a moment later, when there is nothing to measure.
+  useLayoutEffect(() => {
     const box = view.current!;
     const observer = new ResizeObserver(() => {
       if (follows.current) goDown();
@@ -196,9 +202,11 @@ export function Conversation({
           part.type === "item" ? (
             <Shown
               key={part.id}
-              bot={talk.bot}
+              talk={talk.bot}
               item={part.item}
               name={name}
+              by={bot.name}
+              mark={bot.mark}
               asked={choosings[part.id]}
               onOpened={stay}
               onGoOn={part.id === last ? goOn : undefined}
@@ -301,27 +309,36 @@ function Now({ talk, atWork, onOpenFile, onGoOn }: NowProps) {
 }
 
 type ShownProps = {
-  bot: string;
+  // The ID of the conversation.
+  talk: string;
   item: Item;
   name: string;
+  // The Bot.
+  by: string;
+  mark: number;
   asked: Asked | undefined;
   onOpened: () => void;
   onGoOn: (() => void) | undefined;
 };
 
 const Shown = memo(function Shown({
-  bot,
+  talk,
   item: { id, what },
   name,
+  by,
+  mark,
   asked,
   onOpened,
   onGoOn,
 }: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
+      return <Bubble parts={what.parts} />;
+    case "told":
       return (
-        <div className="said" role="group" aria-label="自分">
-          {what.parts.map(said)}
+        <div className="said told" role="group" aria-label={by}>
+          <BotMark mark={mark} small />
+          <span>{what.text}</span>
         </div>
       );
     case "answer":
@@ -339,7 +356,7 @@ const Shown = memo(function Shown({
     case "cleared":
       return <p className="cleared">会話をクリアしました</p>;
     case "compacted":
-      return <Compacted bot={bot} id={id} took={what.took} onOpened={onOpened} />;
+      return <Compacted bot={talk} id={id} took={what.took} onOpened={onOpened} />;
     case "step":
     case "plan":
       return <Decided what={what} chosen={undefined} onOpened={onOpened} />;
@@ -362,7 +379,3 @@ const Shown = memo(function Shown({
       return <Trouble trouble={what} onGoOn={onGoOn} />;
   }
 });
-
-function said({ type, value }: Part, at: number): ReactNode {
-  return type === "command" ? <code key={at}>{value}</code> : <span key={at}>{value}</span>;
-}
