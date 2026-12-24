@@ -54,6 +54,15 @@ button {
   text-align: inherit;
 }
 
+/* The hand over all that a press does something with: the buttons, the links, the rows of a
+   menu and of the commands, and the large image, which a click closes. The other windows of
+   Hako have it over links alone, as macOS does. */
+:is(button, a[href], [role="menuitem"], [role="menuitemradio"], [role="option"], .large):not(
+  :disabled
+) {
+  cursor: pointer;
+}
+
 input[type="text"],
 textarea {
   -webkit-user-select: text;

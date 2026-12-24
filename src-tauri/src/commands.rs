@@ -99,7 +99,7 @@ const COMMANDS: &[Command] = &[
     #[cfg(feature = "bots")]
     Command {
         key: "bots",
-        name: "Hako Bots",
+        name: "Bots",
         full_name: "Hako Bots",
         other_names: &["Bots"],
         icon: "/bots.svg",
@@ -322,16 +322,27 @@ mod tests {
 
     #[cfg(feature = "bots")]
     #[test]
+    fn shows_the_bots_without_the_name_of_hako_before_them() {
+        let all = Commands::new();
+        let bots = all.items.iter().find(|item| item.key() == "bots");
+        let shown = bots.map(|item| (item.name(), item.place()));
+        assert_eq!(shown, Some(("Bots", Some("Hako"))));
+    }
+
+    #[cfg(feature = "bots")]
+    #[test]
     fn finds_the_bots() {
         let all = Commands::new();
-        for (query, first) in [
-            ("bots", "Hako Bots"),
-            ("hako b", "Hako Bots"),
-            ("hako", "設定"),
-        ] {
+        let found = |query| -> Vec<_> {
             let found = search::search([&all.items[..]], query, |_| 0.0);
-            assert_eq!(found[0].name(), first, "{query}");
+            found.into_iter().map(Searchable::name).collect()
+        };
+        for query in ["bots", "hako b", "hako bots"] {
+            assert_eq!(found(query), ["Bots"], "{query}");
         }
+        // The shortest name shown comes first among those the name of Hako finds
+        // as well, after the settings, which it is a name of.
+        assert_eq!(found("hako"), ["設定", "Bots", "ログの書き出し"]);
     }
 
     #[test]
