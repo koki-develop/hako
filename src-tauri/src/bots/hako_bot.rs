@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use hako_runner::app::Why;
 use hako_runner::{HakoBot, Over, Said};
 
+use super::lock;
 use crate::{backup, bundle};
 
 const APP: &str = "Hako Bot.app";
@@ -63,10 +64,8 @@ fn record(over: &Over) {
 fn copy(app: &Path, folder: &Path) -> Result<PathBuf, String> {
     // It can be made again.
     backup::make_folder_left_out(folder)?;
-    // Let go of as it is dropped, and by macOS when Hako ends before that.
-    let _lock = File::create(folder.join("lock"))
-        .and_then(|lock| lock.lock().map(|()| lock))
-        .map_err(|error| format!("could not lock the copy of Hako Bot: {error}"))?;
+    let _lock =
+        lock(folder).map_err(|error| format!("could not lock the copy of Hako Bot: {error}"))?;
     let copy = folder.join(APP);
     if !is_same(app, &copy) {
         let new = folder.join("new");
@@ -258,13 +257,14 @@ cat >/dev/null
     fn removes_a_link_and_not_what_it_leads_to() {
         let folder = Folder::new();
         let app = make_app(&folder);
-        write(&folder.join("theirs/file"), "", 0o644);
+        write(&folder.join("theirs/file"), "theirs", 0o644);
         fs::create_dir(folder.join("hako-bot")).unwrap();
         for name in ["new", APP] {
             symlink(folder.join("theirs"), folder.join("hako-bot").join(name)).unwrap();
         }
+        symlink(folder.join("theirs/file"), folder.join("hako-bot/lock")).unwrap();
         copy(&app, &folder.join("hako-bot")).unwrap();
-        assert!(folder.join("theirs/file").exists());
+        assert_eq!(fs::read(folder.join("theirs/file")).unwrap(), b"theirs");
     }
 
     #[test]
@@ -296,18 +296,22 @@ cat >/dev/null
     fn starts_the_one_in_hako_with_the_copy() {
         let folder = Folder::new();
         let app = make_app(&folder);
-        let (tell, said) = channel();
-        let bot = start_from(&app, folder.path(), move |what| tell.send(what).unwrap()).unwrap();
-        let next = || said.recv_timeout(Duration::from_secs(30)).unwrap();
-        assert_eq!(
-            next(),
-            Said::Message(Message {
-                conversation: "bot".into(),
-                what: What::NotRunning,
-            })
-        );
-        drop(bot);
-        assert_eq!(next(), Said::Over(Over::Itself(Why::Closed)));
+        // And the next one, once that is over.
+        for _ in 0..2 {
+            let (tell, said) = channel();
+            let bot =
+                start_from(&app, folder.path(), move |what| tell.send(what).unwrap()).unwrap();
+            let next = || said.recv_timeout(Duration::from_secs(30)).unwrap();
+            assert_eq!(
+                next(),
+                Said::Message(Message {
+                    conversation: "bot".into(),
+                    what: What::NotRunning,
+                })
+            );
+            drop(bot);
+            assert_eq!(next(), Said::Over(Over::Itself(Why::Closed)));
+        }
     }
 
     #[cfg(target_os = "macos")]

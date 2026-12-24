@@ -31,8 +31,10 @@ harness = false
 # nothing of them. When it may not have them, take it out of the default, and
 # with it the app Hako Bot, which it comes with:
 #
-# - runner in the workspace, above
-# - bot/, and what has to do with it in tauri.conf.json and package.json
+# - runner in the workspace and default-run, above, and the steps in
+#   .github/workflows that name hako-runner or runner
+# - bot/ and signing/HakoBot.entitlements, and what has to do with them in
+#   tauri.conf.json and package.json
 # - Hako Bot in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
 [features]
 default = ["bots"]

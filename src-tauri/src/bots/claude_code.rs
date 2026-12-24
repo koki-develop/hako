@@ -26,6 +26,7 @@ use reqwest::blocking::{Client, Response};
 use ring::digest;
 use serde::Deserialize;
 
+use super::lock;
 use crate::backup;
 
 /// The version the Bots work in. Renovate raises it to the one Anthropic calls
@@ -112,9 +113,7 @@ impl<M: Mac> Copies<'_, M> {
     fn executable(&self) -> Result<PathBuf, String> {
         // It can be got again, and is large.
         backup::make_folder_left_out(&self.folder)?;
-        // Let go of as it is dropped, and by macOS when Hako ends before that.
-        let lock = File::create(self.folder.join("lock"))
-            .and_then(|lock| lock.lock().map(|()| lock))
+        let lock = lock(&self.folder)
             .map_err(|error| format!("could not lock the copies of Claude Code: {error}"))?;
         let path = self.folder.join(VERSION).join(EXECUTABLE);
         if !path.is_file() {

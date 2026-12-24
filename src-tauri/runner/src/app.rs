@@ -10,11 +10,13 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
+use std::time::Duration;
 use std::{env, io, thread};
 
 use crate::Runner;
 use crate::messages::{self, Rest};
 use crate::permissions::{self, Permissions};
+use crate::process::PATIENCE;
 
 /// Why Hako Bot ended, which it says with the code it exits with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +78,7 @@ pub fn run() -> Why {
             permissions.become_without(Path::new(&copy));
             Why::NoCopy
         }
-        None if permissions::inside_an_app(env::current_exe()) => Why::InsideAnApp,
+        None if permissions::inside_an_app() => Why::InsideAnApp,
         None if !permissions.are_its_own() => Why::NotItsOwn,
         None => work(),
     }
@@ -109,6 +111,13 @@ fn work() -> Why {
     // Neither thread is waited for: one can still have much to do, or wait for
     // someone to read.
     let why = ended.recv().unwrap_or(Why::Closed);
-    runner.end();
+    // Nor is the end of every Claude Code, once it was killed and had a moment
+    // to be gone.
+    let (gone, all_gone) = channel();
+    thread::spawn(move || {
+        runner.end();
+        let _ = gone.send(());
+    });
+    let _ = all_gone.recv_timeout(PATIENCE + Duration::from_secs(1));
     why
 }

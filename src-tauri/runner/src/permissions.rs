@@ -3,20 +3,15 @@
 //! Chromium and Firefox do for what is not theirs. Nothing public does that, so
 //! it is looked up, and without it no Bot starts.
 
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub use platform::Permissions;
 
-/// Whether `executable`, as in `Hako Bot.app/Contents/MacOS/hako-bot`, has its
-/// app in another one: macOS takes it for that one, whoever let go of it. By
-/// where the file is, as a link could hide it.
-pub fn inside_an_app(executable: io::Result<PathBuf>) -> bool {
-    match executable.and_then(|path| path.canonicalize()) {
-        Ok(path) => path.ancestors().skip(4).any(is_app),
-        // Nobody knows then.
-        Err(_) => true,
-    }
+/// Whether the app of this process, as in
+/// `Hako Bot.app/Contents/MacOS/hako-bot`, is in another one: macOS takes it for
+/// that one, whoever let go of it. When nobody knows, it is.
+pub fn inside_an_app() -> bool {
+    platform::executable().is_none_or(|path| path.ancestors().skip(4).any(is_app))
 }
 
 fn is_app(folder: &Path) -> bool {
@@ -25,10 +20,10 @@ fn is_app(folder: &Path) -> bool {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use std::ffi::{CStr, CString, c_int, c_void};
+    use std::ffi::{CStr, CString, OsStr, c_int, c_void};
     use std::mem::{self, MaybeUninit};
     use std::os::unix::ffi::OsStrExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::ptr;
 
     use libc::{pid_t, posix_spawnattr_t};
@@ -54,7 +49,8 @@ mod platform {
                 return None;
             }
             // SAFETY: both were found under their names, and are declared as
-            // LLDB (Host.mm) and Chromium (launch_mac.cc) declare them.
+            // others declare them: the first as LLDB (Host.mm), the second as
+            // Chromium (process_info_mac.mm).
             Some(unsafe {
                 Permissions {
                     let_go: mem::transmute::<*mut c_void, LetGo>(let_go),
@@ -107,6 +103,18 @@ mod platform {
         }
     }
 
+    /// Where the file is that this process runs, without links. `current_exe`
+    /// has the path it was started with, which can be changed since.
+    pub fn executable() -> Option<PathBuf> {
+        let mut path = [0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: the buffer is as large as it says.
+        let length = unsafe {
+            libc::proc_pidpath(libc::getpid(), path.as_mut_ptr().cast(), path.len() as u32)
+        };
+        let length = usize::try_from(length).ok().filter(|length| *length > 0)?;
+        Some(PathBuf::from(OsStr::from_bytes(&path[..length])))
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -136,7 +144,7 @@ mod platform {
 #[cfg(not(target_os = "macos"))]
 mod platform {
     use std::os::unix::process::CommandExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
 
     pub struct Permissions;
@@ -153,5 +161,9 @@ mod platform {
         pub fn are_its_own(&self) -> bool {
             true
         }
+    }
+
+    pub fn executable() -> Option<PathBuf> {
+        std::env::current_exe().ok()
     }
 }

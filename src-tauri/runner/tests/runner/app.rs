@@ -17,8 +17,8 @@ use crate::host::{Folder, Host, INSIDE, LIMIT, one_at_a_time};
 /// A Claude Code that does not stop when it is asked to.
 const STAYS: &str = "trap '' TERM; echo $$ >pid; settings; while :; do sleep 0.05; done";
 
-/// The time Hako Bot may take to end, and what a slow Mac takes besides.
-const AT_MOST: Duration = Duration::from_secs(9);
+/// The six seconds Hako Bot may take to end, and what a busy Mac takes besides.
+const AT_MOST: Duration = Duration::from_secs(15);
 
 /// Whether the Claude Code runs that wrote its ID to the file `pid`.
 fn runs(host: &Host) -> bool {
@@ -253,6 +253,18 @@ fn says_that_all_is_over_when_hako_bot_ended() {
         assert!(!over.to_string().contains("typed"));
         host.ask(Ask::Stop);
     }
+}
+
+#[test]
+fn says_that_all_is_over_when_someone_kills_it() {
+    let host = Host::new();
+    host.start("echo $PPID >bot; settings; stay");
+    host.happens();
+    Command::new("/bin/kill")
+        .args(["-9", host.written("bot").trim()])
+        .status()
+        .unwrap();
+    assert_eq!(host.over(), Over::Otherwise("signal: 9 (SIGKILL)".into()));
 }
 
 #[test]

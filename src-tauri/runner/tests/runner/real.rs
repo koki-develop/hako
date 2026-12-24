@@ -300,9 +300,7 @@ fn stops_what_it_runs_and_says_what_was_cut_off() {
         if how == "leave" {
             host.line_with(r#""state":"idle""#);
         }
-        while host.read("alive").is_empty() {
-            thread::sleep(Duration::from_millis(50));
-        }
+        host.written("alive");
         assert!(is_alive(&host));
 
         host.ask(Ask::Stop);

@@ -6,14 +6,14 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::claude;
 use crate::messages::Start;
 
 /// One that was asked to stop is killed after this. The Agent SDK of Anthropic
 /// waits for as long.
-const PATIENCE: Duration = Duration::from_secs(5);
+pub const PATIENCE: Duration = Duration::from_secs(5);
 
 /// How long to wait before looking again whether one has ended.
 const GLANCE: Duration = Duration::from_millis(10);
@@ -61,8 +61,7 @@ impl Processes {
         Ok(process)
     }
 
-    /// Stops all of them, and waits until they have ended. That takes no longer
-    /// than [`PATIENCE`] and a moment, whatever they do.
+    /// Stops all of them, and waits until they have ended.
     pub fn end(&self) {
         let children = {
             let mut all = lock(&self.0);
@@ -70,8 +69,7 @@ impl Processes {
             all.children.clone()
         };
         children.iter().for_each(ask_to_stop);
-        let limit = Instant::now() + PATIENCE + Duration::from_secs(1);
-        while children.iter().any(runs) && Instant::now() < limit {
+        while children.iter().any(runs) {
             thread::sleep(GLANCE);
         }
     }
