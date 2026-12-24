@@ -21,7 +21,8 @@ export function Composer({ name, draft, onDraft, busy, onSend, onHeight }: Compo
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
   const sending = useRef(false);
-  const label = `${name} にメッセージ`;
+  // A space goes only between Japanese and what is not.
+  const label = `${name}${/[!-~]$/.test(name) ? " " : ""}にメッセージ`;
 
   const ready = draft.trim() !== "" && !busy;
   const send = async () => {

@@ -185,7 +185,10 @@ aside {
 /* The conversation */
 
 main {
+  /* How wide a scroll bar is that always shows, which does not fade out. */
+  --scroller: 16px;
   position: relative;
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
   margin: 8px 8px 8px 0;
@@ -199,7 +202,7 @@ main {
 main::before {
   position: absolute;
   z-index: 1;
-  inset: 0 0 auto;
+  inset: 0 var(--scroller) auto 0;
   height: 14px;
   background: linear-gradient(var(--paper) 10%, transparent);
   content: "";
@@ -227,10 +230,12 @@ main::before {
   clip-path: inset(50%);
 }
 
+/* In the middle of what it is in, also beside a scroll bar, as the box to write in is. */
 .column {
+  --width: min(680px, 100cqw - 80px);
   box-sizing: border-box;
-  width: min(680px, 100% - 80px);
-  margin: 0 auto;
+  width: var(--width);
+  margin-left: calc(50cqw - var(--width) / 2);
   padding-top: 44px;
 }
 
@@ -329,6 +334,7 @@ main::before {
 }
 
 .answer li.task-list-item > input {
+  accent-color: var(--ink);
   position: absolute;
   top: 7px;
   left: 0;
@@ -478,7 +484,7 @@ th {
 .composer::before {
   position: absolute;
   z-index: -1;
-  inset: -26px calc(50% - 50vw) -16px;
+  inset: -26px calc(50% - 50cqw + var(--scroller)) -16px calc(50% - 50cqw);
   background: linear-gradient(transparent, var(--paper) 26px);
   content: "";
   pointer-events: none;
