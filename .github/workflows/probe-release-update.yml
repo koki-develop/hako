@@ -22,7 +22,7 @@ jobs:
     permissions:
       actions: read # for the apps of other runs
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       LAST: 0.8.0
       PROBE_NEW: 0.9.0
@@ -33,7 +33,7 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       # What main has, and the same files built once more.
       RUNS: 51495726070 51492713174
-      PROBES: byHand
+      PROBES: byItself zapped zappedAfterUpdate
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
