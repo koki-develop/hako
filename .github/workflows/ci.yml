@@ -37,6 +37,7 @@ jobs:
       status: ${{ steps.plan.outputs.status }}
       passed: ${{ steps.passed.outputs.passed }}
       caches-made: ${{ steps.caches.outputs.made }}
+      claude-code: ${{ steps.claude-code.outputs.changed }}
     steps:
       # Whether it is a draft, and on top of the open ones of its stack or without a
       # stack. As it is now, and not as the event has it. Of a push and marking it
@@ -111,6 +112,14 @@ jobs:
       - id: caches
         if: github.event_name == 'push'
         uses: $/.github/actions/rust-caches-made
+      # Whether what gets Claude Code changed, what runs it or talks to it, or its
+      # version.
+      - id: claude-code
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- src-tauri/src/bots src-tauri/runner; then
+            echo "changed=true" >>"$GITHUB_OUTPUT"
+          fi
 
   verify:
     needs: decide
@@ -124,6 +133,7 @@ jobs:
       # request takes from main alone.
       check-app: ${{ needs.decide.outputs.passed != 'true' }}
       caches: ${{ needs.decide.outputs.passed != 'true' || needs.decide.outputs.caches-made != 'true' }}
+      claude-code: ${{ needs.decide.outputs.claude-code == 'true' }}
     # Not the key to notarize with: that is for release.yml alone.
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

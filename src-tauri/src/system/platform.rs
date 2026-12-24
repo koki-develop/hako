@@ -3,13 +3,15 @@ pub mod accessibility;
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use std::path::Path;
+
     use objc2_app_kit::NSWorkspace;
     use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
     use objc2_core_graphics::{
         CGRectMakeWithDictionaryRepresentation, CGWindowID, CGWindowListCopyWindowInfo,
         CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
     };
-    use objc2_foundation::{NSProcessInfo, NSString, NSURL};
+    use objc2_foundation::{NSArray, NSProcessInfo, NSString, NSURL};
 
     use crate::system::Version;
 
@@ -35,6 +37,26 @@ mod imp {
         } else {
             Err(format!("macOS could not open {address}"))
         }
+    }
+
+    #[cfg(feature = "bots")]
+    /// Opens a file that is not an app, in the app that the user has for its kind.
+    #[expect(clippy::disallowed_methods, reason = "the file is not an app")]
+    pub fn open_file(path: &Path) -> Result<(), String> {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        if NSWorkspace::sharedWorkspace().openURL(&url) {
+            Ok(())
+        } else {
+            Err(format!("macOS could not open {}", path.display()))
+        }
+    }
+
+    /// Brings the Finder to the front with the file selected in its folder. macOS
+    /// does not say whether it did. Called on the main thread.
+    pub fn show_in_finder(file: &Path) {
+        let file = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+        NSWorkspace::sharedWorkspace()
+            .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[file]));
     }
 
     /// A window as the window server lists it, of whichever process.
@@ -108,6 +130,8 @@ mod imp {
 /// macOS, and have nothing to open an address with.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use std::path::Path;
+
     use crate::system::Version;
 
     pub fn version() -> Version {
@@ -117,8 +141,19 @@ mod imp {
     pub fn open_address(_address: &str) -> Result<(), String> {
         Ok(())
     }
+
+    #[cfg(feature = "bots")]
+    pub fn open_file(_path: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn show_in_finder(_file: &Path) {
+        log::info!("the Finder is on macOS only");
+    }
 }
 
+#[cfg(feature = "bots")]
+pub use imp::open_file;
 #[cfg(target_os = "macos")]
 pub use imp::{Described, described, frame, listed, number};
-pub use imp::{open_address, version};
+pub use imp::{open_address, show_in_finder, version};

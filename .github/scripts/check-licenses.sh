@@ -32,8 +32,9 @@ echo "ok: the files are there"
 # The crates cargo links into the app, as "<name> <version>" lines: not the
 # ones that only run while it is built (build scripts, procedural macros and
 # what those use). Hako is the one whose path cargo prints, and it is not a
-# library of itself.
-crates="$(cargo tree --manifest-path "$root/src-tauri/Cargo.toml" --locked \
+# library of itself. It is named, as the app has nothing of the other packages
+# in the workspace but what Hako depends on.
+crates="$(cargo tree --manifest-path "$root/src-tauri/Cargo.toml" --locked --package hako \
   --edges no-build,no-dev,no-proc-macro --target "$target" --prefix none --format '{p}' |
   grep -v ' (/' | sed -E 's/^([^ ]+) v([^ ]+).*$/\1 \2/' | sort -u)"
 [[ -n "$crates" ]] || fail "cargo lists no crates for $target"
