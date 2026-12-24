@@ -65,6 +65,20 @@ pub fn is_tool(name: &str) -> bool {
     names().split(',').any(|tool| tool == name)
 }
 
+/// The number of the worker that a Bot stops with this, if it is for that.
+pub fn stops(name: &str, input: &str) -> Option<u64> {
+    if name != format!("mcp__{NAME}__{STOP}") {
+        return None;
+    }
+    let input = serde_json::from_str::<Value>(input).ok()?;
+    number(input["worker"].as_str()?)
+}
+
+/// The number in what a Bot calls a worker by.
+pub fn number(worker: &str) -> Option<u64> {
+    worker.trim().trim_start_matches('w').parse().ok()
+}
+
 /// Claude Code waits for an answer to a notification too, though MCP has none,
 /// and does not look at it.
 pub fn read(message: &Value) -> Asks {

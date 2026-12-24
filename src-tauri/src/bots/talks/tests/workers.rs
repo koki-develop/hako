@@ -1111,3 +1111,39 @@ fn needs_one_sign_in_for_the_bot_and_its_workers() {
     assert!(matches!(&asked[..], [Ask::Send { line }] if line.contains("続けて")));
     assert!(hako.sign_ins.try_recv().is_err());
 }
+
+#[test]
+fn tells_which_workers_the_bot_is_done_with_and_opens_them() {
+    let (hako, hear) = running();
+    let is = |stopped: bool, worked: u64| Worker {
+        stopped,
+        worked,
+        ..first()
+    };
+    let finished = |worked: u64| Finished {
+        number: 1,
+        worker: hako.worker(),
+        title: "ログイン".into(),
+        worked,
+    };
+    hako.happens(&hear, Event::Workers(vec![is(false, 1)]));
+    hako.settle(&hear);
+    hako.happens(&hear, Event::Workers(vec![is(true, 1)]));
+    assert_eq!(hako.told(), Told::Finished(vec![finished(1)]));
+    // The last of it ended.
+    hako.happens(&hear, Event::Workers(vec![is(true, 2)]));
+    assert_eq!(hako.told(), Told::Finished(vec![finished(2)]));
+
+    hako.log("s1", &format!("{}\n", answer("a1", "直しました")));
+    hako.open_worker();
+    hako.catches_up(&hear, vec![]);
+    while hako.opened() != (vec!["直しました".into()], State::Stopped) {}
+    // Also when Hako starts.
+    let stopped = with(&[is(true, 3)]);
+    stopped.open();
+    let Told::Opened { finished, .. } = stopped.told() else {
+        panic!("not opened");
+    };
+    assert_eq!(finished.len(), 1);
+    assert_eq!((finished[0].number, finished[0].worked), (1, 3));
+}

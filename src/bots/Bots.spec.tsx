@@ -147,6 +147,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
       queue: [],
       runs: begins,
       asking: [],
+      finished: [],
     },
   });
 }
@@ -200,11 +201,11 @@ function box(name = "Hako"): HTMLElement {
   return screen.getByRole("textbox", { name: `${named(name)}にメッセージ` });
 }
 
-async function write(text: string) {
+async function write(text: string, to = box()) {
   const event = new Event("paste", { cancelable: true, bubbles: true });
   const getData = (type: string) => (type === "text/plain" ? text : "");
   const clipboardData = { getData, files: [] };
-  fireEvent(box(), Object.assign(event, { clipboardData }));
+  fireEvent(to, Object.assign(event, { clipboardData }));
   await settle();
 }
 
@@ -2216,6 +2217,103 @@ test("a worker that its Bot is done with can only be read", async () => {
   fireEvent.click(screen.getByRole("button", { current: true }));
   await settle();
   expect(box()).toBeTruthy();
+});
+
+test("the conversation has the keyboard once a worker stops that nothing is written to", async () => {
+  await start();
+  await has([LOGIN]);
+  await openWorker(LOGIN.title);
+  expect(document.activeElement).toBe(writesToWorker());
+  news.onmessage({ bot: "a/w1", type: "now", value: { type: "stopped" } });
+  await has([]);
+  expect(writesToWorker()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "ワーカー" }));
+});
+
+test("a line says that the Bot is done with a worker, and opens it", async () => {
+  kept.a = [
+    { id: "f", at: null, what: { type: "finished", worker: 1 } },
+    answer("1", "直しました"),
+  ];
+  kept["a/w1"] = [answer("2", "見つけました")];
+  states["a/w1"] = { type: "stopped" };
+  await start();
+  const line = () => screen.queryByRole("button", { name: /ログインを直す/ });
+  expect(line()).toBeNull();
+  const finished = (worked: number) => ({
+    bot: "a",
+    type: "finished" as const,
+    value: [{ number: 1, worker: "a/w1", title: LOGIN.title, worked }],
+  });
+  news.onmessage(finished(38_000));
+  await settle();
+  expect(line()!.textContent).toBe("ログインを直す 38秒");
+  news.onmessage(finished(72_000));
+  await settle();
+  expect(line()!.textContent).toBe("ログインを直す 1分");
+
+  fireEvent.click(line()!);
+  await settle();
+  expect(callsOf("open_bot").pop()).toEqual({ id: "a/w1" });
+  expect(screen.getByRole("group", { name: "ワーカー" }).textContent).toBe("見つけました");
+  expect(writesToWorker()).toBeNull();
+  // For the keys that scroll.
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "ワーカー" }));
+});
+
+test("goes to a worker from what it waits for", async () => {
+  const waits = (question: Question): WorkerAsks => ({
+    worker: "a/w1",
+    title: LOGIN.title,
+    wish: "のワーカーが計画の確認を求めています",
+    question,
+  });
+  await start();
+  await has([LOGIN]);
+  news.onmessage({ bot: "a", type: "asking", value: [waits(plan)] });
+  await settle();
+  const title = () => screen.getByRole("link", { name: LOGIN.title });
+  // It was not there yet.
+  fireEvent.click(title());
+  await settle();
+  expect(callsOf("open_bot")).toHaveLength(1);
+  await later();
+  fireEvent.click(title());
+  await settle();
+  expect(callsOf("open_bot").pop()).toEqual({ id: "a/w1" });
+
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  news.onmessage({ bot: "a", type: "asking", value: [waits(plan)] });
+  await settle();
+  await later();
+  await write("あと");
+  states["a/w1"] = { type: "asks", value: plan };
+  fireEvent.click(pressed("修正を依頼"));
+  await settle();
+  // What is to be different is said to the worker.
+  expect(callsOf("open_bot").pop()).toEqual({ id: "a/w1" });
+  expect(callsOf("answer_bot")).toEqual([]);
+  expect(document.activeElement).toBe(writesToWorker());
+  // Also when the user wrote to the Bot just before.
+  expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
+  await write("先に調べて", writesToWorker()!);
+  fireEvent.keyDown(writesToWorker()!, { key: "Enter" });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([
+    { id: "a/w1", parts: [{ type: "text", value: "先に調べて" }], answers: true },
+  ]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  const again = { ...plan, id: "again" };
+  news.onmessage({ bot: "a", type: "asking", value: [waits(again)] });
+  await settle();
+  await later();
+  fireEvent.click(pressed("承認"));
+  await settle();
+  const answer = { type: "yes" };
+  expect(callsOf("answer_bot")).toEqual([{ id: "a/w1", question: "again", answer }]);
 });
 
 test("a Bot goes with the worker that is open, and keeps its workers under another name", async () => {
