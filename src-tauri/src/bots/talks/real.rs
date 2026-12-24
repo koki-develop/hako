@@ -1,10 +1,9 @@
 //! With the real Hako Bots and Claude Code, and a server in here in the place of
 //! the model, so nobody has to be signed in and nothing is paid for. It is the
 //! whole way that a text goes, but for the window. `HAKO_CLAUDE_CODE` is the path
-//! of the one to try, and Hako Bots has to be built:
+//! of the one to try:
 //!
 //! ```sh
-//! cargo build --package hako-runner
 //! HAKO_CLAUDE_CODE="$(which claude)" cargo test bots::talks::real -- --ignored
 //! ```
 
@@ -13,9 +12,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -171,10 +170,28 @@ struct Hako {
     runs: Runs,
 }
 
+/// Builds Hako Bots and gives where Cargo says that it is. Where a test is says nothing of
+/// that: how Cargo lays out what it builds changes.
+fn build() -> PathBuf {
+    let built = Command::new(env!("CARGO"))
+        .args(["build", "--package", "hako-runner", "--bin", "hako-bots"])
+        .args(["--message-format", "json"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stderr(Stdio::inherit())
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", built.status);
+    let messages = String::from_utf8(built.stdout).unwrap();
+    let mut messages = messages
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap());
+    let path = messages.find_map(|message| message["executable"].as_str().map(PathBuf::from));
+    path.expect("Cargo says where Hako Bots is")
+}
+
 fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
-    let hako_bots = std::env::current_exe().unwrap();
-    let hako_bots = hako_bots.parent().unwrap().with_file_name("hako-bots");
-    assert!(hako_bots.is_file(), "{} is not built", hako_bots.display());
+    static BUILT: LazyLock<PathBuf> = LazyLock::new(build);
+    let hako_bots = BUILT.clone();
     // As the one in the data folder of Hako.
     let copy = folder.join("Hako Bots.app/Contents/MacOS/hako-bots");
     if !copy.exists() {
