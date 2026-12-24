@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+/* The window itself draws the glass, so the page stays see-through. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* As large as the window in `src-tauri/tauri.conf.json`, whose glass has the same corners.
+
+   macOS has glass this low take the brightness of what is behind it, whatever its tint
+   (`panel/material.rs`). So it gets the colour it has over a desktop of its own brightness, as
+   much of it as has the text read at 4.5:1 with white behind it in dark mode or black in light. */
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 18px 0 14px;
+  border-radius: 20px;
+  background: light-dark(rgb(227 227 227 / 65%), rgb(41 41 41 / 65%));
+  color: CanvasText;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.toast svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}

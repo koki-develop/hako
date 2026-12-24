@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use hako_runner::Said;
 use hako_runner::claude::{self, Model, Says, State as Doing, session};
-use hako_runner::keep;
+use hako_runner::keep::{self, KEEPS_ALL};
 use hako_runner::messages::{
     Ask, Choice, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Request, Session, Start,
     What, Workers,
@@ -1250,7 +1250,11 @@ impl Talks {
                         "--settings".into(),
                         // Else it can be the one of a git repository above the folder, and
                         // what the Bot remembers mixes with what is the user's.
-                        json!({"autoMemoryDirectory": self.kept_of(id).join("memory")}).to_string(),
+                        json!({
+                            "autoMemoryDirectory": self.kept_of(id).join("memory"),
+                            KEEPS_ALL.0: KEEPS_ALL.1,
+                        })
+                        .to_string(),
                     ],
                     arguments(instructions::of_bot(&bot.name)),
                 ]

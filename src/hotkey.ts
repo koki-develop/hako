@@ -18,8 +18,11 @@ export function keysOf(hotkey: string): Keys {
   return { held, last: parts.join(" ") };
 }
 
-// The voice of VoiceOver passes over most signs without a word. The keys that Rust
-// names with one are in `src-tauri/src/hotkey/key.rs`.
+// The voice of VoiceOver passes over most signs without a word, and whether it says
+// punctuation is up to the user. The keys that Rust names with a sign are in
+// `src-tauri/src/hotkey/key.rs`. The others are those that American and Japanese keyboards
+// and the number pad have, called as Apple does where that is what people say:
+// https://support.apple.com/ja-jp/HT1343
 const words: Record<string, string> = {
   [signs.control]: "コントロール",
   [signs.option]: "オプション",
@@ -41,6 +44,24 @@ const words: Record<string, string> = {
   "⎋": "エスケープ",
   "⌤": "エンター",
   "⌧": "クリア",
+  "`": "バッククォート",
+  "-": "マイナス",
+  "=": "イコール",
+  "[": "左角かっこ",
+  "]": "右角かっこ",
+  "\\": "バックスラッシュ",
+  ";": "セミコロン",
+  "'": "アポストロフィ",
+  ",": "カンマ",
+  ".": "ピリオド",
+  "/": "スラッシュ",
+  "^": "キャレット",
+  "@": "アットマーク",
+  ":": "コロン",
+  _: "アンダースコア",
+  "¥": "円マーク",
+  "+": "プラス",
+  "*": "アスタリスク",
 };
 
 // The hotkey as it is said, such as "シフト コマンド V".
