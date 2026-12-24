@@ -449,7 +449,7 @@ fn waits_for_what_the_user_answers() {
     hako.send(&choose("another?"));
     hako.until_idle_or_asks().unwrap();
     hako.reply("先に");
-    hako.send(&choose("stopped?"));
+    hako.send(&choose("one to stop?"));
     hako.until_idle_or_asks().unwrap();
     hako.talks.stop(&bot).unwrap();
     hako.until_idle();
