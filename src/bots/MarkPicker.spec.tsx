@@ -143,6 +143,11 @@ test("starts from the one that is chosen with the first key, after a press of th
   expect(at()).toBe("郵便ポスト");
   key("ArrowRight");
   expect(at()).toBe("宝箱");
+  // The pointer went over another and left.
+  fireEvent.mouseMove(one("壺"));
+  fireEvent.mouseLeave(menu()!);
+  key("ArrowRight");
+  expect(at()).toBe("宝箱");
 });
 
 test.each(["Escape", "Tab"])("closes with %s, and changes nothing", (closes) => {

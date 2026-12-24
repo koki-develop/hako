@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 
-import { selectionStep } from "../keys";
+import { selectionStep, sideStep } from "../keys";
 import { usePressElsewhere } from "../usePressElsewhere";
 import { DoneMark } from "./marks";
 
@@ -37,9 +37,8 @@ export function Menu({ label, rows, columns, byKey, place, onClose, onChoose }: 
     0,
   );
   const [at, setAt] = useState(chosen);
-  // Not before the user goes to one, with the pointer or a key. One with columns marks
-  // the one that is chosen, so the keys start from it.
-  const [shown, setShown] = useState(byKey || columns !== undefined);
+  // Not before the user goes to one, with the pointer or a key.
+  const [shown, setShown] = useState(byKey);
 
   useLayoutEffect(() => {
     (menu.current!.children[at] as HTMLElement).focus({ preventScroll: true });
@@ -61,8 +60,10 @@ export function Menu({ label, rows, columns, byKey, place, onClose, onChoose }: 
   const onKeyDown = (event: KeyboardEvent) => {
     const step = selectionStep(event) * (columns ?? 1) + (columns ? sideStep(event) : 0);
     const last = rows.length - 1;
-    // It stays where there is none that way.
-    if (step !== 0) goTo(shown && at + step >= 0 && at + step <= last ? at + step : at);
+    // The first key shows where it is, but one with columns marks the one that is chosen,
+    // so the keys go on from it. It stays where there is none that way.
+    const from = shown || columns !== undefined;
+    if (step !== 0) goTo(from && at + step >= 0 && at + step <= last ? at + step : at);
     else if (event.key === "Home") goTo(0);
     else if (event.key === "End") goTo(last);
     else if (event.key === "Escape" || event.key === "Tab") onClose();
@@ -120,13 +121,4 @@ export function Menu({ label, rows, columns, byKey, place, onClose, onChoose }: 
       ))}
     </div>
   );
-}
-
-// One to the right or to the left, in a menu that has columns: the row goes on in the one
-// below, and in the one above. Any modifier makes it a different shortcut.
-function sideStep(event: KeyboardEvent): number {
-  if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return 0;
-  if (event.key === "ArrowRight") return 1;
-  if (event.key === "ArrowLeft") return -1;
-  return 0;
 }

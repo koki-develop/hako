@@ -14,6 +14,16 @@ export function selectionStep(event: Keys): number {
   return 0;
 }
 
+// How many places a key moves the selection to the side by, where there are columns: the
+// right arrow one on and the left arrow one back. Any modifier makes it a different
+// shortcut.
+export function sideStep(event: Keys): number {
+  if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return 0;
+  if (event.key === "ArrowRight") return 1;
+  if (event.key === "ArrowLeft") return -1;
+  return 0;
+}
+
 // Whether a key belongs to an input method, which composes with it. WebKit
 // reports the key that ends a composition with keyCode 229 and isComposing false.
 export function isComposing(event: KeyboardEvent): boolean {
