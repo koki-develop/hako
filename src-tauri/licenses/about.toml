@@ -29,8 +29,10 @@ private = { ignore = true }
 
 # No text in the crate. alloc-no-stdlib, which it always depends on, is of the
 # same repository and comes with the text, in the folder beside it. The path
-# names the version of both, so that the build stops when either changes: read
-# the LICENSE of the new alloc-no-stdlib, and write the new versions here.
+# names the version of both, so that the build stops in CI when either changes
+# (elsewhere cargo may still have the folders of the old ones): read the LICENSE
+# of the new alloc-no-stdlib, and write the new versions here, and the checksum
+# if the text is another.
 [alloc-stdlib.clarify]
 license = "BSD-3-Clause"
 
