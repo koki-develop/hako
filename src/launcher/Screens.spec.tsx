@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { heard, seen } from "../testing";
 import { Screens } from "./Screens";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -241,13 +242,13 @@ function whole(): string | null | undefined {
   return screen.queryByRole("region", { name: "内容" })?.textContent;
 }
 
-function actions(): (string | null)[] {
-  return screen.queryAllByRole("menuitem").map((action) => action.textContent);
+function actions(): (string | undefined)[] {
+  return screen.queryAllByRole("menuitem").map(seen);
 }
 
-function chosen(): string | null | undefined {
-  return screen.queryAllByRole("menuitem").find((action) => action === document.activeElement)
-    ?.textContent;
+function chosen(): string | undefined {
+  const items = screen.queryAllByRole("menuitem");
+  return seen(items.find((action) => action === document.activeElement));
 }
 
 // Opens the actions and goes down to one.
@@ -1049,8 +1050,8 @@ test("opens the actions on Command+K, with the first chosen", async () => {
   await openHistory();
   await press(COMMAND_K);
 
-  expect(actions()).toEqual(["貼り付け↵", "コピー⌘↵", "削除⌘X", "すべて削除…"]);
-  expect(chosen()).toBe("貼り付け↵");
+  expect(actions()).toEqual(["貼り付け ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
+  expect(chosen()).toBe("貼り付け ↵");
 });
 
 test("offers to paste the text alone only of a text with styles", async () => {
@@ -1060,10 +1061,17 @@ test("offers to paste the text alone only of a text with styles", async () => {
   await press(COMMAND_K);
 
   expect(actions()).toEqual([
-    "貼り付け↵",
-    "文字だけ貼り付け⇧↵",
-    "コピー⌘↵",
-    "削除⌘X",
+    "貼り付け ↵",
+    "文字だけ貼り付け ⇧↵",
+    "コピー ⌘↵",
+    "削除 ⌘X",
+    "すべて削除…",
+  ]);
+  expect(screen.queryAllByRole("menuitem").map(heard)).toEqual([
+    "貼り付け リターン",
+    "文字だけ貼り付け シフト リターン",
+    "コピー コマンド リターン",
+    "削除 コマンド X",
     "すべて削除…",
   ]);
 });
@@ -1130,14 +1138,14 @@ test("chooses an action by the keys that move a selection, and stops at the ends
   await press(COMMAND_K);
 
   await press({ key: "ArrowUp" });
-  expect(chosen()).toBe("貼り付け↵");
+  expect(chosen()).toBe("貼り付け ↵");
   await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
   await press({ key: "n", ctrlKey: true });
   await press({ key: "n", ctrlKey: true });
   expect(chosen()).toBe("すべて削除…");
   await press({ key: "p", ctrlKey: true });
-  expect(chosen()).toBe("削除⌘X");
+  expect(chosen()).toBe("削除 ⌘X");
   expect(selected()).toBe("金曜の定例は 15 時から");
 });
 
@@ -1342,8 +1350,8 @@ test("goes back to the actions from the question on Escape or by its answer", as
     await openActionsAt("すべて削除…");
     await press({ key: "Enter" });
     await goBack();
-    expect(actions()).toEqual(["貼り付け↵", "コピー⌘↵", "削除⌘X", "すべて削除…"]);
-    expect(chosen()).toBe("貼り付け↵");
+    expect(actions()).toEqual(["貼り付け ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
+    expect(chosen()).toBe("貼り付け ↵");
     await press({ key: "Escape" });
   }
   expect(callsOf("delete_all_clips")).toEqual([]);

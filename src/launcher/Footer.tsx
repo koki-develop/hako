@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ENTER, OPEN_ACTIONS } from "./keys";
+import { ShortcutKey } from "./ShortcutKey";
 
 import "./footer.css";
 
@@ -24,7 +25,7 @@ export function Footer({ visible, enter, actions, children }: Props) {
       {enter && !actions?.open && (
         <button type="button" className="footer-key" tabIndex={-1} onClick={enter.run}>
           {enter.name}
-          <span className="action-key">{ENTER.name}</span>
+          <ShortcutKey shortcut={ENTER} />
         </button>
       )}
       {actions && (
@@ -36,7 +37,8 @@ export function Footer({ visible, enter, actions, children }: Props) {
           aria-expanded={actions.open}
           onClick={actions.toggle}
         >
-          アクション<span className="action-key">{OPEN_ACTIONS.name}</span>
+          アクション
+          <ShortcutKey shortcut={OPEN_ACTIONS} />
         </button>
       )}
     </div>

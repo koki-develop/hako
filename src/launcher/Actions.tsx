@@ -2,6 +2,7 @@ import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { selectionStep } from "../keys";
 import { ENTER, isPressed, OPEN_ACTIONS, type Shortcut } from "./keys";
+import { ShortcutKey } from "./ShortcutKey";
 import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./actions.css";
@@ -109,7 +110,7 @@ export function Actions({ actions, question, first = 0, onBack, onClose }: Props
               </svg>
             </span>
           )}
-          {action.shortcut && <span className="action-key">{action.shortcut.name}</span>}
+          {action.shortcut && <ShortcutKey shortcut={action.shortcut} />}
         </div>
       ))}
     </div>

@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { heard, seen } from "../../testing";
 import type { Uninstalling } from "../backend";
 import { Screens } from "../Screens";
 
@@ -134,7 +135,7 @@ function callsOf(command: string) {
 const group = () => screen.queryByRole("group");
 const title = () => screen.queryByRole("heading")?.textContent;
 const files = () => screen.queryAllByRole("listitem").map((file) => file.textContent);
-const buttons = () => screen.queryAllByRole("button").map((button) => button.textContent);
+const buttons = () => screen.queryAllByRole("button").map(seen);
 const input = () => screen.getByRole<HTMLInputElement>("combobox");
 
 test("asks Rust for it from the actions, which stay until the page turns", async () => {
@@ -153,8 +154,8 @@ test("says that it needs a permission, which Rust leads to as it is chosen", asy
   permitted = false;
   await start();
   await press({ key: "k", metaKey: true });
-  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "開く↵",
+  expect(screen.getAllByRole("menuitem").map(seen)).toEqual([
+    "開く ↵",
     "終了",
     "強制終了",
     "アンインストール…許可が必要",
@@ -177,7 +178,11 @@ test("shows what goes to the Trash, and how much that is, before it does anythin
     "com.tinyspeck.slackmacgap.plist~/Library/Preferences12 KB",
   ]);
   expect(document.body.textContent).toContain("3 項目697 MB");
-  expect(buttons()).toEqual(["キャンセルesc", "ゴミ箱に入れる↵"]);
+  expect(buttons()).toEqual(["キャンセル esc", "ゴミ箱に入れる ↵"]);
+  expect(screen.queryAllByRole("button").map(heard)).toEqual([
+    "キャンセル エスケープ",
+    "ゴミ箱に入れる リターン",
+  ]);
   expect(document.activeElement).toBe(group());
   expect(group()?.getAttribute("aria-label")).toBe(title());
   expect(callsOf("uninstall")).toEqual([]);
@@ -293,7 +298,7 @@ test("offers to force an app to quit that does not", async () => {
   await changeTo({ stage: "quitting" });
   await changeTo({ stage: "stuck" });
   expect(title()).toBe("Slack を終了できませんでした");
-  expect(buttons()).toEqual(["キャンセルesc", "強制終了してゴミ箱に入れる↵"]);
+  expect(buttons()).toEqual(["キャンセル esc", "強制終了してゴミ箱に入れる ↵"]);
 
   await press({ key: "Enter" });
   expect(callsOf("uninstall")).toEqual([{ byForce: false }, { byForce: true }]);
@@ -306,7 +311,7 @@ test("says what stayed, which Enter and Escape close", async () => {
   expect(title()).toBe("Slack の 2 項目をゴミ箱に入れられませんでした");
   expect(files()).toHaveLength(2);
   expect(document.body.textContent).not.toContain("項目186");
-  expect(buttons()).toEqual(["閉じる↵"]);
+  expect(buttons()).toEqual(["閉じる ↵"]);
 
   // Pressed for something else, as it shows by itself.
   await press({ key: "Enter" });

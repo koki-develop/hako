@@ -5,7 +5,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
-import { heard } from "../testing";
+import { heard, seen } from "../testing";
 import type { Calculation } from "./backend";
 import Launcher from "./Launcher";
 import { PADDING_TOP, ROW_HEIGHT } from "./list";
@@ -2112,7 +2112,7 @@ test("says it is ready even when the list changes while its icons load", async (
 const COMMAND_K = { key: "k", metaKey: true };
 
 const menu = () => screen.queryByRole("menu");
-const menuItems = () => screen.queryAllByRole("menuitem").map((item) => item.textContent);
+const menuItems = () => screen.queryAllByRole("menuitem").map(seen);
 
 async function pressCommandK() {
   await act(async () => void press(COMMAND_K));
@@ -2130,8 +2130,8 @@ test("lists what can be done with the selected app on ⌘K, with the first selec
   await pressCommandK();
 
   expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: calendar.id }]);
-  expect(menuItems()).toEqual(["開く↵", "終了", "強制終了"]);
-  expect(document.activeElement?.textContent).toBe("開く↵");
+  expect(menuItems()).toEqual(["開く ↵", "終了", "強制終了"]);
+  expect(seen(document.activeElement)).toBe("開く ↵");
 });
 
 test.each([
@@ -2143,8 +2143,8 @@ test.each([
   await start();
   await type("128*30");
   await pressCommandK();
-  expect(menuItems()).toEqual(["コピー↵", "貼り付け⌘↵"]);
-  expect(document.activeElement?.textContent).toBe("コピー↵");
+  expect(menuItems()).toEqual(["コピー ↵", "貼り付け ⌘↵"]);
+  expect(seen(document.activeElement)).toBe("コピー ↵");
   expect(callsOf("item_actions")).toEqual([]);
 
   for (const key of keys) await pressInMenu(key);
@@ -2300,7 +2300,7 @@ test("opens no app and moves nothing by the keys pressed before the actions are 
 
   await act(async () => list(["quit"]));
   expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: numbers.id }]);
-  expect(menuItems()).toEqual(["開く↵", "終了"]);
+  expect(menuItems()).toEqual(["開く ↵", "終了"]);
 });
 
 test("does an action by the keys that come with them", async () => {
@@ -2432,14 +2432,23 @@ test("draws the rows as high as the scrolling is worked out for", () => {
 // ---- The keys at the bottom
 
 // What the bottom of the launcher shows, a key beside each, as assistive technology reads it.
-const keys = () =>
-  screen.queryAllByRole("button", { hidden: false }).map((button) => button.textContent);
+const keys = () => screen.queryAllByRole("button", { hidden: false }).map(seen);
+
+test("says the keys in words, at the bottom and in the actions", async () => {
+  answer = () => [notes];
+  await start();
+  await show();
+  const buttons = screen.queryAllByRole("button", { hidden: false });
+  expect(buttons.map(heard)).toEqual(["開く リターン", "アクション コマンド K"]);
+  await pressCommandK();
+  expect(screen.queryAllByRole("menuitem").map(heard)[0]).toBe("開く リターン");
+});
 
 test.each<[string, Hit, string[]]>([
-  ["an app", notes, ["開く↵", "アクション⌘K"]],
-  ["a setting", displays, ["開く↵"]],
-  ["what is done at once", log, ["実行↵"]],
-  ["what lacks a permission", { ...displays, lacksPermission: true }, ["許可を設定↵"]],
+  ["an app", notes, ["開く ↵", "アクション ⌘K"]],
+  ["a setting", displays, ["開く ↵"]],
+  ["what is done at once", log, ["実行 ↵"]],
+  ["what lacks a permission", { ...displays, lacksPermission: true }, ["許可を設定 ↵"]],
 ])("shows the keys of %s", async (_, hit, shown) => {
   answer = () => [hit];
   await start();
@@ -2452,7 +2461,7 @@ test("shows the keys of the selected row as the selection moves", async () => {
   await start();
   await show();
   press({ key: "ArrowDown" });
-  expect(keys()).toEqual(["開く↵"]);
+  expect(keys()).toEqual(["開く ↵"]);
 });
 
 test("shows the keys of an answer, and none where there is nothing to do", async () => {
@@ -2461,7 +2470,7 @@ test("shows the keys of an answer, and none where there is nothing to do", async
   await start();
   await show();
   await type("128*30");
-  expect(keys()).toEqual(["コピー↵", "アクション⌘K"]);
+  expect(keys()).toEqual(["コピー ↵", "アクション ⌘K"]);
 
   calculation = () => ({ state: "other" });
   await type("zzz");
@@ -2488,7 +2497,7 @@ test("does what Enter does on a click on its key, which is not there while the a
   await start();
   await show();
   await pressCommandK();
-  expect(keys()).toEqual(["アクション⌘K"]);
+  expect(keys()).toEqual(["アクション ⌘K"]);
   await pressInMenu({ key: "Escape" });
 
   await click(screen.getByRole("button", { name: /開く/ }));
@@ -2503,7 +2512,7 @@ test("opens and closes the actions with their button", async () => {
   expect(button.getAttribute("aria-expanded")).toBe("false");
 
   await click(button);
-  expect(menuItems()).toEqual(["開く↵", "終了", "強制終了"]);
+  expect(menuItems()).toEqual(["開く ↵", "終了", "強制終了"]);
   expect(button.getAttribute("aria-expanded")).toBe("true");
 
   await click(button);
