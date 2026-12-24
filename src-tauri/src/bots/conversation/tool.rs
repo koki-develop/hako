@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use super::between;
 use super::line::{self, Block, Content, Decision, Line, Text, Texts};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,8 +11,11 @@ pub enum Tool {
     Run {
         command: String,
     },
-    /// Also makes files.
     Edit {
+        path: String,
+    },
+    /// The whole file, which can be new.
+    Write {
         path: String,
     },
     Read {
@@ -58,6 +60,11 @@ pub enum Output {
 }
 
 impl Output {
+    /// Whether it is a new file.
+    pub fn created(&self) -> bool {
+        matches!(self, Output::Changes { created: true, .. })
+    }
+
     /// The lines that start with `sign`, of what an edit changed.
     pub fn count(&self, sign: char) -> usize {
         match self {
@@ -103,7 +110,10 @@ pub fn tool(name: &str, call: &Block) -> Tool {
             "Bash" => Tool::Run {
                 command: input.command?.0,
             },
-            "Edit" | "Write" => Tool::Edit {
+            "Edit" => Tool::Edit {
+                path: input.file_path?.0,
+            },
+            "Write" => Tool::Write {
                 path: input.file_path?.0,
             },
             "NotebookEdit" => Tool::Edit {
@@ -205,10 +215,9 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
     if !matches!(outcome, Outcome::Done | Outcome::Failed) || matches!(tool, Tool::Read { .. }) {
         return None;
     }
-    if matches!(tool, Tool::Edit { .. })
-        && let Some(edited) = line::read::<Edited>(&line.tool_use_result)
-    {
-        return Some(changes(edited));
+    if matches!(tool, Tool::Edit { .. } | Tool::Write { .. }) && outcome == Outcome::Done {
+        // Claude Code does not say what changed in a notebook.
+        return line::read::<Edited>(&line.tool_use_result).map(changes);
     }
     if matches!(tool, Tool::Run { .. })
         && let Some(ran) = line::read::<Ran>(&line.tool_use_result)
@@ -222,27 +231,37 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
             return Some(Output::Text(plain(&ran.stdout.0)));
         }
     }
-    let mut text = result
-        .content
-        .as_ref()
-        .map_or_else(String::new, Content::text);
+    let mut text = match &result.content {
+        Some(Content::Text(text)) => text.clone(),
+        Some(Content::Blocks(blocks)) => {
+            let texts = blocks.iter().filter_map(|block| block.text.as_ref());
+            let texts: Vec<_> = texts.map(|text| text.0.as_str()).collect();
+            texts.join("\n")
+        }
+        None => String::new(),
+    };
     for part in Ending::new(line, result).for_claude {
         text = text.replace(&part.0, "");
     }
-    Some(Output::Text(plain(bare(&text))))
+    let text = if outcome == Outcome::Failed {
+        inside(&text, "tool_use_error").unwrap_or(&text)
+    } else {
+        start_of_long(&text).unwrap_or(&text)
+    };
+    Some(Output::Text(plain(text)))
 }
 
-/// `text` without what Claude Code puts around it for Claude.
-fn bare(text: &str) -> &str {
-    if let Some(error) = between(text, "tool_use_error") {
-        return error;
-    }
-    // Of a long one Claude gets the start, and is told where the rest is.
-    let start = between(text, "persisted-output").and_then(|long| long.split_once("Preview ("));
-    match start.and_then(|(_, start)| start.split_once(":\n")) {
-        Some((_, start)) => start.trim_end().trim_end_matches("\n..."),
-        None => text,
-    }
+/// What is in the tag `tag`, when `text` is that alone.
+fn inside<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    text.strip_prefix(&format!("<{tag}>"))?
+        .strip_suffix(&format!("</{tag}>"))
+}
+
+/// Of a long output Claude gets the start, and is told where the rest is.
+fn start_of_long(text: &str) -> Option<&str> {
+    let (_, start) = inside(text, "persisted-output")?.split_once("\n\nPreview (")?;
+    let (_, start) = start.split_once(":\n")?;
+    Some(start.trim_end().trim_end_matches("\n..."))
 }
 
 fn changes(edited: Edited) -> Output {
@@ -350,15 +369,10 @@ mod tests {
     }
 
     #[test]
-    fn leaves_out_what_claude_code_puts_around_an_output() {
+    fn leaves_out_what_claude_code_says_around_a_long_output() {
         let long = "<persisted-output>\nOutput too large (426.3KB). Full output saved to: \
                     /a.txt\n\nPreview (first 2KB):\n1: a\n2: b\n...\n</persisted-output>";
-        for (text, shown) in [
-            (long, "1: a\n2: b"),
-            ("<tool_use_error>a</tool_use_error>", "a"),
-            ("a", "a"),
-        ] {
-            assert_eq!(bare(text), shown);
-        }
+        assert_eq!(start_of_long(long), Some("1: a\n2: b"));
+        assert_eq!(start_of_long(&format!("a\n{long}")), None);
     }
 }

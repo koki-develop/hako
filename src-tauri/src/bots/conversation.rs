@@ -62,6 +62,8 @@ pub enum Part {
 pub struct End {
     pub at: Option<String>,
     pub outcome: Outcome,
+    /// Whether it made the file that it wrote.
+    pub created: bool,
     /// The lines that an edit added and removed.
     pub added: usize,
     pub removed: usize,
@@ -82,6 +84,8 @@ pub enum Change {
     Add { item: Item, before: Option<String> },
     /// An item that is there is now this.
     Replace(Item),
+    /// The item with this ID is no more.
+    Remove(String),
     /// Claude wrote more of the answer that is on its way, which is below all
     /// items.
     Writes(String),
@@ -94,6 +98,8 @@ pub struct Conversation {
     items: Vec<Item>,
     /// The IDs of the items.
     ids: HashSet<String>,
+    /// The ID of the item of a tool, by the one of its line.
+    steps: HashMap<String, String>,
     /// What came out of each step, by its ID. The items go to the page without
     /// it, as it can be long and few are looked at.
     outputs: HashMap<String, Output>,
@@ -103,7 +109,7 @@ pub struct Conversation {
     said: Said,
     /// The ID of what a command printed whose name is yet to come.
     printed: Option<String>,
-    /// What was said while Claude Code was busy, as it notes down in what it
+    /// What was said and is not read yet, as Claude Code notes it down in what it
     /// keeps. It keeps texts that waited together as one, and here they are apart.
     waited: Vec<String>,
 }
@@ -144,8 +150,8 @@ impl Conversation {
                 conversation.take(&String::from_utf8_lossy(&line));
                 line.clear();
             }
-            conversation.waited.clear();
         }
+        conversation.waited.clear();
         // Whatever it was in the middle of ended with it.
         conversation.end_all();
         Ok(conversation)
@@ -183,6 +189,7 @@ impl Conversation {
                     *end = Some(End {
                         at: None,
                         outcome: Outcome::Stopped,
+                        created: false,
                         added: 0,
                         removed: 0,
                     });
@@ -229,6 +236,9 @@ impl Conversation {
         if line.sidechain || line.parent_tool_use_id.is_some() {
             return;
         }
+        for id in line.retracted.iter().chain(&line.supersedes) {
+            self.remove(id, changes);
+        }
         match (kind, line.message.take()) {
             ("user", Some(message)) => self.user(&line, message, changes),
             ("assistant", Some(message)) => self.assistant(line, message, changes),
@@ -258,9 +268,16 @@ impl Conversation {
                     self.add(id, line.timestamp, What::Said { parts }, changes);
                 }
             }
-            ("queue-operation", _) if line.operation.as_deref() == Some("enqueue") => {
-                self.waited
-                    .extend(line.content.map(|content| content.text()));
+            ("queue-operation", _) => {
+                let Some(text) = line.content.map(|content| content.text()) else {
+                    return;
+                };
+                match line.operation.as_deref() {
+                    Some("enqueue") => self.waited.push(text),
+                    // Read in the middle of an answer, or taken back.
+                    Some("remove") => self.read_one(|waited| waited == text),
+                    _ => {}
+                }
             }
             _ => {}
         }
@@ -329,6 +346,7 @@ impl Conversation {
         if let Some(texts) = texts {
             let ids = line.merged.iter().chain(&line.uuid);
             for (id, text) in ids.zip(texts) {
+                self.read_one(|waited| waited == text);
                 let parts = parts(text);
                 self.add(Some(id.clone()), at.clone(), What::Said { parts }, changes);
             }
@@ -347,8 +365,15 @@ impl Conversation {
 
         let parts = parts(text);
         let name = match parts.first() {
-            Some(Part::Command(name)) => Some(name.clone()),
-            _ => None,
+            Some(Part::Command(name)) => {
+                self.read_one(|waited| waited.split_whitespace().next() == Some(name));
+                Some(name.clone())
+            }
+            Some(Part::Text(text)) => {
+                self.read_one(|waited| waited == text);
+                None
+            }
+            None => None,
         };
         let is_first = self.items.is_empty();
         // What a command printed is said before its name, and kept after it.
@@ -375,12 +400,13 @@ impl Conversation {
                 let error = line.api_error.or(line.error).unwrap_or_default();
                 let what = What::Trouble { error, text };
                 self.add(line.uuid, line.timestamp, what, changes);
-            } else if line.command.is_some() {
-                self.printed = line.uuid.clone();
-                self.printed(line.uuid, line.timestamp, &text, changes);
-            } else if line.no_command.is_some() {
-                // Its name does not come after it.
-                self.printed(line.uuid, line.timestamp, &text, changes);
+            } else if line.command.is_some() || line.no_command.is_some() {
+                let id = line.uuid.clone();
+                let is_new = self.printed(line.uuid, line.timestamp, &text, changes);
+                // The name of one that is not there does not come.
+                if is_new && line.command.is_some() {
+                    self.printed = id;
+                }
             }
             // Any other is there for Claude alone.
             return;
@@ -394,6 +420,10 @@ impl Conversation {
                 "text" => {
                     self.give_up_writing(changes);
                     let text = block.text.unwrap_or_default().0;
+                    // Claude Code keeps it, and does not say it.
+                    if text.trim().is_empty() {
+                        continue;
+                    }
                     let what = What::Answer {
                         text,
                         cut: line.aborted,
@@ -401,6 +431,7 @@ impl Conversation {
                     self.add(line.uuid.clone(), at, what, changes);
                 }
                 "tool_use" => {
+                    self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
                     let what = if name == tool::QUESTION {
                         What::Asked {
@@ -413,6 +444,9 @@ impl Conversation {
                             end: None,
                         }
                     };
+                    if let (Some(line), Some(id)) = (&line.uuid, &block.id) {
+                        self.steps.insert(line.clone(), id.clone());
+                    }
                     self.add(block.id, at, what, changes);
                 }
                 _ => {}
@@ -446,18 +480,38 @@ impl Conversation {
     }
 
     /// A command of Claude Code itself printed something. The line breaks at the
-    /// end are there only in what is kept.
+    /// end are there only in what is kept. False when there is no new item: it was
+    /// nothing, or Claude Code says it again, as it does after `/compact`.
     fn printed(
         &mut self,
         id: Option<String>,
         at: Option<String>,
         text: &str,
         changes: &mut Vec<Change>,
-    ) {
+    ) -> bool {
         let text = text.trim_end();
+        let count = self.items.len();
         if !text.is_empty() {
             let text = text.into();
             self.add(id, at, What::Printed { text }, changes);
+        }
+        self.items.len() > count
+    }
+
+    /// What was said is read.
+    fn read_one(&mut self, is_it: impl Fn(&str) -> bool) {
+        if let Some(at) = self.waited.iter().position(|waited| is_it(waited)) {
+            self.waited.remove(at);
+        }
+    }
+
+    /// Takes out the item of the line with this ID.
+    fn remove(&mut self, line: &str, changes: &mut Vec<Change>) {
+        let id = self.steps.remove(line).unwrap_or_else(|| line.into());
+        if let Some(at) = self.position(&id) {
+            self.items.remove(at);
+            self.outputs.remove(&id);
+            changes.push(Change::Remove(id));
         }
     }
 
@@ -479,6 +533,7 @@ impl Conversation {
                 *end = Some(End {
                     at: line.timestamp.clone(),
                     outcome,
+                    created: output.as_ref().is_some_and(Output::created),
                     added: count('+'),
                     removed: count('-'),
                 });
@@ -538,8 +593,8 @@ const INTERRUPTED: [&str; 2] = [
 ];
 
 /// The `count` texts that `content` was made of. As a text it has a line break
-/// between them, and `waited` has each, among others that were taken back or read
-/// before. In blocks they are apart, unless there is something else than text.
+/// between them, and `waited` has each, among others that may be there still. In
+/// blocks they are apart, unless there is something else than text.
 fn apart(content: &Content, count: usize, waited: &[String]) -> Option<Vec<String>> {
     match content {
         Content::Text(text) => find(text, count, waited),
@@ -600,6 +655,7 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::Folder;
 
     /// What the real Claude Code 2.1.352 said and kept of the same conversations,
     /// with a server that stands in for the model. What is long and never read is
@@ -632,6 +688,9 @@ mod tests {
                     Change::Replace(item) => {
                         let at = at(&item.id);
                         page[at] = item;
+                    }
+                    Change::Remove(id) => {
+                        page.remove(at(&id));
                     }
                     Change::Writes(text) => writing.push_str(&text),
                     Change::Written => writing.clear(),
@@ -727,7 +786,7 @@ mod tests {
                 "やります。",
                 r#"Run { command: "printf '\\033[31mred\\033[0m'; echo; exit 1" } Some((Failed, 0, 0))"#,
                 "やります。",
-                r#"Edit { path: "/tmp/bots/hako/a.txt" } Some((Done, 2, 0))"#,
+                r#"Write { path: "/tmp/bots/hako/a.txt" } Some((Done, 2, 0))"#,
                 "やります。",
                 r#"Edit { path: "/tmp/bots/hako/a.txt" } Some((Done, 2, 1))"#,
                 "やります。",
@@ -1018,6 +1077,95 @@ mod tests {
         let both = r#"[{"type":"text","text":"a\n"},{"type":"text","text":"b"}]"#;
         let (_, page) = followed([say("2", &merged, both).as_str()]);
         assert_eq!(words(&page), ["> a", "> b"]);
+    }
+
+    #[test]
+    fn what_claude_starts_over_with_is_there_once() {
+        let (_, page) = followed([
+            r#"{"type":"assistant","uuid":"1","message":{"content":[{"type":"text","text":"a"}]}}"#,
+            r#"{"type":"assistant","uuid":"2","message":{"content":[{"type":"tool_use","id":"3","name":"Read","input":{"file_path":"/b"}}]}}"#,
+            r#"{"type":"user","uuid":"4","isSynthetic":true,"retracted_message_uuids":["1","2"],"message":{"content":"x"}}"#,
+            r#"{"type":"assistant","uuid":"5","supersedes":["1"],"message":{"content":[{"type":"text","text":"c"}]}}"#,
+        ]);
+        assert_eq!(words(&page), ["c"]);
+    }
+
+    #[test]
+    fn says_what_a_command_printed_once_and_after_its_name() {
+        let printed = r##"{"type":"assistant","uuid":"1","local_command_run":{},"message":{"model":"<synthetic>","content":[{"type":"text","text":"# a"}]}}"##;
+        let name = |name| format!(r#""<command-name>/{name}</command-name>""#);
+        let (_, page) = followed([
+            printed,
+            &say("2", AT, &name("context")),
+            // Claude Code says it again after it compacted.
+            printed,
+            &say("3", AT, &name("compact")),
+        ]);
+        assert_eq!(
+            words(&page),
+            ["> [/context]", "printed # a", "> [/compact]"]
+        );
+    }
+
+    #[test]
+    fn an_empty_text_is_no_answer() {
+        let piece = PIECE.replace("きょう", "\\n\\n");
+        let (conversation, page) = followed([
+            piece.as_str(),
+            r#"{"type":"assistant","uuid":"1","message":{"content":[{"type":"text","text":"\n\n"}]}}"#,
+            &piece,
+            r#"{"type":"assistant","uuid":"2","message":{"content":[{"type":"tool_use","id":"3","name":"Read","input":{"file_path":"/b"}}]}}"#,
+        ]);
+        assert_eq!((conversation.writing(), page.len()), ("", 1));
+    }
+
+    #[test]
+    fn texts_that_waited_are_apart_across_files_and_after_the_same_ones() {
+        let noted = |text: &str| {
+            format!(r#"{{"type":"queue-operation","operation":"enqueue","content":{text:?}}}"#)
+        };
+        let merged = format!(r#""mergedSendUuids":["3"],{AT}"#);
+        let data = Folder::new();
+        let files = [data.join("1"), data.join("2")];
+        let first = [
+            noted("a"),
+            say("1", AT, r#""a""#),
+            noted("b\nc"),
+            say("2", AT, r#""b\nc""#),
+            noted("a\nb"),
+            noted("c"),
+        ];
+        std::fs::write(&files[0], first.join("\n")).unwrap();
+        std::fs::write(&files[1], say("4", &merged, r#""a\nb\nc""#)).unwrap();
+        assert_eq!(
+            words(&Conversation::kept(&files).unwrap().items),
+            ["> a", "> b|c", "> a|b", "> c"]
+        );
+    }
+
+    #[test]
+    fn an_output_can_have_the_tags_of_claude_code() {
+        let output = |error: bool, text: &str| {
+            let (conversation, _) = followed([
+                r#"{"type":"assistant","uuid":"1","message":{"content":[{"type":"tool_use","id":"2","name":"Grep","input":{"pattern":"a"}}]}}"#,
+                &format!(
+                    r#"{{"type":"user","uuid":"3","message":{{"content":[{{"type":"tool_result","tool_use_id":"2","is_error":{error},"content":{text}}}]}}}}"#
+                ),
+            ]);
+            conversation.output("2").cloned()
+        };
+        let tag = "<tool_use_error>a</tool_use_error>";
+        for (error, text, shown) in [
+            (true, format!("{tag:?}"), "a"),
+            (false, format!("{tag:?}"), tag),
+            (
+                false,
+                r#"[{"type":"text","text":"a"},{"type":"text","text":"b"}]"#.into(),
+                "a\nb",
+            ),
+        ] {
+            assert_eq!(output(error, &text), Some(Output::Text(shown.into())));
+        }
     }
 
     #[test]

@@ -56,6 +56,12 @@ pub struct Line {
     /// Whether the answer was stopped before its end.
     #[serde(alias = "isAbortedMidStream", default)]
     pub aborted: bool,
+    /// The lines before that Claude Code took back, as Claude starts over. It says
+    /// so with what Claude is told of it, and with what comes instead.
+    #[serde(rename = "retracted_message_uuids", default)]
+    pub retracted: Vec<String>,
+    #[serde(default)]
+    pub supersedes: Vec<String>,
 
     #[serde(alias = "isApiErrorMessage", default)]
     pub is_api_error_message: bool,

@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bot {
@@ -34,6 +35,25 @@ pub struct Bot {
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
+}
+
+/// The name of a Bot is part of what Claude Code is told, so it is short and on one
+/// line: a text that is pasted there cannot pass for instructions.
+const NAME_LENGTH: usize = 40;
+
+/// `text` as the name of a Bot. It is counted in what the eye sees as one
+/// character, and what is on no line, or changes the direction of a text, becomes
+/// a space.
+pub fn name(text: &str) -> String {
+    let is_space = |char: char| {
+        char.is_control()
+            || matches!(char, '\u{2028}' | '\u{2029}')
+            || matches!(char, '\u{61c}' | '\u{200e}' | '\u{200f}')
+            || matches!(char, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let line = text.replace(is_space, " ");
+    let short: String = line.trim().graphemes(true).take(NAME_LENGTH).collect();
+    short.trim_end().into()
 }
 
 /// The Bots in the folder `bots` of Hako's data folder.
@@ -77,10 +97,10 @@ impl Bots {
     }
 
     /// Makes a Bot, and the folder it works in.
-    pub fn make(&self, name: String, mark: usize) -> io::Result<Bot> {
+    pub fn make(&self, name: &str, mark: usize) -> io::Result<Bot> {
         let bot = Bot {
             id: new_id()?,
-            name,
+            name: self::name(name),
             mark,
             sessions: Vec::new(),
             unread: false,
@@ -159,7 +179,7 @@ mod tests {
         let bots = Bots::new(data.path());
         assert_eq!(bots.all().unwrap(), None);
 
-        let bot = bots.make("Hako".into(), 0).unwrap();
+        let bot = bots.make("Hako", 0).unwrap();
         assert!(bots.folder(&bot.id).is_dir());
         fs::remove_file(data.join(format!("bots/{}.json", bot.id))).unwrap();
         assert_eq!(bots.all().unwrap(), Some(vec![]));
@@ -171,7 +191,7 @@ mod tests {
         let bots = Bots::new(data.path());
         let made = ["ん", "あ", "あ"].map(|name| {
             std::thread::sleep(std::time::Duration::from_millis(2));
-            bots.make(name.into(), 1).unwrap()
+            bots.make(name, 1).unwrap()
         });
         assert_eq!(bots.all().unwrap().unwrap(), made);
         for bot in made {
@@ -181,6 +201,22 @@ mod tests {
                     .chars()
                     .all(|char| matches!(char, '0'..='9' | 'a'..='z'))
             );
+        }
+    }
+
+    #[test]
+    fn a_name_is_short_and_on_one_line() {
+        for (text, shown) in [
+            ("Hako", "Hako"),
+            (" 山田　太郎\n", "山田　太郎"),
+            ("a\nb\tc\u{2028}d", "a b c d"),
+            ("a\u{202e}b\u{2067}c", "a b c"),
+            (&"👨‍👩‍👧が".repeat(30), &"👨‍👩‍👧が".repeat(20)),
+            (&"a".repeat(41), &"a".repeat(40)),
+            (&format!("{} b", "a".repeat(39)), &"a".repeat(39)),
+            ("\n", ""),
+        ] {
+            assert_eq!(name(text), shown);
         }
     }
 
@@ -217,7 +253,7 @@ mod tests {
     fn a_file_it_cannot_read_stays_as_it_is_and_the_others_are_there() {
         let data = Folder::new();
         let bots = Bots::new(data.path());
-        bots.make("Hako".into(), 0).unwrap();
+        bots.make("Hako", 0).unwrap();
         let broken = data.join("bots/a1.json");
         fs::write(&broken, r#"{"name": "ghas"#).unwrap();
         // What was on its way when the Mac went off.
