@@ -91,8 +91,7 @@ pub fn open(app: &AppHandle) {
 /// Hears of the presses on the notices, also of the one that started Hako. That is why it
 /// is before Hako runs.
 pub fn hear_of_notices(app: &AppHandle) {
-    // macOS has notices only for an app.
-    if !is_on_this_mac() || bundle::path().is_err() {
+    if !has_notices() {
         return;
     }
     let handle = app.clone();
@@ -102,7 +101,11 @@ pub fn hear_of_notices(app: &AppHandle) {
             go_to(&handle, bot);
         }
     });
-    let _ = app.state::<State>().notices.set(Notices::start());
+}
+
+/// macOS has them only for an app.
+fn has_notices() -> bool {
+    is_on_this_mac() && bundle::path().is_ok()
 }
 
 /// The user pressed a notice of a Bot. The conversation is open by the time the window
@@ -150,6 +153,9 @@ pub fn end(app: &AppHandle) {
 
 /// Hako started. The conversations are to last while it does so once a year.
 pub fn start(app: &AppHandle) {
+    if has_notices() {
+        let _ = app.state::<State>().notices.set(Notices::start());
+    }
     let app = app.clone();
     thread::spawn(move || {
         let kept = talks(&app).map(Talks::keep_all);

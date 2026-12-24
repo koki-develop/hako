@@ -256,6 +256,14 @@ test("a notice closes what was open in the list, and the place to make a Bot", a
   await goTo("b");
   expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
   expect(screen.getByRole("main").textContent).toContain("二つ目です");
+
+  // Two at once: the last one shows.
+  await act(async () => {
+    news.onmessage({ bot: "a", type: "goTo" });
+    news.onmessage({ bot: "b", type: "goTo" });
+  });
+  await settle();
+  expect(screen.getByRole("main").textContent).toContain("二つ目です");
 });
 
 test("goes to the Bot of a notice that was pressed before the page was there", async () => {

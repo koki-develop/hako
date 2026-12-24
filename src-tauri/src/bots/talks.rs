@@ -1236,8 +1236,12 @@ impl Talk {
                 told.push(notices::Told::New(Notice { id, title, body }));
             }
         };
-        if came.said {
-            say(notices::of_words(bot), self.conversation.last_line());
+        // When it broke off, what it said was not the end of it.
+        if came.said > 0 && !came.broke_off {
+            say(
+                notices::of_words(bot),
+                self.conversation.last_line(came.said),
+            );
         }
         for (id, sentence) in self.sentences() {
             if came.asks.contains(&id) {
@@ -2732,12 +2736,13 @@ mod tests {
         let allowed: Step = |hako, _| hako.talks.answer(&hako.bot.id, "q", &Answer::Yes);
         let ends: Step = |hako, hear| hako.happens(hear, ENDED);
 
-        let cases: &[(&str, bool, &[Step])] = &[
-            ("it answered", true, &[begins, says, is_done]),
-            ("it is not done", false, &[begins, says]),
+        // Nothing is new of some, and of others there is no notice.
+        let cases: &[(&str, Option<&str>, &[Step])] = &[
+            ("it answered", Some("調べました"), &[begins, says, is_done]),
+            ("it is not done", None, &[begins, says]),
             (
                 "it was woken for nothing",
-                false,
+                None,
                 &[
                     |hako, hear| hako.state(hear, "running", "a"),
                     |hako, hear| {
@@ -2748,13 +2753,13 @@ mod tests {
             ),
             (
                 "it was woken and answered",
-                true,
+                Some("調べました"),
                 &[|hako, hear| hako.state(hear, "running", "a"), says, is_done],
             ),
-            ("it said nothing", false, &[begins, is_done]),
+            ("it said nothing", None, &[begins, is_done]),
             (
                 "a command printed something",
-                true,
+                Some("ok"),
                 &[
                     begins,
                     |hako, hear| {
@@ -2766,15 +2771,15 @@ mod tests {
                     is_done,
                 ],
             ),
-            ("it asks", true, &[begins, asks]),
+            ("it asks", Some(RUN), &[begins, asks]),
             (
                 "it asks while the user looks",
-                false,
+                None,
                 &[begins, |hako, _| hako.talks.in_front(true), asks],
             ),
             (
                 "the user stopped it",
-                false,
+                None,
                 &[
                     begins,
                     says,
@@ -2784,12 +2789,12 @@ mod tests {
             ),
             (
                 "the user said no",
-                false,
+                None,
                 &[begins, asks, SEEN, refused, says, is_done],
             ),
             (
                 "the user said no, and the queue was read",
-                true,
+                Some("調べました"),
                 &[
                     begins,
                     asks,
@@ -2808,22 +2813,22 @@ mod tests {
             ),
             (
                 "the user said yes",
-                true,
+                Some("調べました"),
                 &[begins, asks, SEEN, allowed, says, is_done],
             ),
             (
                 "it asks something else before the first is answered",
-                true,
+                Some(RUN),
                 &[begins, asks, SEEN, asks_more],
             ),
             (
                 "the user saw all that it said",
-                false,
+                None,
                 &[begins, says, SEEN, is_done],
             ),
             (
                 "it answered after the user said no to a worker",
-                true,
+                Some("調べました"),
                 &[
                     |hako, hear| {
                         let line = asks_to_run("q", "ls");
@@ -2838,32 +2843,52 @@ mod tests {
             ),
             (
                 "Hako Bots broke off",
-                true,
+                Some(""),
                 &[begins, |_, hear| {
                     hear(Said::Over(hako_runner::Over::UnknownMessage))
                 }],
             ),
-            ("it broke off", true, &[begins, ends]),
+            ("it broke off", Some(""), &[begins, says, ends]),
+            (
+                "it could not go on, which is not shown",
+                Some("調べました"),
+                &[
+                    begins,
+                    says,
+                    |hako, hear| hako.line(hear, &trouble("server_error")),
+                    is_done,
+                ],
+            ),
+            (
+                "the plan is used up",
+                Some("Claude のプランの上限に達しました。"),
+                &[
+                    begins,
+                    says,
+                    |hako, hear| hako.line(hear, &trouble("usage_limit_reached")),
+                    is_done,
+                ],
+            ),
             (
                 "it broke off while it waited for an answer",
-                true,
+                Some(""),
                 &[begins, asks, SEEN, ends],
             ),
             (
                 "the user said no while it asked something else too",
-                false,
+                None,
                 &[
                     begins, asks, asks_more, SEEN, refused, takes_back, says, is_done,
                 ],
             ),
             (
                 "it took back what it asked and went on",
-                true,
+                Some("調べました"),
                 &[begins, asks_more, SEEN, takes_back, says, is_done],
             ),
             (
                 "the user had the queue read at once",
-                true,
+                Some("次です"),
                 &[
                     begins,
                     |hako, _| {
@@ -2882,28 +2907,27 @@ mod tests {
                     is_done,
                 ],
             ),
-            ("it ended with nothing to do", false, &[ends]),
+            ("it ended with nothing to do", None, &[ends]),
             (
                 "it ended after the user saw its answer",
-                false,
+                None,
                 &[begins, says, is_done, SEEN, ends],
             ),
         ];
-        for (what, expected, steps) in cases {
+        for &(what, expected, steps) in cases {
             let hako = ready(&["a"]);
             hako.log("a", &(answer("1", "前") + "\n"));
             hako.open();
             hako.start();
             let hear = hako.hears.recv_timeout(LIMIT).unwrap();
             while hako.told() != Told::Now(State::Idle) {}
-            for step in *steps {
+            for step in steps {
                 step(&hako, &hear);
             }
             let is_new = hako.talks.rows().unwrap()[0].unread;
-            assert_eq!(is_new, *expected, "{what}");
-            // There is no notice without the dot.
-            let notices = hako.notices();
-            assert!(is_new || notices.is_empty(), "{what}: {notices:?}");
+            assert_eq!(is_new, expected.is_some(), "{what}");
+            let said = expected.filter(|text| !text.is_empty());
+            assert_eq!(hako.notices(), Vec::from_iter(said), "{what}");
         }
     }
 
@@ -3011,6 +3035,16 @@ mod tests {
             .unread;
         assert!(unread);
         assert_eq!(hako.notices(), ["a"]);
+
+        // And the one it goes to is seen, once the window is there.
+        hako.talks.in_front(false);
+        hako.talks.go_to(&hako.bot.id).unwrap();
+        hako.talks.in_front(true);
+        assert!(!hako.talks.rows().unwrap().iter().any(|row| row.unread));
+        let over = hako.notified.try_iter().last();
+        assert!(
+            matches!(over, Some(notices::Told::Over(ids)) if ids[0] == notices::of_words(&hako.bot.id))
+        );
     }
 
     fn worker_of(hako: &Outside) -> String {
@@ -3022,6 +3056,15 @@ mod tests {
         hako.talks.in_front(true);
         hako.talks.in_front(false);
     };
+
+    fn trouble(error: &str) -> String {
+        let content = json!([{"type": "text", "text": "API Error"}]);
+        json!({
+            "type": "assistant", "uuid": "9", "is_api_error_message": true, "error": error,
+            "message": {"model": "<synthetic>", "content": content},
+        })
+        .to_string()
+    }
 
     fn asks_to_run(id: &str, command: &str) -> String {
         format!(

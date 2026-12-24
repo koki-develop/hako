@@ -6,7 +6,7 @@ mod imp {
     use std::time::Duration;
 
     use block2::{DynBlock, RcBlock};
-    use objc2::rc::Retained;
+    use objc2::rc::{Retained, autoreleasepool};
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{AnyThread, DefinedClass, define_class, msg_send};
     use objc2_foundation::{NSArray, NSError, NSString};
@@ -101,10 +101,10 @@ mod imp {
                     None => log::info!("Hako may show notices: {}", may.as_bool()),
                 }
             });
-            center().requestAuthorizationWithOptions_completionHandler(
-                UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-                &answered,
-            );
+            let options = UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound;
+            autoreleasepool(|_| {
+                center().requestAuthorizationWithOptions_completionHandler(options, &answered);
+            });
         }
 
         fn may_show(&self) -> bool {
@@ -112,23 +112,26 @@ mod imp {
         }
 
         fn show(&self, notice: &Notice) {
-            let content = UNMutableNotificationContent::new();
-            content.setTitle(&text(&notice.title));
-            content.setBody(&text(&notice.body));
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
-            let id = NSString::from_str(&notice.id);
-            // At once.
-            let request =
-                UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);
-            wait_for("a notice to show", |tell| {
-                let shown = RcBlock::new(move |error: *mut NSError| {
-                    // SAFETY: macOS gives an error or none.
-                    if let Some(error) = unsafe { error.as_ref() } {
-                        log::error!("macOS did not take a notice: {error}");
-                    }
-                    let _ = tell.send(());
+            autoreleasepool(|_| {
+                let content = UNMutableNotificationContent::new();
+                content.setTitle(&text(&notice.title));
+                content.setBody(&text(&notice.body));
+                content.setSound(Some(&UNNotificationSound::defaultSound()));
+                let id = NSString::from_str(&notice.id);
+                // At once.
+                let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+                    &id, &content, None,
+                );
+                wait_for("a notice to show", |tell| {
+                    let shown = RcBlock::new(move |error: *mut NSError| {
+                        // SAFETY: macOS gives an error or none.
+                        if let Some(error) = unsafe { error.as_ref() } {
+                            log::error!("macOS did not take a notice: {error}");
+                        }
+                        let _ = tell.send(());
+                    });
+                    center().addNotificationRequest_withCompletionHandler(&request, Some(&shown));
                 });
-                center().addNotificationRequest_withCompletionHandler(&request, Some(&shown));
             });
         }
 
@@ -136,10 +139,14 @@ mod imp {
             if ids.is_empty() {
                 return;
             }
-            let ids: Vec<_> = ids.iter().map(|id| NSString::from_str(id)).collect();
-            center()
-                .removeDeliveredNotificationsWithIdentifiers(&NSArray::from_retained_slice(&ids));
-            // It answers after that is done.
+            autoreleasepool(|_| {
+                let ids: Vec<_> = ids.iter().map(|id| NSString::from_str(id)).collect();
+                let ids = NSArray::from_retained_slice(&ids);
+                // One can be on its way still.
+                center().removePendingNotificationRequestsWithIdentifiers(&ids);
+                center().removeDeliveredNotificationsWithIdentifiers(&ids);
+            });
+            // It is asked after them, and so are they done with when it answers.
             self.all();
         }
 
@@ -175,7 +182,8 @@ mod imp {
     /// Waits for what macOS tells once it is asked for `what`, on a thread of its own.
     fn wait_for<T>(what: &str, ask: impl FnOnce(mpsc::Sender<T>)) -> Option<T> {
         let (tell, told) = mpsc::channel();
-        ask(tell);
+        // Nothing else empties one on this thread.
+        autoreleasepool(|_| ask(tell));
         let told = told.recv_timeout(WAIT);
         told.inspect_err(|_| log::error!("macOS did not say in time: {what}"))
             .ok()

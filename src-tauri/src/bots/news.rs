@@ -29,8 +29,8 @@ pub struct Now {
 /// What came since the last look.
 #[derive(Debug, Default, PartialEq)]
 pub struct Came {
-    /// It is done, and said something that the user did not see.
-    pub said: bool,
+    /// It is done, and said this much that the user did not see.
+    pub said: usize,
     /// It ended while it was at work.
     pub broke_off: bool,
     /// The IDs of what now waits for an answer and the user did not see.
@@ -42,7 +42,7 @@ pub struct Came {
 impl Came {
     /// Whether there is something new.
     pub fn is_any(&self) -> bool {
-        self.said || self.broke_off || !self.asks.is_empty()
+        self.said > 0 || self.broke_off || !self.asks.is_empty()
     }
 }
 
@@ -91,10 +91,10 @@ impl News {
         if now.at_work {
             return came;
         }
-        let said = now.words > std::mem::replace(&mut self.known, now.words);
+        let known = std::mem::replace(&mut self.known, now.words);
         let stopped = std::mem::take(&mut self.stopped);
         if !now.seen && !stopped {
-            came.said = said;
+            came.said = now.words.saturating_sub(known);
             came.broke_off = was_at_work && now.failed;
         }
         came
