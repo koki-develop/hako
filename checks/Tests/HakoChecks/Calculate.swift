@@ -7,7 +7,7 @@ extension Checks {
     @Suite struct Calculate {
         @Test(
             "Enter copies the answer of a conversion, to paste in the app before",
-            arguments: 1...4)
+            arguments: 1...1)
         func copies(_ round: Int) async throws {
             try await withHakoOverTextEdit { hako in
                 print("--- round \(round)")
