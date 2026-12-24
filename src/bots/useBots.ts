@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { windowReady } from "../backend";
 import {
+  answerBot,
   botsInFront,
   earlierWithBot,
   followBots,
@@ -112,7 +113,7 @@ export function useBots() {
     return said;
   }, []);
 
-  return { ...now, onOpen: open, onMore: more, onDraft: draft, onSay: say };
+  return { ...now, onOpen: open, onMore: more, onDraft: draft, onSay: say, onAnswer: answerBot };
 }
 
 function onlyWrites(news: News): boolean {

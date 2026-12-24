@@ -102,6 +102,9 @@ pub struct Hunk {
 /// The tool that asks the user.
 pub const QUESTION: &str = "AskUserQuestion";
 
+/// The tool that shows the user a plan, and asks whether to go ahead with it.
+pub const PLAN: &str = "ExitPlanMode";
+
 /// Whether nothing is said of a `tool_use`: the window shows the workers and the plans
 /// in ways of their own.
 pub fn is_quiet(name: &str, call: &Block) -> bool {
@@ -111,6 +114,7 @@ pub fn is_quiet(name: &str, call: &Block) -> bool {
         plans.is_some_and(|plans| Path::new(path).starts_with(plans))
     };
     hako_runner::is_tool(name)
+        || name == "EnterPlanMode"
         || matches!(tool(name, call), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
 }
 
@@ -355,6 +359,33 @@ pub fn questions(call: &Block) -> Vec<String> {
         .flat_map(|asked| asked.questions)
         .map(|question| question.question.0)
         .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlanReply {
+    Approved,
+    /// The user said something in the place of an answer.
+    Replied,
+    Stopped,
+}
+
+/// The plan of a `tool_use` of [`PLAN`].
+pub fn plan(call: &Block) -> String {
+    #[derive(Deserialize)]
+    struct Input {
+        plan: Text,
+    }
+    line::read::<Input>(&call.input).map_or(String::new(), |input| input.plan.0)
+}
+
+pub fn plan_reply(line: &Line, result: &Block) -> PlanReply {
+    let is_stop = Ending::new(line, result).kind == Some("user-rejected");
+    match outcome(line, result) {
+        Outcome::Done => PlanReply::Approved,
+        Outcome::Refused if !is_stop => PlanReply::Replied,
+        _ => PlanReply::Stopped,
+    }
 }
 
 /// The answers to each of `questions`, which are several where more than one

@@ -10,6 +10,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
+use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::talks::{Row, Talks, Told};
 use crate::{clipboard, preferences, system, windows};
@@ -203,6 +204,18 @@ pub async fn earlier_with_bot(
     before: String,
 ) -> Result<Vec<Item>, String> {
     Ok(talks(&app)?.earlier(&id, &before))
+}
+
+/// The user answers what the Bot waits for.
+#[tauri::command]
+pub async fn answer_bot(
+    app: AppHandle,
+    id: String,
+    question: String,
+    answer: Answer,
+) -> Result<(), String> {
+    talks(&app)?.answer(&id, &question, answer);
+    Ok(())
 }
 
 /// What came out of a step in the conversation, none when there is nothing to show.

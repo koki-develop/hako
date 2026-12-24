@@ -1,6 +1,7 @@
 // What a Bot did between two things that were said, which is one line until it is opened.
 // Nothing here draws or asks anything.
 
+import { decided } from "./asks";
 import type { End, Hunk, Item, Output, Tool, What } from "./backend";
 import { fileName, siteOf, time } from "./work";
 
@@ -15,7 +16,7 @@ export type Drawn =
 export function partsOf(items: Item[]): Drawn[] {
   const parts: Drawn[] = [];
   for (const item of items) {
-    if (item.what.type !== "step") {
+    if (item.what.type !== "step" || decided(item.what) !== null) {
       parts.push({ type: "item", id: item.id, item });
       continue;
     }

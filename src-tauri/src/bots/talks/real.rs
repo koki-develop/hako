@@ -76,13 +76,16 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
     let said: Vec<&str> = messages.flat_map(texts).collect();
     let to_use = said.iter().find_map(|text| {
         let (tool, input) = text.lines().last()?.strip_prefix("use ")?.split_once(' ')?;
-        // The questions that Claude Code asks for itself have none.
-        (question["tools"][0].is_object()).then(|| (tool.to_string(), input.to_string()))
+        let id = format!("toolu_{}", input.len());
+        // The questions that Claude Code asks for itself have none. What was said
+        // before the user stopped it comes along with what was said after.
+        let asked = question["messages"].to_string().contains(&id);
+        (question["tools"][0].is_object() && !asked).then(|| (id, tool.to_string(), input))
     });
     questions.lock().unwrap().push(question.to_string());
     let (block, delta, reason) = match to_use {
-        Some((tool, input)) => (
-            json!({"type": "tool_use", "id": format!("toolu_{}", input.len()), "name": tool, "input": {}}),
+        Some((id, tool, input)) => (
+            json!({"type": "tool_use", "id": id, "name": tool, "input": {}}),
             json!({"type": "input_json_delta", "partial_json": input}),
             "tool_use",
         ),
@@ -177,12 +180,18 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
 
 impl Hako {
     fn until_idle(&mut self) {
+        let asks = self.until_idle_or_asks();
+        assert!(asks.is_none(), "{asks:?}");
+    }
+
+    fn until_idle_or_asks(&mut self) -> Option<Question> {
         loop {
             match self.told.recv_timeout(LIMIT).unwrap() {
                 Told::Row(_) => {}
                 Told::Opened { items, .. } => self.items = items,
                 Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
-                Told::Now(State::Idle) => return,
+                Told::Now(State::Idle) => return None,
+                Told::Now(State::Asks(question)) => return Some(question),
                 Told::Now(State::Failed(why)) => panic!("{why:?}"),
                 Told::Now(_) => {}
             }
@@ -215,6 +224,7 @@ impl Hako {
             },
             Shown::Answer { text, .. } => text.clone(),
             Shown::Cleared => "---".into(),
+            Shown::Step { end: Some(end), .. } => format!("{:?}", end.outcome),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -275,6 +285,53 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
         let ahead = time.duration_since(SystemTime::now()).unwrap();
         assert!(ahead > Duration::from_secs(360 * 86400), "{ahead:?}");
     }
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn waits_for_what_the_user_answers() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    fs::create_dir_all(folder.join("home/.claude")).unwrap();
+    let settings = json!({"permissions": {"ask": ["Bash(touch *)"]}}).to_string();
+    fs::write(folder.join("home/.claude/settings.json"), settings).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let asks = |hako: &mut Hako, name: &str| {
+        let file = folder.join(name);
+        let input = json!({"command": format!("touch {}", file.display()), "description": "作る"});
+        assert!(hako.talks.say(&bot, &format!("use Bash {input}")).unwrap());
+        let question = hako.until_idle_or_asks().unwrap();
+        assert_eq!(question.about, About::Run);
+        assert_eq!(question.description.as_deref(), Some("作る"));
+        (file, question.id)
+    };
+
+    let (file, id) = asks(&mut hako, "yes");
+    hako.talks.answer(&hako.bot, &id, Answer::Yes);
+    hako.until_idle();
+    assert!(file.exists());
+
+    let (file, id) = asks(&mut hako, "refused");
+    hako.talks.answer(&hako.bot, &id, Answer::No);
+    hako.until_idle();
+    assert!(!file.exists());
+
+    let (file, _) = asks(&mut hako, "later");
+    let asked = questions.lock().unwrap().len();
+    hako.say("あとで");
+    assert!(!file.exists());
+    // It is told once, with what became of the command.
+    let after = questions.lock().unwrap()[asked..].to_vec();
+    assert!(after[0].contains("Follow it.") && after[0].contains("あとで"));
+
+    let shown: Vec<_> = hako.shown();
+    let shown: Vec<_> = shown
+        .iter()
+        .filter(|text| !text.starts_with("use "))
+        .collect();
+    assert_eq!(
+        shown,
+        ["Done", "fine", "Refused", "Refused", "あとで", "fine"]
+    );
 }
 
 /// Which wakes it up once the worker is done.

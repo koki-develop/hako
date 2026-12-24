@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Begin, Change, Item, News, Output, Row, State, Tool } from "./backend";
+import type { Begin, Change, Item, News, Output, Question, Row, State, Tool } from "./backend";
 import { Bots } from "./Bots";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -15,6 +15,7 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   last: null,
   unread: false,
   atWork: false,
+  asks: null,
   ...more,
 });
 const answer = (id: string, text: string): Item => ({
@@ -361,4 +362,114 @@ test("tells Rust whether the user looks at it", async () => {
   fireEvent.focus(window);
   await settle();
   expect(callsOf("bots_in_front")).toEqual([{ inFront: false }, { inFront: true }]);
+});
+
+const command: Question = {
+  id: "q1",
+  about: { type: "run" },
+  description: "push する",
+  shown: { type: "code", text: "git push\nls" },
+};
+const plan: Question = {
+  id: "q2",
+  about: { type: "plan" },
+  description: null,
+  shown: { type: "plan", text: "# 計画\n\n1. 読む" },
+};
+
+async function asks(value: Question) {
+  news.onmessage({ bot: "a", type: "now", value: { type: "asks", value } });
+  news.onmessage({ bot: "a", type: "row", value: row("a", "Hako", { asks: value.about }) });
+  await settle();
+}
+
+const pressed = (name: string) => screen.getByRole("button", { name });
+// A press does nothing right after the question came.
+const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 520)));
+
+test("asks before it runs a command, and takes no press that was not meant for it", async () => {
+  await start();
+  await asks(command);
+  const frame = screen.getByRole("form", { name: "このコマンドの実行を許可しますか？" });
+  expect(frame.textContent).toContain("push する");
+  expect(frame.querySelector("pre")?.textContent).toBe("git pushls");
+  // In the list too.
+  expect(screen.getAllByText("このコマンドの実行を許可しますか？").length).toBeGreaterThan(1);
+  fireEvent.click(pressed("許可"));
+  await settle();
+  expect(callsOf("answer_bot")).toEqual([]);
+  await later();
+  fireEvent.click(pressed("許可"));
+  await settle();
+  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "q1", answer: "yes" }]);
+});
+
+test("takes an answer from the keyboard, but not with Return alone", async () => {
+  await start();
+  await asks(command);
+  await later();
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await settle();
+  expect(callsOf("answer_bot")).toEqual([]);
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  expect(document.activeElement).toBe(pressed("許可"));
+  fireEvent.keyDown(pressed("許可"), { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(pressed("拒否"));
+  fireEvent.keyDown(pressed("拒否"), { key: "Escape" });
+  expect(document.activeElement).toBe(box());
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  fireEvent.keyDown(pressed("許可"), { key: "ArrowLeft" });
+  fireEvent.click(pressed("拒否"));
+  await settle();
+  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "q1", answer: "no" }]);
+  expect(document.activeElement).toBe(box());
+});
+
+test("sends what is written in the place of an answer", async () => {
+  await start();
+  await asks(plan);
+  await later();
+  expect(screen.getByRole("heading", { name: "計画" })).toBeTruthy();
+  fireEvent.click(pressed("修正を依頼"));
+  await settle();
+  expect(callsOf("answer_bot")).toEqual([]);
+  expect(document.activeElement).toBe(box());
+  expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
+  await write("1 はやめて");
+  fireEvent.click(send());
+  await now({ type: "working" }, true);
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "1 はやめて" }]);
+  expect(screen.queryByRole("form")).toBeNull();
+  expect(screen.queryByText("修正してほしいことを入力")).toBeNull();
+});
+
+test("does not ask while the user writes something else", async () => {
+  await start();
+  await write("途中");
+  await asks(command);
+  expect(screen.queryByRole("form")).toBeNull();
+  // It would answer what the user has not seen.
+  expect(send().disabled).toBe(true);
+  await later();
+  await write("まだ");
+  await later();
+  expect(screen.queryByRole("form")).toBeNull();
+  await later();
+  expect(screen.getByRole("form")).toBeTruthy();
+  expect(send().disabled).toBe(false);
+});
+
+test("keeps a line of what was refused and of a plan, which opens", async () => {
+  const refused = step("1", { type: "run", command: "git push\nls" }, { outcome: "refused" });
+  const approved: Item = {
+    id: "2",
+    at: null,
+    what: { type: "plan", text: "# 計画", reply: "approved" },
+  };
+  kept.a = [refused, approved];
+  await start();
+  fireEvent.click(pressed("git pushを拒否しました"));
+  expect(document.querySelector("pre")?.textContent).toBe("git pushls");
+  fireEvent.click(pressed("計画を承認しました"));
+  expect(screen.getByRole("heading", { name: "計画" })).toBeTruthy();
 });

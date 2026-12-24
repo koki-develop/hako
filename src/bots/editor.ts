@@ -47,9 +47,15 @@ export type Editor = {
   destroy: () => void;
 };
 
-type EditorProps = { label: string; onText: (text: string) => void; onSend: () => void };
+type EditorProps = {
+  label: string;
+  onText: (text: string) => void;
+  onSend: () => void;
+  // The up arrow in the empty box.
+  onUp: () => void;
+};
 
-export function edit(place: HTMLElement, { label, onText, onSend }: EditorProps): Editor {
+export function edit(place: HTMLElement, { label, onText, onSend, onUp }: EditorProps): Editor {
   const view = new EditorView(place, {
     state: stateOf(""),
     attributes: { role: "textbox", "aria-multiline": "true", "aria-label": label },
@@ -70,6 +76,7 @@ export function edit(place: HTMLElement, { label, onText, onSend }: EditorProps)
   // Before ProseMirror, which leaves every Return right after a conversion to WebKit. One
   // that ends a conversion is no Return to send with, and one with ⌘ is for something else.
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "ArrowUp" && textOf(view.state.doc) === "" && !isComposing(event)) onUp();
     if (event.key !== "Enter" || event.shiftKey) return;
     event.stopPropagation();
     if (isComposing(event)) return;

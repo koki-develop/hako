@@ -238,7 +238,8 @@ main::before {
   box-sizing: border-box;
   width: var(--width);
   margin-left: calc(50cqw - var(--width) / 2);
-  padding-top: 44px;
+  padding: 44px 0 var(--covered);
+  position: relative;
 }
 
 .column > * {
@@ -675,6 +676,8 @@ button.line:hover {
 .row {
   display: flex;
   height: 21px;
+  font: 450 12.5px/21px var(--mono);
+  font-variant-ligatures: none;
   white-space: pre;
 }
 
@@ -707,6 +710,176 @@ button.line:hover {
 
 .row[data-sign="-"] b {
   color: var(--failed);
+}
+
+.steps > .plan {
+  margin: 6px 0 18px 5px;
+  padding-left: 17px;
+  border-left: 1px solid var(--line);
+  color: var(--ink);
+}
+
+/* What the Bot waits for an answer to. It is as wide as the box to write in. */
+
+.asking {
+  --edge: light-dark(
+    color-mix(in srgb, var(--ink) 12%, transparent),
+    color-mix(in srgb, var(--ink) 20%, transparent)
+  );
+  --face: light-dark(var(--box), var(--paper));
+  position: relative;
+  margin: 20px -20px 0;
+  padding: 16px 11px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--face);
+}
+
+.asking h2 {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.asking .for {
+  margin: 6px 0 0;
+  padding: 0 8px;
+  font-size: 13.5px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.for code {
+  font-weight: 500;
+}
+
+.asking .code {
+  margin: 6px 0 0;
+}
+
+.asking .for + .code {
+  margin-top: 4px;
+}
+
+.whole pre {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.whole pre > div {
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+
+.whole.changes {
+  overflow: hidden;
+  padding: 7px 0;
+}
+
+.whole .row {
+  height: auto;
+  min-height: 21px;
+}
+
+.whole .row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.asking .plan {
+  margin-top: 12px;
+  padding: 14px 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.plan {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.plan :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 14px;
+}
+
+.plan h1 {
+  font-size: 17px;
+}
+
+.asking .plan > :last-child {
+  margin-bottom: 0;
+}
+
+.choices {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.choices button {
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.choices .yes {
+  background: var(--strong);
+  color: var(--on-strong);
+}
+
+.asking[data-plan="true"] {
+  padding-bottom: 0;
+}
+
+/* The answers to a long plan stay in sight, with the end of the frame below them. */
+[data-plan="true"] .choices {
+  position: sticky;
+  z-index: 1;
+  bottom: var(--covered);
+  isolation: isolate;
+  box-sizing: border-box;
+  height: 58px;
+  margin: 3px -11px 0;
+  padding: 11px;
+}
+
+[data-plan="true"] .choices::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -1px -1px;
+  border: 1px solid var(--edge);
+  border-top: 0;
+  border-radius: 0 0 20px 20px;
+  background: var(--face);
+  content: "";
+}
+
+/* The plan goes on under it, and does not show there. */
+[data-plan="true"] .choices::after {
+  position: absolute;
+  z-index: -2;
+  inset: 0 -1px -36px;
+  background: var(--paper);
+  content: "";
+}
+
+/* It is behind the answers at the end of the plan, and comes out from there. */
+.fade {
+  position: sticky;
+  bottom: calc(var(--covered) + 58px);
+  height: 56px;
+  margin: -56px -11px 0;
+  background: linear-gradient(transparent, var(--face));
+  pointer-events: none;
 }
 
 /* The box to write in, which floats on the conversation */

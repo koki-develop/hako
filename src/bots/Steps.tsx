@@ -1,7 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import type { Output } from "./backend";
-import { Chevron } from "./marks";
+import { Line } from "./Line";
 import {
   closedOne,
   counts,
@@ -12,7 +12,6 @@ import {
   titleOfOne,
   toggled,
   took,
-  type Words,
 } from "./past";
 import { StepOutput } from "./StepOutput";
 import { duration } from "./work";
@@ -34,10 +33,11 @@ export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
       {!isAlone && (
         <Line
           words={title(steps)}
-          steps={steps}
           isOpen={isListed}
           onToggle={() => onOpened(toggled(opened, steps))}
-        />
+        >
+          <Sums steps={steps} />
+        </Line>
       )}
       {(isAlone || isListed) && (
         // Safari takes a list without marks for none.
@@ -84,31 +84,26 @@ function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
     <li ref={item}>
       <Line
         words={titleOfOne(step, all)}
-        steps={[step]}
         isOpen={isOpen}
         onToggle={end.output ? (isOpen ? onClose : onOpen) : undefined}
-      />
+      >
+        <Sums steps={[step]} />
+      </Line>
       {isOpen && <StepOutput command={said} output={output} />}
     </li>
   );
 }
 
-type LineProps = { words: Words; steps: Step[]; isOpen: boolean; onToggle?: () => void };
-
-function Line({ words, steps, isOpen, onToggle }: LineProps) {
+// How much was done, and how it went. What is between them is for VoiceOver, which would
+// read "−1" and "1件" as one.
+function Sums({ steps }: { steps: Step[] }): ReactNode {
   const { added, removed, failed } = counts(steps);
   const isOne = steps.length === 1;
   const time = took(steps);
   const long = time === null ? null : duration(time);
-  // What is between them is for VoiceOver, which would read "−1" and "1件" as one.
-  const inside: ReactNode = (
+  return (
     <>
-      <span className="mark">{onToggle && <Chevron />}</span>
-      <span className="did">
-        {words.map((part, at) =>
-          "code" in part ? <code key={at}>{part.code}</code> : <span key={at}>{part.text}</span>,
-        )}
-      </span>{" "}
+      {" "}
       {added + removed > 0 && (
         <span className="lines">
           {added > 0 && <ins>+{added}</ins>} {removed > 0 && <del>−{removed}</del>}
@@ -118,11 +113,5 @@ function Line({ words, steps, isOpen, onToggle }: LineProps) {
       {isOne && steps[0].what.end.outcome === "stopped" && <span>停止しました</span>}{" "}
       {long && <time>{long}</time>}
     </>
-  );
-  if (!onToggle) return <div className="line">{inside}</div>;
-  return (
-    <button type="button" className="line" aria-expanded={isOpen} onClick={onToggle}>
-      {inside}
-    </button>
   );
 }

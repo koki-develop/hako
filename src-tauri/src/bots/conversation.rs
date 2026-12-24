@@ -5,6 +5,7 @@
 //! or does not show gets out of here. No Tauri types.
 
 mod line;
+pub mod question;
 mod tool;
 
 use std::collections::{HashMap, HashSet};
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use line::{Block, Content, Kind, Line, Message};
-pub use tool::{Outcome, Output, Tool};
+pub use tool::{Outcome, Output, PlanReply, Tool};
 
 /// Of the last answer, the list of the Bots shows no more than fits one line.
 const LAST_ANSWER: usize = 300;
@@ -47,6 +48,11 @@ pub enum What {
     Asked {
         questions: Vec<String>,
         reply: Option<Reply>,
+    },
+    /// Claude asked whether to go ahead with a plan, which is in Markdown.
+    Plan {
+        text: String,
+        reply: Option<PlanReply>,
     },
     /// What a command of Claude Code itself printed, such as `/context`.
     Printed { text: String },
@@ -219,6 +225,10 @@ impl Conversation {
                     reply: reply @ None,
                     ..
                 } => *reply = Some(Reply::Skipped),
+                What::Plan {
+                    reply: reply @ None,
+                    ..
+                } => *reply = Some(PlanReply::Stopped),
                 _ => continue,
             }
             changes.push(Change::Replace(item.clone()));
@@ -484,16 +494,19 @@ impl Conversation {
                     if tool::is_quiet(name, &block) {
                         continue;
                     }
-                    let what = if name == tool::QUESTION {
-                        What::Asked {
+                    let what = match name {
+                        tool::QUESTION => What::Asked {
                             questions: tool::questions(&block),
                             reply: None,
-                        }
-                    } else {
-                        What::Step {
+                        },
+                        tool::PLAN => What::Plan {
+                            text: tool::plan(&block),
+                            reply: None,
+                        },
+                        _ => What::Step {
                             tool: tool::tool(name, &block),
                             end: None,
-                        }
+                        },
                     };
                     if let (Some(line), Some(id)) = (&line.uuid, &block.id) {
                         self.steps.insert(line.clone(), id.clone());
@@ -597,6 +610,7 @@ impl Conversation {
                 let answers = tool::answers(questions, line, result);
                 *reply = Some(answers.map_or(Reply::Skipped, Reply::Answers));
             }
+            What::Plan { reply, .. } => *reply = Some(tool::plan_reply(line, result)),
             _ => return,
         }
         changes.push(Change::Replace(item.clone()));
@@ -810,6 +824,7 @@ mod tests {
                     format!("{tool:?} {end:?}")
                 }
                 What::Asked { questions, reply } => format!("{questions:?} {reply:?}"),
+                What::Plan { text, reply } => format!("plan {text:?} {reply:?}"),
                 What::Printed { text } => {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }
@@ -824,6 +839,7 @@ mod tests {
         for (lines, files) in [
             ("work.live", &["work.kept"][..]),
             ("asks.live", &["asks.kept"]),
+            ("plan.live", &["plan.kept"]),
             ("queue.live", &["queue.kept"]),
             ("clear.live", &["clear-1.kept", "clear-2.kept"]),
         ] {
@@ -951,6 +967,27 @@ mod tests {
                 "はい、終わりました。",
                 "> もういちど",
                 "はい、終わりました。",
+            ]
+        );
+    }
+
+    #[test]
+    fn shows_what_became_of_a_plan() {
+        // In between, Claude wrote the plan down, and says that it does.
+        let mut plan = words(&kept(&["plan.kept"]).items);
+        plan.retain(|words| words != "やります。");
+        assert_eq!(
+            plan,
+            [
+                "> 承認",
+                r##"plan "# 計画\n\n1. a" Some(Approved)"##,
+                "はい、終わりました。",
+                "> 返信",
+                r##"plan "# 計画\n\n1. a" Some(Replied)"##,
+                "> a はやめて",
+                "はい、終わりました。",
+                "> 中止",
+                r##"plan "# 計画\n\n1. a" Some(Stopped)"##,
             ]
         );
     }

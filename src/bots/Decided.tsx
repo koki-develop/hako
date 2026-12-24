@@ -1,0 +1,31 @@
+import { useState } from "react";
+
+import { decided } from "./asks";
+import type { What } from "./backend";
+import { Line } from "./Line";
+import { Markdown } from "./Markdown";
+import { Whole } from "./Whole";
+
+type DecidedProps = { what: What; onOpened: () => void };
+
+// What stays of a question that the user did not say yes to, and of each plan.
+export function Decided({ what, onOpened }: DecidedProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const it = decided(what);
+  if (it === null) return null;
+  const toggle = () => {
+    onOpened();
+    setIsOpen(!isOpen);
+  };
+  return (
+    <div className="steps">
+      <Line words={it.words} isOpen={isOpen} onToggle={it.more ? toggle : undefined} />
+      {isOpen && it.more && "code" in it.more && <Whole text={it.more.code} />}
+      {isOpen && it.more && "plan" in it.more && (
+        <div className="answer plan">
+          <Markdown text={it.more.plan} />
+        </div>
+      )}
+    </div>
+  );
+}

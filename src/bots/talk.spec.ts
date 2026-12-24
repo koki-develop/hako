@@ -14,6 +14,7 @@ const talk: Talk = {
   writing: "",
   state: { type: "idle" },
   whole: false,
+  answered: 0,
 };
 
 function after(...value: Change[]): Talk {
@@ -44,14 +45,14 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
   const now = { bot: "b", type: "now", value: { type: "working" } } as const;
   expect(told(talk, "a", now)).toBe(talk);
   expect(told(null, "b", now)).toBeNull();
-  const value: Omit<Talk, "bot" | "whole"> = {
+  const value: Omit<Talk, "bot" | "whole" | "answered"> = {
     items: [item("9")],
     writing: "い",
     state: { type: "working" },
   };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
-  expect(told(null, "b", opened)).toEqual({ bot: "b", ...value, whole: false });
+  expect(told(null, "b", opened)).toEqual({ bot: "b", ...value, whole: false, answered: 0 });
 });
 
 test("puts what came earlier above, unless something else is open by then", () => {

@@ -10,7 +10,7 @@ const LONG = 3;
 // tool, it thinks. `asked` is right after the user said something.
 export type Work = { id: string; since: number | null; tool: Tool | null; asked: boolean };
 
-export function workOf({ items, writing }: Talk, atWork: boolean): Work | null {
+export function workOf({ items, writing, answered }: Talk, atWork: boolean): Work | null {
   if (writing !== "" || !atWork) return null;
   const last: Item | undefined = items[items.length - 1];
   const asked = last?.what.type === "said";
@@ -18,7 +18,13 @@ export function workOf({ items, writing }: Talk, atWork: boolean): Work | null {
     const { id, at: since, what } = items[at];
     if (what.type === "said") break;
     if (what.type === "step" && what.end === null) {
-      return { id, since: time(since), tool: known(what.tool, items.slice(0, at)), asked: false };
+      const began = time(since);
+      return {
+        id,
+        since: began && Math.max(began, answered),
+        tool: known(what.tool, items.slice(0, at)),
+        asked: false,
+      };
     }
   }
   const since = last?.what.type === "step" ? (last.what.end?.at ?? null) : (last?.at ?? null);
