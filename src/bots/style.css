@@ -211,8 +211,10 @@ main::before {
   pointer-events: none;
 }
 
+/* macOS before 15.2 shows a scroll bar of the usual width. */
 .conversation {
   height: 100%;
+  scrollbar-width: thin;
   overflow-y: auto;
   overflow-anchor: none;
 }
@@ -479,6 +481,7 @@ th {
   overflow: hidden;
   color: color-mix(in srgb, var(--ink) 82%, transparent);
   font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
 }
 
@@ -550,6 +553,7 @@ button.line:hover {
   overflow: hidden;
   color: color-mix(in srgb, var(--ink) 82%, transparent);
   font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: pre;
 }
