@@ -6,10 +6,10 @@ import { CrossButton } from "../CrossButton";
 import { inWords } from "../hotkey";
 import { HotkeyText } from "../HotkeyText";
 import { UsedBy } from "../UsedBy";
+import { usePressElsewhere } from "../usePressElsewhere";
 import { ENTER, isModifier, isPressed, OPEN_ACTIONS } from "./keys";
 import { ShortcutKey } from "./ShortcutKey";
 import { useAnnounce } from "./useAnnounce";
-import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./hotkey.css";
 

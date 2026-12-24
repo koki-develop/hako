@@ -13,5 +13,18 @@
 	<!-- What macOS shows as it asks the user whether Hako may control the Finder. -->
 	<key>NSAppleEventsUsageDescription</key>
 	<string>アプリをゴミ箱に入れるために使います。</string>
+	<!-- And whether it may open an image there that the user gives to a Bot. -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Bot の作業に使います。</string>
 </dict>
 </plist>

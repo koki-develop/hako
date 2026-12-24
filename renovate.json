@@ -3,6 +3,14 @@
   "extends": ["github>koki-develop/renovate-config"],
   "customManagers": [
     {
+      "description": "The Claude Code that Hako gets for the Bots",
+      "customType": "regex",
+      "managerFilePatterns": ["src-tauri/src/bots/claude_code.rs"],
+      "matchStrings": ["const VERSION: &str = \"(?<currentValue>[^\"]+)\";"],
+      "depNameTemplate": "@anthropic-ai/claude-code",
+      "datasourceTemplate": "npm"
+    },
+    {
       "customType": "regex",
       "description": "The commits of Homebrew that the table of the folders of apps is made of (src-tauri/casks)",
       "managerFilePatterns": ["/^src-tauri/casks/commits\\.txt$/"],
@@ -13,6 +21,14 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Only the versions that Anthropic calls stable",
+      "matchPackageNames": ["@anthropic-ai/claude-code"],
+      "followTag": "stable",
+      "prBodyNotes": [
+        "Before merging, read what the comment on `VERSION` in `src-tauri/src/bots/claude_code.rs` names."
+      ]
+    },
     {
       "description": "A commit has no date here, so it would never be old enough. It is a draft until someone has made the table anew and read what changed in it",
       "groupName": "the folders of apps",
