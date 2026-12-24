@@ -26,6 +26,7 @@ const step = (tool: Tool, end: Partial<End> | null = {}, from = 0): Step => {
 };
 const run = (command: string, end?: Partial<End> | null) => step({ type: "run", command }, end);
 const edit = (path: string, end?: Partial<End>) => step({ type: "edit", path }, end);
+const memory = (path: string, end?: Partial<End>) => step({ type: "memory", path }, end);
 const read = (path: string) => step({ type: "read", path });
 const words = (...steps: Step[]) =>
   title(steps)
@@ -91,6 +92,24 @@ test("says what each one did", () => {
   );
   expect(one(step({ type: "searchWeb", query: "tauri" }))).toBe("`tauri`をウェブで検索しました");
   expect(one(step({ type: "other", name: "TodoWrite" }))).toBe("`TodoWrite`");
+});
+
+test("says that the memory was updated, however many files that is", () => {
+  const [rule, index] = [memory("/m/rule.md", { created: true }), memory("/m/MEMORY.md")];
+  const one = (step: Step, ...all: Step[]) =>
+    titleOfOne(step, all)
+      .map((part) => ("code" in part ? `\`${part.code}\`` : part.text))
+      .join("");
+  expect(words(rule)).toBe("メモリーを更新しました");
+  expect(words(rule, index)).toBe("メモリーを更新しました");
+  expect(words(read("/m/MEMORY.md"), rule, index)).toBe("メモリーを更新しました");
+  expect(words(rule, edit("/a/a.rs"), run("ls"), index)).toBe(
+    "`a.rs`を編集し、1件のコマンドを実行し、メモリーを更新しました",
+  );
+  // Below that line, only several need to be told apart.
+  expect(one(rule, edit("/a/a.rs"), rule)).toBe("メモリーを更新しました");
+  expect(one(rule, rule, index)).toBe("`rule.md`を作成しました");
+  expect(one(index, rule, index)).toBe("`MEMORY.md`を編集しました");
 });
 
 test("adds up the lines, the failures and the time", () => {

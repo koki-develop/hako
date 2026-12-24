@@ -121,6 +121,7 @@ test("is nothing while Claude writes, or when there is nothing to do", () => {
 test("says the name of what it works on", () => {
   const words = (tool: Parameters<typeof saying>[0]) => Object.values(saying(tool)).join(" ");
   expect(words({ type: "run", command: "cargo test \\\n  --lib" })).toBe("cargo test \\ ");
+  expect(words({ type: "memory", path: "/m/rule.md" })).toBe(" メモリーを更新しています");
   expect(words({ type: "edit", path: "/a/launcher.rs" })).toBe("launcher.rs を編集しています");
   expect(words({ type: "write", path: "b.md" })).toBe("b.md を作成しています");
   expect(words({ type: "fetch", url: "https://a.example/b" })).toBe("a.example を読み取っています");

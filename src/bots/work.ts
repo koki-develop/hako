@@ -87,6 +87,8 @@ export function saying(tool: Doing): { code: string; rest: string } {
       return { code: fileName(tool.path), rest: "を編集しています" };
     case "write":
       return { code: fileName(tool.path), rest: "を作成しています" };
+    case "memory":
+      return { code: "", rest: "メモリーを更新しています" };
     case "read":
       return { code: fileName(tool.path), rest: "を読み取っています" };
     case "search":

@@ -40,6 +40,8 @@ export type Tool =
   | { type: "run"; command: string }
   | { type: "edit"; path: string }
   | { type: "write"; path: string }
+  // An edit or a whole file, in what Claude Code remembers.
+  | { type: "memory"; path: string }
   | { type: "read"; path: string }
   | { type: "search"; pattern: string }
   | { type: "searchWeb"; query: string }

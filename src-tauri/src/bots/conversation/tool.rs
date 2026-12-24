@@ -1,7 +1,7 @@
 //! The tools that Claude uses: what the window says of each, and what comes out.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,10 @@ pub enum Tool {
     },
     /// The whole file, which can be new.
     Write {
+        path: String,
+    },
+    /// An edit or a whole file, in what Claude Code remembers.
+    Memory {
         path: String,
     },
     Read {
@@ -108,14 +112,33 @@ pub const PLAN: &str = "ExitPlanMode";
 /// Whether nothing is said of a `tool_use`: the window shows the workers and the plans
 /// in ways of their own.
 pub fn is_quiet(name: &str, call: &Block) -> bool {
-    let plans = std::env::home_dir().map(|home| home.join(".claude/plans"));
-    let is_plan = |path: &str| {
-        let plans = plans.as_ref();
-        plans.is_some_and(|plans| Path::new(path).starts_with(plans))
-    };
+    let is_plan = |path: &str| of_claude_code(path).is_some_and(|path| path.starts_with("plans"));
     hako_runner::is_tool(name)
         || name == "EnterPlanMode"
         || matches!(tool(name, call), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
+}
+
+/// Where `path` is in the folder that Claude Code has for itself. Claude is told of it
+/// as `~/.claude`, and can write it so.
+fn of_claude_code(path: &str) -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    let path = match path.strip_prefix("~/") {
+        Some(path) => home.join(path),
+        None => PathBuf::from(path),
+    };
+    let path = path.strip_prefix(home.join(".claude")).ok()?;
+    Some(path.to_path_buf())
+}
+
+/// Whether the file is part of what is remembered in some folder
+/// (`projects/<folder>/memory/`): of a Bot, or of a repository that a worker works in.
+fn is_memory(path: &str) -> bool {
+    of_claude_code(path).is_some_and(|path| {
+        let mut parts = path.components().map(Component::as_os_str);
+        parts.next().is_some_and(|part| part == "projects")
+            && parts.nth(1).is_some_and(|part| part == "memory")
+            && parts.next().is_some()
+    })
 }
 
 #[derive(Deserialize)]
@@ -162,7 +185,13 @@ pub fn tool(name: &str, call: &Block) -> Tool {
             _ => return None,
         })
     });
-    known.unwrap_or_else(|| Tool::Other { name: name.into() })
+    match known {
+        Some(Tool::Edit { path } | Tool::Write { path }) if is_memory(&path) => {
+            Tool::Memory { path }
+        }
+        Some(tool) => tool,
+        None => Tool::Other { name: name.into() },
+    }
 }
 
 /// What a line says of how a tool ended, which is in another place while Claude
@@ -245,7 +274,11 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
     if !matches!(outcome, Outcome::Done | Outcome::Failed) || matches!(tool, Tool::Read { .. }) {
         return None;
     }
-    if matches!(tool, Tool::Edit { .. } | Tool::Write { .. }) && outcome == Outcome::Done {
+    if matches!(
+        tool,
+        Tool::Edit { .. } | Tool::Write { .. } | Tool::Memory { .. }
+    ) && outcome == Outcome::Done
+    {
         // Claude Code does not say what changed in a notebook, or when it is a lot.
         return line::read::<Edited>(&line.tool_use_result)
             .map(changes)

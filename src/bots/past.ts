@@ -40,12 +40,17 @@ export type Words = ({ code: string } | { text: string })[];
 
 type Verb = { and: string; done: string };
 const EDIT = { and: "を編集し", done: "を編集しました" };
+const CREATE = { and: "を作成し", done: "を作成しました" };
+const UPDATE = { and: "を更新し", done: "を更新しました" };
 const RUN = { and: "を実行し", done: "を実行しました" };
 const READ = { and: "を読み取り", done: "を読み取りました" };
 const SEARCH = { and: "を検索し", done: "を検索しました" };
 const SEARCH_WEB = { and: "をウェブで検索し", done: "をウェブで検索しました" };
 const SEARCHES = { and: "検索し", done: "検索しました" };
 const USE = { and: "を使用し", done: "を使用しました" };
+
+// Of which file it is in matters only below a line that has several.
+const MEMORY = "メモリー";
 
 // What all of them did together. What was only read goes unsaid where something changed.
 export function title(steps: Step[]): Words {
@@ -65,6 +70,7 @@ export function title(steps: Step[]): Words {
   const runs = tools.filter(({ type }) => type === "run").length;
   say(edited, "件のファイル", EDIT);
   if (runs > 0) said.push({ what: [{ text: `${runs}件のコマンド` }], verb: RUN });
+  if (tools.some(isMemory)) said.push({ what: [{ text: MEMORY }], verb: UPDATE });
   if (said.length === 0) {
     const fetched = distinct(tools.flatMap((tool) => (tool.type === "fetch" ? [tool.url] : [])));
     say(
@@ -108,10 +114,12 @@ export function titleOfOne({ what: { tool, end } }: Step, all: Step[]): Words {
     case "run":
       return [{ code: tool.command.trim().split("\n")[0] }];
     case "write":
-      if (end.created) return [{ code: named(tool.path, all) }, { text: "を作成しました" }];
-      return done(named(tool.path, all), EDIT);
     case "edit":
-      return done(named(tool.path, all), EDIT);
+    case "memory":
+      if (isMemory(tool) && all.filter(({ what }) => isMemory(what.tool)).length <= 1) {
+        return [{ text: MEMORY + UPDATE.done }];
+      }
+      return done(named(tool.path, all), end.created ? CREATE : EDIT);
     case "read":
       return done(named(tool.path, all), READ);
     case "fetch":
@@ -136,6 +144,10 @@ function searched(tool: Search): { what: Words; verb: Verb } {
 
 function isSearch(tool: Tool): tool is Search {
   return tool.type === "search" || tool.type === "searchWeb";
+}
+
+function isMemory({ type }: Tool): boolean {
+  return type === "memory";
 }
 
 function isEdit(tool: Tool): boolean {
