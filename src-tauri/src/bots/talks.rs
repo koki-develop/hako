@@ -1094,7 +1094,7 @@ impl Talk {
         let workers = workers.map(|asking| format!("{}/{}", asking.worker, asking.question.id));
         news::Now {
             seen,
-            at_work: self.row.at_work,
+            at_work: self.is_at_work(),
             failed: self.failure.is_some(),
             words: self.conversation.words(),
             asks: asks.chain(workers).collect(),
@@ -2408,6 +2408,13 @@ mod tests {
         let says: Step = |hako, hear| hako.line(hear, &answer("2", "調べました"));
         let is_done: Step = |hako, hear| hako.state(hear, "idle", "a");
         let asks: Step = |hako, hear| hako.line(hear, &asks_to_run("q", "ls"));
+        let asks_more: Step = |hako, hear| hako.line(hear, &asks_to_run("r", "pwd"));
+        let takes_back: Step = |hako, hear| {
+            hako.line(
+                hear,
+                r#"{"type":"control_cancel_request","request_id":"r"}"#,
+            );
+        };
         let refused: Step = |hako, _| hako.talks.answer(&hako.bot.id, "q", &Answer::No);
         let allowed: Step = |hako, _| hako.talks.answer(&hako.bot.id, "q", &Answer::Yes);
         let ends: Step = |hako, hear| hako.happens(hear, ENDED);
@@ -2489,9 +2496,7 @@ mod tests {
             (
                 "it asks something else before the first is answered",
                 true,
-                &[begins, asks, SEEN, |hako, hear| {
-                    hako.line(hear, &asks_to_run("r", "pwd"))
-                }],
+                &[begins, asks, SEEN, asks_more],
             ),
             (
                 "the user saw all that it said",
@@ -2521,6 +2526,44 @@ mod tests {
                 }],
             ),
             ("it broke off", true, &[begins, ends]),
+            (
+                "it broke off while it waited for an answer",
+                true,
+                &[begins, asks, SEEN, ends],
+            ),
+            (
+                "the user said no while it asked something else too",
+                false,
+                &[
+                    begins, asks, asks_more, SEEN, refused, takes_back, says, is_done,
+                ],
+            ),
+            (
+                "it took back what it asked and went on",
+                true,
+                &[begins, asks_more, SEEN, takes_back, says, is_done],
+            ),
+            (
+                "the user had the queue read at once",
+                true,
+                &[
+                    begins,
+                    |hako, _| {
+                        assert!(hako.say("次"));
+                        hako.talks.read_now(&hako.bot.id).unwrap();
+                    },
+                    says,
+                    SEEN,
+                    is_done,
+                    |hako, hear| {
+                        let (said, _) = hako.sent();
+                        hako.line(hear, &began(&said));
+                    },
+                    |hako, hear| hako.state(hear, "running", "a"),
+                    |hako, hear| hako.line(hear, &answer("3", "次です")),
+                    is_done,
+                ],
+            ),
             ("it ended with nothing to do", false, &[ends]),
             (
                 "it ended after the user saw its answer",
