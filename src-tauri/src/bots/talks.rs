@@ -21,7 +21,7 @@ use hako_runner::messages::{
 use serde::Deserialize;
 use serde_json::json;
 
-use super::bot::{Bot, Bots};
+use super::bot::Bots;
 use super::conversation::{Change, Conversation, Item, Output};
 use super::{claude_code, hako_bots, login_shell};
 
@@ -79,7 +79,8 @@ struct Means {
     logs: PathBuf,
 }
 
-/// All of the Bots.
+/// All of the Bots. What is in here waits for its turn, and that can take a
+/// moment, so nothing of it is for the main thread.
 #[derive(Clone)]
 pub struct Talks(Arc<Inner>);
 
@@ -100,7 +101,8 @@ struct All {
 }
 
 struct Talk {
-    bot: Bot,
+    /// The conversations of the Bot in Claude Code, by their IDs there.
+    sessions: Vec<String>,
     conversation: Conversation,
     stage: Stage,
     failure: Option<Failure>,
@@ -152,8 +154,6 @@ impl Talks {
     }
 
     /// Tells all of the conversation with a Bot, and has it ready to be talked to.
-    /// It takes a moment when the conversation is long, so it is not for the main
-    /// thread.
     pub fn open(&self, id: &str) -> io::Result<()> {
         let mut all = self.lock();
         if !all.talks.contains_key(id) {
@@ -172,8 +172,8 @@ impl Talks {
         Ok(())
     }
 
-    /// The user says something. False when the Bot is still at work, and then it
-    /// is not said.
+    /// The user says something. False when it is not said, as the Bot is still at
+    /// work or was not opened.
     pub fn say(&self, id: &str, text: &str) -> io::Result<bool> {
         let said = new_uuid()?;
         let line = json!({
@@ -240,11 +240,11 @@ impl Talks {
             .into_iter()
             .find(|bot| bot.id == id)
             .ok_or(io::ErrorKind::NotFound)?;
-        let files: Vec<_> = bot.sessions.iter().map(|id| self.log(id)).collect();
-        let mut conversation = Conversation::kept(&files)?;
+        let files: io::Result<Vec<_>> = bot.sessions.iter().map(|id| self.log(id)).collect();
+        let mut conversation = Conversation::kept(&files?)?;
         conversation.end_all();
         Ok(Talk {
-            bot,
+            sessions: bot.sessions,
             conversation,
             stage: Stage::Off,
             failure: None,
@@ -255,9 +255,8 @@ impl Talks {
     }
 
     /// The file that Claude Code keeps a conversation in, by its ID there.
-    fn log(&self, session: &str) -> Option<PathBuf> {
-        // There is no folder before the first one.
-        keep::find(&self.0.means.logs, session).ok().flatten()
+    fn log(&self, session: &str) -> io::Result<Option<PathBuf>> {
+        keep::find(&self.0.means.logs, session)
     }
 
     /// Changes something of a Bot, and tells what is different after it.
@@ -340,8 +339,13 @@ impl Talks {
 
         // Claude Code cannot go on with one that it has no file of: it ended
         // before it wrote it, or it deleted it.
-        let sessions = &mut talk.bot.sessions;
-        while sessions.last().is_some_and(|last| self.log(last).is_none()) {
+        let sessions = &mut talk.sessions;
+        while let Some(last) = sessions.last() {
+            // Not when it cannot tell, or the conversation is lost to the user.
+            let file = self.log(last).map_err(|error| error.to_string())?;
+            if file.is_some() {
+                break;
+            }
             sessions.pop();
         }
         let (session, earlier) = match sessions.split_last() {
@@ -407,7 +411,7 @@ impl Talks {
                     return;
                 };
                 self.change(&id, talk, |talk| {
-                    self.happened(talk, happened.event, &|ask_for| {
+                    self.happened(&id, talk, happened.event, &|ask_for| {
                         ask(request(&id, ask_for));
                     })
                 });
@@ -423,7 +427,7 @@ impl Talks {
         }
     }
 
-    fn happened(&self, talk: &mut Talk, event: Event, ask: &dyn Fn(Ask)) -> Vec<Change> {
+    fn happened(&self, id: &str, talk: &mut Talk, event: Event, ask: &dyn Fn(Ask)) -> Vec<Change> {
         match event {
             Event::Started => Vec::new(),
             Event::NotStarted(why) => {
@@ -442,7 +446,7 @@ impl Talks {
                     Some(Says::Idle(idle)) => {
                         talk.busy = !idle;
                         if let Some(session) = session(&line) {
-                            self.is_in(talk, session, idle);
+                            self.is_in(id, talk, session, idle);
                         }
                     }
                     Some(Says::Background(runs)) => talk.background = runs,
@@ -460,12 +464,14 @@ impl Talks {
     /// Notes the conversation down that Claude Code has now, which is another one
     /// after `/clear`. It says one also before anything is said in it, and then
     /// there is nothing to go on with.
-    fn is_in(&self, talk: &mut Talk, session: String, idle: bool) {
-        if talk.bot.sessions.last() == Some(&session) || idle && self.log(&session).is_none() {
+    fn is_in(&self, id: &str, talk: &mut Talk, session: String, idle: bool) {
+        let is_empty = || matches!(self.log(&session), Ok(None));
+        if talk.sessions.last() == Some(&session) || idle && is_empty() {
             return;
         }
-        talk.bot.sessions.push(session);
-        if let Err(error) = self.0.bots.write(&talk.bot) {
+        talk.sessions.push(session);
+        let sessions = talk.sessions.clone();
+        if let Err(error) = self.0.bots.change(id, |bot| bot.sessions = sessions) {
             log::error!("failed to keep what is known of a Bot: {error}");
         }
     }
@@ -559,6 +565,7 @@ mod tests {
     use hako_runner::messages::{Ended, Numbered};
 
     use super::*;
+    use crate::bots::bot::Bot;
     use crate::bots::conversation::{Part, What as Shown};
     use crate::testing::Folder;
 
@@ -580,9 +587,9 @@ mod tests {
     fn outside(sessions: &[&str], claude_code: Result<PathBuf, String>) -> Outside {
         let folder = Folder::new();
         let bots = Bots::new(folder.path());
-        let mut bot = bots.make("Hako", 0).unwrap();
-        bot.sessions = sessions.iter().copied().map(String::from).collect();
-        bots.write(&bot).unwrap();
+        let bot = bots.make("Hako", 0).unwrap();
+        let sessions = sessions.iter().copied().map(String::from).collect();
+        bots.change(&bot.id, |bot| bot.sessions = sessions).unwrap();
         let logs = folder.join("logs");
         fs::create_dir_all(logs.join("-a")).unwrap();
 
@@ -805,12 +812,37 @@ mod tests {
         assert_eq!(start.session, Session::Resume("c".into()));
         assert_eq!(start.keep.unwrap().earlier, ["a", "gone", "b"]);
 
-        // The user clears it.
+        // The user clears it, after another name was given to the Bot.
+        hako.bots
+            .change(&hako.bot.id, |bot| bot.name = "新".into())
+            .unwrap();
         let hear = hako.hears.recv().unwrap();
         hako.state(&hear, "running", "c");
         hako.log("d", "");
         hako.state(&hear, "idle", "d");
         assert_eq!(hako.sessions(), ["a", "gone", "b", "c", "d"]);
+        assert_eq!(hako.bots.all().unwrap().unwrap()[0].name, "新");
+    }
+
+    #[test]
+    fn loses_no_conversation_when_it_cannot_look_for_it() {
+        let hako = ready(&["a"]);
+        hako.log("a", &(answer("a", "a") + "\n"));
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        hear(Said::Over(hako_runner::Over::UnknownMessage));
+
+        let away = hako.folder.join("away");
+        fs::rename(&hako.logs, &away).unwrap();
+        fs::write(&hako.logs, "").unwrap();
+        while hako.told() != Told::Now(State::Failed(Failure::Ended)) {}
+        hako.say("やあ");
+        while hako.told() != Told::Now(State::Failed(Failure::NotReady)) {}
+        fs::remove_file(&hako.logs).unwrap();
+        fs::rename(&away, &hako.logs).unwrap();
+        hako.say("やあ");
+        assert_eq!(hako.start().session, Session::Resume("a".into()));
     }
 
     #[test]

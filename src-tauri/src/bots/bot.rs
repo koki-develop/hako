@@ -9,6 +9,7 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -81,12 +82,15 @@ fn is_variation(char: char) -> bool {
 /// The Bots in the folder `bots` of Hako's data folder.
 pub struct Bots {
     folder: PathBuf,
+    /// One change at a time, so that none is lost.
+    changes: Mutex<()>,
 }
 
 impl Bots {
     pub fn new(data: &Path) -> Bots {
         Bots {
             folder: data.join("bots"),
+            changes: Mutex::default(),
         }
     }
 
@@ -133,10 +137,22 @@ impl Bots {
         Ok(bot)
     }
 
-    /// Writes what is kept of `bot`. The file is always whole: the old one, or
-    /// the new one.
-    pub fn write(&self, bot: &Bot) -> io::Result<()> {
-        let path = self.folder.join(format!("{}.json", bot.id));
+    /// Changes something of the Bot with this ID, and nothing that changed since
+    /// it was last read.
+    pub fn change(&self, id: &str, change: impl FnOnce(&mut Bot)) -> io::Result<()> {
+        let _changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut bot = read(&self.file(id)).map_err(io::Error::other)?;
+        change(&mut bot);
+        self.write(&bot)
+    }
+
+    fn file(&self, id: &str) -> PathBuf {
+        self.folder.join(format!("{id}.json"))
+    }
+
+    /// The file is always whole: the old one, or the new one.
+    fn write(&self, bot: &Bot) -> io::Result<()> {
+        let path = self.file(&bot.id);
         let new = path.with_extension("new");
         let mut file = File::create(&new)?;
         file.write_all(&serde_json::to_vec_pretty(bot)?)?;

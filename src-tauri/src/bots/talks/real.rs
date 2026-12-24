@@ -230,7 +230,7 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
     let sessions = bots.all().unwrap().unwrap().remove(0).sessions;
     assert_eq!(sessions.len(), 2);
     for session in sessions {
-        let file = next.talks.log(&session).unwrap();
+        let file = next.talks.log(&session).unwrap().unwrap();
         let time = file.metadata().unwrap().modified().unwrap();
         let ahead = time.duration_since(SystemTime::now()).unwrap();
         assert!(ahead > Duration::from_secs(360 * 86400), "{ahead:?}");

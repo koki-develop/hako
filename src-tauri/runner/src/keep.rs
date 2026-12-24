@@ -1,7 +1,8 @@
 //! Keeps the conversations of the Bots from being deleted. Claude Code deletes
 //! the ones that nobody went on with for a month, by the time of their files,
 //! whenever one of it runs: the user's own too. It sets the time to now whenever
-//! it writes, so it is moved ahead after that.
+//! it writes, so it is moved ahead after that. The long outputs of commands, which
+//! it has in files of their own for itself to look up, are left to go.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -50,7 +51,13 @@ fn keep(logs: &Path, session: &str) {
 /// folder in `logs` for each folder that a Claude Code worked in.
 pub fn find(logs: &Path, session: &str) -> io::Result<Option<PathBuf>> {
     let name = format!("{session}.jsonl");
-    for folder in fs::read_dir(logs)? {
+    let folders = match fs::read_dir(logs) {
+        Ok(folders) => folders,
+        // Before the first conversation.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    for folder in folders {
         let file = folder?.path().join(&name);
         if file.is_file() {
             return Ok(Some(file));
