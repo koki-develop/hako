@@ -3,7 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import type { AppId } from "../backend";
+import type { AppId, Period } from "../backend";
 
 export function openRepository(): Promise<void> {
   return invoke("open_repository");
@@ -40,4 +40,11 @@ export function removeAppHotkey(id: AppId): Promise<void> {
 // Has Rust look for the apps anew. It says when they have changed.
 export function refreshItems(): Promise<void> {
   return invoke("refresh_items");
+}
+
+// Has the clipboard history keep what is copied for the period, and deletes what is
+// older. When there is any and `mayDelete` does not say that the user wants it
+// gone, nothing is changed: it answers with how many clips there are.
+export function keepClipsFor(period: Period, mayDelete: boolean): Promise<number> {
+  return invoke<number>("keep_clips_for", { period, mayDelete });
 }

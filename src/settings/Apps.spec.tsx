@@ -77,7 +77,13 @@ async function settle() {
 
 async function start() {
   const page = render(
-    <Apps name="アプリ" values={null} change={async () => true} hotkeysChosen={hotkeysChosen} />,
+    <Apps
+      name="アプリ"
+      values={null}
+      change={async () => true}
+      hotkeysChosen={hotkeysChosen}
+      readAgain={async () => {}}
+    />,
   );
   await settle();
   return page;
