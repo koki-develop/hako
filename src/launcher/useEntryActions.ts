@@ -3,7 +3,16 @@ import { useCallback, useRef, useState } from "react";
 // react-doctor-disable-next-line react-doctor/no-flush-sync
 import { flushSync } from "react-dom";
 
-import { hotkeyOfItem, itemActions, type ItemHotkey, type Offer, type TakeAnswer } from "./backend";
+import {
+  actOnItem,
+  hotkeyOfItem,
+  type ItemAction,
+  itemActions,
+  type ItemHotkey,
+  leaveUninstall,
+  type Offer,
+  type TakeAnswer,
+} from "./backend";
 import { ENTER, type Shortcut, WITH_COMMAND } from "./keys";
 import type { Entry } from "./results";
 
@@ -20,6 +29,10 @@ export const ANSWER_ACTIONS: { how: TakeAnswer; name: string; shortcut: Shortcut
 // as long as they are open, whatever the list does under them.
 export type OpenActions = (Item & { actions: Offer[]; hotkey: ItemHotkey | null }) | Answer;
 
+export function hasActions(entry: Entry): boolean {
+  return entry.kind === "answer" || entry.hit.hasActions;
+}
+
 // What can be done with the selected row besides what Enter does. For an item, Rust
 // is asked for it as it is opened.
 export function useEntryActions(selected: Entry | undefined) {
@@ -27,11 +40,15 @@ export function useEntryActions(selected: Entry | undefined) {
   // The row Rust was asked for the actions of, until it answers or something else
   // was done meanwhile.
   const asking = useRef<Entry>(undefined);
+  // Whether the files of an app are looked for, before the launcher turns to them. The
+  // actions stay until then, and do nothing else.
+  const looking = useRef(false);
 
   // The row is gone from the list.
   if (open && open.id !== selected?.id) setOpen(undefined);
 
   async function openFor(entry: Entry) {
+    looking.current = false;
     if (entry.kind === "answer") {
       setOpen(entry);
       return;
@@ -51,5 +68,27 @@ export function useEntryActions(selected: Entry | undefined) {
     setOpen(undefined);
   }, []);
 
-  return { open, isOpening: () => asking.current !== undefined, openFor, close };
+  // Closes them for the user, who then does not want the app uninstalled either.
+  const leave = useCallback(() => {
+    if (looking.current) void leaveUninstall();
+    looking.current = false;
+    close();
+  }, [close]);
+
+  // As it does one, Rust hides the launcher or turns it to another screen, which closes them.
+  function act(id: string, action: ItemAction) {
+    if (looking.current) return;
+    looking.current = action === "uninstall";
+    void actOnItem(id, action);
+  }
+
+  return {
+    open,
+    isOpening: () => asking.current !== undefined,
+    isLooking: () => looking.current,
+    openFor,
+    act,
+    close,
+    leave,
+  };
 }
