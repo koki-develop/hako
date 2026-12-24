@@ -17,7 +17,8 @@ mod imp {
         kCGImageSourceThumbnailMaxPixelSize,
     };
 
-    use crate::clipboard::image::{About, Images, PNG, TIFF, is_whole};
+    use crate::clipboard::image::whole::is_whole;
+    use crate::clipboard::image::{About, Images, PNG, TIFF};
 
     pub struct Mac;
 
@@ -480,14 +481,18 @@ mod tests {
 
     #[test]
     fn tells_an_image_that_broke_off_from_a_whole_one() {
-        // One that macOS reads nothing of when half is missing, and one that it shows.
         for (width, height) in [(20, 40), (1500, 1000)] {
             let image = bitmap(width, height, &srgb()).CGImage().unwrap();
             for form in [PNG, JPEG, "com.compuserve.gif"] {
                 let data = written(&image, form, None).expect(form);
-                assert!(Mac.is_whole_and_upright(&data), "{form}");
-                for length in [data.len() / 2, data.len() - 1] {
-                    assert!(!Mac.is_whole_and_upright(&data[..length]), "{form}");
+                let is_whole = |length| Mac.is_whole_and_upright(&data[..length]);
+                let whole = data.len();
+                assert!(is_whole(whole), "{form}, {width}x{height}");
+                for length in [whole / 2, whole - 1] {
+                    assert!(
+                        !is_whole(length),
+                        "{form}, {width}x{height}, {length} of {whole}"
+                    );
                 }
             }
         }
