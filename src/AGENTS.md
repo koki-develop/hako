@@ -25,6 +25,8 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - Verbs macOS itself uses in its menus stay verbs, such as 開く, 閉じる, 隠す, 取り消す, やり直す, 切り替える, 置き換える, 戻す, 書き出す, 読み込む and ゴミ箱に入れる. So does 押す, for buttons and keys.
 - One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for the one Hako has.
 - Someone who sees the screen for the first time can tell what it is about, and what a button will do. Add a sentence only where they could not without it, and a 「、」 only where the sentence needs it.
+- Name a thing as its screen does. Where a field is not labelled CLAUDE.md, no message about it says so.
+- Ask before an act only where it does harm that cannot be undone, and not where the answer is always the same: who typed a text and pressed 「保存」 is not asked 「上書きしますか？」.
 
 | Not                        | But                              |
 | -------------------------- | -------------------------------- |
