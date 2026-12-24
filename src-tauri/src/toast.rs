@@ -51,8 +51,8 @@ pub fn toast_ready(app: AppHandle) {
     showing(&app).page_ready();
 }
 
-/// Says that something was copied. Once the launcher has hidden: macOS looks for another
-/// window of Hako to give the keyboard to as it does. On the main thread.
+/// Says that something was copied. Once the launcher has hidden, when it hides: macOS
+/// looks for another window of Hako to give the keyboard to as it does. On the main thread.
 pub fn copied(app: &AppHandle) {
     let Some(notice) = showing(app).begin() else {
         log::info!("the page of the notice is not ready, and nothing says that it was copied");

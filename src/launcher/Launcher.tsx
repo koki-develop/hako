@@ -223,7 +223,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     leave();
     stop();
   }, [leave, stop]);
-  const { covered, read } = useCovered(visible, leaveActions);
+  const { covered, read } = useCovered(visible, close);
 
   function openActions(entry: Entry) {
     setResults((current) => ({ ...current, picked: true }));

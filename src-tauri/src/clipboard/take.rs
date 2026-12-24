@@ -323,7 +323,7 @@ fn paste_into_the_launcher(put: &Put, name: &'static str) {
         return;
     }
     match launcher::paste() {
-        Ok(()) => log::info!("pasted {name} into the launcher"),
+        Ok(()) => log::info!("asked the launcher to paste {name}"),
         Err(error) => log::error!("failed to paste {name} into the launcher: {error}"),
     }
 }

@@ -24,9 +24,9 @@ extension Checks {
                     over.minX == launcher.minX + Over.offset.x
                         && over.minY == launcher.minY + Over.offset.y && over.size == Over.size,
                     "it is right of and below the corner of the launcher (\(over), \(launcher))")
+                let under = Accessibility.view(of: hako)?.input
                 try check(
-                    Accessibility.view(of: hako)?.input == "npm ",
-                    "what was typed is still in the launcher")
+                    under == "npm ", "what was typed is still in the launcher (\(under as Any))")
 
                 try await Keyboard.press(.enter)
                 try await Over.waitClosed(hako, "Enter closes the history alone")
@@ -95,7 +95,7 @@ extension Checks {
                     try await waitInput(hako, typed, "the launcher has the keyboard after \(name)")
                 }
                 try await pressOver(hako, listing: ["text-copied"])
-                try check(Over.view(of: hako)?.input == "", "the history starts anew")
+                try await Over.waitShown(hako, "the history starts anew") { $0.input == "" }
                 try await Keyboard.press(.escape)
                 try await Over.waitClosed(hako, "Escape closes the history")
                 try await leave(hako, toHold: "12")
@@ -347,6 +347,13 @@ extension Checks {
                     try shootForOnce("\(name)-over-selected", hako)
                     try await Keyboard.press(.escape)
                     try await Over.waitClosed(hako, "Escape closes the history")
+                    // With more text than the input shows, and the cursor at its end.
+                    try await Keyboard.type(String(repeating: "long text ", count: 12))
+                    try await pressOver(hako, listing: ["two-copied", "one-copied"])
+                    try await pause(.milliseconds(500), while: "the launcher dims")
+                    try shootForOnce("\(name)-over-long", hako)
+                    try await Keyboard.press(.escape)
+                    try await Over.waitClosed(hako, "Escape closes the history")
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher")
                 }
@@ -382,15 +389,29 @@ extension Checks {
                         "the launcher has what was composed once, and no more", in: hako,
                         for: .seconds(1)
                     ) { Accessibility.view(of: hako)?.input == composed }
+                    // A click on the launcher closes it while that is composed too.
                     try await pressOver(hako, listing: ["text-copied"])
-                    try check(Over.view(of: hako)?.input == "", "the history starts anew")
+                    try await Keyboard.type(codes: [40, 0])
+                    try await Over.waitShown(hako, "it is composed in the history again") {
+                        isJapanese($0.input)
+                    }
+                    let launcher = try Launcher.frame(of: hako)
+                    try await Pointer.click(at: CGPoint(x: launcher.minX + 14, y: launcher.midY))
+                    try await Pointer.park()
+                    try await Over.waitClosed(hako, "a click on the launcher closes the history")
+                    try await holds(
+                        "the launcher still has what was composed once", in: hako, for: .seconds(1)
+                    ) { Accessibility.view(of: hako)?.input == composed }
+
+                    try await pressOver(hako, listing: ["text-copied"])
+                    try await holds("the history starts anew", in: hako, for: .seconds(1)) {
+                        Over.view(of: hako)?.input == ""
+                    }
                     try await Keyboard.press(.enter)
                     try await waitInput(hako, composed + "text-copied", "it is pasted after it")
-                    try await Keyboard.press(.escape)
-                    try await Launcher.waitHidden(hako, "Escape hides the launcher")
                 }
-                try await Keyboard.type("2")
-                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard back")
+                // With what the keyboard typed with before, in the app that gets it back.
+                try await leave(hako, toHold: "12")
             }
         }
     }

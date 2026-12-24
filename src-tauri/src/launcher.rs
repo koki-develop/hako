@@ -508,7 +508,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
         let asked = turns(app).show(screen, false);
         act(app, asked);
     }
-    clipboard::over::make(app);
+    clipboard::over::make_later(app);
 }
 
 /// Hides the launcher when the webview asks, which it does on Escape.

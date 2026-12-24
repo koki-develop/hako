@@ -48,7 +48,7 @@ pub struct State {
 /// launcher's page has drawn, so that this page does not load beside it. The window is
 /// made without focus, as Tauri would bring Hako to the front otherwise, so the page is
 /// given its keyboard here: the panel takes it over with the page.
-pub fn make(app: &AppHandle) {
+fn make(app: &AppHandle) {
     let made = WebviewWindowBuilder::from_config(app, windows::config(app, WINDOW_LABEL))
         .and_then(WebviewWindowBuilder::build)
         .and_then(|window| AsRef::<Webview>::as_ref(&window).set_focus());
@@ -58,6 +58,22 @@ pub fn make(app: &AppHandle) {
     }
     let handle = app.clone();
     PANEL.make(app, move |how| left(&handle, how));
+}
+
+/// Makes it once the launcher, which may show in this turn, is on the screen.
+pub fn make_later(app: &AppHandle) {
+    a_turn_later(app, make);
+}
+
+/// Off the main thread and back, which is after what the main thread does now.
+fn a_turn_later(app: &AppHandle, what: impl FnOnce(&AppHandle) + Send + 'static) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let app = handle.clone();
+        if let Err(error) = handle.run_on_main_thread(move || what(&app)) {
+            log::error!("failed to go on with the history over the launcher: {error}");
+        }
+    });
 }
 
 /// The page listens.
@@ -192,17 +208,8 @@ fn left(app: &AppHandle, how: Left) {
     };
     match how {
         Left::ForNoApp => launcher::hide(app),
-        Left::ForAnApp => {
-            let handle = app.clone();
-            // Off the main thread and back, as macOS is still giving the keyboard.
-            std::thread::spawn(move || {
-                let app = handle.clone();
-                let asked = handle.run_on_main_thread(move || left_for_a_window(&app, round));
-                if let Err(error) = asked {
-                    log::error!("failed to close the history over the launcher: {error}");
-                }
-            });
-        }
+        // macOS is still giving the keyboard.
+        Left::ForAnApp => a_turn_later(app, move |app| left_for_a_window(app, round)),
     }
 }
 

@@ -21,7 +21,12 @@ public enum InputSource {
     /// shows.
     public static func withJapanese(_ body: () async throws -> Void) async throws {
         if !FileManager.default.fileExists(atPath: savedFile.path) {
-            try Data(try await current().utf8).write(to: savedFile)
+            // What it types with now, then what this turns on.
+            var saved = [try await current()]
+            for name in [method, japanese] {
+                if !(await isOn(name)) { saved.append(name) }
+            }
+            try Data(saved.joined(separator: "\n").utf8).write(to: savedFile)
         }
         let result: Result<Void, any Error>
         do {
@@ -34,11 +39,36 @@ public enum InputSource {
         try result.get()
     }
 
-    /// Puts back what the keyboard typed with before a check changed it.
+    /// Puts back what the keyboard typed with before a check changed it, and turns off
+    /// what the check turned on.
     public static func restore() async throws {
         guard let saved = try? String(contentsOf: savedFile, encoding: .utf8) else { return }
-        try await choose(saved, turningOn: [])
+        let names = saved.split(separator: "\n").map(String.init)
+        guard let before = names.first else { return }
+        try await choose(before, turningOn: [])
+        let turnedOn = Array(names.dropFirst())
+        await MainActor.run {
+            for name in turnedOn.reversed() {
+                if let source = source(name) { TISDisableInputSource(source) }
+            }
+        }
         try FileManager.default.removeItem(at: savedFile)
+    }
+
+    /// Whether macOS has it among what the user can choose.
+    private static func isOn(_ name: String) async -> Bool {
+        await MainActor.run {
+            let filter = [kTISPropertyInputSourceID as String: name] as CFDictionary
+            let on = TISCreateInputSourceList(filter, false).takeRetainedValue() as NSArray
+            return on.count > 0
+        }
+    }
+
+    /// What macOS has by that name, turned on or not.
+    @MainActor private static func source(_ name: String) -> TISInputSource? {
+        let filter = [kTISPropertyInputSourceID as String: name] as CFDictionary
+        let all = TISCreateInputSourceList(filter, true).takeRetainedValue() as NSArray
+        return (all as? [TISInputSource])?.first
     }
 
     /// The name of what the keyboard types with now.
@@ -57,9 +87,7 @@ public enum InputSource {
     private static func choose(_ name: String, turningOn others: [String]) async throws {
         let status: OSStatus? = await MainActor.run {
             for other in others + [name] {
-                let filter = [kTISPropertyInputSourceID as String: other] as CFDictionary
-                let all = TISCreateInputSourceList(filter, true).takeRetainedValue()
-                guard let source = (all as? [TISInputSource])?.first else { return nil }
+                guard let source = source(other) else { return nil }
                 let turnedOn = TISEnableInputSource(source)
                 guard turnedOn == noErr else { return turnedOn }
                 if other == name { return TISSelectInputSource(source) }
