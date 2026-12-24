@@ -1356,6 +1356,50 @@ fn offers_the_commands_and_skills_there_are_also_new_ones() {
     assert!(question.contains("This is another."), "{question}");
 }
 
+/// Says how long it takes until a skill is offered that is added this long after the first.
+#[test]
+#[ignore = "a try"]
+#[expect(clippy::print_stderr, reason = "a try")]
+fn tries_when_a_new_skill_is_offered() {
+    for wait in [0, 200, 1000, 3000] {
+        let (folder, _, _, bot, claude_code) = ready();
+        let skill = |name: &str| {
+            let skill = folder.join(format!("home/.claude/skills/{name}/SKILL.md"));
+            fs::create_dir_all(skill.parent().unwrap()).unwrap();
+            fs::write(
+                skill,
+                format!("---\ndescription: 書く\n---\nThis is {name}."),
+            )
+            .unwrap();
+        };
+        let start = std::time::Instant::now();
+        skill("first");
+        let hako = hako(&folder, &bot, &claude_code);
+        let idle = start.elapsed();
+        let offered = |name: &str| {
+            let since = std::time::Instant::now();
+            while since.elapsed() < Duration::from_secs(20) {
+                let commands = hako.talks.commands(&hako.bot);
+                if commands.find("", true).iter().any(|it| it.name == name) {
+                    return Some(since.elapsed());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            None
+        };
+        let first = offered("first");
+        std::thread::sleep(Duration::from_millis(wait));
+        skill("another");
+        let another = offered("another");
+        skill("third");
+        let third = offered("third");
+        let after = offered("another").is_some();
+        eprintln!(
+            "TRY wait={wait} idle={idle:?} first={first:?} another={another:?} third={third:?} another_after={after}"
+        );
+    }
+}
+
 /// An image of 30x20 and one of 40x20.
 const IMAGES: [&str; 2] = [
     "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIUlEQVR4nGP8z0ArwEQzk0eNHjV61OhRo0eNHjWahkYDAKmaASfq+1XNAAAAAElFTkSuQmCC",

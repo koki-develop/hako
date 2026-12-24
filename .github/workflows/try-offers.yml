@@ -1,0 +1,42 @@
+name: Try offers
+
+on:
+  push:
+    branches:
+      - claude/bots-offers-try-gsldy8
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: |
+          version="$(sed -n 's/^const VERSION: &str = "\(.*\)";$/\1/p' src/bots/claude_code.rs)"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/claude" \
+            "https://downloads.claude.ai/claude-code-releases/$version/darwin-arm64/claude"
+          chmod +x "$RUNNER_TEMP/claude"
+          export HAKO_CLAUDE_CODE="$RUNNER_TEMP/claude" RUST_BACKTRACE=1
+          cargo build --package hako-runner
+          cargo test --lib --no-run
+          for round in 1 2 3; do
+            echo "ROUND $round"
+            cargo test --lib tries_when_a_new_skill -- --ignored --nocapture 2>&1 | grep -E "TRY|panicked|test result" || true
+          done
+          for round in 1 2 3 4 5; do
+            echo "ALONE $round"
+            cargo test --lib offers_the_commands -- --ignored 2>&1 | grep -E "real.rs:|panicked|test result" || true
+          done
+        working-directory: src-tauri
