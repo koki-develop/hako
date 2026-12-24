@@ -54,5 +54,5 @@ export function Workers({ name, workers, open, onOpen }: WorkersProps) {
 
 // Whether something goes on, of a worker or of all that a Bot has.
 export function Runs({ runs }: { runs: boolean }) {
-  return runs ? <Spinner label="動作中" /> : <RestMark label="停止中" />;
+  return runs ? <Spinner label="実行中" /> : <RestMark label="停止中" />;
 }

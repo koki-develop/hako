@@ -990,7 +990,7 @@ test("says in the list what each Bot does and whether there is something new", a
   expect(screen.queryByRole("img")).toBeNull();
   news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork: true }) });
   await settle();
-  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "実行中" })).toBeTruthy();
   const says = "見つけた a です";
   news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { unread: true, says }) });
   await settle();
@@ -1215,7 +1215,7 @@ test("says why the conversation is not shorter, and that it was cleared", async 
   expect(said).toEqual([
     "コンテキストを圧縮できませんでした。API Error: 500",
     "/clear",
-    "会話をクリアしました",
+    "会話をリセットしました",
   ]);
 });
 
@@ -1570,7 +1570,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain(
-    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n動いているワーカーも止まります。",
+    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
   );
   // Return is for no button, and Escape does not stop the Bot too.
   expect(document.activeElement).toBe(dialog());
@@ -2137,7 +2137,7 @@ test("shows the workers of a Bot below it, or what they do in its place", async 
   const fold = screen.getByRole("button", { name: "Hako のワーカーを表示", expanded: false });
   expect(screen.queryByRole("list", { name: "Hako のワーカー" })).toBeNull();
   // One of them is enough.
-  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "実行中" })).toBeTruthy();
   await has([LOGIN], { expanded: false });
   expect(screen.getByRole("img", { name: "停止中" })).toBeTruthy();
   await has([LOGIN, TESTS], { expanded: false, unread: true });
@@ -2152,7 +2152,7 @@ test("shows the workers of a Bot below it, or what they do in its place", async 
   const items = [...document.querySelectorAll(".workers li")];
   expect(items.map(({ textContent }) => textContent)).toEqual([LOGIN.title, TESTS.title]);
   const signs = screen.getAllByRole("img").map((sign) => sign.getAttribute("aria-label"));
-  expect(signs).toEqual(["未読", "停止中", "動作中"]);
+  expect(signs).toEqual(["未読", "停止中", "実行中"]);
 });
 
 test("the conversation with a worker is as the one with a Bot", async () => {

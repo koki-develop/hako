@@ -341,7 +341,7 @@ fn failed_to_update(version: &str, error: &str) -> Dialog {
 fn failed_to_open(error: &str) -> Dialog {
     log::error!("failed to open the newer Hako: {error}");
     Dialog {
-        title: "Hako を開き直せませんでした".to_owned(),
+        title: "Hako を再起動できませんでした".to_owned(),
         message: "メニューバーの Hako からもう一度「アップデート」を選んでください。".to_owned(),
         accept: "OK",
         decline: None,
