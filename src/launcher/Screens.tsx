@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { loaded } from "../loaded";
 import {
   firstClips,
   launcherTurned,
@@ -15,7 +16,6 @@ import {
 import { Clipboard } from "./clipboard/Clipboard";
 import type { First } from "./clipboard/useWhole";
 import Launcher, { type LauncherHandle } from "./Launcher";
-import { loaded } from "./loaded";
 import { type FirstUninstall, Uninstall } from "./uninstall/Uninstall";
 import { sizeOf } from "./windowSize";
 

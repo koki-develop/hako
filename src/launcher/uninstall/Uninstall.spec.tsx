@@ -56,6 +56,7 @@ beforeEach(() => {
               lacksPermission: false,
               opens: true,
               hasActions: true,
+              hotkey: null,
             })),
             complete: true,
             calculation: { state: "other" },

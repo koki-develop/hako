@@ -3,17 +3,19 @@ import Foundation
 import ImageIO
 
 /// One frame of the whole screen in grey, at half its size.
-struct Still {
+public struct Still: Sendable {
     /// Points of the screen to a pixel, each way.
     static let scale = 2
 
     let time: Double
+    let cameAt: Double
     let width: Int
     let height: Int
     let pixels: [UInt8]
 
     init(_ frame: ScreenFrame) {
         time = frame.time
+        cameAt = frame.cameAt
         width = frame.width
         height = frame.height
         var pixels = [UInt8](repeating: 255, count: width * height)
@@ -81,8 +83,11 @@ public struct GreyPicture: Sendable {
 /// top of it (the input) and the bottom of it (the last rows) stand out from
 /// the white desktop behind it, how many edges of letters and icons it has,
 /// its average grey, and the picture of it.
-public struct ShowLook: Sendable, CustomStringConvertible {
+public struct ShowLook: Sendable, CustomStringConvertible, FilmedFrame {
     public let time: Double
+    public let cameAt: Double
+    /// The place it was measured in, in points.
+    let place: CGRect
     public let top: Bool
     public let bottom: Bool
     public let edges: Int
@@ -90,9 +95,12 @@ public struct ShowLook: Sendable, CustomStringConvertible {
     public let picture: GreyPicture
 
     public init(
-        time: Double, top: Bool, bottom: Bool, edges: Int, grey: Int, picture: GreyPicture
+        time: Double, cameAt: Double, place: CGRect, top: Bool, bottom: Bool, edges: Int,
+        grey: Int, picture: GreyPicture
     ) {
         self.time = time
+        self.cameAt = cameAt
+        self.place = place
         self.top = top
         self.bottom = bottom
         self.edges = edges
@@ -105,8 +113,8 @@ public struct ShowLook: Sendable, CustomStringConvertible {
 
     public var description: String {
         String(
-            format: "%.3f top %@ bottom %@ edges %d grey %d", time, "\(top)", "\(bottom)", edges,
-            grey)
+            format: "%.3f (came %.3f) top %@ bottom %@ edges %d grey %d", time, cameAt,
+            "\(top)", "\(bottom)", edges, grey)
     }
 
     /// The launcher stands out from the white desktop where its average grey is
@@ -116,10 +124,11 @@ public struct ShowLook: Sendable, CustomStringConvertible {
     /// Films the screen while `body` runs, and measures each frame that changed
     /// where `body` says the launcher is, in points. Where it shows is not known
     /// beforehand, so whole frames are kept until then.
-    public static func film(while body: () async throws -> CGRect) async throws -> [ShowLook] {
+    public static func film(
+        while body: (Film<Still>) async throws -> CGRect
+    ) async throws -> [ShowLook] {
         let (stills, launcher) = try await Film.take(
-            "the film", scale: Still.scale, keep: Still.init
-        ) { _ in try await body() }
+            "the film", scale: Still.scale, keep: Still.init, while: body)
         return stills.map { measure($0, in: launcher) }
     }
 
@@ -146,7 +155,8 @@ public struct ShowLook: Sendable, CustomStringConvertible {
         }
         guard right > left + 1, bottom > top + 30 else {
             return ShowLook(
-                time: still.time, top: false, bottom: false, edges: 0, grey: 255,
+                time: still.time, cameAt: still.cameAt, place: launcher, top: false,
+                bottom: false, edges: 0, grey: 255,
                 picture: GreyPicture(width: 0, height: 0, pixels: []))
         }
         var edges = 0
@@ -165,8 +175,9 @@ public struct ShowLook: Sendable, CustomStringConvertible {
             width: columns.count, height: bottom - top,
             pixels: (top..<bottom).flatMap { y in columns.map { x in UInt8(grey(x, y)) } })
         return ShowLook(
-            time: still.time, top: band(top + 4, top + 26), bottom: band(bottom - 26, bottom - 4),
-            edges: edges, grey: sum / max(count, 1), picture: picture)
+            time: still.time, cameAt: still.cameAt, place: launcher,
+            top: band(top + 4, top + 26), bottom: band(bottom - 26, bottom - 4), edges: edges,
+            grey: sum / max(count, 1), picture: picture)
     }
 }
 
@@ -233,6 +244,26 @@ public struct FirstShowVerdict {
                 + " first at \(first), \(first.picture.unlike(settled.picture)) pixels unlike"
                 + " how it settled with \(settled.edges) edges"
         ]
+    }
+
+    /// What a check that found something wrong says: what that is, and the frames
+    /// that tell why, as the pictures of a failed check are not at hand to all who
+    /// read its log. Nothing when nothing is wrong.
+    public func failure(of window: String = "the launcher") -> String? {
+        let problems = problems(of: window)
+        if problems.isEmpty { return nil }
+        let shown = shown
+        let few = shown.prefix(12)
+        var film = looks.ending
+        if !shown.isEmpty {
+            film +=
+                "; \(shown.count) with \(window)"
+                + (few.count < shown.count ? ", the first \(few.count): " : ": ")
+                + Self.summary(Array(few))
+        } else if let place = looks.last?.place {
+            film += "; none with \(window), looked for at \(place)"
+        }
+        return problems.joined(separator: "; ") + " (\(film))"
     }
 
     /// Each frame, one a line.

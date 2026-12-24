@@ -8,6 +8,7 @@ import {
   type How,
   type InUse,
   removeHotkey,
+  removeHotkeyOf,
   replaceHotkey,
   stopChoosingHotkey,
 } from "./backend";
@@ -23,13 +24,12 @@ export type Choosing = {
   stop: () => void;
   // Takes the keys from the action that has them.
   replace: () => void;
-  // Leaves the action without a hotkey.
-  remove: () => void;
+  // Leaves the action without a hotkey, also when none is being chosen.
+  remove: () => Promise<void>;
 };
 
 const stop = () => void stopChoosingHotkey();
 const replace = () => void replaceHotkey();
-const remove = () => void removeHotkey();
 
 // Choosing the hotkey of an action by pressing it. Rust hears the keys and says
 // how it ended. The page going away ends it too. `onEnded` gets what the hotkeys
@@ -55,6 +55,16 @@ export function useChoosing(
     setChoosing(false);
     setInUse(null);
     return ended?.how;
+  }, [action, onEnded]);
+
+  const remove = useCallback(async () => {
+    // Choosing ends with it, and that says what the hotkeys are.
+    if (waiting.current) {
+      await removeHotkey();
+      return;
+    }
+    const hotkeys = await removeHotkeyOf(action).catch(() => null);
+    if (hotkeys) await onEnded(hotkeys);
   }, [action, onEnded]);
 
   useEffect(
