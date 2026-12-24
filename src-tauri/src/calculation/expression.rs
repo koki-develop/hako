@@ -81,7 +81,7 @@ const DEEPEST: usize = 12;
 const MOST_ROOT_DIGITS: f64 = 5.0;
 
 /// How many parentheses may be in each other in a power with decimals, which has one
-/// for each of them. An answer of Hako has nine or fewer.
+/// for each decimal. A twelfth as Hako answers it, 0.08333333333, has eleven.
 const DEEPEST_POWER: usize = 14;
 
 /// About the largest number, past what an answer has room for.
