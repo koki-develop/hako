@@ -24,6 +24,7 @@ extension Checks {
                 saying: "はい、わかりました。",
                 uses: [
                     use("push して", "Bash", push),
+                    use("もう一度 push", "Bash", push),
                     use("打った文字も消して", "AskUserQuestion", asked),
                     use("画像も検索したい", "EnterPlanMode", "{}"),
                     use("画像も検索したい", "Write", write),
@@ -118,6 +119,15 @@ extension Checks {
                 try await say(3, "2つ頼んで", "ワーカーがコマンドの実行の許可を求めています")
                 try await Task.sleep(for: .seconds(4))
                 try await both("ask-wait", hako)
+
+                try await say(0, "もう一度 push して", "このコマンドの実行を許可しますか？")
+                try killClaudeCode()
+                try await seen("異常終了しました", hako)
+                try await both("fail-broke", hako)
+                try breakSettings()
+                try await press("再開")
+                try await seen("permissions.allow", hako)
+                try await both("fail-settings", hako)
                 print("TEXTS \(BotsWindow.texts(in: hako).suffix(40))")
             }
         }
@@ -127,6 +137,30 @@ extension Checks {
 private func listens(_ hako: Hako) async throws {
     try await Record.wait(
         for: "Hako listens for Option+Space", in: hako, lines: "registered the global hotkeys")
+}
+
+private func seen(_ words: String, _ hako: Hako) async throws {
+    try await wait(
+        for: "\(words) shows", in: hako, seen: "\(BotsWindow.texts(in: hako).suffix(20))"
+    ) { BotsWindow.texts(in: hako).contains { $0.contains(words) } }
+    try await Pointer.park()
+    try await Task.sleep(for: .seconds(1))
+}
+
+/// Every Claude Code that Hako started.
+private func killClaudeCode() throws {
+    let kill = Process()
+    kill.executableURL = URL(filePath: "/usr/bin/pkill")
+    kill.arguments = ["-9", "-f", "stream-json"]
+    try kill.run()
+    kill.waitUntilExit()
+}
+
+private func breakSettings() throws {
+    let file = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: ".claude/settings.json")
+    let broken = #"{"permissions":{"allow":"Bash(ls *)","defaultMode":"always"}}"#
+    try Data(broken.utf8).write(to: file)
 }
 
 private func open(_ hako: Hako) async throws {
