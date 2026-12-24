@@ -41,6 +41,8 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
   }, [last]);
 
   const onKeyDown = (event: KeyboardEvent, at: number) => {
+    // One of the buttons, which VoiceOver can go to, has it.
+    if (event.target !== event.currentTarget && ["Enter", " "].includes(event.key)) return;
     const step = selectionStep(event);
     const { id } = queue[at];
     if (step !== 0) {
@@ -72,6 +74,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
         </button>
       </div>
       <ul ref={list} role="list" data-long={queue.length > 5} onBlur={onBlur}>
+        {/* The next one is under the pointer by the second click of a double click. */}
         {queue.map(({ id, text }, at) => (
           // Has the keyboard as a whole, with a key for each of its buttons.
           // react-doctor-disable-next-line react-doctor/no-noninteractive-element-interactions
@@ -80,7 +83,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
             tabIndex={-1}
             aria-label={text}
             onMouseDown={keepKeyboard}
-            onFocus={() => onSelect(id)}
+            onFocus={({ target, currentTarget }) => target === currentTarget && onSelect(id)}
             onKeyDown={(event) => onKeyDown(event, at)}
           >
             <span>{text}</span>
@@ -88,14 +91,19 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
               type="button"
               tabIndex={-1}
               aria-label="入力欄に戻す"
-              onClick={() => onBack(id)}
+              onClick={({ detail }) => detail < 2 && onBack(id)}
             >
               <BackMark />
               <span className="tip" aria-hidden="true">
                 入力欄に戻す
               </span>
             </button>
-            <button type="button" tabIndex={-1} aria-label="取り下げる" onClick={() => onDrop(id)}>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="取り下げる"
+              onClick={({ detail }) => detail < 2 && onDrop(id)}
+            >
               <CrossMark />
             </button>
           </li>

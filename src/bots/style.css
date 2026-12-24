@@ -1248,7 +1248,8 @@ main[data-empty="true"] .composer::before {
 
 /* Grows up to eight lines, and scrolls then. */
 .ProseMirror {
-  max-height: calc(8 * 27px);
+  /* All of the queue is in the window with it, however low that is. */
+  max-height: min(calc(8 * 27px), calc(100vh - 340px));
   outline: 0;
   overflow-y: auto;
   overflow-wrap: anywhere;
