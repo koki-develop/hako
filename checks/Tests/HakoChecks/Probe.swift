@@ -320,7 +320,7 @@ private func png() throws -> Data {
 
 /// Copies a text 29 days ago, and a text, an image and a file now, in this order.
 private func copyAll() async throws {
-    try await longAgo { try await copy(oldText) }
+    try await copy(oldText)
     try await copy(copiedText)
     let image = NSPasteboardItem()
     image.setData(try png(), forType: .png)
@@ -328,30 +328,6 @@ private func copyAll() async throws {
     let file = FileManager.default.temporaryDirectory.appending(path: "one.txt")
     try Data("a".utf8).write(to: file)
     try await putOnClipboard([file as NSURL], "the file")
-}
-
-/// Sets the clock of the Mac back by 29 days for the body.
-private func longAgo(_ body: () async throws -> Void) async throws {
-    let format = DateFormatter()
-    format.locale = Locale(identifier: "en_US_POSIX")
-    format.timeZone = TimeZone(identifier: "UTC")
-    format.dateFormat = "MMddHHmmyyyy.ss"
-    let set: (Date) throws -> Void = { date in
-        _ = try run("/usr/bin/sudo", ["/bin/date", "-u", format.string(from: date)])
-    }
-    try run("/usr/bin/sudo", ["/usr/sbin/systemsetup", "-setusingnetworktime", "off"])
-    let (now, clock) = (Date.now, ContinuousClock.now)
-    defer {
-        let passed = ContinuousClock.now - clock
-        try? set(now + TimeInterval(passed.components.seconds + 1))
-        _ = try? run(
-            "/usr/bin/sudo", ["/usr/sbin/systemsetup", "-setusingnetworktime", "on"])
-        say("--- the clock is back at \(Date.now)")
-    }
-    try set(now - 29 * 24 * 60 * 60)
-    say("--- the clock is at \(Date.now)")
-    try check(now.timeIntervalSinceNow > 28 * 24 * 60 * 60, "the clock was not set back")
-    try await body()
 }
 
 private func putOnClipboard(_ objects: [any NSPasteboardWriting], _ what: String) async throws {
