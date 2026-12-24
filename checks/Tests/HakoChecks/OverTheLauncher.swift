@@ -403,10 +403,19 @@ extension Checks {
                         "the launcher still has what was composed once", in: hako, for: .seconds(1)
                     ) { Accessibility.view(of: hako)?.input == composed }
 
+                    // What was composed there is gone: a, alone, is what the history has.
                     try await pressOver(hako, listing: ["text-copied"])
-                    try await holds("the history starts anew", in: hako, for: .seconds(1)) {
-                        Over.view(of: hako)?.input == ""
+                    try await Keyboard.type(codes: [0])
+                    try await Over.waitShown(hako, "the history composes anew") {
+                        $0.input == "あ"
                     }
+                    try await holds("and no more than that", in: hako, for: .seconds(1)) {
+                        Over.view(of: hako)?.input == "あ"
+                    }
+                    try await pressHistory()
+                    try await Over.waitClosed(hako, "Shift+Command+V closes the history again")
+
+                    try await pressOver(hako, listing: ["text-copied"])
                     try await Keyboard.press(.enter)
                     try await waitInput(hako, composed + "text-copied", "it is pasted after it")
                 }
