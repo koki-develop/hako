@@ -11,8 +11,8 @@ use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEve
 
 use crate::apps::uninstall;
 use crate::panel::{Left, Panel};
-use crate::placement::{self, Point};
-use crate::{clipboard, displays, hotkey, items, system, windows};
+use crate::placement::{self, Frame, Point};
+use crate::{clipboard, displays, hotkey, items, system, toast, windows};
 use readiness::{Readiness, Show};
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
@@ -25,6 +25,7 @@ pub const WINDOW_LABEL: &str = "launcher";
 const PANEL: Panel = Panel {
     label: WINDOW_LABEL,
     above_floating: 2,
+    takes_keyboard: true,
 };
 
 /// Tells the webview the launcher has just been shown, so it focuses the input,
@@ -278,6 +279,11 @@ pub fn is_visible() -> Option<bool> {
         .ok()
 }
 
+/// Where the launcher is, or was when it hid. Called on the main thread.
+pub fn frame() -> Result<Frame, String> {
+    PANEL.frame()
+}
+
 /// Whether the user sees the launcher, or it cannot be told: while its page draws
 /// out of sight, its panel is on the screen as well. Called on the main thread.
 pub fn is_seen(app: &AppHandle) -> bool {
@@ -484,6 +490,7 @@ pub fn unhide(app: &AppHandle) {
 
 fn try_show(app: &AppHandle) -> Result<(), String> {
     platform::stay();
+    toast::stop(app);
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;
@@ -496,7 +503,7 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
 
 /// Puts the launcher where it shows: on the display under the cursor.
 fn place(app: &AppHandle) -> Result<(), String> {
-    let width = PANEL.width()?;
+    let width = PANEL.frame()?.width;
     let position = position(app, width).map_err(|error| error.to_string())?;
     match position {
         Some(point) => PANEL.place(point.x, point.y),

@@ -289,7 +289,9 @@ extension Checks {
                 try await Keyboard.press(.down)
                 try await Keyboard.chord(.enter, .maskCommand)
                 try await Launcher.waitHidden(hako, "Command+Enter hides the launcher")
+                try await Notice.waitShown(hako, "a notice says that it was copied")
                 try check(onClipboard() == "one-copied", "it is on the clipboard")
+                try await Notice.waitGone(hako, "the notice goes away")
                 try await Keyboard.type("2")
                 try await TextEdit.wait(toHold: "12", in: hako, "nothing is pasted")
 
@@ -297,6 +299,9 @@ extension Checks {
                 try await Keyboard.press(.down)
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "12two-copied", in: hako, "the second is pasted")
+                try await holds("no notice shows for it", in: hako, for: .seconds(1)) {
+                    Notice.onScreen(of: hako) == nil
+                }
                 try await openHistory(hako, listing: ["two-copied", "one-copied"])
             }
         }
@@ -472,7 +477,7 @@ private func waitAsked(_ hako: Hako, _ why: String) async throws {
 }
 
 /// Starts Hako in the background, and waits until its history is open.
-private func withHistory(
+func withHistory(
     allowed: Bool = true, remembering: Bool = false, start: Start = .opened,
     _ body: (Hako) async throws -> Void
 ) async throws {
@@ -519,9 +524,14 @@ private func chooseHistory(_ hako: Hako) async throws {
 }
 
 /// Has the launcher convert 10 inches, which selects the answer.
-private func calculate(_ hako: Hako) async throws {
+func calculate(_ hako: Hako) async throws {
     try await Keyboard.optionSpace()
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+    try await typeCalculation(hako)
+}
+
+/// Types it in the launcher that shows.
+func typeCalculation(_ hako: Hako) async throws {
     try await Keyboard.type("10 inch to cm")
     try await waitView(hako, "the answer is in the first row, and selected") {
         $0.input == "10 inch to cm" && $0.selected == "25.4 cm"
@@ -563,7 +573,7 @@ func waitListed(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
 }
 
 /// Puts it on the clipboard as an app does, and waits until Hako has read it.
-private func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
+func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
     NSPasteboard.general.clearContents()
     try check(NSPasteboard.general.writeObjects(try objects()), "nothing was copied")
     try await pause(.seconds(1.5), while: "Hako reads what was copied")

@@ -6,17 +6,18 @@ mod imp {
     use std::collections::HashMap;
     use std::ptr::NonNull;
     use std::rc::Rc;
+    use std::time::Duration;
 
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject};
-    use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+    use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
-        NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventMask,
-        NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSPanel, NSResponder,
-        NSRunningApplication, NSScreen, NSUserInterfaceItemIdentification, NSView, NSWindow,
-        NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowDidResignKeyNotification,
-        NSWindowStyleMask,
+        NSAnimatablePropertyContainer, NSAnimationContext, NSApplicationActivationPolicy,
+        NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
+        NSFloatingWindowLevel, NSPanel, NSResponder, NSRunningApplication, NSScreen,
+        NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowAnimationBehavior,
+        NSWindowCollectionBehavior, NSWindowDidResignKeyNotification, NSWindowStyleMask,
     };
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{
@@ -29,6 +30,7 @@ mod imp {
     use tauri::WebviewWindow;
 
     use crate::panel::{Left, Owner, Panel, keeps_from_the_menu, left_by_click};
+    use crate::placement::Frame;
     use crate::system::listed;
 
     /// `kCGMainMenuWindowLevel` and `kCGStatusWindowLevel`.
@@ -36,18 +38,19 @@ mod imp {
     const MENU_BAR_ICON_LAYER: i64 = 25;
 
     define_class!(
-        // SAFETY: NSPanel asks nothing of a subclass, and this one has no
-        // state and does not implement Drop.
+        // SAFETY: NSPanel asks nothing of a subclass, and this one does not
+        // implement Drop.
         #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
         #[thread_kind = MainThreadOnly]
         #[name = "HakoPanel"]
+        #[ivars = Ivars]
         struct KeyPanel;
 
         impl KeyPanel {
-            /// A window without a title bar takes no keyboard otherwise.
+            /// A window without a title bar takes no keyboard by itself.
             #[unsafe(method(canBecomeKeyWindow))]
             fn can_become_key_window(&self) -> bool {
-                true
+                self.ivars().takes_keyboard
             }
 
             /// The main window is the one the user works in, which a panel
@@ -68,6 +71,10 @@ mod imp {
             }
         }
     );
+
+    struct Ivars {
+        takes_keyboard: bool,
+    }
 
     fn is_kept(event: &NSEvent) -> bool {
         let modifiers = event.modifierFlags()
@@ -139,7 +146,9 @@ mod imp {
                 .contentView()
                 .ok_or_else(|| format!("the window of the {} has no content view", self.label))?;
 
-            let panel = KeyPanel::alloc(mtm).set_ivars(());
+            let panel = KeyPanel::alloc(mtm).set_ivars(Ivars {
+                takes_keyboard: self.takes_keyboard,
+            });
             // SAFETY: this is the initializer NSPanel inherits from NSWindow, with
             // arguments of the types it takes.
             let panel: Retained<KeyPanel> = unsafe {
@@ -277,20 +286,36 @@ mod imp {
             })
         }
 
-        /// How wide the panel is, in points.
-        pub fn width(self) -> Result<f64, String> {
-            self.with(|made| made.panel.frame().size.width)
+        /// Has the panel get as clear as `alpha` says within that time, from how clear
+        /// it is now, in the place of what was changing that.
+        pub fn fade(self, alpha: f64, within: Duration) -> Result<(), String> {
+            self.with(|made| {
+                let window: &NSWindow = &made.panel;
+                NSAnimationContext::beginGrouping();
+                NSAnimationContext::currentContext().setDuration(within.as_secs_f64());
+                window.animator().setAlphaValue(alpha);
+                NSAnimationContext::endGrouping();
+            })
+        }
+
+        /// Where the panel is, in points from the top left corner of the primary display.
+        pub fn frame(self) -> Result<Frame, String> {
+            let primary = primary_height()?;
+            self.with(|made| {
+                let frame = made.panel.frame();
+                Frame {
+                    x: frame.origin.x,
+                    y: primary - frame.origin.y - frame.size.height,
+                    width: frame.size.width,
+                    height: frame.size.height,
+                }
+            })
         }
 
         /// Puts the top left corner of the panel at a point, counted from the top
         /// left corner of the primary display. macOS counts from its bottom left.
         pub fn place(self, x: f64, y: f64) -> Result<(), String> {
-            let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
-            let primary = NSScreen::screens(mtm)
-                .firstObject()
-                .ok_or("no display is connected")?
-                .frame();
-            let point = NSPoint::new(x, primary.size.height - y);
+            let point = NSPoint::new(x, primary_height()? - y);
             self.with(|made| made.panel.setFrameTopLeftPoint(point))
         }
 
@@ -322,6 +347,15 @@ mod imp {
                 }
             })
         }
+    }
+
+    /// How tall the primary display is, which macOS counts from the bottom of.
+    fn primary_height() -> Result<f64, String> {
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        let primary = NSScreen::screens(mtm)
+            .firstObject()
+            .ok_or("no display is connected")?;
+        Ok(primary.frame().size.height)
     }
 
     /// Calls `left` on each click away from the panel. macOS tells of the
@@ -412,9 +446,12 @@ mod imp {
 /// Linux builds are for checking and testing the code, and have no panel.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use std::time::Duration;
+
     use tauri::WebviewWindow;
 
     use crate::panel::{Left, Panel};
+    use crate::placement::Frame;
 
     impl Panel {
         pub fn move_in(
@@ -445,8 +482,17 @@ mod imp {
             Ok(())
         }
 
-        pub fn width(self) -> Result<f64, String> {
-            Ok(0.0)
+        pub fn fade(self, _alpha: f64, _within: Duration) -> Result<(), String> {
+            Ok(())
+        }
+
+        pub fn frame(self) -> Result<Frame, String> {
+            Ok(Frame {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+            })
         }
 
         pub fn place(self, _x: f64, _y: f64) -> Result<(), String> {

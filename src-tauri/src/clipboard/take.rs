@@ -14,7 +14,7 @@ use super::taking::{Taking, Ticket};
 use super::{Clipboard, NEEDED, files, platform, screen};
 use crate::permissions::Permission;
 use crate::system::on_main_thread;
-use crate::{keyboard, launcher, permissions, usage};
+use crate::{keyboard, launcher, permissions, toast, usage};
 
 /// How long a copy that was just made is waited for, before what Hako puts on the
 /// clipboard takes its place.
@@ -247,6 +247,7 @@ fn put_and_leave(
         });
     } else {
         launcher::hide(app);
+        toast::copied(app);
         log::info!("copied {name}");
     }
     Ok(())
