@@ -152,7 +152,6 @@ pub fn run() {
             },
         )
         .invoke_handler(tauri::generate_handler![
-            launcher::probe_way,
             launcher::hide_launcher,
             launcher::resize_launcher,
             launcher::announce,

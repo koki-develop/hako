@@ -37,7 +37,6 @@ import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
 import { placeOfActions } from "./list";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
-import { probe, shortcuts, words } from "./probe";
 import {
   answered,
   enterOn,
@@ -429,18 +428,10 @@ function Item({ hit, selected }: { hit: Hit; selected: boolean }) {
 // The hotkey that does the same, key by key. The spaces are as those in the row.
 function Hotkey({ hotkey }: { hotkey: string }) {
   const { held, last } = keysOf(hotkey);
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    if (probe.way !== 3) return;
-    const row = ref.current!.closest("li")!;
-    row.setAttribute("aria-keyshortcuts", shortcuts(hotkey));
-    return () => row.removeAttribute("aria-keyshortcuts");
-  }, [hotkey]);
   return (
     <>
       {" "}
-      {probe.way === 2 && <span className="probe-said">{words(hotkey)}</span>}
-      <span ref={ref} className="hit-hotkey" aria-hidden={probe.way > 1}>
+      <span className="hit-hotkey">
         <span className="keys">
           {held.map((modifier) => (
             <Fragment key={modifier}>
