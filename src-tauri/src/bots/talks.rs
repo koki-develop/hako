@@ -405,6 +405,9 @@ impl Talks {
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
             talk.give(ask);
+            if !talk.waiting.is_any_next() {
+                return Vec::new();
+            }
             // Before it, as a command would count as failed after it.
             for question in mem::take(&mut talk.asks) {
                 let line = question.answer(&Answer::Reply);
