@@ -215,6 +215,19 @@ impl Talks {
         Ok(bots.into_iter().map(row).collect())
     }
 
+    /// Has Claude Code not delete the conversations of the Bots that nobody talked to
+    /// for long. Besides, they are kept only while the Bot runs ([`keep`]).
+    pub fn keep_all(&self) -> io::Result<()> {
+        for bot in self.0.bots.all()?.unwrap_or_default() {
+            for session in &bot.sessions {
+                if let Err(error) = keep::keep(&self.0.means.logs, session) {
+                    log::error!("failed to keep the conversation {session}: {error}");
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Reads the conversations that are not read yet, for what each Bot said last.
     pub fn read_all(&self) -> io::Result<()> {
         for bot in self.0.bots.all()?.unwrap_or_default() {
@@ -314,10 +327,6 @@ impl Talks {
     }
 
     /// What came out of the step with the ID `step`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the window does not show the steps yet")
-    )]
     pub fn output(&self, id: &str, step: &str) -> Option<Output> {
         self.lock()
             .talks
@@ -790,7 +799,7 @@ mod real;
 mod tests {
     use std::fs;
     use std::sync::mpsc::{Receiver, Sender, channel};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use hako_runner::messages::{Ended, Worker};
 
@@ -857,6 +866,41 @@ mod tests {
             logs,
             folder,
         }
+    }
+
+    #[test]
+    fn keeps_the_conversations_that_nobody_went_on_with() {
+        let bot = ready(&["old", "new", "none"]);
+        let other = bot.bots.make("ghasec", 1).unwrap();
+        let sessions = vec!["other".into()];
+        let change = |bot: &mut Bot| bot.sessions = sessions;
+        bot.bots.change(&other.id, change).unwrap();
+        let file = |session: &str| bot.logs.join(format!("-a/{session}.jsonl"));
+        let before = SystemTime::now() - Duration::from_secs(29 * 86400);
+        for session in ["old", "new", "other", "of the user"] {
+            let file = fs::File::create(file(session)).unwrap();
+            file.set_modified(before).unwrap();
+        }
+        bot.talks.keep_all().unwrap();
+
+        let time = |session| file(session).metadata().unwrap().modified().unwrap();
+        let later = SystemTime::now() + Duration::from_secs(360 * 86400);
+        assert!(
+            ["old", "new", "other"]
+                .map(time)
+                .iter()
+                .all(|time| *time > later)
+        );
+        assert_eq!(time("of the user"), before);
+    }
+
+    #[test]
+    fn makes_nothing_for_a_user_without_bots() {
+        let bot = ready(&[]);
+        let bots = bot.folder.join("bots");
+        fs::remove_dir_all(&bots).unwrap();
+        bot.talks.keep_all().unwrap();
+        assert!(!bots.exists());
     }
 
     fn ready(sessions: &[&str]) -> Outside {

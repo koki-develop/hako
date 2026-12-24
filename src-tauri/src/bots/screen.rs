@@ -10,7 +10,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
-use super::conversation::Item;
+use super::conversation::{Item, Output};
 use super::talks::{Row, Talks, Told};
 use crate::{clipboard, preferences, system, windows};
 
@@ -64,6 +64,17 @@ pub fn open(app: &AppHandle) {
     if let Err(error) = asked {
         log::error!("failed to open the window of the Bots: {error}");
     }
+}
+
+/// Hako started. The conversations are to last while it does so once a year.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let kept = talks(&app).map(Talks::keep_all);
+        if let Ok(Err(error)) = kept {
+            log::error!("failed to read the Bots to keep their conversations: {error}");
+        }
+    });
 }
 
 /// Whether quitting would cut a Bot off.
@@ -194,6 +205,16 @@ pub async fn earlier_with_bot(
     Ok(talks(&app)?.earlier(&id, &before))
 }
 
+/// What came out of a step in the conversation, none when there is nothing to show.
+#[tauri::command]
+pub async fn output_of_step(
+    app: AppHandle,
+    id: String,
+    step: String,
+) -> Result<Option<Output>, String> {
+    Ok(talks(&app)?.output(&id, &step))
+}
+
 /// Keeps what the user has written and not sent, until Hako quits.
 #[tauri::command]
 pub async fn keep_draft(
@@ -210,12 +231,12 @@ pub async fn keep_draft(
     Ok(())
 }
 
-/// Copies code that a Bot wrote, and says whether it did.
+/// Copies code or an output in the conversation with a Bot, and says whether it did.
 #[tauri::command]
-pub fn copy_code(app: AppHandle, code: String) -> bool {
-    let copied = clipboard::take::copy(&app, &code);
+pub fn copy_from_bot(app: AppHandle, text: String) -> bool {
+    let copied = clipboard::take::copy(&app, &text);
     if !copied {
-        log::error!("macOS did not take the code of a Bot on the clipboard");
+        log::error!("macOS did not take what was copied from a Bot");
     }
     copied
 }
@@ -280,6 +301,7 @@ mod tests {
             created: false,
             added: 1,
             removed: 0,
+            output: false,
         };
         let step = What::Step {
             tool: crate::bots::conversation::Tool::SearchWeb { query: "a".into() },
@@ -307,7 +329,7 @@ mod tests {
                             "tool": { "type": "searchWeb", "query": "a" },
                             "end": {
                                 "at": "2026-12-24T00:00:00Z", "outcome": "notRun",
-                                "created": false, "added": 1, "removed": 0,
+                                "created": false, "added": 1, "removed": 0, "output": false,
                             },
                         },
                     } } },

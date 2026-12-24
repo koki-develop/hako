@@ -15,6 +15,19 @@ public enum BotsWindow: OrdinaryWindow {
         window(of: hako).map { all("AXStaticText", in: $0).map(words) } ?? []
     }
 
+    /// Where the button is whose words start with `words`, in points from the top left of
+    /// the screens. What is between them does not count, as macOS adds spaces of its own.
+    public static func buttonFrame(starting words: String, in hako: Hako) throws -> CGRect {
+        let buttons = window(of: hako).map { all("AXButton", in: $0) } ?? []
+        func plain(_ button: AXUIElement) -> String {
+            self.words(of: button).filter { !$0.isWhitespace }
+        }
+        guard let button = buttons.first(where: { plain($0).hasPrefix(words) }) else {
+            throw CheckFailure("no button starts with \(words): \(buttons.map(plain))")
+        }
+        return Accessibility.frame(button)
+    }
+
     /// What is written in the box to write in.
     public static func written(in hako: Hako) -> String? {
         box(in: hako).flatMap { Accessibility.attribute($0, "AXValue") as? String }
