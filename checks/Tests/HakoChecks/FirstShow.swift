@@ -49,7 +49,7 @@ private func filming(
         var waited: Int?
         try await withHako(arguments, look: Checks.FirstShow.look) { hako in
             let looks = try await film(hako)
-            try checkDrawn()
+            try await checkDrawn(hako)
             waited = try Record.waitForIcons().flatMap { $0 >= 3000 ? $0 : nil }
             if waited == nil {
                 try await judge(FirstShowVerdict(looks), of: window)
@@ -68,14 +68,20 @@ private func settled(_ hako: Hako) async throws -> CGRect {
 
 /// The launcher showed once its page had drawn out of sight, and not because
 /// the wait for it ran out. The page was kept running for that, and no longer.
-private func checkDrawn() throws {
+private func checkDrawn(_ hako: Hako) async throws {
     try check(
         try Record.count("the launcher's page has drawn") == 1,
         "the record does not say the launcher's page drew out of sight once")
     try check(
         try Record.count("did not draw within") == 0,
         "the launcher stopped waiting for its page to draw")
-    try check(
-        try Record.count("the page of launcher is no longer kept running") == 1,
-        "the record does not say the launcher's page was let go once")
+    try await Record.wait(
+        for: "the launcher's page is let go once it has drawn", in: hako,
+        lines: letGo)
+    let lines = try (Record.text() ?? "").split(separator: "\n")
+    let drawn = lines.firstIndex { $0.contains("the launcher's page has drawn") }
+    let gone = lines.firstIndex { $0.contains(letGo) }
+    try check(drawn! < gone!, "the launcher's page is let go after it has drawn")
 }
+
+private let letGo = "the page of launcher is no longer kept running"
