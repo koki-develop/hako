@@ -3,7 +3,8 @@ import HakoDriver
 import Testing
 
 extension Checks {
-    /// The record as one file, made from the launcher to be handed on.
+    /// The record as one file to be handed on, made from the launcher and from the
+    /// settings.
     @Suite struct LogFile {
         @Test("Enter on the log of Hako makes a file of it and shows it in the Finder")
         func made() async throws {
@@ -28,23 +29,9 @@ extension Checks {
                     try TextEdit.activate()
                     try await TextEdit.waitInFront(in: hako)
                     try await chooseLog(hako)
-                    try await wait(for: "the Finder comes to the front", in: hako) {
-                        Desktop.isInFront("Finder")
-                    }
+                    let file = try await waitFile(hako)
                     try await Launcher.waitHidden(hako, "the Finder takes the launcher's place")
-                    try await wait(for: "the Finder has one file selected", in: hako) {
-                        try Desktop.selectedInFinder().count == 1
-                    }
 
-                    let file = try Desktop.selectedInFinder()[0]
-                    let name = file.lastPathComponent
-                    try check(
-                        name.contains(
-                            /Hako ログ \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}\.txt/),
-                        "the file is named by the time: \(name)")
-                    try check(
-                        file.deletingLastPathComponent().lastPathComponent == "Downloads",
-                        "the file is in the downloads folder: \(file.path)")
                     let text = try String(contentsOf: file, encoding: .utf8)
                     let hakoAndMac =
                         "Hako \(try HakoApp.version()) (\(HakoApp.commit))\nmacOS "
@@ -78,6 +65,56 @@ extension Checks {
                     try await typeInTextEdit("2", hako)
                 }
             }
+        }
+
+        @Test("the button of the log in the settings makes the file, and the settings stay")
+        func madeFromSettings() async throws {
+            try Downloads.clear()
+            try await withHakoOverTextEdit(japanese) { hako in
+                try await WayIn.menuBar.open(hako)
+                try await SettingsWindow.pressLog(in: hako)
+                _ = try await waitFile(hako)
+                try check(
+                    SettingsWindow.windows(of: hako).count == 1,
+                    "the settings stay behind the Finder")
+            }
+            try Downloads.clear()
+        }
+
+        @Test("a file that cannot be made from the settings is told, and they have the keyboard")
+        func notMadeFromSettings() async throws {
+            try await Downloads.locked {
+                try await withHakoOverTextEdit(japanese) { hako in
+                    hako.expectedErrors = [
+                        "failed to make a file of the record: could not write it"
+                    ]
+                    try await WayIn.menuBar.open(hako)
+                    try await SettingsWindow.pressLog(in: hako)
+                    try await waitAlert(hako, "ログのファイルを作れませんでした")
+                    try await press("OK", hako)
+                    try await SettingsWindow.waitInFront(
+                        hako, "the settings have the keyboard once the dialog is closed")
+                }
+            }
+        }
+
+        /// Waits until the Finder is in front with the file selected, and gives it.
+        private func waitFile(_ hako: Hako) async throws -> URL {
+            try await wait(for: "the Finder comes to the front", in: hako) {
+                Desktop.isInFront("Finder")
+            }
+            try await wait(for: "the Finder has one file selected", in: hako) {
+                try Desktop.selectedInFinder().count == 1
+            }
+            let file = try Desktop.selectedInFinder()[0]
+            let name = file.lastPathComponent
+            try check(
+                name.contains(/Hako ログ \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}\.txt/),
+                "the file is named by the time: \(name)")
+            try check(
+                file.deletingLastPathComponent().lastPathComponent == "Downloads",
+                "the file is in the downloads folder: \(file.path)")
+            return file
         }
 
         private func chooseLog(_ hako: Hako) async throws {

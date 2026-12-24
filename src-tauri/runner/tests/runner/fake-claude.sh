@@ -11,9 +11,19 @@ background() { say "{\"type\":\"system\",\"subtype\":\"background_tasks_changed\
 reached() { say "{\"type\":\"user\",\"message\":{},\"uuid\":\"$1\",\"isReplay\":true}"; }
 
 # Answers the first line, which asks for the settings, with the errors in them.
+# With none, the next line is the one that begins, and is kept.
 settings() {
   read -r _
   say "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"hako-runner-settings\",\"response\":{\"effective\":{\"env\":{\"KEY\":\"secret\"}},\"errors\":[$1]}}}"
+  # shellcheck disable=SC2034
+  if [ -z "$1" ]; then read -r initialize; fi
+}
+
+# Asks Hako for something of its MCP server, and reads the answer.
+asks_hako() {
+  say "{\"type\":\"control_request\",\"request_id\":\"$1\",\"request\":{\"subtype\":\"mcp_message\",\"server_name\":\"hako\",\"message\":$2}}"
+  # shellcheck disable=SC2034
+  read -r answer
 }
 
 # Stays until its input is closed or it is stopped.

@@ -5,16 +5,18 @@ import { useSettings } from "../useSettings";
 import { getVersion, openRepository } from "./backend";
 import { categories } from "./categories";
 import { useInFront } from "./useInFront";
+import { useUsesPointer } from "./useUsesPointer";
 
 // The window of the settings: the categories on the left, with the version of
 // Hako under them, and the page of the one chosen on the right. Each of the
 // two scrolls when it is longer than the window.
 function Settings() {
-  const { read, values, change, hotkeysChosen } = useSettings();
+  const { read, ...settings } = useSettings();
   const [category, setCategory] = useState(categories[0]);
   const [version, setVersion] = useState<string>();
   const [versionRead, setVersionRead] = useState(false);
   const inFront = useInFront();
+  const usesPointer = useUsesPointer();
 
   useEffect(() => {
     void getVersion()
@@ -30,7 +32,7 @@ function Settings() {
 
   const { Page } = category;
   return (
-    <div className="settings" data-in-front={inFront}>
+    <div className="settings" data-in-front={inFront} data-uses-pointer={usesPointer}>
       <div className="sidebar">
         <div className="title-bar" data-tauri-drag-region />
         <nav className="categories" aria-label="設定の分類">
@@ -60,7 +62,7 @@ function Settings() {
           </button>
         </footer>
       </div>
-      <Page name={category.name} values={values} change={change} hotkeysChosen={hotkeysChosen} />
+      <Page name={category.name} {...settings} />
     </div>
   );
 }

@@ -11,9 +11,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
-use hako_runner::messages::{Ask, Event, NotStarted, Session, Start};
+use hako_runner::messages::{Ask, Event, INITIALIZED, NotStarted, Session, Start};
 use serde_json::{Value, json};
 
 use crate::host::{Host, ID};
@@ -22,8 +22,8 @@ use crate::host::{Host, ID};
 type Asked = Arc<Mutex<Vec<Value>>>;
 
 /// Stands in for the server of Anthropic. When what was said last is
-/// `run <command>` or `leave <command>`, the model has it run that, and else it
-/// says "fine".
+/// `run <command>` or `leave <command>`, the model has it run that, when it is
+/// `limit`, the plan of the user is used up, and else it says "fine".
 fn serve() -> (String, Asked) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -64,6 +64,21 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
     }
 
     let question: Value = serde_json::from_slice(&body).ok()?;
+    if last_said(&question)?.iter().any(|text| text == "limit") {
+        let error =
+            json!({"type": "error", "error": {"type": "rate_limit_error", "message": "used up"}})
+                .to_string();
+        let reset = UNIX_EPOCH.elapsed().ok()?.as_secs() + 3600;
+        let limited = format!(
+            "HTTP/1.1 429 Too Many Requests\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\nconnection: close\r\n\
+             anthropic-ratelimit-unified-status: rejected\r\n\
+             anthropic-ratelimit-unified-representative-claim: five_hour\r\n\
+             anthropic-ratelimit-unified-reset: {reset}\r\n\r\n{error}",
+            error.len()
+        );
+        return to.write_all(limited.as_bytes()).ok();
+    }
     let block = next_block(&question);
     asked.lock().unwrap().push(question);
     let (start, delta) = if let Some(input) = &block {
@@ -105,9 +120,9 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
     to.write_all(text.as_bytes()).ok()
 }
 
-/// What the model has Bash do next, if anything, from what was said after its
-/// last answer. Claude Code adds things of its own around it.
-fn next_block(question: &Value) -> Option<Value> {
+/// What was said after the last answer of the model. Claude Code adds things of
+/// its own around it.
+fn last_said(question: &Value) -> Option<Vec<String>> {
     let said = |message: &Value| match &message["content"] {
         Value::String(text) => vec![text.clone()],
         blocks => blocks
@@ -118,20 +133,27 @@ fn next_block(question: &Value) -> Option<Value> {
             .collect(),
     };
     let messages = question["messages"].as_array()?;
-    messages
-        .iter()
-        .rev()
-        .take_while(|message| message["role"] != "assistant")
-        .flat_map(said)
-        .find_map(|text| {
-            let (command, leave) = match text.strip_prefix("run ") {
-                Some(command) => (command, false),
-                None => (text.strip_prefix("leave ")?, true),
-            };
-            Some(json!({
-                "command": command, "description": "test", "run_in_background": leave,
-            }))
-        })
+    Some(
+        messages
+            .iter()
+            .rev()
+            .take_while(|message| message["role"] != "assistant")
+            .flat_map(said)
+            .collect(),
+    )
+}
+
+/// What the model has Bash do next, if anything.
+fn next_block(question: &Value) -> Option<Value> {
+    last_said(question)?.iter().find_map(|text| {
+        let (command, leave) = match text.strip_prefix("run ") {
+            Some(command) => (command, false),
+            None => (text.strip_prefix("leave ")?, true),
+        };
+        Some(json!({
+            "command": command, "description": "test", "run_in_background": leave,
+        }))
+    })
 }
 
 /// How Claude Code is started, with a home of its own and `serve` to ask.
@@ -139,7 +161,7 @@ fn real(host: &Host, session: Session) -> (Start, Asked) {
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
     let (address, asked) = serve();
     let start = host.fake(&format!(
-        "export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' ANTHROPIC_API_KEY=none
+        "export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
         export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
         exec '{program}' \"$@\"",
         host.folder().display()
@@ -200,6 +222,103 @@ fn asks_first_answers_and_remembers_when_it_is_resumed() {
     host.line_with(r#""type":"result""#);
     let asked = asked.lock().unwrap().last().unwrap()["messages"].to_string();
     assert!(asked.contains("run touch made"), "{asked}");
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn connects_to_the_tools_of_hako_and_says_which_models_there_are() {
+    for (tools, servers) in [(true, 1), (false, 0)] {
+        let host = Host::new();
+        host.write("home/x", "");
+        host.ask(Ask::Start(Start {
+            tools,
+            ..new(&host)
+        }));
+        host.say(A, "hello");
+
+        let read = |part| {
+            let Event::Output { line } = host.line_with(part).event else {
+                panic!();
+            };
+            serde_json::from_str::<Value>(&line).unwrap()
+        };
+        let begun = read(INITIALIZED);
+        assert!(begun["response"]["response"]["models"][0]["value"].is_string());
+        let of_hako: Vec<Value> = read(r#""subtype":"init""#)["mcp_servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|server| server["name"] == "hako")
+            .cloned()
+            .collect();
+        assert_eq!(of_hako.len(), servers, "{of_hako:?}");
+        assert!(of_hako.iter().all(|server| server["status"] == "connected"));
+        host.line_with(r#""state":"idle""#);
+
+        let caught = host.catch_up(0);
+        assert!(caught.unanswered.is_empty());
+        assert!(!format!("{:?}", caught.kept).contains("jsonrpc"));
+    }
+}
+
+/// It would wait for hours, and go on by itself once the limit is over.
+#[test]
+#[ignore = "needs Claude Code"]
+fn ends_its_answer_when_the_plan_is_used_up() {
+    let host = Host::new();
+    host.write("home/x", "");
+    host.ask(Ask::Start(new(&host)));
+    host.say(A, "limit");
+
+    let Event::Output { line } = host.line_with(r#""type":"result""#).event else {
+        panic!();
+    };
+    assert!(
+        line.contains(r#""api_error":"usage_limit_reached""#),
+        "{line}"
+    );
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn goes_by_what_it_is_told_to_be_when_it_is_resumed() {
+    let host = Host::new();
+    host.write("home/x", "");
+    let told = |start: Start, what: &str| Start {
+        arguments: vec!["--append-system-prompt".into(), what.into()],
+        ..start
+    };
+    host.ask(Ask::Start(told(new(&host), "You are the first.")));
+    host.say(A, "hello");
+    host.line_with(r#""state":"idle""#);
+    host.ask(Ask::Stop);
+    host.end();
+
+    let (start, asked) = real(&host, Session::Resume(ID.into()));
+    host.ask(Ask::Start(told(start, "You are the second.")));
+    host.say(B, "hello");
+    host.line_with(r#""type":"result""#);
+    let system = asked.lock().unwrap().last().unwrap()["system"].to_string();
+    assert!(system.contains("the second") && !system.contains("the first"));
+}
+
+/// What no person said may not come back as said, as everything else does.
+#[test]
+#[ignore = "needs Claude Code"]
+fn knows_that_it_got_to_what_no_person_said() {
+    let host = Host::new();
+    host.write("home/x", "");
+    host.ask(Ask::Start(new(&host)));
+    host.ask(Ask::Send {
+        line: json!({"type": "user", "message": {"role": "user", "content": "done"},
+            "parent_tool_use_id": null, "uuid": A, "isSynthetic": true, "client_composed": true})
+        .to_string(),
+    });
+    host.line_with(r#""type":"result""#);
+    host.line_with(r#""state":"idle""#);
+
+    host.ask(Ask::Stop);
+    assert!(!host.end().cut_off);
 }
 
 #[test]
