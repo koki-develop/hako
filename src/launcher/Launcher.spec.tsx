@@ -617,6 +617,16 @@ test("opens the selected app on Enter", async () => {
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: numbers.id } }]);
 });
 
+test("opens the selected app once while Enter is held down", async () => {
+  await start();
+  await type("n");
+
+  press({ key: "Enter" });
+  press({ key: "Enter", repeat: true });
+
+  expect(callsOf("run_item")).toHaveLength(1);
+});
+
 test("keeps the selected item by its id when two items share a name", async () => {
   const first: Hit = {
     id: "app:/Applications/Dup.app",

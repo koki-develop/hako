@@ -16,11 +16,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::calculation::{self, Reading};
-use crate::launcher;
 use crate::permissions::{self, Permission};
 use crate::search::{self, Rank, Searchable};
 use crate::system::on_main_thread;
 use crate::usage::{self, Usage};
+use crate::{keyboard, launcher};
 
 /// Tells the webview the items of a source have changed, so it searches again
 /// with what is typed.
@@ -142,10 +142,18 @@ impl Listed {
 
 /// How running an item ended: known at once, or reported by its source once
 /// the run is over, which for an app is when macOS says.
-pub struct Outcome(Receiver<Result<(), String>>);
+pub struct Outcome(Receiver<Result<Ran, String>>);
 
 /// Where a source reports how a run it started ended.
-pub struct Report(Sender<Result<(), String>>);
+pub struct Report(Sender<Result<Ran, String>>);
+
+/// What came of a run that did not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ran {
+    Done,
+    /// Nothing, which the user was told or saw. It is no use of the item.
+    Nothing,
+}
 
 impl Outcome {
     /// An outcome known at once.
@@ -164,7 +172,7 @@ impl Outcome {
     /// Waits for the outcome on a thread kept for waiting, so neither the
     /// main thread nor the async runtime's threads are held up. A run whose
     /// report is dropped unsent has failed.
-    async fn wait(self) -> Result<(), String> {
+    async fn wait(self) -> Result<Ran, String> {
         let Outcome(outcome) = self;
         tauri::async_runtime::spawn_blocking(move || outcome.recv())
             .await
@@ -175,8 +183,17 @@ impl Outcome {
 
 impl Report {
     pub fn send(self, result: Result<(), String>) {
+        self.end(result.map(|()| Ran::Done));
+    }
+
+    /// Nothing came of the run, though nothing failed.
+    pub fn send_nothing(self) {
+        self.end(Ok(Ran::Nothing));
+    }
+
+    fn end(self, ran: Result<Ran, String>) {
         // Nobody may be waiting any more, and nothing else needs it.
-        let _ = self.0.send(result);
+        let _ = self.0.send(ran);
     }
 }
 
@@ -338,7 +355,7 @@ impl Hit {
             id: item.id.clone(),
             name: item.name.clone(),
             place: item.place.clone(),
-            inside: item.rank != Rank::First,
+            inside: item.rank.is_inside(),
             icon: item.icon.clone(),
             lacks_permission,
             opens: item.opens,
@@ -596,7 +613,7 @@ pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Re
     if matches!(recorded, Ok(true)) {
         changed(&app);
     }
-    outcome
+    outcome.map(drop)
 }
 
 /// What else can be done with the item with `id`, which has to be one a search
@@ -625,7 +642,7 @@ pub async fn act_on_item(
     let (source, key) = items.route(&id).inspect_err(|error| {
         log::error!("failed to act on an item: {error}");
     })?;
-    source.act(&app, key, action).wait().await
+    source.act(&app, key, action).wait().await.map(drop)
 }
 
 /// Whether Hako has the permissions something needs, which the user is asked for
@@ -635,23 +652,28 @@ async fn is_allowed(app: &AppHandle, needed: &'static [Permission]) -> bool {
     let asked = tauri::async_runtime::spawn_blocking(move || {
         permissions::look(needed);
         let handle = app.clone();
-        on_main_thread(&app, move || {
-            let given = permissions::are_given(&handle, needed);
-            // The user may have left the launcher meanwhile.
-            if !given && launcher::shows(&handle, launcher::Screen::Items) {
-                permissions::open(&handle, needed);
-            }
-            given
-        })
+        let given = on_main_thread(&app, move || permissions::are_given(&handle, needed))?;
+        if !given {
+            // The app before has the keyboard until the window with them shows.
+            keyboard::wait_for_enter_to_be_up(|| true);
+            let handle = app.clone();
+            on_main_thread(&app, move || {
+                // The user may have left the launcher meanwhile.
+                if launcher::shows(&handle, launcher::Screen::Items) {
+                    permissions::open(&handle, needed);
+                }
+            })?;
+        }
+        Some(given)
     });
     // Nothing runs any more when Hako is quitting.
     asked.await.ok().flatten().unwrap_or(false)
 }
 
-/// Records that the item with `id` was used, when its run went well, and says
+/// Records that the item with `id` was used, when its run did what it is for, and says
 /// whether it did. Its use is remembered even when it cannot be kept.
-fn record_use(usage: &Usage, id: &str, outcome: &Result<(), String>, now: i64) -> bool {
-    if outcome.is_err() {
+fn record_use(usage: &Usage, id: &str, outcome: &Result<Ran, String>, now: i64) -> bool {
+    if *outcome != Ok(Ran::Done) {
         return false;
     }
     if let Err(error) = usage.record(id, now) {
@@ -837,6 +859,7 @@ mod tests {
         };
         for (rank, inside) in [
             (Rank::First, false),
+            (Rank::AsTyped, false),
             (Rank::Inside, true),
             (Rank::FarInside, true),
         ] {
@@ -870,13 +893,13 @@ mod tests {
         );
     }
 
-    fn waited(outcome: Outcome) -> Result<(), String> {
+    fn waited(outcome: Outcome) -> Result<Ran, String> {
         tauri::async_runtime::block_on(outcome.wait())
     }
 
     #[test]
     fn hands_on_a_result_known_at_once() {
-        assert_eq!(waited(Outcome::now(Ok(()))), Ok(()));
+        assert_eq!(waited(Outcome::now(Ok(()))), Ok(Ran::Done));
         assert_eq!(
             waited(Outcome::now(Err("no".to_owned()))),
             Err("no".to_owned())
@@ -891,6 +914,13 @@ mod tests {
             report.send(Err("macOS could not open /a".to_owned()));
         });
         assert_eq!(waited(outcome), Err("macOS could not open /a".to_owned()));
+    }
+
+    #[test]
+    fn tells_a_run_that_came_to_nothing_from_one_that_failed() {
+        let (outcome, report) = Outcome::later();
+        report.send_nothing();
+        assert_eq!(waited(outcome), Ok(Ran::Nothing));
     }
 
     #[test]
@@ -1185,7 +1215,7 @@ mod tests {
     #[test]
     fn records_an_item_that_ran() {
         let usage = Usage::default();
-        assert!(record_use(&usage, "command:sleep", &Ok(()), NOW));
+        assert!(record_use(&usage, "command:sleep", &Ok(Ran::Done), NOW));
         assert!(usage.weights(NOW).of("command:sleep") > 0.0);
     }
 
@@ -1199,5 +1229,12 @@ mod tests {
             NOW
         ));
         assert_eq!(usage.weights(NOW).of("app:/Applications/Gone.app"), 0.0);
+    }
+
+    #[test]
+    fn records_nothing_for_an_item_whose_run_came_to_nothing() {
+        let usage = Usage::default();
+        assert!(!record_use(&usage, "window:left", &Ok(Ran::Nothing), NOW));
+        assert_eq!(usage.weights(NOW).of("window:left"), 0.0);
     }
 }
