@@ -235,7 +235,12 @@ fn keep_asked(asked: bool) {
 fn work(app: &AppHandle) -> Option<Works> {
     let (came, used) = (app.clone(), app.clone());
     let watching = platform::watch(
-        move |of| go_on(&came, |now, at| now.flow.in_front(of, at)),
+        move |of| {
+            if of == hako() {
+                use_own(&came);
+            }
+            go_on(&came, |now, at| now.flow.in_front(of, at));
+        },
         move |window, of, known: Known, at| now(&used).flow.order.used(window, of, known, at),
     );
     let Some(watching) = watching else {
@@ -259,18 +264,33 @@ fn work(app: &AppHandle) -> Option<Works> {
 
 /// A window of Hako that gets the keyboard is used, as those of the others are.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if !matches!(event, WindowEvent::Focused(true)) {
+    if matches!(event, WindowEvent::Focused(true)) {
+        use_own(window.app_handle());
+    }
+}
+
+/// The window of Hako with the keyboard is used, once Hako is in front: as a panel hides,
+/// macOS gives the keyboard to one that stays behind the app the user is in. macOS tells of
+/// the window and of Hako in either order, and each comes here.
+fn use_own(app: &AppHandle) {
+    if platform::in_front() != Some(hako()) {
         return;
     }
-    let app = window.app_handle();
-    let used = app.get_webview_window(window.label());
+    let used = app
+        .webview_windows()
+        .into_values()
+        .find(|window| window.is_focused().unwrap_or(false));
     if let Some(id) = used.as_ref().and_then(platform::number_of) {
-        let hako = std::process::id().cast_signed();
         now(app)
             .flow
             .order
-            .used(id, hako, Known::Told, Instant::now());
+            .used(id, hako(), Known::Told, Instant::now());
     }
+}
+
+/// The process of Hako.
+fn hako() -> App {
+    std::process::id().cast_signed()
 }
 
 /// The hotkey was pressed.
@@ -737,10 +757,9 @@ fn show(app: &AppHandle, hotkey: Hotkey) -> Result<(), String> {
 /// thread while the main one is busy.
 fn bring(app: &AppHandle, switch: Switch) {
     let id = switch.window.id;
-    // A quick press over the launcher shows no list that would take its keyboard.
-    if launcher::is_seen(app) {
-        launcher::hide_window(app);
-    }
+    // A quick press over the launcher, or as it is about to show, shows no list that would
+    // take its keyboard.
+    launcher::give_way(app);
     let own = app
         .webview_windows()
         .into_iter()
