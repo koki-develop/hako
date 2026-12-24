@@ -746,6 +746,7 @@ button.line:hover {
   font-size: 15px;
   font-weight: 600;
   line-height: 28px;
+  overflow-wrap: anywhere;
 }
 
 .asking .for {
@@ -826,12 +827,13 @@ button.line:hover {
 
 .option {
   display: grid;
-  grid-template-columns: 16px 1fr;
+  grid-template-columns: 16px minmax(0, 1fr);
   column-gap: 12px;
   padding: 8px 8px 9px;
   border-radius: 12px;
   font-size: 14px;
   line-height: 24px;
+  overflow-wrap: anywhere;
 }
 
 .option:is([aria-checked="true"], [data-checked="true"]) {
@@ -961,6 +963,8 @@ button.line:hover {
 
 .answers {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .answers > div + div {

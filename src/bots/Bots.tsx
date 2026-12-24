@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { type Box, Composer } from "./Composer";
-import { type Asked, Conversation } from "./Conversation";
+import { Conversation } from "./Conversation";
 import { Sidebar } from "./Sidebar";
 import { useBots } from "./useBots";
 import { useQuestion } from "./useQuestion";
@@ -10,20 +10,20 @@ import { useQuestion } from "./useQuestion";
 const AROUND = 36 + 16;
 
 export function Bots() {
-  const { rows, open, talk, drafts, onOpen, onMore, onDraft, onSay, onAnswer } = useBots();
+  const { rows, open, talk, drafts, choosings, ...on } = useBots();
+  const { onOpen, onMore, onDraft, onSay, onAnswer, onChoosing } = on;
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
   const bot = rows.find(({ id }) => id === open);
 
-  const { asks, question, onWrite } = useQuestion(talk);
+  const { asks, question, isMeant, onWrite } = useQuestion(talk);
   // The plan that the user wants to be different.
   const [revised, setRevised] = useState("");
-  const [choosings, setChoosings] = useState<Record<string, Asked>>({});
   const box = useRef<Box>(null);
   const frame = useRef<HTMLFormElement>(null);
 
   const send = async (id: string, text: string) => {
-    const said = await onSay(id, text, question !== null);
+    const said = await onSay(id, text, isMeant());
     if (said) setSent((sent) => sent + 1);
     return said;
   };
@@ -48,8 +48,7 @@ export function Bots() {
               choosings={choosings}
               onChoosing={({ id, item, shown }, choosing) => {
                 if (shown.type !== "choices") return;
-                const { questions } = shown;
-                setChoosings((all) => ({ ...all, [item ?? id]: { questions, choosing } }));
+                onChoosing(item ?? id, { questions: shown.questions, choosing });
               }}
               onRevise={(question) => {
                 setRevised(question);

@@ -113,10 +113,9 @@ struct Request {
 struct Input {
     command: Option<Text>,
     description: Option<Text>,
-    #[serde(alias = "notebook_path")]
     file_path: Option<Text>,
     old_string: Option<Text>,
-    #[serde(alias = "content", alias = "new_source")]
+    #[serde(alias = "content")]
     new_string: Option<Text>,
     plan: Option<Text>,
     questions: Option<Vec<Choice>>,
@@ -153,7 +152,7 @@ impl Question {
         let known: Input = serde_json::from_str(input.get()).unwrap_or_default();
         let (about, shown) = match (tool.as_str(), known.command, known.file_path, known.plan) {
             ("Bash", Some(Text(text)), ..) => (About::Run, Shown::Code { text }),
-            ("Edit" | "Write" | "NotebookEdit", _, Some(Text(path)), _) => {
+            ("Edit" | "Write", _, Some(Text(path)), _) => {
                 let text = |text: Option<Text>| text.unwrap_or_default().0;
                 let lines = change(&text(known.old_string), &text(known.new_string));
                 (About::Edit, Shown::Change { path, lines })
@@ -164,14 +163,13 @@ impl Question {
                 let questions = known.questions.unwrap_or_default();
                 (about, Shown::Choices { questions })
             }
-            _ => {
-                let text = serde_json::from_str::<serde_json::Value>(input.get())
-                    .and_then(|input| serde_json::to_string_pretty(&input))
-                    .unwrap_or_else(|_| input.get().into());
-                (About::Use(tool), Shown::Code { text })
-            }
+            // Its cells can also go, and move.
+            ("NotebookEdit", ..) => (About::Edit, whole(&input)),
+            _ => (About::Use(tool), whole(&input)),
         };
-        let description = known.description.map(|Text(text)| {
+        // Another tool can have something else by this name.
+        let description = known.description.filter(|_| about == About::Run);
+        let description = description.map(|Text(text)| {
             let words: Vec<_> = text.split_whitespace().collect();
             words.join(" ")
         });
@@ -244,6 +242,14 @@ fn allowed(id: &str, input: &Value) -> String {
     response(id, json!({ "behavior": "allow", "updatedInput": input }))
 }
 
+/// All of what a tool gets.
+fn whole(input: &RawValue) -> Shown {
+    let text = serde_json::from_str::<serde_json::Value>(input.get())
+        .and_then(|input| serde_json::to_string_pretty(&input))
+        .unwrap_or_else(|_| input.get().into());
+    Shown::Code { text }
+}
+
 fn refusal(id: &str) -> String {
     let message = "The user cannot be asked.";
     response(id, json!({ "behavior": "deny", "message": message }))
@@ -284,7 +290,7 @@ mod tests {
 
     fn asks(tool: &str, input: &str) -> Result<Question, String> {
         read(&format!(
-            r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"description":"outside"}}}}"#
+            r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"tool_use_id":"item","description":"outside"}}}}"#
         ))
     }
 
@@ -336,15 +342,23 @@ mod tests {
                 Shown::Plan { text: "# a".into() },
             ),
             (
+                "NotebookEdit",
+                r#"{"notebook_path":"/a.ipynb","edit_mode":"delete"}"#,
+                About::Edit,
+                None,
+                code("{\n  \"edit_mode\": \"delete\",\n  \"notebook_path\": \"/a.ipynb\"\n}"),
+            ),
+            (
                 "mcp__a__b",
-                r#"{"c":1}"#,
+                r#"{"description":"c"}"#,
                 About::Use("mcp__a__b".into()),
                 None,
-                code("{\n  \"c\": 1\n}"),
+                code("{\n  \"description\": \"c\"\n}"),
             ),
         ] {
             let question = asks(tool, input).unwrap();
             assert_eq!(question.id, "1");
+            assert_eq!(question.item.as_deref(), Some("item"));
             assert_eq!(question.about, about);
             assert_eq!(question.description.as_deref(), description);
             assert_eq!(question.shown, shown);

@@ -1,10 +1,11 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Begin, Change, Item, News, Output, Question, Row, State, Tool } from "./backend";
 import { Bots } from "./Bots";
+import type { Asked } from "./choosing";
 
 type Call = { command: string; args: Record<string, unknown> };
 
@@ -40,7 +41,7 @@ let news: Channel<News>;
 
 beforeEach(() => {
   calls = [];
-  begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {} };
+  begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {}, choosings: {} };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
   takes = true;
   outputs = {};
@@ -376,7 +377,7 @@ const plan: Question = {
   item: null,
   about: { type: "plan" },
   description: null,
-  shown: { type: "plan", text: "# 計画\n\n1. 読む" },
+  shown: { type: "plan", text: "# 計画\n\n1. 読む\n\n```sh\nls\n```" },
 };
 
 async function asks(value: Question) {
@@ -427,6 +428,34 @@ test("takes an answer from the keyboard, but not with Return alone", async () =>
   expect(document.activeElement).toBe(box());
 });
 
+test("gives the keyboard back when nothing waits for an answer any more", async () => {
+  await start();
+  await asks(command);
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  await now({ type: "working" }, true);
+  expect(document.activeElement).toBe(box());
+});
+
+test("goes between the answers to a plan, and not to the code in it", async () => {
+  await start();
+  await asks(plan);
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  fireEvent.keyDown(pressed("承認"), { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(pressed("修正を依頼"));
+});
+
+test("sends what was written before the question came as usual", async () => {
+  await start();
+  await write("途中");
+  await later();
+  await later();
+  await asks(command);
+  expect(screen.getByRole("form")).toBeTruthy();
+  fireEvent.click(send());
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "途中", answers: false }]);
+});
+
 test("sends what is written in the place of an answer", async () => {
   await start();
   await asks(plan);
@@ -437,6 +466,7 @@ test("sends what is written in the place of an answer", async () => {
   expect(callsOf("answer_bot")).toEqual([]);
   expect(document.activeElement).toBe(box());
   expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
+  expect(box().getAttribute("aria-placeholder")).toBe("修正してほしいことを入力");
   await write("1 はやめて");
   fireEvent.click(send());
   await now({ type: "working" }, true);
@@ -557,4 +587,81 @@ test("shows what was answered, and what was not with what was chosen by then", a
   const value = [["青"], ["丸", "三角"]];
   await changes({ type: "replace", value: asked({ type: "answers", value }) });
   expect(screen.getByRole("group", { name: "自分" }).textContent).toBe("色は？青形は？丸、三角");
+});
+
+test("has what was chosen when the window opens again", async () => {
+  await start();
+  await asks(choices);
+  fireEvent.click(screen.getByRole("radio", { name: /青/ }));
+  await settle();
+  const [{ item, asked: chosen }] = callsOf("keep_choosing");
+  cleanup();
+  begin = { ...begin, choosings: { [item as string]: chosen as Asked } };
+  await start();
+  await asks(choices);
+  expect(screen.getByRole("form", { name: "形は？" })).toBeTruthy();
+});
+
+test("the keyboard goes along to the question before and after", async () => {
+  await start();
+  await asks(choices);
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  fireEvent.change(free(), { target: { value: "緑" } });
+  fireEvent.click(pressed("次の質問"));
+  expect(active()).toBe("丸");
+  fireEvent.click(pressed("前の質問"));
+  expect(active()).toBe("赤明るい");
+  // Not when it is elsewhere.
+  box().focus();
+  fireEvent.click(pressed("次の質問"));
+  expect(document.activeElement).toBe(box());
+});
+
+test("answers with what is written where the user presses Return, not with what was chosen", async () => {
+  await start();
+  await asks(choices);
+  fireEvent.click(pressed("次の質問"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "丸" }));
+  // There is still the one before.
+  fireEvent.click(pressed("次の質問"));
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  fireEvent.change(free(), { target: { value: "緑" } });
+  fireEvent.click(screen.getByRole("radio", { name: /青/ }));
+  await later();
+  free().focus();
+  fireEvent.keyDown(free(), { key: "Enter" });
+  expect(active()).toBe("送信");
+  fireEvent.click(document.activeElement!);
+  await settle();
+  expect(callsOf("answer_bot")).toMatchObject([{ answer: { value: [["緑"], ["丸"]] } }]);
+});
+
+test("takes nothing for an answer that was not meant as one", async () => {
+  await start();
+  await asks(choices);
+  await later();
+  // The second press of a double click is where the next question shows by then.
+  fireEvent.click(screen.getByRole("radio", { name: /青/ }), { detail: 1 });
+  fireEvent.click(screen.getByRole("checkbox", { name: "丸" }), { detail: 2 });
+  expect(screen.getByRole("checkbox", { name: "丸", checked: false })).toBeTruthy();
+  // Return is held down.
+  const option = screen.getByRole("checkbox", { name: "丸" });
+  expect(fireEvent.keyDown(option, { key: "Enter", repeat: true })).toBe(false);
+  // Escape gives up a conversion.
+  free().focus();
+  fireEvent.keyDown(free(), { key: "Escape", isComposing: true });
+  expect(document.activeElement).toBe(free());
+});
+
+test("goes through the lines of what is written before it leaves it", async () => {
+  await start();
+  await asks(choices);
+  free().focus();
+  fireEvent.change(free(), { target: { value: "一\n二" } });
+  free().setSelectionRange(0, 0);
+  expect(fireEvent.keyDown(free(), { key: "ArrowDown" })).toBe(true);
+  expect(document.activeElement).toBe(free());
+  free().setSelectionRange(3, 3);
+  fireEvent.keyDown(free(), { key: "ArrowDown" });
+  expect(document.activeElement).toBe(box());
 });

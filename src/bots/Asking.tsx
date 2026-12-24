@@ -1,15 +1,19 @@
-import { type KeyboardEvent, type RefObject, useEffect, useRef } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
-import { sentence } from "./asks";
+import { isComposing } from "../keys";
+import { NEW, sentence } from "./asks";
 import type { Answer, Question } from "./backend";
 import { Choices } from "./Choices";
 import { answersOf, begin, type Choosing } from "./choosing";
 import { Markdown } from "./Markdown";
 import { Whole } from "./Whole";
-
-// How long a press does nothing after the question came, in milliseconds: the user can
-// have meant the one before, whose buttons were in the same place.
-const NEW = 500;
 
 type AskingProps = {
   question: Question;
@@ -37,25 +41,33 @@ export function Asking({
 }: AskingProps) {
   const { about, description, shown } = question;
   const since = useRef(Infinity);
+  const page = choosing?.page ?? 0;
   useEffect(() => {
     since.current = performance.now();
-  }, []);
+  }, [page]);
+  const isMeant = () => performance.now() - since.current >= NEW;
+
+  // Claude Code can take the question back, or end, while the keyboard is in here.
+  const onGone = useEffectEvent(() => {
+    if (frame.current?.contains(document.activeElement)) onBack();
+  });
+  useLayoutEffect(() => () => onGone(), []);
 
   const press = (act: () => void) => () => {
-    if (performance.now() - since.current >= NEW) act();
+    if (isMeant()) act();
   };
-  const answer = (answer: Answer) =>
-    press(() => {
-      onAnswer(answer);
-      onBack();
-    });
+  const answer = (answer: Answer) => {
+    onAnswer(answer);
+    onBack();
+  };
 
   const isPlan = about.type === "plan";
-  const title =
-    shown.type === "choices" ? shown.questions[choosing?.page ?? 0].question : sentence(about);
+  const title = shown.type === "choices" ? shown.questions[page].question : sentence(about);
   const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    if (isComposing(event.nativeEvent)) return;
     if (shown.type === "choices" && event.key !== "Escape") return;
-    const buttons = [...event.currentTarget.querySelectorAll("button")];
+    // Not those of the code in a plan.
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>(".choices button")];
     if (event.key === "ArrowLeft") buttons[0].focus();
     else if (event.key === "ArrowRight") buttons[buttons.length - 1].focus();
     else if (event.key === "ArrowDown" || event.key === "Escape") onBack();
@@ -87,9 +99,10 @@ export function Asking({
           choosing={choosing ?? begin(shown.questions)}
           onChoosing={onChoosing}
           frame={frame}
+          isMeant={isMeant}
           onSend={() => {
             if (!choosing) return;
-            answer({ type: "chosen", value: answersOf(shown.questions, choosing) })();
+            answer({ type: "chosen", value: answersOf(shown.questions, choosing) });
           }}
           onBack={onBack}
         />
@@ -97,10 +110,13 @@ export function Asking({
       {/* The box to write in keeps the keyboard. */}
       {shown.type !== "choices" && (
         <div className="choices" onMouseDown={(event) => event.preventDefault()}>
-          <button type="button" onClick={isPlan ? press(onRevise) : answer({ type: "no" })}>
+          <button
+            type="button"
+            onClick={isPlan ? press(onRevise) : press(() => answer({ type: "no" }))}
+          >
             {isPlan ? "修正を依頼" : "拒否"}
           </button>
-          <button type="button" className="yes" onClick={answer({ type: "yes" })}>
+          <button type="button" className="yes" onClick={press(() => answer({ type: "yes" }))}>
             {isPlan ? "承認" : "許可"}
           </button>
         </div>

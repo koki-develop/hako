@@ -119,7 +119,9 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
     try await Keyboard.press(.down)
     try await Keyboard.press(.up)
     try await Keyboard.press(.left)
+    try await waitFocused("拒否", hako)
     try await Keyboard.press(.right)
+    try await waitFocused("許可", hako)
     try await Keyboard.press(.enter)
     try await wait(
         for: "the command runs", in: hako, seen: "\(BotsWindow.texts(in: hako).suffix(10))"
@@ -127,6 +129,12 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
     try await wait(for: "the question is gone", in: hako) {
         !BotsWindow.texts(in: hako).contains("Make a file")
     }
+}
+
+private func waitFocused(_ name: String, _ hako: Hako) async throws {
+    try await wait(
+        for: "the keyboard is on \(name)", in: hako, seen: BotsWindow.focused(in: hako)
+    ) { BotsWindow.focused(in: hako) == name }
 }
 
 @discardableResult

@@ -14,15 +14,8 @@ import {
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
 import { sentence } from "./asks";
-import {
-  type Answer,
-  type Item,
-  outputOfStep,
-  type Choice,
-  type Part,
-  type Question,
-} from "./backend";
-import { answersOf, type Choosing } from "./choosing";
+import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
+import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
@@ -38,8 +31,6 @@ const NEAR = 4;
 const ABOVE = 600;
 // How much shows above a question that is taller than the window, in pixels.
 const OVER = 64;
-
-export type Asked = { questions: Choice[]; choosing: Choosing };
 
 type ConversationProps = {
   talk: Talk;
@@ -205,7 +196,8 @@ export function Conversation({
           />
         )}
       </div>
-      <ReadOut text={question ? sentence(question.about) : plain(lastAnswer(talk.items))} />
+      <ReadOut text={plain(lastAnswer(talk.items))} />
+      <ReadOut text={question ? sentence(question.about) : ""} />
     </div>
   );
 }

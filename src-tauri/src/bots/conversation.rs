@@ -203,18 +203,29 @@ impl Conversation {
     }
 
     /// Claude Code ended, and with it all that was on its way. It notes that down
-    /// only once it goes on, and says nothing of it then.
-    pub fn end_all(&mut self) -> Vec<Change> {
+    /// only once it goes on, and says nothing of it then. Of the items with the IDs in
+    /// `unanswered` it had only asked, so nothing was done.
+    pub fn end_all(&mut self, unanswered: &[String]) -> Vec<Change> {
         let mut changes = Vec::new();
         self.give_up_writing(&mut changes);
         for item in &mut self.items {
             match &mut item.what {
+                // It is there when Claude Code has noted it down.
+                What::Step { end: Some(end), .. }
+                    if end.outcome == Outcome::Stopped && unanswered.contains(&item.id) =>
+                {
+                    end.outcome = Outcome::Refused;
+                }
                 What::Step {
                     end: end @ None, ..
                 } => {
                     *end = Some(End {
                         at: None,
-                        outcome: Outcome::Stopped,
+                        outcome: if unanswered.contains(&item.id) {
+                            Outcome::Refused
+                        } else {
+                            Outcome::Stopped
+                        },
                         created: false,
                         added: 0,
                         removed: 0,
@@ -1003,6 +1014,17 @@ mod tests {
         );
     }
 
+    /// It says that it is not in the plan mode, or that there is a mistake in it.
+    #[test]
+    fn a_plan_that_the_user_never_saw_was_not_stopped() {
+        let lines = [
+            r##"{"type":"assistant","uuid":"1","message":{"content":[{"type":"tool_use","id":"a","name":"ExitPlanMode","input":{"plan":"# a"}}]}}"##,
+            r#"{"type":"user","uuid":"2","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"You are not in plan mode."}]}}"#,
+        ];
+        let (_, page) = followed(lines);
+        assert_eq!(words(&page), [r##"plan "# a" Some(Failed)"##]);
+    }
+
     #[test]
     fn shows_what_was_said_while_claude_was_busy() {
         assert_eq!(
@@ -1110,18 +1132,18 @@ mod tests {
                 asked += usize::from(line.contains(r#""type":"control_request""#));
                 asked < count
             }));
-            let changes = conversation.end_all();
+            let changes = conversation.end_all(&[]);
             let [Change::Replace(item)] = &changes[..] else {
                 panic!("{changes:?}")
             };
             *page.last_mut().unwrap() = item.clone();
             assert_eq!(words(&page).last().unwrap(), last);
             assert_eq!(conversation.items, page);
-            assert_eq!(conversation.end_all(), []);
+            assert_eq!(conversation.end_all(&[]), []);
         }
 
         let (mut conversation, _) = followed([PIECE]);
-        assert_eq!(conversation.end_all(), [Change::Written]);
+        assert_eq!(conversation.end_all(&[]), [Change::Written]);
     }
 
     #[test]

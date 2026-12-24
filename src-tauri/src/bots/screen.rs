@@ -33,6 +33,8 @@ pub struct State {
     page: Mutex<Option<Channel<News>>>,
     /// What the user has written to each Bot and not sent, as the page gives it.
     drafts: Mutex<HashMap<String, serde_json::Value>>,
+    /// What the user chose of what the Bots ask, by the IDs of the items.
+    choosings: Mutex<HashMap<String, serde_json::Value>>,
 }
 
 /// Something about the Bot with the ID `bot`.
@@ -51,6 +53,7 @@ pub struct Begin {
     /// The Bot to open first.
     open: Option<String>,
     drafts: HashMap<String, serde_json::Value>,
+    choosings: HashMap<String, serde_json::Value>,
     /// What goes back into the drafts, above what is there. The page can get one as
     /// news too, with the same number.
     returned: HashMap<String, Vec<Returned>>,
@@ -168,6 +171,7 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
         open,
         returned: talks.returned(),
         drafts: drafts.clone(),
+        choosings: lock(&state.choosings).clone(),
     })
 }
 
@@ -263,6 +267,18 @@ pub async fn keep_draft(
         Some(draft) => drafts.insert(id, draft),
         None => drafts.remove(&id),
     };
+    Ok(())
+}
+
+/// Keeps what the user chose so far, until Hako quits. It is also shown with what
+/// was not answered.
+#[tauri::command]
+pub async fn keep_choosing(
+    app: AppHandle,
+    item: String,
+    asked: serde_json::Value,
+) -> Result<(), String> {
+    lock(&app.state::<State>().choosings).insert(item, asked);
     Ok(())
 }
 
