@@ -29,9 +29,8 @@ use serde::Deserialize;
 use super::lock;
 use crate::backup;
 
-/// The version the Bots work in. Renovate raises it to the one Anthropic calls
-/// stable (`renovate.json`), and does not lower it: when Anthropic does, that is
-/// done here by hand.
+/// The version the Bots work in. Renovate raises it to the newest one that has been
+/// out for two days (`renovate.json`).
 ///
 /// The Bots run it with `--print`, on the Claude plan of the user. Before a new one
 /// is merged, read whether that still holds:
