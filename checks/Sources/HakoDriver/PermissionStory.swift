@@ -9,8 +9,7 @@ extension Permission {
     /// - Hako no longer asking: it is on, and the last answer is old, or there is none,
     /// - a page that does not show it: it is on, and the last answer is yes.
     ///
-    /// An answer of 0 is no and 2 is yes. Reading the log of macOS takes some seconds, so
-    /// this is for a check that failed.
+    /// Reading the log of macOS takes some seconds, so this is for a check that failed.
     static func story(since given: Date) -> String {
         "given at \(Entry.time(given)), read at \(Entry.time(.now))\n"
             + "macOS has it as: \(kept())\n" + told(since: given)
@@ -29,25 +28,21 @@ extension Permission {
         }
     }
 
-    /// The log of the part of macOS that keeps the permissions. It names a request by
-    /// an identifier, in the line that says for which app it is as in the one with the
-    /// answer.
+    /// What the part of macOS that keeps the permissions wrote to its log.
     private static func told(since given: Date) -> String {
         do {
             let hako = try HakoApp.identifier()
-            var mine: Set<String> = []
             var answers: [String] = []
             var changes: [String] = []
             var writers: Set<String> = []
             for entry in try Entry.read(since: given) {
-                if entry.says("AUTHREQ_SUBJECT"), entry.says("subject=\(hako),") {
-                    mine.insert(entry.request)
-                } else if entry.says("AUTHREQ_RESULT"), mine.contains(entry.request) {
-                    answers.append("\(entry.value(of: "authValue")) at \(entry.time)")
+                if entry.says("Handling access request to \(service), from Sub:{\(hako)}") {
+                    answers.append(
+                        "\(entry.text(after: "Auth Right: ", until: ",")) at \(entry.time)")
                 } else if entry.says("Update Access Record: \(service) for \(hako) ") {
                     changes.append(entry.time)
                 } else if entry.says("REQUEST:"), entry.says("function=TCCAccessSetInternal") {
-                    writers.insert(process(entry.value(of: "sender_pid")))
+                    writers.insert(process(entry.text(after: "sender_pid=", until: ",")))
                 }
             }
             return "macOS changed it \(changes.count) times"
@@ -85,8 +80,7 @@ private struct Entry {
             [
                 "/usr/bin/log", "show", "--start", String(from.prefix(19)), "--info", "--debug",
                 "--style", "ndjson", "--predicate",
-                "process == \"tccd\" AND (eventMessage CONTAINS \"AUTHREQ_SUBJECT\""
-                    + " OR eventMessage CONTAINS \"AUTHREQ_RESULT\""
+                "process == \"tccd\" AND (eventMessage CONTAINS \"Handling access request\""
                     + " OR eventMessage CONTAINS \"Update Access Record\""
                     + " OR eventMessage CONTAINS \"function=TCCAccessSetInternal\")",
             ])
@@ -103,12 +97,9 @@ private struct Entry {
         message.contains(words)
     }
 
-    var request: String {
-        value(of: "msgID")
-    }
-
-    func value(of name: String) -> String {
-        guard let start = message.range(of: "\(name)=")?.upperBound else { return "" }
-        return String(message[start...].prefix { $0.isNumber || $0 == "." })
+    func text(after start: String, until end: String) -> String {
+        guard let from = message.range(of: start)?.upperBound else { return "?" }
+        let rest = message[from...]
+        return String(rest[..<(rest.range(of: end)?.lowerBound ?? rest.endIndex)])
     }
 }
