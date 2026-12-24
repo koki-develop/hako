@@ -103,9 +103,12 @@ async function changeTo(next: Partial<Uninstalling>) {
   looked += 1_000;
 }
 
-async function press(init: KeyboardEventInit) {
-  fireEvent.keyDown(document.activeElement ?? document.body, init);
+// Presses a key where the keyboard is, and says whether the page let the browser
+// act on it.
+async function press(init: KeyboardEventInit): Promise<boolean> {
+  const left = fireEvent.keyDown(document.activeElement ?? document.body, init);
   await settle();
+  return left;
 }
 
 async function start() {
@@ -132,11 +135,25 @@ function callsOf(command: string) {
   return calls.filter((call) => call.command === command).map((call) => call.args);
 }
 
+// The actions that are drawn in a way.
+function drawn(as: string): (string | null)[] {
+  const names = document.querySelectorAll(`.action[data-${as}] .action-name`);
+  return Array.from(names, (name) => name.textContent);
+}
+
 const group = () => screen.queryByRole("group");
 const title = () => screen.queryByRole("heading")?.textContent;
 const files = () => screen.queryAllByRole("listitem").map((file) => file.textContent);
 const buttons = () => screen.queryAllByRole("button").map(seen);
 const input = () => screen.getByRole<HTMLInputElement>("combobox");
+
+test("draws the actions that end an app at once as such, and the one that uninstalls it apart", async () => {
+  await start();
+  await press({ key: "k", metaKey: true });
+
+  expect(drawn("danger")).toEqual(["強制終了", "アンインストール…"]);
+  expect(drawn("apart")).toContain("アンインストール…");
+});
 
 test("asks Rust for it from the actions, which stay until the page turns", async () => {
   await start();
@@ -148,6 +165,15 @@ test("asks Rust for it from the actions, which stay until the page turns", async
 
   expect(callsOf("act_on_item")).toEqual([{ id: APPS[0].id, action: "uninstall" }]);
   expect(screen.getAllByRole("menuitem")).toHaveLength(4);
+});
+
+test("calls nothing off when the actions close without it having been asked for", async () => {
+  await start();
+  await press({ key: "k", metaKey: true });
+  await press({ key: "Escape" });
+
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(callsOf("leave_uninstall")).toEqual([]);
 });
 
 test("says that it needs a permission, which Rust leads to as it is chosen", async () => {
@@ -221,6 +247,91 @@ test("says which sizes cannot be told, and that the total is more", async () => 
   expect(document.body.textContent).toContain("3 項目511 MB 以上");
 });
 
+test("says that the total is more only when a size cannot be told", async () => {
+  await open();
+
+  expect(document.querySelector(".total")?.textContent).toBe("3 項目697 MB");
+});
+
+// What stands out on the screen.
+const failed = () => document.querySelector("[data-failed]")?.textContent;
+const app = () => document.querySelector("[data-app] .leftover-name")?.textContent;
+const unknown = () =>
+  Array.from(document.querySelectorAll("[data-unknown]"), (size) => size.textContent);
+const main = () => screen.getAllByRole<HTMLButtonElement>("button").slice(-1)[0];
+
+test("sets the app apart from its files, and a size that cannot be told from the others", async () => {
+  const [slack, caches, settings] = SLACK.files;
+  uninstalling = { ...SLACK, files: [slack, { ...caches, size: null }, settings] };
+  await open();
+
+  expect(document.querySelectorAll("[data-app]")).toHaveLength(1);
+  expect(app()).toBe("Slack.app");
+  expect(unknown()).toEqual(["不明"]);
+
+  // The app is not among what stayed.
+  await changeTo({ stage: "left", files: [caches, settings] });
+  expect(document.querySelectorAll("[data-app]")).toHaveLength(0);
+});
+
+test("has its main button in red while that deletes, and off while there is nothing to do", async () => {
+  uninstalling = { ...SLACK, measured: false };
+  await open();
+  const looks = async (next: Partial<Uninstalling>) => {
+    await changeTo(next);
+    return [main().hasAttribute("data-danger"), main().disabled, failed() !== undefined];
+  };
+
+  expect(main().disabled).toBe(true);
+  expect(await looks({ stage: "asking" })).toEqual([true, false, false]);
+  expect(await looks({ stage: "quitting" })).toEqual([false, true, false]);
+  expect(await looks({ stage: "moving" })).toEqual([false, true, false]);
+  expect(await looks({ stage: "stuck" })).toEqual([true, false, true]);
+  expect(await looks({ stage: "left" })).toEqual([false, false, true]);
+});
+
+test("shows that there are files under the edge of the list, until it is scrolled to its end or shorter", async () => {
+  const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(420);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(270);
+  await open();
+  const list = screen.getByRole("list");
+  const hasMore = () => list.hasAttribute("data-more");
+  expect(hasMore()).toBe(true);
+
+  list.scrollTop = 145;
+  fireEvent.scroll(list);
+  expect(hasMore()).toBe(true);
+
+  // Less than this is no file.
+  list.scrollTop = 146;
+  fireEvent.scroll(list);
+  expect(hasMore()).toBe(false);
+
+  list.scrollTop = 0;
+  fireEvent.scroll(list);
+  expect(hasMore()).toBe(true);
+  height.mockReturnValue(270);
+  await changeTo({ files: SLACK.files.slice(0, 1) });
+  expect(hasMore()).toBe(false);
+});
+
+test("scrolls the files with the arrows, and leaves the keys it does nothing with", async () => {
+  await open();
+  const scrolled: unknown[] = [];
+  screen.getByRole("list").scrollBy = (...by: unknown[]) => void scrolled.push(by);
+
+  expect(await press({ key: "ArrowDown" })).toBe(false);
+  expect(await press({ key: "ArrowUp" })).toBe(false);
+  expect(scrolled).toEqual([
+    [0, 30],
+    [0, -30],
+  ]);
+
+  expect(await press({ key: "a" })).toBe(true);
+  expect(await press({ key: "Enter" })).toBe(false);
+  expect(await press({ key: "Escape" })).toBe(false);
+});
+
 test("takes a change that comes while it turns", async () => {
   let release = () => {};
   held = new Promise((resolve) => (release = resolve));
@@ -231,6 +342,34 @@ test("takes a change that comes while it turns", async () => {
   release();
   await settle();
   expect(title()).toBe("Slack をアンインストールしますか？");
+});
+
+test("shows how far it is now when what it was before is read late", async () => {
+  await open();
+  let release = () => {};
+  held = new Promise((resolve) => (release = resolve));
+  await changeTo({ stage: "quitting" });
+  held = undefined;
+  await changeTo({ stage: "moving" });
+
+  release();
+  await settle();
+
+  expect(title()).toBe("Slack をゴミ箱に入れています…");
+});
+
+test("does not turn to it, and stays as it is, once Rust has nothing of it any more", async () => {
+  uninstalling = null;
+  await start();
+  await turn("uninstall", 1);
+  expect(callsOf("launcher_turned")).toEqual([]);
+  expect(input()).toBeDefined();
+
+  uninstalling = SLACK;
+  await turn("uninstall", 2);
+  uninstalling = null;
+  await tell("uninstall-changed");
+  expect(title()).toBe("Slack を終了してアンインストールしますか？");
 });
 
 test("goes on by Enter or its button, once", async () => {
@@ -329,6 +468,15 @@ test("fits the window to the files as they become fewer", async () => {
   await open();
   await changeTo({ files: SLACK.files.slice(0, 2) });
   expect(callsOf("resize_launcher").slice(-1)).toEqual([{ height: 172, below: 0 }]);
+});
+
+test("leaves the window as it is while the files are as many", async () => {
+  await open();
+  await changeTo({ stage: "quitting" });
+
+  // The turn gives the window its height already.
+  expect(callsOf("launcher_turned")).toMatchObject([{ height: 202 }]);
+  expect(callsOf("resize_launcher")).not.toContainEqual({ height: 202, below: 0 });
 });
 
 test("goes back to the list as it was on Escape, with the actions closed", async () => {

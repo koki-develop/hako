@@ -5,9 +5,10 @@
 //! something is kept: what was copied can take the place of what is there, or
 //! only move it. Each change here says whether the page is to search again.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use super::history::{History, Kind};
+use super::lock;
 use super::on_the_way::OnTheWay;
 use super::shown::{Read, Shown, What};
 use crate::store::Failure;
@@ -175,10 +176,6 @@ fn read_all(history: &History, since: i64) -> Result<Vec<Read>, Failure> {
     Ok(read.collect())
 }
 
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::convert::Converted;
@@ -186,7 +183,6 @@ mod tests {
     use super::super::history::{Clip, Digest};
     use super::super::image::testing::image;
     use super::super::message::Content;
-    use super::super::read;
     use super::super::shown::{Answer, RowOf};
     use super::*;
     use crate::icon::Appearance;
@@ -213,11 +209,7 @@ mod tests {
     }
 
     fn copy(history: &History, text: &str, at: i64) -> i64 {
-        let contents = [Content {
-            item: 0,
-            form: read::TEXT.to_owned(),
-            data: text.as_bytes().to_owned(),
-        }];
+        let contents = [Content::text(text)];
         let digest = Digest::of(Kind::Text, &contents);
         history
             .keep(&clip(Kind::Text, text, at), &contents, digest, true)
@@ -506,6 +498,17 @@ mod tests {
 
         assert!(change(&view).is_err());
         assert!(change(&View::default()).is_err());
+        assert!(!view.is_deleting());
+    }
+
+    #[test]
+    fn tidying_deletes_what_is_too_old() {
+        let folder = Folder::new();
+        let (view, history) = with_old_ones(&folder);
+
+        view.tidy(&history, NOW - DAY).unwrap();
+
+        assert_eq!(how_many(&history), 1);
         assert!(!view.is_deleting());
     }
 
