@@ -80,16 +80,6 @@ public enum Keyboard {
         }
     }
 
-    /// PROBE, not for merge.
-    public static func chordOfKeypad5() async throws {
-        let all: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
-        try await hold(all) {
-            post(87, all.union(.maskNumericPad), down: true)
-            try await pause(.milliseconds(60))
-            post(87, all.union(.maskNumericPad), down: false)
-        }
-    }
-
     /// Holds Command and the like down while the body runs, each with an event of
     /// its own.
     public static func hold(_ flags: CGEventFlags, _ body: () async throws -> Void) async throws {
