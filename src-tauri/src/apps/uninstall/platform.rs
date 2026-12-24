@@ -58,6 +58,10 @@ mod imp {
         answer.map_err(refusal)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "it is sent with DontAnnotate, so that only the places go along"
+    )]
     fn ask_finder(places: &[PathBuf]) -> Result<(), i32> {
         with_pool(|| {
             let files = NSAppleEventDescriptor::listDescriptor();
@@ -78,10 +82,14 @@ mod imp {
                 kAnyTransactionID,
             );
             event.setParamDescriptor_forKeyword(&files, keyDirectObject);
-            // As AppleScript does, so that the Finder comes to the front to ask.
+            // The Finder comes to the front to ask, as with AppleScript. Without
+            // DontAnnotate, macOS gives it access to write to the places too, which it
+            // does not need: App Management stops that for an app, and tells the user
+            // that Hako tried to change it.
             let options = NSAppleEventSendOptions::WaitForReply
                 | NSAppleEventSendOptions::CanInteract
-                | NSAppleEventSendOptions::CanSwitchLayer;
+                | NSAppleEventSendOptions::CanSwitchLayer
+                | NSAppleEventSendOptions::DontAnnotate;
             let reply = event
                 .sendEventWithOptions_timeout_error(options, PATIENCE)
                 .map_err(|error| error.code() as i32)?;
