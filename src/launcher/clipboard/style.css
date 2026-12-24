@@ -16,6 +16,15 @@
   }
 }
 
+/* Over the launcher it is a little lighter than what is under it in the dark, where two
+   windows of the same glass run into each other. */
+@media (prefers-color-scheme: dark) {
+  .clipboard[data-into="launcher"] {
+    border-radius: 16px;
+    background: rgb(255 255 255 / 7%);
+  }
+}
+
 .clipboard-body {
   position: relative;
   display: flex;

@@ -1,8 +1,9 @@
 // What the launcher's page asks of Rust and hears from it, besides what every
 // page does. The names of these commands and events are written here and nowhere
 // else in the page. Rust sends launcher-draw, launcher-shown, launcher-hidden,
-// launcher-turn, clips-changed and uninstall-changed to this window, but Tauri also gives them to a
-// listen without a target in any other page: do not listen for these names there.
+// launcher-turn, launcher-covered, launcher-uncovered, clips-changed and uninstall-changed to this
+// window, but Tauri also gives them to a listen without a target in any other page: do not listen
+// for these names there.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -115,8 +116,9 @@ export function launcherDrawn(): Promise<void> {
   return invoke("launcher_drawn");
 }
 
-// The screen the page is to show, and the number to say back once it does.
-export type Turn = { to: "items" | "clipboard" | "uninstall"; round: number };
+// The screen the page is to show, and the number to say back once it does. The user goes
+// `back` from it to the items when they chose it there.
+export type Turn = { to: "items" | "clipboard" | "uninstall"; round: number; back: boolean };
 
 // Rust asks the page to turn to a screen.
 export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
@@ -142,6 +144,17 @@ export function onLauncherShown(handler: () => void): Promise<UnlistenFn> {
 // Rust says so each time it hides the launcher, however it was hidden.
 export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-hidden", handler);
+}
+
+// Rust says so when the clipboard history shows over the launcher, which has lost the
+// keyboard to it.
+export function onLauncherCovered(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-covered", handler);
+}
+
+// Rust says so when that history closed alone: the launcher has the keyboard again.
+export function onLauncherUncovered(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-uncovered", handler);
 }
 
 // An image that was copied: where the page gets it, once there is one it can show,
@@ -205,8 +218,9 @@ export function findFiles(id: number): Promise<Found[]> {
 // only leave it on the clipboard.
 export type How = "paste" | "pasteTextAlone" | "copy";
 
-// Takes a clip out of the history, which hides the launcher. It answers once that is
-// done, or once nothing comes of it: reading it can take a few seconds.
+// Takes a clip out of the history, which hides the launcher, or the history alone when
+// it is over the launcher. It answers once that is done, or once nothing comes of it:
+// reading it can take a few seconds.
 export function takeClip(id: number, how: How): Promise<void> {
   return invoke("take_clip", { id, how });
 }
@@ -214,6 +228,11 @@ export function takeClip(id: number, how: How): Promise<void> {
 // The user did something else before what they chose was taken: it is not any more.
 export function stopTaking(): Promise<void> {
   return invoke("stop_taking");
+}
+
+// Goes back from the history to the items it was chosen in.
+export function leaveClipboard(): Promise<void> {
+  return invoke("leave_clipboard");
 }
 
 export function deleteClip(id: number): Promise<void> {

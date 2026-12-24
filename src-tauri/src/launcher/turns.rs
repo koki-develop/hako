@@ -3,7 +3,8 @@
 //! to uninstall, in the same window. macOS shows a window with what its page drew last, so a window
 //! asked for with another screen shows only once the page has turned to that
 //! screen, and has drawn it. The history is never left in a hidden window: hiding it turns
-//! the page back to the items. Pure, no Tauri types.
+//! the page back to the items. From a screen the user chose in the items they go back to
+//! them, with what they typed there. Pure, no Tauri types.
 
 use serde::Serialize;
 
@@ -22,6 +23,8 @@ pub enum Screen {
 pub struct Turn {
     pub to: Screen,
     pub round: u64,
+    /// Whether the user chose the screen in the items, and goes back to them from it.
+    pub back: bool,
 }
 
 /// What to do with a request.
@@ -87,9 +90,18 @@ impl Turns {
 
     /// The window was asked to show the screen, whatever it shows now.
     pub fn show(&mut self, screen: Screen, visible: bool) -> Do {
+        self.ask(screen, false, visible)
+    }
+
+    /// The user chose the screen in the items: they go back to them from it.
+    pub fn show_from_items(&mut self, screen: Screen, visible: bool) -> Do {
+        self.ask(screen, true, visible)
+    }
+
+    fn ask(&mut self, screen: Screen, back: bool, visible: bool) -> Do {
         if self.at != screen {
             self.wanted = true;
-            return Do::Turn(self.turn(screen));
+            return Do::Turn(self.turn(screen, back));
         }
         if self.turning && !visible {
             self.wanted = true;
@@ -103,11 +115,23 @@ impl Turns {
         self.at == screen
     }
 
+    /// Whether the page shows the screen, and is not turning.
+    pub fn rests_at(&self, screen: Screen) -> bool {
+        self.at == screen && !self.turning
+    }
+
+    /// A number for what the history is read for besides a turn, which no turn has. Taken
+    /// while the page is not turning, or the turn would count as an earlier one.
+    pub fn round_beside(&mut self) -> u64 {
+        self.round += 1;
+        self.round
+    }
+
     /// The window was hidden, or is not to show any more. Gives the turn back to
     /// the items when the page does not show them.
     pub fn hide(&mut self) -> Option<Turn> {
         self.wanted = false;
-        (self.at != Screen::Items).then(|| self.turn(Screen::Items))
+        (self.at != Screen::Items).then(|| self.turn(Screen::Items, false))
     }
 
     /// Another app was asked to the front, while the window is `visible` or not.
@@ -133,13 +157,14 @@ impl Turns {
         Some(std::mem::take(&mut self.wanted))
     }
 
-    fn turn(&mut self, to: Screen) -> Turn {
+    fn turn(&mut self, to: Screen, back: bool) -> Turn {
         self.at = to;
         self.round += 1;
         self.turning = true;
         Turn {
             to,
             round: self.round,
+            back,
         }
     }
 }
@@ -153,7 +178,11 @@ mod tests {
     const VISIBLE: bool = true;
 
     fn turn(to: Screen, round: u64) -> Do {
-        Do::Turn(Turn { to, round })
+        Do::Turn(Turn {
+            to,
+            round,
+            back: false,
+        })
     }
 
     /// The history is on the screen, after the first turn.
@@ -190,7 +219,8 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2
+                round: 2,
+                back: false,
             })
         );
         // Hiding is heard of twice at times.
@@ -226,7 +256,8 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2
+                round: 2,
+                back: false,
             })
         );
         assert_eq!(turns.turned(1), None);
@@ -267,7 +298,8 @@ mod tests {
             turns.hide(),
             Some(Turn {
                 to: Items,
-                round: 2
+                round: 2,
+                back: false,
             })
         );
         assert_eq!(turns.turned(1), None);
@@ -288,6 +320,7 @@ mod tests {
         let back = Turn {
             to: Items,
             round: 2,
+            back: false,
         };
         assert_eq!(about_to_show.give_way(HIDDEN), Way::TurnBack(back));
         assert_eq!(about_to_show.turned(2), Some(false));
@@ -322,7 +355,12 @@ mod tests {
     #[test]
     fn turns_to_an_app_to_uninstall_in_place_and_back_or_shows_it_by_itself() {
         let mut turns = Turns::default();
-        assert_eq!(turns.show(Uninstall, VISIBLE), turn(Uninstall, 1));
+        let chosen = Turn {
+            to: Uninstall,
+            round: 1,
+            back: true,
+        };
+        assert_eq!(turns.show_from_items(Uninstall, VISIBLE), Do::Turn(chosen));
         assert!(turns.is_at(Uninstall));
         turns.turned(1);
         assert_eq!(turns.toggle(Items, VISIBLE), turn(Items, 2));
@@ -332,5 +370,58 @@ mod tests {
         assert_eq!(turns.turned(3), Some(true));
         assert!(turns.hide().is_some());
         assert!(turns.is_at(Items));
+    }
+
+    #[test]
+    fn goes_back_to_the_items_from_a_screen_only_when_it_was_chosen_in_them() {
+        let mut turns = Turns::default();
+        let chosen = Turn {
+            to: Clipboard,
+            round: 1,
+            back: true,
+        };
+        assert_eq!(turns.show_from_items(Clipboard, VISIBLE), Do::Turn(chosen));
+        turns.turned(1);
+        // Chosen twice at once, it stays.
+        assert_eq!(turns.show_from_items(Clipboard, VISIBLE), Do::Show);
+        // Going back is a turn like any other, and so is one a hotkey asks for.
+        assert_eq!(turns.show(Items, VISIBLE), turn(Items, 2));
+        assert_eq!(turns.toggle(Clipboard, VISIBLE), turn(Clipboard, 3));
+
+        // The launcher hid before it showed the screen, as it does for a window that closes.
+        let mut turns = Turns::default();
+        let chosen = Turn { round: 1, ..chosen };
+        assert_eq!(turns.show_from_items(Clipboard, HIDDEN), Do::Turn(chosen));
+        assert_eq!(turns.turned(1), Some(true));
+        assert_eq!(
+            turns.hide(),
+            Some(Turn {
+                to: Items,
+                round: 2,
+                back: false
+            })
+        );
+    }
+
+    #[test]
+    fn rests_at_a_screen_once_the_page_has_turned_to_it() {
+        let mut turns = Turns::default();
+        assert!(turns.rests_at(Items));
+        assert_eq!(turns.toggle(Clipboard, VISIBLE), turn(Clipboard, 1));
+        assert!(!turns.rests_at(Clipboard));
+        assert!(!turns.rests_at(Items));
+        assert_eq!(turns.turned(1), Some(true));
+        assert!(turns.rests_at(Clipboard));
+    }
+
+    #[test]
+    fn a_number_taken_beside_the_turns_is_that_of_no_turn() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.round_beside(), 1);
+        assert!(!turns.is_turning(1));
+        assert!(turns.rests_at(Items));
+        assert_eq!(turns.toggle(Clipboard, VISIBLE), turn(Clipboard, 2));
+        assert_eq!(turns.turned(1), None);
+        assert_eq!(turns.turned(2), Some(true));
     }
 }

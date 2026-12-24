@@ -31,6 +31,7 @@ import {
   type TakeAnswer,
   takeAnswer,
 } from "./backend";
+import { Caret } from "./Caret";
 import { EntryActions } from "./EntryActions";
 import { Footer } from "./Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
@@ -46,6 +47,7 @@ import {
   type Results,
   selectedEntry,
 } from "./results";
+import { useCovered } from "./useCovered";
 import { hasActions, useEntryActions } from "./useEntryActions";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointerMoved } from "./usePointerMoved";
@@ -70,7 +72,12 @@ export type LauncherHandle = { empty: () => void; closeActions: () => Promise<vo
 //
 // While the page shows another screen (`showing` is false), this one stays in it
 // out of sight, so that it is there at once with its list and its icons when the
-// page turns back. The page empties it as it turns to the history.
+// page turns back. The page empties it as it turns to a screen the user does not go
+// back from.
+//
+// While the clipboard history is over the launcher (`over/`), the keyboard is there, and
+// what is taken from it is pasted into this input. What is under the input is fainter
+// then, takes no click and is not read, and the page draws the cursor of the input.
 function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<LauncherHandle> }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
@@ -216,6 +223,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     leave();
     stop();
   }, [leave, stop]);
+  const { covered, read } = useCovered(visible, close);
 
   function openActions(entry: Entry) {
     setResults((current) => ({ ...current, picked: true }));
@@ -232,7 +240,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
 
     if (event.key === "Escape") {
       event.preventDefault();
-      void hideLauncher();
+      // Held down, it was pressed in a screen that went back to this one.
+      if (!event.repeat) void hideLauncher();
       return;
     }
 
@@ -274,7 +283,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // over the app in front. So until the launcher shows again, assistive technology
   // is told of no row, has no list to read, and is not told that the list opened.
   if (visible && expanded !== count > 0) setExpanded(count > 0);
-  const pointedAt = visible ? selected : undefined;
+  const pointedAt = read ? selected : undefined;
 
   usePointAt(inputRef, pointedAt && rowId(pointedAt));
 
@@ -283,6 +292,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       ref={rootRef}
       className="launcher"
       hidden={!showing}
+      data-covered={covered}
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open && placeOfActions(results.view)}
     >
@@ -320,11 +330,12 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         autoComplete="off"
         autoCapitalize="off"
       />
+      <Caret of={inputRef} text={query} shown={covered} />
       {count > 0 && (
         <Listbox
           id={LIST_ID}
           label="候補"
-          visible={visible}
+          visible={read}
           view={results.view}
           listRef={listRef}
           onScroll={() => see()}
@@ -344,7 +355,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       {(count > 0 || nothing) && (
         <Keys
           entry={selected}
-          visible={visible}
+          visible={read}
           open={open !== undefined}
           onEnter={run}
           onToggle={(entry) => (open ? leaveActions() : openActions(entry))}

@@ -141,18 +141,14 @@ extension Checks {
 
                     try await listApps(1, hako)
                     try await openAll(hako)
+                    // The history shows over the launcher, which closes them.
                     try await Keyboard.press(.v, [.maskShift, .maskCommand])
-                    try await waitView(hako, "the history shows in its place") {
-                        $0.placeholder == "クリップボード履歴"
-                    }
-                    try await Launcher.waitHeight(
-                        .sevenRows, shown, hako, "the window is as tall as the history")
+                    try await Over.waitShown(hako, "the history shows over the launcher")
+                    try await waitClosed(hako, launcher)
                     try await Keyboard.optionSpace()
-                    try await waitView(hako, "Option+Space shows the apps again") {
-                        $0.placeholder == "検索"
-                    }
+                    try await Over.waitClosed(hako, "Option+Space closes the history alone")
+                    try await waitClosed(hako, launcher)
 
-                    try await listApps(1, hako)
                     try await openAll(hako)
                     try await Keyboard.press(.escape)
                     try await waitClosed(hako, launcher)

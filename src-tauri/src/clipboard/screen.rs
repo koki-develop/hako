@@ -1,5 +1,6 @@
-//! The clipboard history in Hako: starts it, and shows the launcher's page what
-//! is in it, and deletes from it. What the page takes out of it is in `take.rs`.
+//! The clipboard history in Hako: starts it, and shows the page of the launcher, or of
+//! the history over it (`over.rs`), what is in it, and deletes from it. What the page
+//! takes out of it is in `take.rs`.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder};
 
 use super::files;
 use super::keeper::News;
+use super::over::{self, Pressed, Way};
 use super::period::{self, Period};
 use super::pictures::{Asked, asked_at};
 use super::platform;
@@ -104,9 +106,12 @@ pub fn is_writing(app: &AppHandle) -> bool {
     state.view.is_deleting() || state.clipboard.get().is_some_and(Clipboard::is_keeping)
 }
 
-/// The user asks for the history: shows it, or hides it when it is showing.
+/// The user asks for the history: shows it, or hides it when it is showing. Over the
+/// items of the launcher it opens in a window of its own, and they stay.
 /// Without the permissions their window opens in its place, and it goes once they
-/// are given: Hako would be the app that what they take is pasted into.
+/// are given: Hako would be the app that what they take is pasted into. Where it
+/// goes is decided once the permissions are read, which takes a moment: pressed
+/// twice at once, the second press takes back the first.
 pub fn toggle(app: &AppHandle) {
     let screen = launcher::Screen::Clipboard;
     if launcher::shows(app, screen) {
@@ -114,32 +119,53 @@ pub fn toggle(app: &AppHandle) {
         return;
     }
     permissions::once_read(app, NEEDED, move |app| {
-        if !permissions::are_given(app, &NEEDED) {
-            permissions::open(app, &NEEDED);
-        } else if permissions::is_open(app) {
-            permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
-        } else {
-            launcher::toggle(app, screen);
+        let pressed = Pressed {
+            permitted: permissions::are_given(app, &NEEDED),
+            over: over::is_up(app),
+            asking: permissions::is_open(app),
+            at_the_items: launcher::rests_at_the_items(app),
+        };
+        match over::way(pressed) {
+            Way::Ask => permissions::open(app, &NEEDED),
+            Way::Close => {
+                over::close(app);
+            }
+            Way::AfterPermissions => {
+                permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
+            }
+            Way::Over => over::open(app),
+            Way::InTheLauncher => launcher::toggle(app, screen),
         }
     });
 }
 
 /// The user chose the history in the launcher, with the permissions given: the
-/// launcher turns to it. Chosen twice at once, it stays, and nothing shows when the
-/// user has left the launcher since.
+/// launcher turns to it, and they go back from it to what they typed. Chosen twice
+/// at once, it stays, and nothing shows when the user has left the launcher since.
 pub fn open_from_launcher(app: &AppHandle) {
     let screen = launcher::Screen::Clipboard;
     if !launcher::shows(app, launcher::Screen::Items) {
         return;
     }
     if permissions::is_open(app) {
-        permissions::close_and(app, move |app| launcher::show_after_a_window(app, screen));
+        permissions::close_and(app, move |app| {
+            launcher::show_from_items_after_a_window(app, screen);
+        });
     } else {
-        launcher::show(app, screen);
+        launcher::show_from_items(app, screen);
     }
 }
 
-/// The page turns to the history, as the turn `round`, so it is read. What was
+/// The user goes back from the history to the items they chose it in, which are as
+/// they were.
+#[tauri::command]
+pub fn leave_clipboard(app: AppHandle) {
+    if launcher::is_at(&app, launcher::Screen::Clipboard) == Some(true) {
+        launcher::show(&app, launcher::Screen::Items);
+    }
+}
+
+/// A page is to show the history, as the turn `round`, so it is read. What was
 /// copied just before is looked for first, which the page selects once it is
 /// kept.
 pub fn turn_to(app: &AppHandle, round: u64) {
@@ -164,7 +190,7 @@ pub fn turn_to(app: &AppHandle, round: u64) {
     });
 }
 
-/// The page turns away from the history.
+/// The page that showed the history does not any more.
 pub fn turn_away(app: &AppHandle) {
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
@@ -390,9 +416,15 @@ fn tidy_from_now_on(app: &AppHandle) {
     });
 }
 
-/// Tells the webview the history has changed.
+/// Tells the webview that shows the history that it has changed: the one over the
+/// launcher from when it is asked for, so that it misses nothing while it opens.
 fn changed(app: &AppHandle) {
-    if let Err(error) = app.emit_to(WINDOW_LABEL, CHANGED_EVENT, ()) {
+    let (label, event) = if over::is_up(app) {
+        (over::WINDOW_LABEL, over::CHANGED_EVENT)
+    } else {
+        (WINDOW_LABEL, CHANGED_EVENT)
+    };
+    if let Err(error) = app.emit_to(label, event, ()) {
         log::error!("failed to tell the webview the clipboard history changed: {error}");
     }
 }

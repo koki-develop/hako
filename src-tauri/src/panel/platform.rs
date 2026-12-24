@@ -10,7 +10,7 @@ mod imp {
 
     use block2::RcBlock;
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyObject, NSObject};
+    use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
         NSAnimatablePropertyContainer, NSAnimationContext, NSApplicationActivationPolicy,
@@ -251,6 +251,54 @@ mod imp {
             self.with(|made| made.panel.isKeyWindow())
         }
 
+        /// Gives the keyboard to the panel, which shows already.
+        pub fn take_keyboard(self) -> Result<(), String> {
+            self.with(|made| made.panel.makeKeyWindow())
+        }
+
+        /// Has the page take what an input method is composing in it as typed. Both
+        /// calls are needed: after the first alone, the input method types the text
+        /// once more when the panel next has the keyboard, and the second alone leaves
+        /// it as it is. The second does nothing unless the panel has the keyboard.
+        pub fn end_composition(self) -> Result<(), String> {
+            self.with(|made| {
+                let Some(responder) = made.panel.firstResponder() else {
+                    return;
+                };
+                if !responder.respondsToSelector(sel!(unmarkText))
+                    || !responder.respondsToSelector(sel!(inputContext))
+                {
+                    return;
+                }
+                // SAFETY: both are methods of NSTextInputClient and NSResponder
+                // that take no argument, which the responder has; the context is
+                // an object or nil, and has the method it is sent.
+                unsafe {
+                    let () = msg_send![&*responder, unmarkText];
+                    let context: Option<Retained<AnyObject>> = msg_send![&*responder, inputContext];
+                    if let Some(context) = context {
+                        let () = msg_send![&*context, discardMarkedText];
+                    }
+                }
+            })
+        }
+
+        /// Pastes what is on the clipboard where the keyboard of the page is, as ⌘V
+        /// does there.
+        pub fn paste(self) -> Result<(), String> {
+            let pasted = self.with(|made| {
+                let responder = made.panel.firstResponder()?;
+                if !responder.respondsToSelector(sel!(paste:)) {
+                    return None;
+                }
+                // SAFETY: the responder has the method, which takes who sent it,
+                // or nil.
+                let () = unsafe { msg_send![&*responder, paste: None::<&AnyObject>] };
+                Some(())
+            })?;
+            pasted.ok_or_else(|| format!("the page of the {} takes no paste", self.label))
+        }
+
         /// Shows the panel and gives it the keyboard, also when it is there out of
         /// sight.
         pub fn show(self) -> Result<(), String> {
@@ -479,6 +527,18 @@ mod imp {
 
         pub fn has_keyboard(self) -> Result<bool, String> {
             Ok(false)
+        }
+
+        pub fn take_keyboard(self) -> Result<(), String> {
+            Ok(())
+        }
+
+        pub fn end_composition(self) -> Result<(), String> {
+            Ok(())
+        }
+
+        pub fn paste(self) -> Result<(), String> {
+            Ok(())
         }
 
         pub fn show(self) -> Result<(), String> {
