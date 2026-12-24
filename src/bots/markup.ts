@@ -23,6 +23,8 @@ export function blocksOf(text: string, unfinished: boolean): string[] {
 }
 
 const blocks = new Set(["paragraph", "heading", "list_item", "code"]);
+// These leave room after them already.
+const ENDS = /[。、！？」）]$/;
 
 // The text without its Markdown, in one line.
 export function plain(text: string): string {
@@ -32,7 +34,7 @@ export function plain(text: string): string {
       if (items) read(items);
       else if (inside) read(inside);
       else if (type !== "html" && text) spaced.push(text);
-      if (blocks.has(type)) spaced.push(" ");
+      if (blocks.has(type) && !ENDS.test(spaced[spaced.length - 1] ?? "")) spaced.push(" ");
     }
   };
   read(marked.lexer(text) as Token[]);
