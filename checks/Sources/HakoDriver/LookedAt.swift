@@ -20,6 +20,10 @@ public struct LookedAt {
     }
     private let claude = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
 
+    public static func showScrollBars(_ how: String) throws {
+        try run("/usr/bin/defaults", ["write", "-g", "AppleShowScrollBars", how])
+    }
+
     public init(_ talks: [Talk], server: ModelServer) throws {
         let files = FileManager.default
         try? files.removeItem(at: claude)

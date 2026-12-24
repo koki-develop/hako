@@ -833,3 +833,7 @@ main[data-empty="true"] .composer::before {
   background: color-mix(in srgb, var(--ink) 13%, transparent);
   color: color-mix(in srgb, var(--ink) 50%, transparent);
 }
+
+#root:has(.bot[aria-current="true"] .bot-mark[style*="232, 89, 12"]) {
+  -webkit-font-smoothing: antialiased;
+}

@@ -8,12 +8,14 @@ extension Checks {
             let server = try ModelServer(saying: long, pause: 12)
             try await server.start()
             defer { server.stop() }
-            let before: () async throws -> Void = { _ = try LookedAt(all, server: server) }
+            let before: () async throws -> Void = {
+                _ = try LookedAt(all + [all[0]], server: server)
+            }
             try await withHako(japanese + ["--login"], before: before) { hako in
                 try await listens(hako)
                 try await open(hako)
                 try await Task.sleep(for: .seconds(1))
-                for (number, name) in ["usual", "code", "long", "table"].enumerated() {
+                for (number, name) in ["usual", "code", "long", "table", "smooth"].enumerated() {
                     let window = try BotsWindow.frame(of: hako)
                     let row = CGPoint(
                         x: window.minX + 140, y: window.minY + 85 + 58 * Double(number))
@@ -22,6 +24,23 @@ extension Checks {
                     try await Task.sleep(for: .seconds(1))
                     try await both(name, hako)
                 }
+            }
+        }
+
+        @Test func whenScrolling() async throws {
+            let server = try ModelServer(saying: "Fine.")
+            try await server.start()
+            defer { server.stop() }
+            let before: () async throws -> Void = {
+                _ = try LookedAt([all[2]], server: server)
+                try LookedAt.showScrollBars("WhenScrolling")
+            }
+            defer { try? LookedAt.showScrollBars("Always") }
+            try await withHako(japanese + ["--login"], before: before) { hako in
+                try await listens(hako)
+                try await open(hako)
+                try await Task.sleep(for: .seconds(2))
+                try await both("when-scrolling", hako)
             }
         }
 
