@@ -3,10 +3,8 @@
 //! read again, and what came of it decides what is written next. Nothing here asks
 //! macOS anything: that goes through [`Window`].
 
-use super::target::{
-    self, Place, Screen, Side, corner, has_corner, has_size, is_near, is_same, target,
-};
-use crate::placement::{Frame, Point};
+use super::target::{self, Place, Side, corner, has_corner, has_size, is_near, is_same, target};
+use crate::placement::{Frame, Point, Screen};
 
 /// Why a window did not get where it was to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

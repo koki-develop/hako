@@ -1,5 +1,5 @@
 //! What only macOS can do for moving a window: find the one the user works in, read
-//! and change it through accessibility, and tell how much of each display it can take.
+//! and change it through accessibility, and tell where the list of Stage Manager is.
 //!
 //! All of it is on the main thread, as in Rectangle: Apple is said to allow
 //! accessibility there alone (<https://developer.apple.com/forums/thread/94878>). The
@@ -10,18 +10,18 @@ mod imp {
     use std::ffi::c_void;
     use std::ptr::NonNull;
 
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSRunningApplication, NSScreen, NSWorkspace};
+    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
     use objc2_core_foundation::{
         CFBoolean, CFPreferencesCopyAppValue, CFPreferencesGetAppBooleanValue, CFRetained,
-        CFString, CFType, CGPoint, CGRect, CGSize,
+        CFString, CFType, CGPoint, CGSize,
     };
 
+    use crate::displays;
     use crate::placement::{Frame, Point};
     use crate::system::accessibility::{self, FOCUSED_WINDOW, succeeded};
     use crate::window_management::moving::{Around, Stays, Window};
-    use crate::window_management::target::{Screen, Side};
+    use crate::window_management::target::Side;
 
     /// How long an app has for each answer, in seconds.
     const WAIT: f32 = 1.0;
@@ -208,30 +208,9 @@ mod imp {
     /// Asked each time, as the Dock comes and goes.
     pub fn around() -> Around {
         Around {
-            screens: MainThreadMarker::new().map_or_else(Vec::new, screens),
+            screens: displays::screens(),
             stage_list: stage_list(),
         }
-    }
-
-    fn screens(mtm: MainThreadMarker) -> Vec<Screen> {
-        let screens = NSScreen::screens(mtm);
-        // AppKit counts from the bottom of the primary display, which is the first.
-        let Some(bottom) = screens.firstObject().map(|first| first.frame().size.height) else {
-            return Vec::new();
-        };
-        let from_the_top = |frame: CGRect| Frame {
-            x: frame.origin.x,
-            y: bottom - frame.origin.y - frame.size.height,
-            width: frame.size.width,
-            height: frame.size.height,
-        };
-        screens
-            .iter()
-            .map(|screen| Screen {
-                frame: from_the_top(screen.frame()),
-                usable: from_the_top(screen.visibleFrame()),
-            })
-            .collect()
     }
 
     /// Where the list of Stage Manager shows, which is the side the Dock is not on.
@@ -268,6 +247,7 @@ mod imp {
 /// Linux builds are for checking and testing the code, and have no windows to move.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use crate::displays;
     use crate::placement::{Frame, Point};
     use crate::window_management::moving::{Around, Stays, Window};
 
@@ -320,7 +300,7 @@ mod imp {
 
     pub fn around() -> Around {
         Around {
-            screens: Vec::new(),
+            screens: displays::screens(),
             stage_list: None,
         }
     }
