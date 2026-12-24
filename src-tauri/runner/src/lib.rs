@@ -162,7 +162,10 @@ impl All {
                 Some((team, worker)) => team.send(&mut self.conversations, worker, line),
                 None => self.conversations.send(name, line),
             },
-            Ask::Choose(choice) => self.conversations.choose(name, choice),
+            Ask::Choose(choice) => match team {
+                Some((team, worker)) => team.choose(&mut self.conversations, worker, choice),
+                None => self.conversations.choose(name, choice),
+            },
             Ask::Stop => {
                 if let Some((team, None)) = team {
                     team.stop(&mut self.conversations);

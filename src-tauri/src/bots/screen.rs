@@ -16,7 +16,7 @@ use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::notices::{self, Notices};
-use super::talks::{Returned, Row, Talks, Told};
+use super::talks::{Returned, Row, Talks, Told, bot_of};
 use crate::{bundle, clipboard, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
@@ -26,7 +26,7 @@ const LABEL: &str = "bots";
 /// `defaults write me.koki.hako bots true`.
 const SHOWN: &str = "bots";
 
-/// The Bot whose conversation was open last.
+/// The Bot whose conversation was open last, or the one of a worker of it.
 const LAST_OPEN: &str = "lastBot";
 
 /// The mark that was given last. They go in turns, also when that Bot is gone.
@@ -263,7 +263,8 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
     })
 }
 
-/// The user goes to the conversation with a Bot.
+/// The user goes to the conversation with a Bot, or with a worker, which has a name that
+/// the row of its Bot gives. What else is done with a Bot is done with a worker the same.
 #[tauri::command]
 pub async fn open_bot(app: AppHandle, id: String) -> Result<(), String> {
     talks(&app)?.open(&id).map_err(|error| {
@@ -271,8 +272,15 @@ pub async fn open_bot(app: AppHandle, id: String) -> Result<(), String> {
             "failed to open the conversation with a Bot: {error}"
         ))
     })?;
-    preferences::write(LAST_OPEN, &id)
+    preferences::write(LAST_OPEN, &bot_of(&id))
         .inspect_err(|error| log::error!("failed to keep which Bot was open: {error}"))
+}
+
+/// The user shows the workers of a Bot in the list, or hides them.
+#[tauri::command]
+pub async fn expand_bot(app: AppHandle, id: String, expanded: bool) -> Result<(), String> {
+    talks(&app)?.expand(&id, expanded);
+    Ok(())
 }
 
 fn next_mark(rows: &[Row]) -> usize {
@@ -316,7 +324,7 @@ pub async fn delete_bot(app: AppHandle, id: String) -> Result<(), String> {
             log::error!("failed to delete a Bot: {error}");
             return;
         }
-        lock(&app.state::<State>().drafts).remove(&id);
+        lock(&app.state::<State>().drafts).retain(|of, _| bot_of(of) != id);
     });
     Ok(())
 }
@@ -437,6 +445,22 @@ pub async fn keep_choosing(
 pub async fn stop_bot(app: AppHandle, id: String) -> Result<(), String> {
     let stopped = talks(&app)?.stop(&id);
     stopped.map_err(|error| record(format!("failed to stop a Bot: {error}")))
+}
+
+/// Has a Bot go on that something kept from it.
+#[tauri::command]
+pub async fn go_on_with_bot(app: AppHandle, id: String) -> Result<(), String> {
+    let asked = talks(&app)?.go_on(&id);
+    asked.map_err(|error| record(format!("failed to have a Bot go on: {error}")))
+}
+
+/// Opens the settings that keep a Bot from going on.
+#[tauri::command]
+pub async fn open_settings_of_bot(app: AppHandle, id: String) -> Result<(), String> {
+    match talks(&app)?.unread_settings(&id) {
+        Some(file) => system::open_file(&file).map_err(record),
+        None => Ok(()),
+    }
 }
 
 /// Has a Bot read all of its queue at once.

@@ -25,6 +25,8 @@ pub enum News {
     /// It read its settings, and gets what is sent to it.
     Started,
     Says(Says),
+    /// What it runs with now.
+    Runs(Choice),
     /// It ended, or did not start.
     Over(Event),
 }
@@ -276,7 +278,14 @@ impl Conversation {
             }
             Some(Says::Runs(number, runs)) => {
                 let event = run.runs_with(number, runs);
-                return (event.map(|event| self.happened(event)), None);
+                let news = match &event {
+                    Some(Event::Runs { model, effort }) => Some(News::Runs(Choice {
+                        model: Some(model.clone()),
+                        effort: effort.clone(),
+                    })),
+                    _ => None,
+                };
+                return (event.map(|event| self.happened(event)), news);
             }
             says => says,
         };
@@ -293,7 +302,15 @@ impl Conversation {
         let session = matches!(says, Some(Says::Is(_)))
             .then(|| claude::session(&line))
             .flatten();
-        let numbered = self.kept.add(Event::Output { line });
+        let event = Event::Output { line };
+        let numbered = match &says {
+            Some(Says::Writes(by)) => self.kept.add_piece(event, by.clone()),
+            Some(Says::Wrote(by)) => {
+                self.kept.drop_pieces(by.as_deref());
+                self.kept.add(event)
+            }
+            _ => self.kept.add(event),
+        };
         match &says {
             Some(Says::Is(state)) => {
                 run.at_work.busy = *state != State::Idle;

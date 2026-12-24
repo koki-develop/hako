@@ -10,14 +10,17 @@ pub mod claude_code;
 mod commands;
 pub mod conversation;
 pub mod hako_bots;
+pub mod holdup;
 mod instructions;
 pub mod login_shell;
 mod markdown;
 mod news;
 mod notices;
 pub mod screen;
+pub mod sign_in;
 pub mod talks;
 mod trash;
+pub mod trouble;
 mod waiting;
 mod words;
 

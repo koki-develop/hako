@@ -113,6 +113,25 @@ impl Waiting {
         Some(text)
     }
 
+    /// The one with this ID, when Claude Code is at work on it.
+    pub fn at_work_on(&self, id: &str) -> Option<&Text> {
+        self.begun.iter().find(|text| text.id == id)
+    }
+
+    /// What is in the conversation, and Claude Code did not begin to read.
+    pub fn shown(&self) -> &[Text] {
+        &self.shown
+    }
+
+    /// Nobody reads it any more. All of it is in the conversation from now on, and this
+    /// is what was not yet. None is to come back any more.
+    pub fn show_all(&mut self) -> Vec<Text> {
+        self.asked.clear();
+        let queue = std::mem::take(&mut self.queue);
+        self.shown.extend(queue.iter().cloned());
+        queue
+    }
+
     /// Everything goes back, as no Claude Code has it yet.
     pub fn take_all(&mut self) -> Back {
         let all = self.ids();

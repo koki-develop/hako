@@ -182,6 +182,10 @@ pub enum Says {
         session: String,
         folder: PathBuf,
     },
+    /// A piece of what it is writing, and then the whole of that. With each is the
+    /// tool that has an agent of its own, when that writes it.
+    Writes(Option<String>),
+    Wrote(Option<String>),
     /// How an answer ended.
     Answered(Answered),
     /// It got to what was said with this ID, or dropped it. It also says that it
@@ -292,6 +296,12 @@ struct Changed {
 struct Init {
     session_id: String,
     cwd: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    #[serde(rename = "parent_tool_use_id", default)]
+    by: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -477,6 +487,8 @@ impl Says {
                 session: is.session_id,
                 folder: is.cwd,
             }),
+            ("stream_event", _) => read::<Written>(line).map(|is| Says::Writes(is.by)),
+            ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by)),
             ("result", _) => read::<Ending>(&mend(line))
                 .and_then(Ending::answered)
                 .map(Says::Answered),
