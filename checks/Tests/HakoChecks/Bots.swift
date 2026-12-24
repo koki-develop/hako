@@ -314,7 +314,7 @@ private func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
     return try BotsWindow.buttonFrame(starting: words, in: hako)
 }
 
-private var didBefore: [TalkedBefore.Did] {
+var didBefore: [TalkedBefore.Did] {
     let printed = (1...200).map(String.init).joined(separator: "\n")
     return [
         TalkedBefore.Did(
@@ -336,7 +336,7 @@ private var didBefore: [TalkedBefore.Did] {
 }
 
 /// Longer than the window, with one of each thing that there is in Markdown.
-private let answersBefore =
+let answersBefore =
     (1...12).map { "Answer \($0) is short." } + [
         """
         ## 直した所
