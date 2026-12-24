@@ -151,17 +151,15 @@ pub struct Row {
 type Tell = Box<dyn Fn(&str, Told) + Send + Sync>;
 type Hear = Box<dyn Fn(Said) + Send>;
 type Asks = Box<dyn Fn(Request) + Send>;
-type Does = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+type Trash = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 /// What it takes to run a Claude Code.
 struct Means {
     claude_code: Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>,
     path: Box<dyn Fn() -> Result<String, String> + Send + Sync>,
     hako_bots: Box<dyn Fn(Hear) -> Result<Asks, String> + Send + Sync>,
-    /// Deletes what Claude Code keeps of the work in a folder.
-    forget: Does,
     /// Moves a folder to the Trash.
-    trash: Does,
+    trash: Trash,
     /// The folder where Claude Code keeps its conversations.
     logs: PathBuf,
     /// The folder where the workers get their worktrees.
@@ -255,8 +253,7 @@ impl Talks {
         home: &Path,
         tell: impl Fn(&str, Told) + Send + Sync + 'static,
     ) -> Talks {
-        let data = data.to_path_buf();
-        let (program_in, bots_in, forget_in) = (data.clone(), data.clone(), data.clone());
+        let (program_in, bots_in) = (data.to_path_buf(), data.to_path_buf());
         let means = Means {
             claude_code: Box::new(move || claude_code::executable(&program_in)),
             path: Box::new(login_shell::path),
@@ -264,14 +261,11 @@ impl Talks {
                 let hako_bots = hako_bots::start(&bots_in, hear)?;
                 Ok(Box::new(move |request| hako_bots.ask(request)))
             }),
-            forget: Box::new(move |folder| {
-                claude_code::forget(&claude_code::executable(&forget_in)?, folder)
-            }),
             trash: Box::new(trash::trash),
             logs: home.join(".claude/projects"),
             worktrees: home.join(".hako/worktrees"),
         };
-        Talks::with(Bots::new(&data), means, Box::new(tell))
+        Talks::with(Bots::new(data), means, Box::new(tell))
     }
 
     fn with(bots: Bots, means: Means, tell: Tell) -> Talks {
@@ -1312,13 +1306,9 @@ mod tests {
                     let _ = ask.send(request);
                 }))
             }),
-            forget: Box::new({
-                let did = folder.join("did");
-                move |folder| note(&did, "forget", folder)
-            }),
             trash: Box::new({
-                let did = folder.join("did");
-                move |folder| note(&did, "trash", folder)
+                let trash = folder.join("trash");
+                move |folder| fs::rename(folder, &trash).map_err(|error| error.to_string())
             }),
             logs: logs.clone(),
             worktrees: folder.join("worktrees"),
@@ -1360,17 +1350,6 @@ mod tests {
             unread: false,
             stopped: false,
         }
-    }
-
-    /// Notes down what was to be done with which Bot, and fails when there is `fails`.
-    fn note(file: &Path, what: &str, folder: &Path) -> Result<(), String> {
-        if file.with_file_name("fails").exists() {
-            return Err("fails".into());
-        }
-        let before = fs::read_to_string(file).unwrap_or_default();
-        let bot = folder.file_name().unwrap().display();
-        fs::write(file, format!("{before}{what} {bot}\n")).unwrap();
-        Ok(())
     }
 
     #[test]
@@ -1420,8 +1399,9 @@ mod tests {
     #[test]
     fn deletes_a_bot_once_it_and_its_workers_stopped() {
         const ID: &str = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50";
-        let hako = ready(&["s"]);
-        hako.log("s", "");
+        const OWN: &str = "7b2f0c52-3c0f-4c51-9d0a-0f1d2c3b4a51";
+        let hako = ready(&[OWN]);
+        hako.log(OWN, "");
         hako.log(ID, "");
         hako.open();
         let hear = hako.hears.recv_timeout(LIMIT).unwrap();
@@ -1452,16 +1432,15 @@ mod tests {
         let workers = [1, 2].map(|number| format!("{}/w{number}", hako.bot.id));
         assert_eq!(stopped, workers);
         hako.happens_in(&workers[0], &hear, ENDED);
-        assert!(!hako.folder.join("did").exists());
+        assert!(!hako.folder.join("trash").exists());
         hear(Said::Message(Message {
             conversation: workers[1].clone(),
             what: What::NotRunning,
         }));
 
         deleting.join().unwrap().unwrap();
-        let did = fs::read_to_string(hako.folder.join("did")).unwrap();
         let id = &hako.bot.id;
-        assert_eq!(did, format!("forget {id}\ntrash {id}\n"));
+        assert!(hako.folder.join("trash").is_dir() && !hako.bots.folder(id).exists());
         assert_eq!(hako.bots.all().unwrap(), Some(vec![]));
         assert!(hako.talks.log(ID).unwrap().is_none());
         assert!(!hako.talks.is_any_at_work());
@@ -1470,14 +1449,29 @@ mod tests {
 
     #[test]
     fn a_bot_that_cannot_be_deleted_is_there_again() {
-        let hako = ready(&["s"]);
-        hako.log("s", &answer("1", "a"));
-        fs::write(hako.folder.join("fails"), "").unwrap();
+        const ID: &str = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50";
+        let hako = ready(&[ID]);
+        hako.log(ID, &answer("1", "a"));
+        // Nothing can be moved over a folder with something in it.
+        let trash = hako.folder.join("trash");
+        fs::create_dir_all(trash.join("a")).unwrap();
         assert!(hako.talks.delete(&hako.bot.id).is_err());
         assert_eq!(hako.told(), Told::Gone);
         assert_eq!(hako.row().last.as_deref(), Some("a"));
         assert_eq!(hako.talks.rows().unwrap().len(), 1);
         hako.open();
+        let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+        hako.start();
+
+        fs::remove_dir_all(trash).unwrap();
+        let (talks, id) = (hako.talks.clone(), hako.bot.id.clone());
+        let deleting = thread::spawn(move || talks.delete(&id));
+        while hako.asked() != Ask::Stop {}
+        // Hako Bots ends, and nothing runs any more.
+        hear(Said::Over(hako_runner::Over::UnknownMessage));
+        deleting.join().unwrap().unwrap();
+        assert_eq!(hako.talks.rows().unwrap(), []);
+        assert!(hako.talks.log(ID).unwrap().is_none());
     }
 
     #[test]

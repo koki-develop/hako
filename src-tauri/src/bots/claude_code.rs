@@ -67,27 +67,6 @@ pub fn executable(data: &Path) -> Result<PathBuf, String> {
     .executable()
 }
 
-/// Has the Claude Code at `program` delete all that it keeps of the work in `folder`:
-/// the conversations and what it remembers. Nothing being there is as good.
-pub fn forget(program: &Path, folder: &Path) -> Result<(), String> {
-    let output = Command::new(program)
-        .arg("purge")
-        .arg(folder)
-        .arg("--yes")
-        .env("DISABLE_UPDATES", "1")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("could not start Claude Code: {error}"))?;
-    let said = String::from_utf8_lossy(&output.stderr);
-    if output.status.success() || said.contains(NOTHING) {
-        return Ok(());
-    }
-    Err(format!("claude purge ended with {}", output.status))
-}
-
-/// What `claude purge` says when it has nothing to delete, which it takes for a failure.
-const NOTHING: &str = "No Claude Code project data found";
-
 /// What is asked of the Mac about a Claude Code.
 trait Mac {
     fn check_signature(&self, file: &Path) -> Result<(), String>;

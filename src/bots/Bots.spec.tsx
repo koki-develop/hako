@@ -55,6 +55,7 @@ const scrollIntoView = vi.fn();
 let begin: Begin;
 let kept: Record<string, Item[]>;
 let takes: boolean | Promise<boolean>;
+let opens: Promise<void> | undefined;
 let earlier: Item[][];
 let news: Channel<News>;
 
@@ -74,6 +75,7 @@ beforeEach(() => {
   };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
   takes = true;
+  opens = undefined;
   outputs = {};
   earlier = [];
   vi.stubGlobal(
@@ -97,7 +99,10 @@ beforeEach(() => {
       news = (args as { news: Channel<News> }).news;
       return begin;
     }
-    if (command === "open_bot") tell(id, "opened", kept[id]);
+    if (command === "open_bot") {
+      const tells = () => tell(id, "opened", kept[id]);
+      return opens ? opens.then(tells) : tells();
+    }
     if (command === "say_to_bot") return takes;
     if (command === "make_bot") {
       const { name, mark } = args as { name: string; mark: number };
@@ -1416,6 +1421,39 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("d");
   expect(box("Hako")).toBeTruthy();
+});
+
+test("deletes several, and keeps the question, while the next one is not there yet", async () => {
+  begin.rows = [row("a", "Hako"), row("b", "ghasec"), row("d", "ブログ")];
+  kept.d = [];
+  await start();
+  let there = () => {};
+  opens = new Promise((resolve) => (there = resolve));
+  await menuOf(/Hako/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  expect(screen.queryByText("Hako")).toBeNull();
+  await menuOf(/ghasec/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await menuOf(/ブログ/, "削除…");
+  there();
+  await settle();
+  expect(callsOf("delete_bot")).toEqual([{ id: "a" }, { id: "b" }]);
+  expect(document.activeElement).toBe(dialog());
+  fireEvent.keyDown(dialog()!, { key: "Escape" });
+  await gone("a");
+  await gone("b");
+  expect(box("ブログ")).toBeTruthy();
+});
+
+test("goes to the next Bot from the place to make one when the open one is deleted", async () => {
+  await start();
+  fireEvent.click(plus());
+  await menuOf(/Hako/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await gone("a");
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  await settle();
+  expect(box("ghasec")).toBeTruthy();
 });
 
 test("has only the place to make a Bot once the last one is deleted", async () => {

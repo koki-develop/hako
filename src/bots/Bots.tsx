@@ -41,12 +41,7 @@ export function Bots() {
         onOpen={(id) => void bots.onOpen(id)}
         onMake={() => bots.onAsk(true)}
         onRename={bots.onRename}
-        onDelete={(id) => {
-          const at = rows.findIndex((row) => row.id === id);
-          const next = rows[at + 1] ?? rows[at - 1];
-          if (id === open && !making && next) void bots.onOpen(next.id);
-          void bots.onDelete(id);
-        }}
+        onDelete={bots.onDelete}
         onLeave={() => box.current?.focus()}
       />
       <main data-empty={making || talk?.items.length === 0}>
