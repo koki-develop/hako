@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { copy } from "./copy";
+import { copyCode } from "./backend";
 import { CopyMark, DoneMark } from "./marks";
 
 // How long the button says that it copied, in milliseconds.
@@ -25,8 +25,8 @@ export function CodeBlock({ text }: { text: string }) {
         className="copy"
         data-copied={copied > 0}
         aria-label="コードをコピー"
-        onClick={() => {
-          if (copy(text)) setCopied(copied + 1);
+        onClick={async () => {
+          if (await copyCode(text)) setCopied((copied) => copied + 1);
         }}
       >
         {copied > 0 ? <DoneMark /> : <CopyMark />}

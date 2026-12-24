@@ -2,7 +2,8 @@ import { memo, type ReactNode, useEffect, useLayoutEffect, useRef } from "react"
 
 import type { Item, Part } from "./backend";
 import { Markdown } from "./Markdown";
-import type { Talk } from "./talk";
+import { plain } from "./markup";
+import { lastAnswer, type Talk } from "./talk";
 import { workOf } from "./work";
 import { Working } from "./Working";
 
@@ -13,6 +14,8 @@ const ABOVE = 600;
 
 type ConversationProps = {
   talk: Talk;
+  name: string;
+  atWork: boolean;
   // Counts what the user sent from this window, which is always gone to.
   sent: number;
   // How much of the bottom the box to write in covers.
@@ -20,12 +23,12 @@ type ConversationProps = {
   onNearTop: () => void;
 };
 
-export function Conversation({ talk, sent, covered, onNearTop }: ConversationProps) {
+export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: ConversationProps) {
   const view = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   // Whether it goes down with what comes. Not while the user reads what is above.
   const follows = useRef(true);
-  const seen = useRef({ first: "", height: 0 });
+  const seen = useRef({ first: "", height: 0, top: 0 });
 
   useLayoutEffect(() => {
     follows.current = true;
@@ -39,7 +42,9 @@ export function Conversation({ talk, sent, covered, onNearTop }: ConversationPro
     else if (first !== seen.current.first) {
       box.scrollTop += box.scrollHeight - seen.current.height;
     }
-    seen.current = { first, height: box.scrollHeight };
+    seen.current = { first, height: box.scrollHeight, top: box.scrollTop };
+    // Also when there is too little to scroll, as not everything is shown.
+    if (box.scrollTop < ABOVE) onNearTop();
   });
 
   // The height also changes without a word from Rust: as the window or the box to write
@@ -48,6 +53,7 @@ export function Conversation({ talk, sent, covered, onNearTop }: ConversationPro
     const box = view.current!;
     const observer = new ResizeObserver(() => {
       if (follows.current) box.scrollTop = box.scrollHeight;
+      seen.current.height = box.scrollHeight;
     });
     observer.observe(box);
     observer.observe(column.current!);
@@ -56,16 +62,27 @@ export function Conversation({ talk, sent, covered, onNearTop }: ConversationPro
 
   const onScroll = () => {
     const { scrollTop, scrollHeight, clientHeight } = view.current!;
-    follows.current = scrollHeight - clientHeight - scrollTop <= NEAR;
+    // More can have come below since it went to the bottom, which is not the user.
+    if (scrollHeight - clientHeight - scrollTop <= NEAR) follows.current = true;
+    else if (scrollTop < seen.current.top) follows.current = false;
+    seen.current.top = scrollTop;
     if (scrollTop < ABOVE) onNearTop();
   };
 
-  const work = workOf(talk);
+  const work = workOf(talk, atWork);
   return (
-    <div className="conversation" ref={view} onScroll={onScroll}>
+    <div
+      className="conversation"
+      ref={view}
+      onScroll={onScroll}
+      role="region"
+      aria-label={name}
+      // For the keys that scroll.
+      tabIndex={0}
+    >
       <div className="column" ref={column} style={{ paddingBottom: covered }}>
         {talk.items.map((item) => (
-          <Shown key={item.id} item={item} />
+          <Shown key={item.id} item={item} name={name} />
         ))}
         {talk.writing !== "" && (
           <div className="answer">
@@ -74,17 +91,33 @@ export function Conversation({ talk, sent, covered, onNearTop }: ConversationPro
         )}
         {work && <Working work={work} />}
       </div>
+      <ReadOut text={lastAnswer(talk.items)} />
     </div>
   );
 }
 
-const Shown = memo(function Shown({ item: { what } }: { item: Item }): ReactNode {
+// VoiceOver reads each answer out once it is there whole.
+const ReadOut = memo(function ReadOut({ text }: { text: string }) {
+  return (
+    <p className="read-out" role="status">
+      {plain(text)}
+    </p>
+  );
+});
+
+type ShownProps = { item: Item; name: string };
+
+const Shown = memo(function Shown({ item: { what }, name }: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
-      return <div className="said">{what.parts.map(said)}</div>;
+      return (
+        <div className="said" role="group" aria-label="自分">
+          {what.parts.map(said)}
+        </div>
+      );
     case "answer":
       return (
-        <div className="answer" data-cut={what.cut}>
+        <div className="answer" role="group" aria-label={name} data-cut={what.cut}>
           <Markdown text={what.cut ? `${what.text}…` : what.text} />
         </div>
       );

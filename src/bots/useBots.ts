@@ -37,6 +37,8 @@ export function useBots() {
 
   useEffect(() => {
     let waiting: News[] = [];
+    // What comes before the rows are there is newer than they are.
+    let begun = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       clearTimeout(timer);
@@ -52,15 +54,24 @@ export function useBots() {
         drafts,
       } = await followBots((news) => {
         waiting.push(news);
+        if (!begun) return;
         if (!onlyWrites(news)) draw();
         else timer ??= setTimeout(draw, GATHERED);
       });
       setNow((now) => ({ ...now, rows, drafts }));
+      begun = true;
+      draw();
       if (first !== null) await open(first);
     };
-    void begin().finally(windowReady);
+    void begin();
     return () => clearTimeout(timer);
   }, [open]);
+
+  // The conversation comes after the answer to what opened it.
+  const drawn = now.talk !== null;
+  useEffect(() => {
+    if (drawn) void document.fonts.ready.then(windowReady);
+  }, [drawn]);
 
   useEffect(() => {
     const onFocus = () => void botsInFront(true);
@@ -74,16 +85,15 @@ export function useBots() {
     };
   }, []);
 
-  // The first item that something earlier was asked for, so that it is asked once.
+  // The first item that something earlier is on its way for.
   const asked = useRef("");
-  const more = useCallback(async ({ bot, items }: Talk) => {
+  const more = useCallback(async ({ bot, items, whole }: Talk) => {
     const first = items[0]?.id;
-    if (first === undefined || asked.current === first) return;
+    if (first === undefined || whole || asked.current === first) return;
     asked.current = first;
     const earlier = await earlierWithBot(bot, first);
-    if (earlier.length > 0) {
-      setNow((now) => ({ ...now, talk: withEarlier(now.talk, bot, earlier) }));
-    }
+    if (asked.current === first) asked.current = "";
+    setNow((now) => ({ ...now, talk: withEarlier(now.talk, bot, first, earlier) }));
   }, []);
 
   const draft = useCallback((id: string, text: string) => {
@@ -91,7 +101,18 @@ export function useBots() {
     void keepDraft(id, text);
   }, []);
 
-  return { ...now, onOpen: open, onMore: more, onDraft: draft, onSay: sayToBot };
+  const say = useCallback(async (id: string, text: string) => {
+    const said = await sayToBot(id, text);
+    // Its box can be gone by now, and not empty itself.
+    if (said) {
+      setNow((now) =>
+        now.drafts[id] === text ? { ...now, drafts: { ...now.drafts, [id]: "" } } : now,
+      );
+    }
+    return said;
+  }, []);
+
+  return { ...now, onOpen: open, onMore: more, onDraft: draft, onSay: say };
 }
 
 function onlyWrites(news: News): boolean {

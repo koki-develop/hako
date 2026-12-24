@@ -4,11 +4,11 @@ import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 
 import { openLink } from "./backend";
 import { CodeBlock } from "./CodeBlock";
-import { blocksOf, remarkAddresses, remarkGithub } from "./markup";
+import { blocksOf, remarkGithub, remarkText } from "./markup";
 
 // No HTML is ever made of the text: react-markdown makes elements of React, and shows the
 // HTML in it as it is written.
-const plugins = [remarkGithub, remarkCjkFriendly, remarkAddresses];
+const plugins = [remarkGithub, remarkCjkFriendly, remarkText];
 
 const components: Components = {
   a: ({ href, children }) => <Address href={href}>{children}</Address>,
@@ -31,10 +31,12 @@ const components: Components = {
   ),
 };
 
-function Address({ href, children }: { href?: string; children?: ReactNode }) {
+// One that is not for a browser, such as the path of a file, goes nowhere.
+function Address({ href = "", children }: { href?: string; children?: ReactNode }) {
+  if (!/^https?:\/\//i.test(href)) return children;
   const onClick = (event: MouseEvent) => {
     event.preventDefault();
-    if (href) void openLink(href);
+    void openLink(href);
   };
   return (
     <a href={href} onClick={onClick} draggable={false}>

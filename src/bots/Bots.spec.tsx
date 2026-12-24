@@ -26,7 +26,8 @@ const answer = (id: string, text: string): Item => ({
 let calls: Call[];
 let begin: Begin;
 let kept: Record<string, Item[]>;
-let takes: boolean;
+let takes: boolean | Promise<boolean>;
+let earlier: Item[][];
 let news: Channel<News>;
 
 beforeEach(() => {
@@ -34,6 +35,7 @@ beforeEach(() => {
   begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {} };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
   takes = true;
+  earlier = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -41,6 +43,10 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  Object.defineProperty(document, "fonts", {
+    value: { ready: Promise.resolve() },
+    configurable: true,
+  });
   // jsdom lays nothing out, and ProseMirror asks where the letters are.
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -53,7 +59,7 @@ beforeEach(() => {
     }
     if (command === "open_bot") tell(id, "opened", kept[id]);
     if (command === "say_to_bot") return takes;
-    if (command === "earlier_with_bot") return [];
+    if (command === "earlier_with_bot") return earlier.shift() ?? [];
   });
 });
 
@@ -132,6 +138,55 @@ test("does not send with the Return that ends a conversion, nor what is blank", 
   expect(send().disabled).toBe(false);
 });
 
+test("sends with a Return that comes right after a conversion", async () => {
+  await start();
+  await write("変換");
+  fireEvent.compositionStart(box());
+  fireEvent.compositionEnd(box());
+  fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
+  expect(callsOf("say_to_bot")).toEqual([]);
+  fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+  expect(callsOf("say_to_bot")).toEqual([]);
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "変換" }]);
+});
+
+test("does not keep what was sent when another Bot is opened at once", async () => {
+  let reply: (said: boolean) => void = () => {};
+  takes = new Promise((resolve) => (reply = resolve));
+  await start();
+  await write("やあ");
+  fireEvent.click(send());
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  await settle();
+  reply(true);
+  await settle();
+  expect(box("ghasec")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  await settle();
+  expect(box().textContent).toBe("");
+});
+
+test("asks for what is above until there is enough to scroll, or no more", async () => {
+  kept.a = [{ id: "3", at: null, what: { type: "trouble", error: "", text: "" } }];
+  earlier = [[answer("2", "二")], [answer("1", "一")]];
+  await start();
+  const asked = callsOf("earlier_with_bot").map(({ before }) => before);
+  expect(asked).toEqual(["3", "2", "1"]);
+  const shown = [...document.querySelectorAll(".answer")].map(({ textContent }) => textContent);
+  expect(shown).toEqual(["一", "二"]);
+
+  // Opened again, it has only the last ones again.
+  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  await settle();
+  earlier = [[answer("2", "二")]];
+  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  await settle();
+  expect(document.querySelectorAll(".answer")).toHaveLength(1);
+});
+
 test("keeps what is written while the Bot is at work", async () => {
   await start();
   await now({ type: "working" }, true);
@@ -204,10 +259,23 @@ test("says in the list what each Bot does and whether there is something new", a
   expect(screen.getByText("見つけた a です")).toBeTruthy();
 });
 
+test("does not lose what Rust tells before it answers with the list", async () => {
+  const answered = begin;
+  let resolve: (begin: Begin) => void = () => {};
+  begin = new Promise((answer) => (resolve = answer)) as unknown as Begin;
+  render(<Bots />);
+  await settle();
+  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { last: "一言" }) });
+  resolve(answered);
+  await settle();
+  expect(screen.getByText("一言")).toBeTruthy();
+});
+
 test("tells Rust whether the user looks at it", async () => {
   await start();
   calls = [];
   fireEvent.blur(window);
   fireEvent.focus(window);
+  await settle();
   expect(callsOf("bots_in_front")).toEqual([{ inFront: false }, { inFront: true }]);
 });

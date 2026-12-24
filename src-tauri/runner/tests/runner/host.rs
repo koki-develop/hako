@@ -45,7 +45,9 @@ impl Folder {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("../Info.plist"), "").unwrap();
         let copy = folder.join("hako-bots");
-        std::fs::copy(INSIDE, &copy).unwrap();
+        // Linux starts none that is still open for writing, and a process that
+        // starts meanwhile has it open for a moment.
+        one_at_a_time(|| std::fs::copy(INSIDE, &copy)).unwrap();
         copy
     }
 }
@@ -162,7 +164,7 @@ impl Host {
             path: "/usr/bin:/bin".into(),
             session: Session::New(ID.into()),
             arguments: Vec::new(),
-            tools: false,
+            workers: None,
             keep: None,
         }
     }

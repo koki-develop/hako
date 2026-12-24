@@ -29,6 +29,8 @@ export function Bots() {
             <Conversation
               key={bot.id}
               talk={talk}
+              name={bot.name}
+              atWork={bot.atWork}
               sent={sent}
               covered={height + AROUND}
               onNearTop={() => void onMore(talk)}

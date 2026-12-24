@@ -204,6 +204,8 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::keep_draft,
             #[cfg(feature = "bots")]
+            bots::screen::copy_code,
+            #[cfg(feature = "bots")]
             bots::screen::open_link,
         ])
         .on_menu_event(menu::on_event)

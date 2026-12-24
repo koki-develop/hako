@@ -12,7 +12,7 @@ use tauri::{AppHandle, Manager, Window, WindowEvent};
 
 use super::conversation::Item;
 use super::talks::{Row, Talks, Told};
-use crate::{preferences, system, windows};
+use crate::{clipboard, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
@@ -79,8 +79,14 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let state = window.state::<State>();
     *lock(&state.page) = None;
     if let Some(talks) = state.talks.get().cloned() {
-        // It waits for its turn, and this is the main thread.
-        thread::spawn(move || talks.close());
+        let app = window.app_handle().clone();
+        // It waits for its turn, and this is the main thread. By then the window can
+        // be there again.
+        thread::spawn(move || {
+            if lock(&app.state::<State>().page).is_none() {
+                talks.close();
+            }
+        });
     }
 }
 
@@ -121,11 +127,12 @@ fn record(error: String) -> String {
 #[tauri::command]
 pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, String> {
     let talks = talks(&app)?;
+    let state = app.state::<State>();
+    // Before the rows are read, so that no change of them is missed in between.
+    *lock(&state.page) = Some(news);
     let rows = talks
         .rows()
         .map_err(|error| record(format!("failed to read the Bots: {error}")))?;
-    let state = app.state::<State>();
-    *lock(&state.page) = Some(news);
     let reader = talks.clone();
     thread::spawn(move || {
         if let Err(error) = reader.read_all() {
@@ -165,9 +172,16 @@ pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String>
 /// said.
 #[tauri::command]
 pub async fn say_to_bot(app: AppHandle, id: String, text: String) -> Result<bool, String> {
-    talks(&app)?
+    let said = talks(&app)?
         .say(&id, &text)
-        .map_err(|error| record(format!("failed to say something to a Bot: {error}")))
+        .map_err(|error| record(format!("failed to say something to a Bot: {error}")))?;
+    let state = app.state::<State>();
+    let mut drafts = lock(&state.drafts);
+    // The page can be gone by now, and not take it back itself.
+    if said && drafts.get(&id).is_some_and(|draft| *draft == *text) {
+        drafts.remove(&id);
+    }
+    Ok(said)
 }
 
 /// The items of the conversation before the one with the ID `before`.
@@ -196,6 +210,16 @@ pub async fn keep_draft(
     Ok(())
 }
 
+/// Copies code that a Bot wrote, and says whether it did.
+#[tauri::command]
+pub fn copy_code(app: AppHandle, code: String) -> bool {
+    let copied = clipboard::take::copy(&app, &code);
+    if !copied {
+        log::error!("macOS did not take the code of a Bot on the clipboard");
+    }
+    copied
+}
+
 /// Opens a link in what a Bot said in the browser of the user.
 #[tauri::command]
 pub fn open_link(address: String) {
@@ -203,8 +227,9 @@ pub fn open_link(address: String) {
         log::error!("a link of a Bot is not for a browser");
         return;
     }
-    if let Err(error) = system::open_address(&address) {
-        log::error!("failed to open a link of a Bot: {error}");
+    // The error has the address in it, which is not for the record.
+    if system::open_address(&address).is_err() {
+        log::error!("macOS could not open a link of a Bot");
     }
 }
 
