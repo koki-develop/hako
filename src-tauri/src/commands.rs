@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use tauri::AppHandle;
 
+#[cfg(feature = "bots")]
+use crate::bots;
 use crate::clipboard;
 use crate::items::{Item, Listed, Outcome, Source};
 use crate::permissions::Permission;
@@ -73,7 +75,25 @@ const COMMANDS: &[Command] = &[
         opens: false,
         run: logging::export::show_file,
     },
+    #[cfg(feature = "bots")]
+    BOTS,
 ];
+
+/// It is listed only on a Mac that has the Bots.
+#[cfg(feature = "bots")]
+const BOTS: Command = Command {
+    key: "bots",
+    name: "Hako Bots",
+    full_name: "Hako Bots",
+    other_names: &["Bots"],
+    icon: "/bots.svg",
+    needed: &[],
+    opens: true,
+    run: |app| {
+        bots::screen::open(app);
+        Outcome::now(Ok(()))
+    },
+};
 
 /// The launcher, which the user is in, turns to it.
 fn open_clipboard_history(app: &AppHandle) -> Outcome {
@@ -92,7 +112,18 @@ pub struct Commands {
 
 impl Commands {
     pub fn new() -> Commands {
-        let items = COMMANDS.iter().map(|command| {
+        Commands::of(COMMANDS.iter().filter(|command| {
+            #[cfg(feature = "bots")]
+            if command.key == BOTS.key {
+                return bots::screen::is_on_this_mac();
+            }
+            let _ = command;
+            true
+        }))
+    }
+
+    fn of(commands: impl Iterator<Item = &'static Command>) -> Commands {
+        let items = commands.map(|command| {
             let other_names: Vec<String> = command
                 .other_names
                 .iter()
@@ -242,6 +273,26 @@ mod tests {
     fn puts_the_settings_of_the_mac_before_those_of_hako() {
         for query in ["設定", "settings"] {
             assert_eq!(found(query), ["システム設定", "設定"], "{query}");
+        }
+    }
+
+    #[cfg(feature = "bots")]
+    #[test]
+    fn lists_the_bots_only_on_a_mac_that_has_them() {
+        assert!(
+            Commands::new()
+                .items
+                .iter()
+                .all(|item| item.name() != BOTS.name)
+        );
+        let all = Commands::of(COMMANDS.iter());
+        for (query, first) in [
+            ("bots", "Hako Bots"),
+            ("hako b", "Hako Bots"),
+            ("hako", "設定"),
+        ] {
+            let found = search::search([&all.items[..]], query, |_| 0.0);
+            assert_eq!(found[0].name(), first, "{query}");
         }
     }
 

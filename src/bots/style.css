@@ -1,0 +1,574 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.8;
+
+  --seed: "LINE Seed JP", -apple-system, system-ui, sans-serif;
+  --mono: "JetBrains Mono", "LINE Seed JP", ui-monospace, monospace;
+
+  --frame: light-dark(#eeece8, #141312);
+  --paper: light-dark(#f9f8f5, #1e1d1b);
+  --box: light-dark(#fefdfb, #32302d);
+  --bubble: light-dark(#eceae5, #292725);
+  --ink: light-dark(#1f1d1b, #ebe8e3);
+  --quiet: light-dark(#5f5b56, #a09b94);
+  --line: light-dark(#d6d2cb, #45413c);
+  --strong: light-dark(#1f1d1b, #ebe8e3);
+  --on-strong: light-dark(#fff, #171615);
+  --done: light-dark(#1c7339, #6cc083);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--frame);
+  color: var(--ink);
+  cursor: default;
+  line-break: strict;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#root {
+  display: flex;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+code,
+pre {
+  font: 450 12.5px/1.7 var(--mono);
+  font-variant-ligatures: none;
+}
+
+/* The Bots */
+
+aside {
+  box-sizing: border-box;
+  flex: none;
+  width: 288px;
+  padding: 58px 10px 10px;
+  overflow-y: auto;
+}
+
+.bots {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 54px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border-radius: 12px;
+}
+
+.bot[aria-current="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.bot-mark {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.bot-mark svg {
+  fill: #fff8ec;
+  stroke: none;
+}
+
+.bot .words {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.bot strong {
+  display: block;
+  overflow: hidden;
+  font: 700 15px/1.45 var(--seed);
+  font-feature-settings: "palt";
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot small {
+  display: block;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot[data-unread="true"] small {
+  color: var(--ink);
+}
+
+/* Its room is kept when there is nothing in it, so that no text moves as it comes. */
+.sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  color: color-mix(in srgb, var(--ink) 60%, transparent);
+  stroke-width: 1.6;
+  animation: turn 0.9s linear infinite;
+}
+
+.spinner circle {
+  stroke-opacity: 0.3;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
+/* The conversation */
+
+main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 8px 8px 8px 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+/* It fades out under the edge above. */
+main::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 14px;
+  background: linear-gradient(var(--paper) 10%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.conversation {
+  height: 100%;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+
+.column {
+  box-sizing: border-box;
+  width: min(680px, 100% - 80px);
+  margin: 0 auto;
+  padding-top: 44px;
+}
+
+.column > * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.column > :first-child {
+  margin-top: 0;
+}
+
+.said {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 540px;
+  margin: 26px 0 20px auto;
+  padding: 11px 17px;
+  border-radius: 14px;
+  background: var(--bubble);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.said + .said {
+  margin-top: -10px;
+}
+
+.answer {
+  overflow-wrap: anywhere;
+}
+
+.answer[data-cut="true"] {
+  color: var(--quiet);
+}
+
+.answer :is(p, ol, ul, blockquote) {
+  margin: 0 0 12px;
+}
+
+.answer :is(h1, h2, h3, h4, h5, h6) {
+  margin: 16px 0 4px;
+  font: 700 15px/1.6 var(--seed);
+  font-feature-settings: "palt";
+}
+
+.answer > :first-child {
+  margin-top: 0;
+}
+
+.answer :is(ol, ul) {
+  padding: 0;
+  list-style: none;
+}
+
+.answer li {
+  position: relative;
+  padding-left: 22px;
+}
+
+.answer li > p {
+  margin: 0;
+}
+
+.answer li :is(ol, ul) {
+  margin: 0;
+}
+
+.answer li::before {
+  position: absolute;
+  left: 0;
+}
+
+.answer ol > li {
+  counter-increment: number;
+}
+
+.answer ol > li::before {
+  font: 700 15px/1.8 var(--seed);
+  content: counter(number);
+}
+
+/* Room for two digits. */
+.answer ol:has(> li:nth-child(10)) > li {
+  padding-left: 30px;
+}
+
+.answer ul > li::before {
+  left: 4px;
+  content: "•";
+}
+
+.answer li.task-list-item::before {
+  content: none;
+}
+
+.answer li.task-list-item > input {
+  position: absolute;
+  top: 7px;
+  left: 0;
+  margin: 0;
+}
+
+.answer blockquote {
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
+  color: var(--quiet);
+}
+
+.answer hr {
+  height: 1px;
+  margin: 20px 0;
+  border: 0;
+  background: var(--line);
+}
+
+.answer a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+:is(.answer :not(pre), .said, .working) > code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  font: 500 12.5px/1.5 var(--mono);
+}
+
+/* Wider ones scroll. Copied, it is a table for Numbers and Excel too. */
+.table {
+  margin: 4px 0 18px;
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+:is(th, td) {
+  padding: 8px 28px 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  text-align: left;
+}
+
+th {
+  border-color: var(--line);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.code {
+  position: relative;
+  margin: 8px 0 18px;
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+}
+
+.code pre {
+  margin: 0;
+  padding: 11px 14px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* A long line goes on behind it, so it is not see-through. */
+.copy {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ink) 3.5%, var(--paper));
+  color: var(--quiet);
+}
+
+.copy svg {
+  width: 16px;
+  height: 16px;
+}
+
+.copy:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ink) 11%, var(--paper));
+  color: var(--ink);
+}
+
+.copy[data-copied="true"] {
+  color: var(--done);
+}
+
+/* For VoiceOver alone. */
+.heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cleared {
+  height: 1px;
+  margin: 31px 0 33px;
+  border: 0;
+  background: var(--line);
+}
+
+.working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 23px;
+  margin-bottom: 14px;
+  color: var(--quiet);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.working code {
+  min-width: 0;
+  margin-left: -2px;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.working :is(span, time) {
+  flex: none;
+}
+
+/* The box to write in, which floats on the conversation */
+
+/* What goes on behind it fades out right above it. */
+.composer::before {
+  position: absolute;
+  z-index: -1;
+  inset: -26px calc(50% - 50vw) -16px;
+  background: linear-gradient(transparent, var(--paper) 26px);
+  content: "";
+  pointer-events: none;
+}
+
+.composer {
+  position: absolute;
+  z-index: 1;
+  bottom: 16px;
+  left: 50%;
+  box-sizing: border-box;
+  width: min(720px, 100% - 40px);
+  min-height: 112px;
+  padding: 16px 20px 62px;
+  border-radius: 20px;
+  isolation: isolate;
+  transform: translateX(-50%);
+}
+
+.composer::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--box);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent),
+    0 1px 3px rgb(0 0 0 / 5%),
+    0 10px 30px -6px rgb(0 0 0 / 12%);
+  content: "";
+  pointer-events: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .composer::after {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--ink) 11%, transparent),
+      0 12px 32px -4px rgb(0 0 0 / 45%);
+  }
+}
+
+/* Until something was said, the box is in the middle. */
+main[data-empty="true"] .composer {
+  bottom: 50%;
+  transform: translate(-50%, calc(50% - 35px));
+}
+
+main[data-empty="true"] .composer::before {
+  content: none;
+}
+
+.written {
+  position: relative;
+}
+
+/* Grows up to eight lines, and scrolls then. */
+.ProseMirror {
+  max-height: calc(8 * 27px);
+  outline: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  cursor: text;
+  font-variant-ligatures: none;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.ProseMirror p {
+  margin: 0;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--quiet);
+  text-overflow: ellipsis;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 11px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.send {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--strong);
+  color: var(--on-strong);
+}
+
+.send svg {
+  width: 16px;
+  height: 16px;
+}
+
+.send:disabled {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+  color: color-mix(in srgb, var(--ink) 50%, transparent);
+}

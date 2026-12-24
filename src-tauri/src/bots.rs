@@ -1,6 +1,6 @@
 //! The Bots of Hako, which work in Claude Code. A build has them only with the
-//! feature `bots` (`Cargo.toml`), so all that is for them alone is in here. No
-//! Tauri types.
+//! feature `bots` (`Cargo.toml`), so all that is for them alone is in here. Only
+//! `screen.rs` has Tauri types.
 //!
 //! They run in an app of their own, Hako Bots, which is a package of its own,
 //! `runner/`.
@@ -10,6 +10,7 @@ pub mod claude_code;
 pub mod conversation;
 pub mod hako_bots;
 pub mod login_shell;
+pub mod screen;
 pub mod talks;
 
 use std::fs::File;

@@ -1,0 +1,213 @@
+import type { Channel } from "@tauri-apps/api/core";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { Begin, Change, Item, News, Row, State } from "./backend";
+import { Bots } from "./Bots";
+
+type Call = { command: string; args: Record<string, unknown> };
+
+const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
+  id,
+  name,
+  mark: 0,
+  last: null,
+  unread: false,
+  atWork: false,
+  ...more,
+});
+const answer = (id: string, text: string): Item => ({
+  id,
+  at: null,
+  what: { type: "answer", text, cut: false },
+});
+
+let calls: Call[];
+let begin: Begin;
+let kept: Record<string, Item[]>;
+let takes: boolean;
+let news: Channel<News>;
+
+beforeEach(() => {
+  calls = [];
+  begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {} };
+  kept = { a: [], b: [answer("b1", "**二つ目**です")] };
+  takes = true;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  // jsdom lays nothing out, and ProseMirror asks where the letters are.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  mockIPC((command, args) => {
+    calls.push({ command, args: args as Record<string, unknown> });
+    const { id } = args as { id: string };
+    if (command === "follow_bots") {
+      news = (args as { news: Channel<News> }).news;
+      return begin;
+    }
+    if (command === "open_bot") tell(id, "opened", kept[id]);
+    if (command === "say_to_bot") return takes;
+    if (command === "earlier_with_bot") return [];
+  });
+});
+
+function tell(bot: string, type: "opened", items: Item[]) {
+  news.onmessage({ bot, type, value: { items, writing: "", state: { type: "idle" } } });
+}
+
+async function settle() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+}
+
+async function start() {
+  render(<Bots />);
+  await settle();
+}
+
+async function changes(...value: Change[]) {
+  news.onmessage({ bot: "a", type: "changed", value });
+  await settle();
+}
+
+async function now(value: State, atWork: boolean) {
+  news.onmessage({ bot: "a", type: "now", value });
+  news.onmessage({ bot: "a", type: "row", value: row("a", "Hako", { atWork }) });
+  await settle();
+}
+
+function callsOf(command: string) {
+  return calls.filter((call) => call.command === command).map(({ args }) => args);
+}
+
+function box(name = "Hako"): HTMLElement {
+  return screen.getByRole("textbox", { name: `${name} にメッセージ` });
+}
+
+async function write(text: string) {
+  const event = new Event("paste", { cancelable: true, bubbles: true });
+  const clipboardData = { getData: () => text, files: [] };
+  fireEvent(box(), Object.assign(event, { clipboardData }));
+  await settle();
+}
+
+const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "送信" });
+
+test("opens the Bot that was open last, and shows the window with it", async () => {
+  begin.open = "b";
+  await start();
+  expect(screen.getByText("二つ目").tagName).toBe("STRONG");
+  expect(callsOf("window_ready")).toHaveLength(1);
+  const current = screen.getByRole("button", { current: true });
+  expect(current.textContent).toContain("ghasec");
+});
+
+test("sends what is written with Return, and is empty then", async () => {
+  await start();
+  await write("やあ\n\n元気？");
+  expect(callsOf("keep_draft").pop()).toEqual({ id: "a", draft: "やあ\n\n元気？" });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "やあ\n\n元気？" }]);
+  expect(box().textContent).toBe("");
+  expect(callsOf("keep_draft").pop()).toEqual({ id: "a", draft: null });
+});
+
+test("does not send with the Return that ends a conversion, nor what is blank", async () => {
+  await start();
+  expect(send().disabled).toBe(true);
+  await write(" \n ");
+  expect(send().disabled).toBe(true);
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await write("変換");
+  fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
+  fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([]);
+  expect(send().disabled).toBe(false);
+});
+
+test("keeps what is written while the Bot is at work", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  await write("次");
+  expect(send().disabled).toBe(true);
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await now({ type: "idle" }, false);
+  expect(callsOf("say_to_bot")).toEqual([]);
+  // Rust knows better, such as when something else was said just now.
+  takes = false;
+  fireEvent.click(send());
+  await settle();
+  expect(callsOf("say_to_bot")).toHaveLength(1);
+  expect(box().textContent).toBe("次");
+});
+
+test("keeps what is written to each Bot", async () => {
+  begin.drafts = { b: "前の" };
+  await start();
+  await write("途中");
+  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  await settle();
+  expect(box("ghasec").textContent).toBe("前の");
+  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  await settle();
+  expect(box().textContent).toBe("途中");
+});
+
+test("shows what comes of it", async () => {
+  await start();
+  const said: Item = {
+    id: "1",
+    at: null,
+    what: {
+      type: "said",
+      parts: [
+        { type: "command", value: "/release" },
+        { type: "text", value: " 0.6.0" },
+      ],
+    },
+  };
+  await changes({ type: "add", value: { item: said, before: null } });
+  await now({ type: "working" }, true);
+  expect(document.querySelector(".said")?.innerHTML).toBe(
+    "<code>/release</code><span> 0.6.0</span>",
+  );
+  expect(document.querySelector(".working")?.textContent).toBe("");
+  await changes({ type: "writes", value: "**こ" }, { type: "writes", value: "ん" });
+  expect(document.querySelector(".working")).toBeNull();
+  expect(screen.getByText("こん").tagName).toBe("STRONG");
+  await changes(
+    { type: "written" },
+    { type: "add", value: { item: answer("2", "**こんにちは**"), before: null } },
+  );
+  await now({ type: "idle" }, false);
+  expect(screen.queryByText("こん")).toBeNull();
+  expect(document.querySelectorAll(".answer")).toHaveLength(1);
+});
+
+test("says in the list what each Bot does and whether there is something new", async () => {
+  await start();
+  expect(screen.queryByRole("img")).toBeNull();
+  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork: true }) });
+  await settle();
+  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  const last = "# 見つけた\n`a` です";
+  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { unread: true, last }) });
+  await settle();
+  expect(screen.getByRole("img", { name: "未読" })).toBeTruthy();
+  expect(screen.getByText("見つけた a です")).toBeTruthy();
+});
+
+test("tells Rust whether the user looks at it", async () => {
+  await start();
+  calls = [];
+  fireEvent.blur(window);
+  fireEvent.focus(window);
+  expect(callsOf("bots_in_front")).toEqual([{ inFront: false }, { inFront: true }]);
+});

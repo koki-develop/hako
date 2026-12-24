@@ -92,6 +92,21 @@
         "maximizable": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
+      },
+      {
+        "label": "bots",
+        "create": false,
+        "url": "bots.html",
+        "title": "Hako Bots",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 760,
+        "minHeight": 480,
+        "visible": false,
+        "focus": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 26 }
       }
     ],
     "security": {
@@ -99,6 +114,7 @@
         "default-src": "'none'",
         "script-src": "'self'",
         "style-src": "'self'",
+        "font-src": "'self'",
         "img-src": "'self' icon: clipboard:",
         "connect-src": "ipc:",
         "base-uri": "'none'",

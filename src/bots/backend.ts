@@ -1,0 +1,118 @@
+// What the page of the Bots asks of Rust and hears from it. The names of these
+// commands are written here and nowhere else in the page.
+
+import { Channel, invoke } from "@tauri-apps/api/core";
+
+// What the list shows of a Bot.
+export type Row = {
+  id: string;
+  name: string;
+  mark: number;
+  // The start of the last thing it said, in Markdown.
+  last: string | null;
+  unread: boolean;
+  atWork: boolean;
+};
+
+export type Tool =
+  | { type: "run"; command: string }
+  | { type: "edit"; path: string }
+  | { type: "write"; path: string }
+  | { type: "read"; path: string }
+  | { type: "search"; pattern: string }
+  | { type: "searchWeb"; query: string }
+  | { type: "fetch"; url: string }
+  | { type: "other"; name: string };
+
+export type End = {
+  at: string | null;
+  outcome: "done" | "failed" | "refused" | "stopped" | "notRun";
+  created: boolean;
+  added: number;
+  removed: number;
+};
+
+export type Part = { type: "text"; value: string } | { type: "command"; value: string };
+
+export type What =
+  | { type: "said"; parts: Part[] }
+  | { type: "answer"; text: string; cut: boolean }
+  | { type: "step"; tool: Tool; end: End | null }
+  | {
+      type: "asked";
+      questions: string[];
+      reply: { type: "answers"; value: string[][] } | { type: "skipped" } | null;
+    }
+  | { type: "printed"; text: string }
+  | { type: "cleared" }
+  | { type: "trouble"; error: string; text: string };
+
+// `at` is when it was said or began.
+export type Item = { id: string; at: string | null; what: What };
+
+export type Change =
+  | { type: "add"; value: { item: Item; before: string | null } }
+  | { type: "replace"; value: Item }
+  | { type: "remove"; value: string }
+  | { type: "writes"; value: string }
+  | { type: "written" };
+
+export type Unread = { file: string; path: string; message: string };
+
+export type State =
+  | { type: "idle" }
+  | { type: "preparing" }
+  | { type: "working" }
+  | {
+      type: "failed";
+      value:
+        | { type: "notReady" }
+        | { type: "settings"; value: Unread[] }
+        | { type: "notStarted"; value: string }
+        | { type: "ended" };
+    };
+
+// Something about the Bot with the ID `bot`. All but `row` is only of the one that was
+// opened last, and starts with `opened`.
+export type News = { bot: string } & (
+  | { type: "row"; value: Row }
+  | { type: "opened"; value: { items: Item[]; writing: string; state: State } }
+  | { type: "changed"; value: Change[] }
+  | { type: "now"; value: State }
+);
+
+export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
+
+// Has Rust tell of the Bots from now on, in order.
+export function followBots(onNews: (news: News) => void): Promise<Begin> {
+  return invoke("follow_bots", { news: new Channel(onNews) });
+}
+
+export function openBot(id: string): Promise<void> {
+  return invoke("open_bot", { id });
+}
+
+// Whether the window has the keyboard, and the user sees what comes.
+export function botsInFront(inFront: boolean): Promise<void> {
+  return invoke("bots_in_front", { inFront });
+}
+
+// Answers with whether it was said: a Bot that is at work takes nothing.
+export function sayToBot(id: string, text: string): Promise<boolean> {
+  return invoke("say_to_bot", { id, text });
+}
+
+// The items before the one with the ID `before`, none when it is the first.
+export function earlierWithBot(id: string, before: string): Promise<Item[]> {
+  return invoke("earlier_with_bot", { id, before });
+}
+
+// Keeps what is written and not sent, as the window can close at any time.
+export function keepDraft(id: string, draft: string): Promise<void> {
+  return invoke("keep_draft", { id, draft: draft === "" ? null : draft });
+}
+
+// Opens the address in the browser of the user.
+export function openLink(address: string): Promise<void> {
+  return invoke("open_link", { address });
+}

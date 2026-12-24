@@ -12,10 +12,16 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::path::PathBuf;
 
+use serde::Serialize;
+
 use line::{Block, Content, Kind, Line, Message};
 pub use tool::{Outcome, Output, Tool};
 
-#[derive(Clone, Debug, PartialEq)]
+/// Of the last answer, the list of the Bots shows no more than fits one line.
+const LAST_ANSWER: usize = 300;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Item {
     /// Its own in the conversation, and the same each time it is read.
     pub id: String,
@@ -24,7 +30,8 @@ pub struct Item {
     pub what: What,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum What {
     /// The user said it.
     Said { parts: Vec<Part> },
@@ -50,7 +57,8 @@ pub enum What {
 }
 
 /// What the user says is in parts, as not all of it is text.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Part {
     Text(String),
     /// A command or skill by its name, such as `/context`.
@@ -58,7 +66,8 @@ pub enum Part {
 }
 
 /// How a step ended.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct End {
     pub at: Option<String>,
     pub outcome: Outcome,
@@ -69,7 +78,8 @@ pub struct End {
     pub removed: usize,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Reply {
     /// For each question, what the user chose or wrote.
     Answers(Vec<Vec<String>>),
@@ -78,7 +88,8 @@ pub enum Reply {
 }
 
 /// What a line changes in what is shown.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Change {
     /// A new item, at the end or before the one with the ID `before`.
     Add { item: Item, before: Option<String> },
@@ -163,6 +174,14 @@ impl Conversation {
             None => self.items.len(),
         };
         &self.items[end.saturating_sub(count)..end]
+    }
+
+    /// The start of the last thing Claude said, in Markdown.
+    pub fn last_answer(&self) -> Option<String> {
+        self.items.iter().rev().find_map(|item| match &item.what {
+            What::Answer { text, .. } => Some(text.chars().take(LAST_ANSWER).collect()),
+            _ => None,
+        })
     }
 
     /// What Claude wrote so far of the answer that is on its way.

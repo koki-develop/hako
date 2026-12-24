@@ -146,6 +146,7 @@ impl Hako {
     fn until_idle(&mut self) {
         loop {
             match self.told.recv_timeout(LIMIT).unwrap() {
+                Told::Row(_) => {}
                 Told::Opened { items, .. } => self.items = items,
                 Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
                 Told::Now(State::Idle) => return,

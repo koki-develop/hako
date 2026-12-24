@@ -1,0 +1,97 @@
+// What the page does with Markdown besides drawing it.
+
+import { marked } from "marked";
+import type { Link, Nodes, PhrasingContent, Root } from "mdast";
+import { gfmStrikethroughFromMarkdown } from "mdast-util-gfm-strikethrough";
+import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
+import { gfmTaskListItemFromMarkdown } from "mdast-util-gfm-task-list-item";
+import { gfmStrikethrough } from "micromark-extension-gfm-strikethrough";
+import { gfmTable } from "micromark-extension-gfm-table";
+import { gfmTaskListItem } from "micromark-extension-gfm-task-list-item";
+import remend from "remend";
+
+// The parts that are drawn on their own, so that only the last one is drawn again while
+// Claude writes. With `unfinished`, what is not closed yet at its end is taken as closed.
+export function blocksOf(text: string, unfinished: boolean): string[] {
+  const whole = unfinished ? remend(text, { katex: false }) : text;
+  return marked.lexer(whole).map(({ raw }) => raw);
+}
+
+const blocks = new Set(["paragraph", "heading", "list_item", "code"]);
+
+// The text without its Markdown, in one line.
+export function plain(text: string): string {
+  const spaced: string[] = [];
+  const read = (tokens: Token[]) => {
+    for (const { type, text, tokens: inside, items } of tokens) {
+      if (items) read(items);
+      else if (inside) read(inside);
+      else if (type !== "html" && text) spaced.push(text);
+      if (blocks.has(type)) spaced.push(" ");
+    }
+  };
+  read(marked.lexer(text) as Token[]);
+  return spaced.join("").replace(/\s+/g, " ").trim();
+}
+
+type Token = { type: string; text?: string; tokens?: Token[]; items?: Token[] };
+
+// Tables, struck out text and lists of tasks. `remark-gfm` has them too, but its links
+// are found with a lookbehind, which stops the whole page before macOS 13.3.
+export function remarkGithub(this: { data: () => object }) {
+  const data: { micromarkExtensions?: unknown[]; fromMarkdownExtensions?: unknown[] } = this.data();
+  (data.micromarkExtensions ??= []).push(gfmTable(), gfmStrikethrough(), gfmTaskListItem());
+  (data.fromMarkdownExtensions ??= []).push(
+    gfmTableFromMarkdown(),
+    gfmStrikethroughFromMarkdown(),
+    gfmTaskListItemFromMarkdown(),
+  );
+}
+
+// Makes links of the addresses in the text. An address ends before the first letter that
+// is not ASCII, as Japanese goes on without a space after it.
+export function remarkAddresses() {
+  return (tree: Root) => within(tree);
+}
+
+function within(node: Nodes) {
+  if (!("children" in node) || node.type === "link" || node.type === "linkReference") return;
+  const children = (node.children as Nodes[]).flatMap((child): Nodes[] =>
+    child.type === "text" ? linked(child.value) : [child],
+  );
+  children.forEach(within);
+  (node as { children: Nodes[] }).children = children;
+}
+
+function linked(text: string): PhrasingContent[] {
+  const parts: PhrasingContent[] = [];
+  let from = 0;
+  for (const found of text.matchAll(/\bhttps?:\/\/[!-~]+/g)) {
+    const address = trimmed(found[0]);
+    if (found.index > from) parts.push({ type: "text", value: text.slice(from, found.index) });
+    const link: Link = {
+      type: "link",
+      url: address,
+      children: [{ type: "text", value: address }],
+    };
+    parts.push(link);
+    from = found.index + address.length;
+  }
+  if (from < text.length) parts.push({ type: "text", value: text.slice(from) });
+  return parts;
+}
+
+// Without what is after the address and not of it: the end of a sentence, or the bracket
+// that was opened before it.
+function trimmed(address: string): string {
+  for (;;) {
+    const last = address[address.length - 1];
+    const closes = last === ")" && count(address, ")") > count(address, "(");
+    if (!closes && !/[.,:;!?'"*_~\]}>]/.test(last)) return address;
+    address = address.slice(0, -1);
+  }
+}
+
+function count(text: string, letter: string): number {
+  return text.split(letter).length - 1;
+}

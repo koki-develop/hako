@@ -35,6 +35,8 @@ harness = false
 #   .github/workflows that name hako-runner or runner
 # - bots/ and signing/HakoBots.entitlements, and what has to do with them in
 #   tauri.conf.json and package.json
+# - bots.html, src/bots/ and public/bots.svg, and the window and the font-src
+#   in tauri.conf.json, capabilities/bots.json and vite.config.ts
 # - Hako Bots in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
 [features]
 default = ["bots"]

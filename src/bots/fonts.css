@@ -1,0 +1,38 @@
+/* Only this window has them. What they have no letter for, macOS draws. */
+
+@font-face {
+  font-family: "LINE Seed JP";
+  font-weight: 400;
+  src: url("@fontsource/line-seed-jp/files/line-seed-jp-japanese-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "LINE Seed JP";
+  font-weight: 700;
+  src: url("@fontsource/line-seed-jp/files/line-seed-jp-japanese-700-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "LINE Seed JP";
+  font-weight: 400;
+  src: url("@fontsource/line-seed-jp/files/line-seed-jp-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215;
+}
+
+@font-face {
+  font-family: "LINE Seed JP";
+  font-weight: 700;
+  src: url("@fontsource/line-seed-jp/files/line-seed-jp-latin-700-normal.woff2") format("woff2");
+  unicode-range:
+    U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 100 800;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2")
+    format("woff2");
+}
