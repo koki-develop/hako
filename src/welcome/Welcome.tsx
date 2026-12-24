@@ -1,34 +1,38 @@
 import { useEffect, useState } from "react";
 
-import { readPermissions, windowReady } from "../backend";
+import { windowReady } from "../backend";
 import { Mark } from "../Mark";
+import { usePermissions } from "../usePermissions";
 import { useSettings } from "../useSettings";
 import { onWelcomeFinish, welcomeFinished, welcomeShows } from "./backend";
-import { screensFor } from "./screens";
+import { type ScreenKey, screensFor } from "./screens";
+import { Steps } from "./Steps";
 
 // How long the end shows once the hotkey was pressed: the square turns and gets
 // its check mark (0.54 s, in screen.css), which stays for a moment.
 const CHECKED_MS = 540;
 const STAYS_MS = 600;
 
-// The window of the first start: one screen after another on the left, and on
-// the right a mark that says how far the user is.
+type Shown = { key: ScreenKey; moves: number };
+
+// The window of the first start: one screen after another on the left, with how
+// far the user is above it, which the mark on the right says too.
 function Welcome() {
   const { read, values, change, hotkeysChosen } = useSettings();
-  const [at, setAt] = useState(0);
+  // The screen that shows, and how many times the user went to another.
+  const [{ key, moves }, setShown] = useState<Shown>({ key: "hello", moves: 0 });
+  const [answered, setAnswered] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  // Nothing until it is known.
-  const [lacksPermission, setLacksPermission] = useState<boolean>();
-  const screens = screensFor(lacksPermission ?? false);
-  const { key, asksForHotkey, Page } = screens[at];
-
-  useEffect(() => {
-    void readPermissions()
-      .then((permissions) => permissions.some(({ given }) => !given))
-      // Rust says why. What needs one asks for it later.
-      .catch(() => false)
-      .then(setLacksPermission);
-  }, []);
+  // Rust says why when they cannot be read. What needs one asks for it later.
+  const permissions = usePermissions(key === "permissions");
+  const screens = screensFor(permissions.lacked);
+  const at = screens.findIndex((screen) => screen.key === key);
+  const { asksForHotkey, Page } = screens[at];
+  // What a screen waited for can come once the user has left it.
+  const goTo = (screen: number) => {
+    const next = { key: screens[screen].key, moves: moves + 1 };
+    setShown((now) => (now.moves === moves ? next : now));
+  };
 
   useEffect(() => {
     void welcomeShows(asksForHotkey);
@@ -51,8 +55,8 @@ function Welcome() {
 
   // The window is out of sight until then, so it never shows half filled.
   useEffect(() => {
-    if (read && lacksPermission !== undefined) void windowReady();
-  }, [read, lacksPermission]);
+    if (read && permissions.read) void windowReady();
+  }, [read, permissions.read]);
 
   // Until it is asked for, the hotkey is not taken from the page, and WebKit
   // presses the button that has the keyboard with Space whatever is held too.
@@ -68,13 +72,18 @@ function Welcome() {
   return (
     <main className="welcome">
       <div className="title-bar" data-tauri-drag-region />
-      <div className="screen" data-first={at === 0} inert={finishing}>
+      {at > 0 && <Steps at={finishing ? screens.length - 1 : at - 1} all={screens.length - 1} />}
+      <div className="screen" data-first={moves === 0} inert={finishing}>
         <Page
           key={key}
           values={values}
           change={change}
           hotkeysChosen={hotkeysChosen}
-          next={() => setAt((now) => now + 1)}
+          permissions={permissions}
+          answered={answered}
+          onAnswered={() => setAnswered(true)}
+          next={() => goTo(at + 1)}
+          back={() => goTo(at - 1)}
         />
       </div>
       <Mark done={finishing ? screens.length : at} all={screens.length} />

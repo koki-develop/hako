@@ -2,7 +2,6 @@
 //! calculation: it goes on the clipboard, and into the app the user came from.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::thread;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -19,9 +18,6 @@ use crate::{keyboard, launcher, permissions, usage};
 /// How long a copy that was just made is waited for, before what Hako puts on the
 /// clipboard takes its place.
 const COPY_WAIT: Duration = Duration::from_secs(1);
-
-/// How often Hako looks whether Enter is still down.
-const KEY_WAIT: Duration = Duration::from_millis(5);
 
 #[derive(Default)]
 pub struct State {
@@ -180,11 +176,8 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
     };
     // The app that gets the keyboard would take the rest of a long press for its
     // own.
-    while keyboard::is_enter_down() {
-        if !taking(app).is_wanted(ticket) {
-            return Err(Stop::Left);
-        }
-        thread::sleep(KEY_WAIT);
+    if !keyboard::wait_for_enter_to_be_up(|| taking(app).is_wanted(ticket)) {
+        return Err(Stop::Left);
     }
     // Last, as what was copied until here is lost once something takes its place.
     let handle = app.clone();
