@@ -73,7 +73,7 @@ fn copy(app: &Path, folder: &Path) -> Result<PathBuf, String> {
             .and_then(|()| copy_folder(app, &new))
             .and_then(|()| remove(&copy))
             .and_then(|()| fs::rename(&new, &copy))
-            .map_err(|error| format!("could not copy Hako Bot: {error}"))?;
+            .map_err(|error| format!("could not copy Hako Bot to {}: {error}", copy.display()))?;
         log::info!("copied Hako Bot");
     }
     Ok(copy)
@@ -287,7 +287,8 @@ cat >/dev/null
         let error = start_from(&folder.join("none"), folder.path(), |_| {})
             .err()
             .unwrap();
-        assert!(error.starts_with("could not copy Hako Bot"), "{error}");
+        assert!(error.starts_with("could not copy Hako Bot to "), "{error}");
+        assert!(error.contains("hako-bot/Hako Bot.app: "), "{error}");
         // The tests do not run in an app.
         assert!(start(folder.path(), |_| {}).is_err());
     }
