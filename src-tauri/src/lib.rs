@@ -164,6 +164,7 @@ pub fn run() {
             apps::uninstall::leave_uninstall,
             items::refresh_items,
             logging::record_page_error,
+            logging::export::show_log_file,
             windows::window_ready,
             settings::read_settings,
             settings::change_settings,
