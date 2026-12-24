@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { AppId, Hotkeys, How, InUse } from "../backend";
-import { firstHotkeys } from "../testing";
+import { firstHotkeys, heard, seen } from "../testing";
 import Apps from "./Apps";
 import type { AppRow } from "./backend";
 
@@ -102,9 +102,9 @@ function rows(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(".row")];
 }
 
-// The rows as they read, from the top.
-function listed(): (string | null)[] {
-  return rows().map((row) => row.querySelector(".app-line")!.textContent);
+// The rows as they are seen, from the top.
+function listed(): (string | undefined)[] {
+  return rows().map((row) => seen(row.querySelector(".app-line")));
 }
 
 function row(name: string): HTMLElement {
@@ -148,6 +148,12 @@ test("lists every app under what the rows are for, and looks for new ones as it 
   expect(listed()).toEqual(["Safariなし", "Slack⌥ S", "Zoomなし"]);
   expect(callsOf("refresh_items")).toHaveLength(1);
   expect(document.activeElement).toBe(search());
+});
+
+test("the name of a row says its hotkey in words", async () => {
+  await start();
+  expect(button("Slack")).toBe(screen.getByRole("button", { name: "Slack オプション S" }));
+  expect(button("Zoom")).toBe(screen.getByRole("button", { name: "Zoom なし" }));
 });
 
 test("says nothing before the apps have been looked for", async () => {
@@ -245,7 +251,8 @@ test("keys another app has are said with its name, and can be taken from it", as
   await start();
   press(button("Safari"));
   refuse({ hotkey: "⌥ S", by: idOf("Slack"), app: "Slack", replaceable: true });
-  expect(screen.getByRole("alert").textContent).toBe("⌥ S は Slack で使用中");
+  expect(seen(screen.getByRole("alert"))).toBe("⌥ S は Slack で使用中");
+  expect(heard(screen.getByRole("alert"))).toBe("オプション S は Slack で使用中");
   press(screen.getByRole("button", { name: "置き換える" }));
   expect(callsOf("replace_hotkey")).toHaveLength(1);
 
@@ -259,7 +266,8 @@ test("keys the launcher has cannot be taken", async () => {
   await start();
   press(button("Safari"));
   refuse({ hotkey: "⌥ Space", by: "launcher", app: null, replaceable: false });
-  expect(screen.getByRole("alert").textContent).toBe("⌥ Space はランチャーで使用中");
+  expect(seen(screen.getByRole("alert"))).toBe("⌥ Space はランチャーで使用中");
+  expect(heard(screen.getByRole("alert"))).toBe("オプション スペースはランチャーで使用中");
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
 });
 
@@ -295,7 +303,8 @@ test("a hotkey is removed without its row waiting", async () => {
 test("an app that is gone says so, and can only lose its hotkey, with which its row goes", async () => {
   find = () => [app("Safari"), app("Slack", "⌥ S"), gone("Zoom", "⌥ Z")];
   await start();
-  expect(row("Zoom").textContent).toBe("Zoom見つかりません⌥ Z");
+  expect(seen(row("Zoom"))).toBe("Zoom見つかりません⌥ Z");
+  expect(heard(row("Zoom"))).toBe("Zoom見つかりませんオプション Z");
   expect(within(row("Zoom")).queryByRole("img")).toBeNull();
   press(row("Zoom").querySelector(".app-line")!);
   expect(callsOf("choose_hotkey")).toHaveLength(0);

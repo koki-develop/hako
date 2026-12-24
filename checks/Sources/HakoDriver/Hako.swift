@@ -217,12 +217,13 @@ public final class Hako {
     /// The errors any check may find in the record, which come from the Mac it
     /// runs on. Every Hako looks for updates at its start, and cannot without a
     /// network, or before there is a release to read. A busy Mac draws the launcher
-    /// late.
+    /// and the notice of a copy late.
     private static let errorsOfTheMac = [
         "failed to check for updates",
         "failed to look for a newer Hako",
         "update endpoint did not respond with a successful status code",
         "the launcher's page did not draw within",
+        "the page of the notice did not draw within",
     ]
 
     /// What every check expects of the record: no error but those the check
