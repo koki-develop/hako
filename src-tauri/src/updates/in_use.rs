@@ -15,6 +15,8 @@ pub struct Signs {
     pub launcher_shown: bool,
     /// Whether any window besides the launcher is open.
     pub window_open: bool,
+    /// Whether an app is being moved to the Trash with its files.
+    pub uninstalling: bool,
     /// How long the user has not touched the keyboard, the mouse or the
     /// trackpad, in any app.
     pub untouched: Duration,
@@ -31,6 +33,7 @@ pub struct Signs {
 pub fn in_use(signs: &Signs) -> bool {
     signs.launcher_shown
         || signs.window_open
+        || signs.uninstalling
         || signs.untouched < REST
         || !signs.desktop_on_screen
         || signs.writing
@@ -43,6 +46,7 @@ mod tests {
     const LEFT_ALONE: Signs = Signs {
         launcher_shown: false,
         window_open: false,
+        uninstalling: false,
         untouched: REST,
         desktop_on_screen: true,
         writing: false,
@@ -62,6 +66,10 @@ mod tests {
             },
             Signs {
                 window_open: true,
+                ..LEFT_ALONE
+            },
+            Signs {
+                uninstalling: true,
                 ..LEFT_ALONE
             },
             Signs {

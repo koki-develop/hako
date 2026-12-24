@@ -13,17 +13,17 @@ use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder};
 
 use super::files::{self, BOOKMARK};
 use super::keeper::News;
+use super::period::{self, Period};
 use super::pictures::{Asked, asked_at};
 use super::platform;
 use super::shown::{Answer, WholeOf};
-use super::take;
 use super::tidying::{Tidying, Use};
 use super::view::View;
 use super::{Clipboard, NEEDED};
 use crate::icon::{Appearance, with_pool};
 use crate::launcher::{self, WINDOW_LABEL};
 use crate::permissions;
-use crate::store::{AfterFirst, Failure};
+use crate::store::Failure;
 use crate::usage;
 
 /// Tells the webview that the history it shows has changed, so it searches
@@ -49,11 +49,11 @@ pub struct State {
 /// the permissions: here that to read it, and the process that reads each copy asks
 /// for the other, as Hako itself may not know yet that the user changed it. Called
 /// on the main thread.
-pub fn start(app: &AppHandle, _after_first: &AfterFirst) {
+pub fn start(app: &AppHandle) {
     let told = app.clone();
     let followed = data_folder(app).and_then(|folder| {
         Clipboard::follow(
-            move || super::open(&folder, usage::now()).map(Arc::new),
+            move || super::open(&folder, period::kept_since()).map(Arc::new),
             || super::access().lets_read(),
             move |news| hear(&told, news),
         )
@@ -84,11 +84,11 @@ fn hear(app: &AppHandle, news: News) {
         News::Opened(history) => {
             log::info!("opened the clipboard history");
             tidy_from_now_on(app);
-            view.opened(history, usage::now())
+            view.opened(history, period::kept_since())
         }
-        News::Kept => view.read(usage::now()),
+        News::Kept => view.read(period::kept_since()),
         News::Converted(id) => view.converted(id),
-        News::Broke => view.broke(usage::now()),
+        News::Broke => view.broke(period::kept_since()),
     };
     if shows_another {
         changed(app);
@@ -112,7 +112,7 @@ pub fn toggle(app: &AppHandle) {
         launcher::toggle(app, screen);
         return;
     }
-    permissions::once_read(app, move |app| {
+    permissions::once_read(app, NEEDED, move |app| {
         if !permissions::are_given(app, &NEEDED) {
             permissions::open(app, &NEEDED);
         } else if permissions::is_open(app) {
@@ -157,7 +157,7 @@ pub fn turn_to(app: &AppHandle, round: u64) {
     state.view.shown.open(round, appearance);
     let app = app.clone();
     std::thread::spawn(move || {
-        if app.state::<State>().view.read(usage::now()) {
+        if app.state::<State>().view.read(period::kept_since()) {
             changed(&app);
         }
     });
@@ -165,7 +165,6 @@ pub fn turn_to(app: &AppHandle, round: u64) {
 
 /// The page turns away from the history.
 pub fn turn_away(app: &AppHandle) {
-    take::stop(app);
     let state = app.state::<State>();
     state.used.fetch_add(1, Ordering::Relaxed);
     state.view.shown.close();
@@ -327,6 +326,41 @@ async fn delete(
     .await?
 }
 
+/// Has the history keep what is copied for `period` from now on, and deletes what
+/// is older. When the user could see any of that, `may_delete` has to say that they
+/// want it gone: otherwise nothing is changed, and this gives how many clips it is.
+#[tauri::command]
+pub async fn keep_clips_for(
+    app: AppHandle,
+    period: Period,
+    may_delete: bool,
+) -> Result<usize, String> {
+    in_the_background(move || {
+        let state = app.state::<State>();
+        let now = usage::now();
+        let going = state
+            .view
+            .change_since(
+                period::read().since(now),
+                period.since(now),
+                may_delete,
+                || period::write(period),
+            )
+            .inspect_err(|error| {
+                log::error!("failed to change how long the clipboard history is kept: {error}");
+            })?;
+        if going == 0 {
+            log::info!("the clipboard history is kept for {period:?} from now on");
+            state.deleted.store(true, Ordering::Relaxed);
+            if state.view.read(period::kept_since()) {
+                changed(&app);
+            }
+        }
+        Ok(going)
+    })
+    .await?
+}
+
 /// Takes what is too old and what was deleted out of the file of the history while
 /// nobody uses it.
 fn tidy_from_now_on(app: &AppHandle) {
@@ -349,7 +383,7 @@ fn tidy_from_now_on(app: &AppHandle) {
                 return;
             };
             state.deleted.store(false, Ordering::Relaxed);
-            if let Err(error) = state.view.tidy(&history, usage::now()) {
+            if let Err(error) = state.view.tidy(&history, period::kept_since()) {
                 let error = error.into_message();
                 // Tried again in a day: the disk may be full until then.
                 log::error!("failed to tidy the clipboard history: {error}");

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::KIND;
 use crate::icons::{self, Changed, Icons, Look, Numbers, Subject, Wanted};
-use crate::items::Item;
+use crate::items::{self, Item};
 
 /// An app the launcher can open. What it is called and found by is in the
 /// item it is listed as.
@@ -163,6 +163,13 @@ impl Catalog {
     /// nothing else has its icon handed out.
     pub fn find(&self, path: &str) -> Option<App> {
         self.listing().find(path).cloned()
+    }
+
+    /// The item the app at `path` is listed as.
+    pub fn item(&self, path: &str) -> Option<Item> {
+        let id = items::id(KIND, path);
+        let listing = self.listing();
+        listing.items.iter().find(|item| item.id() == id).cloned()
     }
 
     /// The icon of an app in the list, if `subject` is one: the one the app has

@@ -57,7 +57,7 @@ ring = "=0.17.14"
 rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher", "fallible_uint"] }
 rusqlite_migration = "=2.9.0"
 # The limit of the process that reads the clipboard (clipboard/platform.rs), and
-# the end of Hako (quit/platform.rs).
+# the end of Hako (quit/platform.rs), and the time a thread has been at work.
 libc = { workspace = true }
 # Getting Claude Code. The updater brings both, and has its ciphers from ring:
 # from another library, that would come along too.
@@ -161,6 +161,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
 objc2-core-services = { version = "=0.3.2", default-features = false, features = [
   "std",
   "AE",
+  "AEDataModel",
   "AERegistry",
   "AppleEvents",
 ] }

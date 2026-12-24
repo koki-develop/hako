@@ -13,11 +13,12 @@ mod number;
 mod tokens;
 mod units;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 
 use expression::{Calculation, Stop, parse};
+use fend::Limit;
 use tokens::{Token, Word};
 use units::{Dimension, UNITS, Unit};
 
@@ -40,9 +41,12 @@ pub struct Answer {
     pub copied: String,
 }
 
-/// How long the calculation of what was typed may take. The search it is part of is
-/// on the main thread, which has everything else of Hako wait.
-pub const LIMIT: Duration = Duration::from_millis(20);
+/// The time of the processor the calculation of what was typed may take. The search it is
+/// part of is on the main thread, which has everything else of Hako wait. Five years of
+/// interest by the day, (1+0.0105/365)^1825, take 14 ms (measured on Linux).
+const LONGEST_TIME: Duration =
+    // Without optimization, as in the tests, it all takes up to thirty times as long.
+    Duration::from_millis(if cfg!(debug_assertions) { 2_400 } else { 80 });
 
 /// The bytes of the longest text read.
 const LONGEST: usize = 200;
@@ -52,22 +56,21 @@ const LONGEST_ANSWER: usize = 40;
 
 /// How `typed` reads. While it goes on being typed, the answer is the one of what
 /// can be calculated so far.
-pub fn read(typed: &str, limit: Duration) -> Reading {
-    let started = Instant::now();
+pub fn read(typed: &str) -> Reading {
+    let limit = Limit::new(LONGEST_TIME);
     let text = tokens::tidied(typed);
-    let reading = read_tidied(&text, limit);
+    let reading = read_tidied(&text, &limit);
     // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
     let Some(before) = without_latin(&text) else {
         return reading;
     };
-    let left = limit.saturating_sub(started.elapsed());
-    match (reading, read_tidied(before, left)) {
+    match (reading, read_tidied(before, &limit)) {
         (answer @ Reading::Answer(_), _) | (_, answer @ Reading::Answer(_)) => answer,
         (Reading::Other, reading) | (reading, _) => reading,
     }
 }
 
-fn read_tidied(text: &str, limit: Duration) -> Reading {
+fn read_tidied(text: &str, limit: &Limit) -> Reading {
     if text.is_empty() || text.len() > LONGEST || is_date(text) {
         return Reading::Other;
     }
@@ -121,7 +124,7 @@ fn is_date(text: &str) -> bool {
     })
 }
 
-fn calculate(mut tokens: Vec<Token>, limit: Duration) -> Reading {
+fn calculate(mut tokens: Vec<Token>, limit: &Limit) -> Reading {
     finish_unit(&mut tokens);
     // Once it may go on, it is a calculation, whether or not it has an answer yet.
     let mut reading = Reading::Other;
@@ -313,7 +316,7 @@ fn may_go_on(tokens: &[Token]) -> bool {
     }
 }
 
-fn answer(calculation: &Calculation, limit: Duration) -> Reading {
+fn answer(calculation: &Calculation, limit: &Limit) -> Reading {
     let Some((question, unit)) = calculation.question() else {
         return Reading::Unfinished;
     };
@@ -337,11 +340,8 @@ fn answer(calculation: &Calculation, limit: Duration) -> Reading {
 mod tests {
     use super::*;
 
-    /// Long enough for a busy computer to finish any calculation in.
-    const LONG: Duration = Duration::from_secs(10);
-
     fn shown(typed: &str) -> String {
-        match read(typed, LONG) {
+        match read(typed) {
             Reading::Answer(answer) => answer.shown,
             reading => panic!("{typed} reads as {reading:?}"),
         }
@@ -356,7 +356,7 @@ mod tests {
 
     fn check_all(typed: &[&str], reading: &Reading) {
         for typed in typed {
-            assert_eq!(read(typed, LONG), *reading, "{typed}");
+            assert_eq!(read(typed), *reading, "{typed}");
         }
     }
 
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn copies_the_answer_without_commas() {
         assert_eq!(
-            read("5 GB to MB", LONG),
+            read("5 GB to MB"),
             Reading::Answer(Answer {
                 shown: "5,000 MB".to_owned(),
                 copied: "5000 MB".to_owned(),
@@ -719,7 +719,7 @@ mod tests {
             let so_far = &typed[..end + letter.len_utf8()];
             let step = steps.iter().rfind(|(step, _)| so_far.starts_with(step));
             let expected = step.map_or("", |(_, shown)| shown);
-            let shows = match read(so_far, LONG) {
+            let shows = match read(so_far) {
                 Reading::Answer(answer) => answer.shown,
                 Reading::Unfinished => String::new(),
                 Reading::Other => panic!("{so_far} reads as no calculation"),
@@ -821,7 +821,7 @@ mod tests {
         ]);
         for part in ["(1+", "(1-", "√(1+", "(", "-", "√", "2^"] {
             assert_eq!(
-                read(&part.repeat(LONGEST / part.len()), LONG),
+                read(&part.repeat(LONGEST / part.len())),
                 Reading::Other,
                 "{part}"
             );
@@ -871,6 +871,85 @@ mod tests {
         );
     }
 
+    // Interest by the day and by the month, over years, and powers that take long.
+    #[test]
+    fn has_an_answer_to_a_large_power() {
+        check(&[
+            ("(1+0.0105/365)^1825", "1.053901766"),
+            ("1000000*(1+0.0105/365)^(365*5)", "1,053,901.766"),
+            ("1.001^3000", "20.05545124"),
+            ("√(1.015^360)", "14.58436769"),
+            ("1.05^2.333", "1.120558759"),
+            ("7.25^3.333", "737.0663356"),
+            ("√(1.02^365)", "37.11345163"),
+            ("1.05^(1/365)", "1.000133681"),
+        ]);
+    }
+
+    // The values are of Python's decimal, with 80 digits.
+    #[test]
+    fn has_an_answer_to_a_power_with_decimals() {
+        check(&[
+            ("1.05^0.08", "1.003910841"),
+            ("1.5^3.333", "3.862888445"),
+            ("123.45^2.333", "75,761.52761"),
+            ("3.14159265358979^3.333", "45.39421661"),
+            ("2^1.41421356237", "2.665144143"),
+            ("2^40.123", "1,197,364,880,975"),
+            ("1.05^-3.333", "0.8499161196"),
+            ("1.05^123.25", "408.8661063"),
+            ("(1+5%)^3.333", "1.176586697"),
+            ("1.05^0.08333333333", "1.004074124"),
+            ("16^0.25", "2"),
+            ("1.0773^320.54", "23,184,244,433"),
+            ("(0.1+0.2-0.3)^0.102", "0"),
+            ("1^2.345", "1"),
+            ("0^2.345", "0"),
+        ]);
+    }
+
+    #[test]
+    fn has_an_answer_to_a_power_of_a_power() {
+        check(&[
+            ("(1.02^365)^0.5", "37.11345163"),
+            ("1000*(1.02^365)^0.5", "37,113.45163"),
+            ("1000*(1.02^365)^0.08", "1,782.891915"),
+            ("√(1.02^365)*1.5^0.5", "45.45450954"),
+            ("√(1.05^360)^0.5", "80.73036505"),
+            ("√((1+0.0105/365)^365)*2^0.5", "1.4216576"),
+            ("(1.02^365)^(30/365)", "1.811361584"),
+            ("(1.02^365)^0.123", "2.4327905"),
+            ("(2^0.123)^0.456", "1.039642848"),
+            ("((2^.12)^.12)^.12", "1.001198476"),
+        ]);
+    }
+
+    // It would take fend too much of the stack.
+    #[test]
+    fn has_no_answer_to_a_power_with_very_many_decimals() {
+        check_all(
+            &["2^0.123456789012345", "(2^0.12345678)^0.12345678"],
+            &Reading::Other,
+        );
+    }
+
+    #[test]
+    fn has_no_answer_to_what_takes_too_long() {
+        check_all(
+            &["1.05^(1/9973)+1.04^(1/9973)+1.03^(1/9973)"],
+            &Reading::Other,
+        );
+    }
+
+    // As the numbers of a computer have it, the first is 1.5^2 and the base of the second 0.
+    #[test]
+    fn has_no_answer_to_a_power_that_only_seems_to_have_one() {
+        check_all(
+            &["1.5^2.0000000000000001", "(10^20-3-10^20)^0.222"],
+            &Reading::Other,
+        );
+    }
+
     // Names of apps that Homebrew has. None that begins with a letter is read, and
     // the 8x8 of "8x8 Work" is as good a calculation.
     #[test]
@@ -907,10 +986,10 @@ mod tests {
         ];
         for name in names {
             for (end, _) in name.char_indices().skip(1) {
-                let reading = read(&name[..end], LONG);
+                let reading = read(&name[..end]);
                 assert!(!matches!(reading, Reading::Answer(_)), "{}", &name[..end]);
             }
-            assert_eq!(read(name, LONG), Reading::Other, "{name}");
+            assert_eq!(read(name), Reading::Other, "{name}");
         }
     }
 
@@ -967,7 +1046,7 @@ mod tests {
         };
         for _ in 0..5_000 {
             let typed: String = (0..=below(8)).map(|_| parts[below(parts.len())]).collect();
-            let _ = read(&typed, LIMIT);
+            let _ = read(&typed);
         }
     }
 }
