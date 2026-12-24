@@ -482,9 +482,13 @@ const ASKS: &str = r#"settings; hears
     sleep 0.2; answers done
     while read -r more; do say "more $more"; done"#;
 
-fn allow(host: &Hako, behavior: &str) {
+const YES: &str = r#"{"behavior":"allow"}"#;
+const NO: &str = r#"{"behavior":"deny","interrupt":true}"#;
+
+fn answer(host: &Hako, question: &str, answer: &str) {
+    let answer: serde_json::Value = serde_json::from_str(answer).unwrap();
     let line = json!({"type": "control_response", "response": {"subtype": "success",
-        "request_id": "q1", "response": {"behavior": behavior}}});
+        "request_id": question, "response": answer}});
     let line = line.to_string();
     host.ask_in("bot/w1", Ask::Send { line });
 }
@@ -513,8 +517,8 @@ fn does_not_tell_the_bot_of_a_question_that_was_answered_and_answers_it_once() {
     host.line("bot/w1", "requires_action");
     std::thread::sleep(Duration::from_millis(1500));
     // The user can see it in two places.
-    allow(&host, "allow");
-    allow(&host, "deny");
+    answer(&host, "q1", YES);
+    answer(&host, "q1", NO);
 
     let (text, _) = host.letter();
     assert!(
@@ -538,7 +542,7 @@ fn tells_the_bot_what_the_user_did_not_allow() {
     let asks = ASKS.replace("answers done", stopped);
     let host = Hako::with(&[("a", &asks)], &format!("answers ok\n{LISTENS}"));
     host.line("bot/w1", "requires_action");
-    allow(&host, "deny");
+    answer(&host, "q1", NO);
     let (text, wakes) = host.letter();
     assert!(
         text.contains("state=\"not allowed by the user\"") && wakes,
@@ -552,13 +556,45 @@ fn tells_the_bot_what_the_user_did_not_allow() {
 fn tells_the_bot_what_the_user_did_not_allow_when_the_worker_goes_on() {
     let host = Hako::with(&[("a", ASKS)], &format!("answers ok\n{LISTENS}"));
     host.line("bot/w1", "requires_action");
-    allow(&host, "deny");
+    answer(&host, "q1", NO);
     let (text, wakes) = host.letter();
     assert!(text.contains("state=\"done\"") && wakes, "{text}");
     assert!(
         text.contains(r#"<note>The user did not allow this: Bash {"command":"push"}</note>"#),
         "{text}"
     );
+}
+
+#[test]
+fn a_yes_does_not_undo_a_no() {
+    let more = ASKS.split("state requires_action").next().unwrap();
+    let more = more.split_once('\n').unwrap().1;
+    let more = more.replace("q1", "q2").replace("push", "pull");
+    let asks = ASKS.replace(
+        "answers done",
+        &format!("{more}\nstate requires_action; read -r got; answers done"),
+    );
+    let host = Hako::with(&[("a", &asks)], &format!("answers ok\n{LISTENS}"));
+    host.line("bot/w1", "requires_action");
+    answer(&host, "q1", NO);
+    host.line("bot/w1", "pull");
+    host.line("bot/w1", "requires_action");
+    answer(&host, "q2", YES);
+    let (text, _) = host.letter();
+    assert!(
+        text.contains("did not allow this: Bash {\"command\":\"push\"}") && !text.contains("pull"),
+        "{text}"
+    );
+}
+
+/// The user never saw it.
+#[test]
+fn does_not_tell_the_bot_of_what_hako_said_no_to() {
+    let host = Hako::with(&[("a", ASKS)], &format!("answers ok\n{LISTENS}"));
+    host.line("bot/w1", "requires_action");
+    answer(&host, "q1", r#"{"behavior":"deny"}"#);
+    let (text, _) = host.letter();
+    assert!(!text.contains("did not allow"), "{text}");
 }
 
 #[test]

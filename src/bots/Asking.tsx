@@ -44,11 +44,12 @@ export function Asking({
   }, [order, page]);
   const isMeant = () => performance.now() - since.current >= NEW;
 
-  // Claude Code can take the question back, or end, while the keyboard is in here.
   const frame = useRef<HTMLFormElement>(null);
-  const onGone = useEffectEvent(() => {
+  const leave = () => {
     if (frame.current?.contains(document.activeElement)) onBack();
-  });
+  };
+  // Claude Code can take the question back, or end, while the keyboard is in here.
+  const onGone = useEffectEvent(leave);
   useLayoutEffect(() => () => onGone(), []);
 
   const press = (act: () => void) => () => {
@@ -56,7 +57,7 @@ export function Asking({
   };
   const answer = (answer: Answer) => {
     onAnswer(answer);
-    onBack();
+    leave();
   };
 
   const isPlan = about.type === "plan";

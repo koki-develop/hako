@@ -12,23 +12,27 @@ export type Work = { id: string; since: number | null; tool: Tool | null; asked:
 
 export function workOf({ items, writing, answered }: Talk, atWork: boolean): Work | null {
   if (writing !== "" || !atWork) return null;
+  // Not the time in which it waited for the user.
+  const from = (at: string | null) => {
+    const began = time(at);
+    return began && Math.max(began, answered);
+  };
   const last: Item | undefined = items[items.length - 1];
   const asked = last?.what.type === "said";
   for (let at = items.length - 1; at >= 0; at--) {
     const { id, at: since, what } = items[at];
     if (what.type === "said") break;
     if (what.type === "step" && what.end === null) {
-      const began = time(since);
       return {
         id,
-        since: began && Math.max(began, answered),
+        since: from(since),
         tool: known(what.tool, items.slice(0, at)),
         asked: false,
       };
     }
   }
   const since = last?.what.type === "step" ? (last.what.end?.at ?? null) : (last?.at ?? null);
-  return { id: `after-${last?.id ?? ""}`, since: time(since), tool: null, asked };
+  return { id: `after-${last?.id ?? ""}`, since: from(since), tool: null, asked };
 }
 
 // Claude Code writes over a file only once Claude has read it.
