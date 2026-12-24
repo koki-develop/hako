@@ -936,15 +936,17 @@ mod tests {
             unread: false,
             stopped: false,
         };
-        let ended = Event::Ended(Ended {
-            asked: false,
-            cut_off: false,
-            background: false,
-            status: String::new(),
-            error: String::new(),
-        });
+        let ended = || {
+            Event::Ended(Ended {
+                asked: false,
+                cut_off: false,
+                background: false,
+                status: String::new(),
+                error: String::new(),
+            })
+        };
         hako.happens(&hear, Event::Workers(vec![worker.clone()]));
-        hako.happens(&hear, ended);
+        hako.happens(&hear, ended());
         assert!(hako.talks.is_any_at_work());
         named("新");
         hako.say("やあ");
@@ -954,6 +956,8 @@ mod tests {
         has(&workers.arguments, "You work for \"新\", another");
         assert_eq!(workers.known, std::slice::from_ref(&worker));
 
+        hako.happens(&hear, ended());
+        assert!(hako.talks.is_any_at_work());
         hear(Said::Over(hako_runner::Over::UnknownMessage));
         assert!(!hako.talks.is_any_at_work());
         worker.working = false;
@@ -979,14 +983,17 @@ mod tests {
             let line = line.into();
             hako.happens_in(&worker, &hear, Event::Output { line });
         }
-        let next = || hako.asked.try_recv().ok();
-        let asked = next().unwrap();
-        assert_eq!(asked.conversation, worker);
-        assert!(matches!(asked.ask, Ask::Send { line } if line.contains("deny")));
-        let asked = next().unwrap();
-        assert_eq!(asked.conversation, worker);
-        assert_eq!(asked.ask, Ask::Forget { through: 1 });
-        assert!(next().is_none());
+        let (id, text) = ("u".into(), "x".into());
+        hako.happens_in(&worker, &hear, Event::Said { id, text });
+        let next = || {
+            let asked = hako.asked.try_recv().ok()?;
+            assert_eq!(asked.conversation, worker);
+            Some(asked.ask)
+        };
+        assert!(matches!(next(), Some(Ask::Send { line }) if line.contains("deny")));
+        assert_eq!(next(), Some(Ask::Forget { through: 1 }));
+        assert_eq!(next(), Some(Ask::Forget { through: 1 }));
+        assert_eq!(next(), None);
     }
 
     #[test]

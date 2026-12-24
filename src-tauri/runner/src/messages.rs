@@ -109,7 +109,9 @@ pub struct Workers {
     pub known: Vec<Worker>,
 }
 
-/// What there is to know of a worker, also once nothing of it runs.
+/// What there is to know of a worker, also once nothing of it runs. Hako keeps it
+/// in the file of the Bot, so a new field needs a default: without one, the Bots
+/// that an older Hako kept cannot be read.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Worker {
     pub number: u64,
