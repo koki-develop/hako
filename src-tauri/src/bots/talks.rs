@@ -2009,12 +2009,7 @@ mod tests {
 
     #[test]
     fn gives_claude_code_an_image_that_the_user_attached() {
-        let (go, wait) = channel::<()>();
-        let wait = Mutex::new(wait);
-        let hako = outside_that(&[], move |_| {
-            let _ = wait.lock().unwrap().recv();
-            Ok("/claude".into())
-        });
+        let hako = ready(&[]);
         hako.open();
         let png = crate::bots::picture::testing::png(30, 20);
         let found = |path: Option<&str>, image: &[u8]| Found {
@@ -2039,7 +2034,6 @@ mod tests {
         hako.talks.stop(&hako.bot.id).unwrap();
         assert_eq!(hako.talks.returned()[&hako.bot.id][0].parts, parts);
         assert!(hako.talks.say(&hako.bot.id, &parts, false).unwrap());
-        drop(go);
         hako.start();
         let Ask::Send { line } = hako.asked() else {
             panic!();
