@@ -15,18 +15,20 @@ extension Checks {
         @Test("by hand") func byHand() async throws {
             let builds = named("PROBE_BUILDS").split(separator: ":").map(String.init)
             try await withFirst(named("PROBE_LAST")) { hako in
+                try await waitReady(hako, count: 1)
                 try await chooseSettings(hako)
+                try await copyAll()
+                try await checkHistory(hako)
                 var latest = hako
                 for (index, build) in builds.enumerated() {
                     latest.stop()
                     try put(build)
-                    latest = try await start(count: 2 * index + 2, histories: 2 * index + 1)
+                    latest = try await start(count: 2 * index + 2)
                     try await checkSettings(latest)
-                    if index == 0 { try await copyAll() }
                     try await checkHistory(latest)
 
                     try await quit(latest)
-                    latest = try await start(count: 2 * index + 3, histories: 2 * index + 2)
+                    latest = try await start(count: 2 * index + 3)
                     try await checkHistory(latest)
                     try checkNobodyIsAsked("after Hako is opened again")
                     say("ok: build \(index + 1) has the settings and the history, also reopened")
@@ -38,14 +40,16 @@ extension Checks {
         /// The last release updates itself from the release.
         @Test("by itself") func byItself() async throws {
             try await withFirst(named("PROBE_LAST")) { hako in
+                try await waitReady(hako, count: 1)
                 try await chooseSettings(hako)
-                try await waitUpdated(hako)
-                try await waitReady(hako, count: 2, histories: 1)
-                try await checkSettings(hako)
                 try await copyAll()
                 try await checkHistory(hako)
+                try await waitUpdated(hako)
+                try await waitReady(hako, count: 2)
+                try await checkSettings(hako)
+                try await checkHistory(hako)
                 try await quit(hako)
-                let again = try await start(count: 3, histories: 2)
+                let again = try await start(count: 3)
                 try await checkSettings(again)
                 try await checkHistory(again)
                 try checkNobodyIsAsked("after Hako is opened again")
@@ -53,26 +57,122 @@ extension Checks {
             }
         }
 
-        /// A build with a history updates itself from the release.
-        @Test("with a history, by itself") func withHistoryByItself() async throws {
-            let build = named("PROBE_BUILDS").split(separator: ":").map(String.init)[0]
-            try await withFirst(build) { hako in
-                try await waitReady(hako, count: 1, histories: 1)
+        /// Homebrew installs it, removes it with all it left, and installs it again.
+        @Test("zapped") func zapped() async throws {
+            try await withBrewed { hako in
+                let installed = try HakoApp.version()
+                try check(installed == named("PROBE_NEW"), "Homebrew installs \(installed)")
+                try await chooseSettings(hako)
                 try await copyAll()
                 try await checkHistory(hako)
-                try await waitUpdated(hako)
-                try await waitReady(hako, count: 2, histories: 2)
-                try await checkHistory(hako)
-                try checkNobodyIsAsked("after the update")
-                try await quit(hako)
+                try zap()
+                let left = try chosenHotkey()
+                try check(left.isEmpty, "the hotkey is still there: \(left)")
+                try brewInstall()
+                let new = try await Hako.start([], .opened)
+                defer { new.stop() }
+                try await WelcomeWindow.waitInFront(new, "Hako is as on its first start")
+                try await MenuBar.choose("設定…", in: new)
+                try await SettingsWindow.waitInFront(new, "the settings open")
+                try await waitHotkey(Pressed.optionSpace.name, new)
+                try await waitLaunchAtLogin(false, new, "it is installed again")
+                try await SettingsWindow.show(.apps, in: new)
+                try await Keyboard.type("textedit")
+                try await waitAppHotkey("なし", new)
+                try await SettingsWindow.show(.clipboardHistory, in: new)
+                try await waitHotkey(Pressed.shiftCommandV.name, new, of: .clipboardHistory)
+                try check(SettingsWindow.period(in: new) == "1か月", "it is kept for a month")
+                try await Keyboard.press(.w, .maskCommand)
+                try await SettingsWindow.waitClosed(new, "Command+W closes the settings")
+                try WelcomeWindow.close(new)
+                try await WelcomeWindow.waitClosed(new, "the welcome is closed")
+                try await Pressed.shiftCommandV.press()
+                try await waitListed(new) { $0.names.isEmpty }
+                say("ok: installed again, Hako has its first settings and no history")
             }
         }
+
+        /// The same for one that Homebrew installed before and that updated itself.
+        /// It says what is left, whichever it is.
+        @Test("zapped after an update") func zappedAfterUpdate() async throws {
+            try brew(
+                "brew tap koki-develop/tap; cd \"$(brew --repository koki-develop/tap)\" && git checkout -q $PROBE_TAP"
+            )
+            try await withBrewed { hako in
+                let installed = try HakoApp.version()
+                say("--- Homebrew installed Hako \(installed)")
+                try await chooseSettings(hako)
+                try await waitUpdated(hako)
+                try brew("cd \"$(brew --repository koki-develop/tap)\" && git checkout -q main")
+                try brew("brew outdated --cask; brew upgrade --cask koki-develop/tap/hako; true")
+                try brew(
+                    "grep -c defaults \"$(brew --caskroom)\"/hako/.metadata/*/*/Casks/hako.*; true")
+                try zap()
+                let left = try chosenHotkey()
+                say("--- left after zap: '\(left)'")
+                try brewInstall()
+                let new = try await Hako.start([], .opened)
+                defer { new.stop() }
+                try await Record.wait(
+                    for: "Hako is ready", in: new, lines: "the launcher's page has drawn")
+                try await pause(.seconds(3), while: "a window shows")
+                try await MenuBar.choose("設定…", in: new)
+                try await SettingsWindow.waitInFront(new, "the settings open")
+                say("--- installed again, the hotkey is \(SettingsWindow.hotkey(in: new) ?? "?")")
+            }
+        }
+    }
+}
+
+private func brew(_ script: String) throws {
+    let printed = try run("/bin/bash", ["-c", "export PATH=/opt/homebrew/bin:$PATH; \(script)"])
+    say("--- \(script)\n\(printed)")
+}
+
+private func brewInstall() throws {
+    try brew("brew install --cask koki-develop/tap/hako")
+    // macOS would ask whether to open what was downloaded.
+    try run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", try HakoApp.path()])
+}
+
+private func zap() throws {
+    try brew("brew uninstall --cask --zap koki-develop/tap/hako")
+    let isThere = FileManager.default.fileExists(atPath: try HakoApp.path())
+    try check(!isThere, "the app is still there")
+}
+
+/// What macOS gives an app for the setting, also from memory.
+private func chosenHotkey() throws -> String {
+    try run(
+        "/usr/bin/osascript",
+        [
+            "-l", "JavaScript", "-e", "ObjC.import('Foundation')", "-e",
+            "$.NSUserDefaults.alloc.initWithSuiteName('me.koki.hako')"
+                + ".stringForKey('launcherHotkey').js || ''",
+        ])
+}
+
+private func withBrewed(_ body: (Hako) async throws -> Void) async throws {
+    try HakoApp.requireCI()
+    try? Hako.killAll()
+    let place = try HakoApp.path()
+    if FileManager.default.fileExists(atPath: place) {
+        try FileManager.default.removeItem(atPath: place)
+    }
+    try brewInstall()
+    try StartAtLogin.remove()
+    try Permission.give()
+    defer { try? Permission.forget() }
+    try await withHako(["--login"], start: .opened) { hako in
+        try await waitReady(hako, count: 1)
+        try await body(hako)
     }
 }
 
 private let launcherKeys = Pressed.controlOptionK
 private let appKeys = Pressed.f5
 private let copiedText = "text-copied"
+private let oldText = "old-copied"
 
 private func named(_ variable: String) -> String {
     ProcessInfo.processInfo.environment[variable] ?? ""
@@ -102,13 +202,13 @@ private func withFirst(_ app: String, _ body: (Hako) async throws -> Void) async
     try await withHako(["--login"], start: .opened, body)
 }
 
-private func start(count: Int, histories: Int) async throws -> Hako {
+private func start(count: Int) async throws -> Hako {
     let hako = try await Hako.start(["--login"], .opened)
-    try await waitReady(hako, count: count, histories: histories)
+    try await waitReady(hako, count: count)
     return hako
 }
 
-private func waitReady(_ hako: Hako, count: Int, histories: Int) async throws {
+private func waitReady(_ hako: Hako, count: Int) async throws {
     try await Record.wait(
         for: "Hako listens for the hotkeys", in: hako, lines: "registered the global hotkeys",
         count: count)
@@ -117,7 +217,7 @@ private func waitReady(_ hako: Hako, count: Int, histories: Int) async throws {
         count: count)
     try await Record.wait(
         for: "the history is open", in: hako, lines: "opened the clipboard history",
-        count: histories)
+        count: count)
     try checkNobodyIsAsked("once the history is open")
 }
 
@@ -199,9 +299,12 @@ private func checkSettings(_ hako: Hako) async throws {
     try await waitHotkey(launcherKeys.name, hako)
     try await waitLaunchAtLogin(true, hako, "Hako is another one")
     try await SettingsWindow.show(.apps, in: hako)
+    try await Keyboard.type("textedit")
     try await waitAppHotkey(appKeys.name, hako)
     try await SettingsWindow.show(.clipboardHistory, in: hako)
     try await waitHotkey(Pressed.shiftCommandV.name, hako, of: .clipboardHistory)
+    let period = SettingsWindow.period(in: hako)
+    try check(period == "1か月", "the history is kept for \(period ?? "?")")
     try await Keyboard.press(.w, .maskCommand)
     try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
     say("ok: the settings stayed")
@@ -215,8 +318,9 @@ private func png() throws -> Data {
     return try #require(bitmap?.representation(using: .png, properties: [:]))
 }
 
-/// Copies a text, an image and a file, in this order.
+/// Copies a text 29 days ago, and a text, an image and a file now, in this order.
 private func copyAll() async throws {
+    try await longAgo { try await copy(oldText) }
     try await copy(copiedText)
     let image = NSPasteboardItem()
     image.setData(try png(), forType: .png)
@@ -226,6 +330,30 @@ private func copyAll() async throws {
     try await putOnClipboard([file as NSURL], "the file")
 }
 
+/// Sets the clock of the Mac back by 29 days for the body.
+private func longAgo(_ body: () async throws -> Void) async throws {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(identifier: "UTC")
+    format.dateFormat = "MMddHHmmyyyy.ss"
+    let set = { (date: Date) in
+        try run("/usr/bin/sudo", ["/bin/date", "-u", format.string(from: date)])
+    }
+    try run("/usr/bin/sudo", ["/usr/sbin/systemsetup", "-setusingnetworktime", "off"])
+    let (now, clock) = (Date.now, ContinuousClock.now)
+    defer {
+        let passed = ContinuousClock.now - clock
+        _ = try? set(now + TimeInterval(passed.components.seconds + 1))
+        _ = try? run(
+            "/usr/bin/sudo", ["/usr/sbin/systemsetup", "-setusingnetworktime", "on"])
+        say("--- the clock is back at \(Date.now)")
+    }
+    try set(now - 29 * 24 * 60 * 60)
+    say("--- the clock is at \(Date.now)")
+    try check(now.timeIntervalSinceNow > 28 * 24 * 60 * 60, "the clock was not set back")
+    try await body()
+}
+
 private func putOnClipboard(_ objects: [any NSPasteboardWriting], _ what: String) async throws {
     NSPasteboard.general.clearContents()
     let written = NSPasteboard.general.writeObjects(objects)
@@ -233,11 +361,14 @@ private func putOnClipboard(_ objects: [any NSPasteboardWriting], _ what: String
     try await pause(.seconds(1.5), while: "Hako reads \(what)")
 }
 
-/// The three are listed, the text is pasted, and the image is what was copied.
+/// The four are listed, the text is pasted, and the image is what was copied.
 private func checkHistory(_ hako: Hako) async throws {
-    let isImage = { (name: String) in name != copiedText && !name.hasPrefix("one.txt") }
+    let isImage = { (name: String) in
+        name != copiedText && name != oldText && !name.hasPrefix("one.txt")
+    }
     let listsAll = { (view: LauncherView) in
-        view.names.count == 3 && view.names.contains(copiedText)
+        view.names.count == 4 && view.names.contains(copiedText)
+            && view.names.contains(oldText)
             && view.names.contains { $0.hasPrefix("one.txt") }
             && view.names.contains(where: isImage)
     }
