@@ -1,0 +1,15 @@
+/* What has the keys that were pressed (UsedBy.tsx). */
+.used-by {
+  display: block;
+}
+
+.used-by > .spoken-seen {
+  display: flex;
+  white-space: pre;
+}
+
+/* The name of an app can be long, and gives way to the text around it. */
+.used-by-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
