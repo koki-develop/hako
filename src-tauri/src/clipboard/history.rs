@@ -616,10 +616,12 @@ fn configure(connection: &Connection, key: Option<&Key>) -> rusqlite::Result<()>
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::process::ExitStatusExt;
     use std::path::PathBuf;
-    use std::process::Command;
+    use std::process::{Command, ExitStatus};
     use std::sync::mpsc::channel;
     use std::thread;
+    use std::time::Duration;
 
     use super::key::testing::Memory;
     use super::*;
@@ -1551,7 +1553,10 @@ mod tests {
     /// What it ends with, which the tests do not end with on their own.
     const QUIT: i32 = 42;
 
-    /// Not a test: the test below starts this one again as another process.
+    /// Set to have another process end it, as Homebrew does with one that hangs.
+    const TERMINATED: &str = "HAKO_TEST_TERMINATED";
+
+    /// Not a test: the tests below start this one again as another process.
     #[test]
     fn plays_a_hako_that_quits_while_it_keeps() {
         let Some(folder) = std::env::var_os(QUITS_IN) else {
@@ -1567,34 +1572,57 @@ mod tests {
             }
         });
         assert_eq!(kept.iter().take(KEPT_FIRST).count(), KEPT_FIRST);
+        if std::env::var_os(TERMINATED).is_some() {
+            // It goes on keeping for as long as `kill` takes to start.
+            let _ = Command::new("kill")
+                .arg(std::process::id().to_string())
+                .status();
+            // The signal may take a moment to end it.
+            thread::sleep(Duration::from_secs(10));
+        }
         crate::quit::end_at_once(QUIT);
+    }
+
+    /// Has a Hako end while it keeps clips, and checks how it ended and the history
+    /// it leaves.
+    fn end_while_it_keeps(terminated: bool, as_expected: impl Fn(ExitStatus) -> bool) {
+        let folder = Folder::new();
+        let mut hako = Command::new(std::env::current_exe().unwrap());
+        hako.args([
+            "--exact",
+            "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
+        ])
+        .env(QUITS_IN, folder.path());
+        if terminated {
+            hako.env(TERMINATED, "1");
+        }
+        let ended = hako.output().unwrap();
+
+        assert!(as_expected(ended.status), "{ended:?}");
+        // Unlike `open`, this does not start a broken one again.
+        let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), SINCE).unwrap();
+        let texts = texts(&history, SINCE);
+        let kept = texts.len();
+        assert!(kept >= KEPT_FIRST);
+        assert!(
+            texts
+                .into_iter()
+                .eq((0..kept).rev().map(|number| number.to_string()))
+        );
     }
 
     #[test]
     fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
         // On a Mac, an exit that runs the handlers crashes only some of the times.
         for _ in 0..80 {
-            let folder = Folder::new();
-            let ended = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
-                ])
-                .env(QUITS_IN, folder.path())
-                .output()
-                .unwrap();
+            end_while_it_keeps(false, |status| status.code() == Some(QUIT));
+        }
+    }
 
-            assert_eq!(ended.status.code(), Some(QUIT), "{ended:?}");
-            // Unlike `open`, this does not start a broken one again.
-            let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), SINCE).unwrap();
-            let texts = texts(&history, SINCE);
-            let kept = texts.len();
-            assert!(kept >= KEPT_FIRST);
-            assert!(
-                texts
-                    .into_iter()
-                    .eq((0..kept).rev().map(|number| number.to_string()))
-            );
+    #[test]
+    fn being_terminated_while_a_clip_is_kept_does_not_break_the_history() {
+        for _ in 0..80 {
+            end_while_it_keeps(true, |status| status.signal() == Some(libc::SIGTERM));
         }
     }
 
