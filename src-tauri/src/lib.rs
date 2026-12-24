@@ -35,6 +35,7 @@ mod system_settings;
 #[cfg(test)]
 mod testing;
 mod toast;
+mod trash;
 mod tray;
 mod updates;
 mod usage;
@@ -219,6 +220,9 @@ pub fn run() {
             extensions::stop_extension_search,
             extensions::open_from_extension,
             extensions::leave_extension,
+            extensions::uninstall::read_extension_uninstall,
+            extensions::uninstall::uninstall_extension,
+            extensions::uninstall::leave_extension_uninstall,
             items::search_items,
             items::run_item,
             items::item_actions,

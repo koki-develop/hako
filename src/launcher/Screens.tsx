@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  type ExtensionToGo,
   hideLauncher,
   launcherTurned,
   leaveClipboard,
@@ -9,6 +10,7 @@ import {
   onLauncherShown,
   onLauncherTurn,
   onUninstallChanged,
+  readExtensionUninstall,
   readUninstall,
   type Turn,
 } from "./backend";
@@ -19,20 +21,22 @@ import { type FirstExtension, readFirst as readExtension } from "./extension/ask
 import { Extension } from "./extension/Extension";
 import Launcher, { type LauncherHandle } from "./Launcher";
 import { type FirstUninstall, Uninstall } from "./uninstall/Uninstall";
+import { UninstallExtension } from "./uninstall/UninstallExtension";
 import { sizeOf } from "./windowSize";
 
 type Screen =
   | { of: "items"; round: number }
   | { of: "clipboard"; round: number; first: First; back: boolean }
   | { of: "uninstall"; round: number; first: FirstUninstall }
-  | { of: "extension"; round: number; first: FirstExtension };
+  | { of: "extension"; round: number; first: FirstExtension }
+  | { of: "uninstallExtension"; round: number; extension: ExtensionToGo };
 
 // The screens of the launcher, one at a time in its window: the items, which the
-// page starts with, the clipboard history, uninstalling an app, and an extension. Rust says
-// when to turn to one. The page turns once it has what that screen shows first, and says
-// so: Rust shows the window once that is drawn, as macOS shows it with what the page
-// drew last. From a screen the user chose in the items they go back to them, so what
-// they typed there stays until the window hides.
+// page starts with, the clipboard history, uninstalling an app, an extension, and
+// uninstalling an extension. Rust says when to turn to one. The page turns once it has what
+// that screen shows first, and says so: Rust shows the window once that is drawn, as macOS
+// shows it with what the page drew last. From a screen the user chose in the items they go
+// back to them, so what they typed there stays until the window hides.
 export function Screens() {
   const [screen, setScreen] = useState<Screen>({ of: "items", round: 0 });
   const [visible, setVisible] = useState(false);
@@ -66,9 +70,10 @@ export function Screens() {
       setScreen(next);
     }
 
-    function read(to: "clipboard" | "uninstall" | "extension", round: number, back: boolean) {
+    function read(to: Exclude<Turn["to"], "items">, round: number, back: boolean) {
       if (to === "uninstall") return readUninstalling(round, uninstallChanged.current);
       if (to === "extension") return readOpened(round);
+      if (to === "uninstallExtension") return readToGo(round);
       return readHistory(round, changed.current, back);
     }
 
@@ -114,6 +119,9 @@ export function Screens() {
       {screen.of === "extension" && (
         <Extension key={screen.round} first={screen.first} visible={visible} />
       )}
+      {screen.of === "uninstallExtension" && (
+        <UninstallExtension key={screen.round} extension={screen.extension} />
+      )}
     </div>
   );
 }
@@ -133,4 +141,10 @@ async function readUninstalling(round: number, changes: number): Promise<Screen 
 async function readOpened(round: number): Promise<Screen | undefined> {
   const first = await readExtension(round);
   return first && { of: "extension", round, first };
+}
+
+// The question whether to uninstall an extension, or nothing when it is not asked any more.
+async function readToGo(round: number): Promise<Screen | undefined> {
+  const extension = await readExtensionUninstall();
+  return extension ? { of: "uninstallExtension", round, extension } : undefined;
 }

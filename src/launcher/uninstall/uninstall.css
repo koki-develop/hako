@@ -33,6 +33,29 @@
   color: var(--danger);
 }
 
+/* With nothing between them, the title has the room it needs, and the buttons are close to
+   it. It starts with 「, which has half a letter of room before it. */
+.uninstall-head:has(+ .uninstall-foot) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 60px;
+  padding-block: 14px;
+}
+
+.uninstall-head:has(+ .uninstall-foot) h1 {
+  overflow: visible;
+  line-height: 25px;
+  line-break: strict;
+  text-indent: -0.45em;
+  text-wrap: balance;
+  white-space: normal;
+}
+
+.uninstall-head + .uninstall-foot {
+  align-items: flex-start;
+  border-top: 0;
+}
+
 .leftovers {
   box-sizing: border-box;
   max-height: 270px;
@@ -92,6 +115,7 @@
 .uninstall-foot {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   height: 52px;
   padding: 0 20px;

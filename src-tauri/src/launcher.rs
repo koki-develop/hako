@@ -225,7 +225,9 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
-        Screen::Uninstall | Screen::Extension => clipboard::screen::turn_away(app),
+        Screen::Uninstall | Screen::Extension | Screen::UninstallExtension => {
+            clipboard::screen::turn_away(app);
+        }
     }
     extensions::turned(app, turn.to, turn.round);
     if turn.to != Screen::Uninstall {

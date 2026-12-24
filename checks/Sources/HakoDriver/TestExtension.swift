@@ -72,6 +72,11 @@ public final class TestExtension {
         try? String(contentsOf: marker, encoding: .utf8)
     }
 
+    /// Whether it is where Hako reads it from.
+    public func isThere() -> Bool {
+        FileManager.default.fileExists(atPath: folder.path)
+    }
+
     public func remove() {
         for file in [folder, marker] { try? FileManager.default.removeItem(at: file) }
     }

@@ -15,6 +15,7 @@ const ITEM_ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger" | "apart">
   quit: { name: "終了" },
   forceQuit: { name: "強制終了", danger: true },
   uninstall: { name: "アンインストール…", danger: true, apart: true },
+  uninstallExtension: { name: "アンインストール…", danger: true, apart: true },
 };
 
 type Props = {

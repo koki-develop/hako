@@ -432,7 +432,7 @@ private func openFilesOfOneThatRests(
     return Accessibility.words(in: hako)
 }
 
-private func countInTrash() throws -> Int {
+func countInTrash() throws -> Int {
     let count = try osascript("tell application \"Finder\" to count (items of trash)")
     guard let count = Int(count) else { throw CheckFailure("the Trash has \(count) things") }
     return count
