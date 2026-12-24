@@ -1209,10 +1209,14 @@ test("hides the launcher on Escape while apps are listed", async () => {
 test("keeps the keys it does something with from the input", async () => {
   await start();
 
-  for (const key of [{ key: "Escape" }, { key: "Enter" }, { key: "k", metaKey: true }]) {
+  for (const key of [
+    { key: "Escape" },
+    { key: "Enter" },
+    { key: "Enter", repeat: true },
+    { key: "k", metaKey: true },
+  ]) {
     expect(press(key)).toBe(false);
   }
-  expect(press({ key: "Enter", repeat: true })).toBe(false);
 });
 
 test.each([
