@@ -101,11 +101,14 @@ public final class ModelServer: Sendable {
 
     private func respond(_ connection: NWConnection, _ request: Request) {
         let isQuestion = request.line.hasPrefix("POST /v1/messages?")
+        let isBusy = request.body.contains("\"text\":\"混んでいる")
         let text =
-            isQuestion
-            ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
-                + events(for: request.body)
-            : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            isQuestion && isBusy
+            ? "HTTP/1.1 529 Overloaded\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            : isQuestion
+                ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
+                    + events(for: request.body)
+                : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
         queue.asyncAfter(deadline: .now() + (isQuestion ? pause : 0)) {
             connection.send(
                 content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() }

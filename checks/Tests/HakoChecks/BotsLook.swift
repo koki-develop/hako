@@ -128,6 +128,25 @@ extension Checks {
                 try await press("再開")
                 try await seen("permissions.allow", hako)
                 try await both("fail-settings", hako)
+
+                try signOut(server)
+                try await press("再試行")
+                try await seen("サインインが必要です", hako)
+                try await both("fail-signin", hako)
+                try signIn()
+                let since = ContinuousClock.now
+                for number in 1...6 {
+                    try await say(0, "サインインした\(number)", "サインインした\(number)")
+                    try await Task.sleep(for: .seconds(6))
+                    let texts = BotsWindow.texts(in: hako)
+                    let isOut = texts.contains { $0.contains("サインインが必要です") }
+                    print("SIGNIN \(number) \(isOut) after \(ContinuousClock.now - since)")
+                    if !isOut { break }
+                }
+                try await both("signed-in", hako)
+
+                try await say(1, "混んでいる", "混み合っています")
+                try await both("fail-busy", hako)
                 print("TEXTS \(BotsWindow.texts(in: hako).suffix(40))")
             }
         }
@@ -154,6 +173,33 @@ private func killClaudeCode() throws {
     kill.arguments = ["-9", "-f", "stream-json"]
     try kill.run()
     kill.waitUntilExit()
+}
+
+/// Claude Code asks for no key then, but for someone who is signed in.
+private func signOut(_ server: ModelServer) throws {
+    let file = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: ".claude/settings.json")
+    let settings = [
+        "env": [
+            "ANTHROPIC_BASE_URL": server.address, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        ]
+    ]
+    try JSONSerialization.data(withJSONObject: settings).write(to: file)
+}
+
+/// As Claude Code keeps it, with a token that nobody gave out.
+private func signIn() throws {
+    let kept =
+        #"{"claudeAiOauth":{"accessToken":"none","refreshToken":"none","expiresAt":9999999999999,"scopes":["user:inference","user:profile"],"subscriptionType":"max"}}"#
+    let add = Process()
+    add.executableURL = URL(filePath: "/usr/bin/security")
+    add.arguments = [
+        "add-generic-password", "-U", "-s", "Claude Code-credentials", "-a", NSUserName(), "-w",
+        kept,
+    ]
+    try add.run()
+    add.waitUntilExit()
+    print("SIGNIN security ended with \(add.terminationStatus)")
 }
 
 private func breakSettings() throws {
