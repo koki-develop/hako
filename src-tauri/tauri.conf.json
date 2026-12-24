@@ -37,7 +37,7 @@
         "visible": false,
         "windowEffects": {
           "effects": ["liquidGlassRegular"],
-          "radius": 22
+          "radius": 16
         }
       },
       {
