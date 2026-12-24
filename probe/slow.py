@@ -136,12 +136,12 @@ summary("warm", warm)
 
 random.seed(587)
 ways = [(wait, throttle) for throttle in ["", "disabled"]
-        for wait in ["icons 2000", "icons 6000", "idle 3000", "idle 10000", "busy 10000", "busy 25000"]]
+        for wait in ["icons 2000", "icons 6000", "idle 10000", "busy 10000", "busy 25000"]]
 waited = {way: [] for way in ways}
 for _ in range(3):
     for wait, throttle in random.sample(ways, len(ways)):
         label = f"{wait.replace(' ', '-')}-{throttle or 'as-now'}"
-        waited[wait, throttle].append(start(label, wait, throttle, limit=45))
+        waited[wait, throttle].append(start(label, wait, throttle, limit=35))
 for (wait, throttle), starts in waited.items():
     summary(f"{wait} {throttle or 'as now'}", starts)
 # Whether a page that is suspended comes back by itself in five minutes.
