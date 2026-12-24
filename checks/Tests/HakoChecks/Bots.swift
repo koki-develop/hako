@@ -11,9 +11,14 @@ extension Checks {
             let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
             defer { try? FileManager.default.removeItem(at: asked) }
             let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
+            let folder = asked.deletingLastPathComponent().path
+            let task = #"{"title":"ログイン","folder":"\#(folder)","prompt":"Look at it."}"#
             let server = try ModelServer(
                 saying: "Fine, **thanks**.",
-                uses: [.init(when: "make a file", tool: "Bash", input: input)])
+                uses: [
+                    .init(when: "make a file", tool: "Bash", input: input),
+                    .init(when: "ask a worker", tool: "mcp__hako__start_worker", input: task),
+                ])
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -59,6 +64,8 @@ extension Checks {
                 try await Keyboard.type("make a file")
                 try await Keyboard.press(.enter)
                 try await asksFirst(hako, asked)
+
+                try await talksToWorker(hako)
 
                 try BotsWindow.close(hako)
                 try await BotsWindow.waitClosed(hako, "the window closes")
@@ -154,6 +161,31 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
     try await wait(for: "the question is gone", in: hako) {
         !BotsWindow.texts(in: hako).contains("Make a file")
     }
+}
+
+/// A worker is below its Bot in the list, and is talked to in the same way.
+private func talksToWorker(_ hako: Hako) async throws {
+    try await Keyboard.type("ask a worker")
+    try await Keyboard.press(.enter)
+    try await click(try await waitButton("ワーカーを表示", hako))
+    let bot = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
+    let worker = try await waitButton("ログイン", hako)
+    try check(worker.minY >= bot.maxY, "the worker is at \(worker), and the Bot at \(bot)")
+    try await click(worker)
+    try await waitText("Look at it.", hako, "it shows what the Bot said to the worker")
+    try await waitText("thanks", hako, "the worker answers")
+    try await Keyboard.type("go on")
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the worker answers the user", in: hako,
+        seen: "\(BotsWindow.texts(in: hako).suffix(10))"
+    ) {
+        let texts = BotsWindow.texts(in: hako)
+        guard let said = texts.firstIndex(of: "go on") else { return false }
+        return texts[said...].contains("thanks")
+    }
+    try await click(bot)
+    try await waitText("ask a worker", hako, "the Bot is there again")
 }
 
 private func waitFocused(_ name: String, _ hako: Hako) async throws {
