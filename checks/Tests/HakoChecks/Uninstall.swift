@@ -413,7 +413,7 @@ private func giveHotkey(_ hako: Hako) async throws {
 }
 
 /// Opens what goes with an Obsidian that does not run, and gives the words shown.
-private func openFilesOfOneThatRests(
+func openFilesOfOneThatRests(
     _ hako: Hako, others: Int = 0, hotkey: String = setHotkey
 ) async throws -> [String] {
     try await openActions(hako, of: "Obsidian", others: others, [hotkey, uninstall])
@@ -428,14 +428,14 @@ private func openFilesOfOneThatRests(
     return Accessibility.words(in: hako)
 }
 
-private func countInTrash() throws -> Int {
+func countInTrash() throws -> Int {
     let count = try osascript("tell application \"Finder\" to count (items of trash)")
     guard let count = Int(count) else { throw CheckFailure("the Trash has \(count) things") }
     return count
 }
 
 /// Files in the Library of the user, as apps leave them.
-private final class TestLibrary {
+final class TestLibrary {
     private let library: URL
     private var made: [URL] = []
 
