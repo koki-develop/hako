@@ -295,7 +295,7 @@ private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
         (try? BotsWindow.buttonFrame(starting: "Hako", in: hako)) == nil, "it is still in the list")
 }
 
-/// Eleven more Bots than the one that was talked to, so that the list has every mark.
+/// Eleven more Bots than the one that was talked to, so that the list has the marks.
 private func moreBots() throws {
     let names = [
         "ghasec", "gat", "blog", "infra", "docs", "tests", "design", "release", "review", "mail",
@@ -306,7 +306,9 @@ private func moreBots() throws {
         let id = "b0000000000\(String(number, radix: 16))"
         try FileManager.default.createDirectory(
             at: bots.appending(path: id), withIntermediateDirectories: true)
-        let bot: [String: Any] = ["name": name, "mark": number + 1, "sessions": [String]()]
+        // The last mark comes first, as the list is longer than the window.
+        let mark = number == 0 ? 11 : number
+        let bot: [String: Any] = ["name": name, "mark": mark, "sessions": [String]()]
         try JSONSerialization.data(withJSONObject: bot)
             .write(to: bots.appending(path: "\(id).json"))
     }
