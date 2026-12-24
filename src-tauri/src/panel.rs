@@ -1,7 +1,7 @@
 //! A panel of Hako: a window that takes the keyboard without bringing Hako to
-//! the front, as Spotlight's does. The app the user works in stays in front while
-//! the panel shows, so that hiding the panel gives the keyboard back to it, and
-//! leaves the other windows of Hako as they were.
+//! the front, as Spotlight's does, or takes none at all. The app the user works in
+//! stays in front while the panel shows, so that hiding the panel gives the keyboard
+//! back to it, and leaves the other windows of Hako as they were.
 //!
 //! Tauri makes no such window, and a window that was made cannot become one:
 //! macOS reads whether a click brings the app to the front when the window is
@@ -28,6 +28,10 @@ pub struct Panel {
     /// rest, which are on `NSFloatingWindowLevel`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub above_floating: isize,
+    /// Whether it can have the keyboard. macOS gives it to a panel that can as another
+    /// window of Hako hides.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub takes_keyboard: bool,
 }
 
 /// How the user left a panel.

@@ -146,13 +146,12 @@ body,
 
 /* Never cut. WebKit puts a space between two parts of what VoiceOver reads only where one of them
    is a block, which what lacks a permission is not, so this one is, and its keys are laid out in
-   it. What it says to VoiceOver is out of sight in it too. */
+   it. */
 .hit-hotkey {
-  position: relative;
   flex: none;
 }
 
-.hit-hotkey .keys {
+.hit-hotkey > .spoken-seen {
   display: flex;
   gap: 3px;
 }
