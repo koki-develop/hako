@@ -14,7 +14,7 @@ import { DoneMark } from "./marks";
 type MenuProps = {
   label: string;
   // Each does something, or can be `chosen` where one of them is what is on.
-  rows: { name: string; chosen?: boolean }[];
+  rows: { name: string; chosen?: boolean; danger?: boolean }[];
   // Whether it was opened with the keyboard.
   byKey: boolean;
   // Where its corner is in the window, for one that is at the pointer.
@@ -93,6 +93,7 @@ export function Menu({ label, rows, byKey, place, onClose, onChoose }: MenuProps
           role={row.chosen === undefined ? "menuitem" : "menuitemradio"}
           aria-checked={row.chosen}
           tabIndex={-1}
+          data-danger={row.danger}
           data-selected={shown && index === at ? "" : undefined}
           onMouseMove={() => goTo(index)}
           onClick={() => onChoose(index)}

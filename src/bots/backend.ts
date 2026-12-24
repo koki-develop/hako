@@ -14,6 +14,8 @@ export type Row = {
   last: string | null;
   unread: boolean;
   atWork: boolean;
+  // Whether one of its workers is at work.
+  workers: boolean;
   // What it waits for an answer to.
   asks: About | null;
 };
@@ -148,27 +150,30 @@ export type Returned = { number: number; text: string };
 
 // Something about the Bot with the ID `bot`. All but `row` and `returned` is only of the
 // one that was opened last, and starts with `opened`.
-export type News = { bot: string } & (
-  | { type: "row"; value: Row }
-  | {
-      type: "opened";
-      value: {
-        items: Item[];
-        writing: string;
-        state: State;
-        queue: Waiting[];
-        runs: Runs;
-        asking: WorkerAsks[];
-      };
-    }
-  | { type: "changed"; value: Change[] }
-  | { type: "now"; value: State }
-  | { type: "queue"; value: Waiting[] }
-  | { type: "returned"; value: Returned }
-  | { type: "runs"; value: Runs }
-  // The newest first.
-  | { type: "asking"; value: WorkerAsks[] }
-);
+export type News = { bot: string } &
+  // It can be one that was gone.
+  (
+    | { type: "row"; value: Row }
+    | { type: "gone" }
+    | {
+        type: "opened";
+        value: {
+          items: Item[];
+          writing: string;
+          state: State;
+          queue: Waiting[];
+          runs: Runs;
+          asking: WorkerAsks[];
+        };
+      }
+    | { type: "changed"; value: Change[] }
+    | { type: "now"; value: State }
+    | { type: "queue"; value: Waiting[] }
+    | { type: "returned"; value: Returned }
+    | { type: "runs"; value: Runs }
+    // The newest first.
+    | { type: "asking"; value: WorkerAsks[] }
+  );
 
 export type Begin = {
   rows: Row[];
@@ -207,6 +212,11 @@ export function makeBot(name: string, mark: number, task: string): Promise<Row |
 // The row of the Bot comes after it, with the name that it has then.
 export function renameBot(id: string, name: string): Promise<void> {
   return inTurn("rename_bot", { id, name });
+}
+
+// The Bot is gone with the news of that, and its conversations a moment later.
+export function deleteBot(id: string): Promise<void> {
+  return inTurn("delete_bot", { id });
 }
 
 // Whether the window has the keyboard, and the user sees what comes.

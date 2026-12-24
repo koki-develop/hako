@@ -11,7 +11,7 @@ use std::collections::hash_map::Entry;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 
 use hako_runner::Said;
@@ -22,12 +22,15 @@ use hako_runner::messages::{
     Unread, What, Worker, Workers,
 };
 use serde::Serialize;
+use serde_json::json;
 
 use super::bot::{self, Bot, Bots};
 use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::waiting::{self, Back, Text, Waiting};
-use super::{claude_code, hako_bots, instructions, login_shell};
+use super::{claude_code, hako_bots, instructions, login_shell, trash};
+
+mod deleting;
 
 /// How many items the window gets at once.
 const PAGE: usize = 100;
@@ -35,13 +38,15 @@ const PAGE: usize = 100;
 /// The name of the Bot there is from the start.
 const FIRST: &str = "Hako";
 
-/// What there is to tell of a Bot, in order. All but [`Told::Row`] is only of the
+/// What there is to tell of a Bot, in order. All but what is of the list is only of the
 /// one whose conversation is open.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Told {
-    /// What the list shows of it is now this.
+    /// What the list shows of it is now this. It can be one that was gone.
     Row(Row),
+    /// It is not in the list any more.
+    Gone,
     /// All that there is to show at first, in the place of what was there.
     Opened {
         /// The last ones.
@@ -138,6 +143,8 @@ pub struct Row {
     pub unread: bool,
     /// Not while it waits for an answer.
     pub at_work: bool,
+    /// Whether one of its workers is at work.
+    pub workers: bool,
     /// What the answer that it waits for is about.
     pub asks: Option<About>,
 }
@@ -145,12 +152,15 @@ pub struct Row {
 type Tell = Box<dyn Fn(&str, Told) + Send + Sync>;
 type Hear = Box<dyn Fn(Said) + Send>;
 type Asks = Box<dyn Fn(Request) + Send>;
+type Trash = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 /// What it takes to run a Claude Code.
 struct Means {
     claude_code: Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>,
     path: Box<dyn Fn() -> Result<String, String> + Send + Sync>,
     hako_bots: Box<dyn Fn(Hear) -> Result<Asks, String> + Send + Sync>,
+    /// Moves a folder to the Trash.
+    trash: Trash,
     /// The folder where Claude Code keeps its conversations.
     logs: PathBuf,
     /// The folder where the workers get their worktrees.
@@ -167,6 +177,8 @@ struct Inner {
     means: Means,
     tell: Tell,
     all: Mutex<All>,
+    /// Something of a Bot stopped that is being deleted.
+    stopped: Condvar,
 }
 
 #[derive(Default)]
@@ -176,6 +188,7 @@ struct All {
     started: u64,
     /// The ones that were read, by the IDs of the Bots.
     talks: HashMap<String, Talk>,
+    deleting: HashMap<String, deleting::Going>,
     view: View,
 }
 
@@ -249,6 +262,7 @@ impl Talks {
                 let hako_bots = hako_bots::start(&bots_in, hear)?;
                 Ok(Box::new(move |request| hako_bots.ask(request)))
             }),
+            trash: Box::new(trash::trash),
             logs: home.join(".claude/projects"),
             worktrees: home.join(".hako/worktrees"),
         };
@@ -261,6 +275,7 @@ impl Talks {
             means,
             tell,
             all: Mutex::default(),
+            stopped: Condvar::new(),
         }))
     }
 
@@ -276,7 +291,8 @@ impl Talks {
             Some(talk) => talk.row.clone(),
             None => row(&bot),
         };
-        Ok(bots.into_iter().map(row).collect())
+        let is_there = |bot: &Bot| !all.deleting.contains_key(&bot.id);
+        Ok(bots.into_iter().filter(is_there).map(row).collect())
     }
 
     /// Makes a Bot with this name, which is to do the `task`. None when there is
@@ -343,7 +359,10 @@ impl Talks {
             self.leave(&mut all);
         }
         all.view.open = Some(id.into());
-        let talk = &all.talks[id];
+        // It can be gone by now.
+        let Some(talk) = all.talks.get(id) else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
         let opened = Told::Opened {
             items: talk.conversation.items(None, PAGE).to_vec(),
             writing: talk.conversation.writing().into(),
@@ -431,6 +450,12 @@ impl Talks {
         });
         self.start(id);
         Ok(is_said)
+    }
+
+    /// Where Claude Code has the conversations of a Bot, and what it remembers.
+    fn kept_of(&self, id: &str) -> PathBuf {
+        let folder = self.0.bots.folder(id);
+        self.0.means.logs.join(keep::project_of(&folder))
     }
 
     /// Has the Bot read all of the queue at once, and leave what it does for that.
@@ -620,13 +645,15 @@ impl Talks {
 
     /// Whether quitting would cut something off.
     pub fn is_any_at_work(&self) -> bool {
-        self.lock().talks.values().any(|talk| {
+        let all = self.lock();
+        let is_at_work = |talk: &Talk| {
             talk.workers
                 || talk.stage == Stage::Preparing
                 || talk.stage == Stage::On && (talk.is_at_work() || talk.background)
                 // It is only in here.
                 || !talk.waiting.queue().is_empty()
-        })
+        };
+        !all.deleting.is_empty() || all.talks.values().any(is_at_work)
     }
 
     fn lock(&self) -> MutexGuard<'_, All> {
@@ -666,6 +693,9 @@ impl Talks {
         };
         // It can have been read here and there at once, and be at work already.
         let mut all = self.lock();
+        if all.deleting.contains_key(id) {
+            return Ok(());
+        }
         // The user can have given it another name since.
         talk.row.name = self.bot(id)?.name;
         let All { talks, view, .. } = &mut *all;
@@ -737,6 +767,7 @@ impl Talks {
         }
 
         talk.row.last = talk.conversation.last_answer();
+        talk.row.workers = talk.workers;
         talk.row.at_work = talk.is_at_work() && talk.asks.is_empty();
         talk.row.asks = talk.asks.first().map(|asks| asks.about.clone());
         let is_new = row.at_work && !talk.row.at_work || talk.asking.len() > asking.len();
@@ -859,7 +890,13 @@ impl Talks {
                 path,
                 session,
                 arguments: [
-                    vec!["--include-partial-messages".into()],
+                    vec![
+                        "--include-partial-messages".into(),
+                        "--settings".into(),
+                        // Else it can be the one of a git repository above the folder, and
+                        // what the Bot remembers mixes with what is the user's.
+                        json!({"autoMemoryDirectory": self.kept_of(id).join("memory")}).to_string(),
+                    ],
                     arguments(instructions::of_bot(&bot.name)),
                 ]
                 .concat(),
@@ -891,6 +928,7 @@ impl Talks {
             hako_bots,
             talks,
             view,
+            deleting,
             ..
         } = &mut *all;
         let Some((_, ask)) = hako_bots.as_ref().filter(|(is, _)| *is == number) else {
@@ -899,6 +937,8 @@ impl Talks {
         match said {
             Said::Over(_) => {
                 *hako_bots = None;
+                deleting.values_mut().for_each(deleting::Going::is_over);
+                self.0.stopped.notify_all();
                 for (id, talk) in talks.iter_mut() {
                     talk.workers = false;
                     self.change(view, id, talk, |talk| {
@@ -910,6 +950,13 @@ impl Talks {
                         }
                     });
                 }
+            }
+            Said::Message(Message { conversation, what })
+                if let Some(going) =
+                    deleting.get_mut(bot_of(&conversation).unwrap_or(&conversation)) =>
+            {
+                going.hear(&conversation, what);
+                self.0.stopped.notify_all();
             }
             Said::Message(Message {
                 conversation: id,
@@ -1183,6 +1230,7 @@ fn row(bot: &Bot) -> Row {
         last: None,
         unread: bot.unread,
         at_work: false,
+        workers: false,
         asks: None,
     }
 }
@@ -1237,7 +1285,6 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use hako_runner::messages::{Ended, Worker};
-    use serde_json::json;
 
     use super::*;
     use crate::bots::conversation::{Outcome, Part, What as Shown};
@@ -1287,6 +1334,10 @@ mod tests {
                     let _ = ask.send(request);
                 }))
             }),
+            trash: Box::new({
+                let trash = folder.join("trash");
+                move |folder| fs::rename(folder, &trash).map_err(|error| error.to_string())
+            }),
             logs: logs.clone(),
             worktrees: folder.join("worktrees"),
         };
@@ -1308,6 +1359,24 @@ mod tests {
             hears,
             logs,
             folder,
+        }
+    }
+
+    /// One that is at work.
+    fn worker(number: u64, title: &str) -> Worker {
+        Worker {
+            number,
+            title: title.into(),
+            prompt: String::new(),
+            folder: PathBuf::new(),
+            works_in: PathBuf::new(),
+            sessions: Vec::new(),
+            worked: 0,
+            begun: true,
+            working: true,
+            cut_off: false,
+            unread: false,
+            stopped: false,
         }
     }
 
@@ -1353,6 +1422,100 @@ mod tests {
             while hako.row().name != is {}
             assert_eq!(hako.talks.rows().unwrap()[1].name, is);
         }
+    }
+
+    #[test]
+    fn deletes_a_bot_once_it_and_its_workers_stopped() {
+        const ID: &str = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50";
+        const OWN: &str = "7b2f0c52-3c0f-4c51-9d0a-0f1d2c3b4a51";
+        let hako = ready(&[OWN]);
+        hako.log(OWN, "");
+        hako.log(ID, "");
+        hako.open();
+        let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+        hako.start();
+        let first = Worker {
+            sessions: vec![ID.into()],
+            ..worker(1, "一つ目")
+        };
+        hako.happens(&hear, Event::Workers(vec![first.clone()]));
+        while !hako.row().workers {}
+
+        let (talks, id) = (hako.talks.clone(), hako.bot.id.clone());
+        let deleting = thread::spawn(move || talks.delete(&id));
+        while hako.told() != Told::Gone {}
+        assert_eq!(hako.asked(), Ask::Stop);
+        assert!(hako.talks.rows().unwrap().is_empty());
+        assert!(hako.talks.is_any_at_work() && !hako.say("a"));
+        assert!(hako.talks.open(&hako.bot.id).is_err());
+        // It started one just before.
+        hako.happens(&hear, Event::Workers(vec![first, worker(2, "二つ目")]));
+        hako.happens(&hear, ENDED);
+        let mut stopped = [(); 2].map(|()| {
+            let request = hako.asked.recv_timeout(LIMIT).unwrap();
+            assert_eq!(request.ask, Ask::Stop);
+            request.conversation
+        });
+        stopped.sort();
+        let workers = [1, 2].map(|number| format!("{}/w{number}", hako.bot.id));
+        assert_eq!(stopped, workers);
+        hako.happens_in(&workers[0], &hear, ENDED);
+        assert!(!hako.folder.join("trash").exists());
+        hear(Said::Message(Message {
+            conversation: workers[1].clone(),
+            what: What::NotRunning,
+        }));
+
+        deleting.join().unwrap().unwrap();
+        let id = &hako.bot.id;
+        assert!(hako.folder.join("trash").is_dir() && !hako.bots.folder(id).exists());
+        assert_eq!(hako.bots.all().unwrap(), Some(vec![]));
+        assert!(hako.talks.log(ID).unwrap().is_none());
+        assert!(!hako.talks.is_any_at_work());
+        assert!(hako.talks.open(id).is_err());
+    }
+
+    #[test]
+    fn deletes_nothing_else_with_a_bot_that_nobody_talked_to() {
+        let hako = ready(&[]);
+        let logs = hako.folder.join("logs");
+        assert_eq!(hako.talks.kept_of(&hako.bot.id).parent().unwrap(), logs);
+        for folder in ["-Users-a", "-Users-a-memory"] {
+            fs::create_dir_all(logs.join(folder)).unwrap();
+        }
+        hako.log("of-the-user", "");
+        let left = || fs::read_dir(&logs).unwrap().count();
+        let before = left();
+        hako.talks.delete(&hako.bot.id).unwrap();
+        assert_eq!((left(), hako.bots.all().unwrap()), (before, Some(vec![])));
+        assert!(hako.talks.log("of-the-user").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_bot_that_cannot_be_deleted_is_there_again() {
+        const ID: &str = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50";
+        let hako = ready(&[ID]);
+        hako.log(ID, &answer("1", "a"));
+        // Nothing can be moved over a folder with something in it.
+        let trash = hako.folder.join("trash");
+        fs::create_dir_all(trash.join("a")).unwrap();
+        assert!(hako.talks.delete(&hako.bot.id).is_err());
+        assert_eq!(hako.told(), Told::Gone);
+        assert_eq!(hako.row().last.as_deref(), Some("a"));
+        assert_eq!(hako.talks.rows().unwrap().len(), 1);
+        hako.open();
+        let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+        hako.start();
+
+        fs::remove_dir_all(trash).unwrap();
+        let (talks, id) = (hako.talks.clone(), hako.bot.id.clone());
+        let deleting = thread::spawn(move || talks.delete(&id));
+        while hako.asked() != Ask::Stop {}
+        // Hako Bots ends, and nothing runs any more.
+        hear(Said::Over(hako_runner::Over::UnknownMessage));
+        deleting.join().unwrap().unwrap();
+        assert_eq!(hako.talks.rows().unwrap(), []);
+        assert!(hako.talks.log(ID).unwrap().is_none());
     }
 
     #[test]
@@ -1653,20 +1816,6 @@ mod tests {
         hako.start();
         let hear = hako.hears.recv().unwrap();
         while hako.told() != Told::Now(State::Idle) {}
-        let worker = |number: u64, title: &str| Worker {
-            number,
-            title: title.into(),
-            prompt: String::new(),
-            folder: PathBuf::new(),
-            works_in: PathBuf::new(),
-            sessions: Vec::new(),
-            worked: 0,
-            begun: true,
-            working: true,
-            cut_off: false,
-            unread: false,
-            stopped: false,
-        };
         hako.happens(
             &hear,
             Event::Workers(vec![worker(1, "一つ目"), worker(2, "二つ目")]),
