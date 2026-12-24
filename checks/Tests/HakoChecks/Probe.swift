@@ -21,6 +21,23 @@ extension Checks {
             try await keepsSettings(replacedBy: byItselfOnce)
         }
 
+        /// Whether 設定… in the menu bar opens the settings each time, right after Hako
+        /// started. What fails is looked at and counted.
+        @Test("menu to settings") func menuToSettings() async throws {
+            try put(named("PROBE_LAST"))
+            try? FileManager.default.createDirectory(
+                atPath: evidenceFolder, withIntermediateDirectories: true)
+            var failed = 0
+            let rounds = Int(named("PROBE_ROUNDS")) ?? 1
+            for round in 1...rounds {
+                say("--- round \(round) of \(rounds)")
+                try await withHako(["--login"] + japanese) { hako in
+                    if try await !menuOpensSettings(hako, round) { failed += 1 }
+                }
+            }
+            say("--- \(failed) of \(rounds) rounds did not open the settings")
+        }
+
         /// The same for what Hako does with windows and apps.
         @Test("windows by hand") func windowsByHand() async throws {
             try await worksWithWindows(replacedBy: byHandOnce)
@@ -95,6 +112,35 @@ extension Checks {
             }
         }
     }
+}
+
+private let evidenceFolder = "/tmp/menu-evidence"
+
+/// Chooses 設定… and says whether the settings came. When not, it keeps the screen and
+/// what the threads of Hako do, and tries once more.
+private func menuOpensSettings(_ hako: Hako, _ round: Int) async throws -> Bool {
+    try await MenuBar.choose("設定…", in: hako)
+    // Before the settings can be there: whether the menu took the click.
+    let menuAfterClick = MenuBar.isOpen(hako)
+    for _ in 1...50 where !SettingsWindow.isInFront(hako) {
+        try await Task.sleep(for: .milliseconds(200))
+    }
+    if SettingsWindow.isInFront(hako) { return true }
+    say("MISSED: round \(round), the menu was open right after the click: \(menuAfterClick)")
+    say(
+        "MISSED: the menu is open now: \(MenuBar.isOpen(hako)), in front: "
+            + "\((try? Desktop.frontmostApp()) ?? "?")\n\(Evidence.onScreenWindows())")
+    _ = try? run("/usr/sbin/screencapture", ["-x", "\(evidenceFolder)/\(round).png"])
+    _ = try? run(
+        "/usr/bin/sudo",
+        ["/usr/bin/sample", "\(hako.pid)", "2", "-file", "\(evidenceFolder)/\(round).txt"])
+    do {
+        try await WayIn.menuBar.open(hako)
+        say("MISSED: the second time it opens")
+    } catch {
+        say("MISSED: the second time it does not open either: \(error)")
+    }
+    return false
 }
 
 /// Gives the Hako that took the place of the first one.

@@ -21,10 +21,10 @@ jobs:
   update:
     permissions:
       actions: read # for the apps of other runs
-    runs-on: xcode-27
-    timeout-minutes: 40
+    runs-on: macos-latest
+    timeout-minutes: 30
     env:
-      LAST: 0.14.1
+      LAST: 0.15.0
       PROBE_NEW: 0.15.0
       # The tap with the last release.
       PROBE_TAP: b18dc2778bb4e9c486d23bfd390c5f90799e32b7
@@ -33,7 +33,8 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       # The same files as main has.
       RUNS: "51662920479"
-      PROBES: byItself windowsByItself
+      PROBES: menuToSettings
+      PROBE_ROUNDS: 100
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
@@ -63,6 +64,18 @@ jobs:
           (IFS=:; echo "PROBE_BUILDS=${builds[*]}") >>"$GITHUB_ENV"
       - name: Go from one to the next
         run: read -r -a names <<<"$PROBES" && .github/scripts/probe-settings.sh "${names[@]}"
+      - name: Show what was missed
+        if: always()
+        run: |
+          for file in /tmp/menu-evidence/*.png; do
+            [[ -e "$file" ]] || continue
+            sips -Z 1000 -s format jpeg -s formatOptions 50 "$file" --out screen.jpg >/dev/null
+            echo "--- jpg $file"; base64 -i screen.jpg | fold -w 200; echo "--- jpg end"
+          done
+          for file in /tmp/menu-evidence/*.txt; do
+            [[ -e "$file" ]] || continue
+            echo "--- sample $file"; head -150 "$file"
+          done
       - name: Show what it said and the screen
         if: failure()
         run: |
