@@ -96,6 +96,17 @@ extension Checks {
                         && abs(button.minX - input.minX - 10) <= 1,
                     "it is as high as the middle of the input, at its start (\(button) in \(input))"
                 )
+                // For one run: what it looks like, plain, under the pointer and in the dark.
+                try shootForOnce("plain", hako)
+                try await Pointer.move(to: CGPoint(x: button.midX, y: button.midY))
+                try await pause(.milliseconds(500), while: "the button lights up")
+                try shootForOnce("hover", hako)
+                try await Pointer.park()
+                try await Appearance.setMode(.dark)
+                try await pause(.seconds(1), while: "the page turns dark")
+                try shootForOnce("dark", hako)
+                try await Appearance.setMode(.light)
+                try await pause(.seconds(1), while: "the page turns light")
                 try await Pointer.click(at: CGPoint(x: button.midX, y: button.midY))
                 try await Pointer.park()
                 try await waitView(hako, "the button goes back to it too", typed)
@@ -567,6 +578,14 @@ private func openPeriod(_ hako: Hako) async throws {
     try await MenuBar.choose("設定…", in: hako)
     try await SettingsWindow.waitInFront(hako, "the settings open")
     try await SettingsWindow.show(.clipboardHistory, in: hako)
+}
+
+/// For one run: prints a picture of the launcher to the log.
+private func shootForOnce(_ name: String, _ hako: Hako) throws {
+    guard let window = Launcher.window(of: hako) else { return }
+    let file = FileManager.default.temporaryDirectory.appending(path: "hako-once-\(name).png")
+    try Screen.shoot(window: window.id, to: file)
+    say("PICTURE \(name) \(try Data(contentsOf: file).base64EncodedString())")
 }
 
 /// Where the button that goes back from the history is, when it has one.
