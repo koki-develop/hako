@@ -48,6 +48,8 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
       if (to) onSelect(to.id);
     } else if (event.key === "Tab" || event.key === "Escape") {
       onLeave();
+    } else if (event.key === "Enter" && event.metaKey) {
+      if (!event.repeat) onNow();
     } else if (event.key === "Enter") {
       if (!event.repeat) onBack(id);
     } else if (event.key === "Backspace" || event.key === "Delete") {
@@ -69,7 +71,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
           今すぐ送信
         </button>
       </div>
-      <ul ref={list} data-long={queue.length > 5} onBlur={onBlur}>
+      <ul ref={list} role="list" data-long={queue.length > 5} onBlur={onBlur}>
         {queue.map(({ id, text }, at) => (
           // Has the keyboard as a whole, with a key for each of its buttons.
           // react-doctor-disable-next-line react-doctor/no-noninteractive-element-interactions
@@ -78,6 +80,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
             tabIndex={-1}
             aria-label={text}
             onMouseDown={keepKeyboard}
+            onFocus={() => onSelect(id)}
             onKeyDown={(event) => onKeyDown(event, at)}
           >
             <span>{text}</span>

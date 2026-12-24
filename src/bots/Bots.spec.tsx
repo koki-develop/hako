@@ -237,6 +237,49 @@ test("stops with Escape, also when something is written, and not in a conversion
   expect(lines()).toEqual(["途中"]);
 });
 
+test("stops with Escape from anywhere, unless it was for something there or is held", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  await queued("一");
+  const conversation = document.querySelector<HTMLElement>(".conversation")!;
+  conversation.focus();
+  fireEvent.keyDown(conversation, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(conversation, { key: "Escape", repeat: true });
+  fireEvent.keyDown(screen.getByRole("listitem", { name: "一" }), { key: "Escape" });
+  // The key is still down, and the box has the keyboard again.
+  fireEvent.keyDown(box(), { key: "Escape", repeat: true });
+  await settle();
+  expect(callsOf("stop_bot")).toEqual([]);
+  fireEvent.keyDown(conversation, { key: "Escape" });
+  await settle();
+  expect(callsOf("stop_bot")).toHaveLength(1);
+});
+
+test("does not send what comes back with the second press of the button", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  const button = screen.getByRole("button", { name: "停止" });
+  button.focus();
+  // With the keyboard, which counts no presses.
+  fireEvent.click(button, { detail: 0 });
+  await returns("a", 1, "一");
+  fireEvent.click(send(), { detail: 0 });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([]);
+  await write("二");
+  fireEvent.click(send(), { detail: 0 });
+  await settle();
+  expect(callsOf("say_to_bot")).toHaveLength(1);
+});
+
+test("a press beside the text gives the box the keyboard", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  document.querySelector<HTMLElement>(".conversation")!.focus();
+  fireEvent.mouseDown(document.querySelector(".controls")!);
+  expect(document.activeElement).toBe(box());
+});
+
 test("is empty at once, and has what was not sent back", async () => {
   let reply: (said: boolean) => void = () => {};
   takes = new Promise((resolve) => (reply = resolve));
@@ -303,6 +346,16 @@ test("takes back only once what Rust tells and begins with", async () => {
   expect(lines()).toEqual(["一"]);
 });
 
+test("does not take in twice what Rust tells late, and does not undo it", async () => {
+  begin.returned = { a: [{ number: 1, text: "一" }] };
+  await start();
+  await returns("a", 1, "一");
+  expect(lines()).toEqual(["一"]);
+  fireEvent.keyDown(box(), { key: "z", metaKey: true });
+  fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
+  expect(lines()).toEqual(["一"]);
+});
+
 test("gives each Bot back its own once it is open, and not in a conversion", async () => {
   begin.open = "b";
   await start();
@@ -358,6 +411,15 @@ test("the queue can be used with the keyboard alone", async () => {
   expect(document.activeElement).toBe(box());
   up();
   await settle();
+  fireEvent.keyDown(document.activeElement!, { key: "Enter", metaKey: true });
+  await settle();
+  expect(callsOf("read_queue_now")).toHaveLength(1);
+  await queued();
+  expect(document.activeElement).toBe(box());
+
+  // The button goes away with the queue.
+  await queued("四");
+  screen.getByRole("button", { name: "今すぐ送信" }).focus();
   await queued();
   expect(document.activeElement).toBe(box());
 });
