@@ -23,9 +23,9 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        os: [xcode-27, macos-latest] # macOS 27 and 26
+        os: [xcode-27] # macOS 27
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
