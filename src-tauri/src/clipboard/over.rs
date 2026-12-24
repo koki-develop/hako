@@ -145,7 +145,13 @@ fn drawn(app: &AppHandle, round: u64) {
     if !showing(app).show(round) {
         return;
     }
-    let shown = PANEL.show().and_then(|()| PANEL.redraw_shadow());
+    // A click on the launcher closes the history after it lost the keyboard, when
+    // an input method can no longer be told to drop what it composes there, and
+    // it would go on from that the next time: it is told now.
+    let shown = PANEL
+        .show()
+        .and_then(|()| PANEL.end_composition())
+        .and_then(|()| PANEL.redraw_shadow());
     if let Err(error) = shown {
         log::error!("failed to show the history over the launcher: {error}");
     }
