@@ -224,7 +224,6 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::window_management::target::is_near;
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Did {

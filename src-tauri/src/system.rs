@@ -10,7 +10,7 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 #[cfg(target_os = "macos")]
-pub use platform::listed;
+pub use platform::{Described, accessibility, described, frame, listed, number};
 pub use platform::{open_address, version};
 
 /// Does `work` on the main thread and waits for it, or gives nothing when Hako is
