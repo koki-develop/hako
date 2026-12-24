@@ -17,7 +17,12 @@ cd "$(dirname "$0")/.."
 rm -rf target/licenses
 mkdir -p target/licenses
 
-cargo about generate --locked --fail --config licenses/about.toml \
+# With --frozen, cargo-about cannot download the text of a license (clarify.git),
+# as GitHub does not always answer, and that would stop the build. It then needs
+# the crates for every platform to be there, and the build of the app fetches
+# those for macOS alone.
+cargo fetch --locked
+cargo about generate --frozen --fail --config licenses/about.toml \
   --output-file target/licenses/rust-crates.html licenses/rust-crates.hbs
 
 # Where cargo-about finds no text of a crate's license, it uses the text the
