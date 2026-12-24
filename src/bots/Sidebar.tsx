@@ -80,7 +80,6 @@ export function Sidebar(props: SidebarProps) {
                 type="button"
                 className="bot"
                 data-unread={row.unread}
-                data-workers={row.workers.length > 0}
                 data-menu={row.id === (menu?.id ?? asked)}
                 aria-current={isIn(row, open)}
                 onClick={() => onOpen(row.id)}
@@ -96,10 +95,10 @@ export function Sidebar(props: SidebarProps) {
                 </span>
               </button>
             )}
-            {row.workers.length > 0 && row.id !== renamed && (
+            {row.id !== renamed && (
               <Fold row={row} onExpand={(expanded) => onExpand(row.id, expanded)} />
             )}
-            {row.expanded && row.workers.length > 0 && (
+            {row.expanded && (
               <Workers name={row.name} workers={row.workers} open={open} onOpen={onOpen} />
             )}
           </li>
