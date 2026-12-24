@@ -124,8 +124,9 @@ impl Waiting {
     }
 
     /// Nobody reads it any more. All of it is in the conversation from now on, and this
-    /// is what was not yet.
+    /// is what was not yet. None is to come back any more.
     pub fn show_all(&mut self) -> Vec<Text> {
+        self.asked.clear();
         let queue = std::mem::take(&mut self.queue);
         self.shown.extend(queue.iter().cloned());
         queue

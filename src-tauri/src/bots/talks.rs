@@ -411,6 +411,7 @@ impl Talks {
 
     /// Whether the list shows the workers of a Bot, from now on.
     pub fn expand(&self, bot: &str, expanded: bool) {
+        // First, as it can be read just now ([`Talks::read`]).
         self.write(bot, |bot| bot.expanded = expanded);
         if let Some(listed) = self.lock().list.get_mut(bot) {
             listed.row.expanded = expanded;
@@ -450,7 +451,9 @@ impl Talks {
             }
             changes
         });
-        self.start(id);
+        if is_said {
+            self.start(id);
+        }
         Ok(is_said)
     }
 
@@ -621,11 +624,7 @@ impl Talks {
         let bot = self.bot(id)?;
         let mut conversation = self.kept(&bot.sessions, false)?;
         conversation.end_all(&bot.unanswered);
-        let listed = Listed {
-            row: row(&bot),
-            news: News::new(conversation.words(), bot.unread),
-            asking: Vec::new(),
-        };
+        let words = conversation.words();
         let talk = Talk {
             sessions: bot.sessions,
             conversation: Some(conversation),
@@ -635,7 +634,12 @@ impl Talks {
         // It can have been read here and there at once, and be at work already.
         let mut all = self.lock();
         if let Entry::Vacant(place) = all.list.entry(id.into()) {
-            place.insert(listed);
+            place.insert(Listed {
+                // As it is now: that took a moment.
+                row: row(&self.bot(id)?),
+                news: News::new(words, bot.unread),
+                asking: Vec::new(),
+            });
             all.talks.insert(id.into(), talk);
             for worker in bot.workers {
                 let (id, talk) = Talk::of_worker(id, worker, &bot.unanswered);
@@ -793,15 +797,12 @@ impl Talks {
     }
 
     /// Runs the Claude Code of a Bot, unless it runs. With a worker, that of its Bot, as
-    /// Hako Bots knows of the worker from then on.
+    /// Hako Bots knows of the worker from then on, and the Bot is to hear of it.
     fn start(&self, id: &str) {
         let mut all = self.lock();
         let bot = bot_of(id);
-        let is_off = |id| {
-            let talk: Option<&Talk> = all.talks.get(id);
-            talk.is_some_and(|talk| talk.stage == Stage::Off)
-        };
-        if !is_off(id) || !is_off(bot) {
+        let talk = all.talks.get(bot);
+        if !talk.is_some_and(|talk| talk.stage == Stage::Off) {
             return;
         }
         for id in workers::with(bot, &all.talks) {
@@ -932,7 +933,9 @@ impl Talks {
         match said {
             Said::Over(_) => {
                 all.hako_bots = None;
-                let ids: Vec<_> = all.talks.keys().cloned().collect();
+                // A Bot before its workers, so that what they asked counts as broken off.
+                let mut ids: Vec<_> = all.talks.keys().cloned().collect();
+                ids.sort();
                 for id in ids {
                     self.change(&mut all, &id, |talk, _| {
                         if let Some(hand) = &mut talk.worker {
@@ -960,8 +963,7 @@ impl Talks {
                 conversation: id,
                 what: What::CaughtUp { kept, .. },
             }) => self.caught_up(&mut all, &id, kept),
-            // What was said to one that does not run is said again to the next, and what
-            // there is of it is what Claude Code keeps.
+            // What there is of it is what Claude Code keeps.
             Said::Message(Message {
                 conversation: id,
                 what: What::NotRunning,
@@ -1012,6 +1014,8 @@ impl Talks {
                 if let Some(hand) = &mut talk.worker {
                     hand.running = true;
                     talk.failure = None;
+                    // The one before can have ended without having read it.
+                    talk.give(ask);
                 }
                 Vec::new()
             }
@@ -1062,6 +1066,7 @@ impl Talks {
                             None => talk.began(&said),
                         };
                     }
+                    Some(Says::Dropped(said)) => changes = talk.never_began(Some(&said)),
                     Some(Says::Asks(id, _)) => match Question::read(id, &line) {
                         // What is to be different in a plan is said to the worker, which
                         // there is no way to do yet.
@@ -1214,9 +1219,13 @@ impl Talk {
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
+        let mut unread = self.never_began(None);
+        if self.is_over() {
+            unread.extend(self.end());
+        }
         let conversation = self.conversation.as_mut();
         let ended = conversation.map(|conversation| conversation.end_all(&self.unanswered));
-        [self.get_back(back), ended.unwrap_or_default()].concat()
+        [self.get_back(back), unread, ended.unwrap_or_default()].concat()
     }
 
     /// What there is no answer to, as Claude Code can end at any time.

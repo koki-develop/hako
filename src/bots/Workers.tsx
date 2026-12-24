@@ -1,3 +1,4 @@
+import { named } from "./asks";
 import type { Row, WorkerRow } from "./backend";
 import { keepKeyboard } from "./keyboard";
 import { Chevron, RestMark, Spinner } from "./marks";
@@ -11,7 +12,7 @@ export function Fold({ row: { name, expanded }, onExpand }: FoldProps) {
     <span className="fold" data-name={name}>
       <button
         type="button"
-        aria-label="ワーカーを表示"
+        aria-label={`${named(name)}のワーカーを表示`}
         aria-expanded={expanded}
         onMouseDown={keepKeyboard}
         onClick={() => onExpand(!expanded)}
@@ -31,7 +32,7 @@ type WorkersProps = {
 
 export function Workers({ name, workers, open, onOpen }: WorkersProps) {
   return (
-    <ul className="workers" aria-label={`${name}のワーカー`}>
+    <ul className="workers" aria-label={`${named(name)}のワーカー`}>
       {workers.map(({ id, title, runs }) => (
         <li key={id}>
           <button

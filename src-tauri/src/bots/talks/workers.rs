@@ -36,7 +36,8 @@ pub struct Hand {
     pub is: Worker,
     /// Whether its Claude Code runs. It is only started to say something to it.
     pub running: bool,
-    /// What the Bot said to it and is not in what Claude Code keeps for sure.
+    /// What the Bot said to it and Claude Code may not have kept yet. What it never gets
+    /// to is not in here: Hako Bots tells the Bot so.
     heard: Vec<Heard>,
     /// What Claude Code keeps, while Hako Bots is asked for the rest.
     loading: Option<Conversation>,
@@ -102,9 +103,7 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
 }
 
 pub fn rows(workers: &[(&str, &Hand, &Talk)]) -> Vec<WorkerRow> {
-    // Its Bot can be done with one, and one can have failed to start.
-    let is_there = |is: &Worker| !is.stopped && (is.begun || is.working);
-    let there = workers.iter().filter(|(_, hand, _)| is_there(&hand.is));
+    let there = workers.iter().filter(|(_, _, talk)| !talk.is_over());
     there
         .map(|(id, hand, talk)| WorkerRow {
             id: (*id).into(),
@@ -132,7 +131,7 @@ impl Hand {
     /// Hako Bots is gone, and all workers with it.
     pub fn over(&mut self) {
         self.is.working = false;
-        self.heard.clear();
+        self.forget();
     }
 
     /// Claude Code has kept all that the worker began to read.
@@ -172,9 +171,10 @@ impl Talk {
         (id, talk)
     }
 
-    /// Whether its Bot is done with it.
+    /// Whether nobody is there to talk to: its Bot is done with it, or it never began.
     pub fn is_over(&self) -> bool {
-        self.worker.as_ref().is_some_and(|hand| hand.is.stopped)
+        let is_over = |is: &Worker| is.stopped || !(is.begun || is.working);
+        self.worker.as_ref().is_some_and(|hand| is_over(&hand.is))
     }
 
     /// The user goes elsewhere. The one of a Bot stays.
@@ -222,9 +222,23 @@ impl Talk {
         })
     }
 
-    /// The Bot is done with it. What it did not read stays in the conversation, and
+    /// It never gets to what the Bot said to it, but for what it began to read: to the one
+    /// with this ID, or to nothing of it.
+    pub fn never_began(&mut self, id: Option<&str>) -> Vec<Change> {
+        let Some(hand) = &mut self.worker else {
+            return Vec::new();
+        };
+        let is_it = |heard: &mut Heard| !heard.begun && id.is_none_or(|id| heard.id == id);
+        let heard = hand.heard.extract_if(.., is_it);
+        let ids: Vec<_> = heard.map(|heard| heard.id).collect();
+        let conversation = self.conversation.as_mut();
+        conversation.map_or(Vec::new(), |conversation| conversation.unsay(&ids))
+    }
+
+    /// Nobody is there to talk to any more. What it did not read stays in the conversation, and
     /// Hako Bots tells the Bot of it.
-    fn end(&mut self) -> Vec<Change> {
+    pub fn end(&mut self) -> Vec<Change> {
+        self.unanswered = self.unanswered();
         self.asks.clear();
         let unread = self.waiting.show_all();
         let changes = unread

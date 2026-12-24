@@ -62,7 +62,9 @@ impl News {
         }
         if !now.at_work {
             let said = now.words > std::mem::replace(&mut self.known, now.words);
-            let broke_off = was_at_work && now.failed;
+            let is_gone = |id: &String| self.asks.iter().all(|(asks, _)| asks != id);
+            let was_to_answer = before.iter().any(|(id, seen)| !seen && is_gone(id));
+            let broke_off = now.failed && (was_at_work || was_to_answer);
             self.unread |= !now.seen && !now.stopped && (said || broke_off);
         }
         self.unread || self.asks.iter().any(|(_, seen)| !seen)

@@ -1660,10 +1660,10 @@ const writesToWorker = () => screen.queryByRole("textbox", { name: "ワーカー
 
 test("shows the workers of a Bot below it, or what they do in its place", async () => {
   await start();
-  expect(screen.queryByRole("button", { name: "ワーカーを表示" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Hako のワーカーを表示" })).toBeNull();
   await has([LOGIN, TESTS], { expanded: false });
-  const fold = screen.getByRole("button", { name: "ワーカーを表示", expanded: false });
-  expect(screen.queryByRole("list", { name: "Hakoのワーカー" })).toBeNull();
+  const fold = screen.getByRole("button", { name: "Hako のワーカーを表示", expanded: false });
+  expect(screen.queryByRole("list", { name: "Hako のワーカー" })).toBeNull();
   // One of them is enough.
   expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
   await has([LOGIN], { expanded: false });
@@ -1722,16 +1722,27 @@ test("the conversation with a worker is as the one with a Bot", async () => {
   expect(box()).toBeTruthy();
 });
 
+test("what is written to a worker is not what is written to its Bot", async () => {
+  await start();
+  await has([LOGIN]);
+  await put("Bot に");
+  await openWorker(LOGIN.title);
+  expect(writesToWorker()!.textContent).toBe("");
+  await put("ワーカーに");
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  expect(box().textContent).toBe("Bot に");
+  await openWorker(LOGIN.title);
+  expect(writesToWorker()!.textContent).toBe("ワーカーに");
+});
+
 test("a worker that its Bot is done with can only be read", async () => {
   kept["a/w1"] = [answer("1", "直しました")];
   await start();
   await has([LOGIN]);
   await openWorker(LOGIN.title);
   const written = writesToWorker()!;
-  const event = new Event("paste", { cancelable: true, bubbles: true });
-  const clipboardData = { getData: () => "書きかけ", files: [] };
-  fireEvent(written, Object.assign(event, { clipboardData }));
-  await settle();
+  await put("書きかけ");
   expect(send().disabled).toBe(false);
 
   // It stays open, and so does what was written, for the user to take elsewhere.

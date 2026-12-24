@@ -1255,6 +1255,9 @@ mod tests {
             let file: Vec<_> = file.lines().collect();
             let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], true);
             let whole = whole.unwrap().items;
+            // Not of what Claude Code itself says to Claude, such as a skill.
+            let is_told = |item: &Item| matches!(item.what, What::Told { .. });
+            assert_eq!(whole.iter().any(is_told), name == "worker", "{name}");
             // Hako Bots has what came since the last answer ended.
             let ends = lines.lines().enumerate();
             let ends = ends.filter(|(_, line)| line.contains(r#""state":"idle""#));
@@ -1280,10 +1283,14 @@ mod tests {
                 for line in lines.lines().skip(from) {
                     conversation.take(line);
                 }
-                // What is only in the file, as Claude Code does not say it.
-                let is_there = |item: &&Item| conversation.ids.contains(&item.id);
-                let expected: Vec<_> = whole.iter().filter(is_there).cloned().collect();
                 let what = format!("{name} {count}");
+                // Claude Code does not say what was said to it, but Hako knows that.
+                let is_there = |item: &&Item| conversation.ids.contains(&item.id);
+                let (expected, missing): (Vec<_>, Vec<_>) =
+                    whole.iter().cloned().partition(|item| is_there(&item));
+                let is_known =
+                    |item: &Item| matches!(item.what, What::Said { .. } | What::Told { .. });
+                assert!(missing.iter().all(is_known), "{what} {:?}", words(&missing));
                 assert_eq!(words(&conversation.items), words(&expected), "{what}");
                 assert_eq!(conversation.writing(), "");
             }
