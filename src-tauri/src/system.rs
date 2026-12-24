@@ -1,6 +1,6 @@
 //! What several parts of Hako ask of macOS itself: which version it is, to
-//! open an address, which windows there are, a turn on the main thread, and to
-//! end a process that takes too long.
+//! open an address, which windows there are, what an app says of its own, a turn
+//! on the main thread, and to end a process that takes too long.
 
 mod platform;
 
