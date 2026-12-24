@@ -144,6 +144,8 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
         untouched: platform::untouched(),
         desktop_on_screen: platform::is_desktop_on_screen(),
         writing: clipboard::screen::is_writing(app),
+        // Nothing runs a Bot yet.
+        bots_at_work: false,
     });
     let can_replace = can_replace();
     let (step, icon) = {
