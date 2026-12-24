@@ -34,10 +34,14 @@ public enum FinderPermission {
 
     private static func change(_ statement: String) throws {
         try HakoApp.requireCI()
-        let record = FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Application Support/com.apple.TCC/TCC.db")
-        try run(
-            "/usr/bin/sudo",
-            ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", record.path, statement])
+        // macOS 27 keeps it in a folder of its own.
+        let script = """
+            for d in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" $(sudo find /private/var/containers/Data/ProtectedSystem -maxdepth 7 -name TCC.db 2>/dev/null | tr ' ' '?'); do
+              [ -e "$d" ] || d=$(sudo sh -c "ls $d" 2>/dev/null) || continue
+              sudo sqlite3 -cmd ".timeout 5000" "$d" "$1" || true
+            done
+            sudo killall tccd || true
+            """
+        try run("/bin/bash", ["-c", script, "x", statement])
     }
 }
