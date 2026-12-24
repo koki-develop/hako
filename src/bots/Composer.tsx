@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 
+import { isComposing } from "../keys";
 import type { Choice, Returned, Runs, Waiting } from "./backend";
 import { ChoiceMenu } from "./ChoiceMenu";
 import { edit, type Editor } from "./editor";
@@ -15,6 +16,9 @@ import { keepKeyboard } from "./keyboard";
 import { SendMark, StopMark } from "./marks";
 import { Queue } from "./Queue";
 import { choicesOf } from "./runs";
+
+// How long the second press of a double click takes at most, in milliseconds.
+const TWICE = 500;
 
 type ComposerProps = {
   name: string;
@@ -55,6 +59,10 @@ export function Composer({
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
   const took = useRef<number>(null);
+  // When the button was pressed last, unless the user wrote something since.
+  const pressed = useRef(-TWICE);
+  // What had the keyboard last in here.
+  const held = useRef<Element>(null);
   const [composing, setComposing] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   // A space goes only between Japanese and what is not.
@@ -69,11 +77,20 @@ export function Composer({
     onSend(written);
     editor.current!.begin("");
   };
-  const onClick = ({ detail }: MouseEvent) => {
-    // The button is for something else by the second click of a double click.
-    if (detail > 1) return;
+  const onClick = ({ detail, timeStamp }: MouseEvent) => {
+    // The button can be for something else by the second press.
+    if (detail > 1 || timeStamp - pressed.current < TWICE) return;
     if (stops) onStop();
     else send();
+    pressed.current = timeStamp;
+    if (detail > 0) editor.current!.focus();
+  };
+  // The buttons and the menus see to it themselves.
+  const onPress = (event: MouseEvent) => {
+    const target = event.target as Element;
+    if (place.current!.contains(target) || target.closest("button, [role=menu]")) return;
+    event.preventDefault();
+    editor.current!.focus();
   };
   const onEnter = useEffectEvent(send);
   const onReadNow = useEffectEvent(() => {
@@ -88,7 +105,13 @@ export function Composer({
     if (last) setSelected(last.id);
     return last !== undefined;
   });
+  // From anywhere in the window, unless Escape was for something there.
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (!event.repeat && !isComposing(event)) onEscape();
+  });
   const onText = useEffectEvent((now: string) => {
+    if (took.current === null) pressed.current = -TWICE;
     if (now !== draft || took.current !== null) onDraft(now, took.current);
     took.current = null;
   });
@@ -113,6 +136,12 @@ export function Composer({
     // The draft is what it begins with, and comes from it after that.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [label]);
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKeyDown(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
 
   // Not in the middle of a conversion, which it would break off.
   useEffect(() => {
@@ -139,12 +168,18 @@ export function Composer({
     // Goes with the keyboard, which only an effect can move.
     // react-doctor-disable-next-line react-doctor/no-adjust-state-on-prop-change
     setSelected(null);
-    onLeave();
-  }, [gone, onLeave]);
+  }, [gone]);
+  // What has the keyboard can go away at any time. Another one of the queue gets it then,
+  // or else the box.
+  useEffect(() => {
+    if (held.current?.isConnected !== false || (selected !== null && !gone)) return;
+    held.current = null;
+    if (document.activeElement === document.body) onLeave();
+  });
 
   const { model, effort } = choicesOf(runs);
   return (
-    <div className="composer" ref={box}>
+    <div className="composer" ref={box} onFocus={({ target }) => (held.current = target)}>
       {queue.length > 0 && (
         <Queue
           queue={queue}
@@ -159,7 +194,9 @@ export function Composer({
           onDrop={(id) => onTakeOut(id, false)}
         />
       )}
-      <div className="box">
+      {/* For the pointer alone: what is written in it takes the keyboard by itself. */}
+      {/* react-doctor-disable-next-line react-doctor/no-static-element-interactions */}
+      <div className="box" onMouseDown={onPress}>
         <div className="written" ref={place}>
           {draft === "" && (
             <span className="placeholder" aria-hidden="true">
@@ -168,14 +205,20 @@ export function Composer({
           )}
         </div>
         <div className="controls">
-          {model && <ChoiceMenu label="モデル" choices={model} onChoose={onChoose} />}
-          {effort && <ChoiceMenu label="effort" choices={effort} onChoose={onChoose} />}
+          {model && (
+            <ChoiceMenu label="モデル" choices={model} onChoose={onChoose} onLeave={onLeave} />
+          )}
+          {effort && (
+            <ChoiceMenu label="effort" choices={effort} onChoose={onChoose} onLeave={onLeave} />
+          )}
           <button
             type="button"
             className="send"
             aria-label={stops ? "停止" : "送信"}
             disabled={empty && !stops}
-            onMouseDown={keepKeyboard}
+            // A conversion ends as the box loses the keyboard, and is sent as it is then.
+            onMouseDown={composing ? undefined : keepKeyboard}
+            onKeyDown={(event) => event.repeat && event.preventDefault()}
             onClick={onClick}
           >
             {stops ? <StopMark /> : <SendMark />}

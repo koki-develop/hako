@@ -30,9 +30,11 @@ export type BotsNow = {
   drafts: Record<string, string>;
   // What goes back into the drafts, once the box to write in is there.
   returned: Record<string, Returned[]>;
+  // The highest number that is in the draft of each.
+  took: Record<string, number>;
 };
 
-const NOTHING: BotsNow = { rows: [], open: null, talk: null, drafts: {}, returned: {} };
+const NOTHING: BotsNow = { rows: [], open: null, talk: null, drafts: {}, returned: {}, took: {} };
 
 // The Bots as Rust tells of them, and what the user does with them.
 export function useBots() {
@@ -111,7 +113,8 @@ export function useBots() {
       const drafts = { ...now.drafts, [id]: text };
       if (took === null) return { ...now, drafts };
       const returned = (now.returned[id] ?? []).filter(({ number }) => number > took);
-      return { ...now, drafts, returned: { ...now.returned, [id]: returned } };
+      const all = { ...now.took, [id]: Math.max(took, now.took[id] ?? 0) };
+      return { ...now, drafts, returned: { ...now.returned, [id]: returned }, took: all };
     });
     void keepDraft(id, text, took);
   }, []);
@@ -149,7 +152,8 @@ function after(now: BotsNow, news: News): BotsNow {
     const before = now.returned[news.bot] ?? [];
     // It can be what the page began with.
     const { number } = news.value;
-    if (number > 0 && before.some((back) => back.number >= number)) return now;
+    const had = Math.max(now.took[news.bot] ?? 0, ...before.map((back) => back.number));
+    if (number > 0 && number <= had) return now;
     return { ...now, returned: { ...now.returned, [news.bot]: [...before, news.value] } };
   }
   return { ...now, talk: told(now.talk, now.open, news) };

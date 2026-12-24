@@ -43,7 +43,7 @@ export type Editor = {
   text: () => string;
   // Begins with this text, with nothing to undo.
   begin: (text: string) => void;
-  // Puts this text above what is there, as if the user had.
+  // Puts this text above what is there. It is not undone with what the user wrote.
   putAbove: (text: string) => void;
   focus: () => void;
   destroy: () => void;
@@ -89,7 +89,8 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
       if (event.key === "Enter" && !event.shiftKey) event.stopPropagation();
       return;
     }
-    if (event.key === "Escape" && onEscape()) event.preventDefault();
+    // A key held down may have closed something first.
+    if (event.key === "Escape" && !event.repeat && onEscape()) event.preventDefault();
     if (event.key === "Tab" && event.shiftKey && onUp()) event.preventDefault();
     if (event.key !== "Enter" || event.shiftKey) return;
     event.stopPropagation();
@@ -118,7 +119,8 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
       onText(text);
     },
     putAbove(text) {
-      const { doc, tr } = view.state;
+      const { doc } = view.state;
+      const tr = view.state.tr.setMeta("addToHistory", false);
       if (textOf(doc).trim() === "") {
         const all = tr.replaceWith(0, doc.content.size, linesOf(text));
         view.dispatch(all.setSelection(Selection.atEnd(all.doc)).scrollIntoView());

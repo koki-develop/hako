@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Begin, Change, Item, News, Row, Runs, State, Waiting } from "./backend";
+import type { Begin, Change, Item, News, Row, Runs, State, Waiting, What } from "./backend";
 import { Bots } from "./Bots";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -25,6 +25,7 @@ const answer = (id: string, text: string): Item => ({
 const UNKNOWN: Runs = { chosen: { model: null, effort: null }, now: null, models: [] };
 
 let calls: Call[];
+let begins: Runs;
 let begin: Begin;
 let kept: Record<string, Item[]>;
 let takes: boolean | Promise<boolean>;
@@ -33,6 +34,7 @@ let news: Channel<News>;
 
 beforeEach(() => {
   calls = [];
+  begins = UNKNOWN;
   begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {}, returned: {} };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
   takes = true;
@@ -68,7 +70,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
   news.onmessage({
     bot,
     type,
-    value: { items, writing: "", state: { type: "idle" }, queue: [], runs: UNKNOWN },
+    value: { items, writing: "", state: { type: "idle" }, queue: [], runs: begins },
   });
 }
 
@@ -247,6 +249,49 @@ test("stops with Escape, also when something is written, and not in a conversion
   expect(lines()).toEqual(["途中"]);
 });
 
+test("stops with Escape from anywhere, unless it was for something there or is held", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  await queued("一");
+  const conversation = document.querySelector<HTMLElement>(".conversation")!;
+  conversation.focus();
+  fireEvent.keyDown(conversation, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(conversation, { key: "Escape", repeat: true });
+  fireEvent.keyDown(screen.getByRole("listitem", { name: "一" }), { key: "Escape" });
+  // The key is still down, and the box has the keyboard again.
+  fireEvent.keyDown(box(), { key: "Escape", repeat: true });
+  await settle();
+  expect(callsOf("stop_bot")).toEqual([]);
+  fireEvent.keyDown(conversation, { key: "Escape" });
+  await settle();
+  expect(callsOf("stop_bot")).toHaveLength(1);
+});
+
+test("does not send what comes back with the second press of the button", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  const button = screen.getByRole("button", { name: "停止" });
+  button.focus();
+  // With the keyboard, which counts no presses.
+  fireEvent.click(button, { detail: 0 });
+  await returns("a", 1, "一");
+  fireEvent.click(send(), { detail: 0 });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([]);
+  await write("二");
+  fireEvent.click(send(), { detail: 0 });
+  await settle();
+  expect(callsOf("say_to_bot")).toHaveLength(1);
+});
+
+test("a press beside the text gives the box the keyboard", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  document.querySelector<HTMLElement>(".conversation")!.focus();
+  fireEvent.mouseDown(document.querySelector(".controls")!);
+  expect(document.activeElement).toBe(box());
+});
+
 test("is empty at once, and has what was not sent back", async () => {
   let reply: (said: boolean) => void = () => {};
   takes = new Promise((resolve) => (reply = resolve));
@@ -289,6 +334,19 @@ test("shows the queue, has it read, and takes one out", async () => {
   expect(callsOf("say_to_bot")).toEqual([]);
 });
 
+test("has a text of the queue in the conversation once it is read", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  await queued("一", "二");
+  expect(screen.getAllByText("一")).toHaveLength(1);
+  const what: What = { type: "said", parts: [{ type: "text", value: "一" }] };
+  await changes({ type: "add", value: { item: { id: "id-一", at: null, what }, before: null } });
+  await queued("二");
+  const read = screen.getAllByText("一");
+  expect(read.map((text) => text.closest(".queue"))).toEqual([null]);
+  expect(screen.getByText("二").closest(".queue")).not.toBeNull();
+});
+
 test("puts what comes back above what is written, once", async () => {
   begin.returned = { a: [{ number: 1, text: "一\n二" }] };
   begin.drafts = { a: "途中" };
@@ -310,6 +368,16 @@ test("takes back only once what Rust tells and begins with", async () => {
   await returns("a", 1, "一");
   resolve(answered);
   await settle();
+  expect(lines()).toEqual(["一"]);
+});
+
+test("does not take in twice what Rust tells late, and does not undo it", async () => {
+  begin.returned = { a: [{ number: 1, text: "一" }] };
+  await start();
+  await returns("a", 1, "一");
+  expect(lines()).toEqual(["一"]);
+  fireEvent.keyDown(box(), { key: "z", metaKey: true });
+  fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
   expect(lines()).toEqual(["一"]);
 });
 
@@ -368,6 +436,15 @@ test("the queue can be used with the keyboard alone", async () => {
   expect(document.activeElement).toBe(box());
   up();
   await settle();
+  fireEvent.keyDown(document.activeElement!, { key: "Enter", metaKey: true });
+  await settle();
+  expect(callsOf("read_queue_now")).toHaveLength(1);
+  await queued();
+  expect(document.activeElement).toBe(box());
+
+  // The button goes away with the queue.
+  await queued("四");
+  screen.getByRole("button", { name: "今すぐ送信" }).focus();
   await queued();
   expect(document.activeElement).toBe(box());
 });
@@ -421,12 +498,51 @@ test("closes a menu without a choice, and Escape stops nothing then", async () =
   expect(menu()).toBeNull();
   fireEvent.click(document.body);
   model();
-  // What is on already.
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "デフォルト" }));
+  fireEvent.blur(window);
+  expect(menu()).toBeNull();
+  // Nothing is lit once the pointer left the menu.
+  fireEvent.click(screen.getByRole("button", { name: "モデル Opus" }), { detail: 1 });
+  fireEvent.mouseMove(screen.getByRole("menuitemradio", { name: "Haiku" }));
+  fireEvent.mouseLeave(screen.getByRole("menu"));
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
   await settle();
   expect(menu()).toBeNull();
   expect(callsOf("choose_for_bot")).toEqual([]);
   expect(callsOf("stop_bot")).toEqual([]);
+});
+
+test("goes back to the choice after `/model`, though it is still the one chosen", async () => {
+  await start();
+  const chosen = { model: "opus", effort: null };
+  await runs({ ...KNOWN, chosen, now: { model: "haiku-5", effort: null } });
+  fireEvent.click(screen.getByRole("button", { name: "モデル Haiku" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Opus" }));
+  await settle();
+  expect(callsOf("choose_for_bot")).toEqual([{ id: "a", choice: chosen }]);
+});
+
+test("gives the box the keyboard when a menu or its button goes away", async () => {
+  await start();
+  await runs(KNOWN);
+  fireEvent.click(screen.getByRole("button", { name: "effort High" }));
+  await runs({ ...KNOWN, now: { model: "haiku-5", effort: null } });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(box());
+  // The text that had it was read meanwhile.
+  await now({ type: "working" }, true);
+  await queued("一");
+  screen.getByRole("listitem", { name: "一" }).focus();
+  fireEvent.click(screen.getByRole("button", { name: "モデル Haiku" }));
+  await queued();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.activeElement).toBe(box());
+});
+
+test("begins with what a Bot runs with when it is opened again", async () => {
+  begins = { ...KNOWN, chosen: { model: "opus", effort: "low" } };
+  await start();
+  fireEvent.click(screen.getByRole("button", { name: "モデル Opus" }));
+  expect(screen.getByRole("menuitemradio", { checked: true }).textContent).toBe("Opus");
 });
 
 test("a press on the other button only closes the menu", async () => {

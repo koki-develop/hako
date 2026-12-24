@@ -348,9 +348,9 @@ impl Talks {
         let asked = new_uuid()?;
         self.act(id, |talk, ask| match talk.stage {
             Stage::On if talk.is_at_work() => {
-                let line = talk.waiting.stop(asked);
+                let (line, back) = talk.waiting.stop(asked);
                 ask(Ask::Send { line });
-                Vec::new()
+                talk.get_back(back)
             }
             Stage::Preparing => {
                 let back = talk.waiting.take_all();
@@ -1630,6 +1630,22 @@ mod tests {
         hako.start();
         let sent = [hako.sent().1, hako.sent().1, hako.sent().1];
         assert_eq!(sent, ["一", "二", "三"]);
+
+        // Claude Code is not asked for what it does not have.
+        hako.happens(&hear, ENDED);
+        hako.open();
+        hako.start();
+        let queue = hako.talks.lock().talks[&hako.bot.id]
+            .waiting
+            .queue()
+            .to_vec();
+        for (text, back) in [(&queue[0], true), (&queue[1], false)] {
+            hako.talks.take_out(&hako.bot.id, &text.id, back).unwrap();
+        }
+        while hako.queue() != ["三"] {}
+        let returned = hako.talks.returned().remove(&hako.bot.id).unwrap();
+        assert!(matches!(&returned[..], [back] if back.text == "一"));
+        assert!(hako.asked.try_recv().is_err());
     }
 
     #[test]

@@ -48,6 +48,18 @@ test("has a model that is only in the settings of the user", () => {
   expect(effort).toBeNull();
 });
 
+test("says what it runs with also when the user changed that in the conversation", () => {
+  const { model, effort } = choicesOf(runs({ model: "opus", effort: "max" }, "sonnet-5", "high"));
+  expect(model?.now).toBe("Sonnet");
+  expect(names(model!)).toEqual(["デフォルト", "Sonnet", "[Opus]", "Haiku"]);
+  expect(effort?.now).toBe("High");
+  expect(names(effort!)).toHaveLength(6);
+
+  const same = { value: "opus[1m]", id: "opus-5", name: "Opus (1M context)", efforts: EFFORTS };
+  const more = { ...runs({ model: "opus[1m]" }), models: [...models, same] };
+  expect(choicesOf(more).model?.now).toBe("Opus (1M context)");
+});
+
 test("has nothing that is not known, and no effort for a model that makes none", () => {
   const none = { model: null, effort: null };
   expect(choicesOf({ ...runs({}), now: null })).toEqual(none);
