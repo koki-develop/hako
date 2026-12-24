@@ -30,7 +30,7 @@ extension Checks {
                 try await WelcomeWindow.press("あとで", in: hako)
                 try await checkReads(.hotkey, hako)
                 try await waitStartsAtLogin(true, hako)
-                try checkLine("⌥ Space を押してください。", hako)
+                try checkLine("オプション スペースを押してください。", hako)
 
                 // As a slow finger does.
                 try await Pressed.optionSpace.hold()
@@ -116,7 +116,7 @@ extension Checks {
                 try await WelcomeWindow.press("あとで", in: hako)
                 try await waitStep(.hotkey, hako)
                 try await waitStartsAtLogin(false, hako)
-                try checkLine("⌃ ⌥ K を押してください。", hako)
+                try checkLine("コントロール オプション K を押してください。", hako)
 
                 try await WelcomeWindow.press("戻る", in: hako)
                 try await waitStep(.permissions, hako)
@@ -217,7 +217,7 @@ extension Checks {
                 }
                 try await WelcomeWindow.press("キャンセル", in: hako)
                 try await waitStep(.hotkey, hako)
-                try checkLine("⌥ Space を押してください。", hako)
+                try checkLine("オプション スペースを押してください。", hako)
 
                 try await WelcomeWindow.press("ホットキーを変更", in: hako)
                 try await waitStep(.choosing, hako)
@@ -225,7 +225,7 @@ extension Checks {
                 try await waitSpotlight(hako)
                 try await closeSpotlight(hako)
                 try await waitStep(.hotkey, hako)
-                try checkLine("⌘ Space を押してください。", hako)
+                try checkLine("コマンド スペースを押してください。", hako)
 
                 // Spotlight takes the keyboard from the window, which is no reason
                 // for it to stay.
