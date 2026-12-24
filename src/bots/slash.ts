@@ -23,6 +23,9 @@ type Slashes = {
 // Has nothing offered any more. After the slash that is `shut` only when it is written anew.
 type Close = { shut: boolean };
 
+// Stands for what is no text, such as an image. It takes one place, as that does.
+const OTHER = "\ufffc";
+
 const NOTHING: Slashes = { now: null, shut: null };
 
 export const slash: Plugin<Slashes> = new Plugin<Slashes>({
@@ -55,7 +58,8 @@ export function close(state: EditorState): Transaction {
 export function pick(state: EditorState, name: string): Transaction {
   const { from } = slash.getState(state)!.now!;
   const { $from: caret } = state.selection;
-  const has = /^\s/.test(caret.parent.textContent.slice(caret.parentOffset));
+  const { parent, parentOffset } = caret;
+  const has = /^\s/.test(parent.textBetween(parentOffset, parent.content.size, null, OTHER));
   // It can be a full-width one, which Claude Code does not know.
   const tr = state.tr.insertText(`/${name}${has ? "" : " "}`, from, caret.pos);
   const after = TextSelection.create(tr.doc, from + name.length + 2);
@@ -65,8 +69,8 @@ export function pick(state: EditorState, name: string): Transaction {
 function atCaret({ selection }: EditorState): Slash | null {
   if (!selection.empty) return null;
   const { $from: caret } = selection;
-  const before = caret.parent.textContent.slice(0, caret.parentOffset);
-  const word = /(?:^|\s)[/／](\S*)$/.exec(before);
+  const before = caret.parent.textBetween(0, caret.parentOffset, null, OTHER);
+  const word = /(?:^|\s)[/／]([^\s\ufffc]*)$/.exec(before);
   if (!word) return null;
   const typed = word[1];
   const from = caret.pos - typed.length - 1;

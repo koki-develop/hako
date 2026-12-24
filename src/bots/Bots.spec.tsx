@@ -202,7 +202,8 @@ function box(name = "Hako"): HTMLElement {
 
 async function write(text: string) {
   const event = new Event("paste", { cancelable: true, bubbles: true });
-  const clipboardData = { getData: () => text, files: [] };
+  const getData = (type: string) => (type === "text/plain" ? text : "");
+  const clipboardData = { getData, files: [] };
   fireEvent(box(), Object.assign(event, { clipboardData }));
   await settle();
 }
@@ -1793,7 +1794,8 @@ async function press(key: string, more: object = {}) {
 
 async function put(text: string) {
   const event = new Event("paste", { cancelable: true, bubbles: true });
-  const clipboardData = { getData: () => text, files: [] };
+  const getData = (type: string) => (type === "text/plain" ? text : "");
+  const clipboardData = { getData, files: [] };
   fireEvent(document.querySelector(".ProseMirror")!, Object.assign(event, { clipboardData }));
   await settle();
 }
