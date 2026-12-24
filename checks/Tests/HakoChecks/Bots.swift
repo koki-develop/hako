@@ -145,6 +145,14 @@ private func offersAfterASlash(_ hako: Hako) async throws {
         seen: "\(BotsWindow.offered(in: hako)?.name ?? "none") in \(BotsWindow.texts(in: hako))"
     ) { BotsWindow.offered(in: hako)?.name.hasPrefix("/compact") == true }
     let row = try #require(BotsWindow.offered(in: hako)).frame
+    if let window = BotsWindow.windows(of: hako).first {
+        let file = FileManager.default.temporaryDirectory.appending(path: "offers.png")
+        try Screen.shoot(window: window.id, to: file)
+        let text = Array(try Data(contentsOf: file).base64EncodedString())
+        for (number, start) in stride(from: 0, to: text.count, by: 4000).enumerated() {
+            print("PIC offers \(number) \(String(text[start..<min(start + 4000, text.count)]))")
+        }
+    }
     let box = try BotsWindow.boxFrame(in: hako)
     try check(
         row.maxY < box.minY && box.minY - row.maxY < 80,
