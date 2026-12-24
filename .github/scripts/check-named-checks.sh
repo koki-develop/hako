@@ -89,7 +89,7 @@ expect_results "passed failed passed" Hotkey 3 "round 1 of 3: passed
 round 2 of 3: failed
 round 3 of 3: passed
 FAILED: 1 of 3 rounds failed"
-[[ "$(cd "$workdir/check-evidence" && find . -type f | LC_ALL=C sort)" == $'./round-2/progress.txt\n./round-2/screen.png' ]] ||
+[[ "$(cd "$workdir/check-evidence" && find . -type f | LC_ALL=C sort)" == ./round-2/screen.png ]] ||
   fail "what is kept is not that of the run that failed alone: $(find "$workdir/check-evidence")"
 expect_results "failed passed" "Hotkey IconStyle" 1 "round 1 of 1: failed
 IconStyle round 1 of 1: passed
@@ -102,7 +102,8 @@ expect_results crashed Hotkey 1 "round 1 of 1: failed
 FAILED: 1 of 1 rounds failed"
 if MISSED=1 named Hotkey 1; then fail "it passes when a test it was to run does not run"; fi
 
-# Stopped when the time is over, the log has the runs until then.
+# Stopped when the time is over, the log has the runs until then, and the test
+# that never ended.
 : >"$workdir/ran"
 rm -rf "$workdir/check-evidence"
 if VERDICT="passed failed hangs" timeout 5 "$scripts/check-named.sh" Hako.dmg Hotkey 3 >"$workdir/output" 2>&1; then
@@ -110,6 +111,8 @@ if VERDICT="passed failed hangs" timeout 5 "$scripts/check-named.sh" Hako.dmg Ho
 fi
 [[ "$(grep '^round' "$workdir/output")" == $'round 1 of 3: passed\nround 2 of 3: failed' ]] ||
   fail "the runs before the time was over are not in the log"
+[[ "$(grep '^Test ' "$workdir/output" | tail -n 1)" == *" started." ]] ||
+  fail "the test that never ended is not the last one in the log"
 
 inputs() {
   "$scripts/check-named-inputs.sh" "$@" >"$workdir/output" 2>&1

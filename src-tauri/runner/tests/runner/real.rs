@@ -1,7 +1,9 @@
 //! With the real Claude Code, which is told by a server in here what to do, so
 //! nobody has to be signed in and nothing is paid for. They notice when an update
-//! of Claude Code changes what the runner relies on. `HAKO_CLAUDE_CODE` is the
-//! path of the one to try:
+//! of Claude Code changes what the runner relies on, and what the Bots do: that it
+//! signs in with a token of a Claude plan, and reads the CLAUDE.md of the user. What
+//! a plan pays for they cannot see (`VERSION` in `src/bots/claude_code.rs`).
+//! `HAKO_CLAUDE_CODE` is the path of the one to try:
 //!
 //! ```sh
 //! HAKO_CLAUDE_CODE="$(which claude)" cargo test -p hako-runner real -- --ignored
@@ -19,8 +21,18 @@ use serde_json::{Value, json};
 use crate::host::{Host, ID, LIMIT};
 use crate::workers::{Hako, worker};
 
+/// Signs in with a Claude plan, as `claude setup-token` would have it. Made up, and
+/// sent to the server in here alone.
+const TOKEN: &str = "made-up-for-tests";
+
 /// What Claude Code asked the model so far.
-type Asked = Arc<Mutex<Vec<Value>>>;
+type Asked = Arc<Mutex<Vec<Question>>>;
+
+struct Question {
+    /// The `Authorization` it came with.
+    signed_in: String,
+    body: Value,
+}
 
 /// Stands in for the server of Anthropic. When what was said last is
 /// `run <command>` or `leave <command>`, the model has it run that, when it is
@@ -46,16 +58,19 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
     let mut first = String::new();
     from.read_line(&mut first).ok()?;
     let mut length = 0;
+    let mut signed_in = String::new();
     loop {
         let mut header = String::new();
         from.read_line(&mut header).ok()?;
         if header.trim().is_empty() {
             break;
         }
-        if let Some((name, value)) = header.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse().ok()?;
+        if let Some((name, value)) = header.split_once(':') {
+            match name.to_ascii_lowercase().as_str() {
+                "content-length" => length = value.trim().parse().ok()?,
+                "authorization" => signed_in = value.trim().into(),
+                _ => {}
+            }
         }
     }
     let mut body = vec![0; length];
@@ -65,8 +80,8 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
         return to.write_all(none.as_bytes()).ok();
     }
 
-    let question: Value = serde_json::from_slice(&body).ok()?;
-    if told(&question)?.iter().any(|told| told == "limit") {
+    let body: Value = serde_json::from_slice(&body).ok()?;
+    if told(&body)?.iter().any(|told| told == "limit") {
         let error =
             json!({"type": "error", "error": {"type": "rate_limit_error", "message": "used up"}})
                 .to_string();
@@ -81,11 +96,11 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
         );
         return to.write_all(limited.as_bytes()).ok();
     }
-    let block = next_block(&question);
+    let block = next_block(&body);
     // Two answers with one ID would be one to Claude Code.
     let number = {
         let mut asked = asked.lock().unwrap();
-        asked.push(question);
+        asked.push(Question { signed_in, body });
         asked.len()
     };
     let (start, delta) = if let Some((name, input)) = &block {
@@ -178,12 +193,16 @@ fn next_block(question: &Value) -> Option<(String, Value)> {
     })
 }
 
-/// How Claude Code is started, with a home of its own and `serve` to ask.
+/// How Claude Code is started, with a home of its own and `serve` to ask. That is
+/// its proxy too, which lets nothing through: were it to ask Anthropic, nothing
+/// would leave this machine.
 fn real(host: &Host, session: Session) -> (Start, Asked) {
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
     let (address, asked) = serve();
     let start = host.fake(&format!(
-        "export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
+        "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR
+        export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN={TOKEN}
+        export https_proxy='{address}' no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
         export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
         exec '{program}' \"$@\"",
         host.folder().display()
@@ -242,8 +261,51 @@ fn asks_first_answers_and_remembers_when_it_is_resumed() {
     host.ask(Ask::Start(start));
     host.say(B, "what was it?");
     host.line_with(r#""type":"result""#);
-    let asked = asked.lock().unwrap().last().unwrap()["messages"].to_string();
+    let asked = asked.lock().unwrap().last().unwrap().body["messages"].to_string();
     assert!(asked.contains("run touch made"), "{asked}");
+}
+
+/// What Claude Code says to a "hello" at its end, and what it asked for that.
+fn greeted(arguments: &[&str]) -> (String, Asked) {
+    let host = Host::new();
+    host.write("home/.claude/CLAUDE.md", "The user likes tea.");
+    host.write("CLAUDE.md", "The project is a boat.");
+    let (start, asked) = real(&host, Session::New(ID.into()));
+    host.ask(Ask::Start(Start {
+        arguments: arguments.iter().map(ToString::to_string).collect(),
+        ..start
+    }));
+    host.say(A, "hello");
+    let Event::Output { line } = host.line_with(r#""type":"result""#).event else {
+        panic!();
+    };
+    (line, asked)
+}
+
+/// When this fails, `--print` may have become `--bare`, which does neither. The
+/// Bots cannot work in such a version.
+#[test]
+#[ignore = "needs Claude Code"]
+fn uses_the_plan_of_the_user_and_reads_their_instructions() {
+    let (said, asked) = greeted(&[]);
+
+    let asked = asked.lock().unwrap();
+    let question = asked.last().unwrap_or_else(|| panic!("{said}"));
+    assert_eq!(question.signed_in, format!("Bearer {TOKEN}"));
+    let body = question.body.to_string();
+    assert!(body.contains("The user likes tea."), "{body}");
+    assert!(body.contains("The project is a boat."), "{body}");
+}
+
+/// So the test above does notice it. When this fails, `--bare` has changed. What it
+/// says of the sign-in depends on where it runs.
+#[test]
+#[ignore = "needs Claude Code"]
+fn does_not_use_the_plan_of_the_user_when_it_is_bare() {
+    let (said, asked) = greeted(&["--bare"]);
+
+    assert!(said.contains(r#""is_error":true"#), "{said}");
+    assert!(asked.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -327,7 +389,7 @@ fn goes_by_what_it_is_told_to_be_when_it_is_resumed() {
     host.ask(Ask::Start(told(start, "You are the second.")));
     host.say(B, "hello");
     host.line_with(r#""type":"result""#);
-    let system = asked.lock().unwrap().last().unwrap()["system"].to_string();
+    let system = asked.lock().unwrap().last().unwrap().body["system"].to_string();
     assert!(system.contains("the second") && !system.contains("the first"));
 }
 
@@ -500,10 +562,10 @@ fn starts_worker(host: &Hako, id: &str, prompt: &str) {
 fn asked_with(asked: &Asked, part: &str) -> (String, Value) {
     let since = Instant::now();
     loop {
-        for question in asked.lock().unwrap().iter() {
-            let said = last_said(question).unwrap().join("\n");
-            if said.contains(part) && question["tools"][0].is_object() {
-                return (said, question["tools"].clone());
+        for Question { body, .. } in asked.lock().unwrap().iter() {
+            let said = last_said(body).unwrap().join("\n");
+            if said.contains(part) && body["tools"][0].is_object() {
+                return (said, body["tools"].clone());
             }
         }
         assert!(since.elapsed() < LIMIT, "nothing with {part}");
