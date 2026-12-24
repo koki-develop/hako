@@ -396,8 +396,9 @@ pub fn launcher_drawn(app: AppHandle) {
 }
 
 /// Hides the panel the page drew in out of sight, and shows the launcher
-/// when it was asked to show meanwhile. Once: after the page drew, or after
-/// the wait for it ran out, whichever comes first.
+/// when it was asked to show meanwhile. Then the notice is made, which would have
+/// kept the launcher waiting. Once: after the page drew, or after the wait for it
+/// ran out, whichever comes first.
 fn drawn(app: &AppHandle, by_the_page: bool) {
     let Some(wanted) = readiness(app).drawn() else {
         return;
@@ -419,6 +420,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
         let asked = turns(app).show(screen, false);
         act(app, asked);
     }
+    toast::make(app);
 }
 
 /// Hides the launcher when the webview asks, which it does on Escape.

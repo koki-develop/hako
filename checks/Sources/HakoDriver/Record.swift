@@ -67,12 +67,15 @@ public enum Record {
         }
     }
 
-    /// Waits until Hako has started that many times: the launcher's page has drawn at the
-    /// end of it, or Hako went on without it, as it came too late. That is an error in the
-    /// record, which `Hako.checkRecord` allows.
+    /// The line at the end of a start: the launcher's page has drawn, or Hako went on
+    /// without it, as it came too late. That is an error in the record, which
+    /// `Hako.checkRecord` allows.
+    public static let started = "the launcher's page (has drawn|did not draw within)"
+
+    /// Waits until Hako has started that many times.
     public static func waitStarted(_ hako: Hako, times: Int = 1) async throws {
         try await wait(
             for: times == 1 ? "Hako has started" : "Hako has started again", in: hako,
-            lines: "the launcher's page (has drawn|did not draw within)", count: times)
+            lines: started, count: times)
     }
 }

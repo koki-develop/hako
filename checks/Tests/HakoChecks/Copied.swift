@@ -84,20 +84,43 @@ extension Checks {
             }
         }
 
+        /// Made sooner, it keeps the launcher waiting for its page on macOS 26.
+        @Test("it is made once the launcher has drawn, and the app in front keeps the keyboard")
+        func made() async throws {
+            let before = { try await TextEdit.typeInEmptyDocument("1") }
+            try await withHako(["--login"], before: before) { hako in
+                try await waitMade(hako)
+                try await Record.waitStarted(hako)
+                let started = try Regex(Record.started)
+                let lines = try (Record.text() ?? "").split(separator: "\n")
+                let drawn = lines.firstIndex { $0.contains(started) }
+                let made = lines.firstIndex { $0.contains(Notice.made) }
+                try check(drawn! < made!, "it is made after the launcher has drawn")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit still has the keyboard")
+            }
+        }
+
         @Test("it shows in front of an app in full screen")
         func fullScreen() async throws {
             try await withHakoOverTextEdit { hako in
-                try await TextEdit.setFullScreen(true, in: hako)
-                try await copyAnswer(hako)
-                let windows = ScreenWindow.onScreen()
-                let notice = Notice.onScreen(of: hako)?.id
-                let app = windows.firstIndex { $0.owner == "TextEdit" }
-                let at = windows.firstIndex { $0.id == notice }
-                try check(
-                    at != nil && app != nil && at! < app!,
-                    "it is in front of TextEdit\n\(Evidence.onScreenWindows())")
-                try await Notice.waitGone(hako, "it goes away")
-                try await TextEdit.setFullScreen(false, in: hako)
+                try await checkOverFullScreen(hako)
+            }
+        }
+
+        /// macOS decides as a window is made whether it belongs to an app with a Dock icon,
+        /// which leaves the space of an app in full screen without it. The welcome gives Hako
+        /// one, and the notice is made meanwhile.
+        @Test("it shows in front of an app in full screen on the first start too")
+        func fullScreenOnTheFirstStart() async throws {
+            let before = { try await TextEdit.typeInEmptyDocument("1") }
+            try await withHako(japanese, first: true, start: .opened, before: before) { hako in
+                try await WelcomeWindow.waitInFront(hako, "the welcome shows")
+                try await waitMade(hako)
+                try await Keyboard.press(.w, .maskCommand)
+                try await WelcomeWindow.waitClosed(hako, "Command+W closes the welcome")
+                try await TextEdit.waitInFront(in: hako)
+                try await checkOverFullScreen(hako)
             }
         }
 
@@ -168,6 +191,25 @@ extension Checks {
             }
         }
     }
+}
+
+private func waitMade(_ hako: Hako) async throws {
+    try await Record.wait(for: "the notice is made", in: hako, lines: Notice.made)
+}
+
+/// Puts TextEdit in full screen, copies there, and takes it out again.
+private func checkOverFullScreen(_ hako: Hako) async throws {
+    try await TextEdit.setFullScreen(true, in: hako)
+    try await copyAnswer(hako)
+    let windows = ScreenWindow.onScreen()
+    let notice = Notice.onScreen(of: hako)?.id
+    let app = windows.firstIndex { $0.owner == "TextEdit" }
+    let at = windows.firstIndex { $0.id == notice }
+    try check(
+        at != nil && app != nil && at! < app!,
+        "it is in front of TextEdit\n\(Evidence.onScreenWindows())")
+    try await Notice.waitGone(hako, "it goes away")
+    try await TextEdit.setFullScreen(false, in: hako)
 }
 
 /// Copies the answer of a calculation, and waits until the notice shows. Returns where

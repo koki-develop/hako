@@ -6,6 +6,9 @@ public enum Notice {
     /// The layer of its window, which no other window of Hako is on.
     private static let layer = 4
 
+    /// What the record says once Hako has made it.
+    public static let made = "the toast shows "
+
     /// Its window while it is on the screen, also as it appears and fades away.
     public static func onScreen(of hako: Hako) -> ScreenWindow? {
         ScreenWindow.onScreen().first { $0.pid == hako.pid && $0.layer == layer }
