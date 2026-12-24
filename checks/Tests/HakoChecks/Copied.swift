@@ -147,23 +147,24 @@ extension Checks {
             }
         }
 
+        /// macOS draws the outline then, on the edge of the window and right outside it.
         @Test(
-            "with more contrast, its outline stands out",
+            "with more contrast, it stands out from a desktop of its own brightness",
             arguments: [
-                MacLook(.dark, .white, reduceTransparency: true, increaseContrast: true),
-                MacLook(.light, .black, reduceTransparency: true, increaseContrast: true),
+                MacLook(.dark, .black, reduceTransparency: true, increaseContrast: true),
+                MacLook(.light, .white, reduceTransparency: true, increaseContrast: true),
             ])
         func moreContrast(_ look: MacLook) async throws {
             try await withNoticePicture(look) { picture, frame in
                 try checkReads(picture, frame, look)
                 let edge = CGRect(x: frame.minX + 30, y: frame.minY, width: 90, height: 1)
-                let line = try picture.meanLuminance(in: edge)
                 let inside = try picture.meanLuminance(in: edge.offsetBy(dx: 0, dy: 4))
-                let ratio = contrast(line, inside)
-                try check(
-                    ratio >= edgeContrast,
-                    "the outline stands out, \(look) (contrast: \(format(ratio)))")
-                say("ok: the outline stands out, \(look) (contrast: \(format(ratio)))")
+                let ratios = try [0, -1].map {
+                    contrast(try picture.meanLuminance(in: edge.offsetBy(dx: 0, dy: $0)), inside)
+                }
+                let said = "\(look) (contrast: \(ratios.map(format)))"
+                try check(ratios.max()! >= edgeContrast, "the outline stands out, \(said)")
+                say("ok: the outline stands out, \(said)")
             }
         }
     }
