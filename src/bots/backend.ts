@@ -173,6 +173,8 @@ export type News = { bot: string } & (
 export type Begin = {
   rows: Row[];
   open: string | null;
+  // The mark that the next Bot gets.
+  nextMark: number;
   drafts: Record<string, string>;
   choosings: Record<string, Asked>;
   // What is not in the drafts yet.
@@ -195,6 +197,16 @@ export function followBots(onNews: (news: News) => void): Promise<Begin> {
 
 export function openBot(id: string): Promise<void> {
   return inTurn("open_bot", { id });
+}
+
+// Makes a Bot that is to do the `task`. Nothing when there is nothing to see in the name.
+export function makeBot(name: string, mark: number, task: string): Promise<Row | null> {
+  return inTurn("make_bot", { name, mark, task });
+}
+
+// The row of the Bot comes after it, with the name that it has then.
+export function renameBot(id: string, name: string): Promise<void> {
+  return inTurn("rename_bot", { id, name });
 }
 
 // Whether the window has the keyboard, and the user sees what comes.

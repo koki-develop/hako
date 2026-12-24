@@ -151,7 +151,8 @@ export function Composer({
     });
     editor.current = made;
     made.begin(draft);
-    made.focus();
+    // Not while the user gives a Bot another name.
+    if (!(document.activeElement instanceof HTMLInputElement)) made.focus();
     return () => {
       made.destroy();
       editor.current = null;
