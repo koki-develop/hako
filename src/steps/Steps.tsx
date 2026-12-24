@@ -62,7 +62,7 @@ const remove: Step = {
   ),
 };
 
-// What the panes show in Japanese on macOS 26 and 27.
+// Hako is in the list already here. The menu is as macOS 26.7 shows it in Japanese.
 const reading: Step[] = [
   {
     key: "allow",
@@ -75,6 +75,8 @@ const reading: Step[] = [
   },
 ];
 
+// The row of the Finder is out of sight until that of Hako is open, on macOS 26.7
+// and 27.0 alike.
 const finder: Step[] = [
   {
     key: "open",
