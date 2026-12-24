@@ -67,28 +67,31 @@ extension Checks {
     }
 }
 
-/// The line of what was done opens to a list, and each row to what came out, while the
-/// row stays where it is.
+/// The line of what was done opens to a list, and each row to what came out, which shows
+/// above the box to write in.
 private func opensWhatWasDone(_ hako: Hako) async throws {
     let all = "notes.txtを編集し、1件のコマンドを実行しました"
     try await click(try BotsWindow.buttonFrame(starting: all, in: hako))
     let command = try await waitButton("seq200", hako)
     try await click(command)
     try await waitButton("出力をコピー", hako)
-    // The end of the output shows, and the row has not moved.
+    // The box to write in is over the end of the conversation.
+    let box = try BotsWindow.boxFrame(in: hako)
+    let copy = try BotsWindow.buttonFrame(starting: "出力をコピー", in: hako)
     let open = try BotsWindow.buttonFrame(starting: "seq200", in: hako)
-    try check(open.minY == command.minY, "it moved from \(command) to \(open)")
+    try check(copy.maxY + 150 < box.minY, "the output at \(copy) is behind the box at \(box)")
     NSPasteboard.general.clearContents()
     try await BotsWindow.press("出力をコピー", in: hako)
     try await wait(for: "the output is copied", in: hako) {
         NSPasteboard.general.string(forType: .string)?.hasSuffix("\n200") == true
     }
-    try await click(command)
+    try await click(open)
 
     try await click(try await waitButton("notes.txtを編集しました", hako))
     try await waitText("three", hako, "it shows what changed")
     let first = try BotsWindow.textFrame("one", in: hako)
     let last = try BotsWindow.textFrame("three", in: hako)
+    try check(last.maxY < box.minY, "what changed at \(last) is behind the box at \(box)")
     try await Pointer.drag(
         from: CGPoint(x: first.minX + 1, y: first.midY),
         to: CGPoint(x: last.maxX + 20, y: last.midY))
