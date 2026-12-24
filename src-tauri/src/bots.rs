@@ -16,6 +16,7 @@ pub mod login_shell;
 mod markdown;
 mod news;
 pub mod screen;
+pub mod sign_in;
 pub mod talks;
 mod trash;
 pub mod trouble;

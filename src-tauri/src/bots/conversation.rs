@@ -784,6 +784,11 @@ impl Conversation {
         if !self.ids.insert(item.id.clone()) {
             return;
         }
+        if let What::Said { parts } = &item.what
+            && before.is_none()
+        {
+            self.signed_in(parts, changes);
+        }
         if item.what.is_words() {
             self.words += 1;
         }
@@ -791,6 +796,44 @@ impl Conversation {
         self.items
             .insert(position.unwrap_or(self.items.len()), item.clone());
         changes.push(Change::Add { item, before });
+    }
+
+    /// The user goes on after they were not signed in. That is not worth a line any more,
+    /// and what is said again is there only once.
+    fn signed_in(&mut self, parts: &[Part], changes: &mut Vec<Change>) {
+        if !self.trouble().is_some_and(Trouble::is_signed_out) {
+            return;
+        }
+        let from = self.unread_from();
+        let is_again =
+            matches!(&self.items[from].what, What::Said { parts: first } if first == parts);
+        let from = if is_again { from } else { self.items.len() - 1 };
+        for item in self.items.split_off(from) {
+            changes.push(Change::Remove(item.id));
+        }
+    }
+
+    /// Where that begins which the user said right before the last item, or that item.
+    fn unread_from(&self) -> usize {
+        let last = self.items.len().saturating_sub(1);
+        let is_said = |item: &&Item| matches!(item.what, What::Said { .. });
+        last - self.items[..last].iter().rev().take_while(is_said).count()
+    }
+
+    /// What the user said right before the last item, as they typed it.
+    pub fn unread(&self) -> Vec<String> {
+        let last = self.items.len().saturating_sub(1);
+        let said = self.items[self.unread_from()..last].iter();
+        said.map(|item| match &item.what {
+            What::Said { parts } => {
+                let parts = parts.iter().map(|part| match part {
+                    Part::Text(text) | Part::Command(text) => text.as_str(),
+                });
+                parts.collect::<Vec<_>>().join(" ")
+            }
+            _ => String::new(),
+        })
+        .collect()
     }
 
     /// Where the item with this ID is. The ones asked for are near the end.
@@ -1229,6 +1272,48 @@ mod tests {
         assert_eq!(words(&Conversation::kept(&files).unwrap().items), after);
         let files = [Some(fixture("clear-1.kept")), None];
         assert_eq!(Conversation::kept(&files).unwrap().items.len(), 2);
+    }
+
+    #[test]
+    fn has_nothing_twice_that_was_said_again_after_signing_in() {
+        let mut number = 0;
+        let mut said = |text: &str| {
+            number += 1;
+            let id = number.to_string();
+            (id, text.to_string())
+        };
+        let out = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","message":{{"role":"assistant","model":"<synthetic>","content":[{{"type":"text","text":"a"}}]}},"is_api_error_message":true,"error":"authentication_failed"}}"#
+            )
+        };
+        let answer = r#"{"type":"assistant","uuid":"b","message":{"role":"assistant","content":[{"type":"text","text":"b"}]}}"#;
+        let mut talk = Conversation::default();
+        let mut say = |talk: &mut Conversation, text: &str| {
+            let (id, text) = said(text);
+            talk.say(&id, &text)
+        };
+        say(&mut talk, "/a 一 二");
+        say(&mut talk, "三");
+        talk.take(&out("o1"));
+        assert_eq!(talk.unread(), ["/a 一 二", "三"]);
+        let changes = say(&mut talk, "/a 一 二");
+        assert_eq!(changes.len(), 4, "{changes:?}");
+        say(&mut talk, "三");
+        assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三"]);
+        // Something else was said instead.
+        talk.take(&out("o2"));
+        say(&mut talk, "四");
+        assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三", "> 四"]);
+        // It was in the middle of something.
+        talk.take(answer);
+        talk.take(&out("o3"));
+        assert_eq!(talk.unread(), [""; 0]);
+        say(&mut talk, "続けて");
+        assert_eq!(
+            words(&talk.items),
+            ["> [/a] 一 二", "> 三", "> 四", "b", "> 続けて"]
+        );
     }
 
     #[test]

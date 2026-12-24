@@ -1968,3 +1968,25 @@ test("has the box say which row is selected while there are any", async () => {
   expect(box().ariaMultiLine).toBe("true");
   expect(box().hasAttribute("aria-activedescendant")).toBe(false);
 });
+
+test("has the user sign in from the line that says so, as long as that came last", async () => {
+  const what: Item["what"] = {
+    type: "trouble",
+    ...trouble("Claude へのサインインが必要です。", { goesOn: "サインイン" }),
+  };
+  kept.a = [{ id: "1", at: null, what }];
+  await start();
+  const signIn = () => screen.queryByRole("button", { name: "サインイン" });
+  fireEvent.click(signIn()!);
+  await settle();
+  // Nothing tells of a page in the browser that the user closed.
+  fireEvent.click(signIn()!);
+  await settle();
+  expect(callsOf("go_on_with_bot")).toEqual([{ id: "a" }, { id: "a" }]);
+  expect(document.activeElement).toBe(box());
+  await now({ type: "working" }, true);
+  expect(signIn()).toBeNull();
+  await now({ type: "idle" }, false);
+  await changes({ type: "add", value: { item: answer("2", "はい"), before: null } });
+  expect(signIn()).toBeNull();
+});
