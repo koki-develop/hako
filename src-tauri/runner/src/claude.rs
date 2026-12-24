@@ -177,11 +177,14 @@ pub enum Answered {
     Done(String),
     /// Something went wrong that another answer may not run into.
     Failed(String),
-    /// Every answer runs into this for now: the plan of the user is used up, or
-    /// nobody is signed in.
+    /// Every answer runs into this for now: the plan of the user is used up,
+    /// nobody is signed in, or something else is with the account.
     Refused(String),
     /// The user stopped it.
     Stopped,
+    /// It is not one of the model: what a command of Claude Code says, or a hook
+    /// of the user that did not let it get to the model.
+    Not(String),
 }
 
 #[derive(Deserialize)]
@@ -285,12 +288,8 @@ fn read<'a, T: Deserialize<'a>>(line: &'a str) -> Option<T> {
 }
 
 impl Ending {
-    /// Nothing when it was no answer: a command of Claude Code, something that it
-    /// only read, or an answer that makes way for what the user said next.
+    /// Nothing when it makes way for what the user said next.
     fn answered(self) -> Option<Answered> {
-        if self.num_turns == 0 {
-            return None;
-        }
         if self
             .terminal_reason
             .is_some_and(|why| why.starts_with("aborted"))
@@ -302,9 +301,11 @@ impl Ending {
         } else {
             self.result
         };
-        Some(if !self.is_error {
+        Some(if self.num_turns == 0 {
+            Answered::Not(text)
+        } else if !self.is_error {
             Answered::Done(text)
-        } else if matches!(self.api_error_status, Some(401 | 429))
+        } else if matches!(self.api_error_status, Some(401..=403 | 429))
             || matches!(
                 self.api_error.as_deref(),
                 Some("usage_limit_reached" | "no_credential")

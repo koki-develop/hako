@@ -2,12 +2,13 @@
 //! nothing of how a Bot asks for something, which is in `mcp.rs`.
 //!
 //! A Bot does not wait for its workers. What a worker said last is kept here
-//! until the Bot is done with what it is at, and then has it answer again. It is
-//! not said to it earlier, as it would go with whatever the user takes back when
-//! they stop the Bot.
+//! until the Bot is done with what it is at, and then has it answer again. It
+//! comes earlier only with the answer of a tool, or with what the user says. By
+//! itself it would go with whatever the user takes back when they stop the Bot.
 //!
-//! A question of a worker is for the user, and the Bot cannot answer it. It only
-//! hears of one that still waits once the user writes to it.
+//! A question of a worker is for the user, and the Bot cannot answer it. It does
+//! not have the Bot answer, and only comes along with something else, while it
+//! still waits.
 
 use std::fmt::Write;
 use std::fs::{self, File};
@@ -34,6 +35,7 @@ const NOT_FOR_WORKERS: &str = "ScheduleWakeup,CronCreate,AskUserQuestion";
 /// would run into too. Neither goes on before the user says so.
 const CUT_OFF: &str = "cut off";
 const REFUSED: &str = "usage limit or signed out";
+const STOPPED: &str = "stopped by the user";
 
 /// How much may go with the answer of a tool, in characters. Claude Code puts a
 /// longer answer in a file.
@@ -75,13 +77,31 @@ struct Hand {
     /// Whether it is known where it works.
     placed: bool,
     since: Option<Instant>,
+    /// Whether the Bot said something that it has not answered.
+    owes: bool,
     /// How its answers ended, until it is done for now.
     answers: Vec<Answered>,
-    /// What the user said to it, and what the Bot said and it has not got to.
-    from_user: Vec<String>,
-    from_bot: Vec<(String, String)>,
+    /// What the user said to it since the Bot heard of it, and what the Bot said
+    /// and it has not got to.
+    said: Vec<Words>,
     /// What it is to hear once it runs.
-    waiting: Vec<(Option<Call>, String)>,
+    waiting: Vec<Words>,
+    /// The tools that wait until it does.
+    calls: Vec<Call>,
+}
+
+/// What was said to a worker.
+struct Words {
+    id: String,
+    text: String,
+    /// All of it, for Claude Code.
+    line: String,
+    /// It is of the Bot, or of the user.
+    of_bot: bool,
+    /// The tool it came with, when that waits for the worker to run.
+    call: Option<Call>,
+    /// Whether the worker got to it.
+    read: bool,
 }
 
 struct Reply {
@@ -134,7 +154,7 @@ impl Team {
             refused: false,
         };
         // They ran in a Hako Bots that is gone.
-        for worker in &workers.known {
+        for worker in workers.known.iter().filter(|worker| !worker.stopped) {
             let (state, text) = if worker.working || worker.cut_off {
                 (CUT_OFF, "It was in the middle of its work.")
             } else if worker.unread {
@@ -172,37 +192,63 @@ impl Team {
         worker: Option<u64>,
         line: String,
     ) -> bool {
-        let said = claude::said(&line).is_some();
+        let said = claude::said(&line);
         let Some(number) = worker else {
-            self.refused &= !said;
-            if said && self.is_free(conversations) {
-                self.write(conversations, false);
+            if said.is_some() {
+                self.refused = false;
+                // What it does not know yet comes before what the user says.
+                if self.letter.is_none() && is_open(conversations, &self.bot) {
+                    self.write(conversations, false);
+                }
             }
             return conversations.send(&self.bot, line);
         };
-        let name = self.name(number);
         let Some(at) = self.position(number) else {
             return false;
         };
-        let hand = &mut self.workers[at];
-        if hand.is.stopped {
+        let is = &self.workers[at].is;
+        if is.stopped {
             return false;
         }
-        let words = said.then(|| claude::words(&line));
-        let answered = claude::answered(&line);
-        if !conversations.send(&name, line.clone()) {
-            // Only what is said is worth a start, and only when there is a
-            // conversation to go on with.
-            if !said || !hand.is.begun {
-                return false;
+        let name = self.name(number);
+        let Some(id) = said else {
+            if let Some(question) = claude::answered(&line) {
+                self.forget_question(number, Some(&question));
             }
-            self.wake(conversations, at, None, line);
+            return conversations.send(&name, line);
+        };
+        let open = is_open(conversations, &name);
+        // It is only started when there is a conversation to go on with.
+        if !open && !is.begun {
+            return false;
         }
-        self.workers[at].from_user.extend(words);
-        if let Some(question) = answered {
-            self.forget_question(number, Some(&question));
+        let words = Words {
+            id,
+            text: claude::words(&line),
+            line,
+            of_bot: false,
+            call: None,
+            read: false,
+        };
+        if open {
+            self.say(conversations, at, words);
+        } else {
+            self.wake(conversations, at, words);
         }
         true
+    }
+
+    /// Says something to a worker that runs.
+    fn say(&mut self, conversations: &mut Conversations, at: usize, words: Words) {
+        let hand = &mut self.workers[at];
+        let name = name(&self.bot, hand.is.number);
+        conversations.send(&name, words.line.clone());
+        if words.of_bot {
+            hand.owes = true;
+            let (id, text) = (words.id.clone(), words.text.clone());
+            conversations.happened(&name, Event::Said { id, text });
+        }
+        hand.said.push(words);
     }
 
     /// Stops all workers, and starts none that were to be.
@@ -219,7 +265,7 @@ impl Team {
             None => self.hear_bot(conversations, news),
             Some(number) => {
                 if let Some(at) = self.position(number) {
-                    self.hear_worker(at, news);
+                    self.hear_worker(conversations, at, news);
                 }
             }
         }
@@ -235,6 +281,7 @@ impl Team {
             }
             let hand = &mut self.workers[at];
             hand.is.working = !hand.waiting.is_empty()
+                || !hand.calls.is_empty()
                 || conversation
                     .is_some_and(|at| at.is_running() && (!at.is_free() || at.has_background()));
         }
@@ -272,10 +319,12 @@ impl Team {
     fn hear_bot(&mut self, conversations: &mut Conversations, news: News) {
         let says = match news {
             News::Says(says) => says,
+            News::Started => return,
             News::Over(_) => {
                 self.tasks.clear();
                 for hand in &mut self.workers {
-                    hand.waiting.retain(|(call, _)| call.is_none());
+                    hand.waiting.retain(|words| !words.of_bot);
+                    hand.calls.clear();
                 }
                 let attached = mem::take(&mut self.attached);
                 self.put_back(
@@ -334,7 +383,8 @@ impl Team {
         self.tasks.retain(|(call, _)| call.id != *id);
         for hand in &mut self.workers {
             hand.waiting
-                .retain(|(call, _)| call.as_ref().is_none_or(|call| call.id != *id));
+                .retain(|words| words.call.as_ref().is_none_or(|call| call.id != *id));
+            hand.calls.retain(|call| call.id != *id);
         }
         let dropped = self.attached.extract_if(.., |(call, _)| call.id == *id);
         let replies = dropped.flat_map(|(_, replies)| replies).collect();
@@ -404,10 +454,7 @@ impl Team {
 
     fn tool(&mut self, conversations: &mut Conversations, call: Call, tool: Tool) {
         // It asks once more on its way out, and nothing may come of that.
-        if !conversations
-            .get(&self.bot)
-            .is_some_and(Conversation::is_open)
-        {
+        if !is_open(conversations, &self.bot) {
             return;
         }
         match tool {
@@ -431,43 +478,43 @@ impl Team {
     }
 
     fn message(&mut self, conversations: &mut Conversations, call: Call, at: usize, message: &str) {
-        let hand = &mut self.workers[at];
-        let name = name(&self.bot, hand.is.number);
+        let is = &self.workers[at].is;
+        let name = self.name(is.number);
         let conversation = conversations.get(&name);
-        let runs = conversation.is_some_and(Conversation::is_running);
-        if !runs && !hand.is.begun {
-            let why = "It never started. Start another one.".to_string();
-            return self.answer(conversations, call, Err(why));
-        }
-        let when = if !runs {
-            None
-        } else if conversation.is_some_and(Conversation::has_asked) {
-            Some("It waits for the user to answer a question, and reads this after that.")
-        } else if conversation.is_some_and(Conversation::is_free) {
-            Some("It reads this now.")
-        } else {
-            Some("It is at work, and reads this before its next step.")
-        };
         let id = uuid();
-        let line = claude::say(&id, message, true);
-        hand.from_bot.push((id.clone(), message.to_string()));
-        let text = message.to_string();
-        conversations.happened(&name, Event::Said { id, text });
-        match when {
-            Some(when) => {
-                conversations.send(&name, line);
-                self.answer(conversations, call, Ok(when.to_string()));
+        let mut words = Words {
+            line: claude::say(&id, message, true),
+            text: message.to_string(),
+            id,
+            of_bot: true,
+            call: None,
+            read: false,
+        };
+        if !conversation.is_some_and(Conversation::is_open) {
+            if is.begun {
+                words.call = Some(call);
+                self.wake(conversations, at, words);
+            } else {
+                let why = "It never started. Start another one.".to_string();
+                self.answer(conversations, call, Err(why));
             }
-            None => self.wake(conversations, at, Some(call), line),
+            return;
         }
+        let when = if conversation.is_some_and(Conversation::has_asked) {
+            "It waits for the user to answer a question, and reads this after that."
+        } else if conversation.is_some_and(Conversation::is_free) {
+            "It reads this now."
+        } else {
+            "It is at work, and reads this before its next step."
+        };
+        self.say(conversations, at, words);
+        self.answer(conversations, call, Ok(when.to_string()));
     }
 
     /// Ends a worker for good.
     fn end(&mut self, conversations: &mut Conversations, at: usize) -> String {
         let hand = &mut self.workers[at];
         hand.is.stopped = true;
-        hand.answers.clear();
-        hand.from_bot.clear();
         let is = hand.is.clone();
         let name = self.name(is.number);
         let mut text = format!("w{} was stopped.", is.number);
@@ -488,14 +535,16 @@ impl Team {
     /// Has a worker that does not run go on with its conversation, once it is
     /// known that its folder is still there: Claude Code would go on in another
     /// one without a word.
-    fn wake(&mut self, conversations: &Conversations, at: usize, call: Option<Call>, line: String) {
-        let hand = &mut self.workers[at];
-        hand.waiting.push((call, line));
-        if hand.waiting.len() == 1 {
-            let look = Look::Worker(hand.is.number);
-            let folder = hand.is.works_in.clone();
-            self.look(conversations, look, folder);
+    fn wake(&mut self, conversations: &Conversations, at: usize, words: Words) {
+        self.workers[at].waiting.push(words);
+        if self.workers[at].waiting.len() == 1 {
+            self.look_again(conversations, at);
         }
+    }
+
+    fn look_again(&self, conversations: &Conversations, at: usize) {
+        let is = &self.workers[at].is;
+        self.look(conversations, Look::Worker(is.number), is.works_in.clone());
     }
 
     /// Looks at a folder on a thread of its own: macOS may ask the user first
@@ -570,21 +619,26 @@ impl Team {
             })
         });
         let at = self.workers.len() - 1;
-        let name = self.name(number);
         let id = uuid();
-        let line = claude::say(&id, &task.prompt, true);
-        let text = task.prompt;
-        conversations.happened(&name, Event::Said { id, text });
-        match conversations.start(&name, &start) {
+        let words = Words {
+            line: claude::say(&id, &task.prompt, true),
+            text: task.prompt,
+            id,
+            of_bot: true,
+            call: None,
+            read: false,
+        };
+        match conversations.start(&self.name(number), &start) {
             Ok(()) => {
-                conversations.send(&name, line);
+                self.say(conversations, at, words);
                 format!(
                     "w{number} was started. Its reply comes to you as a message after your turn."
                 )
             }
             // Why goes with it.
             Err(event) => {
-                self.over(at, event);
+                self.workers[at].owes = true;
+                self.over(conversations, at, event);
                 format!("w{number} did not start.")
             }
         }
@@ -592,42 +646,42 @@ impl Team {
 
     /// Resumes a worker for what it is to hear.
     fn go_on(&mut self, conversations: &mut Conversations, at: usize, found: Result<bool, String>) {
-        let waiting = mem::take(&mut self.workers[at].waiting);
-        if waiting.is_empty() {
+        let is = &self.workers[at].is;
+        let name = self.name(is.number);
+        // It still stops. This is tried again once it is gone, as two Claude Codes
+        // in one conversation would mix it up.
+        if self.workers[at].waiting.is_empty() || conversations.is_running(&name) {
             return;
         }
-        let name = self.name(self.workers[at].is.number);
-        let is = &self.workers[at].is;
-        let session = is.sessions.last().cloned().unwrap_or_default();
-        let done = match found {
-            // Meanwhile, which a Bot can do at the same time.
-            _ if is.stopped => Err(format!("w{} was stopped.", is.number)),
-            Err(why) => {
-                let why = format!("It cannot go on, as its folder is gone. {why}");
-                let not_started = Event::NotStarted(NotStarted::Other(why.clone()));
-                conversations.happened(&name, not_started);
-                self.workers[at].from_bot.clear();
-                self.workers[at].from_user.clear();
-                Err(why)
-            }
-            Ok(_) => {
-                let start = self.start_of(&is.folder, Session::Resume(session), Vec::new());
-                match conversations.start(&name, &start) {
-                    Ok(()) => {
-                        for (_, line) in &waiting {
-                            conversations.send(&name, line.clone());
-                        }
-                        Ok("It goes on where it was, and reads this now.".to_string())
-                    }
-                    Err(event) => {
-                        self.over(at, event);
-                        Ok("It did not start.".to_string())
-                    }
-                }
-            }
+        let refused = if is.stopped {
+            Some(format!("w{} was stopped.", is.number))
+        } else if let Err(why) = found {
+            Some(format!("It cannot go on, as its folder is gone. {why}"))
+        } else {
+            None
         };
-        for call in waiting.into_iter().filter_map(|(call, _)| call) {
-            self.answer(conversations, call, done.clone());
+        let session = is.sessions.last().cloned().unwrap_or_default();
+        let start = self.start_of(&is.folder, Session::Resume(session), Vec::new());
+        let started = match refused {
+            Some(why) => {
+                let why = NotStarted::Other(why);
+                conversations.happened(&name, Event::NotStarted(why.clone()));
+                Err(reason(why))
+            }
+            None => conversations.start(&name, &start).map_err(why_over),
+        };
+        for mut words in mem::take(&mut self.workers[at].waiting) {
+            let call = words.call.take();
+            match (&started, call) {
+                // It is answered once it is known whether the conversation is
+                // still there.
+                (Ok(()), call) => {
+                    self.workers[at].calls.extend(call);
+                    self.say(conversations, at, words);
+                }
+                (Err(why), Some(call)) => self.answer(conversations, call, Err(why.clone())),
+                (Err(_), None) => {}
+            }
         }
     }
 
@@ -677,10 +731,22 @@ impl Team {
         }
     }
 
-    fn hear_worker(&mut self, at: usize, news: News) {
+    fn hear_worker(&mut self, conversations: &mut Conversations, at: usize, news: News) {
         let hand = &mut self.workers[at];
         match news {
-            News::Over(event) => self.over(at, event),
+            News::Started => {
+                for call in mem::take(&mut hand.calls) {
+                    let done = "It goes on where it was, and reads this now.".to_string();
+                    self.answer(conversations, call, Ok(done));
+                }
+            }
+            News::Over(event) => {
+                self.over(conversations, at, event);
+                // It was said while it stopped.
+                if !self.workers[at].waiting.is_empty() {
+                    self.look_again(conversations, at);
+                }
+            }
             News::Says(Says::Is(state)) => hand.is_at_work(state == State::Running),
             News::Says(Says::Has { session, folder }) => {
                 // The commands it runs can go to another one later.
@@ -693,7 +759,15 @@ impl Team {
             }
             News::Says(Says::Began(id)) => {
                 hand.is.begun = true;
-                hand.from_bot.retain(|(said, _)| *said != id);
+                hand.said.retain_mut(|words| {
+                    words.read |= words.id == id;
+                    !(words.of_bot && words.read)
+                });
+            }
+            // The user took it back.
+            News::Says(Says::Dropped(id)) => {
+                hand.said
+                    .retain(|words| words.of_bot || words.read || words.id != id);
             }
             News::Says(Says::Answered(answered)) => hand.answers.push(answered),
             News::Says(Says::Asks(id, what)) => {
@@ -716,52 +790,77 @@ impl Team {
 
     /// A worker is done for now, and what it said is for the Bot.
     fn done(&mut self, at: usize, background: bool) {
-        let answers = mem::take(&mut self.workers[at].answers);
+        let hand = &mut self.workers[at];
+        let (not, answers): (Vec<_>, Vec<_>) = mem::take(&mut hand.answers)
+            .into_iter()
+            .partition(|answered| matches!(answered, Answered::Not(_)));
+        let mut text = words(&answers);
         let (state, wakes) = match answers.last() {
-            None => return,
             Some(Answered::Done(_)) => ("done", true),
             Some(Answered::Failed(_)) => ("failed", true),
             Some(Answered::Refused(_)) => (REFUSED, false),
-            Some(Answered::Stopped) => ("stopped by the user", false),
+            Some(Answered::Stopped) => (STOPPED, false),
+            // The Bot waits for it, and there will be no more: the user took back
+            // what the Bot said, or it did not get to the model.
+            _ if !hand.owes => return,
+            _ if hand.said.iter().any(|words| words.of_bot) => (STOPPED, false),
+            _ => {
+                text = words(&not);
+                ("failed", true)
+            }
         };
-        let number = self.workers[at].is.number;
-        self.reply(number, state, &words(&answers), wakes, background);
+        let number = hand.is.number;
+        self.reply(number, state, &text, wakes, background);
     }
 
     /// A worker ended, or did not start.
-    fn over(&mut self, at: usize, event: Event) {
+    fn over(&mut self, conversations: &mut Conversations, at: usize, event: Event) {
         let hand = &mut self.workers[at];
         hand.is_at_work(false);
         let answers = mem::take(&mut hand.answers);
+        let calls = mem::take(&mut hand.calls);
         let number = hand.is.number;
-        // Only the user waits for it, and sees why.
-        let for_user = hand.is.begun && hand.from_bot.is_empty();
-        let (begun, stopped) = (hand.is.begun, hand.is.stopped);
         self.forget_question(number, None);
-        if stopped {
+        let hand = &mut self.workers[at];
+        if hand.is.stopped {
+            for call in calls {
+                self.answer(conversations, call, Err(format!("w{number} was stopped.")));
+            }
             return;
         }
         match event {
-            Event::NotStarted(why) => {
-                if !begun {
-                    self.workers[at].from_bot.clear();
-                }
-                self.reply(number, "not started", &reason(why), !for_user, false);
-            }
             Event::Ended(Ended {
                 asked,
                 cut_off,
                 background,
                 status,
                 error,
-            }) if cut_off || background || !answers.is_empty() => {
+            }) => {
+                for call in calls {
+                    self.answer(conversations, call, Err("It was stopped.".to_string()));
+                }
+                if !(cut_off || background || !answers.is_empty()) {
+                    return;
+                }
                 let mut text = words(&answers);
                 if !asked {
                     let _ = write!(text, "\nClaude Code ended by itself: {status}\n{error}");
                 }
                 self.reply(number, CUT_OFF, text.trim(), !asked, false);
             }
-            _ => {}
+            event => {
+                let why = why_over(event);
+                // The tools tell of it, and the user sees it where they wrote.
+                let owes = mem::take(&mut hand.owes) && calls.is_empty();
+                hand.said.retain(|words| !words.of_bot);
+                for call in calls {
+                    let why = format!("It did not go on. {why}\nStart another one instead.");
+                    self.answer(conversations, call, Err(why));
+                }
+                if owes {
+                    self.reply(number, "not started", &why, true, false);
+                }
+            }
         }
     }
 
@@ -778,12 +877,14 @@ impl Team {
         if background {
             notes.push("A command it started still runs.".to_string());
         }
-        for said in hand.from_user.drain(..) {
-            notes.push(format!("The user wrote to it: {said}"));
+        for Words { of_bot, text, .. } in hand.said.drain(..) {
+            notes.push(if of_bot {
+                format!("It did not read this of yours: {text}")
+            } else {
+                format!("The user wrote to it: {text}")
+            });
         }
-        for (_, said) in hand.from_bot.drain(..) {
-            notes.push(format!("It did not read this of yours: {said}"));
-        }
+        hand.owes = false;
         self.replies.push(Reply {
             worker: number,
             question: None,
@@ -895,10 +996,11 @@ impl Hand {
             },
             placed: true,
             since: None,
+            owes: false,
             answers: Vec::new(),
-            from_user: Vec::new(),
-            from_bot: Vec::new(),
+            said: Vec::new(),
             waiting: Vec::new(),
+            calls: Vec::new(),
         }
     }
 
@@ -909,6 +1011,11 @@ impl Hand {
             self.is.worked += u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX);
         }
     }
+}
+
+/// Whether what is sent there is taken.
+fn is_open(conversations: &Conversations, name: &str) -> bool {
+    conversations.get(name).is_some_and(Conversation::is_open)
 }
 
 fn name(bot: &str, number: u64) -> String {
@@ -926,8 +1033,10 @@ fn in_repository(folder: &Path) -> Result<bool, String> {
     if !folder.is_absolute() {
         return Err(format!("{} is not an absolute path.", folder.display()));
     }
-    fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    Ok(folder.ancestors().any(|at| at.join(".git").exists()))
+    let real = fs::read_dir(folder)
+        .and_then(|_| folder.canonicalize())
+        .map_err(|error| format!("{}: {error}", folder.display()))?;
+    Ok(real.ancestors().any(|at| at.join(".git").exists()))
 }
 
 /// All that a worker said in its answers.
@@ -935,13 +1044,23 @@ fn words(answers: &[Answered]) -> String {
     answers
         .iter()
         .filter_map(|answered| match answered {
-            Answered::Done(text) | Answered::Failed(text) | Answered::Refused(text) => {
-                Some(text.trim())
-            }
+            Answered::Done(text)
+            | Answered::Failed(text)
+            | Answered::Refused(text)
+            | Answered::Not(text) => Some(text.trim()),
             Answered::Stopped => None,
         })
+        .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// Why a worker did not start.
+fn why_over(event: Event) -> String {
+    match event {
+        Event::NotStarted(why) => reason(why),
+        _ => String::new(),
+    }
 }
 
 fn reason(why: NotStarted) -> String {

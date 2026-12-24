@@ -13,11 +13,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use hako_runner::messages::{Ask, Event, INITIALIZED, NotStarted, Session, Start, Workers};
+use hako_runner::messages::{Ask, Event, INITIALIZED, NotStarted, Session, Start, Worker, Workers};
 use serde_json::{Value, json};
 
 use crate::host::{Host, ID, LIMIT};
-use crate::workers::Hako;
+use crate::workers::{Hako, worker};
 
 /// What Claude Code asked the model so far.
 type Asked = Arc<Mutex<Vec<Value>>>;
@@ -591,5 +591,51 @@ fn keeps_what_a_worker_said_when_the_bot_is_stopped() {
     assert!(
         text.contains("who is there?") && !text.contains("<worker id"),
         "{text}"
+    );
+}
+
+/// Which is while its worktree is made, too.
+#[test]
+#[ignore = "needs Claude Code"]
+fn hears_of_a_worker_that_was_stopped_before_it_began() {
+    let (host, start, asked) = team(true);
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run sleep 60");
+    host.event("said", "bot/w1", |event| {
+        matches!(event, Event::Said { .. }).then_some(())
+    });
+    let line = json!({"type": "control_request", "request_id": "1",
+        "request": {"subtype": "interrupt", "cancel_queued": true}});
+    let line = line.to_string();
+    host.ask_in("bot/w1", Ask::Send { line });
+    host.line("bot", r#""num_turns":0"#);
+    host.say(B, "how is it?");
+    asked_with(&asked, "stopped by the user");
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_so_when_there_is_no_worker_to_go_on_with() {
+    let (host, start, _) = team(false);
+    let gone = Worker {
+        sessions: vec![B.into()],
+        ..worker(&host, 1)
+    };
+    let start = Start {
+        workers: start.workers.map(|workers| Workers {
+            known: vec![gone],
+            ..workers
+        }),
+        ..start
+    };
+    host.ask(Ask::Start(start));
+    host.say(
+        A,
+        r#"use mcp__hako__message_worker {"worker":"w1","message":"go on"}"#,
+    );
+    let line = host.line("bot", "tool_result").to_string();
+    assert!(
+        line.contains("No conversation found") && line.contains("Start another"),
+        "{line}"
     );
 }

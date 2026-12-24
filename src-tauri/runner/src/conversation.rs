@@ -17,6 +17,8 @@ pub struct Conversation {
 
 /// What there is to know of a conversation, besides what is told of it.
 pub enum News {
+    /// It read its settings, and gets what is sent to it.
+    Started,
     Says(Says),
     /// It ended, or did not start.
     Over(Event),
@@ -162,10 +164,7 @@ impl Conversation {
     /// what else there is to know.
     pub fn came(&mut self, output: Output) -> (Option<What>, Option<News>) {
         match output {
-            Output::Line(line) => {
-                let (what, says) = self.line(line);
-                (what, says.map(News::Says))
-            }
+            Output::Line(line) => self.line(line),
             Output::Closed(error) => match self.closed(error) {
                 Some(event) => (Some(self.happened(event.clone())), Some(News::Over(event))),
                 None => (None, None),
@@ -173,14 +172,18 @@ impl Conversation {
         }
     }
 
-    fn line(&mut self, line: String) -> (Option<What>, Option<Says>) {
+    fn line(&mut self, line: String) -> (Option<What>, Option<News>) {
         let Some(run) = &mut self.run else {
             return (None, None);
         };
         let says = match Says::read(&line) {
-            Some(Says::Settings(settings)) => return (self.settings(settings), None),
+            Some(Says::Settings(settings)) => {
+                let started = self.settings(settings);
+                let news = started.is_some().then_some(News::Started);
+                return (started, news);
+            }
             Some(Says::AsksHako(id, message)) => {
-                return (None, Some(Says::AsksHako(id, message)));
+                return (None, Some(News::Says(Says::AsksHako(id, message))));
             }
             says => says,
         };
@@ -188,7 +191,7 @@ impl Conversation {
             && let Some(at) = run.answered.iter().position(|answered| *answered == id)
         {
             run.answered.swap_remove(at);
-            return (None, Some(Says::GotAnswer(id)));
+            return (None, Some(News::Says(Says::GotAnswer(id))));
         }
         let numbered = self.kept.add(Event::Output { line });
         match &says {
@@ -201,7 +204,7 @@ impl Conversation {
             Some(Says::TakesBack(id)) => run.unanswered.retain(|(asked, _)| asked != id),
             _ => {}
         }
-        (Some(What::Happened(numbered)), says)
+        (Some(What::Happened(numbered)), says.map(News::Says))
     }
 
     fn settings(&mut self, settings: Result<Vec<Unread>, String>) -> Option<What> {

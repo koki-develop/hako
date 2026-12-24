@@ -4,13 +4,15 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Deref;
+use std::os::unix::fs::symlink;
+use std::time::{Duration, Instant};
 
 use hako_runner::messages::{
     Ask, Ended, Event, Message, NotStarted, Session, Start, What, Worker, Workers,
 };
 use serde_json::{Value, json};
 
-use crate::host::Host;
+use crate::host::{Host, LIMIT};
 
 /// A worker that answers each time with what it was told.
 const ECHO: &str = r#"settings; echo "$@" >>arguments; pwd >>started
@@ -169,7 +171,7 @@ fn line(event: &Event) -> Option<Value> {
     serde_json::from_str(line).ok()
 }
 
-fn worker(host: &Host, number: u64) -> Worker {
+pub fn worker(host: &Host, number: u64) -> Worker {
     Worker {
         number,
         title: format!("t{number}"),
@@ -380,6 +382,10 @@ fn only_lets_the_bot_know_of_what_it_would_run_into_too() {
             "usage limit or signed out",
             r#"result '"is_error":true,"api_error_status":401,"result":"no"'"#,
         ),
+        (
+            "usage limit or signed out",
+            r#"result '"is_error":true,"api_error_status":402,"result":"no"'"#,
+        ),
     ] {
         let host = Hako::with(
             &[("a", &format!("settings; hears; {does}; state idle; stay"))],
@@ -413,6 +419,44 @@ fn has_the_bot_answer_when_a_worker_failed_ended_or_did_not_start() {
         assert!(text.contains(says) && wakes, "{text}");
         assert_eq!(text.contains("Ask the user"), state == "cut off");
     }
+}
+
+/// The user stops it before it began, or a hook of theirs does not let it.
+#[test]
+fn tells_the_bot_when_a_worker_did_not_get_to_what_it_was_told() {
+    let host = Hako::with(
+        &[(
+            "a",
+            r#"settings; read -r line; id=${line#*'"uuid":"'}; id=${id%%'"'*}
+            state running; lifecycle "$id" cancelled; state idle; stay"#,
+        )],
+        &format!("answers ok; {LISTENS}"),
+    );
+    let (text, wakes) = host.letter();
+    assert!(text.contains("stopped by the user") && !wakes, "{text}");
+    assert!(text.contains("did not read this of yours: do it"), "{text}");
+
+    let not =
+        r#"say '{"type":"result","is_error":false,"num_turns":0,"result":"blocked"}'; state idle"#;
+    let host = Hako::with(
+        &[(
+            "a",
+            &format!("settings; hears; {not}; hears; {not}; hears; answers ''; stay"),
+        )],
+        &format!("answers ok; {LISTENS}"),
+    );
+    let (text, wakes) = host.letter();
+    assert!(text.contains("state=\"failed\"") && wakes, "{text}");
+    assert!(text.contains("\nblocked\n"), "{text}");
+    // What the user has it do is not for the Bot, until it answers.
+    host.say_to("bot/w1", "u2", "/cost");
+    host.say_to("bot/w1", "u3", "go");
+    let (text, _) = host.letter();
+    assert!(
+        text.contains("/cost") && !text.contains("blocked"),
+        "{text}"
+    );
+    assert!(text.ends_with("go</note>\n\n</worker>"), "{text}");
 }
 
 /// A worker that asks first.
@@ -452,6 +496,7 @@ fn tells_the_bot_of_a_question_only_once_the_user_writes_to_it() {
 fn does_not_tell_the_bot_of_a_question_that_was_answered_and_answers_it_once() {
     let host = Hako::with(&[("a", ASKS)], &format!("answers ok\n{LISTENS}"));
     host.line("bot/w1", "requires_action");
+    std::thread::sleep(Duration::from_millis(1500));
     // The user can see it in two places.
     allow(&host, "allow");
     allow(&host, "deny");
@@ -461,12 +506,55 @@ fn does_not_tell_the_bot_of_a_question_that_was_answered_and_answers_it_once() {
         text.contains("\ndone\n") && !text.contains("waiting"),
         "{text}"
     );
+    // It was not at work while it waited.
+    assert!(host.workers(|all| !all[0].working && all[0].begun)[0].worked < 1400);
     host.say_to("bot/w1", "u2", "and?");
     let more = host.event("bot/w1", "bot/w1", |event| match event {
         Event::Output { line } if line.starts_with("more") => Some(line.clone()),
         _ => None,
     });
     assert!(more.contains("and?"), "{more}");
+}
+
+#[test]
+fn does_not_tell_the_bot_of_a_question_that_is_gone() {
+    for then in [
+        r#"say '{"type":"control_cancel_request","request_id":"q1"}'; answers end"#,
+        "echo end >&2; exit 1",
+    ] {
+        let asks = ASKS.split("state requires_action").next().unwrap();
+        let host = Hako::with(
+            &[("a", &format!("{asks} awaits ../go; {then}; stay"))],
+            &format!("answers ok\n{LISTENS}"),
+        );
+        host.line("bot/w1", "can_use_tool");
+        host.write("go", "");
+        let (text, _) = host.letter();
+        assert!(text.contains("end") && !text.contains("waiting"), "{text}");
+    }
+}
+
+#[test]
+fn tells_the_bot_of_a_question_also_when_it_is_at_work() {
+    let more = r#"calls message_worker '{"worker":"w1","message":"more"}'"#;
+    let host = Hako::with(
+        &[("a", ASKS)],
+        &format!("awaits go; {more}; answers ok; hears; answers ok; {LISTENS}"),
+    );
+    host.told();
+    host.line("bot/w1", "requires_action");
+    host.write("go", "");
+    let (text, _) = host.told();
+    assert!(text.starts_with("It waits for the user"), "{text}");
+    assert!(text.contains("state=\"waiting for the user\""), "{text}");
+
+    let host = Hako::with(&[("a", ASKS)], &format!("awaits go; answers ok; {LISTENS}"));
+    host.line("bot/w1", "requires_action");
+    host.say("u2", "how is it going?");
+    host.is_heard("bot");
+    host.write("go", "");
+    assert!(host.letter().0.contains("waiting for the user"));
+    host.line("bot", "how is it going?");
 }
 
 #[test]
@@ -531,6 +619,7 @@ fn hands_on_what_waits_with_the_answer_of_a_tool_once() {
     let (text, _) = host.told();
     assert!(text.starts_with("It reads this now.\n\n<worker"), "{text}");
     assert!(text.contains("answer 1"), "{text}");
+    host.workers(|all| !all[0].unread);
     let (text, _) = host.letter();
     assert!(
         !text.contains("answer 1") && text.contains("answer 2"),
@@ -676,11 +765,14 @@ fn puts_a_worker_in_a_worktree_of_its_own_unless_it_is_told_not_to() {
     host.write("repository/.git/x", "");
     host.write("repository/sub/claude.sh", ECHO);
     host.write("plain/claude.sh", ECHO);
+    symlink("repository/sub", host.folder().join("link")).unwrap();
     let mut script = String::from("settings; hears\n");
     for (folder, in_place) in [
         ("repository/sub", false),
         ("repository/sub", true),
         ("plain", false),
+        ("link", false),
+        ("repository/../plain", false),
     ] {
         let task = json!({"title": "x", "folder": host.folder().join(folder), "prompt": "x",
             "in_place": in_place});
@@ -693,7 +785,7 @@ fn puts_a_worker_in_a_worktree_of_its_own_unless_it_is_told_not_to() {
     )));
     host.say("u1", "go");
 
-    let all = host.workers(|all| all.len() == 3 && all.iter().all(|is| is.begun && !is.working));
+    let all = host.workers(|all| all.len() == 5 && all.iter().all(|is| is.begun && !is.working));
     let sub = host.folder().join("repository/sub");
     let apart = &all[0].works_in;
     assert_eq!(all[0].folder, sub);
@@ -701,6 +793,8 @@ fn puts_a_worker_in_a_worktree_of_its_own_unless_it_is_told_not_to() {
     assert!(apart.starts_with(&sub) && name.starts_with("hako-") && name.len() == 13);
     assert_eq!(all[1].works_in, sub);
     assert_eq!(all[2].works_in, host.folder().join("plain"));
+    assert_ne!(all[3].works_in, all[3].folder);
+    assert!(!all[4].works_in.to_string_lossy().contains("worktrees"));
 }
 
 #[test]
@@ -818,7 +912,10 @@ fn answers_also_when_the_worker_is_stopped_at_the_same_time() {
         r#"settings; hears; {calls}
         while read -r answer; do say "{{\"type\":\"told\",\"answer\":$answer}}"; done"#
     );
-    host.write("a/claude.sh", "settings; stay");
+    host.write(
+        "a/claude.sh",
+        "echo x >>starts; trap 'echo x >>ends; exit' TERM; settings; while :; do sleep 0.05; done",
+    );
     let known = numbers.map(|n| worker(&host, n)).collect();
     host.ask(Ask::Start(bot(&host, &script, known)));
     host.say("u1", "go");
@@ -829,6 +926,12 @@ fn answers_also_when_the_worker_is_stopped_at_the_same_time() {
         let of_it = answers.iter().filter(|text| text.contains(&stopped(n)));
         assert!(of_it.count() > 0, "{answers:?}");
     }
+    // None goes on after it was stopped.
+    let since = Instant::now();
+    while host.read("a/starts") != host.read("a/ends") {
+        assert!(since.elapsed() < LIMIT, "one still runs");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Of a Hako Bots that is gone.
@@ -837,6 +940,7 @@ fn says_what_became_of_the_workers_before_anything_else() {
     let host = Hako::new();
     let known = vec![
         Worker {
+            title: "t \"1\" & <x>\n".into(),
             working: true,
             unread: true,
             ..worker(&host, 1)
@@ -845,7 +949,13 @@ fn says_what_became_of_the_workers_before_anything_else() {
             unread: true,
             ..worker(&host, 2)
         },
-        worker(&host, 4),
+        // On its way out, and with something that was never heard.
+        Worker {
+            working: true,
+            unread: true,
+            stopped: true,
+            ..worker(&host, 4)
+        },
     ];
     host.write("a/claude.sh", ECHO);
     let script = format!(
@@ -862,11 +972,142 @@ fn says_what_became_of_the_workers_before_anything_else() {
     );
     let (text, wakes) = host.letter();
     assert!(!wakes);
-    assert!(text.contains("title=\"t1\" state=\"cut off\""), "{text}");
+    assert!(
+        text.contains("title=\"t &quot;1&quot; &amp; &lt;x> \" state=\"cut off\""),
+        "{text}"
+    );
     assert!(text.contains("title=\"t2\" state=\"reply lost\""), "{text}");
     assert!(!text.contains("t4"), "{text}");
     // No number is used twice.
     assert!(host.told().0.starts_with("w5 was started"));
+}
+
+/// It takes a moment to stop, and two at once would mix up the conversation.
+#[test]
+fn does_not_go_on_with_a_worker_before_the_last_one_is_gone() {
+    let host = Hako::with(
+        &[(
+            "a",
+            r#"trap 'sleep 0.5; echo gone >>log; exit' TERM; settings; echo "start $*" >>log
+            hears; answers ok; read -r line || :; answers more; while :; do sleep 0.05; done"#,
+        )],
+        r#"answers ok; hears; answers ok; hears; calls message_worker '{"worker":"w1","message":"of the Bot"}'
+        answers ok; while hears; do answers ok; done"#,
+    );
+    host.told();
+    host.letter();
+    host.ask_in("bot/w1", Ask::Stop);
+    host.say_to("bot/w1", "u2", "of the user");
+    host.say("u3", "tell it");
+
+    let (text, error) = host.told();
+    assert!(text.starts_with("It goes on") && !error, "{text}");
+    host.line("bot/w1", "of the user");
+    let log = host.read("a/log");
+    let log: Vec<&str> = log.lines().collect();
+    assert!(
+        log[0].contains("--session-id") && log[1] == "gone",
+        "{log:?}"
+    );
+    assert!(log[2].contains("--resume") && log.len() == 3, "{log:?}");
+}
+
+/// Claude Code deletes it after some time.
+#[test]
+fn says_so_when_the_conversation_of_a_worker_is_gone() {
+    let host = Hako::new();
+    host.write("a/claude.sh", "echo 'No conversation found' >&2; exit 1");
+    let script = format!(
+        r#"settings; hears; calls message_worker '{{"worker":"w1","message":"more"}}'; answers ok
+        {LISTENS}"#
+    );
+    let known = vec![worker(&host, 1)];
+    host.ask(Ask::Start(bot(&host, &script, known)));
+    host.say("u1", "go");
+    let (text, error) = host.told();
+    assert!(text.contains("No conversation found") && error, "{text}");
+    assert!(text.contains("Start another one"), "{text}");
+
+    // The user sees it where they wrote.
+    host.say_to("bot/w1", "u2", "more");
+    for _ in 0..2 {
+        host.event("ends", "bot/w1", |event| {
+            matches!(event, Event::NotStarted(_)).then_some(())
+        });
+    }
+    host.say("u3", "hello");
+    host.line("bot", "hello");
+    let messages = format!("{:?}", host.messages.borrow());
+    assert!(!messages.contains("not started"), "{messages}");
+}
+
+#[test]
+fn starts_several_workers_at_once() {
+    let host = Hako::new();
+    let mut calls = String::new();
+    for id in ["x", "y", "z"] {
+        let task = json!({"title": id, "folder": host.folder().join(id), "prompt": id});
+        let message = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "start_worker", "arguments": task}});
+        let call = json!({"type": "control_request", "request_id": id,
+            "request": {"subtype": "mcp_message", "server_name": "hako", "message": message}});
+        calls.push_str(&format!("say '{call}'\n"));
+        host.write(&format!("{id}/claude.sh"), ECHO);
+    }
+    let script = format!(
+        r#"settings; hears; {calls}
+        while read -r answer; do say "{{\"type\":\"told\",\"answer\":$answer}}"; done"#
+    );
+    host.ask(Ask::Start(bot(&host, &script, Vec::new())));
+    host.say("u1", "go");
+    let mut answers = [(); 3].map(|()| host.told().0);
+    answers.sort();
+    for (answer, name) in answers.iter().zip(["w1", "w2", "w3"]) {
+        assert!(
+            answer.starts_with(&format!("{name} was started")),
+            "{answer}"
+        );
+    }
+}
+
+/// By Hako, and not by its Bot.
+#[test]
+fn only_lets_the_bot_know_of_a_worker_that_was_stopped() {
+    let host = Hako::with(
+        &[("a", "settings; hears; exec sleep 60")],
+        &format!("answers ok; {LISTENS}"),
+    );
+    host.line("bot/w1", "started");
+    host.ask_in("bot/w1", Ask::Stop);
+    let (text, wakes) = host.letter();
+    assert!(text.contains("state=\"cut off\"") && !wakes, "{text}");
+}
+
+/// While it was said to the Bot, or came with the answer of a tool.
+#[test]
+fn keeps_what_a_bot_got_that_ended_at_once() {
+    let more = json!({"jsonrpc": "2.0", "id": "y", "method": "tools/call", "params":
+        {"name": "message_worker", "arguments": {"worker": "w1", "message": "more"}}});
+    for then in [
+        "answers ok; read -r _; exit 1".to_string(),
+        format!("awaits go; asks_hako y '{more}'; exit 1"),
+    ] {
+        let host = Hako::with(
+            &[("a", "settings; hears; answers first; hears; stay")],
+            &then,
+        );
+        host.workers(|all| all[0].unread);
+        host.write("go", "");
+        host.ended("bot");
+
+        host.ask(Ask::Start(bot(
+            &host,
+            &format!("settings; {LISTENS}"),
+            Vec::new(),
+        )));
+        let (text, wakes) = host.letter();
+        assert!(text.contains("\nfirst\n") && !wakes, "{text}");
+    }
 }
 
 #[test]
@@ -933,6 +1174,59 @@ fn stops_the_workers_with_their_bot() {
         host.ask(Ask::Stop);
         assert!(host.ended("bot/w1").asked);
     }
+}
+
+/// One that is to go on, once it has stopped, and one that the Bot asks for on
+/// its way out.
+#[test]
+fn starts_no_worker_once_the_bot_is_to_stop() {
+    let host = Hako::new();
+    let task = json!({"title": "b", "folder": host.folder().join("b"), "prompt": "x"});
+    let message = json!({"jsonrpc": "2.0", "id": "b", "method": "tools/call",
+        "params": {"name": "start_worker", "arguments": task}});
+    let call = json!({"type": "control_request", "request_id": "b",
+        "request": {"subtype": "mcp_message", "server_name": "hako", "message": message}});
+    host.write("call", &format!("{call}\n"));
+    host.write("b/claude.sh", "touch ../started");
+    host.write(
+        "a/claude.sh",
+        "trap 'sleep 0.5; exit' TERM; echo x >>starts; settings; hears; answers ok
+        while :; do sleep 0.05; done",
+    );
+    let script = format!(
+        "trap 'cat call; sleep 1; exit' TERM; settings; hears\n{}answers ok; hears; answers ok
+        while :; do sleep 0.05; done",
+        starts(&host, "a")
+    );
+    host.ask(Ask::Start(bot(&host, &script, Vec::new())));
+    host.say("u1", "go");
+    host.letter();
+    host.ask_in("bot/w1", Ask::Stop);
+    host.say_to("bot/w1", "u2", "more");
+    host.ask(Ask::Stop);
+
+    host.ended("bot");
+    host.is_heard("bot");
+    assert!(!host.folder().join("started").exists());
+    assert_eq!(host.read("a/starts"), "x\n");
+}
+
+/// The user takes back what they said before the worker got to it.
+#[test]
+fn does_not_tell_the_bot_what_the_worker_was_not_told() {
+    let host = Hako::with(
+        &[(
+            "a",
+            r#"settings; hears; awaits ../go; lifecycle u2 cancelled; answers done; stay"#,
+        )],
+        &format!("answers ok; {LISTENS}"),
+    );
+    host.line("bot/w1", "started");
+    host.say_to("bot/w1", "u2", "never mind");
+    host.is_heard("bot/w1");
+    host.write("go", "");
+    let (text, _) = host.letter();
+    assert!(!text.contains("never mind"), "{text}");
 }
 
 #[test]
