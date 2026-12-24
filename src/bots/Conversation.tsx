@@ -3,7 +3,7 @@ import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useS
 import { type Item, outputOfStep, type Part } from "./backend";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
-import { NOTHING_OPEN, type Opened, partsOf } from "./past";
+import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Steps } from "./Steps";
 import { lastAnswer, type Talk } from "./talk";
 import { workOf } from "./work";
@@ -79,9 +79,13 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
 
   // What is opened stays where it is, and goes on below.
   const [opened, setOpened] = useState(NOTHING_OPEN);
-  const open = (opened: Opened) => {
+  const onOpened = (opened: Opened | ((opened: Opened) => Opened)) => {
     follows.current = false;
     setOpened(opened);
+  };
+  const onOpen = async (step: string) => {
+    const output = await outputOfStep(talk.bot, step);
+    if (output) onOpened((opened) => openedOne(opened, step, output));
   };
 
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
@@ -99,14 +103,14 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
       <div className="column" ref={column} style={{ paddingBottom: covered }}>
         {parts.map((part) =>
           part.type === "item" ? (
-            <Shown key={part.item.id} item={part.item} name={name} />
+            <Shown key={part.id} item={part.item} name={name} />
           ) : (
             <Steps
-              key={part.steps[0].id}
+              key={part.id}
               steps={part.steps}
               opened={opened}
-              onOpened={open}
-              onOutput={(step) => outputOfStep(talk.bot, step)}
+              onOpened={onOpened}
+              onOpen={onOpen}
             />
           ),
         )}

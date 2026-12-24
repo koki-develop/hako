@@ -30,7 +30,8 @@ function known(tool: Tool, before: Item[]): Tool {
   if (tool.type !== "write") return tool;
   const { path } = tool;
   const isThere = before.some(({ what }) => {
-    return what.type === "step" && "path" in what.tool && what.tool.path === path;
+    if (what.type !== "step" || what.end?.outcome !== "done") return false;
+    return "path" in what.tool && what.tool.path === path;
   });
   return isThere ? { type: "edit", path } : tool;
 }

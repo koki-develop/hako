@@ -262,45 +262,71 @@ test("opens what was done, and what came out of it", async () => {
   };
   outputs.run = { type: "text", value: "ok\n" };
   outputs.long = { type: "text", value: "" };
+  const at = "2026-12-24T00:00:00Z";
   kept.a = [
-    step("read", { type: "read", path: "/a.md" }, { output: false }),
+    { ...step("read", { type: "read", path: "/a.md" }, { output: false }), at },
     step("edit", { type: "edit", path: "/a/tray.rs" }, { added: 1, removed: 1 }),
-    step("run", { type: "run", command: "cargo test" }, { outcome: "failed" }),
+    step(
+      "run",
+      { type: "run", command: "cargo test" },
+      { outcome: "failed", at: "2026-12-24T00:02:00Z" },
+    ),
+    step("stopped", { type: "run", command: "sleep 9" }, { outcome: "stopped", output: false }),
   ];
   await start();
   const line = screen.getByRole("button", { expanded: false });
-  expect(line.textContent).toBe("tray.rsを編集し、1件のコマンドを実行しました+1−11件失敗しました");
+  expect(line.textContent).toBe(
+    "tray.rsを編集し、2件のコマンドを実行しました +1 −1 1件失敗しました  2分",
+  );
   fireEvent.click(line);
   // After the two Bots.
-  const said = () =>
-    screen
-      .getAllByRole("listitem")
-      .slice(2)
-      .map((item) => item.textContent);
+  const said = () => {
+    const items = screen.getAllByRole("listitem").slice(2);
+    return items.map((item) => item.textContent.replace(/ +/g, " ").trim());
+  };
   expect(said()).toEqual([
     "a.mdを読み取りました",
-    "tray.rsを編集しました+1−1",
-    "cargo test失敗しました",
+    "tray.rsを編集しました +1 −1",
+    "cargo test 失敗しました",
+    "sleep 9 停止しました",
   ]);
-  expect(screen.queryByRole("button", { name: /a\.md/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /a\.md|sleep/ })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /^tray\.rsを編集しました/ }));
   fireEvent.click(screen.getByRole("button", { name: /^cargo test/ }));
   await settle();
-  expect(said()[1]).toBe("tray.rsを編集しました+1−13−a3+b");
+  expect(said()[1]).toBe("tray.rsを編集しました +1 −1 3−a3+b");
   fireEvent.click(screen.getByRole("button", { name: "出力をコピー" }));
   expect(calls[calls.length - 1]).toMatchObject({
     command: "copy_from_bot",
     args: { text: "ok\n" },
   });
 
-  // More comes, and what is open stays so.
-  const two = step("long", { type: "run", command: "ls\npwd" });
-  await changes({ type: "add", value: { item: two, before: null } });
-  expect(said()).toHaveLength(4);
+  const long = step("long", { type: "run", command: "ls\npwd" });
+  await changes({ type: "add", value: { item: long, before: null } });
   fireEvent.click(screen.getByRole("button", { name: /^ls/ }));
   await settle();
-  expect(said()[3]).toBe("lsls\npwd出力はありません");
+  expect(said()[4]).toBe("ls ls\npwd出力はありません");
+});
+
+test("leaves what is open as it is while more ends", async () => {
+  outputs.two = { type: "text", value: "ok" };
+  const one = (end: object | null) => step("one", { type: "run", command: "one" }, end);
+  kept.a = [one(null), step("two", { type: "run", command: "two" })];
+  await start();
+  fireEvent.click(screen.getByRole("button", { name: "two" }));
+  await settle();
+  const output = screen.getByText("ok");
+
+  // The first one took longer.
+  await changes({ type: "replace", value: one({}) });
+  await changes({
+    type: "add",
+    value: { item: step("three", { type: "read", path: "/a" }), before: null },
+  });
+  expect(screen.getByRole("button", { name: "2件のコマンドを実行しました" })).toBeTruthy();
+  expect(screen.getByText("ok")).toBe(output);
+  expect(calls.filter(({ command }) => command === "output_of_step")).toHaveLength(1);
 });
 
 test("says in the list what each Bot does and whether there is something new", async () => {

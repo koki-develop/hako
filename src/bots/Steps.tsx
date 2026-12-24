@@ -1,15 +1,16 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import type { Output } from "./backend";
 import { Chevron } from "./marks";
 import {
+  closedOne,
   counts,
+  isOpen,
   type Opened,
   type Step,
   title,
   titleOfOne,
   toggled,
-  toggledOne,
   took,
   type Words,
 } from "./past";
@@ -20,37 +21,37 @@ type StepsProps = {
   steps: Step[];
   opened: Opened;
   onOpened: (opened: Opened) => void;
-  onOutput: (step: string) => Promise<Output | null>;
+  // Opens what came out of one, once it is there.
+  onOpen: (id: string) => void;
 };
 
-// What the Bot did between two things that were said. With only one there is no list to
-// open, and its line opens what came out.
-export function Steps({ steps, opened, onOpened, onOutput }: StepsProps) {
-  const isOpen = steps.some(({ id }) => opened.together.has(id));
-  const one = (step: Step) => (
-    <OneStep
-      key={step.id}
-      step={step}
-      all={steps}
-      isOpen={opened.alone.has(step.id)}
-      onToggle={() => onOpened(toggledOne(opened, steps, step.id))}
-      onOutput={onOutput}
-    />
-  );
-
-  if (steps.length === 1) return <div className="steps">{one(steps[0])}</div>;
+// What the Bot did between two things that were said. One alone needs no line above it.
+export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
+  const isAlone = steps.length === 1;
+  const isListed = isOpen(opened, steps);
   return (
     <div className="steps">
-      <Line
-        words={title(steps)}
-        steps={steps}
-        isOpen={isOpen}
-        onToggle={() => onOpened(toggled(opened, steps))}
-      />
-      {isOpen && (
-        <ul>
+      {!isAlone && (
+        <Line
+          words={title(steps)}
+          steps={steps}
+          isOpen={isListed}
+          onToggle={() => onOpened(toggled(opened, steps))}
+        />
+      )}
+      {(isAlone || isListed) && (
+        // Safari takes a list without marks for none.
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles
+        <ul role="list" key="list">
           {steps.map((step) => (
-            <li key={step.id}>{one(step)}</li>
+            <OneStep
+              key={step.id}
+              step={step}
+              all={steps}
+              output={opened.alone.get(step.id)}
+              onOpen={() => onOpen(step.id)}
+              onClose={() => onOpened(closedOne(opened, steps, step.id))}
+            />
           ))}
         </ul>
       )}
@@ -61,35 +62,34 @@ export function Steps({ steps, opened, onOpened, onOutput }: StepsProps) {
 type OneStepProps = {
   step: Step;
   all: Step[];
-  isOpen: boolean;
-  onToggle: () => void;
-  onOutput: StepsProps["onOutput"];
+  output: Output | undefined;
+  onOpen: () => void;
+  onClose: () => void;
 };
 
-function OneStep({ step, all, isOpen, onToggle, onOutput }: OneStepProps) {
+function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
   const { tool, end } = step.what;
-  const line = useRef<HTMLDivElement>(null);
+  const isOpen = output !== undefined;
+  const item = useRef<HTMLLIElement>(null);
   // Whether the line says all of the command, which is not said again below it then.
   const [isWhole, setIsWhole] = useState(true);
   useLayoutEffect(() => {
-    const code = line.current!.querySelector("code");
+    const code = item.current!.querySelector("code");
     if (isOpen && code) setIsWhole(code.scrollWidth <= code.clientWidth);
   }, [isOpen]);
 
   const command = tool.type === "run" ? tool.command.trim() : null;
   const said = command !== null && (!isWhole || command.includes("\n")) ? command : null;
   return (
-    <>
-      <div ref={line}>
-        <Line
-          words={titleOfOne(step, all)}
-          steps={[step]}
-          isOpen={isOpen}
-          onToggle={end.output ? onToggle : undefined}
-        />
-      </div>
-      {isOpen && <StepOutput command={said} onOutput={() => onOutput(step.id)} />}
-    </>
+    <li ref={item}>
+      <Line
+        words={titleOfOne(step, all)}
+        steps={[step]}
+        isOpen={isOpen}
+        onToggle={end.output ? (isOpen ? onClose : onOpen) : undefined}
+      />
+      {isOpen && <StepOutput command={said} output={output} />}
+    </li>
   );
 }
 
@@ -97,23 +97,25 @@ type LineProps = { words: Words; steps: Step[]; isOpen: boolean; onToggle?: () =
 
 function Line({ words, steps, isOpen, onToggle }: LineProps) {
   const { added, removed, failed } = counts(steps);
+  const isOne = steps.length === 1;
   const time = took(steps);
   const long = time === null ? null : duration(time);
-  const inside = (
+  // What is between them is for VoiceOver, which would read "−1" and "1件" as one.
+  const inside: ReactNode = (
     <>
       <span className="mark">{onToggle && <Chevron />}</span>
       <span className="did">
         {words.map((part, at) =>
           "code" in part ? <code key={at}>{part.code}</code> : <span key={at}>{part.text}</span>,
         )}
-      </span>
+      </span>{" "}
       {added + removed > 0 && (
         <span className="lines">
-          {added > 0 && <ins>+{added}</ins>}
-          {removed > 0 && <del>−{removed}</del>}
+          {added > 0 && <ins>+{added}</ins>} {removed > 0 && <del>−{removed}</del>}
         </span>
-      )}
-      {failed > 0 && <em>{steps.length === 1 ? "失敗しました" : `${failed}件失敗しました`}</em>}
+      )}{" "}
+      {failed > 0 && <em>{isOne ? "失敗しました" : `${failed}件失敗しました`}</em>}{" "}
+      {isOne && steps[0].what.end.outcome === "stopped" && <span>停止しました</span>}{" "}
       {long && <time>{long}</time>}
     </>
   );

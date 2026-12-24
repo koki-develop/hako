@@ -369,7 +369,7 @@ main::before {
   text-underline-offset: 4px;
 }
 
-:is(.answer :not(pre), .said, .working, .did) > code {
+:where(.answer :not(pre), .said, .working, .did) > code {
   padding: 2px 6px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -550,6 +550,7 @@ button.line:hover {
   color: color-mix(in srgb, var(--ink) 82%, transparent);
   font-size: 12px;
   text-overflow: ellipsis;
+  white-space: pre;
 }
 
 .did > code:first-child {
@@ -582,17 +583,22 @@ button.line:hover {
 }
 
 .steps ul {
-  margin: 6px 0 18px 5px;
-  padding-left: 17px;
-  border-left: 1px solid var(--line);
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.steps li .line {
+.line + ul {
+  margin: 6px 0 18px 5px;
+  padding-left: 17px;
+  border-left: 1px solid var(--line);
+}
+
+.line + ul .line {
   height: 28px;
 }
 
-.steps li .did > span {
+.line + ul .did > span {
   color: color-mix(in srgb, var(--ink) 82%, transparent);
 }
 

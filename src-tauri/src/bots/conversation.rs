@@ -587,7 +587,7 @@ impl Conversation {
                     created: output.as_ref().is_some_and(Output::created),
                     added: count('+'),
                     removed: count('-'),
-                    output: output.is_some(),
+                    output: output.as_ref().is_some_and(Output::shows),
                 });
                 if let Some(output) = output {
                     self.outputs.insert(item.id.clone(), output);
@@ -1339,7 +1339,41 @@ mod tests {
     }
 
     #[test]
+    fn says_whether_there_is_something_to_show_of_a_step() {
+        let ends = |name: &str, result: &str, more: &str| {
+            let (_, page) = followed([
+                format!(
+                    r#"{{"type":"assistant","uuid":"1","message":{{"content":[{{"type":"tool_use","id":"2","name":"{name}","input":{{"file_path":"/a","command":"b"}}}}]}}}}"#
+                )
+                .as_str(),
+                format!(
+                    r#"{{"type":"user","uuid":"3","message":{{"content":[{{"type":"tool_result","tool_use_id":"2","content":{result}}}]}},"tool_use_result":{more}}}"#
+                )
+                .as_str(),
+            ]);
+            match &page[0].what {
+                What::Step { end: Some(end), .. } => (end.created, end.output),
+                _ => panic!("it has not ended"),
+            }
+        };
+        let picture = r#"[{"type":"image","source":{}}]"#;
+        let edit = |kind, patch| {
+            format!(r#"{{"type":"{kind}","content":"","structuredPatch":[{patch}]}}"#)
+        };
+        let hunk = r#"{"oldStart":1,"newStart":1,"lines":["+a"]}"#;
+        assert_eq!(ends("Bash", r#""a""#, "null"), (false, true));
+        assert_eq!(ends("Bash", r#""""#, "null"), (false, true));
+        assert_eq!(ends("Bash", picture, "null"), (false, false));
+        assert_eq!(ends("Read", r#""a""#, "null"), (false, false));
+        assert_eq!(ends("Edit", r#""a""#, "null"), (false, false));
+        assert_eq!(ends("Edit", r#""a""#, &edit("update", hunk)), (false, true));
+        assert_eq!(ends("Write", r#""a""#, &edit("create", "")), (true, false));
+    }
+
+    #[test]
     fn says_nothing_of_the_workers_and_the_plans() {
+        let plan = std::env::home_dir().unwrap().join(".claude/plans/b.md");
+        let plan = plan.display().to_string();
         let call = |name: &str, path: &str| {
             format!(
                 r#"{{"type":"assistant","uuid":"{name}","message":{{"content":[{{"type":"tool_use","id":"{name} {path}","name":"{name}","input":{{"file_path":"{path}"}}}}]}}}}"#
@@ -1348,16 +1382,16 @@ mod tests {
         let lines = [
             call("mcp__hako__start_worker", ""),
             call("mcp__hako__stop_worker", ""),
-            call("Write", "/Users/a/.claude/plans/b.md"),
-            call("Edit", "/Users/a/.claude/plans/b.md"),
-            call("Write", "/Users/a/plans/b.md"),
+            call("Write", &plan),
+            call("Edit", &plan),
+            call("Write", "/a/.claude/plans/b.md"),
             call("mcp__other__start_worker", ""),
         ];
         let (_, page) = followed(lines.iter().map(String::as_str));
         let ids: Vec<_> = page.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["Write /Users/a/plans/b.md", "mcp__other__start_worker "]
+            ["Write /a/.claude/plans/b.md", "mcp__other__start_worker "]
         );
     }
 

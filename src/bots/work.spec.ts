@@ -46,13 +46,16 @@ test("is the last thing that goes on, from when it began", () => {
 });
 
 test("edits a file that is there already", () => {
-  const file = (id: string, type: "read" | "write", end: null | "done") =>
+  const file = (id: string, type: "read" | "write", end: null | "done" | "failed") =>
     item(id, {
       type: "step",
       tool: { type, path: "/a" },
       end: end && { at: AT, outcome: end, created: false, added: 0, removed: 0, output: false },
     });
   expect(work([said, file("1", "write", null)])?.tool?.type).toBe("write");
+  expect(work([said, file("1", "read", "failed"), file("2", "write", null)])?.tool?.type).toBe(
+    "write",
+  );
   expect(work([said, file("1", "read", "done"), file("2", "write", null)])?.tool?.type).toBe(
     "edit",
   );

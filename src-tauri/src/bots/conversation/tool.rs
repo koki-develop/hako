@@ -1,6 +1,7 @@
 //! The tools that Claude uses: what the window says of each, and what comes out.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -68,6 +69,11 @@ impl Output {
         matches!(self, Output::Changes { created: true, .. })
     }
 
+    /// Whether there is something to show. There is none of an empty file.
+    pub fn shows(&self) -> bool {
+        !matches!(self, Output::Changes { hunks, .. } if hunks.is_empty())
+    }
+
     /// The lines that start with `sign`, of what an edit changed.
     pub fn count(&self, sign: char) -> usize {
         match self {
@@ -99,7 +105,11 @@ pub const QUESTION: &str = "AskUserQuestion";
 /// Whether nothing is said of a `tool_use`: the window shows the workers and the plans
 /// in ways of their own.
 pub fn is_quiet(name: &str, call: &Block) -> bool {
-    let is_plan = |path: &str| path.contains("/.claude/plans/");
+    let plans = std::env::home_dir().map(|home| home.join(".claude/plans"));
+    let is_plan = |path: &str| {
+        let plans = plans.as_ref();
+        plans.is_some_and(|plans| Path::new(path).starts_with(plans))
+    };
     hako_runner::is_tool(name)
         || matches!(tool(name, call), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
 }
@@ -230,7 +240,7 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
         // Claude Code does not say what changed in a notebook, or when it is a lot.
         return line::read::<Edited>(&line.tool_use_result)
             .map(changes)
-            .filter(|output| !matches!(output, Output::Changes { created: false, hunks } if hunks.is_empty()));
+            .filter(|output| output.created() || output.shows());
     }
     if matches!(tool, Tool::Run { .. })
         && let Some(ran) = line::read::<Ran>(&line.tool_use_result)
@@ -249,6 +259,10 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
         Some(Content::Blocks(blocks)) => {
             let texts = blocks.iter().filter_map(|block| block.text.as_ref());
             let texts: Vec<_> = texts.map(|text| text.0.as_str()).collect();
+            // Pictures alone.
+            if texts.is_empty() && !blocks.is_empty() {
+                return None;
+            }
             texts.join("\n")
         }
         None => String::new(),

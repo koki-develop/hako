@@ -3,14 +3,16 @@ import { expect, test } from "vitest";
 import type { End, Item, Tool, What } from "./backend";
 import {
   counts,
+  closedOne,
+  isOpen,
   linesOf,
   NOTHING_OPEN,
+  openedOne,
   partsOf,
   type Step,
   title,
   titleOfOne,
   toggled,
-  toggledOne,
   took,
 } from "./past";
 
@@ -35,11 +37,15 @@ test("puts what goes on between two things said in one line", () => {
   const [one, two, three, runs] = [run("a"), read("b"), run("c"), run("d", null)];
   const skipped = run("e", { outcome: "notRun" });
   expect(partsOf([one, skipped, two, answer, runs, three])).toEqual([
-    { type: "steps", steps: [one, two] },
-    { type: "item", item: answer },
-    { type: "steps", steps: [three] },
+    { type: "steps", id: one.id, steps: [one, two] },
+    { type: "item", id: answer.id, item: answer },
+    { type: "steps", id: runs.id, steps: [three] },
   ]);
   expect(partsOf([runs])).toEqual([]);
+
+  // An edit that was stopped changed nothing, and a command may have.
+  const stopped = [edit("a", { outcome: "stopped" }), run("a", { outcome: "stopped" })];
+  expect(partsOf(stopped)).toMatchObject([{ id: stopped[0].id, steps: [stopped[1]] }]);
 });
 
 test("says what was done in one sentence", () => {
@@ -71,6 +77,10 @@ test("says what each one did", () => {
   expect(one(run(" ls\npwd"))).toBe("`ls`");
   expect(one(edit("/a/ui/index.ts"))).toBe("`index.ts`を編集しました");
   expect(one(edit("/a/ui/index.ts"), read("/a/index.ts"))).toBe("`ui/index.ts`を編集しました");
+  const twins = ["/a/ui/index.ts", "/b/ui/index.ts", "index.ts"].map((path) => edit(path));
+  expect(one(...twins)).toBe("`a/ui/index.ts`を編集しました");
+  expect(one(twins[2], ...twins)).toBe("`index.ts`を編集しました");
+  expect(words(twins[0], read("/index.ts"))).toBe("`ui/index.ts`を編集しました");
   expect(one(step({ type: "write", path: "a.md" }))).toBe("`a.md`を編集しました");
   expect(one(step({ type: "write", path: "a.md" }, { created: true }))).toBe(
     "`a.md`を作成しました",
@@ -93,18 +103,18 @@ test("adds up the lines, the failures and the time", () => {
 
 test("stays open while others come before and after it", () => {
   const [one, two, three] = [run("a"), run("b"), run("c")];
-  const isOpen = (opened: typeof NOTHING_OPEN) => {
-    return [one, two, three].some(({ id }) => opened.together.has(id));
-  };
+  const all = [one, two, three];
   const opened = toggled(NOTHING_OPEN, [two, three]);
-  expect(isOpen(opened)).toBe(true);
-  expect(isOpen(toggled(opened, [one, two, three]))).toBe(false);
+  expect(isOpen(opened, all)).toBe(true);
+  expect(isOpen(toggled(opened, all), all)).toBe(false);
 
-  const alone = toggledOne(NOTHING_OPEN, [two], two.id);
-  expect([isOpen(alone), alone.alone.has(two.id)]).toEqual([true, true]);
-  const closed = toggledOne(alone, [one, two], two.id);
-  expect([isOpen(closed), closed.alone.has(two.id)]).toEqual([true, false]);
-  expect(toggledOne(alone, [two], two.id)).toEqual(NOTHING_OPEN);
+  const output = { type: "text", value: "a" } as const;
+  const alone = openedOne(NOTHING_OPEN, two.id, output);
+  expect(isOpen(alone, all)).toBe(true);
+  expect(alone.alone.get(two.id)).toBe(output);
+  const closed = closedOne(alone, all, two.id);
+  expect([isOpen(closed, all), closed.alone.size]).toEqual([true, 0]);
+  expect(closedOne(alone, [two], two.id)).toEqual(NOTHING_OPEN);
 });
 
 test("numbers the lines of a change", () => {

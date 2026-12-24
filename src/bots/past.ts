@@ -1,30 +1,37 @@
 // What a Bot did between two things that were said, which is one line until it is opened.
 // Nothing here draws or asks anything.
 
-import type { End, Hunk, Item, Tool, What } from "./backend";
+import type { End, Hunk, Item, Output, Tool, What } from "./backend";
 import { fileName, siteOf, time } from "./work";
 
 // One that has ended.
 export type Step = Item & { what: Extract<What, { type: "step" }> & { end: End } };
 
-// The conversation as it is drawn.
-export type Drawn = { type: "item"; item: Item } | { type: "steps"; steps: Step[] };
+// The conversation as it is drawn. `id` stays the same while more steps end.
+export type Drawn =
+  | { type: "item"; id: string; item: Item }
+  | { type: "steps"; id: string; steps: Step[] };
 
 export function partsOf(items: Item[]): Drawn[] {
   const parts: Drawn[] = [];
   for (const item of items) {
     if (item.what.type !== "step") {
-      parts.push({ type: "item", item });
+      parts.push({ type: "item", id: item.id, item });
       continue;
     }
-    // One that goes on is in a line of its own, and the others did nothing.
-    const { end } = item.what;
-    if (end === null || end.outcome === "refused" || end.outcome === "notRun") continue;
-    const last = parts[parts.length - 1];
-    if (last?.type === "steps") last.steps.push(item as Step);
-    else parts.push({ type: "steps", steps: [item as Step] });
+    let last = parts[parts.length - 1];
+    if (last?.type !== "steps") parts.push((last = { type: "steps", id: item.id, steps: [] }));
+    if (didSomething(item)) last.steps.push(item);
   }
-  return parts;
+  return parts.filter((part) => part.type === "item" || part.steps.length > 0);
+}
+
+function didSomething(item: Item): item is Step {
+  if (item.what.type !== "step" || item.what.end === null) return false;
+  const { outcome } = item.what.end;
+  // A command can have done a part of it before it was stopped.
+  if (outcome === "stopped") return item.what.tool.type === "run";
+  return outcome === "done" || outcome === "failed";
 }
 
 // Words, where the name of something is `code`.
@@ -49,14 +56,21 @@ export function title(steps: Step[]): Words {
     else if (names.length > 1) said.push({ what: [{ text: `${names.length}${many}` }], verb });
   };
 
-  const edited = distinct(tools.flatMap((tool) => (isEdit(tool) ? [tool.path] : [])));
+  const files = (type: (tool: Tool) => boolean) => {
+    const paths = tools.flatMap((tool) => ("path" in tool && type(tool) ? [tool.path] : []));
+    return distinct(paths).map((path) => named(path, steps));
+  };
+  const edited = files(isEdit);
   const runs = tools.filter(({ type }) => type === "run").length;
-  say(edited.map(fileName), "件のファイル", EDIT);
+  say(edited, "件のファイル", EDIT);
   if (runs > 0) said.push({ what: [{ text: `${runs}件のコマンド` }], verb: RUN });
   if (said.length === 0) {
-    const read = distinct(tools.flatMap((tool) => (tool.type === "read" ? [tool.path] : [])));
     const fetched = distinct(tools.flatMap((tool) => (tool.type === "fetch" ? [tool.url] : [])));
-    say(read.map(fileName), "件のファイル", READ);
+    say(
+      files(({ type }) => type === "read"),
+      "件のファイル",
+      READ,
+    );
     say(fetched.map(siteOf), "件のページ", READ);
     const searches = tools.filter(isSearch);
     if (searches.length === 1) said.push(searched(searches[0]));
@@ -110,16 +124,22 @@ function isSearch(tool: Tool): tool is Search {
   return tool.type === "search" || tool.type === "searchWeb";
 }
 
-function isEdit(tool: Tool): tool is Extract<Tool, { type: "edit" | "write" }> {
+function isEdit(tool: Tool): boolean {
   return tool.type === "edit" || tool.type === "write";
 }
 
 function named(path: string, all: Step[]): string {
-  const name = fileName(path);
-  const hasTwin = all.some(({ what: { tool } }) => {
-    return "path" in tool && tool.path !== path && fileName(tool.path) === name;
+  const others = all.flatMap(({ what: { tool } }) => {
+    return "path" in tool && tool.path !== path ? [tool.path] : [];
   });
-  return hasTwin ? path.split("/").slice(-2).join("/") : name;
+  let name = fileName(path);
+  while (name !== path && others.some((other) => `/${other}`.endsWith(`/${name}`))) {
+    name = path
+      .split("/")
+      .slice(-name.split("/").length - 1)
+      .join("/");
+  }
+  return name;
 }
 
 function distinct(names: string[]): string[] {
@@ -146,32 +166,30 @@ export function took(steps: Step[]): number | null {
 }
 
 // What is open, by the IDs of the steps. A line of several is open when one of them is
-// in `together`, as others can come before and after it.
-export type Opened = { together: ReadonlySet<string>; alone: ReadonlySet<string> };
-export const NOTHING_OPEN: Opened = { together: new Set(), alone: new Set() };
+// in `together`, as others can come before and after it. In `alone` is what came out.
+export type Opened = { together: ReadonlySet<string>; alone: ReadonlyMap<string, Output> };
+export const NOTHING_OPEN: Opened = { together: new Set(), alone: new Map() };
+
+export function isOpen(opened: Opened, steps: Step[]): boolean {
+  return steps.some(({ id }) => opened.together.has(id));
+}
 
 export function toggled(opened: Opened, steps: Step[]): Opened {
   const together = new Set(opened.together);
-  const open = steps.filter(({ id }) => together.has(id));
-  if (open.length > 0) open.forEach(({ id }) => together.delete(id));
+  if (isOpen(opened, steps)) steps.forEach(({ id }) => together.delete(id));
   else together.add(steps[0].id);
   return { ...opened, together };
 }
 
-export function toggledOne(opened: Opened, steps: Step[], id: string): Opened {
-  const willOpen = !opened.alone.has(id);
-  return {
-    alone: changed(opened.alone, id, willOpen),
-    // One alone stays open when it becomes one of several.
-    together: steps.length === 1 ? changed(opened.together, id, willOpen) : opened.together,
-  };
+export function openedOne({ together, alone }: Opened, id: string, output: Output): Opened {
+  // It stays open when it was alone and becomes one of several.
+  return { together: new Set(together).add(id), alone: new Map(alone).set(id, output) };
 }
 
-function changed(ids: ReadonlySet<string>, id: string, has: boolean): ReadonlySet<string> {
-  const changed = new Set(ids);
-  if (has) changed.add(id);
-  else changed.delete(id);
-  return changed;
+export function closedOne(opened: Opened, steps: Step[], id: string): Opened {
+  const alone = new Map(opened.alone);
+  alone.delete(id);
+  return steps.length === 1 ? toggled({ ...opened, alone }, steps) : { ...opened, alone };
 }
 
 type Row = { number: number; sign: string; text: string };

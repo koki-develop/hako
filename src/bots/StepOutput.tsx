@@ -1,11 +1,4 @@
-import {
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { memo, type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { Hunk, Output } from "./backend";
 import { CopyButton } from "./CopyButton";
@@ -14,23 +7,12 @@ import { linesOf } from "./past";
 type StepOutputProps = {
   // The command, when its line does not say all of it.
   command: string | null;
-  onOutput: () => Promise<Output | null>;
+  output: Output;
 };
 
-export function StepOutput({ command, onOutput }: StepOutputProps) {
-  const [output, setOutput] = useState<Output | null>();
-  const read = useEffectEvent(onOutput);
-  useEffect(() => {
-    let isGone = false;
-    void read().then((output) => {
-      if (!isGone) setOutput(output);
-    });
-    return () => {
-      isGone = true;
-    };
-  }, []);
-
-  if (!output) return null;
+// It can have thousands of lines, and what is around it is drawn again with each piece of
+// an answer.
+export const StepOutput = memo(function StepOutput({ command, output }: StepOutputProps) {
   if (output.type === "changes") return <Changes hunks={output.value.hunks} />;
   return (
     <figure className="code output">
@@ -38,14 +20,14 @@ export function StepOutput({ command, onOutput }: StepOutputProps) {
       <Printed text={output.value} />
     </figure>
   );
-}
+});
 
 // The result is mostly at the end, so that is what shows of a long one.
 function Printed({ text }: { text: string }) {
   if (text.trim() === "") return <p>出力はありません</p>;
   return (
     <div className="printed">
-      <Scroller from="end">
+      <Scroller from="end" label="出力">
         <pre>{text}</pre>
       </Scroller>
       <CopyButton text={text} label="出力をコピー" />
@@ -56,7 +38,7 @@ function Printed({ text }: { text: string }) {
 function Changes({ hunks }: { hunks: Hunk[] }) {
   return (
     <figure className="code changes">
-      <Scroller from="start">
+      <Scroller from="start" label="差分">
         <div>
           {hunks.map((hunk, at) => (
             <div key={at} className="hunk">
@@ -64,7 +46,8 @@ function Changes({ hunks }: { hunks: Hunk[] }) {
                 <div key={at} className="row" data-sign={sign}>
                   <i>{number}</i>
                   <b>{sign === "-" ? "−" : sign}</b>
-                  <span>{text}</span>
+                  {/* A line without a letter would not be copied. */}
+                  <span>{text || "\n"}</span>
                 </div>
               ))}
             </div>
@@ -77,7 +60,9 @@ function Changes({ hunks }: { hunks: Hunk[] }) {
 
 // Fades out at the edge where there is more: above when it begins at its end, and below
 // when it begins at its start.
-function Scroller({ from, children }: { from: "start" | "end"; children: ReactNode }) {
+type ScrollerProps = { from: "start" | "end"; label: string; children: ReactNode };
+
+function Scroller({ from, label, children }: ScrollerProps) {
   const box = useRef<HTMLDivElement>(null);
   const [hasMore, setHasMore] = useState(false);
   const look = () => {
@@ -91,7 +76,17 @@ function Scroller({ from, children }: { from: "start" | "end"; children: ReactNo
   useLayoutEffect(() => begin(), []);
 
   return (
-    <div className="scroller" data-from={from} data-more={hasMore} ref={box} onScroll={look}>
+    <div
+      className="scroller"
+      data-from={from}
+      data-more={hasMore}
+      ref={box}
+      onScroll={look}
+      role="region"
+      aria-label={label}
+      // For the keys that scroll.
+      tabIndex={0}
+    >
       {children}
     </div>
   );
