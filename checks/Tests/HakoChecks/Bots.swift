@@ -62,6 +62,9 @@ extension Checks {
                 try await BotsWindow.waitClosed(hako, "the window closes")
                 try await openBots(hako)
                 try await waitText("thanks", hako, "the window that is opened again has the answer")
+
+                try await makesAnother(hako)
+                try await deletes(hako, try #require(talked))
             }
         }
     }
@@ -129,6 +132,39 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
     try await wait(for: "the question is gone", in: hako) {
         !BotsWindow.texts(in: hako).contains("Make a file")
     }
+}
+
+/// With the keyboard alone once the place to make one is there.
+private func makesAnother(_ hako: Hako) async throws {
+    try await BotsWindow.press("Bot を作る", in: hako)
+    try await waitFocused("名前", hako)
+    try await Keyboard.type("notes")
+    try await Keyboard.press(.enter)
+    try await waitButton("notes", hako)
+    try await wait(for: "the new Bot is open", in: hako) {
+        !BotsWindow.texts(in: hako).contains("thanks")
+    }
+}
+
+/// Nothing is left of it, neither in the folder of Hako nor in the one of Claude Code.
+private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
+    let row = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
+    let point = CGPoint(x: row.minX + 80, y: row.midY)
+    try await Pointer.rightClick(at: point)
+    try await waitFocused("名前を変える", hako)
+    try await Keyboard.press(.down)
+    try await waitFocused("削除…", hako)
+    try await Keyboard.press(.enter)
+    try await waitText("「Hako」を削除しますか？", hako, "it asks before it deletes the Bot")
+    try await Keyboard.press(.enter)
+    try await Task.sleep(for: .seconds(1))
+    try check(bot.left().count == 3, "Return deleted the Bot: there is \(bot.left())")
+    try await BotsWindow.press("削除", in: hako)
+    try await wait(for: "the Bot is deleted", in: hako, seen: "\(bot.left())") {
+        bot.left().isEmpty
+    }
+    try check(
+        (try? BotsWindow.buttonFrame(starting: "Hako", in: hako)) == nil, "it is still in the list")
 }
 
 private func waitFocused(_ name: String, _ hako: Hako) async throws {

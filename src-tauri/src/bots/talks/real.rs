@@ -201,6 +201,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     }
 
     let claude_code = claude_code.to_path_buf();
+    let (forgets, bin) = (claude_code.clone(), folder.join("trash"));
     let means = Means {
         claude_code: Box::new(move || Ok(claude_code.clone())),
         path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
@@ -208,6 +209,8 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
             let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
+        forget: Box::new(move |folder| claude_code::forget(&forgets, folder)),
+        trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
         logs: folder.join("home/.claude/projects"),
         worktrees: folder.join("home/.hako/worktrees"),
     };
@@ -258,7 +261,7 @@ impl Hako {
     /// Takes in the next thing it is told.
     fn hears(&mut self) {
         match self.told.recv_timeout(LIMIT).unwrap() {
-            Told::Row(_) => {}
+            Told::Row(_) | Told::Gone => {}
             Told::Asking(asking) => self.asking = asking,
             Told::Opened { items, .. } => self.items = items,
             Told::Now(state) => self.state = state,
@@ -368,7 +371,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     fs::set_permissions(&claude_code, Permissions::from_mode(0o755)).unwrap();
     fs::create_dir(folder.join("home")).unwrap();
     let bots = Bots::new(folder.path());
-    let bot = bots.make("Hako", 0).unwrap().id;
+    let bot = bots.make("Hako", 0, "").unwrap().id;
     (folder, questions, bots, bot, claude_code)
 }
 
@@ -625,6 +628,45 @@ fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
         assert_eq!(file.exists(), answer == Answer::Yes);
         hako.until_idle();
     }
+}
+
+/// All that Claude Code has of it, but nothing of the user who works in the same folder.
+#[test]
+#[ignore = "needs Claude Code"]
+fn deletes_a_bot_with_its_worker() {
+    let (folder, _, bots, bot, claude_code) = ready();
+    fs::create_dir(folder.join("a")).unwrap();
+    let logs = folder.join("home/.claude/projects");
+    let task =
+        json!({"title": "題名", "folder": folder.join("a"), "prompt": "work", "in_place": true});
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say(&format!("use mcp__hako__start_worker {task}"));
+    let since = Instant::now();
+    let worker = loop {
+        assert!(since.elapsed() < LIMIT);
+        let workers = &bots.all().unwrap().unwrap()[0].workers;
+        if let Some(worker) = workers.iter().find(|worker| worker.begun) {
+            break worker.sessions[0].clone();
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
+    let own = own.unwrap().unwrap();
+    let of_worker = hako.talks.log(&worker).unwrap().unwrap();
+    let of_user = of_worker.with_file_name("of-the-user.jsonl");
+    fs::write(&of_user, "").unwrap();
+
+    hako.talks.delete(&bot).unwrap();
+    assert!(!own.exists() && !own.parent().unwrap().exists());
+    assert!(!of_worker.exists() && of_user.exists());
+    assert!(folder.join("trash").is_dir() && folder.join("a").is_dir());
+    let left = Command::new("grep")
+        .arg("-rl")
+        .arg(&bot)
+        .arg(&logs)
+        .output();
+    assert_eq!(String::from_utf8_lossy(&left.unwrap().stdout), "");
+    assert_eq!(bots.all().unwrap(), Some(vec![]));
 }
 
 /// What the documentation of Claude Code does not have is in here: `send_now`, and
