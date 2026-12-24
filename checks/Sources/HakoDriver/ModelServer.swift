@@ -10,8 +10,11 @@ public final class ModelServer: Sendable {
     private let answer: String
     private let failure = Mutex<String?>(nil)
 
-    public init(saying answer: String) throws {
+    private let pause: Double
+
+    public init(saying answer: String, pause: Double = 0) throws {
         self.answer = answer
+        self.pause = pause
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -85,8 +88,11 @@ public final class ModelServer: Sendable {
             ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
                 + events()
             : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-        connection.send(
-            content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        queue.asyncAfter(deadline: .now() + (isQuestion ? pause : 0)) {
+            connection.send(
+                content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() }
+            )
+        }
     }
 
     private func events() -> String {

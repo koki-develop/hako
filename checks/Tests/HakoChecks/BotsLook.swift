@@ -17,7 +17,7 @@ extension Checks {
         }
 
         @Test func talks() async throws {
-            let server = try ModelServer(saying: long)
+            let server = try ModelServer(saying: long, pause: 12)
             try await server.start()
             defer { server.stop() }
             let before: () async throws -> Void = { _ = try LookedAt(all, server: server) }
