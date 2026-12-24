@@ -11,9 +11,11 @@ import {
   useState,
 } from "react";
 
+import { Answers } from "./Answers";
 import { Asking } from "./Asking";
 import { sentence } from "./asks";
-import { type Item, outputOfStep, type Part, type Question } from "./backend";
+import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
+import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
@@ -41,7 +43,10 @@ type ConversationProps = {
   onNearTop: () => void;
   question: Question | null;
   frame: RefObject<HTMLFormElement | null>;
-  onAnswer: (question: string, answer: "yes" | "no") => void;
+  onAnswer: (question: string, answer: Answer) => void;
+  // What the user chose of what was asked, by the ID of the item.
+  choosings: Record<string, Asked>;
+  onChoosing: (question: Question, choosing: Choosing) => void;
   onRevise: (question: string) => void;
   // Gives the keyboard back to the box to write in.
   onBack: () => void;
@@ -57,6 +62,8 @@ export function Conversation({
   question,
   frame,
   onAnswer,
+  choosings,
+  onChoosing,
   onRevise,
   onBack,
 }: ConversationProps) {
@@ -153,7 +160,13 @@ export function Conversation({
       <div className="column" ref={column} style={{ "--covered": `${covered}px` } as CSSProperties}>
         {parts.map((part) =>
           part.type === "item" ? (
-            <Shown key={part.id} item={part.item} name={name} onOpened={stay} />
+            <Shown
+              key={part.id}
+              item={part.item}
+              name={name}
+              asked={choosings[part.id]}
+              onOpened={stay}
+            />
           ) : (
             <Steps
               key={part.id}
@@ -176,6 +189,8 @@ export function Conversation({
             question={question}
             frame={frame}
             onAnswer={(answer) => onAnswer(question.id, answer)}
+            choosing={choosings[question.item ?? question.id]?.choosing}
+            onChoosing={(choosing) => onChoosing(question, choosing)}
             onRevise={() => onRevise(question.id)}
             onBack={onBack}
           />
@@ -196,9 +211,19 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
   );
 });
 
-type ShownProps = { item: Item; name: string; onOpened: () => void };
+type ShownProps = {
+  item: Item;
+  name: string;
+  asked: Asked | undefined;
+  onOpened: () => void;
+};
 
-const Shown = memo(function Shown({ item: { what }, name, onOpened }: ShownProps): ReactNode {
+const Shown = memo(function Shown({
+  item: { what },
+  name,
+  asked,
+  onOpened,
+}: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
       return (
@@ -222,8 +247,23 @@ const Shown = memo(function Shown({ item: { what }, name, onOpened }: ShownProps
       return <hr className="cleared" />;
     case "step":
     case "plan":
-      return <Decided what={what} onOpened={onOpened} />;
-    // The questions and what went wrong are yet to come.
+      return <Decided what={what} chosen={undefined} onOpened={onOpened} />;
+    case "asked":
+      if (what.reply?.type === "answers") {
+        return (
+          <div className="said" role="group" aria-label="自分">
+            <Answers questions={what.questions} answers={what.reply.value} />
+          </div>
+        );
+      }
+      return (
+        <Decided
+          what={what}
+          chosen={asked && answersOf(asked.questions, asked.choosing)}
+          onOpened={onOpened}
+        />
+      );
+    // What went wrong is yet to come.
     default:
       return null;
   }

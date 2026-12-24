@@ -18,6 +18,8 @@ export function sentence(about: About): string {
       return "この計画で進めますか？";
     case "use":
       return `${named(about.value)}の使用を許可しますか？`;
+    case "ask":
+      return about.value;
   }
 }
 
@@ -26,7 +28,8 @@ export function named(name: string): string {
   return /[!-~]$/.test(name) ? `${name} ` : name;
 }
 
-type Decided = { words: Words; more: { code: string } | { plan: string } | null };
+type More = { code: string } | { plan: string } | { questions: string[] };
+type Decided = { words: Words; more: More | null };
 
 // What the user did not let the Bot do, or did with its plan. None for anything else.
 export function decided(what: What): Decided | null {
@@ -34,6 +37,11 @@ export function decided(what: What): Decided | null {
     const did = { approved: "承認しました", replied: "返信しました", stopped: "中止しました" };
     const text = `計画${what.reply === "replied" ? "に" : "を"}${did[what.reply]}`;
     return { words: [{ text }], more: { plan: what.text } };
+  }
+  if (what.type === "asked" && what.reply?.type === "skipped") {
+    const { questions } = what;
+    const text = `${questions.length > 1 ? `${questions.length}件の` : ""}質問をスキップしました`;
+    return { words: [{ text }], more: { questions } };
   }
   if (what.type !== "step" || what.end?.outcome !== "refused") return null;
   const { tool } = what;

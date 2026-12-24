@@ -3,13 +3,13 @@
 //! SDK, and `talks/real.rs` has the real Claude Code take them.
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use serde_json::value::RawValue;
+use serde_json::{Value, json};
 
 use super::line::Text;
-use super::tool::PLAN;
+use super::tool::{PLAN, QUESTION};
 
-/// It asks whether it may use a tool.
+/// It asks whether it may use a tool, or what the user wants.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
@@ -42,6 +42,8 @@ pub enum About {
     Plan,
     /// To use the tool with this name.
     Use(String),
+    /// To know this, and maybe more.
+    Ask(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -59,13 +61,35 @@ pub enum Shown {
     Plan {
         text: String,
     },
+    Choices {
+        questions: Vec<Choice>,
+    },
+}
+
+/// What the user can choose from, or answer in other words.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Choice {
+    pub question: Text,
+    /// Whether more than one can be chosen.
+    #[serde(default, alias = "multiSelect")]
+    pub several: bool,
+    pub options: Vec<Choosable>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Choosable {
+    pub label: Text,
+    pub description: Option<Text>,
 }
 
 /// What the user does with a question.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Answer {
     Yes,
+    /// For each of the choices, what was chosen and written.
+    Chosen(Vec<Vec<String>>),
     /// Claude stops, and waits for what the user says next.
     No,
     /// The user says something in the place of an answer, which comes after it.
@@ -94,6 +118,7 @@ struct Input {
     #[serde(alias = "content")]
     new_string: Option<Text>,
     plan: Option<Text>,
+    questions: Option<Vec<Choice>>,
 }
 
 impl Question {
@@ -108,8 +133,6 @@ impl Question {
         } = serde_json::from_str::<Line>(line)
             .map_or_else(|_| Request::default(), |line| line.request);
         match (subtype.as_str(), tool_name, input) {
-            // There is no way to choose one of its answers yet.
-            ("can_use_tool", Some(tool), _) if tool == super::tool::QUESTION => Err(refusal(&id)),
             ("can_use_tool", Some(tool), Some(input)) => Ok(Question::new(id, item, tool, input)),
             // A form of an MCP server.
             ("elicitation", ..) => Err(response(&id, json!({ "action": "cancel" }))),
@@ -135,6 +158,11 @@ impl Question {
                 (About::Edit, Shown::Change { path, lines })
             }
             (PLAN, .., Some(Text(text))) => (About::Plan, Shown::Plan { text }),
+            (QUESTION, ..) if let Some([first, ..]) = known.questions.as_deref() => {
+                let about = About::Ask(first.question.0.clone());
+                let questions = known.questions.unwrap_or_default();
+                (about, Shown::Choices { questions })
+            }
             // Its cells can also go, and move.
             ("NotebookEdit", ..) => (About::Edit, whole(&input)),
             _ => (About::Use(tool), whole(&input)),
@@ -161,8 +189,17 @@ impl Question {
     }
 
     /// The line that gives Claude Code this answer.
-    pub fn answer(&self, answer: Answer) -> String {
+    pub fn answer(&self, answer: &Answer) -> String {
         match answer {
+            Answer::Chosen(chosen) => self.choose(chosen, json!({})),
+            Answer::Reply if let Shown::Choices { questions } = &self.shown => {
+                // What the user said is told as that, and not as a no.
+                let replied = json!({ "unanswered": "replied_in_chat" });
+                let notes = questions
+                    .iter()
+                    .map(|choice| (choice.question.0.clone(), replied.clone()));
+                self.choose(&[], notes.collect())
+            }
             Answer::Yes => format!(
                 r#"{{"type":"control_response","response":{{"subtype":"success","request_id":{},"response":{{"behavior":"allow","updatedInput":{}}}}}}}"#,
                 json!(self.id),
@@ -180,6 +217,29 @@ impl Question {
             }
         }
     }
+
+    /// The line that says what was chosen for each question, and more about them.
+    fn choose(&self, chosen: &[Vec<String>], annotations: Value) -> String {
+        let Shown::Choices { questions } = &self.shown else {
+            return refusal(&self.id);
+        };
+        let answers = questions.iter().zip(chosen).map(|(choice, chosen)| {
+            let answer = if choice.several {
+                json!(chosen)
+            } else {
+                json!(chosen.join("\n"))
+            };
+            (choice.question.0.clone(), answer)
+        });
+        let mut input: Value = serde_json::from_str(self.input.get()).unwrap_or_default();
+        input["answers"] = answers.collect();
+        input["annotations"] = annotations;
+        allowed(&self.id, &input)
+    }
+}
+
+fn allowed(id: &str, input: &Value) -> String {
+    response(id, json!({ "behavior": "allow", "updatedInput": input }))
 }
 
 /// All of what a tool gets.
@@ -226,8 +286,6 @@ fn change(old: &str, new: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
-
     use super::*;
 
     fn asks(tool: &str, input: &str) -> Result<Question, String> {
@@ -312,17 +370,58 @@ mod tests {
         // Half an emoji, which is to go back as it came.
         let input = r#"{"command":"ls \ud83d","z":1,"a":2}"#;
         let question = asks("Bash", input).unwrap();
-        let yes = question.answer(Answer::Yes);
+        let yes = question.answer(&Answer::Yes);
         assert!(yes.contains(&format!(r#""updatedInput":{input}"#)), "{yes}");
 
         let question = asks("Bash", r#"{"command":"ls"}"#).unwrap();
-        let answer = |answer| json(&question.answer(answer))["response"].clone();
+        let answer = |answer: Answer| json(&question.answer(&answer))["response"].clone();
         assert_eq!(answer(Answer::Yes)["request_id"], "1");
         assert_eq!(answer(Answer::Yes)["response"]["behavior"], "allow");
         assert_eq!(answer(Answer::No)["response"]["behavior"], "deny");
         assert_eq!(answer(Answer::No)["response"]["interrupt"], true);
         assert_eq!(answer(Answer::Reply)["response"]["behavior"], "deny");
         assert_eq!(answer(Answer::Reply)["response"]["interrupt"], Value::Null);
+    }
+
+    #[test]
+    fn lets_the_user_choose() {
+        let input = r#"{"questions":[
+            {"question":"a?","header":"A","options":[{"label":"1","description":"one"},{"label":"2"}],"multiSelect":false},
+            {"question":"b?","header":"B","options":[{"label":"3"},{"label":"4"}],"multiSelect":true}
+        ]}"#
+        .replace('\n', "");
+        let question = asks("AskUserQuestion", &input).unwrap();
+        assert_eq!(question.about, About::Ask("a?".into()));
+        assert_eq!(
+            serde_json::to_value(&question.shown).unwrap(),
+            json!({ "type": "choices", "questions": [
+                { "question": "a?", "several": false, "options": [
+                    { "label": "1", "description": "one" }, { "label": "2", "description": null },
+                ] },
+                { "question": "b?", "several": true, "options": [
+                    { "label": "3", "description": null }, { "label": "4", "description": null },
+                ] },
+            ] })
+        );
+
+        let chosen = r#"{"type":"chosen","value":[["2"],["3","ほか"]]}"#;
+        let answer = json(&question.answer(&serde_json::from_str(chosen).unwrap()));
+        let given = &answer["response"]["response"];
+        assert_eq!(given["behavior"], "allow");
+        assert_eq!(
+            given["updatedInput"]["answers"],
+            json!({ "a?": "2", "b?": ["3", "ほか"] })
+        );
+        assert_eq!(given["updatedInput"]["questions"][0]["header"], "A");
+
+        let answer = json(&question.answer(&Answer::Reply));
+        let given = &answer["response"]["response"];
+        assert_eq!(given["behavior"], "allow");
+        assert_eq!(given["updatedInput"]["answers"], json!({}));
+        assert_eq!(
+            given["updatedInput"]["annotations"]["b?"]["unanswered"],
+            "replied_in_chat"
+        );
     }
 
     #[test]
@@ -334,7 +433,5 @@ mod tests {
         assert_eq!(form["response"]["action"], "cancel");
         let new = of(r#"{"type":"control_request","request_id":"1","request":{"subtype":"new"}}"#);
         assert_eq!(new["subtype"], "error");
-        let choice = json(&asks("AskUserQuestion", "{}").unwrap_err());
-        assert_eq!(choice["response"]["response"]["behavior"], "deny");
     }
 }

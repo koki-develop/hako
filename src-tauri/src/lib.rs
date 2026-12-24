@@ -226,6 +226,8 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::keep_draft,
             #[cfg(feature = "bots")]
+            bots::screen::keep_choosing,
+            #[cfg(feature = "bots")]
             bots::screen::stop_bot,
             #[cfg(feature = "bots")]
             bots::screen::read_queue_now,

@@ -286,6 +286,13 @@ impl Hako {
         self.until_idle();
     }
 
+    /// In the place of an answer to what it asks.
+    fn reply(&mut self, text: &str) {
+        assert!(self.talks.say(&self.bot, text, true).unwrap());
+        self.state = State::Working;
+        self.until_idle();
+    }
+
     fn send(&mut self, text: &str) {
         assert!(self.talks.say(&self.bot, text, false).unwrap());
         // It is told so too, a moment later.
@@ -319,6 +326,7 @@ impl Hako {
             Shown::Answer { cut: true, .. } => "…".into(),
             Shown::Answer { text, .. } => text.clone(),
             Shown::Step { end: Some(end), .. } => format!("{:?}", end.outcome),
+            Shown::Asked { reply, .. } => format!("{reply:?}"),
             Shown::Step { .. } => "step".into(),
             Shown::Trouble { error, .. } => error.clone(),
             Shown::Cleared => "---".into(),
@@ -413,20 +421,18 @@ fn waits_for_what_the_user_answers() {
     };
 
     let (file, id) = asks(&mut hako, "yes");
-    hako.talks.answer(&hako.bot, &id, Answer::Yes);
+    hako.talks.answer(&hako.bot, &id, &Answer::Yes);
     hako.until_idle();
     assert!(file.exists());
 
     let (file, id) = asks(&mut hako, "refused");
-    hako.talks.answer(&hako.bot, &id, Answer::No);
+    hako.talks.answer(&hako.bot, &id, &Answer::No);
     hako.until_idle();
     assert!(!file.exists());
 
     let (file, _) = asks(&mut hako, "later");
     let asked = questions.lock().unwrap().len();
-    assert!(hako.talks.say(&bot, "あとで", true).unwrap());
-    hako.state = State::Working;
-    hako.until_idle();
+    hako.reply("あとで");
     assert!(!file.exists());
     // At once, with what became of the command.
     let after = questions.lock().unwrap()[asked..].to_vec();
@@ -440,6 +446,45 @@ fn waits_for_what_the_user_answers() {
     assert_eq!(
         shown,
         ["Done", "fine", "Refused", "Refused", "あとで", "fine"]
+    );
+
+    let choose = |question: &str| {
+        let options =
+            json!([{ "label": "1", "description": "" }, { "label": "2", "description": "" }]);
+        let one = json!({ "question": question, "header": "a", "multiSelect": false, "options": options });
+        let two =
+            json!({ "question": "b", "header": "b", "multiSelect": true, "options": options });
+        format!("use AskUserQuestion {}", json!({ "questions": [one, two] }))
+    };
+    hako.send(&choose("one?"));
+    let question = hako.until_idle_or_asks().unwrap();
+    assert_eq!(question.about, About::Ask("one?".into()));
+    let chosen = vec![vec!["2".into()], vec!["1".into(), "ほか".into()]];
+    hako.talks
+        .answer(&hako.bot, &question.id, &Answer::Chosen(chosen));
+    hako.until_idle();
+    hako.send(&choose("another?"));
+    hako.until_idle_or_asks().unwrap();
+    hako.reply("先に");
+    hako.send(&choose("one to stop?"));
+    hako.until_idle_or_asks().unwrap();
+    hako.talks.stop(&bot).unwrap();
+    hako.until_idle();
+    let shown: Vec<_> = hako.shown();
+    let shown: Vec<_> = shown[9..]
+        .iter()
+        .filter(|text| !text.starts_with("use "))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            r#"Some(Answers([["2"], ["1", "ほか"]]))"#,
+            "fine",
+            "Some(Skipped)",
+            "先に",
+            "fine",
+            "Some(Skipped)"
+        ]
     );
 }
 

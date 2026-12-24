@@ -14,7 +14,7 @@ const NONE: Returned[] = [];
 
 export function Bots() {
   const bots = useBots();
-  const { rows, open, talk, drafts, returned } = bots;
+  const { rows, open, talk, drafts, choosings, returned } = bots;
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
   const bot = rows.find(({ id }) => id === open);
@@ -47,6 +47,11 @@ export function Bots() {
               question={question}
               frame={frame}
               onAnswer={(question, answer) => void bots.onAnswer(bot.id, question, answer)}
+              choosings={choosings}
+              onChoosing={({ id, item, shown }, choosing) => {
+                if (shown.type !== "choices") return;
+                bots.onChoosing(item ?? id, { questions: shown.questions, choosing });
+              }}
               onRevise={(question) => {
                 setRevised(question);
                 box.current?.focus();
@@ -75,7 +80,12 @@ export function Bots() {
               onTakeOut={(id, back) => void bots.onTakeOut(bot.id, id, back)}
               onChoose={(choice) => void bots.onChoose(bot.id, choice)}
               onHeight={setHeight}
-              onAbove={() => frame.current?.querySelector<HTMLElement>(".yes")?.focus()}
+              onAbove={() => {
+                // The one that is the closest: the answers, or what can be written.
+                const { current } = frame;
+                const yes = current?.querySelector<HTMLElement>(".yes:enabled");
+                (yes ?? current?.querySelector("textarea"))?.focus();
+              }}
             />
           </>
         )}

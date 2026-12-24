@@ -7,6 +7,7 @@ import {
   chooseForBot,
   earlierWithBot,
   followBots,
+  keepChoosing,
   keepDraft,
   type News,
   openBot,
@@ -17,6 +18,7 @@ import {
   stopBot,
   takeOutOfQueue,
 } from "./backend";
+import type { Asked } from "./choosing";
 import { type Talk, told, withEarlier } from "./talk";
 
 // How long what Claude writes is gathered before it is drawn, in milliseconds: about as
@@ -29,13 +31,23 @@ export type BotsNow = {
   talk: Talk | null;
   // What is written to each Bot and not sent.
   drafts: Record<string, string>;
+  // What is chosen of what they ask, by the IDs of the items.
+  choosings: Record<string, Asked>;
   // What goes back into the drafts, once the box to write in is there.
   returned: Record<string, Returned[]>;
   // The highest number that is in the draft of each.
   took: Record<string, number>;
 };
 
-const NOTHING: BotsNow = { rows: [], open: null, talk: null, drafts: {}, returned: {}, took: {} };
+const NOTHING: BotsNow = {
+  rows: [],
+  open: null,
+  talk: null,
+  drafts: {},
+  choosings: {},
+  returned: {},
+  took: {},
+};
 
 // The Bots as Rust tells of them, and what the user does with them.
 export function useBots() {
@@ -64,6 +76,7 @@ export function useBots() {
         rows,
         open: first,
         drafts,
+        choosings,
         returned,
       } = await followBots((news) => {
         waiting.push(news);
@@ -71,7 +84,7 @@ export function useBots() {
         if (!onlyWrites(news)) draw();
         else timer ??= setTimeout(draw, GATHERED);
       });
-      setNow((now) => ({ ...now, rows, drafts, returned }));
+      setNow((now) => ({ ...now, rows, drafts, choosings, returned }));
       begun = true;
       draw();
       if (first !== null) await open(first);
@@ -120,6 +133,11 @@ export function useBots() {
     void keepDraft(id, text, took !== null && took > 0 ? took : null);
   }, []);
 
+  const choose = useCallback((item: string, asked: Asked) => {
+    setNow((now) => ({ ...now, choosings: { ...now.choosings, [item]: asked } }));
+    void keepChoosing(item, asked);
+  }, []);
+
   // Each one that was not sent has a number of its own, below those of Rust.
   const refused = useRef(0);
   const say = useCallback(async (id: string, text: string, answers: boolean) => {
@@ -136,6 +154,7 @@ export function useBots() {
     onDraft: draft,
     onSay: say,
     onAnswer: answerBot,
+    onChoosing: choose,
     onStop: stopBot,
     onNow: readQueueNow,
     onTakeOut: takeOutOfQueue,

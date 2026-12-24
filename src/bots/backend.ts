@@ -3,6 +3,8 @@
 
 import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
+import type { Asked } from "./choosing";
+
 // What the list shows of a Bot.
 export type Row = {
   id: string;
@@ -76,10 +78,21 @@ export type About =
   | { type: "edit" }
   | { type: "plan" }
   // To use the tool with this name.
-  | { type: "use"; value: string };
+  | { type: "use"; value: string }
+  // To know this, and maybe more.
+  | { type: "ask"; value: string };
+
+export type ChoiceQuestion = {
+  question: string;
+  // Whether more than one can be chosen.
+  several: boolean;
+  options: { label: string; description: string | null }[];
+};
 
 export type Question = {
   id: string;
+  // The ID of the item that it is about.
+  item: string | null;
   about: About;
   // What Claude says that it is for.
   description: string | null;
@@ -87,8 +100,15 @@ export type Question = {
     | { type: "code"; text: string }
     // Each line starts with a plus, a minus or a space.
     | { type: "change"; path: string; lines: string[] }
-    | { type: "plan"; text: string };
+    | { type: "plan"; text: string }
+    | { type: "choices"; questions: ChoiceQuestion[] };
 };
+
+export type Answer =
+  | { type: "yes" }
+  | { type: "no" }
+  // For each of the choices, what was chosen and written.
+  | { type: "chosen"; value: string[][] };
 
 export type State =
   | { type: "idle" }
@@ -142,6 +162,7 @@ export type Begin = {
   rows: Row[];
   open: string | null;
   drafts: Record<string, string>;
+  choosings: Record<string, Asked>;
   // What is not in the drafts yet.
   returned: Record<string, Returned[]>;
 };
@@ -175,7 +196,7 @@ export function sayToBot(id: string, text: string, answers: boolean): Promise<bo
   return inTurn("say_to_bot", { id, text, answers });
 }
 
-export function answerBot(id: string, question: string, answer: "yes" | "no"): Promise<void> {
+export function answerBot(id: string, question: string, answer: Answer): Promise<void> {
   return inTurn("answer_bot", { id, question, answer });
 }
 
@@ -186,6 +207,11 @@ export function earlierWithBot(id: string, before: string): Promise<Item[]> {
 
 export function outputOfStep(id: string, step: string): Promise<Output | null> {
   return invoke("output_of_step", { id, step });
+}
+
+// Keeps what the user chose of what the item with this ID asks.
+export function keepChoosing(item: string, asked: Asked): Promise<void> {
+  return inTurn("keep_choosing", { item, asked });
 }
 
 // Stops what the Bot does, and gives back what it did not read.

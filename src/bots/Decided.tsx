@@ -1,15 +1,21 @@
 import { useRef, useState } from "react";
 
+import { Answers } from "./Answers";
 import { decided } from "./asks";
 import type { What } from "./backend";
 import { Line, useInSight } from "./Line";
 import { Markdown } from "./Markdown";
 import { Whole } from "./Whole";
 
-type DecidedProps = { what: What; onOpened: () => void };
+type DecidedProps = {
+  what: What;
+  // What the user had chosen before going on without an answer.
+  chosen: string[][] | undefined;
+  onOpened: () => void;
+};
 
 // What stays of a question that the user did not say yes to, and of each plan.
-export function Decided({ what, onOpened }: DecidedProps) {
+export function Decided({ what, chosen, onOpened }: DecidedProps) {
   const [isOpen, setIsOpen] = useState(false);
   const place = useRef<HTMLDivElement>(null);
   useInSight(place, isOpen);
@@ -27,6 +33,9 @@ export function Decided({ what, onOpened }: DecidedProps) {
         <div className="answer plan">
           <Markdown text={it.more.plan} />
         </div>
+      )}
+      {isOpen && it.more && "questions" in it.more && (
+        <Answers questions={it.more.questions} answers={chosen ?? []} />
       )}
     </div>
   );

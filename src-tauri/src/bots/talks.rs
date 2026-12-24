@@ -376,7 +376,7 @@ impl Talks {
             talk.give(ask);
             // After it, as Claude goes on with what it has once these are answered.
             for question in answered {
-                let line = question.answer(Answer::Reply);
+                let line = question.answer(&Answer::Reply);
                 ask(Ask::Send { line });
             }
             changes
@@ -396,7 +396,7 @@ impl Talks {
             }
             // Before it, as a command would count as failed after it.
             for question in mem::take(&mut talk.asks) {
-                let line = question.answer(Answer::Reply);
+                let line = question.answer(&Answer::Reply);
                 ask(Ask::Send { line });
             }
             if talk.busy {
@@ -429,7 +429,7 @@ impl Talks {
                 }
                 // Before it stops, as a command would not count as refused after that.
                 for question in mem::take(&mut talk.asks) {
-                    let line = question.answer(Answer::No);
+                    let line = question.answer(&Answer::No);
                     ask(Ask::Send { line });
                 }
                 let (line, back) = talk.waiting.stop(asked);
@@ -513,7 +513,7 @@ impl Talks {
     }
 
     /// The user answers the question with the ID `question`, unless it was taken back.
-    pub fn answer(&self, id: &str, question: &str, answer: Answer) {
+    pub fn answer(&self, id: &str, question: &str, answer: &Answer) {
         let mut all = self.lock();
         let All {
             hako_bots: Some((_, ask)),
@@ -1958,11 +1958,11 @@ mod tests {
         asks("2");
         assert_eq!((row().at_work, row().asks), (false, Some(About::Run)));
         assert!(row().unread && hako.talks.is_any_at_work());
-        hako.talks.answer(&hako.bot.id, "1", Answer::Yes);
+        hako.talks.answer(&hako.bot.id, "1", &Answer::Yes);
         assert!(asked("2"));
         assert!(answered().contains("allow"));
         // It is answered already.
-        hako.talks.answer(&hako.bot.id, "1", Answer::No);
+        hako.talks.answer(&hako.bot.id, "1", &Answer::No);
         hako.line(
             &hear,
             r#"{"type":"control_cancel_request","request_id":"2"}"#,
@@ -1977,7 +1977,7 @@ mod tests {
         hako.talks.close();
         assert!(row().unread);
         hako.open();
-        hako.talks.answer(&hako.bot.id, "2", Answer::No);
+        hako.talks.answer(&hako.bot.id, "2", &Answer::No);
         assert!(answered().contains("interrupt"));
         while hako.told() != Told::Now(State::Working) {}
 
@@ -2036,7 +2036,7 @@ mod tests {
         }
         let kept = || hako.bots.all().unwrap().unwrap().remove(0).unanswered;
         assert_eq!(kept(), ["1", "2"]);
-        hako.talks.answer(&hako.bot.id, "1", Answer::Yes);
+        hako.talks.answer(&hako.bot.id, "1", &Answer::Yes);
         assert_eq!(kept(), ["2"]);
 
         let outcomes = |items: &[Item]| -> Vec<Outcome> {
