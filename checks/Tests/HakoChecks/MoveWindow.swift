@@ -215,10 +215,7 @@ extension Checks {
                 try await Keyboard.chord(.enter, [], repeats: 5)
                 try await PermissionsWindow.waitInFront(hako, "Enter shows the permissions")
                 try check(PermissionsWindow.switches(of: hako) == [false], "one is asked for")
-                try Permission.control.give()
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                try await PermissionsWindow.giveControl(hako)
                 try await find(.leftHalf, hako)
                 try await Keyboard.press(.enter)
                 try await PermissionsWindow.waitClosed(hako, "one is chosen over them")
