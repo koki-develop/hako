@@ -17,4 +17,4 @@ async function reserve(name) {
   if (body.signed_upload_url) body.signed_upload_url = "given";
   return `${response.status} ${JSON.stringify(body)}`;
 }
-console.log(`10 minutes and more later: ${await reserve(0)}`);
+console.log(`later: ${await reserve(0)}`);
