@@ -1,38 +1,12 @@
 // What a Bot asks before it goes on, in words. Nothing here draws or asks anything.
 
-import type { About, Tool, What } from "./backend";
+import type { Tool, What } from "./backend";
 import type { Words } from "./past";
 import { fileName } from "./work";
 
 // How long nothing answers a question after it came, in milliseconds: the user can have
 // meant what was there before it.
 export const NEW = 500;
-
-export function sentence(about: About): string {
-  switch (about.type) {
-    case "run":
-      return "このコマンドの実行を許可しますか？";
-    case "edit":
-      return "このファイルの書き換えを許可しますか？";
-    case "plan":
-      return "この計画で進めますか？";
-    case "use":
-      return `${named(about.value)}の使用を許可しますか？`;
-    case "ask":
-      return about.value;
-  }
-}
-
-// What a worker wants, after its name.
-export function wish(about: About): string {
-  const what = {
-    run: "コマンドの実行の許可",
-    edit: "ファイルの書き換えの許可",
-    plan: "計画の確認",
-  };
-  const of = "value" in about ? `${named(about.value)}の使用の許可` : what[about.type];
-  return `のワーカーが${of}を求めています`;
-}
 
 // A space goes only between Japanese and what is not.
 export function named(name: string): string {
