@@ -9,11 +9,13 @@ runs:
     - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       env:
         MISE_DISABLE_TOOLS: swift
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.bun/install/cache
-        key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-bun-
+    # Without a cache: Hako has few packages, and to bring them back from one
+    # takes longer than to download them (3.8 s and 0.9 s on Linux, 9.8 s and
+    # 2.3 s on a Mac, in December 2026). Each pull request with a bun.lock of its
+    # own would save one too, in the room of the Rust caches.
     - run: bun install --frozen-lockfile
       shell: bash
+      env:
+        # A download that gets no answer is asked for again after 10 seconds,
+        # up to five times. Without this bun waits five minutes each time.
+        BUN_CONFIG_HTTP_IDLE_TIMEOUT: 10
