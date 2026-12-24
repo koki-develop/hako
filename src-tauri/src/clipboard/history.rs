@@ -1493,7 +1493,7 @@ mod tests {
     /// What it ends with, which the tests do not end with on their own.
     const QUIT: i32 = 42;
 
-    /// Set to have it ended from outside, as Homebrew does with one that hangs.
+    /// Set to have another process end it, as Homebrew does with one that hangs.
     const TERMINATED: &str = "HAKO_TEST_TERMINATED";
 
     /// Not a test: the tests below start this one again as another process.
@@ -1513,15 +1513,17 @@ mod tests {
         });
         assert_eq!(kept.iter().take(KEPT_FIRST).count(), KEPT_FIRST);
         if std::env::var_os(TERMINATED).is_some() {
-            // SAFETY: it takes any signal.
-            unsafe { libc::raise(libc::SIGTERM) };
+            // It goes on keeping for as long as `kill` takes to start.
+            let _ = Command::new("kill")
+                .arg(std::process::id().to_string())
+                .status();
         }
         crate::quit::end_at_once(QUIT);
     }
 
-    /// Has a Hako end while it keeps clips, checks the history it leaves, and gives
-    /// what it ended with.
-    fn end_while_it_keeps(terminated: bool) -> ExitStatus {
+    /// Has a Hako end while it keeps clips, and checks how it ended and the history
+    /// it leaves.
+    fn end_while_it_keeps(terminated: bool, as_expected: impl Fn(ExitStatus) -> bool) {
         let folder = Folder::new();
         let mut hako = Command::new(std::env::current_exe().unwrap());
         hako.args([
@@ -1534,31 +1536,31 @@ mod tests {
         }
         let ended = hako.output().unwrap();
 
+        assert!(as_expected(ended.status), "{ended:?}");
         // Unlike `open`, this does not start a broken one again.
         let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
         let texts = texts(&history, NOW);
         let kept = texts.len();
-        assert!(kept >= KEPT_FIRST, "{ended:?}");
+        assert!(kept >= KEPT_FIRST);
         assert!(
             texts
                 .into_iter()
                 .eq((0..kept).rev().map(|number| number.to_string()))
         );
-        ended.status
     }
 
     #[test]
     fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
         // On a Mac, an exit that runs the handlers crashes only some of the times.
         for _ in 0..80 {
-            assert_eq!(end_while_it_keeps(false).code(), Some(QUIT));
+            end_while_it_keeps(false, |status| status.code() == Some(QUIT));
         }
     }
 
     #[test]
     fn being_terminated_while_a_clip_is_kept_does_not_break_the_history() {
         for _ in 0..80 {
-            assert_eq!(end_while_it_keeps(true).signal(), Some(libc::SIGTERM));
+            end_while_it_keeps(true, |status| status.signal() == Some(libc::SIGTERM));
         }
     }
 }

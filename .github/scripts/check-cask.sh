@@ -71,6 +71,12 @@ login_items() {
 }
 starts_at_login() { grep -qx "$app" <<<"$(login_items path)"; }
 old_login_item_gone() { [[ ! -e "$old_login_item" ]]; }
+# What macOS gives an app for the setting. It goes on giving one whose file is gone,
+# which `defaults read` does not show.
+chosen_hotkey() {
+  osascript -l JavaScript -e 'ObjC.import("Foundation")' \
+    -e '$.NSUserDefaults.alloc.initWithSuiteName("me.koki.hako").stringForKey("launcherHotkey").js || ""'
+}
 wrote_data() { [[ -d "$HOME/Library/Application Support/me.koki.hako" ]]; }
 
 diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg" >/dev/null
@@ -174,10 +180,10 @@ wait_until "Hako wrote no data in ~/Library/Application Support" wrote_data
 echo "ok: Hako wrote its record and its data"
 # A hotkey the user chose, as Hako keeps it (preferences.rs).
 defaults write me.koki.hako launcherHotkey -string '{"key":49,"control":true,"option":true}'
+[[ -n "$(chosen_hotkey)" ]] || fail "macOS does not give the hotkey that was chosen"
 
-# A Hako that hangs does not quit when it is asked to, and one left running goes on
-# with its settings in the place of one installed later. The upgrade above shows
-# that Homebrew quits one that does not hang.
+# A Hako that hangs does not quit when it is asked to. The upgrade above shows that
+# Homebrew quits one that does not hang.
 kill -STOP "$(running)"
 
 brew uninstall --cask --zap "$cask"
@@ -191,11 +197,8 @@ left="$(login_items name)"
 if grep -qx Hako <<<"$left"; then fail "zapping the cask left the login item behind"; fi
 echo "ok: zapping the cask removes the login item"
 
-# Asked of macOS, as a Hako installed later asks: it does not only go by the file.
-if left="$(defaults read me.koki.hako 2>/dev/null)"; then
-  fail "zapping the cask left these settings behind:
-$left"
-fi
+left="$(chosen_hotkey)"
+[[ -z "$left" ]] || fail "a Hako installed after the cask was zapped still has the hotkey $left"
 echo "ok: zapping the cask removes the settings"
 
 # What Hako wrote in the Library is under its identifier, or its name for the
