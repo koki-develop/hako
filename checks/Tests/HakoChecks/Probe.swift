@@ -156,12 +156,14 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             let new = try await replace(hako)
             try await checkWindows(new)
             try await checkSearchMoves(new)
+            try await checkSaysHotkeyAndCopy(new)
             try await checkUninstalls(new, apps, library)
             try checkNobodyIsAsked("after an app is uninstalled")
             try await quit(new)
             let again = try await start(count: 3)
             try await checkWindows(again)
             try await checkSearchMoves(again)
+            try await checkSaysHotkeyAndCopy(again)
             try checkNobodyIsAsked("after Hako is opened again")
             try await quit(again)
             say("ok: the windows and the uninstall work, also reopened")
@@ -402,7 +404,8 @@ private func checkSearchMoves(_ hako: Hako) async throws {
     try await showLauncher(hako)
     try await Keyboard.paste("左半分", into: hako)
     try await waitView(hako, "左半分 is the first one") {
-        $0.input == "左半分" && $0.selected == "左半分 ウィンドウ"
+        $0.input == "左半分"
+            && $0.selected == "左半分 ウィンドウ コントロール オプション 左矢印"
     }
     try await Keyboard.press(.enter)
     try await Launcher.waitHidden(hako, "Enter hides the launcher")
@@ -410,6 +413,26 @@ private func checkSearchMoves(_ hako: Hako) async throws {
     try await Keyboard.type("2")
     try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard")
     say("ok: 左半分 from the search moves the window")
+}
+
+/// The selected row says the hotkey the user chose, and an answer that is copied is
+/// said to be, while the keyboard is where it was.
+private func checkSaysHotkeyAndCopy(_ hako: Hako) async throws {
+    try await TextEdit.typeInEmptyDocument("1")
+    try await showLauncher(hako)
+    try await Keyboard.paste("右半分", into: hako)
+    try await waitView(hako, "右半分 says the hotkey that was chosen") {
+        $0.input == "右半分" && $0.selected == "右半分 ウィンドウ コントロール オプション K"
+    }
+    try await Keyboard.press(.escape)
+    try await Launcher.waitHidden(hako, "Escape hides the launcher")
+    try await calculate(hako)
+    try await Keyboard.press(.enter)
+    try await Notice.waitShown(hako, "a notice says that it was copied")
+    try await Keyboard.press(.v, .maskCommand)
+    try await TextEdit.wait(toHold: "125.4 cm", in: hako, "TextEdit gets the answer")
+    try await Notice.waitGone(hako, "the notice goes away")
+    say("ok: the row says its hotkey, and a copy is said to be one")
 }
 
 /// An app goes to the Trash with its files.
