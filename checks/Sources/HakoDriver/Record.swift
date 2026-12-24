@@ -68,8 +68,8 @@ public enum Record {
     }
 
     /// Waits until Hako has started that many times: the launcher's page has drawn at the
-    /// end of it. A busy Mac draws it too late now and then, and Hako goes on without it,
-    /// which is an error in the record that every check allows (`Hako.checkRecord`).
+    /// end of it, or Hako went on without it, as it came too late. That is an error in the
+    /// record, which `Hako.checkRecord` allows.
     public static func waitStarted(_ hako: Hako, times: Int = 1) async throws {
         try await wait(
             for: times == 1 ? "Hako has started" : "Hako has started again", in: hako,
