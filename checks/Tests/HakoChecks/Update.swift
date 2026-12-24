@@ -21,8 +21,8 @@ extension Checks {
         func fromTheMenuBar() async throws {
             // The new Hako is opened by macOS, and has what it allows Hako alone. It
             // is given once the old one is there, which says what Hako is called.
-            defer { try? Permission.forget() }
-            let before = { try Permission.give() }
+            defer { try? Permission.control.forget() }
+            let before = { try Permission.control.give() }
             try await withOldHako(before: before) { hako, server in
                 try await Record.wait(
                     for: "the history is open", in: hako, lines: "opened the clipboard history")

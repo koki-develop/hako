@@ -4,6 +4,9 @@
 #[derive(Debug, Default)]
 pub struct Flow {
     stage: Stage,
+    /// Whether the hotkey was last chosen in another window, where one works at
+    /// once.
+    chosen_elsewhere: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -31,20 +34,42 @@ pub enum Press {
     Nothing,
 }
 
+/// What becomes of the hotkey as a screen shows.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Hotkey {
+    Works,
+    /// It does nothing until a screen asks for it.
+    Rests,
+    AsItWas,
+}
+
 impl Flow {
     pub fn start(&mut self) {
         self.stage = Stage::Before;
     }
 
-    /// The page shows another screen, which asks for the hotkey or not.
-    pub fn shows(&mut self, asks_for_hotkey: bool) {
-        if matches!(self.stage, Stage::Before | Stage::Asking) {
-            self.stage = if asks_for_hotkey {
-                Stage::Asking
-            } else {
-                Stage::Before
-            };
+    /// The page shows another screen, which asks for the hotkey or not. The user
+    /// goes back to the ones before it too.
+    #[must_use]
+    pub fn shows(&mut self, asks_for_hotkey: bool) -> Hotkey {
+        if matches!(self.stage, Stage::Over | Stage::Finishing) {
+            return Hotkey::AsItWas;
         }
+        if asks_for_hotkey {
+            self.stage = Stage::Asking;
+            return Hotkey::Works;
+        }
+        self.stage = Stage::Before;
+        if self.chosen_elsewhere {
+            Hotkey::AsItWas
+        } else {
+            Hotkey::Rests
+        }
+    }
+
+    /// The hotkey was chosen, in this window or in another.
+    pub fn chosen(&mut self, here: bool) {
+        self.chosen_elsewhere = !here;
     }
 
     /// The hotkey was pressed. Without the keyboard the window may be out of
@@ -83,8 +108,8 @@ mod tests {
     fn asking() -> Flow {
         let mut flow = Flow::default();
         flow.start();
-        flow.shows(false);
-        flow.shows(true);
+        assert_eq!(flow.shows(false), Hotkey::Rests);
+        assert_eq!(flow.shows(true), Hotkey::Works);
         flow
     }
 
@@ -98,7 +123,8 @@ mod tests {
     fn the_hotkey_does_as_ever_before_it_is_asked_for() {
         let mut flow = Flow::default();
         flow.start();
-        flow.shows(false);
+        flow.chosen(false);
+        assert_eq!(flow.shows(false), Hotkey::AsItWas);
         assert_eq!(flow.pressed(true), Press::Usual);
         assert!(!flow.closed());
     }
@@ -140,10 +166,49 @@ mod tests {
     fn a_page_that_says_what_it_shows_late_starts_nothing_again() {
         let mut flow = asking();
         assert_eq!(flow.pressed(true), Press::Finish);
-        flow.shows(true);
+        for asks_for_hotkey in [true, false] {
+            assert_eq!(flow.shows(asks_for_hotkey), Hotkey::AsItWas);
+        }
         assert!(flow.is_finishing());
         assert!(flow.closed());
-        flow.shows(true);
+        for asks_for_hotkey in [true, false] {
+            assert_eq!(flow.shows(asks_for_hotkey), Hotkey::AsItWas);
+        }
         assert_eq!(flow.pressed(true), Press::Usual);
+    }
+
+    #[test]
+    fn back_before_the_hotkey_it_rests_and_ends_the_flow_once_asked_for_again() {
+        let mut flow = asking();
+        assert_eq!(flow.shows(false), Hotkey::Rests);
+        assert_eq!(flow.shows(true), Hotkey::Works);
+        assert_eq!(flow.pressed(true), Press::Finish);
+    }
+
+    #[test]
+    fn back_before_the_hotkey_one_chosen_in_the_window_rests_too() {
+        let mut flow = asking();
+        flow.chosen(true);
+        assert_eq!(flow.shows(false), Hotkey::Rests);
+    }
+
+    #[test]
+    fn back_before_the_hotkey_one_chosen_in_the_settings_works_on() {
+        let mut flow = asking();
+        flow.chosen(false);
+        assert_eq!(flow.shows(false), Hotkey::AsItWas);
+        assert_eq!(flow.pressed(true), Press::Usual);
+        assert_eq!(flow.shows(true), Hotkey::Works);
+        assert_eq!(flow.shows(false), Hotkey::AsItWas);
+    }
+
+    #[test]
+    fn where_the_hotkey_was_chosen_last_decides_whether_it_rests() {
+        let mut flow = asking();
+        flow.chosen(false);
+        flow.chosen(true);
+        assert_eq!(flow.shows(false), Hotkey::Rests);
+        flow.chosen(false);
+        assert_eq!(flow.shows(false), Hotkey::AsItWas);
     }
 }

@@ -171,8 +171,7 @@ extension Checks {
                 try await MenuBar.choose("設定…", in: hako)
                 try await SettingsWindow.waitInFront(hako, "the settings open")
                 try await SettingsWindow.show(.clipboardHistory, in: hako)
-                try await startChoosing(hako, of: .clipboardHistory)
-                try await Keyboard.press(.delete)
+                try await SettingsWindow.press(SettingsWindow.removesHotkey, in: hako)
                 try await waitHotkey("なし", hako, of: .clipboardHistory)
                 try await pressed.press()
                 try await holds("no keys open it", in: hako, for: .seconds(2)) {
@@ -238,14 +237,14 @@ extension Checks {
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed again")
 
                 // Hako does not ask macOS until something is copied.
-                try Permission.give()
+                try Permission.control.give()
                 try TextEdit.activate()
                 try await copy("allowed-copied")
                 try await openHistory(hako, listing: ["allowed-copied"])
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "1allowed-copied", in: hako, "it is pasted")
 
-                try Permission.turnOff()
+                try Permission.control.turnOff()
                 try await copy("after-copied")
                 try await pressHistory()
                 try await waitAsked(hako, "Shift+Command+V once it is taken back")
@@ -477,8 +476,8 @@ private func withHistory(
     allowed: Bool = true, remembering: Bool = false, start: Start = .opened,
     _ body: (Hako) async throws -> Void
 ) async throws {
-    if allowed { try Permission.give() } else { try Permission.forget() }
-    defer { try? Permission.forget() }
+    if allowed { try Permission.control.give() } else { try Permission.control.forget() }
+    defer { try? Permission.control.forget() }
     try await withHako(japanese + ["--login"], remembering: remembering, start: start) { hako in
         try await Record.wait(
             for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")

@@ -10,17 +10,17 @@ extension Permission {
     /// - a page that does not show it: it is on, and the last answer is yes.
     ///
     /// Reading the log of macOS takes some seconds, so this is for a check that failed.
-    static func story(since given: Date) -> String {
+    func story(since given: Date) -> String {
         "given at \(Entry.time(given)), read at \(Entry.time(.now))\n"
             + "macOS has it as: \(kept())\n" + told(since: given)
     }
 
     /// 2 is on and 0 off, with when that was written.
-    private static func kept() -> String {
+    private func kept() -> String {
         do {
-            let row = try read(
+            let row = try Self.read(
                 "select auth_value || ' since ' || time(last_modified, 'unixepoch', 'localtime')"
-                    + " from access where service = '\(service)'"
+                    + " from access where service = '\(rawValue)'"
                     + " and client = '\(try HakoApp.identifier())'")
             return row.isEmpty ? "not on the list" : row
         } catch {
@@ -29,17 +29,17 @@ extension Permission {
     }
 
     /// What the part of macOS that keeps the permissions wrote to its log.
-    private static func told(since given: Date) -> String {
+    private func told(since given: Date) -> String {
         do {
             let hako = try HakoApp.identifier()
             var answers: [String] = []
             var changes: [String] = []
             var writers: Set<String> = []
             for entry in try Entry.read(since: given) {
-                if entry.says("Handling access request to \(service), from Sub:{\(hako)}") {
+                if entry.says("Handling access request to \(rawValue), from Sub:{\(hako)}") {
                     answers.append(
                         "\(entry.text(after: "Auth Right: ", until: ",")) at \(entry.time)")
-                } else if entry.says("Update Access Record: \(service) for \(hako) ") {
+                } else if entry.says("Update Access Record: \(rawValue) for \(hako) ") {
                     changes.append(entry.time)
                 } else if entry.says("REQUEST:"), entry.says("function=TCCAccessSetInternal") {
                     writers.insert(process(entry.text(after: "sender_pid=", until: ",")))
@@ -54,7 +54,7 @@ extension Permission {
         }
     }
 
-    private static func process(_ pid: String) -> String {
+    private func process(_ pid: String) -> String {
         (try? run("/bin/ps", ["-o", "comm=", "-p", pid]))
             .map { URL(filePath: $0).lastPathComponent } ?? "process \(pid)"
     }
