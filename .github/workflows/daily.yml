@@ -14,6 +14,8 @@ jobs:
     permissions:
       contents: read
     uses: $/.github/workflows/_verify.yml
+    with:
+      claude-code: true
     # Not the key to notarize with: that is for release.yml alone.
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

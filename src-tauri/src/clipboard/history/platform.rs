@@ -1,17 +1,14 @@
-//! What only macOS can do for the clipboard history: the keychain its key is
-//! in, and keeping its folder out of the backups of Time Machine.
+//! What only macOS can do for the clipboard history: the keychain its key is in.
 
-pub use imp::{TeamKeychain, exclude_from_backup};
+pub use imp::TeamKeychain;
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::path::Path;
     use std::ptr;
 
     use objc2_core_foundation::{
         CFBoolean, CFData, CFDictionary, CFRetained, CFString, CFType, Type,
     };
-    use objc2_foundation::{NSNumber, NSString, NSURL, NSURLIsExcludedFromBackupKey};
     use objc2_security::{
         SecCopyErrorMessageString, SecItemAdd, SecItemCopyMatching, errSecDuplicateItem,
         errSecItemNotFound, errSecSuccess, kSecAttrAccessible,
@@ -121,34 +118,10 @@ mod imp {
             .map_or_else(String::new, |message| format!(": {message}"));
         format!("could not {doing} ({status}){message}")
     }
-
-    /// Has Time Machine leave out `folder` and what is in it.
-    pub fn exclude_from_backup(folder: &Path) -> Result<(), String> {
-        // A thread of Hako's own has no pool for the objects macOS hands back.
-        objc2::rc::autoreleasepool(|_| {
-            let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
-            // SAFETY: the value of this key is a boolean in an NSNumber.
-            unsafe {
-                url.setResourceValue_forKey_error(
-                    Some(&NSNumber::new_bool(true)),
-                    NSURLIsExcludedFromBackupKey,
-                )
-            }
-            .map_err(|error| {
-                format!(
-                    "could not keep {} out of the backups: {}",
-                    folder.display(),
-                    error.localizedDescription()
-                )
-            })
-        })
-    }
 }
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use std::path::Path;
-
     use crate::clipboard::history::key::{Added, Key, Keychain};
 
     pub struct TeamKeychain;
@@ -165,10 +138,5 @@ mod imp {
         fn add(&self, _key: &Key) -> Result<Added, String> {
             Err("only macOS has the keychain".to_owned())
         }
-    }
-
-    #[expect(clippy::unnecessary_wraps, reason = "macOS can fail to")]
-    pub fn exclude_from_backup(_folder: &Path) -> Result<(), String> {
-        Ok(())
     }
 }
