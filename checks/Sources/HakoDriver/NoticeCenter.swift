@@ -34,7 +34,10 @@ public enum NoticeCenter {
             guard depth < 14 else { return }
             for child in Accessibility.children(element) { add(child, depth + 1) }
         }
-        add(app, 0)
+        for window in Accessibility.children(app)
+        where Accessibility.attribute(window, "AXSubrole") as? String == "AXSystemDialog" {
+            add(window, 0)
+        }
         return lines.joined(separator: "\n")
     }
 

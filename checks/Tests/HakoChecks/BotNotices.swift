@@ -94,13 +94,8 @@ extension Checks {
                         try await Task.sleep(for: .seconds(1))
                         await look("with the pointer over it")
                     }
-                    for name in ["許可", "Allow"] {
-                        say("act \(name): \(NoticeCenter.act(name, on: "Hako"))")
-                        if let frame = NoticeCenter.frame(saying: name) {
-                            say("click \(name) at \(frame)")
-                            try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
-                        }
-                    }
+                    say("allow: \(NoticeCenter.act("Name:Allow\n", on: "Hako"))")
+                    say("close: \(NoticeCenter.act("Name:Close\n", on: "start_hca"))")
                     try await Task.sleep(for: .seconds(2))
                     await look("after allowing")
                     settings("after allowing")
@@ -217,11 +212,11 @@ private func look(_ what: String) async {
 }
 
 private func waitNotice() async throws {
-    try await wait(for: "there is a notice", timeout: .seconds(60)) { NoticeCenter.says("カバレッジは") }
+    try await wait(for: "there is a notice", timeout: .seconds(20)) { NoticeCenter.says("カバレッジは") }
 }
 
 private func waitDone(_ hako: Hako) async throws {
-    try await wait(for: "the Bot is done", in: hako, timeout: .seconds(120)) {
+    try await wait(for: "the Bot is done", in: hako, timeout: .seconds(30)) {
         BotsWindow.texts(in: hako).contains { $0.contains("カバレッジは") }
     }
     try await Task.sleep(for: .seconds(1))
