@@ -9,7 +9,7 @@ public enum RecordSource {
 }
 
 /// How Hako is started.
-public enum Start: Sendable {
+public enum Start: Equatable, Sendable {
     /// From its executable, which leaves the app in front where it is, as a start
     /// at login does.
     case executable
