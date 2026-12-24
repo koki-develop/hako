@@ -39,7 +39,8 @@ const MOVING_KEYS: [(u16, &str); 10] = [
 ];
 
 /// The keys that read the same in every layout and that macOS does not mark as
-/// pressed with fn.
+/// pressed with fn. One that reads as a sign, here or above, has its word in
+/// `src/hotkey.ts`.
 const NAMED_KEYS: [(u16, &str); 9] = [
     (RETURN, "↩"),
     (TAB, "⇥"),
