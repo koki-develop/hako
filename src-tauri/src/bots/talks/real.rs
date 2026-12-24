@@ -207,6 +207,14 @@ impl Hako {
         self.until_idle();
     }
 
+    /// Gives what it showed last.
+    fn quit(self) -> Vec<Item> {
+        drop(self.talks);
+        // It is over once nobody has anything to tell any more.
+        while self.told.recv_timeout(LIMIT).is_ok() {}
+        self.items
+    }
+
     fn shown(&self) -> Vec<String> {
         let words = |item: &Item| match &item.what {
             Shown::Said { parts } => match &parts[..] {
@@ -256,16 +264,17 @@ fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
     }
     let expected = ["やあ", "fine", "/clear", "---", "次", "fine"];
     assert_eq!(first.shown(), expected);
-    let items = first.items.clone();
-    drop(first.talks);
-    // It is over once nobody has anything to tell any more.
-    while first.told.recv_timeout(LIMIT).is_ok() {}
+    let items = first.quit();
 
     let mut next = hako(&folder, &bot, &claude_code);
     assert_eq!(next.items, items);
     next.say("続き");
     let question = questions.lock().unwrap().last().unwrap().clone();
     assert!(question.contains("次") && !question.contains("やあ"));
+    // Also with what was set as it went on.
+    let items = next.quit();
+    let next = hako(&folder, &bot, &claude_code);
+    assert_eq!(next.items, items);
 
     let sessions = bots.all().unwrap().unwrap().remove(0).sessions;
     assert_eq!(sessions.len(), 2);

@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use crate::Input;
 use crate::conversation::{Conversation, News};
 use crate::keep::Keeper;
-use crate::messages::{Event, Message, NotStarted, Start, What};
+use crate::messages::{Choice, Event, Message, NotStarted, Start, What};
 use crate::process::{Output, Processes};
 
 pub struct Conversations {
@@ -52,6 +52,11 @@ impl Conversations {
     /// Whether the line can get there.
     pub fn send(&mut self, name: &str, line: String) -> bool {
         self.get_mut(name).is_some_and(|at| at.send(line))
+    }
+
+    /// Whether it runs, and is not to stop.
+    pub fn choose(&mut self, name: &str, choice: Choice) -> bool {
+        self.get_mut(name).is_some_and(|at| at.choose(choice))
     }
 
     /// Whether it runs.

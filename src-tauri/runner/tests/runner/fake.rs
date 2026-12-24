@@ -5,8 +5,8 @@ use std::fs::File;
 use std::time::{Duration, Instant, SystemTime};
 
 use hako_runner::messages::{
-    Ask, Ended, Event, INITIALIZED, Keep, NotStarted, Numbered, Session, Start, Unread, What,
-    Workers,
+    Ask, Choice, Ended, Event, INITIALIZED, Keep, NotStarted, Numbered, Session, Start, Unread,
+    What, Workers,
 };
 use serde_json::{Value, json};
 
@@ -605,4 +605,131 @@ fn keeps_the_conversations_when_hako_quits() {
     host.close();
     host.over();
     assert!(ahead(&host, ID) > 360);
+}
+
+fn choice(model: Option<&str>, effort: Option<&str>) -> Choice {
+    Choice {
+        model: model.map(String::from),
+        effort: effort.map(String::from),
+    }
+}
+
+/// What the settings say has a secret beside it.
+const RUNS: &str = r#"
+    settled='"env":{"KEY":"secret"},"model":"settled","modelSettings":{"settled":{"effortLevel":"low"}}'
+    settings"#;
+
+/// The next time that it says what it runs with, after nothing but lines.
+fn runs(host: &Host) -> (String, Option<String>) {
+    loop {
+        match host.happens().event {
+            Event::Runs { model, effort } => return (model, effort),
+            Event::Started | Event::Output { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn as_told((model, effort): &(String, Option<String>)) -> (&str, Option<&str>) {
+    (model, effort.as_deref())
+}
+
+#[test]
+fn starts_with_what_was_chosen() {
+    let host = Host::new();
+    let start = host.fake(
+        r#"model=opus effort='"high"'; settings; echo "$@" >arguments
+        stay"#,
+    );
+    host.ask(Ask::Start(Start {
+        runs: choice(Some("opus"), Some("high")),
+        ..start
+    }));
+
+    assert_eq!(as_told(&runs(&host)), ("opus", Some("high")));
+    assert!(
+        host.read("arguments")
+            .ends_with(" --model opus --effort high\n")
+    );
+}
+
+#[test]
+fn goes_back_to_the_settings_before_it_reads_anything_when_it_is_resumed() {
+    let host = Host::new();
+    let start = host.fake(&format!(r#"{RUNS}; read -r _; say "$model reads"; stay"#));
+    host.ask(Ask::Start(Start {
+        session: Session::Resume(ID.into()),
+        ..start
+    }));
+    host.say("a", "one");
+
+    // The settings have the effort themselves.
+    assert_eq!(as_told(&runs(&host)), ("settled", None));
+    host.line_with("settled reads");
+    let all = format!("{:?}", host.catch_up(0).kept);
+    assert!(!all.contains("secret") && !all.contains("hako-runner-runs"));
+}
+
+#[test]
+fn sets_no_model_that_it_has_when_it_is_resumed() {
+    let host = Host::new();
+    let start = host.fake(&format!(
+        r#"models='{{"value":"settled","resolvedModel":"before"}}'; {RUNS}; read -r _; say "$model reads"; stay"#
+    ));
+    host.ask(Ask::Start(Start {
+        session: Session::Resume(ID.into()),
+        ..start
+    }));
+    host.say("a", "one");
+    assert_eq!(as_told(&runs(&host)), ("before", None));
+    host.line_with("before reads");
+}
+
+#[test]
+fn changes_what_it_runs_with_and_goes_back_to_the_settings() {
+    let host = Host::new();
+    host.start(&format!("model=settled; {RUNS}; stay"));
+    assert_eq!(as_told(&runs(&host)), ("settled", None));
+
+    host.ask(Ask::Choose(choice(Some("opus"), Some("max"))));
+    assert_eq!(as_told(&runs(&host)), ("opus", Some("max")));
+    // Told once, however often it was chosen meanwhile.
+    host.ask(Ask::Choose(choice(Some("haiku"), Some("max"))));
+    host.ask(Ask::Choose(choice(Some("sonnet"), Some("high"))));
+    assert_eq!(as_told(&runs(&host)), ("sonnet", Some("high")));
+    host.ask(Ask::Choose(Choice::default()));
+    assert_eq!(as_told(&runs(&host)), ("settled", Some("low")));
+
+    host.ask(Ask::Stop);
+    host.end();
+    host.ask(Ask::Choose(Choice::default()));
+    assert_eq!(host.next(), What::NotRunning);
+}
+
+#[test]
+fn says_so_when_the_user_changed_what_it_runs_with_in_the_conversation() {
+    let host = Host::new();
+    host.start(&format!(
+        "model=settled; {RUNS}; hears; model=opus; answers ok; stay"
+    ));
+    assert_eq!(as_told(&runs(&host)), ("settled", None));
+    host.say("a", "/model opus");
+    assert_eq!(as_told(&runs(&host)), ("opus", None));
+}
+
+#[test]
+fn goes_on_when_it_does_not_say_what_it_runs_with() {
+    let host = Host::new();
+    let start = host.fake(&format!(
+        r#"{RUNS}; runs() {{ say '{{"type":"control_response","response":{{"subtype":"error","request_id":"hako-runner-runs-1","error":"x"}}}}'; }}
+        hears; answers ok; stay"#
+    ));
+    host.ask(Ask::Start(Start {
+        session: Session::Resume(ID.into()),
+        ..start
+    }));
+    host.say("a", "one");
+    host.line_with(r#""result":"ok""#);
+    host.ask(Ask::Stop);
+    assert!(!host.end().cut_off);
 }

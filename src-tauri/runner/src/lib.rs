@@ -24,6 +24,7 @@ pub mod messages;
 mod outside;
 mod permissions;
 mod process;
+mod runs;
 mod workers;
 pub mod worktree;
 
@@ -160,6 +161,7 @@ impl All {
                 Some((team, worker)) => team.send(&mut self.conversations, worker, line),
                 None => self.conversations.send(name, line),
             },
+            Ask::Choose(choice) => self.conversations.choose(name, choice),
             Ask::Stop => {
                 if let Some((team, None)) = team {
                     team.stop(&mut self.conversations);

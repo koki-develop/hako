@@ -343,6 +343,7 @@ impl Conversation {
         // Whatever Claude Code says to Claude is a `user` too.
         if line.meta
             || line.summary
+            || line.no_command_ran
             || line
                 .origin
                 .as_ref()
@@ -1120,6 +1121,22 @@ mod tests {
             let (_, page) = followed([say("1", AT, &format!("{text:?}")).as_str()]);
             assert_eq!(words(&page), [format!("> {text}")]);
         }
+    }
+
+    #[test]
+    fn a_model_that_hako_set_is_not_what_the_user_says() {
+        let line = |id: &str, more: &str| {
+            let content = "<command-name>/model</command-name><command-args>opus</command-args>";
+            format!(
+                r#"{{"type":"user","uuid":"{id}",{AT}{more}"message":{{"content":"{content}"}}}}"#
+            )
+        };
+        let (_, page) = followed([
+            line("1", "").as_str(),
+            &line("2", r#""noCommandRan":true,"#),
+            r#"{"type":"user","uuid":"3","timestamp":"t","message":{"content":"<local-command-stdout>Set model to `opus`</local-command-stdout>"}}"#,
+        ]);
+        assert_eq!(words(&page), ["> [/model] opus"]);
     }
 
     #[test]

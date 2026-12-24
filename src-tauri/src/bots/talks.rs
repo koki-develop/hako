@@ -17,7 +17,8 @@ use hako_runner::Said;
 use hako_runner::claude::{Says, State as Doing, session};
 use hako_runner::keep;
 use hako_runner::messages::{
-    Ask, Event, Keep, Message, NotStarted, Numbered, Request, Session, Start, Unread, What, Workers,
+    Ask, Choice, Event, Keep, Message, NotStarted, Numbered, Request, Session, Start, Unread, What,
+    Workers,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -542,6 +543,7 @@ impl Talks {
                     logs: logs.clone(),
                     earlier,
                 }),
+                runs: Choice::default(),
             }),
         ));
         for (_, line) in &talk.unreached {
@@ -641,6 +643,8 @@ impl Talks {
                 self.write(id, |bot| bot.workers = workers);
                 Vec::new()
             }
+            // Nothing shows it yet.
+            Event::Runs { .. } => Vec::new(),
             // That is only in the conversations of the workers.
             Event::Said { .. } => Vec::new(),
         }

@@ -205,7 +205,7 @@ fn last_lines(from: impl Read) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::messages::Session;
+    use crate::messages::{Choice, Session};
 
     /// One that was asked for before the end can come to its turn after it.
     #[test]
@@ -215,6 +215,7 @@ mod tests {
             folder: "/".into(),
             path: String::new(),
             session: Session::New(String::new()),
+            runs: Choice::default(),
             arguments: Vec::new(),
             workers: None,
             keep: None,
