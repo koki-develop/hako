@@ -64,18 +64,14 @@ pub enum Ask {
     /// Claude Code does not prevent that itself.
     Start(Start),
     /// A line of JSON for Claude Code, as it is. What is said has a `uuid`, or
-    /// the runner cannot tell whether Claude Code got to it.
-    Send {
-        line: String,
-    },
+    /// the runner cannot tell whether Claude Code got to it. Something said to a
+    /// worker that does not run starts it again.
+    Send { line: String },
     /// All that came after this number once more, and what comes from now on.
-    CatchUp {
-        after: u64,
-    },
+    CatchUp { after: u64 },
     /// What came up to this number is not asked for again.
-    Forget {
-        through: u64,
-    },
+    Forget { through: u64 },
+    /// With a Bot, its workers stop too, whether the Bot itself runs or not.
     Stop,
 }
 
@@ -91,8 +87,50 @@ pub struct Start {
     pub session: Session,
     /// More arguments, such as the model.
     pub arguments: Vec<String>,
-    /// Whether it gets the tools of Hako.
-    pub tools: bool,
+    /// What a Bot needs to have workers. A conversation without it gets no tools
+    /// of Hako.
+    pub workers: Option<Workers>,
+}
+
+/// The workers of a Bot. The conversation of the third one is `<Bot>/w3`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Workers {
+    /// More arguments for each of them, as in [`Start`].
+    pub arguments: Vec<String>,
+    /// The folder where Claude Code keeps its conversations (`projects`), for the
+    /// Bot to look up how a worker went about its work.
+    pub logs: PathBuf,
+    /// What Hako kept of [`Event::Workers`]. It is looked at only when the runner
+    /// does not know the Bot yet, as it knows better.
+    pub known: Vec<Worker>,
+}
+
+/// What there is to know of a worker, also once nothing of it runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Worker {
+    pub number: u64,
+    pub title: String,
+    /// What the Bot had it do.
+    pub prompt: String,
+    /// Where it was started, and where it works, which is a worktree of its own
+    /// or the same.
+    pub folder: PathBuf,
+    pub works_in: PathBuf,
+    /// The IDs of its conversation, the current one last. `/clear` makes one.
+    pub sessions: Vec<String>,
+    /// How long it was at work, in milliseconds, without the time it waited.
+    pub worked: u64,
+    /// Whether it got to its first task. Else there is nothing to go on with.
+    pub begun: bool,
+    /// Also while only a command that it left running still runs, or it waits for
+    /// an answer of the user.
+    pub working: bool,
+    /// It ended in the middle of its work, or it said something, and the Bot does
+    /// not know yet.
+    pub cut_off: bool,
+    pub unread: bool,
+    /// The Bot is done with it.
+    pub stopped: bool,
 }
 
 /// The conversation as Claude Code knows it, by the ID it has there, a UUID.
@@ -150,6 +188,15 @@ pub enum Event {
     /// does not read that.
     Output {
         line: String,
+    },
+    /// In the conversation of a Bot: its workers, whenever something of them
+    /// changes.
+    Workers(Vec<Worker>),
+    /// In the conversation of a worker: what the Bot said to it. It can come
+    /// from Claude Code too, with the same ID.
+    Said {
+        id: String,
+        text: String,
     },
     Ended(Ended),
 }

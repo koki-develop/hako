@@ -12,12 +12,8 @@ use crate::messages::{self, Message, Request, Rest};
 
 /// It runs until this is dropped, which stops every Bot.
 pub struct HakoBots {
-    to_write: Sender<Write>,
-}
-
-enum Write {
-    Request(Request),
-    Close,
+    /// Nothing closes its input.
+    to_write: Sender<Option<Request>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -60,10 +56,10 @@ impl HakoBots {
 
         // On a thread, as it waits while the pipe is full. It fails when Hako
         // Bot ends, which the thread that reads tells of.
-        let (to_write, writes) = channel();
+        let (to_write, writes) = channel::<Option<Request>>();
         thread::spawn(move || {
-            for write in writes {
-                let Write::Request(request) = write else {
+            for request in writes {
+                let Some(request) = request else {
                     return;
                 };
                 if messages::write(&mut stdin, &request).is_err() {
@@ -75,7 +71,7 @@ impl HakoBots {
         let close = to_write.clone();
         thread::spawn(move || {
             let rest = messages::read_each(stdout, |message| tell(Said::Message(message)));
-            let _ = close.send(Write::Close);
+            let _ = close.send(None);
             let ended = child.wait();
             tell(Said::Over(match rest {
                 Rest::Unknown => Over::UnknownMessage,
@@ -89,7 +85,7 @@ impl HakoBots {
     /// Does not wait for it to be done. When Hako Bots is over, nothing comes of
     /// it.
     pub fn ask(&self, request: Request) {
-        let _ = self.to_write.send(Write::Request(request));
+        let _ = self.to_write.send(Some(request));
     }
 }
 
@@ -97,7 +93,7 @@ impl Drop for HakoBots {
     fn drop(&mut self) {
         // The thread that reads has a sender too, so that it would not be closed
         // by itself.
-        let _ = self.to_write.send(Write::Close);
+        let _ = self.to_write.send(None);
     }
 }
 

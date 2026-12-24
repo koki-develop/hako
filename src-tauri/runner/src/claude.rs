@@ -5,6 +5,9 @@
 //! line that has half an emoji somewhere else is read that way, and not as a
 //! `Value` or an enum with a tag, which take in the whole line first.
 
+use std::borrow::Cow;
+use std::path::PathBuf;
+
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -56,6 +59,13 @@ pub fn arguments(start: &Start) -> Vec<String> {
     ]
     .into_iter()
     .map(String::from)
+    // Nobody is asked whether a Bot may have workers.
+    .chain(
+        start
+            .workers
+            .iter()
+            .flat_map(|_| ["--allowedTools".into(), mcp::names()]),
+    )
     .chain(start.arguments.iter().cloned())
     .collect()
 }
@@ -77,7 +87,11 @@ pub fn settings_question() -> String {
 
 /// Begins the conversation, and says whether there are the tools of Hako.
 pub fn initialize(start: &Start) -> String {
-    let servers: &[&str] = if start.tools { &[mcp::NAME] } else { &[] };
+    let servers: &[&str] = if start.workers.is_some() {
+        &[mcp::NAME]
+    } else {
+        &[]
+    };
     json!({
         "type": "control_request",
         "request_id": INITIALIZED,
@@ -87,35 +101,87 @@ pub fn initialize(start: &Start) -> String {
 }
 
 /// The answer to [`Says::AsksHako`].
-pub fn answer_of_hako(id: &str, message: &Value) -> String {
+pub fn answer_of_hako(id: &str, answer: &Value) -> String {
     json!({
         "type": "control_response",
         "response": {
             "subtype": "success",
             "request_id": id,
-            "response": { "mcp_response": mcp::answer(message) },
+            "response": { "mcp_response": answer },
         },
     })
     .to_string()
 }
 
+/// Has it read something that no person said, which it is told, and answer it,
+/// or read it only with what it is told next.
+pub fn say(id: &str, text: &str, answer: bool) -> String {
+    let mut line = json!({
+        "type": "user",
+        "message": { "role": "user", "content": text },
+        "parent_tool_use_id": null,
+        "uuid": id,
+        // Both are needed, or it takes this for something a person typed.
+        "isSynthetic": true,
+        "client_composed": true,
+    });
+    if !answer {
+        line["shouldQuery"] = json!(false);
+    }
+    line.to_string()
+}
+
 /// What a line of Claude Code says of how it is doing.
 #[derive(Debug, PartialEq)]
 pub enum Says {
-    /// Whether it is done for now.
-    Idle(bool),
-    /// It got to what was said with this ID, or dropped it unread.
-    Reached(String),
+    Is(State),
+    /// Which conversation it has, by the ID it has there, and where it works. It
+    /// says so before each answer.
+    Has {
+        session: String,
+        folder: PathBuf,
+    },
+    /// How an answer ended.
+    Answered(Answered),
+    /// It got to what was said with this ID, or dropped it. It also says that it
+    /// dropped what it got to, when that was not answered to the end.
+    Began(String),
+    Dropped(String),
     /// Whether commands that it left running still do.
     Background(bool),
-    /// It waits for an answer to this question, or no longer does.
-    Asks(String),
+    /// It waits for an answer to the question with this ID, in words for the
+    /// model, or no longer does.
+    Asks(String, String),
     TakesBack(String),
     /// It asks this of the tools of Hako, which the runner answers itself.
     AsksHako(String, Value),
+    /// It got the answer to that.
+    GotAnswer(String),
     /// The answer to [`settings_question`], which is for the runner alone: all
     /// settings are in it, keys too.
     Settings(Result<Vec<Unread>, String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Idle,
+    Running,
+    /// It waits for an answer of the user.
+    RequiresAction,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Answered {
+    /// With this, which is the last of what it said.
+    Done(String),
+    /// Something went wrong that another answer may not run into.
+    Failed(String),
+    /// Every answer runs into this for now: the plan of the user is used up, or
+    /// nobody is signed in.
+    Refused(String),
+    /// The user stopped it.
+    Stopped,
 }
 
 #[derive(Deserialize)]
@@ -126,8 +192,32 @@ struct Kind {
 }
 
 #[derive(Deserialize)]
-struct State {
-    state: String,
+struct Changed {
+    state: State,
+}
+
+#[derive(Deserialize)]
+struct Init {
+    session_id: String,
+    cwd: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct Ending {
+    is_error: bool,
+    num_turns: u64,
+    #[serde(default)]
+    result: String,
+    #[serde(default)]
+    errors: Vec<String>,
+    #[serde(default)]
+    terminal_reason: Option<String>,
+    #[serde(default)]
+    queued_turn_count: u64,
+    #[serde(default)]
+    api_error: Option<String>,
+    #[serde(default)]
+    api_error_status: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -162,10 +252,12 @@ struct Asked<T> {
 #[derive(Deserialize)]
 struct Request {
     subtype: String,
-}
-
-#[derive(Deserialize)]
-struct OfHako {
+    #[serde(default)]
+    tool_name: Option<String>,
+    #[serde(default)]
+    input: Value,
+    /// What is for an MCP server, or what one asks, in its own words.
+    #[serde(default)]
     message: Value,
 }
 
@@ -192,33 +284,116 @@ fn read<'a, T: Deserialize<'a>>(line: &'a str) -> Option<T> {
     serde_json::from_str(line).ok()
 }
 
+impl Ending {
+    /// Nothing when it was no answer: a command of Claude Code, something that it
+    /// only read, or an answer that makes way for what the user said next.
+    fn answered(self) -> Option<Answered> {
+        if self.num_turns == 0 {
+            return None;
+        }
+        if self
+            .terminal_reason
+            .is_some_and(|why| why.starts_with("aborted"))
+        {
+            return (self.queued_turn_count == 0).then_some(Answered::Stopped);
+        }
+        let text = if self.result.is_empty() {
+            self.errors.join("\n")
+        } else {
+            self.result
+        };
+        Some(if !self.is_error {
+            Answered::Done(text)
+        } else if matches!(self.api_error_status, Some(401 | 429))
+            || matches!(
+                self.api_error.as_deref(),
+                Some("usage_limit_reached" | "no_credential")
+            )
+        {
+            Answered::Refused(text)
+        } else {
+            Answered::Failed(text)
+        })
+    }
+}
+
+/// A line whose text can be read. Cut inside an emoji, a text has half of it,
+/// which `serde_json` does not read.
+fn mend(line: &str) -> Cow<'_, str> {
+    let half = |at: &str| {
+        at.strip_prefix("\\u")
+            .and_then(|code| code.get(..4))
+            .and_then(|code| u16::from_str_radix(code, 16).ok())
+    };
+    let mut mended = String::new();
+    let mut taken = 0;
+    let mut at = 0;
+    while let Some(next) = line[at..].find('\\') {
+        at += next;
+        at += match half(&line[at..]) {
+            Some(0xD800..=0xDBFF)
+                if matches!(line.get(at + 6..).and_then(half), Some(0xDC00..=0xDFFF)) =>
+            {
+                12
+            }
+            Some(0xD800..=0xDFFF) => {
+                mended.push_str(&line[taken..at]);
+                mended.push('\u{FFFD}');
+                taken = at + 6;
+                6
+            }
+            // Of what else is escaped, no second character is part of one.
+            _ => 1 + line[at + 1..].chars().next().map_or(0, char::len_utf8),
+        };
+    }
+    if taken == 0 {
+        return Cow::Borrowed(line);
+    }
+    mended.push_str(&line[taken..]);
+    Cow::Owned(mended)
+}
+
 impl Says {
     pub fn read(line: &str) -> Option<Says> {
         let kind: Kind = read(line)?;
         match (kind.r#type.as_str(), kind.subtype.as_deref()) {
             ("system", Some("session_state_changed")) => {
-                read::<State>(line).map(|is| Says::Idle(is.state == "idle"))
+                read::<Changed>(line).map(|is| Says::Is(is.state))
             }
+            ("system", Some("init")) => read::<Init>(line).map(|is| Says::Has {
+                session: is.session_id,
+                folder: is.cwd,
+            }),
+            ("result", _) => read::<Ending>(&mend(line))
+                .and_then(Ending::answered)
+                .map(Says::Answered),
             ("system", Some("background_tasks_changed")) => {
                 read::<Tasks>(line).map(|are| Says::Background(!are.tasks.is_empty()))
             }
             ("user", _) => read::<Replayed>(line)
                 .filter(|said| said.is_replay)
-                .map(|said| Says::Reached(said.uuid)),
+                .map(|said| Says::Began(said.uuid)),
             // What a person said comes back too, a moment later. Anything else
             // may not.
-            ("command_lifecycle", _) => read::<Lifecycle>(line)
-                .filter(|is| is.state == "started" || is.state == "cancelled")
-                .map(|is| Says::Reached(is.command_uuid)),
+            ("command_lifecycle", _) => {
+                read::<Lifecycle>(line).and_then(|is| match is.state.as_str() {
+                    "started" => Some(Says::Began(is.command_uuid)),
+                    "cancelled" => Some(Says::Dropped(is.command_uuid)),
+                    _ => None,
+                })
+            }
             // The tools of Hako are the only ones it asks for in this way.
             ("control_request", _) => {
+                let line = &mend(line);
                 let is: Asked<Request> = read(line)?;
                 if is.request.subtype != "mcp_message" {
-                    return Some(Says::Asks(is.request_id));
+                    let what = match is.request.tool_name {
+                        Some(tool) => format!("{tool} {}", is.request.input),
+                        None => is.request.message.as_str().unwrap_or_default().into(),
+                    };
+                    return Some(Says::Asks(is.request_id, what));
                 }
-                // What the model says has no half an emoji by then.
-                read::<Asked<OfHako>>(line)
-                    .map(|is| Says::AsksHako(is.request_id, is.request.message))
+                Some(Says::AsksHako(is.request_id, is.request.message))
             }
             ("control_cancel_request", _) => {
                 read::<Question>(line).map(|is| Says::TakesBack(is.request_id))
@@ -269,4 +444,25 @@ pub fn said(line: &str) -> Option<String> {
         .then(|| read::<Said>(line))
         .flatten()
         .map(|said| said.uuid)
+}
+
+/// What a line has the user say, in words. What is no text in it is left out.
+pub fn words(line: &str) -> String {
+    #[derive(Deserialize)]
+    struct Said {
+        message: Content,
+    }
+    #[derive(Deserialize)]
+    struct Content {
+        content: Value,
+    }
+    match read::<Said>(line).map(|said| said.message.content) {
+        Some(Value::String(text)) => text,
+        Some(Value::Array(blocks)) => blocks
+            .iter()
+            .filter_map(|block| block["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
 }

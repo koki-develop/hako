@@ -1,0 +1,114 @@
+//! All conversations, by their names, and what is told of them.
+
+use std::collections::HashMap;
+use std::sync::mpsc::Sender;
+
+use crate::Input;
+use crate::conversation::{Conversation, News};
+use crate::messages::{Event, Message, NotStarted, Start, What};
+use crate::process::{Output, Processes};
+
+pub struct Conversations {
+    /// With the number of the process that each had last.
+    all: HashMap<String, (u64, Conversation)>,
+    /// How many were started, which is the number of the last one.
+    started: u64,
+    processes: Processes,
+    pub inputs: Sender<Input>,
+    messages: Sender<Message>,
+}
+
+impl Conversations {
+    pub fn new(processes: Processes, inputs: Sender<Input>, messages: Sender<Message>) -> Self {
+        Conversations {
+            all: HashMap::new(),
+            started: 0,
+            processes,
+            inputs,
+            messages,
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Conversation> {
+        self.all.get(name).map(|(_, at)| at)
+    }
+
+    pub fn get_mut(&mut self, name: &str) -> Option<&mut Conversation> {
+        self.all.get_mut(name).map(|(_, at)| at)
+    }
+
+    pub fn is_running(&self, name: &str) -> bool {
+        self.get(name).is_some_and(Conversation::is_running)
+    }
+
+    /// Whether the line can get there.
+    pub fn send(&mut self, name: &str, line: String) -> bool {
+        self.get_mut(name).is_some_and(|at| at.send(line))
+    }
+
+    /// Whether it runs.
+    pub fn stop(&mut self, name: &str) -> bool {
+        self.get_mut(name).is_some_and(Conversation::stop)
+    }
+
+    pub fn tell(&self, name: &str, what: What) {
+        // Nobody may listen just now. It can be asked for again.
+        let _ = self.messages.send(Message {
+            conversation: name.to_string(),
+            what,
+        });
+    }
+
+    pub fn happened(&mut self, name: &str, event: Event) {
+        let (_, at) = self.all.entry(name.to_string()).or_default();
+        let what = at.happened(event);
+        self.tell(name, what);
+    }
+
+    /// Starts one that does not run, and gives back what happened when it did not
+    /// start.
+    pub fn start(&mut self, name: &str, start: &Start) -> Result<(), Event> {
+        self.started += 1;
+        let number = self.started;
+        let inputs = self.inputs.clone();
+        let conversation = name.to_string();
+        let started = self.processes.start(start, move |output| {
+            let _ = inputs.send(Input::Came {
+                conversation: conversation.clone(),
+                process: number,
+                output,
+            });
+        });
+        match started {
+            Ok(process) => {
+                let (current, at) = self.all.entry(name.to_string()).or_default();
+                *current = number;
+                at.started(process, start);
+                Ok(())
+            }
+            Err(error) => {
+                let event = Event::NotStarted(NotStarted::Other(format!(
+                    "{} in {}: {error}",
+                    start.program.display(),
+                    start.folder.display()
+                )));
+                self.happened(name, event.clone());
+                Err(event)
+            }
+        }
+    }
+
+    /// Takes in what comes from the process with this number, and tells of it.
+    pub fn came(&mut self, name: &str, process: u64, output: Output) -> Option<News> {
+        // The last one can still have something to say once the next one runs.
+        let (_, at) = self
+            .all
+            .get_mut(name)
+            .filter(|(current, _)| *current == process)?;
+        let (what, news) = at.came(output);
+        if let Some(what) = what {
+            self.tell(name, what);
+        }
+        news
+    }
+}
