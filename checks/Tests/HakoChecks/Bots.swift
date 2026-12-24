@@ -102,24 +102,26 @@ private func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
     return try BotsWindow.buttonFrame(starting: words, in: hako)
 }
 
-private let didBefore = [
-    TalkedBefore.Did(
-        "Bash", ["command": "seq 200"],
-        told: (1...200).map(String.init).joined(separator: "\n"),
-        kept: ["stdout": "", "stderr": ""]),
-    TalkedBefore.Did(
-        "Edit", ["file_path": "/tmp/notes.txt", "old_string": "two", "new_string": "\nthree"],
-        told: "The file /tmp/notes.txt has been updated successfully.",
-        kept: [
-            "filePath": "/tmp/notes.txt",
-            "structuredPatch": [
-                [
-                    "oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 3,
-                    "lines": [" one", "+", "+three"],
-                ]
-            ],
-        ]),
-]
+private var didBefore: [TalkedBefore.Did] {
+    [
+        TalkedBefore.Did(
+            "Bash", ["command": "seq 200"],
+            told: (1...200).map(String.init).joined(separator: "\n"),
+            kept: ["stdout": "", "stderr": ""]),
+        TalkedBefore.Did(
+            "Edit", ["file_path": "/tmp/notes.txt", "old_string": "two", "new_string": "\nthree"],
+            told: "The file /tmp/notes.txt has been updated successfully.",
+            kept: [
+                "filePath": "/tmp/notes.txt",
+                "structuredPatch": [
+                    [
+                        "oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 3,
+                        "lines": [" one", "+", "+three"],
+                    ] as [String: Any]
+                ],
+            ]),
+    ]
+}
 
 /// Longer than the window, with one of each thing that there is in Markdown.
 private let answersBefore =
