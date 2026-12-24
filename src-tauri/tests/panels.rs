@@ -11,13 +11,10 @@
 mod hako {
     pub mod panel;
     pub mod placement;
-    pub mod probe;
     pub mod system;
 }
 
 // Where the modules look for each other.
-#[cfg(target_os = "macos")]
-use hako::probe;
 use hako::{panel, placement, system};
 
 fn main() {

@@ -260,7 +260,6 @@ fn hako() -> App {
 
 /// The hotkey was pressed.
 pub fn press(app: &AppHandle, hotkey: Hotkey) {
-    crate::probe::note("carbon: the hotkey");
     if now(app).works.is_some() {
         press_key(app, hotkey, Key::Tab { back: false });
         return;
@@ -284,7 +283,6 @@ fn once_allowed(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static)
 
 /// The hotkey was pressed with Shift, while the list is there.
 pub fn press_back(app: &AppHandle) {
-    crate::probe::note("carbon: the hotkey with shift");
     let back = Heard::Given(Key::Tab { back: true });
     go_on(app, |now, at| now.switching.flow.heard(back, at));
 }
@@ -326,17 +324,8 @@ fn press_key(app: &AppHandle, hotkey: Hotkey, key: Key) {
             }
         }
     });
-    crate::probe::note(&format!("press_key done, begun {begun}"));
     if begun {
-        if let Some(wait) = crate::probe::flag("slow-tap") {
-            std::thread::sleep(Duration::from_millis(wait));
-        }
-        let before = Instant::now();
         listen(app, hotkey);
-        crate::probe::note(&format!(
-            "the tap opened in {} us",
-            before.elapsed().as_micros()
-        ));
     }
 }
 
@@ -364,7 +353,6 @@ fn listen(app: &AppHandle, hotkey: Hotkey) {
     let (tell, heard) = channel();
     let handle = app.clone();
     let tap = Tap::open(hotkey, move |what| {
-        crate::probe::note(&format!("tap thread: {what:?}"));
         // Nobody listens once the list is over.
         if tell.send(what).is_ok() {
             on_main_thread(&handle, |app| go_on(app, |_, _| Vec::new()));
@@ -427,11 +415,7 @@ fn end(app: &AppHandle, left: Left) {
 fn on_time(app: &AppHandle) {
     act_on(app, |now, at| {
         let hotkey = now.switching.hotkey;
-        let is_down = |key: Key| {
-            let down = platform::is_down(key.code(hotkey));
-            crate::probe::note(&format!("is {key:?} down: {down}"));
-            down
-        };
+        let is_down = |key: Key| platform::is_down(key.code(hotkey));
         let open = || {
             let open = windows::windows(platform::seen());
             open.iter().map(|window| window.id).collect()
@@ -510,9 +494,7 @@ impl Now {
         let heard: Vec<Heard> = keys.heard.try_iter().collect();
         let mut what = Vec::new();
         for heard in heard {
-            let came = self.switching.flow.heard(heard, at);
-            crate::probe::note(&format!("main: from the tap {heard:?} -> {came:?}"));
-            what.extend(came);
+            what.extend(self.switching.flow.heard(heard, at));
         }
         self.follow(what)
     }
@@ -580,29 +562,6 @@ impl Now {
 
 impl Act {
     fn run(self, app: &AppHandle) {
-        let name = match &self {
-            Act::Tell(Told::Draw { .. }) => "tell draw",
-            Act::Tell(Told::Choose { .. }) => "tell choose",
-            Act::Tell(_) => "tell",
-            Act::TakeKeys(_) => "take keys",
-            Act::Place(..) => "place",
-            Act::PutOutOfSight => "put out of sight",
-            Act::Show(_) => "show",
-            Act::Hide => "hide",
-            Act::LeaveTheFront => "leave the front",
-            Act::Bring(_) => "bring",
-            Act::AskWhatToTake(_) => "ask what to take",
-            Act::Take(..) => "take",
-            Act::LookAtPermissions => "look at permissions",
-        };
-        let before = Instant::now();
-        self.run_it(app);
-        if name != "take" && name != "tell" {
-            crate::probe::note(&format!("act: {name}, {} us", before.elapsed().as_micros()));
-        }
-    }
-
-    fn run_it(self, app: &AppHandle) {
         let done = match self {
             Act::Tell(told) => app
                 .emit_to(WINDOW_LABEL, EVENT, told)
@@ -676,7 +635,6 @@ fn place(size: Size, display: Display) -> Result<(), String> {
 fn show(app: &AppHandle, hotkey: Hotkey) -> Result<(), String> {
     let given = app.clone();
     platform::hear(hotkey, move |key| {
-        crate::probe::note(&format!("monitor: {key:?}"));
         go_on(&given, |now, at| {
             now.switching.flow.heard(Heard::Given(key), at)
         });

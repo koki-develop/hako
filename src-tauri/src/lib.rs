@@ -24,7 +24,6 @@ mod panel;
 mod permissions;
 mod placement;
 mod preferences;
-mod probe;
 mod quit;
 mod search;
 mod settings;

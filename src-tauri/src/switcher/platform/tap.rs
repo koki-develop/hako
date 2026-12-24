@@ -98,11 +98,7 @@ pub fn is_down(key: u16) -> bool {
 
 impl Listening {
     fn start(&self) -> Option<CFRetained<CFMachPort>> {
-        let types = [
-            CGEventType::KeyDown,
-            CGEventType::KeyUp,
-            CGEventType::FlagsChanged,
-        ];
+        let types = [CGEventType::KeyDown, CGEventType::FlagsChanged];
         let mask = types.iter().fold(0, |mask, kind| mask | (1 << kind.0));
         // SAFETY: the callback runs in the run loop of this thread alone, which ends
         // before `self` goes.
@@ -156,26 +152,6 @@ unsafe extern "C-unwind" fn pressed(
 ) -> *mut CGEvent {
     // SAFETY: it is what `Listening::start` handed over, as it says there.
     let listening = unsafe { &*listening.cast::<Listening>() };
-    if matches!(
-        kind,
-        CGEventType::KeyDown | CGEventType::KeyUp | CGEventType::FlagsChanged
-    ) {
-        // SAFETY: the event is there until this returns.
-        let event = Some(unsafe { event.as_ref() });
-        let field = |field| CGEvent::integer_value_field(event, field);
-        crate::probe::note(&format!(
-            "tap raw: {} code {} repeat {} flags {:#x} at {} ns",
-            match kind {
-                CGEventType::KeyDown => "down",
-                CGEventType::KeyUp => "up",
-                _ => "flags",
-            },
-            field(CGEventField::KeyboardEventKeycode),
-            field(CGEventField::KeyboardEventAutorepeat),
-            CGEvent::flags(event).0,
-            CGEvent::timestamp(event),
-        ));
-    }
     match kind {
         CGEventType::KeyDown => {
             // SAFETY: the event is there until this returns.
