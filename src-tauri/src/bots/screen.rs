@@ -32,10 +32,6 @@ use crate::{bundle, clipboard, preferences, system, windows};
 /// The label `tauri.conf.json` gives the window.
 const LABEL: &str = "bots";
 
-/// Whether this Mac has the Bots, which Hako says nothing of until they are done:
-/// `defaults write me.koki.hako bots true`.
-const SHOWN: &str = "bots";
-
 /// The Bot whose conversation was open last, or the one of a worker of it.
 const LAST_OPEN: &str = "lastBot";
 
@@ -83,10 +79,6 @@ pub struct Begin {
     returned: HashMap<String, Vec<Returned>>,
 }
 
-pub fn is_on_this_mac() -> bool {
-    preferences::read(SHOWN).unwrap_or(false)
-}
-
 /// Opens the window, or brings it forward when it is open.
 pub fn open(app: &AppHandle) {
     let handle = app.clone();
@@ -115,7 +107,7 @@ pub fn hear_of_notices(app: &AppHandle) {
 
 /// macOS has them only for an app.
 fn has_notices() -> bool {
-    is_on_this_mac() && bundle::path().is_ok()
+    bundle::path().is_ok()
 }
 
 /// The user pressed a notice of a Bot. The conversation is open by the time the window

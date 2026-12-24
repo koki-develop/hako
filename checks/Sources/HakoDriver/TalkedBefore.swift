@@ -65,7 +65,6 @@ public struct TalkedBefore {
         try write(
             ["name": "Hako", "mark": 0, "sessions": [Self.session]],
             to: bots.appending(path: "\(Self.bot).json"))
-        try run("/usr/bin/defaults", ["write", try HakoApp.identifier(), "bots", "true"])
 
         var lines: [[String: Any]] = []
         func add(_ type: String, _ content: Any, _ more: [String: Any]) {
