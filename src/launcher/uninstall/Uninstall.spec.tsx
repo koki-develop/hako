@@ -49,7 +49,14 @@ beforeEach(() => {
       switch (command) {
         case "search_items":
           return {
-            hits: APPS.filter(({ name }) => name.includes(given.query)),
+            hits: APPS.filter(({ name }) => name.includes(given.query)).map((app) => ({
+              ...app,
+              place: null,
+              inside: false,
+              lacksPermission: false,
+              opens: true,
+              hasActions: true,
+            })),
             complete: true,
             calculation: { state: "other" },
           };
@@ -115,8 +122,7 @@ async function open() {
 async function ask() {
   await start();
   await press({ key: "k", metaKey: true });
-  await press({ key: "ArrowDown" });
-  await press({ key: "ArrowDown" });
+  for (let step = 0; step < 3; step++) await press({ key: "ArrowDown" });
   await press({ key: "Enter" });
 }
 
@@ -133,14 +139,13 @@ const input = () => screen.getByRole<HTMLInputElement>("combobox");
 test("asks Rust for it from the actions, which stay until the page turns", async () => {
   await start();
   await press({ key: "k", metaKey: true });
-  await press({ key: "ArrowDown" });
-  await press({ key: "ArrowDown" });
+  for (let step = 0; step < 3; step++) await press({ key: "ArrowDown" });
   expect(document.activeElement?.textContent).toBe("アンインストール…");
 
   await press({ key: "Enter" });
 
   expect(callsOf("act_on_item")).toEqual([{ id: APPS[0].id, action: "uninstall" }]);
-  expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+  expect(screen.getAllByRole("menuitem")).toHaveLength(4);
 });
 
 test("says that it needs a permission, which Rust leads to as it is chosen", async () => {
@@ -148,13 +153,13 @@ test("says that it needs a permission, which Rust leads to as it is chosen", asy
   await start();
   await press({ key: "k", metaKey: true });
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+    "開く↵",
     "終了",
     "強制終了",
     "アンインストール…許可が必要",
   ]);
 
-  await press({ key: "ArrowDown" });
-  await press({ key: "ArrowDown" });
+  for (let step = 0; step < 3; step++) await press({ key: "ArrowDown" });
   await press({ key: "Enter" });
 
   expect(callsOf("act_on_item")).toEqual([{ id: APPS[0].id, action: "uninstall" }]);
@@ -163,7 +168,7 @@ test("says that it needs a permission, which Rust leads to as it is chosen", asy
 test("shows what goes to the Trash, and how much that is, before it does anything", async () => {
   await open();
 
-  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: 202 }]);
+  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: 202, below: 0 }]);
   expect(title()).toBe("Slack を終了してアンインストールしますか？");
   expect(files()).toEqual([
     "Slack.app/Applications511 MB",
@@ -317,7 +322,7 @@ test("says what stayed, which Enter and Escape close", async () => {
 test("fits the window to the files as they become fewer", async () => {
   await open();
   await changeTo({ files: SLACK.files.slice(0, 2) });
-  expect(callsOf("resize_launcher").slice(-1)).toEqual([{ height: 172 }]);
+  expect(callsOf("resize_launcher").slice(-1)).toEqual([{ height: 172, below: 0 }]);
 });
 
 test("goes back to the list as it was on Escape, with the actions closed", async () => {

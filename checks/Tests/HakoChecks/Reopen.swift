@@ -80,7 +80,7 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
             try await waitView(
                 hako, "the test apps are listed before the launcher is hidden by \(name)"
             ) {
-                $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 8
+                $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 7
             }
             let frame = try Launcher.frame(of: hako)
             let (left, top, width) = (Int(frame.minX), Int(placement.top), Int(frame.width))

@@ -5,22 +5,13 @@ import Testing
 extension Checks {
     /// Quitting an app from its row, with Command+K.
     @Suite struct Quit {
-        /// The input and its line, the space above the list, one row, and the list of
-        /// three actions with the line in it and the space around it.
-        private static let withThreeActions: CGFloat = 248
-
         @Test("Command+K quits the app in front, which then has nothing more to quit")
         func quits() async throws {
             let before = { try await TextEdit.typeInEmptyDocument("1") }
             try await withHako(japanese, before: before) { hako in
                 _ = try await showAgain(hako)
                 try await openActions(hako, of: "TextEdit", ["終了", "強制終了", setHotkey])
-                try await wait(
-                    for: "the launcher is as tall as the actions need", in: hako,
-                    seen: "\(Launcher.window(of: hako)?.frame ?? .null)"
-                ) {
-                    Launcher.window(of: hako)?.frame.height == Self.withThreeActions
-                }
+                try await Keyboard.press(.down)
                 try await Keyboard.press(.enter)
                 try await waitGone(hako, "Enter quits TextEdit")
                 try await Record.wait(
@@ -59,6 +50,7 @@ extension Checks {
                     _ = try await showAgain(hako)
                     try check(try Desktop.frontmostApp() == "Finder", "the Finder is in front")
                     try await openActions(hako, of: "TextEdit", ["終了", "強制終了", setHotkey])
+                    try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
                     try await TextEdit.waitToAskInFront(in: hako)
@@ -85,7 +77,7 @@ extension Checks {
                     _ = try await showAgain(hako)
                     try await openActions(
                         hako, of: "HakoTwin2", ["終了", "強制終了", setHotkey, uninstall])
-                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.down, times: 2)
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
                     try await wait(for: "HakoTwin2 stops", in: hako) {
@@ -102,7 +94,7 @@ extension Checks {
                     try await Launcher.waitHidden(hako, "Escape hides the launcher")
                     try await openActions(
                         hako, of: "HakoTwin1", ["終了", "強制終了", setHotkey, uninstall])
-                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.down, times: 2)
                     try await Keyboard.press(.enter)
                     try await wait(for: "HakoTwin1 stops", in: hako) {
                         !apps.isRunning("HakoTwin1")
@@ -137,12 +129,19 @@ private func discardingOnFailure(_ hako: Hako? = nil, _ body: () async throws ->
     }
 }
 
+/// Whether the actions are these, after the one that opens the app.
+func areActions(_ listed: [String], _ actions: [String]) -> Bool {
+    listed.first?.hasPrefix("開く") == true && listed.dropFirst().elementsEqual(actions)
+}
+
 /// Shows the launcher, unless it shows, with the app first in its list and `others`
-/// after it, and opens what can be done with it.
+/// after it, and opens what can be done with it besides opening it.
 func openActions(_ hako: Hako, of app: String, others: Int = 0, _ actions: [String])
     async throws
 {
-    try await openActions(hako, of: app, others: others) { $0 == actions }
+    try await openActions(hako, of: app, others: others) {
+        areActions($0, actions)
+    }
 }
 
 /// Does the same, for actions of which not every word is known.

@@ -23,10 +23,6 @@ const EVERY: Duration = Duration::from_millis(500);
 /// Tells the page that the steps are others now.
 const CHANGED_EVENT: &str = "steps-changed";
 
-/// Tells the page that the permission is given, which it shows before it says
-/// so with `steps_finished`.
-const GIVEN_EVENT: &str = "steps-given";
-
 /// Which steps the user is to take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,8 +55,6 @@ struct Now {
     height: Option<f64>,
     /// What the window goes beside, once it is to show.
     beside: Option<Option<Frame>>,
-    /// Whether the page is showing that the permission is given.
-    given: bool,
 }
 
 /// Waits until the user gives the permission, with the steps to it beside System
@@ -145,7 +139,9 @@ fn look(app: &AppHandle, permission: Permission, wait: u64, waiting: &mut Waitin
         Do::CloseSteps => close(app),
         Do::Finish => {
             log::info!("{permission:?} is given");
-            finish(app, &asker);
+            // That window shows that it is, so the steps say nothing of it.
+            close(app);
+            windows::bring_forward(app, &asker);
             return true;
         }
         Do::Stop => {
@@ -154,21 +150,6 @@ fn look(app: &AppHandle, permission: Permission, wait: u64, waiting: &mut Waitin
         }
     }
     false
-}
-
-/// The permission is given: the page says so for a moment where it shows, and
-/// the window the user asked from comes forward.
-fn finish(app: &AppHandle, asker: &str) {
-    match window(app) {
-        Some(window) if window.is_visible().unwrap_or(false) => {
-            now(app).given = true;
-            tell(&window, GIVEN_EVENT);
-        }
-        _ => {
-            close(app);
-            windows::bring_forward(app, asker);
-        }
-    }
 }
 
 /// Shows other steps when what the user did asks for others.
@@ -196,21 +177,6 @@ pub fn read_steps(app: AppHandle) -> Option<Steps> {
 pub fn steps_drawn(app: AppHandle, height: f64) {
     now(&app).height = Some(height);
     arrange(&app);
-}
-
-/// The page has shown that the permission is given. It may say so a moment after
-/// the user went on to another one, whose steps stay.
-#[tauri::command]
-pub fn steps_finished(app: AppHandle) {
-    let asker = {
-        let now = now(&app);
-        if !now.given {
-            return;
-        }
-        now.asker.clone()
-    };
-    close(&app);
-    windows::bring_forward(&app, &asker);
 }
 
 /// Shows the window as tall as its page, once both the page and System Settings

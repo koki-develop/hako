@@ -1,0 +1,37 @@
+/* The keys at the bottom of a screen (Footer.tsx). They are fainter than the rows, and read at
+   4.5:1 or more on the glass over any desktop. */
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.footer-key {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: color-mix(in srgb, CanvasText 90%, transparent);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.footer-key .action-key {
+  color: var(--quiet);
+}
+
+.launcher[data-pointer] .footer-key:hover,
+.footer-key[aria-expanded="true"] {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+}

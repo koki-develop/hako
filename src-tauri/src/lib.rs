@@ -152,6 +152,7 @@ pub fn run() {
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::screen::keep_clips_for,
             clipboard::take::take_clip,
             clipboard::take::take_answer,
             clipboard::take::stop_taking,
@@ -184,7 +185,6 @@ pub fn run() {
             permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
-            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {

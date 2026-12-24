@@ -11,13 +11,13 @@ public struct Placement {
 public enum Height: CustomStringConvertible {
     /// As tall as the input and the line that says nothing is found.
     case nothingFound
-    /// As tall as the input and a list of eight apps or more.
-    case eightRows
+    /// As tall as the input and a list of seven apps or more.
+    case sevenRows
 
     public var description: String {
         switch self {
         case .nothingFound: "the line that says nothing is found"
-        case .eightRows: "eight rows"
+        case .sevenRows: "seven rows"
         }
     }
 }
@@ -26,14 +26,20 @@ public enum Launcher {
     /// The height of the input, in points.
     public static let inputHeight: CGFloat = 60
 
-    /// What a list of eight apps or more adds to the height of the launcher, in
-    /// points: the line above the list (1), the space around it (6 and 8) and
-    /// the eight rows of 40 it shows at once.
-    public static let eightRows: CGFloat = 335
+    /// How tall the bottom of the launcher is, where the keys are.
+    static let footerHeight: CGFloat = 38
 
-    /// What the line that says nothing is found adds to it: as much as a list of
-    /// one row, 40, with the line above it (1) and the space around it (6 and 8).
-    public static let nothingFound: CGFloat = 55
+    /// What a list of so many rows of 40 adds to the height of the launcher, in
+    /// points, with the line above it (1), the space above it (6) and the keys below.
+    public static func rows(_ count: CGFloat) -> CGFloat {
+        1 + 6 + count * 40 + footerHeight
+    }
+
+    /// What a list of seven apps or more adds, as many as it shows at once.
+    public static let sevenRows = rows(7)
+
+    /// What the line that says nothing is found adds: as much as one row.
+    public static let nothingFound = rows(1)
 
     /// The layer the launcher's window is on, which no other window of Hako is.
     private static let layer = 5
@@ -83,8 +89,9 @@ public enum Launcher {
         }
     }
 
-    /// Where the launcher is while it shows, in points from the top left of the
-    /// screens.
+    /// Where the window of the launcher is while it shows, in points from the top left
+    /// of the screens. It is taller than the launcher while the actions show below that
+    /// (see `Accessibility.body`).
     public static func frame(of hako: Hako) throws -> CGRect {
         guard let window = window(of: hako) else {
             throw CheckFailure("the launcher is not showing")
@@ -104,7 +111,7 @@ public enum Launcher {
         }
         switch height {
         case .nothingFound: return frame.height == inputHeight + nothingFound
-        case .eightRows: return frame.height == inputHeight + eightRows
+        case .sevenRows: return frame.height == inputHeight + sevenRows
         }
     }
 
