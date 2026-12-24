@@ -92,7 +92,7 @@ pub fn hear_of_notices(app: &AppHandle) {
     }
     let handle = app.clone();
     notices::hear_of_presses(move |id| {
-        log::info!("a notice was pressed");
+        log::info!("a notice was pressed: TRY {id}");
         if let Some(bot) = notices::bot_of(id) {
             go_to(&handle, bot);
         }
@@ -265,6 +265,7 @@ pub async fn open_bot(app: AppHandle, id: String) -> Result<(), String> {
 /// Whether the window of the Bots has the keyboard.
 #[tauri::command]
 pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String> {
+    log::info!("TRY the window of the Bots is in front: {in_front}");
     talks(&app)?.in_front(in_front);
     Ok(())
 }

@@ -308,6 +308,10 @@ pub fn run() {
         // Opening Hako while it is already running brings its windows forward,
         // which macOS does itself, or shows the launcher when none is open.
         #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            log::info!("TRY asked to open again");
+        }
+        #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event
             && !windows::is_any_open(app)
         {
