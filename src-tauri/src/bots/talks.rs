@@ -248,6 +248,16 @@ struct All {
     sign_ins: u64,
 }
 
+impl All {
+    /// What the Claude Code of a Bot reads when it starts is another one now. One that is
+    /// on its way reads it.
+    fn outdate(&mut self, bot: &str) {
+        if let Some(talk) = self.talks.get_mut(bot) {
+            talk.is_outdated = talk.stage == Stage::On;
+        }
+    }
+}
+
 /// The user signs in to Claude in their browser.
 struct SignIn {
     number: u64,
@@ -303,6 +313,9 @@ struct Talk {
     is_needed: bool,
     /// Whether the user signed in to Claude since it was last at work.
     is_signed_in: bool,
+    /// Whether its Claude Code goes by something that is not so any more: it reads the
+    /// name of the Bot, its `CLAUDE.md` and what it remembers only when it starts.
+    is_outdated: bool,
     /// Whether its Claude Code was asked to stop, so that the next one gets what waits.
     makes_way: bool,
     /// What it waits for an answer to, the oldest first. Another agent that Claude
@@ -401,18 +414,24 @@ impl Talks {
         Ok(Some(row(&self.0.bots.make(name, mark, task)?)))
     }
 
-    /// Gives a Bot another name, unless there is nothing to see in it. Its Claude Code
-    /// hears of it when it starts the next time. The row is told either way, as the
-    /// name can be another one than the user wrote.
+    /// Gives a Bot another name, unless there is nothing to see in it. The row is told
+    /// either way, as the name can be another one than the user wrote.
     pub fn rename(&self, id: &str, name: &str) -> io::Result<()> {
         let name = bot::name(name);
+        let mut is_new = false;
         let changed = if name.is_empty() {
             Ok(())
         } else {
-            self.0.bots.change(id, |bot| bot.name = name)
+            self.0.bots.change(id, |bot| {
+                is_new = bot.name != name;
+                bot.name = name;
+            })
         };
         let bot = self.bot(id)?;
         let mut all = self.lock();
+        if is_new && changed.is_ok() {
+            all.outdate(id);
+        }
         let row = match all.list.get_mut(id) {
             Some(listed) => {
                 listed.row.name = bot.name;
@@ -754,7 +773,9 @@ impl Talks {
             } else {
                 Vec::new()
             };
-            if talk.is_signed_out(talk.conversation.as_ref()) {
+            // What is said in the middle of something is for the one that is at it.
+            let is_outdated = talk.is_outdated && !talk.has_next() && answered.is_empty();
+            if is_outdated || talk.is_signed_out(talk.conversation.as_ref()) {
                 talk.make_way(ask);
             }
             let waits = talk.is_at_work() && answered.is_empty();
@@ -1675,6 +1696,7 @@ impl Talk {
             unheard: Vec::new(),
             is_needed: false,
             is_signed_in: false,
+            is_outdated: false,
             makes_way: false,
             stopped: false,
             waiting: Waiting::default(),
@@ -1736,9 +1758,10 @@ impl Talk {
         !self.is_at_work() && trouble.is_some_and(Trouble::is_signed_out)
     }
 
-    /// Has the Claude Code of one that waits for the user to sign in stop, for the next one
-    /// to get what waits. On macOS, one that runs goes on for half a minute with what it
-    /// read of the Keychain last. A command that it left running would stop with it.
+    /// Has the Claude Code of one that does nothing stop, for the next one to get what
+    /// waits: the user signed in, or changed what it reads when it starts. On macOS, one
+    /// that runs goes on for half a minute with what it read of the Keychain last. A
+    /// command that it left running would stop with it.
     fn make_way(&mut self, ask: &dyn Fn(Ask)) {
         if self.is_running() && !self.background {
             ask(Ask::StopOne);
@@ -1782,6 +1805,7 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
+        self.is_outdated = false;
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
@@ -3218,6 +3242,143 @@ mod tests {
         let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
         signs_in.send(true).unwrap();
         assert_eq!(hako.sent().1, "a");
+    }
+
+    /// The Claude Code that runs was told the name when it started.
+    #[test]
+    fn is_started_again_with_its_new_name_for_what_the_user_says_next() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        let start = hako.start();
+        assert!(start.arguments.concat().contains("\"Hako\""));
+        let answers = |said: &str| {
+            hako.state(&hear, "running", "s");
+            hako.line(&hear, &began(said));
+            hako.state(&hear, "idle", "s");
+        };
+        let rename = |name: &str| hako.talks.rename(&hako.bot.id, name).unwrap();
+
+        // Nothing that it does not know.
+        for name in ["Hako", " Hako\n", " "] {
+            rename(name);
+        }
+        hako.say("a");
+        let (said, text) = hako.sent();
+        assert_eq!(text, "a");
+        answers(&said);
+
+        // Not before there is something to say, and once for all of it.
+        rename("一");
+        rename("二");
+        hako.asks_nothing();
+        hako.say("b");
+        hako.say("c");
+        hako.make_way(&hear, &hako.bot.id);
+        assert!(hako.start().arguments.concat().contains("\"二\""));
+        assert_eq!([hako.sent().1, hako.sent().1], ["b", "c"]);
+        hako.asks_nothing();
+        let ids: Vec<_> = {
+            let all = hako.talks.lock();
+            let items = all.talks[&hako.bot.id].conversation.as_ref().unwrap();
+            let items = items.items(None, PAGE).iter();
+            items.map(|item| item.id.clone()).collect()
+        };
+        answers(ids.last().unwrap());
+        hako.say("d");
+        assert_eq!(hako.sent().1, "d");
+        hako.asks_nothing();
+    }
+
+    #[test]
+    fn is_not_started_again_in_the_middle_of_something() {
+        let hako = ready(&[]);
+        let (hear, ids) = busy(&hako, &["a", "b"]);
+        let rename = |name: &str| hako.talks.rename(&hako.bot.id, name).unwrap();
+        rename("一");
+        // While it is at work, also in the moment before it gets to the next one.
+        let says = |text: &str| {
+            hako.say(text);
+            assert_eq!(hako.sent().1, text);
+        };
+        says("c");
+        hako.state(&hear, "idle", "s");
+        says("d");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&ids[1]));
+
+        // What it asks is answered by the one that asks.
+        hako.line(&hear, r#"{"type":"control_request","request_id":"1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}"#);
+        hako.reply("e");
+        assert_eq!(hako.sent().1, "e");
+        assert!(matches!(hako.asked(), Ask::Send { .. }));
+
+        // A command that it left running would end with it.
+        let tasks = |tasks: &str| {
+            hako.line(
+                &hear,
+                &format!(
+                    r#"{{"type":"system","subtype":"background_tasks_changed","tasks":[{tasks}]}}"#
+                ),
+            );
+        };
+        tasks(r#"{"task_type":"local_bash"}"#);
+        while hako.talks.lock().talks[&hako.bot.id].waiting.is_any() {
+            let next = hako.talks.lock().talks[&hako.bot.id].waiting.queue()[0]
+                .id
+                .clone();
+            hako.line(&hear, &began(&next));
+        }
+        hako.state(&hear, "idle", "s");
+        hako.say("f");
+        let (last, text) = hako.sent();
+        assert_eq!(text, "f");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&last));
+        tasks("");
+        hako.state(&hear, "idle", "s");
+
+        // It still does not know.
+        hako.say("g");
+        hako.make_way(&hear, &hako.bot.id);
+        assert!(hako.start().arguments.concat().contains("\"一\""));
+        assert_eq!(hako.sent().1, "g");
+    }
+
+    #[test]
+    fn is_not_started_again_when_it_was_since() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["a"]);
+        hako.state(&hear, "idle", "s");
+        hako.talks.rename(&hako.bot.id, "一").unwrap();
+        hako.happens(&hear, ENDED);
+        // While none runs, there is none to end.
+        hako.talks.rename(&hako.bot.id, "二").unwrap();
+        hako.say("b");
+        assert!(hako.start().arguments.concat().contains("\"二\""));
+        let (said, text) = hako.sent();
+        assert_eq!(text, "b");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&said));
+        hako.state(&hear, "idle", "s");
+        hako.say("c");
+        assert_eq!(hako.sent().1, "c");
+        hako.asks_nothing();
+    }
+
+    /// The user signed in too, which has it started again as well.
+    #[test]
+    fn is_started_again_once_for_two_reasons() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["a"]);
+        hako.line(&hear, SIGNED_OUT);
+        hako.state(&hear, "idle", "s");
+        hako.talks.rename(&hako.bot.id, "一").unwrap();
+        hako.say("b");
+        hako.make_way(&hear, &hako.bot.id);
+        assert!(hako.start().arguments.concat().contains("\"一\""));
+        assert_eq!(hako.sent().1, "b");
+        hako.asks_nothing();
     }
 
     #[test]
