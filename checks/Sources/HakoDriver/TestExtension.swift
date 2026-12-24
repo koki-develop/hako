@@ -2,8 +2,8 @@ import Foundation
 
 /// An extension in the folder Hako reads them from. What it lists says what was typed.
 public final class TestExtension {
-    public static let name = "hako-check"
-    public static let title = "HakoCheckExtension"
+    public static let name = "npm"
+    public static let title = "npm パッケージを検索"
     /// What the script says when it fails, which it does for "fails".
     public static let failure = "つながりません"
 
@@ -30,7 +30,7 @@ public final class TestExtension {
         try write(
             "icon.svg",
             """
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M0 0h64v64H0z" fill="#f0f"/></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56" fill="none" stroke="#fff" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="50" height="50" rx="13" fill="#6e6e73" stroke="none"/><path d="M28 13.5l13 7v15l-13 7-13-7v-15zM15.4 20.8L28 27.6l12.6-6.8M28 27.6v14.6M21.5 17l12.8 7"/></svg>
             """)
         // Nothing answers at the address, so no page is asked for outside this Mac.
         try write(
