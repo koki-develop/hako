@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks what the app in the disk image holds: that it hides its Dock icon,
-# says it is in Japanese, has its icon, needs nothing that macOS does not come
-# with, and comes with the licenses of its libraries, and with Hako Bots, which
-# starts.
+# says it is in Japanese and what it controls the Finder for, has its icon,
+# needs nothing that macOS does not come with, and comes with the licenses of
+# its libraries, and with Hako Bots, which starts.
 #
 # usage: check-bundle.sh <path to the .dmg>
 set -euo pipefail
@@ -27,6 +27,11 @@ echo "ok: the app is marked as having no Dock icon"
 grep -q '"ja"' <<<"$(plutil -extract CFBundleLocalizations json -o - "$plist")" ||
   fail "the app does not say it is in Japanese, so apps would show their English names"
 echo "ok: the app says it is in Japanese"
+# Without it macOS neither asks the user nor lets Hako have the Finder move an app
+# to the Trash, and says so to nobody.
+[[ -n "$(plutil -extract NSAppleEventsUsageDescription raw "$plist" 2>/dev/null)" ]] ||
+  fail "the app does not say what it controls the Finder for"
+echo "ok: the app says what it controls the Finder for"
 
 # Tauri only logs it when it cannot make Assets.car, which macOS 26 and later
 # draw the icon from, light, dark and tinted.
@@ -81,6 +86,12 @@ status=0
 "$bot/Contents/MacOS/hako-bots" </dev/null || status=$?
 ((status == 14)) || fail "Hako Bots is to do no work inside Hako, which it says with 14, not $status"
 echo "ok: Hako Bots starts from its copy, and not inside the app"
+
+# What Homebrew's casks tell of the folders of apps, with their license.
+for name in casks.json LICENSE; do
+  [[ -s "$app/Contents/Resources/casks/$name" ]] || fail "the app comes without casks/$name"
+done
+echo "ok: the app comes with what the casks tell"
 
 # The licenses of the libraries Hako is built with come with the app.
 "$repo/.github/scripts/check-licenses.sh" "$app/Contents/Resources/licenses"

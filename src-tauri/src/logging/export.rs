@@ -15,59 +15,57 @@ use super::{FILE_NAME, home, platform};
 use crate::dialog::{self, Dialog};
 use crate::icon::with_pool;
 use crate::items::Outcome;
-use crate::launcher;
+use crate::{launcher, system};
 
-/// Makes the file and shows it in the Finder, which takes the place of the
-/// launcher. When it cannot be made, the keyboard goes back to the app that had
-/// it, and a dialog says so.
+/// Makes the file from the launcher, whose place the Finder takes. When it cannot
+/// be made, the keyboard goes back to the app that had it.
 pub fn show_file(app: &AppHandle) -> Outcome {
     let (outcome, report) = Outcome::later();
-    let app = app.clone();
-    // The record is up to 5 MB, and the dialog waits for the user.
-    std::thread::spawn(move || {
-        match with_pool(|| make(&app)) {
-            Ok(file) => {
-                log::info!("made a file of the record in the downloads folder");
-                on_main_thread(&app, move |app| {
-                    platform::show_in_finder(&file);
-                    // The Finder takes the keyboard, so this hides the window
-                    // alone.
-                    launcher::hide_window(app);
-                });
-                report.send(Ok(()));
-            }
-            Err(error) => {
-                let error = format!("failed to make a file of the record: {error}");
-                log::error!("{error}");
-                on_main_thread(&app, launcher::hide);
-                report.send(Err(error));
-                dialog::show(&Dialog {
-                    title: "ログのファイルを作れませんでした".to_owned(),
-                    message: "元のログは ~/Library/Logs/me.koki.hako にあります。".to_owned(),
-                    accept: "OK",
-                    decline: None,
-                });
-            }
+    hand_on(app, |app, shown| {
+        match &shown {
+            // The Finder takes the keyboard, so this hides the window alone.
+            Ok(()) => launcher::hide_window(app),
+            Err(_) => launcher::hide(app),
         }
+        report.send(shown);
     });
     outcome
 }
 
-/// Runs `f` on the main thread, which shows and hides the launcher, and waits
-/// until it has.
-fn on_main_thread(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
-    let (done, waited) = std::sync::mpsc::channel();
-    let handle = app.clone();
-    let asked = app.run_on_main_thread(move || {
-        f(&handle);
-        // The one who asked waits for it.
-        let _ = done.send(());
+/// Makes the file from the settings, which stay as they are.
+#[tauri::command]
+pub fn show_log_file(app: AppHandle) {
+    hand_on(&app, |_, _| {});
+}
+
+/// Makes the file and shows it in the Finder, or says in a dialog that it cannot
+/// be made. `then` runs on the main thread, after the Finder was asked and before
+/// the dialog shows.
+fn hand_on(app: &AppHandle, then: impl FnOnce(&AppHandle, Result<(), String>) + Send + 'static) {
+    let app = app.clone();
+    // The record is up to 5 MB, and the dialog waits for the user.
+    std::thread::spawn(move || {
+        let made = with_pool(|| make(&app))
+            .map_err(|error| format!("failed to make a file of the record: {error}"));
+        match &made {
+            Ok(_) => log::info!("made a file of the record in the downloads folder"),
+            Err(error) => log::error!("{error}"),
+        }
+        let failed = made.is_err();
+        let handle = app.clone();
+        system::on_main_thread(&app, move || {
+            let shown = made.map(|file| platform::show_in_finder(&file));
+            then(&handle, shown);
+        });
+        if failed {
+            dialog::show(&Dialog {
+                title: "ログのファイルを作れませんでした".to_owned(),
+                message: "元のログは ~/Library/Logs/me.koki.hako にあります。".to_owned(),
+                accept: "OK",
+                decline: None,
+            });
+        }
     });
-    match asked {
-        // It fails only when Hako quits before it ran.
-        Ok(()) => drop(waited.recv()),
-        Err(error) => log::error!("failed to show what came of the file of the record: {error}"),
-    }
 }
 
 /// Makes the file, and gives where it is.

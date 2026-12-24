@@ -1,0 +1,39 @@
+# Runs the Rust tests on one Mac, for a change that is not ready for all of CI.
+# One that fails only on a Mac shows nowhere else before that, and has everything
+# run again. To start it:
+#
+#   gh api repos/koki-develop/hako/actions/workflows/check-rust.yml/dispatches \
+#     -f ref=<branch> -F return_run_details=true
+#
+# Started again on a branch, it stops the run before.
+name: Check Rust
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: check-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The cache of the crates goes by the id of the job, so this one has the id of
+  # the job of _verify.yml whose cache it reads.
+  test:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: cargo test
+        working-directory: src-tauri

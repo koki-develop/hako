@@ -82,6 +82,13 @@ export function findsNothing({ query, entries, complete, unfinished }: Results):
   return query !== "" && entries.length === 0 && complete && !unfinished;
 }
 
+// What Enter does with an entry, in a word.
+export function enterOn(entry: Entry): string {
+  if (entry.kind === "answer") return "コピー";
+  if (entry.hit.lacksPermission) return "許可を設定";
+  return entry.hit.opens ? "開く" : "実行";
+}
+
 export function selectedEntry({ entries, view }: Results): Entry | undefined {
   return entries[view.selected];
 }

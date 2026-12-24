@@ -1,14 +1,16 @@
 // A list longer than the window that shows it: which row is selected, how far
 // the list is scrolled, and which rows are worth drawing. The rows are all one
-// height and the window shows eight of them. Nothing here knows what a row is.
+// height and the window shows seven of them. Nothing here knows what a row is.
 
 export const ROW_HEIGHT = 40;
-const MAX_ROWS = 8;
-// The space above the first row and below the last.
+const MAX_ROWS = 7;
+// The space above the first row.
 export const PADDING_TOP = 6;
-export const PADDING_BOTTOM = 8;
 // The tallest the list is on screen.
-export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT + PADDING_BOTTOM;
+export const MAX_HEIGHT = PADDING_TOP + MAX_ROWS * ROW_HEIGHT;
+// With as many rows as this or more, the list leaves room for the actions over it, which are 204
+// high at most (actions.css).
+const ROWS_UNDER_ACTIONS = 6;
 // How many rows are drawn beyond each edge of the window, so that a scroll
 // finds them already there. The selected row is drawn wherever it is.
 const OVERSCAN = MAX_ROWS;
@@ -26,7 +28,7 @@ export type View = {
 
 // The rows to draw, and the space that stands in for the rest: `gap` before each
 // row for the ones skipped since the row drawn before it, and `after` below the
-// last, with the padding there.
+// last.
 export type Drawn = { rows: { index: number; gap: number }[]; after: number };
 
 // A new list: its first row is selected, and it starts at the top.
@@ -58,7 +60,7 @@ export function scrolled(view: View, top: number): View {
 // of the selected row, wherever a scroll by hand left the list.
 export function moved(view: View, step: number): View {
   const selected = Math.min(Math.max(view.selected + step, 0), Math.max(view.count - 1, 0));
-  // The first and the last row of the window keep the list's padding beside them.
+  // The first row of the window keeps the list's padding above it.
   const lowest = (selected - (MAX_ROWS - 1)) * ROW_HEIGHT;
   const highest = selected * ROW_HEIGHT;
   const top = Math.min(Math.max(view.top, lowest), highest);
@@ -89,7 +91,13 @@ export function drawn(view: View): Drawn {
     return { index, gap };
   });
 
-  return { rows, after: PADDING_BOTTOM + (view.count - next) * ROW_HEIGHT };
+  return { rows, after: (view.count - next) * ROW_HEIGHT };
+}
+
+// Where the actions show: over the end of the list, or below the launcher when they have no
+// room there, so that the launcher stays as tall as it is.
+export function placeOfActions({ count }: View): "over" | "below" {
+  return count >= ROWS_UNDER_ACTIONS ? "over" : "below";
 }
 
 // How far a list of `count` rows scrolls.

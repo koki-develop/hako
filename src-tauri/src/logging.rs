@@ -1,7 +1,7 @@
 //! The record Hako keeps of what it did and what failed, for finding out
 //! afterwards why something did not work on a Mac nobody was watching.
 
-mod export;
+pub mod export;
 mod home;
 mod platform;
 
@@ -11,7 +11,6 @@ use log::LevelFilter;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_log::{Builder, RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
-pub use export::show_file;
 use home::WithoutHome;
 
 /// The name of the file the record is kept in, without ".log". It goes in the

@@ -182,6 +182,23 @@ button:focus-visible {
   line-height: 20px;
 }
 
+/* Three rows have the room of two and a half. */
+.permissions:has(li:nth-child(3)) {
+  & li {
+    height: 50px;
+  }
+
+  & strong {
+    font-size: 14px;
+    line-height: 19px;
+  }
+
+  & small {
+    font-size: 12px;
+    line-height: 16px;
+  }
+}
+
 /* A switch of macOS, half as large again. */
 .switch,
 .switch:hover {
