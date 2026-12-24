@@ -94,7 +94,7 @@ impl Watching {
     }
 }
 
-/// Calls `in_front` for each app that comes to the front, on the main thread, and `used` for
+/// Calls `came` for each app that comes to the front, on the main thread, and `used` for
 /// each window that gets the keyboard, with when macOS told so, on a thread of its own.
 /// `None` without what the switcher needs of macOS. It needs the permission for
 /// accessibility.

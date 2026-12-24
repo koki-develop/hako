@@ -1590,6 +1590,15 @@ test("opens the menu of a Bot with the keyboard too", async () => {
   expect(document.activeElement).toBe(nameField());
 });
 
+test("the first arrow in a menu goes to its first row, where the pointer opened it", async () => {
+  await start();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }), { button: 2 });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await settle();
+  expect(document.activeElement).toBe(nameField());
+});
+
 test("leaves the name with Escape, and takes it with a press elsewhere", async () => {
   await start();
   fireEvent.doubleClick(screen.getByText("ghasec"));

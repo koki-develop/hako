@@ -205,7 +205,7 @@ extension Checks {
                 try await waitLaunchAtLogin(false, hako, "Space is pressed on it again")
 
                 try await Keyboard.press(.tab)
-                try await waitFocused("ランチャーを開く ⌥ Space", hako, "Tab is pressed")
+                try await waitFocused("ランチャーを開く オプション スペース", hako, "Tab is pressed")
                 try await Keyboard.press(.space)
                 try await waitChoosing(hako)
                 try await Pressed.controlOptionK.press()
@@ -235,7 +235,7 @@ extension Checks {
                     SettingsWindow.isOnPeriod(in: hako)
                 }
                 try await Keyboard.press(.tab)
-                try await waitFocused("履歴を開く ⇧ ⌘ V", hako, "Tab is pressed")
+                try await waitFocused("履歴を開く シフト コマンド V", hako, "Tab is pressed")
                 try await Keyboard.press(.tab)
                 try await waitFocused(
                     SettingsWindow.removesHotkey, hako, "Tab is pressed")
@@ -323,7 +323,7 @@ extension Checks {
                     ("the empty page", CGPoint(x: hotkey.midX, y: window.maxY - 20)),
                 ] {
                     try await checkRightClicks(on: name, at: point, hako) {
-                        SettingsWindow.hotkey(in: hako) == "⌥ Space"
+                        SettingsWindow.hotkey(in: hako) == "オプション スペース"
                     }
                 }
                 try await startChoosing(hako)
@@ -347,15 +347,14 @@ extension Checks {
         @Test("the settings show with all of it from the first frame")
         func firstShown() async throws {
             try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
-                try await Record.wait(
-                    for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
+                try await Record.waitStarted(hako)
                 let looks = try await ShowLook.film { _ in
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
                     // What the page has last, which the frames are held against.
                     _ = try SettingsWindow.textFrame("Hako \(HakoApp.version())", in: hako)
                     try check(
-                        SettingsWindow.hotkey(in: hako) == "⌥ Space",
+                        SettingsWindow.hotkey(in: hako) == "オプション スペース",
                         "the settings show the hotkey: \(SettingsWindow.hotkey(in: hako) ?? "none")"
                     )
                     return try SettingsWindow.frame(of: hako)
@@ -385,7 +384,7 @@ extension Checks {
                 try await checkTexts(hako, .general, "\(look), waiting for keys")
                 try await Keyboard.press(.escape)
                 try await wait(for: "Escape leaves the hotkey as it was", in: hako) {
-                    SettingsWindow.hotkey(in: hako) == "⌥ Space"
+                    SettingsWindow.hotkey(in: hako) == "オプション スペース"
                 }
                 try await checkTexts(hako, .general, "\(look), in front")
                 try Desktop.activateFinder()

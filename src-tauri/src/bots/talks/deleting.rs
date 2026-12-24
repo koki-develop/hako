@@ -5,7 +5,7 @@
 //! `claude purge` is not for this. Where a folder above is in a git repository, as with
 //! one for the settings in the home folder, it deletes what the user has there as well.
 //! Without it, an entry with the path of the folder stays in `~/.claude.json`, and so do
-//! the plans, which Claude Code deletes itself after a month.
+//! the plans.
 
 use std::collections::HashSet;
 use std::fs;
