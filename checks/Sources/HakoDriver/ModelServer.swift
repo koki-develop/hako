@@ -26,6 +26,8 @@ public final class ModelServer: Sendable {
     private let delay: Double
     private let failure = Mutex<String?>(nil)
 
+    /// It answers `delay` seconds after a question, as for one that the user does not
+    /// wait for.
     public init(saying answer: String, uses: [Use] = [], after delay: Double = 0) throws {
         self.delay = delay
         self.answer = answer

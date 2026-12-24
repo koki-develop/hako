@@ -33,6 +33,7 @@ mod system;
 mod system_settings;
 #[cfg(test)]
 mod testing;
+mod toast;
 mod tray;
 mod updates;
 mod usage;
@@ -133,6 +134,7 @@ pub fn run() {
         .manage(permissions::steps::State::default())
         .manage(welcome::State::default())
         .manage(switcher::State::new(Arc::clone(&icons)))
+        .manage(toast::State::default())
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
             icons::SCHEME,
@@ -167,6 +169,7 @@ pub fn run() {
             switcher::switcher_ready,
             switcher::switcher_drawn,
             switcher::switch_to,
+            toast::toast_ready,
             clipboard::screen::first_clips,
             clipboard::screen::search_clips,
             clipboard::screen::read_clip,
@@ -301,6 +304,7 @@ pub fn run() {
             items::refresh(app);
             launcher::finish(app);
             switcher::start(app);
+            toast::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.
             let welcomed = shown == Shown::Welcome && welcome::open(app);
             if !welcomed {

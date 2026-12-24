@@ -288,7 +288,7 @@ private let answersBefore =
         """, "The last line.",
     ]
 
-private func openBots(_ hako: Hako) async throws {
+func openBots(_ hako: Hako) async throws {
     try await showLauncher(hako)
     try await Keyboard.type("hako bots")
     try await waitView(hako, "the launcher finds the Bots") {
@@ -298,7 +298,7 @@ private func openBots(_ hako: Hako) async throws {
     try await BotsWindow.waitInFront(hako, "the window of the Bots shows, with the keyboard")
 }
 
-private func waitText(_ text: String, _ hako: Hako, _ what: String) async throws {
+func waitText(_ text: String, _ hako: Hako, _ what: String) async throws {
     try await wait(for: what, in: hako, seen: "\(BotsWindow.texts(in: hako).suffix(20))") {
         BotsWindow.texts(in: hako).contains(text)
     }
