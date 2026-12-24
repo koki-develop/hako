@@ -19,7 +19,7 @@ public enum WelcomeWindow: OrdinaryWindow {
             switch self {
             case .hello: "Hako へようこそ"
             case .login: "ログイン時に自動で起動しますか？"
-            case .permissions: "macOS の許可を設定"
+            case .permissions: "macOS の権限を設定"
             case .hotkey: "ホットキーで Hako を開く"
             case .choosing: "ホットキーを変更"
             }

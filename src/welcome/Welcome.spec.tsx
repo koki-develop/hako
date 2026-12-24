@@ -168,7 +168,7 @@ test("a permission that is missing has a screen before the hotkey, which can wai
   await start();
   await press("はじめる");
   await press("起動しない");
-  expect(heading()).toBe("macOS の許可を設定");
+  expect(heading()).toBe("macOS の権限を設定");
   expect(lastShown()).toEqual({ asksForHotkey: false });
   fireEvent.click(screen.getByRole("switch", { name: "コピーした内容の読み取り" }));
   expect(callsOf("press_permission")).toEqual([{ permission: "readClipboard" }]);
@@ -185,7 +185,7 @@ test("the screen stays when what is missing is given before it shows", async () 
   await press("はじめる");
   permissions = () => having(true);
   await press("起動しない");
-  expect(heading()).toBe("macOS の許可を設定");
+  expect(heading()).toBe("macOS の権限を設定");
   expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
   await pressEnter();
   expect(heading()).toBe("ホットキーで Hako を開く");
@@ -211,7 +211,7 @@ test("each screen but the first leads back to the one before it", async () => {
   expect(lastShown()).toEqual({ asksForHotkey: true });
 
   await press("戻る");
-  expect(heading()).toBe("macOS の許可を設定");
+  expect(heading()).toBe("macOS の権限を設定");
   expect(document.activeElement).toBe(screen.getByRole("heading"));
   expect(lastShown()).toEqual({ asksForHotkey: false });
   await press("戻る");

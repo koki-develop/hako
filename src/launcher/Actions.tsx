@@ -109,7 +109,7 @@ export function Actions({ actions, question, first = 0, onBack, onClose }: Props
           <span className="action-name">{action.name}</span>
           {action.permitted === false && (
             <span className="action-needs">
-              許可が必要
+              権限が必要
               <svg viewBox="0 0 8 14" aria-hidden="true">
                 <path d="M1.500 1.500L7 7l-5.500 5.500" />
               </svg>

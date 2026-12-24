@@ -37,7 +37,7 @@ export function Permissions({ shown, press, button, leave }: Props) {
   const all = shown.length > 0 && shown.every(({ given }) => given);
   return (
     <>
-      <Words heading="macOS の許可を設定">一部の機能を使うのに必要です。</Words>
+      <Words heading="macOS の権限を設定">一部の機能を使うのに必要です。</Words>
       <ul className="permissions">
         {shown.map((state) => (
           <Row key={state.permission} {...state} press={press} />
