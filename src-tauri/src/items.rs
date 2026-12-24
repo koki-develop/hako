@@ -436,7 +436,38 @@ impl Items {
                 Hit::of(item, !allowed)
             })
             .collect();
+        let state = |reading: &calculation::Reading| match reading {
+            calculation::Reading::Other => "other",
+            calculation::Reading::Unfinished => "unfinished",
+            calculation::Reading::Answer(_) => "answer",
+        };
+        let started = std::time::Instant::now();
         let calculation = calculation::read(query);
+        if !query.is_empty() {
+            log::info!(
+                "calculated {} letters: {} in {} us",
+                query.chars().count(),
+                state(&calculation),
+                started.elapsed().as_micros()
+            );
+            for heavy in [
+                "3.14^3.333",
+                "123.45^3.333",
+                "365991.00011^3.333",
+                "3.14159265358979^3.333",
+                "√(1+(1+0.0105/365)^1825)",
+                "√(√((1+0.0105/365)^1825))",
+                "(1+0.0105/365)^1825",
+            ] {
+                let started = std::time::Instant::now();
+                let reading = calculation::read(heavy);
+                log::info!(
+                    "calculated {heavy}: {} in {} us",
+                    state(&reading),
+                    started.elapsed().as_micros()
+                );
+            }
+        }
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();
