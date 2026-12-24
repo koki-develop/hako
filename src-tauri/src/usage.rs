@@ -351,7 +351,7 @@ mod tests {
 
     /// Writes nothing but zeros over the last page of the openings.
     fn damage(path: &Path) {
-        let connection = rusqlite::Connection::open(path).unwrap();
+        let connection = crate::store::connect(path).unwrap();
         let (page, size): (u32, u32) = connection
             .query_row(
                 "SELECT max(pageno), max(pgsize) FROM dbstat WHERE name = 'item_uses'",

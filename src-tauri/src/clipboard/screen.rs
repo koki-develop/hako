@@ -22,7 +22,7 @@ use super::{Clipboard, NEEDED};
 use crate::icon::{Appearance, with_pool};
 use crate::launcher::{self, WINDOW_LABEL};
 use crate::permissions;
-use crate::store::{AfterFirst, Failure};
+use crate::store::Failure;
 use crate::usage;
 
 /// Tells the webview that the history it shows has changed, so it searches
@@ -48,7 +48,7 @@ pub struct State {
 /// the permissions: here that to read it, and the process that reads each copy asks
 /// for the other, as Hako itself may not know yet that the user changed it. Called
 /// on the main thread.
-pub fn start(app: &AppHandle, _after_first: &AfterFirst) {
+pub fn start(app: &AppHandle) {
     let told = app.clone();
     let followed = data_folder(app).and_then(|folder| {
         Clipboard::follow(
