@@ -51,9 +51,10 @@ const MOST_WORK: u32 = 400_000;
 /// much longer than another: 1.05^(1/997) has 14,000 of them.
 const SLOW_STEP: u32 = 12;
 
-/// The time a calculation may take whatever its work is. The work alone would have some
-/// stop that take a few milliseconds, as steps differ, and the time alone would have
-/// short ones stop on a busy Mac.
+/// The time of the processor a calculation may take whatever its work is. Not all steps
+/// take as long, so some with many are soon done, such as (1.02^365)^0.123 in 7 ms. On a
+/// processor seven times as slow these have no answer, and what `MOST_WORK` is enough
+/// for has it still.
 const SHORT_TIME: Duration = Duration::from_millis(50);
 
 /// The bytes of the longest text read.
@@ -914,6 +915,8 @@ mod tests {
             ("(1+5%)^3.333", "1.176586697"),
             ("1.05^0.08333333333", "1.004074124"),
             ("16^0.25", "2"),
+            ("1.0773^320.54", "23,184,244,433"),
+            ("(0.1+0.2-0.3)^0.102", "0"),
             ("1^2.345", "1"),
             ("0^2.345", "0"),
         ]);
@@ -925,11 +928,13 @@ mod tests {
         check(&[
             ("(1.02^365)^0.5", "37.11345163"),
             ("1000*(1.02^365)^0.5", "37,113.45163"),
+            ("1000*(1.02^365)^0.08", "1,782.891915"),
             ("√(1.02^365)*1.5^0.5", "45.45450954"),
             ("√(1.05^360)^0.5", "80.73036505"),
             ("√((1+0.0105/365)^365)*2^0.5", "1.4216576"),
             ("(1.02^365)^(30/365)", "1.811361584"),
             ("(2^0.123)^0.456", "1.039642848"),
+            ("((2^.12)^.12)^.12", "1.001198476"),
         ]);
     }
 
@@ -945,7 +950,12 @@ mod tests {
     #[test]
     fn has_no_answer_to_what_takes_too_long() {
         check_all(
-            &["1.05^(1/9973)", "√(√((1+0.0105/365)^1825))"],
+            &[
+                "1.05^(1/9973)",
+                "√(√((1+0.0105/365)^1825))",
+                "1.5^2.0000000000000001",
+                "1.05^(2+1/10^17)",
+            ],
             &Reading::Other,
         );
     }

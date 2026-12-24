@@ -80,6 +80,13 @@ const DEEPEST: usize = 12;
 /// more takes fend about forty times as long.
 const MOST_ROOT_DIGITS: f64 = 5.0;
 
+/// The largest root fend finds soon, and the most digits of what it finds it of.
+const SMALL_ROOT: f64 = 50.0;
+const SMALL_POWER: f64 = 10_000.0;
+
+/// The digits a computer's own numbers have for sure.
+const KNOWN_DIGITS: f64 = 15.0;
+
 /// How many parentheses may be in each other in a power with decimals, which has one
 /// for each decimal. A twelfth as Hako answers it, 0.08333333333, has eleven.
 const DEEPEST_POWER: usize = 14;
@@ -175,36 +182,45 @@ fn depth(text: &str) -> usize {
     depths.max().unwrap_or(0)
 }
 
-/// `base` to a power that is typed with decimals, and about the digits it takes.
-/// Fend finds 2^1.234 as the 1000th root of 2^1234, which takes it a hundred times as
-/// long as the tenth roots in 2^1*(2^2*(2^3*(2^4)^0.1)^0.1)^0.1.
-fn by_tenth_roots(base: &Expression, power: &Expression) -> Option<(String, f64)> {
-    let negative = power.text.strip_prefix("(-");
-    let typed = negative.map_or(Some(&*power.text), |typed| typed.strip_suffix(')'))?;
-    let (whole, decimals) = typed.split_once('.')?;
-    // A tenth or a quarter is a root fend finds soon.
-    let is_easy = decimals.len() < 2 || matches!(decimals, "25" | "50" | "75");
-    let is_whole_number = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
-    if is_easy && power.digits <= MOST_ROOT_DIGITS
-        || decimals.len() + depth(&base.text) > DEEPEST_POWER
-        || !is_whole_number(whole)
-        || !is_whole_number(decimals)
-    {
+/// What comes before and after the point of `power` where it is a number as it was typed:
+/// 1 and 234 of (-1.2340).
+fn decimals(power: &str) -> Option<(&str, &str)> {
+    let typed = match power.strip_prefix("(-") {
+        Some(typed) => typed.strip_suffix(')')?,
+        None => power,
+    };
+    let (whole, decimals) = typed.split_once('.').unwrap_or((typed, ""));
+    let is_number = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    (is_number(whole) && is_number(decimals)).then(|| (whole, decimals.trim_end_matches('0')))
+}
+
+/// Which root a power with these decimals is to fend: the 4th for 75, as it is 3/4.
+/// Nothing for one with more than five, as it is the 64th at least.
+fn root(decimals: &str) -> Option<u32> {
+    if decimals.len() > 5 {
         return None;
     }
-    let mut roots = String::new();
-    for digit in decimals.chars().rev() {
-        roots = format!("*({}^{digit}{roots})^0.1", base.text);
+    let under = 10_u32.pow(decimals.len() as u32);
+    let (mut shared, mut rest) = (under, format!("0{decimals}").parse().ok()?);
+    while rest != 0 {
+        (shared, rest) = (rest, shared % rest);
     }
-    let text = format!("({}^{whole}{roots})", base.text);
-    let text = if negative.is_some() {
-        format!("(1/{text})")
-    } else {
-        text
+    Some(under / shared)
+}
+
+/// `base` to a power with these digits, and about the digits it takes. Fend finds
+/// 2^1.234 as the 500th root of 2^617, which takes it a hundred times as long as the
+/// tenth roots in 2^1*(2^2*(2^3*(2^4)^0.1)^0.1)^0.1.
+fn by_tenth_roots(base: &Expression, whole: &str, decimals: &str) -> String {
+    let to = |digits: &str| match digits.trim_start_matches('0') {
+        "" => "1".to_owned(),
+        digits => format!("{}^{digits}", base.text),
     };
-    // The base is written once more for each decimal.
-    let work = ROOT_WORK * decimals.len().saturating_sub(2).max(1) as f64;
-    Some((text, base.digits * power.near.abs().max(1.0) * work))
+    let mut roots = String::new();
+    for place in (0..decimals.len()).rev() {
+        roots = format!("*({}{roots})^0.1", to(&decimals[place..=place]));
+    }
+    format!("({}{roots})", to(whole))
 }
 
 /// The unit an answer of `dimension` is shown in when what was typed names none,
@@ -487,22 +503,47 @@ impl Parser<'_> {
             return Err(Stop::Size);
         }
         let near = base.near.powf(power.near);
-        if base.near > 0.0
-            && !is_whole
-            && let Some((text, digits)) = by_tenth_roots(&base, &power)
+        let mut digits = base.digits * power.near.abs().max(1.0);
+        let typed = decimals(&power.text);
+        let has_root = typed.map_or(!is_whole, |(_, decimals)| !decimals.is_empty());
+        if has_root {
+            digits *= ROOT_WORK;
+        }
+        // Fend raises the base to the 3 of 3/4 before it finds the root.
+        let is_easy = |decimals: &str| {
+            root(decimals).map(f64::from).is_some_and(|root| {
+                root <= SMALL_ROOT && base.digits * power.near.abs() * root <= SMALL_POWER
+            })
+        };
+        let is_easy = typed.is_some_and(|(_, decimals)| is_easy(decimals));
+        if let Some((whole, decimals)) = typed
+            && has_root
+            && !is_easy
+            && decimals.len() + depth(&base.text) <= DEEPEST_POWER
         {
             self.has_slow_power |= base.digits > SHORT_DIGITS;
+            let text = by_tenth_roots(&base, whole, decimals);
+            let text = if power.near < 0.0 {
+                format!("(1/{text})")
+            } else {
+                text
+            };
+            // The base is written once more for each decimal.
+            digits *= decimals.len().saturating_sub(2).max(1) as f64;
             return Expression::calculated(text, Counts::Nothing, near, digits);
         }
-        if !is_whole && power.digits > MOST_ROOT_DIGITS {
+        if has_root && !is_easy && power.digits > MOST_ROOT_DIGITS {
             return Err(Stop::Size);
         }
-        self.has_slow_power |= !is_whole && power.digits == MOST_ROOT_DIGITS;
+        // One this long may be no whole number and `near` be one all the same.
+        let may_have_root = typed.is_none() && power.digits > KNOWN_DIGITS;
+        self.has_slow_power |=
+            may_have_root || has_root && !is_easy && power.digits >= MOST_ROOT_DIGITS;
         Expression::calculated(
             format!("({}^{})", base.text, power.text),
             Counts::Nothing,
             near,
-            base.digits * power.near.abs().max(1.0) * if is_whole { 1.0 } else { ROOT_WORK },
+            digits,
         )
     }
 

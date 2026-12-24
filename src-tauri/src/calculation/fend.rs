@@ -1,27 +1,41 @@
 //! Asks fend, the library that calculates.
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fend_core::{Context, Interrupt, evaluate_with_interrupt};
+
+use crate::system::used_by_this_thread;
 
 /// More digits than an answer shows, so that what is rounded here is right.
 const DIGITS: usize = 60;
 
 /// What fend may still do. It asks before each step whether to stop, and the steps are
 /// counted, so that a question has the same answer on a busy Mac. One that takes more
-/// steps than that goes on as long as it has not taken the time any question may.
+/// steps than that goes on as long as it has not used the time any question may, which
+/// is the time of the processor and not of the clock, for the same reason.
 pub struct Work {
     left: AtomicU32,
-    until: Instant,
+    until: Duration,
 }
+
+/// The work between two looks at the time, which take longer than a step.
+const BETWEEN_LOOKS: u32 = 1_200;
 
 impl Work {
     pub fn new(most: u32, time: Duration) -> Work {
         Work {
             left: AtomicU32::new(most),
-            until: Instant::now() + time,
+            until: used_by_this_thread() + time,
         }
+    }
+
+    /// Whether there is work left for a step that takes `each`.
+    fn takes(&self, each: u32) -> bool {
+        let after_one = |left: u32| left.checked_sub(each);
+        self.left
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, after_one)
+            .is_ok()
     }
 
     #[cfg(test)]
@@ -38,12 +52,14 @@ struct Steps<'a> {
 
 impl Interrupt for Steps<'_> {
     fn should_interrupt(&self) -> bool {
-        let after_one = |left: u32| left.checked_sub(self.each);
-        self.work
-            .left
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, after_one)
-            .is_err()
-            && Instant::now() >= self.work.until
+        if self.work.takes(self.each) {
+            return false;
+        }
+        let is_over = used_by_this_thread() >= self.work.until;
+        if !is_over {
+            self.work.left.store(BETWEEN_LOOKS, Ordering::Relaxed);
+        }
+        is_over
     }
 }
 
