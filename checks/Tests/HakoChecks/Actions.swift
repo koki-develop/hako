@@ -100,9 +100,7 @@ extension Checks {
                     }
 
                     try await clickKey("アクション", hako)
-                    try await wait(for: "the button lists the actions", in: hako) {
-                        Accessibility.actions(in: hako).map { areActions($0, Self.all) } == true
-                    }
+                    try await waitAll(hako, "the button lists the actions")
                     try await clickKey("アクション", hako)
                     try await waitClosed(hako, launcher)
 
@@ -172,9 +170,13 @@ extension Checks {
 
         private func openAll(_ hako: Hako) async throws {
             try await Keyboard.press(.k, .maskCommand)
+            try await waitAll(hako, "Command+K lists all that can be done")
+        }
+
+        /// Waits until all the actions are listed and the window has its size with them.
+        private func waitAll(_ hako: Hako, _ what: String) async throws {
             try await wait(
-                for: "Command+K lists all that can be done", in: hako,
-                seen: "\(Accessibility.actions(in: hako) as Any)"
+                for: what, in: hako, seen: "\(Accessibility.actions(in: hako) as Any)"
             ) {
                 Accessibility.actions(in: hako).map { areActions($0, Self.all) } == true
             }
