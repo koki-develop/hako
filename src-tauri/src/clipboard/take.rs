@@ -203,6 +203,30 @@ fn try_take(app: &AppHandle, what: What, how: How, ticket: Ticket) -> Result<(),
     Ok(())
 }
 
+/// Copies text of a window of Hako, and says whether it did. Called on the main
+/// thread.
+#[cfg(feature = "bots")]
+pub fn copy(app: &AppHandle, text: &str) -> bool {
+    let put = Put::Contents(vec![Content::text(text)]);
+    put_and_keep(app, &put, Some(text))
+}
+
+/// Puts it on the clipboard, and says whether it is all there. What is `new` to the
+/// history is kept there too.
+fn put_and_keep(app: &AppHandle, put: &Put, new: Option<&str>) -> bool {
+    let state = app.state::<screen::State>();
+    let followed = state.clipboard.get();
+    let is_put = platform::put(put, |count| {
+        if let Some(followed) = followed {
+            followed.put(count);
+        }
+    });
+    if let (true, Some(followed), Some(new)) = (is_put, followed, new) {
+        followed.keep(new, &app.config().identifier);
+    }
+    is_put
+}
+
 /// With what is `needed` to paste it, it is pasted too. An `answer` is new to the
 /// history.
 fn put_and_leave(
@@ -220,18 +244,8 @@ fn put_and_leave(
     if let Some(needed) = needed {
         check_paste(app, needed)?;
     }
-    let state = app.state::<screen::State>();
-    let followed = state.clipboard.get();
-    let is_put = platform::put(put, |count| {
-        if let Some(followed) = followed {
-            followed.put(count);
-        }
-    });
-    if !is_put {
+    if !put_and_keep(app, put, answer) {
         return Err(Stop::NotPut);
-    }
-    if let (Some(followed), Some(answer)) = (followed, answer) {
-        followed.keep(answer, &app.config().identifier);
     }
     if needed.is_some() {
         launcher::leave(app, move || match keyboard::press_paste() {

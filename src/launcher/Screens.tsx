@@ -30,9 +30,9 @@ type Screen =
 
 // The screens of the launcher, one at a time in its window: the items, which the
 // page starts with, the clipboard history, and uninstalling an app. Rust says when
-// to turn to one. The
-// page turns once it has what that screen shows first, and says so: Rust shows the
-// window once that is drawn, as macOS shows it with what the page drew last.
+// to turn to one. The page turns once it has what that screen shows first, and says
+// so: Rust shows the window once that is drawn, as macOS shows it with what the page
+// drew last.
 export function Screens() {
   const [screen, setScreen] = useState<Screen>({ of: "items", round: 0 });
   const [visible, setVisible] = useState(false);

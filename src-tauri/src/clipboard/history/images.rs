@@ -12,7 +12,8 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::files::{Key, Sealed, unseal};
-use super::{Clip, Digest, History, add_clip, begin, same_as, was_copied_again};
+use super::keeping::{add_clip, move_to, same_as};
+use super::{Clip, Digest, History, begin};
 use crate::clipboard::convert::Converted;
 use crate::clipboard::image::{About, Image, PNG};
 use crate::store::Failure;
@@ -39,7 +40,7 @@ impl History {
         self.change_with_files(|transaction| {
             // Images are only kept whole.
             if let Some((id, _)) = same_as(transaction, digest)? {
-                was_copied_again(transaction, id, clip.copied_at)?;
+                move_to(transaction, id, clip.copied_at)?;
                 return Ok(id);
             }
             let id = add_clip(transaction, clip, digest, true)?;
@@ -280,24 +281,18 @@ fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::Path;
     use std::sync::Arc;
     use std::sync::mpsc::channel;
     use std::thread;
     use std::time::Duration;
 
     use super::super::key::testing::Memory;
+    use super::super::testing::{NOW, SINCE, holds, names_in};
     use super::super::{FILE_NAME, IMAGES, Kind};
     use super::*;
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
     use crate::testing::Folder;
-
-    /// Some time in December 2026.
-    const NOW: i64 = 1_797_000_000_000;
-
-    /// What was copied before is too old.
-    const SINCE: i64 = NOW - 2_592_000_000;
 
     fn open(folder: &Folder) -> History {
         History::open(folder.path(), &Memory::default(), SINCE).unwrap()
@@ -341,22 +336,7 @@ mod tests {
     }
 
     fn files(folder: &Folder) -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(folder.join(IMAGES))
-            .map(|entries| {
-                entries
-                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
-    }
-
-    fn holds(path: &Path, what: &[u8]) -> bool {
-        fs::read(path)
-            .unwrap()
-            .windows(what.len())
-            .any(|bytes| bytes == what)
+        names_in(&folder.join(IMAGES))
     }
 
     fn converted(small: &str, png: Option<&str>) -> Converted {
@@ -458,12 +438,12 @@ mod tests {
             .unwrap();
         let (key, small_key) = keys(&history, image);
         let path = folder.join(FILE_NAME);
-        assert!(holds(&path, &key) && holds(&path, &small_key.unwrap()));
+        assert!(holds(&path, key) && holds(&path, small_key.unwrap()));
 
         history.delete(deleted).unwrap();
         history.tidy(SINCE).unwrap();
 
-        assert!(!holds(&path, &key) && !holds(&path, &small_key.unwrap()));
+        assert!(!holds(&path, key) && !holds(&path, small_key.unwrap()));
         assert_eq!(files(&folder), [""; 0]);
     }
 

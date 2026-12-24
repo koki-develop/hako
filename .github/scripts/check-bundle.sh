@@ -2,7 +2,7 @@
 # Checks what the app in the disk image holds: that it hides its Dock icon,
 # says it is in Japanese and what it controls the Finder for, has its icon,
 # needs nothing that macOS does not come with, and comes with the licenses of
-# its libraries.
+# its libraries, and with Hako Bots, which starts.
 #
 # usage: check-bundle.sh <path to the .dmg>
 set -euo pipefail
@@ -52,11 +52,40 @@ echo "ok: the app has its icon for macOS 15 and earlier"
 
 # SQLCipher takes its ciphers from the OpenSSL of Homebrew, which a runner has
 # and most Macs do not, when a variable of its build says where that is.
-libraries="$(otool -L "$app/Contents/MacOS/hako" | tail -n +2)"
-if grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)' <<<"$libraries"; then
-  fail "the app needs these libraries, which macOS does not come with"
-fi
+bot="$app/Contents/Helpers/Hako Bots.app"
+for executable in "$app/Contents/MacOS/hako" "$bot/Contents/MacOS/hako-bots"; do
+  libraries="$(otool -L "$executable" | tail -n +2)"
+  if grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)' <<<"$libraries"; then
+    fail "$(basename "$executable") needs these libraries, which macOS does not come with"
+  fi
+done
 echo "ok: the app needs no library that macOS does not come with"
+
+# Hako Bots, which has no Dock icon either and is of the same version, so that
+# the copy of it that runs is made again with each version.
+bot_plist="$bot/Contents/Info.plist"
+plutil -lint "$bot_plist" >/dev/null || fail "macOS cannot read the Info.plist of Hako Bots"
+[[ "$(plutil -extract LSUIElement raw "$bot_plist")" == "true" ]] || fail "Hako Bots is not marked as having no Dock icon"
+for key in CFBundleShortVersionString LSMinimumSystemVersion; do
+  bot_value="$(plutil -extract "$key" raw "$bot_plist")"
+  value="$(plutil -extract "$key" raw "$plist")"
+  [[ "$bot_value" == "$value" ]] || fail "$key of Hako Bots is $bot_value, not $value"
+done
+cmp "$repo/src-tauri/icons/icon.icns" "$bot/Contents/Resources/icon.icns" || fail "Hako Bots has not the icon of Hako"
+echo "ok: the app comes with Hako Bots"
+
+# As Hako starts it (src-tauri/runner/src/app.rs): the one inside becomes the
+# copy, which ends well once its input is closed. The one inside does no work
+# itself, as macOS takes it for Hako.
+copy="$(dirname "$mountpoint")/Hako Bots.app"
+cp -R "$bot" "$copy"
+status=0
+"$bot/Contents/MacOS/hako-bots" "$copy/Contents/MacOS/hako-bots" </dev/null || status=$?
+((status == 0)) || fail "Hako Bots does not start: it ended with $status (Why in src-tauri/runner/src/app.rs)"
+status=0
+"$bot/Contents/MacOS/hako-bots" </dev/null || status=$?
+((status == 14)) || fail "Hako Bots is to do no work inside Hako, which it says with 14, not $status"
+echo "ok: Hako Bots starts from its copy, and not inside the app"
 
 # What Homebrew's casks tell of the folders of apps, with their license.
 for name in casks.json LICENSE; do
