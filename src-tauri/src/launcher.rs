@@ -431,7 +431,8 @@ pub fn resize_launcher(app: AppHandle, height: f64, below: f64) {
 }
 
 fn resize(app: &AppHandle, height: f64, below: f64) {
-    if let Err(error) = PANEL.set_height(height, below) {
+    // A trial: the window stays 20 points too short.
+    if let Err(error) = PANEL.set_height(height - 20.0, below) {
         log::error!("failed to resize the launcher: {error}");
         return;
     }
