@@ -20,6 +20,11 @@ pub struct Waiting {
     queue: Vec<Text>,
     /// The IDs of those that the Claude Code that runs has.
     given: HashSet<String>,
+    /// The IDs of those that the Hako Bots that runs has. It tells the Bot of what a
+    /// worker did not read.
+    told: HashSet<String>,
+    /// What stays in the conversation though nobody reads it any more.
+    left: Vec<Text>,
     /// Whether the queue waits for the user: the Claude Code before ended, and the
     /// user said nothing since. The Bot may only have been opened.
     held: bool,
@@ -67,6 +72,10 @@ impl Waiting {
         !self.shown.is_empty() || !self.held && !self.queue.is_empty()
     }
 
+    pub fn is_any(&self) -> bool {
+        !(self.shown.is_empty() && self.queue.is_empty())
+    }
+
     /// The user says something. False when it is in the queue, and is not part of the
     /// conversation yet.
     pub fn say(&mut self, id: &str, text: &str, at_work: bool) -> bool {
@@ -97,6 +106,9 @@ impl Waiting {
         let texts = self.shown.iter().chain(queue);
         texts
             .filter(|text| self.given.insert(text.id.clone()))
+            .inspect(|text| {
+                self.told.insert(text.id.clone());
+            })
             .map(|text| said(&text.id, &text.text))
             .collect()
     }
@@ -104,7 +116,8 @@ impl Waiting {
     /// Claude Code reads the one with this ID. That is given when it is to be shown
     /// in the conversation from now on.
     pub fn began(&mut self, id: &str) -> Option<Text> {
-        if let Some(text) = take(&mut self.shown, id) {
+        let is_shown = take(&mut self.shown, id).or_else(|| take(&mut self.left, id));
+        if let Some(text) = is_shown {
             self.begun.push(text);
             return None;
         }
@@ -119,17 +132,26 @@ impl Waiting {
     }
 
     /// What is in the conversation, and Claude Code did not begin to read.
-    pub fn shown(&self) -> &[Text] {
-        &self.shown
+    pub fn shown(&self) -> impl Iterator<Item = &Text> {
+        self.left.iter().chain(&self.shown)
     }
 
-    /// Nobody reads it any more. All of it is in the conversation from now on, and this
-    /// is what was not yet. None is to come back any more.
-    pub fn show_all(&mut self) -> Vec<Text> {
+    /// Hako Bots ended.
+    pub fn over(&mut self) {
+        self.told.clear();
+    }
+
+    /// Nobody reads it any more. What Hako Bots has is in the conversation from now on, and
+    /// these are the ones that were not yet. The rest is for the user.
+    pub fn end(&mut self) -> (Vec<Text>, Back) {
         self.asked.clear();
+        let ids = self.ids().into_iter();
+        let ours: Vec<_> = ids.filter(|id| !self.told.contains(id)).collect();
+        let back = self.back(&ours);
+        self.left.append(&mut self.shown);
         let queue = std::mem::take(&mut self.queue);
-        self.shown.extend(queue.iter().cloned());
-        queue
+        self.left.extend(queue.iter().cloned());
+        (queue, back)
     }
 
     /// Everything goes back, as no Claude Code has it yet.

@@ -114,8 +114,10 @@ mod imp {
         fn show(&self, notice: &Notice) {
             autoreleasepool(|_| {
                 let content = UNMutableNotificationContent::new();
-                content.setTitle(&text(&notice.title));
-                content.setBody(&text(&notice.body));
+                content.setTitle(&NSString::from_str(&notice.title));
+                // A percent sign stays one: macOS 26 shows both of the two that the
+                // documentation wants.
+                content.setBody(&NSString::from_str(&notice.body));
                 content.setSound(Some(&UNNotificationSound::defaultSound()));
                 let id = NSString::from_str(&notice.id);
                 // At once.
@@ -187,11 +189,6 @@ mod imp {
         let told = told.recv_timeout(WAIT);
         told.inspect_err(|_| log::error!("macOS did not say in time: {what}"))
             .ok()
-    }
-
-    /// In the text of a notice, a percent sign is written as two.
-    fn text(text: &str) -> Retained<NSString> {
-        NSString::from_str(&text.replace('%', "%%"))
     }
 }
 
