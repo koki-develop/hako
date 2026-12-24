@@ -4,7 +4,7 @@ use std::mem;
 
 use crate::claude::{self, Says};
 use crate::kept::Kept;
-use crate::messages::{Ended, Event, NotStarted, Numbered, Unread, What};
+use crate::messages::{Ended, Event, NotStarted, Numbered, Start, Unread, What};
 use crate::process::{Output, Process};
 
 #[derive(Default)]
@@ -19,15 +19,18 @@ struct Run {
     at_work: AtWork,
     /// The questions that wait for an answer, by their IDs.
     unanswered: Vec<(String, Numbered)>,
+    /// What the runner answered for the tools of Hako, by the IDs of the
+    /// questions. Claude Code says each answer once more.
+    answered: Vec<String>,
     /// How it was doing when it was asked to stop. It says that all is done
     /// while it stops.
     asked: Option<AtWork>,
 }
 
 enum Phase {
-    /// It is not known yet whether it could read its settings. What was sent
-    /// meanwhile waits here, so that no tool runs without what the user does not
-    /// allow.
+    /// It is not known yet whether it could read its settings. What it is to
+    /// begin with and what was sent meanwhile wait here, so that no tool runs
+    /// without what the user does not allow.
     Starting(Vec<String>),
     Refused(NotStarted),
     Started,
@@ -47,13 +50,14 @@ impl Conversation {
         self.run.is_some()
     }
 
-    pub fn started(&mut self, process: Process) {
+    pub fn started(&mut self, process: Process, start: &Start) {
         process.send(claude::settings_question());
         self.run = Some(Run {
             process,
-            phase: Phase::Starting(Vec::new()),
+            phase: Phase::Starting(vec![claude::initialize(start)]),
             at_work: AtWork::default(),
             unanswered: Vec::new(),
+            answered: Vec::new(),
             asked: None,
         });
     }
@@ -120,9 +124,20 @@ impl Conversation {
 
     fn line(&mut self, line: String) -> Option<What> {
         let run = self.run.as_mut()?;
-        let says = Says::read(&line);
-        if let Some(Says::Settings(settings)) = says {
-            return self.settings(settings);
+        let says = match Says::read(&line) {
+            Some(Says::Settings(settings)) => return self.settings(settings),
+            Some(Says::AsksHako(id, message)) => {
+                run.process.send(claude::answer_of_hako(&id, &message));
+                run.answered.push(id);
+                return None;
+            }
+            says => says,
+        };
+        if let Some(id) = claude::answered(&line)
+            && let Some(at) = run.answered.iter().position(|answered| *answered == id)
+        {
+            run.answered.swap_remove(at);
+            return None;
         }
         let numbered = self.kept.add(Event::Output { line });
         match says {
@@ -131,7 +146,7 @@ impl Conversation {
             Some(Says::Reached(id)) => run.at_work.unreached.retain(|said| *said != id),
             Some(Says::Asks(id)) => run.unanswered.push((id, numbered.clone())),
             Some(Says::TakesBack(id)) => run.unanswered.retain(|(asked, _)| *asked != id),
-            Some(Says::Settings(_)) | None => {}
+            Some(Says::Settings(_) | Says::AsksHako(..)) | None => {}
         }
         Some(What::Happened(numbered))
     }

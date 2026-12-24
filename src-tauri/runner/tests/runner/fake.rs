@@ -4,8 +4,9 @@
 use std::time::{Duration, Instant};
 
 use hako_runner::messages::{
-    Ask, Ended, Event, NotStarted, Numbered, Session, Start, Unread, What,
+    Ask, Ended, Event, INITIALIZED, NotStarted, Numbered, Session, Start, Unread, What,
 };
+use serde_json::{Value, json};
 
 use crate::host::{Host, ID};
 
@@ -22,12 +23,13 @@ fn starts_claude_code_where_and_as_it_is_told() {
         r#"settings
         printf '%s\n' "$@" >arguments
         { pwd; echo "$PATH"; echo "$CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"; echo "$DISABLE_UPDATES"; } >about
+        echo "$CLAUDE_CODE_RETRY_WATCHDOG $CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS" >>about
         exit 3"#,
     );
     let arguments = |session: &str| {
         format!(
             "--print\n--verbose\n--input-format\nstream-json\n--output-format\nstream-json\n\
-             --replay-user-messages\n--permission-prompt-tool\nstdio\n{session}\n{ID}\n\
+             --replay-user-messages\n--permission-prompt-tool\nstdio\n--system-prompt-snapshot\noff\n{session}\n{ID}\n\
              --model\nopus\n"
         )
     };
@@ -45,7 +47,7 @@ fn starts_claude_code_where_and_as_it_is_told() {
     assert_eq!(
         host.read("about"),
         format!(
-            "{}\n/opt/tools:/usr/bin:/bin\n1\n1\n",
+            "{}\n/opt/tools:/usr/bin:/bin\n1\n1\n1 1\n",
             host.folder().display()
         )
     );
@@ -72,7 +74,7 @@ fn sends_nothing_before_the_settings_are_known_to_be_read() {
     host.say("b", "two");
 
     assert_eq!(host.happens().event, Event::Started);
-    for text in ["one", "two"] {
+    for text in [INITIALIZED, "one", "two"] {
         let Event::Output { line } = host.happens().event else {
             panic!();
         };
@@ -292,6 +294,104 @@ fn asks_again_until_it_is_answered() {
 }
 
 #[test]
+fn begins_with_the_tools_of_hako_only_when_it_is_to_have_them() {
+    for (tools, servers) in [(true, json!(["hako"])), (false, json!([]))] {
+        let host = Host::new();
+        host.ask(Ask::Start(Start {
+            tools,
+            ..host.fake(
+                r#"settings
+                echo "$initialize" >initialize
+                say '{"type":"control_response","response":{"request_id":"hako-runner-initialize","response":{"models":[]}}}'
+                stay"#,
+            )
+        }));
+
+        // The answer is for whoever shows the models.
+        host.line_with(INITIALIZED);
+        let begins: Value = serde_json::from_str(&host.read("initialize")).unwrap();
+        assert_eq!(begins["request_id"], INITIALIZED);
+        assert_eq!(begins["request"]["subtype"], "initialize");
+        assert_eq!(begins["request"]["sdkMcpServers"], servers);
+    }
+}
+
+#[test]
+fn answers_for_its_tools_itself_and_tells_nobody() {
+    let host = Host::new();
+    host.start(&format!(
+        r#"settings
+        for message in \
+          '{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"protocolVersion":"2025-11-25"}}}}' \
+          '{{"jsonrpc":"2.0","method":"notifications/initialized"}}' \
+          '{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}' \
+          '{{"jsonrpc":"2.0","id":"p","method":"ping"}}' \
+          '{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"none","arguments":{{}}}}}}' \
+          '{{"jsonrpc":"2.0","id":3,"method":"resources/list"}}'
+        do
+          asks_hako m1 "$message"
+          echo "$answer" >>answers
+          # What it is sent comes back.
+          say "$answer"
+        done
+        say '{QUESTION}'
+        stay"#
+    ));
+
+    let question = host.line_with("");
+    assert_eq!(question.number, 2, "{question:?}");
+    assert_eq!(host.catch_up(0).unanswered, [question]);
+
+    let answers: Vec<Value> = host
+        .read("answers")
+        .lines()
+        .map(|line| {
+            let answer: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(answer["type"], "control_response");
+            assert_eq!(answer["response"]["subtype"], "success");
+            assert_eq!(answer["response"]["request_id"], "m1");
+            answer["response"]["response"]["mcp_response"].clone()
+        })
+        .collect();
+    let [begun, heard, tools, ping, called, unknown] = &answers[..] else {
+        panic!("{answers:?}");
+    };
+    assert_eq!(begun["id"], 0);
+    assert_eq!(begun["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(begun["result"]["capabilities"], json!({"tools": {}}));
+    assert_eq!(begun["result"]["serverInfo"]["name"], "hako");
+    assert_eq!(heard["result"], json!({}));
+    assert_eq!(
+        (&tools["id"], &tools["result"]),
+        (&json!(1), &json!({"tools": []}))
+    );
+    assert_eq!((&ping["id"], &ping["result"]), (&json!("p"), &json!({})));
+    assert_eq!(
+        (&called["id"], &called["error"]["code"]),
+        (&json!(2), &json!(-32602))
+    );
+    assert_eq!(
+        (&unknown["id"], &unknown["error"]["code"]),
+        (&json!(3), &json!(-32601))
+    );
+}
+
+#[test]
+fn hands_on_the_answers_to_the_questions_of_whoever_asks() {
+    let host = Host::new();
+    host.start(&format!(
+        r#"settings; asks_hako m1 '{{"jsonrpc":"2.0","id":1,"method":"ping"}}'; say "$answer"
+        say '{QUESTION}'; read -r answer; say "$answer"; stay"#
+    ));
+    host.line_with("can_use_tool");
+    host.ask(Ask::Send {
+        line: r#"{"type":"control_response","response":{"subtype":"success","request_id":"q1","response":{"behavior":"allow"}}}"#
+            .into(),
+    });
+    host.line_with(r#""request_id":"q1""#);
+}
+
+#[test]
 fn does_not_ask_again_what_was_taken_back_or_is_of_a_process_that_ended() {
     let host = Host::new();
     host.start(&format!(
@@ -337,6 +437,11 @@ fn knows_an_answer_that_was_cut_off_from_one_that_was_done() {
         (
             "taken back before it got to it",
             r#"state running; say '{"type":"command_lifecycle","command_uuid":"a","state":"queued"}'; say '{"type":"command_lifecycle","command_uuid":"a","state":"cancelled"}'; state idle"#,
+            (false, false),
+        ),
+        (
+            "said by no one, which does not come back",
+            r#"state running; say '{"type":"command_lifecycle","command_uuid":"a","state":"started"}'; state idle"#,
             (false, false),
         ),
         (

@@ -6,6 +6,12 @@ use std::path::PathBuf;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+/// The ID of the question that a conversation begins with (`initialize`), which
+/// the runner asks. The answer is an [`Event::Output`] after each
+/// [`Event::Started`]: a `control_response` with the models and the commands
+/// there are. It also has the account of the user, which no record is to have.
+pub const INITIALIZED: &str = "hako-runner-initialize";
+
 /// How a reading of messages ended.
 #[derive(Debug, PartialEq)]
 pub enum Rest {
@@ -85,6 +91,8 @@ pub struct Start {
     pub session: Session,
     /// More arguments, such as the model.
     pub arguments: Vec<String>,
+    /// Whether it gets the tools of Hako.
+    pub tools: bool,
 }
 
 /// The conversation as Claude Code knows it, by the ID it has there, a UUID.

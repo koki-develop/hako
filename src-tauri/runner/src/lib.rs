@@ -17,6 +17,7 @@ pub mod app;
 mod claude;
 mod conversation;
 mod kept;
+mod mcp;
 pub mod messages;
 mod outside;
 mod permissions;
@@ -156,7 +157,7 @@ impl All {
             });
         }) {
             Ok(started) => {
-                at.started(started);
+                at.started(started, start);
                 None
             }
             Err(error) => Some(at.did_not_start(format!(

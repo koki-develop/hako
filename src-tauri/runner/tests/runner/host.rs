@@ -162,6 +162,7 @@ impl Host {
             path: "/usr/bin:/bin".into(),
             session: Session::New(ID.into()),
             arguments: Vec::new(),
+            tools: false,
         }
     }
 

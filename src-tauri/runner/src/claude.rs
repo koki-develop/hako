@@ -7,15 +7,22 @@
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde_json::{Value, json};
 
-use crate::messages::{Session, Start, Unread};
+use crate::mcp;
+use crate::messages::{INITIALIZED, Session, Start, Unread};
 
 /// Says when Claude Code is at work and when it is done
 /// (`session_state_changed`).
-const ENVIRONMENT: [(&str, &str); 2] = [
+const ENVIRONMENT: [(&str, &str); 4] = [
     ("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1"),
     // Hako has the version it was made with, and gets the next one itself.
     ("DISABLE_UPDATES", "1"),
+    // It goes on trying for as long as it cannot reach Anthropic.
+    ("CLAUDE_CODE_RETRY_WATCHDOG", "1"),
+    // Never without this one: it would also wait for hours when the plan of the
+    // user is used up, and then go on by itself. With 0 it does.
+    ("CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS", "1"),
 ];
 
 /// The ID of the question about the settings. Those of the others that ask are
@@ -39,6 +46,10 @@ pub fn arguments(start: &Start) -> Vec<String> {
         // It asks for permission in JSON.
         "--permission-prompt-tool",
         "stdio",
+        // It goes by what `--append-system-prompt` says now, and not by what it
+        // said when the conversation began.
+        "--system-prompt-snapshot",
+        "off",
         option,
         id,
     ]
@@ -63,6 +74,30 @@ pub fn settings_question() -> String {
     )
 }
 
+/// Begins the conversation, and says whether there are the tools of Hako.
+pub fn initialize(start: &Start) -> String {
+    let servers: &[&str] = if start.tools { &[mcp::NAME] } else { &[] };
+    json!({
+        "type": "control_request",
+        "request_id": INITIALIZED,
+        "request": { "subtype": "initialize", "sdkMcpServers": servers },
+    })
+    .to_string()
+}
+
+/// The answer to [`Says::AsksHako`].
+pub fn answer_of_hako(id: &str, message: &Value) -> String {
+    json!({
+        "type": "control_response",
+        "response": {
+            "subtype": "success",
+            "request_id": id,
+            "response": { "mcp_response": mcp::answer(message) },
+        },
+    })
+    .to_string()
+}
+
 /// What a line of Claude Code says of how it is doing.
 #[derive(Debug, PartialEq)]
 pub enum Says {
@@ -75,6 +110,8 @@ pub enum Says {
     /// It waits for an answer to this question, or no longer does.
     Asks(String),
     TakesBack(String),
+    /// It asks this of the tools of Hako, which the runner answers itself.
+    AsksHako(String, Value),
     /// The answer to [`settings_question`], which is for the runner alone: all
     /// settings are in it, keys too.
     Settings(Result<Vec<Unread>, String>),
@@ -116,6 +153,20 @@ struct Question {
 }
 
 #[derive(Deserialize)]
+struct Asked {
+    request_id: String,
+    request: Request,
+}
+
+#[derive(Deserialize)]
+struct Request {
+    subtype: String,
+    /// What an MCP server is asked.
+    #[serde(default)]
+    message: Value,
+}
+
+#[derive(Deserialize)]
 struct Answer {
     response: Response,
 }
@@ -151,11 +202,18 @@ impl Says {
             ("user", _) => read::<Replayed>(line)
                 .filter(|said| said.is_replay)
                 .map(|said| Says::Reached(said.uuid)),
-            // One that is started comes back as said too, a moment later.
+            // What a person said comes back too, a moment later. What the runner
+            // has it read does not.
             ("command_lifecycle", _) => read::<Lifecycle>(line)
-                .filter(|is| is.state == "cancelled")
+                .filter(|is| is.state == "started" || is.state == "cancelled")
                 .map(|is| Says::Reached(is.command_uuid)),
-            ("control_request", _) => read::<Question>(line).map(|is| Says::Asks(is.request_id)),
+            // The tools of Hako are the only ones it asks for in this way.
+            ("control_request", _) => {
+                read::<Asked>(line).map(|is| match is.request.subtype.as_str() {
+                    "mcp_message" => Says::AsksHako(is.request_id, is.request.message),
+                    _ => Says::Asks(is.request_id),
+                })
+            }
             ("control_cancel_request", _) => {
                 read::<Question>(line).map(|is| Says::TakesBack(is.request_id))
             }
