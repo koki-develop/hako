@@ -3,8 +3,8 @@
 //! whenever it was given all of the data at once.
 //!
 //! It goes from part to part as the specification of each form has them, so what is in a
-//! part is not taken for the end. What follows the end says nothing: some phones add a
-//! film there.
+//! part is not taken for the end. Nothing is decoded, so an image that is whole can still
+//! be damaged. What follows the end says nothing: some phones add a film there.
 
 /// False for data in any other form.
 pub fn is_whole(data: &[u8]) -> bool {
@@ -13,8 +13,7 @@ pub fn is_whole(data: &[u8]) -> bool {
         [0xff, 0xd8, segments @ ..] => jpeg(segments),
         [b'G', b'I', b'F', b'8', ..] => gif(data),
         [b'R', b'I', b'F', b'F', a, b, c, d, rest @ ..] => {
-            let length = usize::try_from(u32::from_le_bytes([*a, *b, *c, *d]));
-            length.ok().and_then(|length| rest.get(length..))
+            webp(u32::from_le_bytes([*a, *b, *c, *d]), rest)
         }
         _ => None,
     };
@@ -37,17 +36,31 @@ fn png(mut chunks: &[u8]) -> Option<&[u8]> {
 }
 
 fn jpeg(mut segments: &[u8]) -> Option<&[u8]> {
-    // One of them can hold a small image that has an end of its own.
-    while let [0xff, kind, high, low, ..] = segments {
-        if *kind == 0xda {
-            // The image itself has no such two bytes in it.
-            let end = segments.windows(2).position(|two| two == [0xff, 0xd9])?;
-            return segments.get(end + 2..);
-        }
-        let length = u16::from_be_bytes([*high, *low]);
-        segments = segments.get(2 + usize::from(length)..)?;
+    loop {
+        segments = match segments {
+            [0xff, 0xd9, rest @ ..] => return Some(rest),
+            // Any number of these can be before a segment.
+            [0xff, 0xff, ..] => &segments[1..],
+            // One of them can hold a small image that has an end of its own.
+            [0xff, kind, high, low, ..] => {
+                let length = u16::from_be_bytes([*high, *low]);
+                let rest = segments.get(2 + usize::from(length)..)?;
+                if *kind == 0xda {
+                    after_scan(rest)?
+                } else {
+                    rest
+                }
+            }
+            _ => return None,
+        };
     }
-    None
+}
+
+/// What follows the pixels of a JPEG. They have an 0xff only before a zero, or with a
+/// mark that tells how far they are.
+fn after_scan(pixels: &[u8]) -> Option<&[u8]> {
+    let is_next = |two: &[u8]| two[0] == 0xff && !matches!(two[1], 0 | 0xd0..=0xd7);
+    pixels.get(pixels.windows(2).position(is_next)?..)
 }
 
 fn gif(data: &[u8]) -> Option<&[u8]> {
@@ -61,6 +74,13 @@ fn gif(data: &[u8]) -> Option<&[u8]> {
             _ => return None,
         };
     }
+}
+
+/// It says how long it is. One whose writing was stopped can say that it has nothing.
+fn webp(length: u32, rest: &[u8]) -> Option<&[u8]> {
+    let (image, more) = rest.split_at_checked(usize::try_from(length).ok()?)?;
+    let has_a_part = image.len() > b"WEBPVP8 ....".len();
+    (image.starts_with(b"WEBP") && has_a_part).then_some(more)
 }
 
 /// How many bytes the table of colors has that this byte tells of.
@@ -88,14 +108,16 @@ mod tests {
     use super::*;
 
     /// Small ones, each with what an end is in it before its own.
-    const WHOLE: [&[u8]; 4] = [
+    const WHOLE: [&[u8]; 5] = [
         b"\x89PNG\r\n\x1a\n\0\0\0\x0ctEXt\0\0\0\0IEND\xae\x42\x60\x82CRC.\
             \0\0\0\0IEND\xae\x42\x60\x82",
-        b"\xff\xd8\xff\xe1\0\x07.\xff\xd9..\xff\xda\0\x03.image\xff\0\xff\xd9",
+        b"\xff\xd8\xff\xe1\0\x07.\xff\xd9..\xff\xff\xda\0\x03.image\xff\0\xff\xd0.\xff\xd9",
+        // In two scans, with something said between them.
+        b"\xff\xd8\xff\xda\0\x03.image\xff\xfe\0\x04\xff\xd9\xff\xda\0\x03.more\xff\xd9",
         // With colors for all images, an extension, and an image with its own colors.
-        b"GIF89a\x01\0\x01\0\x80\0\0rgbrgb!\xf9\x02\0;\0,\0\0\0\0\x01\0\x01\0\x80rgbrgb\
-            \x02\x02\0;\0;",
-        b"RIFF\x08\0\0\0WEBPVP8 ",
+        b"GIF89a\x01\0\x01\0\x80\0\0rgbrgb!\xf9\x02\0;\0,\0\0\0\0\x01\0\x01\0\x81\
+            rgbrgbrgbrgb\x02\x02\0;\0;",
+        b"RIFF\x0e\0\0\0WEBPVP8L\x02\0\0\0..",
     ];
 
     #[test]
@@ -108,6 +130,7 @@ mod tests {
             }
         }
         assert!(!is_whole(b"II*\0"));
+        assert!(!is_whole(b"RIFF\0\0\0\0WEBPVP8L\x02\0\0\0.."));
     }
 
     #[test]
