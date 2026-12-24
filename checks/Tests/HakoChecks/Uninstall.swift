@@ -295,14 +295,7 @@ extension Checks {
             try await withTestApps(TestApps.init) { apps in
                 try apps.make("Obsidian")
                 try await withHako(japanese, start: Self.start) { hako in
-                    _ = try await showAgain(hako)
-                    try await openActions(hako, of: "Obsidian") {
-                        $0.count == 3 && $0[2].hasPrefix(uninstall) && $0[2].hasSuffix("許可が必要")
-                    }
-                    try await Keyboard.press(.down, times: 2)
-                    try await Keyboard.press(.enter)
-                    try await Launcher.waitHidden(hako, "the launcher hides")
-                    try await PermissionsWindow.waitInFront(hako, "the permission shows")
+                    try await askForThePermission(hako)
                     try check(
                         PermissionsWindow.switches(of: hako) == [false], "it is not given yet")
 
@@ -335,7 +328,50 @@ extension Checks {
                 }
             }
         }
+
+        @Test("the steps to the permission close once it is given, back to the window that asked")
+        func stepsClose() async throws {
+            try FinderPermission.deny()
+            try await withTestApps(TestApps.init) { apps in
+                try apps.make("Obsidian")
+                try await withHako(japanese, start: Self.start) { hako in
+                    try await askForThePermission(hako)
+
+                    try await PermissionsWindow.pressSwitch(in: hako)
+                    try await wait(
+                        for: "the steps show beside System Settings", in: hako,
+                        seen: Evidence.onScreenWindows()
+                    ) {
+                        StepsWindow.isShown(hako)
+                            && Desktop.isInFront("System Settings")
+                    }
+
+                    try FinderPermission.give()
+                    try await PermissionsWindow.waitInFront(
+                        hako, "the window that asked comes forward")
+                    try check(!StepsWindow.isShown(hako), "the steps are closed")
+                    try await wait(
+                        for: "the switch is on", in: hako,
+                        seen: "switches: \(PermissionsWindow.switches(of: hako))"
+                    ) {
+                        PermissionsWindow.switches(of: hako) == [true]
+                    }
+                }
+            }
+        }
     }
+}
+
+/// Uninstalls Obsidian without the permission, which leads to where that is given.
+private func askForThePermission(_ hako: Hako) async throws {
+    _ = try await showAgain(hako)
+    try await openActions(hako, of: "Obsidian") {
+        $0.count == 3 && $0[2].hasPrefix(uninstall) && $0[2].hasSuffix("許可が必要")
+    }
+    try await Keyboard.press(.down, times: 2)
+    try await Keyboard.press(.enter)
+    try await Launcher.waitHidden(hako, "the launcher hides")
+    try await PermissionsWindow.waitInFront(hako, "the permission shows")
 }
 
 /// Opens what goes with Obsidian, from its actions.

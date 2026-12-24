@@ -185,7 +185,6 @@ pub fn run() {
             permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
-            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
