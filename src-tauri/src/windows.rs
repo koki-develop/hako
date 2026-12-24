@@ -149,6 +149,7 @@ fn try_show(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(label) else {
         return Ok(());
     };
+    try_front(app, "before it shows");
     #[cfg(target_os = "macos")]
     app.show()?;
     if window.is_minimized()? {
@@ -215,6 +216,57 @@ fn follow(app: &AppHandle) {
     set_in_the_dock(app, is_any_open(app));
 }
 
+/// TRY: says who is in front, and gives up the front in one of the ways.
+fn try_front(app: &AppHandle, when: &'static str) {
+    #[cfg(target_os = "macos")]
+    if let Err(error) = app.run_on_main_thread(move || {
+        use objc2_app_kit::{
+            NSApplication, NSApplicationActivationOptions, NSRunningApplication, NSWorkspace,
+        };
+        use objc2_foundation::{MainThreadMarker, NSString};
+        let Some(main) = MainThreadMarker::new() else {
+            return;
+        };
+        let ours = NSApplication::sharedApplication(main);
+        let way = std::fs::read_to_string("/tmp/hako-try").unwrap_or_default();
+        let say = |what: &str| {
+            let workspace = NSWorkspace::sharedWorkspace();
+            let name = |app: Option<objc2::rc::Retained<NSRunningApplication>>| {
+                app.and_then(|app| app.localizedName())
+                    .map(|name| name.to_string())
+            };
+            log::info!(
+                "TRY {when} {what} ({}): active {}, in front {:?}, menu bar {:?}",
+                way.trim(),
+                ours.isActive(),
+                name(workspace.frontmostApplication()),
+                name(workspace.menuBarOwningApplication()),
+            );
+        };
+        say("was");
+        if !ours.isActive() {
+            return;
+        }
+        match (way.trim(), when) {
+            ("hide", "before the Dock") | ("late hide", "before it shows") => ours.hide(None),
+            ("deactivate", "before the Dock") => ours.deactivate(),
+            ("dock", "before the Dock") => {
+                let id = NSString::from_str("com.apple.dock");
+                let docks = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id);
+                if let Some(dock) = docks.firstObject() {
+                    dock.activateWithOptions(NSApplicationActivationOptions::empty());
+                }
+            }
+            _ => return,
+        }
+        say("is");
+    }) {
+        log::error!("TRY {error}");
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, when);
+}
+
 fn set_in_the_dock(app: &AppHandle, in_the_dock: bool) {
     let before = app
         .state::<State>()
@@ -222,6 +274,9 @@ fn set_in_the_dock(app: &AppHandle, in_the_dock: bool) {
         .swap(in_the_dock, Ordering::Relaxed);
     if before == in_the_dock {
         return;
+    }
+    if in_the_dock {
+        try_front(app, "before the Dock");
     }
     #[cfg(target_os = "macos")]
     {

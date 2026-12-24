@@ -105,61 +105,29 @@ extension Checks {
                     await look("after allowing")
                     settings("after allowing")
                 }
-                await step("a notice, and a press on it with the window behind") {
-                    try await waitDone(hako)
-                    try await sendAndLeave("third", hako)
-                    try await waitNotice()
-                    await look("the notice")
-                    try await press(hako)
-                    await look("after the press")
-                }
-                await step("a press with another Bot open") {
-                    try await sendAndLeave("fourth", hako, to: "ghasec")
-                    try await waitNotice()
-                    try await press(hako)
-                    say("texts: \(BotsWindow.texts(in: hako).suffix(6))")
-                }
-                await step("a press without the window") {
-                    try await waitDone(hako)
-                    try await click(try BotsWindow.boxFrame(in: hako))
-                    try await Keyboard.type("fifth")
-                    try await Keyboard.press(.enter)
-                    try BotsWindow.close(hako)
-                    try Desktop.activateFinder()
-                    try await waitNotice()
-                    try await press(hako)
-                }
-                await step("a question, seen in the window") {
-                    try await waitDone(hako)
-                    try await sendAndLeave("make a file", hako)
-                    try await Task.sleep(for: .seconds(8))
-                    await look("the question")
-                    try await openIt(hako)
-                    try await Task.sleep(for: .seconds(2))
-                    await look("after the window was seen")
-                }
-                await step("what stays when Hako quits") {
-                    try await click(try BotsWindow.boxFrame(in: hako))
-                    try await Keyboard.type("no, sixth")
-                    try await Keyboard.press(.enter)
-                    try Desktop.activateFinder()
-                    try await waitNotice()
-                    try await Task.sleep(for: .seconds(8))
-                    let display = CGDisplayBounds(CGMainDisplayID())
-                    try await Pointer.click(at: CGPoint(x: display.maxX - 30, y: 12))
-                    try await Task.sleep(for: .seconds(2))
-                    await look("the notification center, open")
-                    _ = NSRunningApplication(processIdentifier: hako.pid)?.terminate()
-                    try await Task.sleep(for: .seconds(3))
-                    await look("the notification center after Hako quit")
-                    say("press: \(NoticeTry.act("AXPress", on: "カバレッジは"))")
-                    for _ in 0..<60 {
-                        let there = ScreenWindow.onScreen().filter { $0.owner.contains("ako") }
-                        say("windows: \(there.map { "\($0.title) \($0.layer)" })")
-                        try await Task.sleep(for: .milliseconds(100))
+                for (way, leaves) in [
+                    ("none", false), ("none", true), ("hide", false), ("hide", true),
+                    ("deactivate", false), ("late hide", false), ("dock", false),
+                ] {
+                    let name = "\(way)\(leaves ? ", from the Finder" : "")"
+                    await step("a press without the window: \(name)") {
+                        try Data(way.utf8).write(to: URL(filePath: "/tmp/hako-try"))
+                        try await waitDone(hako)
+                        try await click(try BotsWindow.boxFrame(in: hako))
+                        try await Keyboard.type("said")
+                        try await Keyboard.press(.enter)
+                        try BotsWindow.close(hako)
+                        if leaves { try Desktop.activateFinder() }
+                        try await waitNotice()
+                        say("before: \((try? Desktop.frontmostApp()) ?? "?")")
+                        try await press(hako)
+                        say("after: \((try? Desktop.frontmostApp()) ?? "?")")
+                        try await Keyboard.type("typed")
+                        try await Task.sleep(for: .seconds(1))
+                        await look("without the window, \(name)")
+                        try Desktop.activateFinder()
+                        try await openIt(hako)
                     }
-                    await look("after Hako was started with a press")
-                    settings("at the end")
                 }
             }
         }
