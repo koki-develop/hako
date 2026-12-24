@@ -1,23 +1,17 @@
 //! Which apps the user lets Hako control. macOS goes on giving an app that runs
-//! the answer from before the user changed it, so a process of its own asks: the
-//! executable of Hako, started with one of the arguments below, which draws
-//! nothing and ends once it has asked.
+//! the answer from before the user changed it, so a process of its own asks
+//! (`asking.rs`).
 
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
 
-use super::platform;
-use crate::system::end_this_process_after;
+use super::{asking, platform};
 
 /// Has the process say which apps they are, by what it ends with.
-const TELL: &str = "--tell-control";
+pub const TELL: &str = "--tell-control";
 
 /// Has the process ask the user for all apps.
-const ASK: &str = "--ask-for-control";
-
-/// The process ends by itself this long after it started, done or not.
-const LIMIT: Duration = Duration::from_secs(5);
+pub const ASK: &str = "--ask-for-control";
 
 /// The apps the user lets Hako control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +26,7 @@ pub enum Control {
 
 impl Control {
     /// What the process ends with. Others mean that it failed.
-    fn code(self) -> i32 {
+    pub fn code(self) -> i32 {
         match self {
             Self::None => 10,
             Self::Some => 11,
@@ -66,7 +60,7 @@ pub fn look() {
     // One at a time, so that an answer from before does not come last.
     static LOOKING: Mutex<()> = Mutex::new(());
     let _looking = LOOKING.lock().unwrap_or_else(PoisonError::into_inner);
-    match run(TELL) {
+    match asking::run(TELL) {
         Ok(status) => match Control::of(status) {
             Some(control) if control != known() => {
                 log::info!("the apps Hako may control are others now: {control:?}");
@@ -82,7 +76,7 @@ pub fn look() {
 /// Has macOS ask the user, which leads them to System Settings.
 pub fn ask() {
     std::thread::spawn(|| {
-        if let Err(error) = run(ASK) {
+        if let Err(error) = asking::run(ASK) {
             log::error!("could not have macOS ask for a permission: {error}");
         }
     });
@@ -90,27 +84,6 @@ pub fn ask() {
 
 fn set(control: Control) {
     *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = control;
-}
-
-fn run(argument: &str) -> std::io::Result<ExitStatus> {
-    Command::new(std::env::current_exe()?)
-        .arg(argument)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-}
-
-/// Does what this process was started for, if it was for one of these, and gives
-/// what it is to end with.
-pub fn answer_if_asked(mut arguments: impl Iterator<Item = String>) -> Option<i32> {
-    let asked = arguments.find(|argument| argument == TELL || argument == ASK)?;
-    end_this_process_after(LIMIT);
-    if asked == TELL {
-        return Some(platform::control().code());
-    }
-    platform::ask_to_control_apps();
-    Some(0)
 }
 
 #[cfg(all(test, unix))]
@@ -130,11 +103,5 @@ mod tests {
         for failed in [ended(0), ended(101), ExitStatus::from_raw(9)] {
             assert_eq!(Control::of(failed), None);
         }
-    }
-
-    #[test]
-    fn answers_only_when_it_was_started_for_that() {
-        let arguments = ["hako", "--login"].map(str::to_owned);
-        assert_eq!(answer_if_asked(arguments.into_iter()), None);
     }
 }

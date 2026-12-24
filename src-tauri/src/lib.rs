@@ -5,7 +5,6 @@ mod bundle;
 mod calculation;
 mod clipboard;
 mod commands;
-mod copying;
 mod dialog;
 mod displays;
 mod hotkey;
@@ -115,6 +114,7 @@ pub fn run() {
             ],
             usage,
         ))
+        .manage(apps::uninstall::State::default())
         .manage(clipboard::screen::State::default())
         .manage(clipboard::take::State::default())
         .manage(hotkey::State::new())
@@ -152,15 +152,20 @@ pub fn run() {
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::screen::keep_clips_for,
             clipboard::take::take_clip,
+            clipboard::take::take_answer,
             clipboard::take::stop_taking,
             items::search_items,
             items::run_item,
             items::item_actions,
             items::act_on_item,
+            apps::uninstall::read_uninstall,
+            apps::uninstall::uninstall,
+            apps::uninstall::leave_uninstall,
             items::refresh_items,
-            copying::copy_answer,
             logging::record_page_error,
+            logging::export::show_log_file,
             windows::window_ready,
             settings::read_settings,
             settings::change_settings,
@@ -170,6 +175,7 @@ pub fn run() {
             hotkey::replace_hotkey,
             hotkey::remove_hotkey,
             hotkey::remove_app_hotkey,
+            hotkey::hotkey_of_item,
             hotkey::search_app_hotkeys,
             welcome::welcome_shows,
             welcome::welcome_finished,
@@ -179,7 +185,6 @@ pub fn run() {
             permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
-            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
@@ -221,8 +226,8 @@ pub fn run() {
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);
-            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
-            clipboard::screen::start(app, &after_first);
+            remember(app, &remembered);
+            clipboard::screen::start(app);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.

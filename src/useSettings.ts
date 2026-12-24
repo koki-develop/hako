@@ -11,6 +11,8 @@ export type Settings = {
   change: (change: Change) => Promise<boolean>;
   // Shows the hotkeys as they are now, which Rust has kept.
   hotkeysChosen: (hotkeys: Hotkeys) => void;
+  // Reads them again, once something else than this had Rust change them.
+  readAgain: () => Promise<void>;
 };
 
 // The settings as Rust has them. A change shows at once, and what Rust answers
@@ -33,12 +35,13 @@ export function useSettings(): Settings {
   // Another window can change them, and System Settings what macOS keeps, of
   // which macOS does not say: they are read again each time the window comes to
   // the front.
+  const readAgain = useCallback(() => ask(readSettings), [ask]);
   useEffect(() => {
-    const onFocus = () => void ask(readSettings);
+    const onFocus = () => void readAgain();
     onFocus();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [ask]);
+  }, [readAgain]);
 
   const hotkeysChosen = useCallback((hotkeys: Hotkeys) => {
     setValues((shown) => shown && { ...shown, hotkeys });
@@ -60,5 +63,5 @@ export function useSettings(): Settings {
     [ask],
   );
 
-  return { read, values, change, hotkeysChosen };
+  return { read, values, change, hotkeysChosen, readAgain };
 }

@@ -1,5 +1,6 @@
-/* The list of actions over a screen, in the corner of the button that opens it. It is nearly
-   opaque, as what is under it is text too. */
+/* The list of actions over a screen, above the button that opens it. It is nearly opaque, as what
+   is under it is text too. The launcher counts on it being 204px high at most (list.ts): over six
+   rows it then covers the last 4px of the first. */
 .actions {
   --menu: rgb(250 250 251 / 97%);
   --edge: rgb(0 0 0 / 20%);
@@ -28,19 +29,25 @@
   }
 }
 
+/* Below the launcher and not in it, on nothing. macOS draws the shadow there, of the launcher and
+   the actions alike: with one drawn here as well, the edge of its shape shows as a line. */
+.launcher[data-actions="below"] > .actions {
+  top: calc(100% + 8px);
+  bottom: auto;
+  box-shadow: 0 0 0 0.5px var(--edge);
+}
+
+@media (prefers-contrast: more) {
+  .actions {
+    --edge: color-mix(in srgb, CanvasText 55%, transparent);
+  }
+}
+
 .actions-question {
   margin: 0;
   padding: 7px 10px 9px;
   font-size: 14px;
   font-weight: 600;
-}
-
-.no-actions {
-  outline: 0;
-  padding: 0 10px;
-  color: var(--quiet);
-  font-size: 14px;
-  line-height: 34px;
 }
 
 .action {
@@ -58,15 +65,26 @@
 
 .action[data-apart] {
   position: relative;
-  margin-top: 13px;
+  margin-top: 11px;
 }
 
 .action[data-apart]::before {
   position: absolute;
-  inset: -7px 4px auto;
+  top: -6px;
+  right: 10px;
+  left: 10px;
   height: 1px;
   background: color-mix(in srgb, CanvasText 14%, transparent);
   content: "";
+}
+
+/* The one that is a button in the page. */
+button.action {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
 }
 
 .action-name {
@@ -80,6 +98,35 @@
 .action-key {
   flex: none;
   color: color-mix(in srgb, CanvasText 72%, transparent);
+}
+
+.action[data-forbidden] .action-name {
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.action-needs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in srgb, CanvasText 74%, transparent);
+  font-size: 13px;
+}
+
+.action-needs svg {
+  width: 7px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-color-scheme: dark) {
+  .action[data-forbidden] .action-name {
+    color: color-mix(in srgb, CanvasText 68%, transparent);
+  }
 }
 
 .action:hover {

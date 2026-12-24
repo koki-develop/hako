@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::apps::uninstall;
 use crate::dialog::{self, Choice, Dialog};
 use crate::{bundle, clipboard, launcher, tray, windows};
 use in_use::Signs;
@@ -141,6 +142,7 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
     let in_use = in_use::in_use(&Signs {
         launcher_shown: launcher::is_shown(app),
         window_open: windows::is_any_open(app),
+        uninstalling: uninstall::is_busy(app),
         untouched: platform::untouched(),
         desktop_on_screen: platform::is_desktop_on_screen(),
         writing: clipboard::screen::is_writing(app),

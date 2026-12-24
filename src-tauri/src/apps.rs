@@ -1,15 +1,18 @@
 //! The apps the launcher can open, as one source of its items: having the list
 //! of them rebuilt in the look macOS draws their icons in, opening one and
-//! quitting one. The list is in `catalog`, looking for the apps on disk is in
-//! `scan`, which of the running apps is one of the list is in `running`, and what
-//! only macOS can do is in `platform`.
+//! quitting or uninstalling one. The list is in `catalog`, looking for the apps
+//! on disk is in `scan`, which of the running apps is one of the list is in
+//! `running`, uninstalling one is in `uninstall`, and what only macOS can do is in
+//! `platform`.
 
 mod catalog;
+mod copies;
 mod platform;
 mod running;
 mod scan;
 #[cfg(test)]
 mod testing;
+pub mod uninstall;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -19,6 +22,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 use catalog::Catalog;
+use running::{Process, ids};
 
 use crate::icon::with_pool;
 use crate::icons::{Icons, Subject, Wanted};
@@ -115,10 +119,22 @@ impl Source for Apps {
         opening::open(app, listed(&self.0, path).map(Target::App))
     }
 
-    /// An app that runs can be made to quit.
+    /// Every app can have a hotkey.
+    fn has_actions(&self) -> bool {
+        true
+    }
+
+    /// An app that runs can be made to quit, and one the user installed can go.
     fn actions(&self, path: &str) -> Vec<Action> {
         match listed(&self.0, path) {
-            Ok(path) => running::actions(&path, !running_as(&path).is_empty()),
+            Ok(path) => {
+                let mut actions =
+                    running::actions(&path, !running_as(&path, &platform::running()).is_empty());
+                if uninstall::is_possible(&path) {
+                    actions.push(Action::Uninstall);
+                }
+                actions
+            }
             Err(error) => {
                 log::error!("failed to list what can be done with an app: {error}");
                 Vec::new()
@@ -126,20 +142,28 @@ impl Source for Apps {
         }
     }
 
-    /// Hides the launcher and asks macOS to quit the app at `path`. An app asked
-    /// to quit can ask the user about what is not saved and stay, so the outcome
-    /// does not wait for it to be gone: it comes to the front later.
+    /// Shows what goes with the app at `path` when it is uninstalled, or hides the
+    /// launcher and asks macOS to quit the app. An app asked to quit can ask the
+    /// user about what is not saved and stay, so the outcome does not wait for it
+    /// to be gone: it comes to the front later.
     fn act(&self, app: &AppHandle, path: &str, action: Action) -> Outcome {
+        let item = self.0.item(path);
         let path = match listed(&self.0, path) {
             Ok(path) => path,
             Err(error) => {
-                log::error!("failed to quit an app: {error}");
+                log::error!("failed to act on an app: {error}");
                 return Outcome::now(Err(error));
             }
         };
         let (outcome, report) = Outcome::later();
         let handle = app.clone();
         let asked = app.run_on_main_thread(move || {
+            if action == Action::Uninstall {
+                let asked = item
+                    .map(|item| uninstall::open(&handle, &path, &item))
+                    .ok_or_else(|| format!("{} is not listed any more", path.display()));
+                return report.send(asked);
+            }
             // The app that had the keyboard has it again first, so that what it
             // asks of the user can be answered.
             launcher::hide(&handle);
@@ -158,12 +182,14 @@ impl Source for Apps {
     }
 }
 
-/// The processes of the app at `path`. Called on the main thread.
-fn running_as(path: &Path) -> Vec<i32> {
+/// Those of the processes that are `running` that are of the app at `path`. Called on the
+/// main thread.
+fn running_as(path: &Path, running: &[Process]) -> Vec<Process> {
     running::processes(
         path,
         scan::identifier(path).as_deref(),
-        &platform::running(),
+        &scan::names(path),
+        running,
         platform::places,
     )
 }
@@ -171,7 +197,7 @@ fn running_as(path: &Path) -> Vec<i32> {
 /// Has every process of the app at `path` quit, and says which they were. One that
 /// quit by itself since it was listed is what the user wanted.
 fn quit(path: &Path, action: Action) -> Result<Vec<i32>, String> {
-    let processes = running_as(path);
+    let processes = ids(&running_as(path, &platform::running()));
     let refused = processes
         .iter()
         .filter(|&&process| !platform::quit(process, action == Action::ForceQuit))

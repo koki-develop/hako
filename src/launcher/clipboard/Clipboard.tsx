@@ -12,15 +12,16 @@ import {
   type How,
   onLauncherShown,
   searchClips,
-  stopTaking,
   takeClip,
 } from "../backend";
-import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut } from "../keys";
+import { Footer } from "../Footer";
+import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "../keys";
 import { Listbox } from "../Listbox";
 import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
 import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
+import { useTaking } from "../useTaking";
 import { answered, clipsOf, fresh, type Listed, selectedClip } from "./clips";
 import { Line } from "./Line";
 import { copiedAt } from "./time";
@@ -40,7 +41,7 @@ const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
     name: "文字だけ貼り付け",
     shortcut: { key: "enter", held: "shift", name: "⇧↵" },
   },
-  { how: "copy", name: "コピー", shortcut: { key: "enter", name: "⌘↵" } },
+  { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
 ];
 // How much of the text in sight stays there when it is scrolled by a page.
 const PAGE = 0.9;
@@ -70,8 +71,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   const queryRef = useRef("");
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
-  // What is being taken out of the history, until it is or the user does something else.
-  const taking = useRef<object>(undefined);
+  const { take, stop } = useTaking();
   // Whether something is being deleted, until the list is without it.
   const deleting = useRef(false);
   // Whether the user has done anything here. Until then, what was copied just before
@@ -113,22 +113,6 @@ export function Clipboard({ first, changes, visible }: Props) {
     setOpen(undefined);
     inputRef.current?.focus();
   }, []);
-
-  // The launcher shows until the clip is read, and hides by itself then. Rust says why
-  // when nothing comes of it.
-  async function take(clip: Clip, how: How) {
-    if (taking.current) return;
-    const mine = {};
-    taking.current = mine;
-    await takeClip(clip.id, how).catch(() => {});
-    if (taking.current === mine) taking.current = undefined;
-  }
-
-  function stop() {
-    if (!taking.current) return;
-    taking.current = undefined;
-    void stopTaking();
-  }
 
   // Deletes with `ask`, and lists what is left, which the text typed meanwhile
   // finds. One thing at a time: the row is there until then, and a key pressed
@@ -177,7 +161,7 @@ export function Clipboard({ first, changes, visible }: Props) {
         shortcut,
         run: () => {
           close();
-          void take(clip, how);
+          void take(() => takeClip(clip.id, how));
         },
       })),
       { name: "削除", shortcut: DELETE, danger: true, apart: true, run: () => removeClip(clip) },
@@ -187,6 +171,10 @@ export function Clipboard({ first, changes, visible }: Props) {
         run: () => setOpen({ ...open, of: "all", total: totalOf(listed.answer) }),
       },
     ];
+  }
+
+  function takeSelected(how: How) {
+    if (selected) void take(() => takeClip(selected.id, how));
   }
 
   function toggleActions() {
@@ -204,7 +192,7 @@ export function Clipboard({ first, changes, visible }: Props) {
     const pressed = TAKES.find(({ shortcut }) => isPressed(event, shortcut));
     if (pressed) {
       event.preventDefault();
-      if (!event.repeat && selected) void take(selected, pressed.how);
+      if (!event.repeat) takeSelected(pressed.how);
       return;
     }
     if (event.key !== "Enter" && !isModifier(event)) stop();
@@ -248,7 +236,11 @@ export function Clipboard({ first, changes, visible }: Props) {
   useAnnounce(visible && !composing ? nothing : undefined, query);
 
   return (
-    <div className="launcher clipboard" data-pointer={pointerMoved ? "" : undefined}>
+    <div
+      className="launcher clipboard"
+      data-pointer={pointerMoved ? "" : undefined}
+      data-actions={open && "over"}
+    >
       <input
         ref={inputRef}
         className="search"
@@ -314,22 +306,16 @@ export function Clipboard({ first, changes, visible }: Props) {
                 found={found.get(selected.id)}
                 scrollerRef={wholeRef}
               />
-              <div className="footer">
+              <Footer
+                visible={visible}
+                enter={{ name: TAKES[0].name, run: () => takeSelected(TAKES[0].how) }}
+                actions={{ open: open !== undefined, toggle: toggleActions }}
+              >
                 <span className="copied">
                   {whole?.app && <span className="copied-app">{whole.app}</span>}
                   <span>{copiedAt(selected.copiedAt, Date.now())}</span>
                 </span>
-                <button
-                  type="button"
-                  className="actions-button"
-                  tabIndex={-1}
-                  aria-haspopup="menu"
-                  aria-expanded={open !== undefined}
-                  onClick={toggleActions}
-                >
-                  アクション<span className="action-key">{OPEN_ACTIONS.name}</span>
-                </button>
-              </div>
+              </Footer>
             </div>
           </>
         )}

@@ -10,6 +10,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use serde::{Deserialize, Serialize};
 
 use super::image::{About, Image};
+use super::read::TEXT;
 
 /// One form of what was copied, such as its text or its HTML. An app can copy
 /// several items at once, each with forms of its own.
@@ -19,6 +20,17 @@ pub struct Content {
     /// The name macOS has for the form, such as "public.html".
     pub form: String,
     pub data: Vec<u8>,
+}
+
+impl Content {
+    /// Text without styles, as the only thing copied.
+    pub fn text(text: &str) -> Content {
+        Content {
+            item: 0,
+            form: TEXT.to_owned(),
+            data: text.as_bytes().to_owned(),
+        }
+    }
 }
 
 /// Without the data, so that what was copied never gets into the record.
