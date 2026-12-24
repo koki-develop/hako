@@ -71,7 +71,7 @@ cat >"$WORKDIR/bin/pgrep" <<'PGREP'
 #!/usr/bin/env bash
 echo $$
 PGREP
-for tool in diskutil killall osascript; do
+for tool in diskutil ditto lsregister killall osascript; do
   printf '#!/usr/bin/env bash\n' >"$WORKDIR/bin/$tool"
 done
 chmod +x "$WORKDIR"/bin/*

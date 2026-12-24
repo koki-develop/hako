@@ -42,6 +42,7 @@ gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
 - Wait for what is expected with `wait`, and check that something stays as it is with `holds` (`Check.swift`). The next key comes 0.15 seconds after, so wait for all that it needs, such as the app it goes to being in front.
 - What macOS, not Hako, fails at now and then goes through `allowing`, which tries it again two times at most and says each failure it let pass in a line that starts with `allowed: `. They can be counted in the logs of CI.
 - Light or dark, the desktop and the accessibility settings are set with the `look` of `withHako`. A test of the icon style goes in `IconStyle`, which changes System Settings and runs after the others. One that needs an old Hako goes in `Update`, which `.github/scripts/check-update.sh` alone runs.
+- To see a picture from an agent's session, print it to the log as base64: the host of the artifacts is out of its reach, and the log is not.
 - A test that fails says what it waited for and what it saw last. Read the `check-evidence-*` artifact of the job before guessing: it holds the screen, the windows and the record.
 - System Events names Hako as the app in front only while it has a Dock icon. To tell who has the keyboard, type and look where the text lands (`TextEdit.swift`).
 - The runners start light, on a black desktop, with less transparency, which makes the glass opaque. macOS 27 runners leave the page out of pictures of the screen, so the launcher is checked on macOS 26 alone.
