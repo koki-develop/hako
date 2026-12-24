@@ -510,6 +510,17 @@ mod tests {
     }
 
     #[test]
+    fn tidying_deletes_what_is_too_old() {
+        let folder = Folder::new();
+        let (view, history) = with_old_ones(&folder);
+
+        view.tidy(&history, NOW - DAY).unwrap();
+
+        assert_eq!(how_many(&history), 1);
+        assert!(!view.is_deleting());
+    }
+
+    #[test]
     fn nothing_is_left_once_everything_is_deleted() {
         let folder = Folder::new();
         let history = history(&folder);

@@ -875,6 +875,12 @@ mod tests {
         // last is left.
         for copies in [
             vec![(&whole[..1], false), (&more[..2], false), (&more[..], true)],
+            // The part came twice.
+            vec![
+                (&whole[..1], false),
+                (&whole[..1], false),
+                (&whole[..], true),
+            ],
             // The whole one was there before.
             vec![(&whole[..], true), (&whole[..1], false), (&whole[..], true)],
         ] {
