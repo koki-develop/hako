@@ -53,7 +53,7 @@ extension Checks {
                 "exec osascript probe/listen.applescript >\(heard) 2>&1", waits: false)
             defer {
                 listener.terminate()
-                try? shell("pkill -x VoiceOver; echo '=== heard'; cat \(heard); echo '=== end'")
+                _ = try? shell("pkill -x VoiceOver; echo '=== heard'; cat \(heard); echo '=== end'")
             }
             try Permission.control.give()
             defer { try? Permission.control.forget() }
