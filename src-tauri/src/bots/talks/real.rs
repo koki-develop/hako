@@ -354,12 +354,14 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     let (address, questions) = serve();
     let claude_code = folder.join("claude");
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
+    // An agent that runs the tests can have Claude Code without what it remembers.
     fs::write(
         &claude_code,
         format!(
             "#!/bin/sh
             export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
             export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE
             echo $$ >'{}/pid'
             exec '{program}' \"$@\"",
             folder.path().display(),
@@ -633,8 +635,11 @@ fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
 #[test]
 #[ignore = "needs Claude Code"]
 fn deletes_a_bot_with_its_worker() {
-    let (folder, _, bots, bot, claude_code) = ready();
+    let (folder, questions, bots, bot, claude_code) = ready();
     fs::create_dir(folder.join("a")).unwrap();
+    // As with the settings of the user in one.
+    let git = Command::new("git").arg("init").arg(folder.path()).output();
+    assert!(git.unwrap().status.success());
     let home = folder.join("home/.claude");
     let task =
         json!({"title": "題名", "folder": folder.join("a"), "prompt": "work", "in_place": true});
@@ -653,6 +658,11 @@ fn deletes_a_bot_with_its_worker() {
     };
     let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
     let own = own.unwrap().unwrap();
+    let memory = own.with_file_name("memory");
+    let told = |question: &String| question.contains(memory.to_str().unwrap());
+    assert!(questions.lock().unwrap().iter().any(told));
+    fs::create_dir_all(&memory).unwrap();
+    fs::write(memory.join("MEMORY.md"), "a").unwrap();
     let of_user = of_worker.with_file_name("of-the-user.jsonl");
     fs::write(&of_user, "").unwrap();
 
