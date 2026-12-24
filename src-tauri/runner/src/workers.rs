@@ -93,13 +93,21 @@ struct Hand {
     /// What the user said to it since the Bot heard of it, and what the Bot said
     /// and it has not got to.
     said: Vec<Words>,
-    /// What it is to hear once it runs.
-    waiting: Vec<Words>,
+    /// What it is to hear once it runs. There are words in it when there is anything:
+    /// only they have it run.
+    waiting: Vec<Waits>,
     /// The tools that wait until it does.
     calls: Vec<Call>,
 }
 
+enum Waits {
+    Words(Words),
+    /// Something else for Claude Code, such as to stop.
+    Line(String),
+}
+
 /// What was said to a worker.
+#[derive(Clone)]
 struct Words {
     id: String,
     text: String,
@@ -238,6 +246,9 @@ impl Team {
                         self.workers[at].not_allowed.push(what);
                     }
                 }
+            } else if !is_open(conversations, &name) && !self.workers[at].waiting.is_empty() {
+                self.workers[at].waiting.push(Waits::Line(line));
+                return true;
             }
             return conversations.send(&name, line);
         };
@@ -259,6 +270,30 @@ impl Team {
         } else {
             self.wake(conversations, at, words);
         }
+        true
+    }
+
+    /// Has the Bot, or a worker, run with something else from now on. Whether it does
+    /// or will.
+    pub fn choose(
+        &mut self,
+        conversations: &mut Conversations,
+        worker: Option<u64>,
+        choice: Choice,
+    ) -> bool {
+        let Some(number) = worker else {
+            return conversations.choose(&self.bot, choice);
+        };
+        let Some(at) = self.position(number) else {
+            return false;
+        };
+        let name = self.name(number);
+        let is = &mut self.workers[at].is;
+        if is.stopped || !(is.begun || is_open(conversations, &name)) {
+            return false;
+        }
+        is.chosen = choice.clone();
+        conversations.choose(&name, choice);
         true
     }
 
@@ -343,11 +378,11 @@ impl Team {
     fn hear_bot(&mut self, conversations: &mut Conversations, news: News) {
         let says = match news {
             News::Says(says) => says,
-            News::Started => return,
+            News::Started | News::Runs(_) => return,
             News::Over(_) => {
                 self.tasks.clear();
                 for hand in &mut self.workers {
-                    hand.waiting.retain(|words| !words.of_bot);
+                    hand.drop_waiting(|words| words.of_bot);
                     hand.calls.clear();
                 }
                 let attached = mem::take(&mut self.attached);
@@ -402,8 +437,7 @@ impl Team {
     fn give_up(&mut self, id: &Value) {
         self.tasks.retain(|(call, _)| call.id != *id);
         for hand in &mut self.workers {
-            hand.waiting
-                .retain(|words| words.call.as_ref().is_none_or(|call| call.id != *id));
+            hand.drop_waiting(|words| words.call.as_ref().is_some_and(|call| call.id == *id));
             hand.calls.retain(|call| call.id != *id);
         }
         let dropped = self.attached.extract_if(.., |(call, _)| call.id == *id);
@@ -556,6 +590,18 @@ impl Team {
         for log in self.logs_of(&is) {
             let _ = write!(text, "\nAll it did is in {}.", log.display());
         }
+        // It hears no more of the worker, and what the user said to that goes with the
+        // answer of the tool. What the Bot said itself is of no use now.
+        let hand = &mut self.workers[at];
+        hand.said
+            .extend(hand.waiting.iter().filter_map(|waits| match waits {
+                Waits::Words(words) => Some(words.clone()),
+                Waits::Line(_) => None,
+            }));
+        hand.said.retain(|words| !words.of_bot);
+        if !hand.said.is_empty() || !hand.not_allowed.is_empty() {
+            self.reply(is.number, "stopped", "", false, false);
+        }
         text
     }
 
@@ -563,7 +609,7 @@ impl Team {
     /// known that its folder is still there: Claude Code would go on in another
     /// one without a word.
     fn wake(&mut self, conversations: &Conversations, at: usize, words: Words) {
-        self.workers[at].waiting.push(words);
+        self.workers[at].waiting.push(Waits::Words(words));
         if self.workers[at].waiting.len() == 1 {
             self.look_again(conversations, at);
         }
@@ -647,6 +693,8 @@ impl Team {
                 cut_off: false,
                 unread: false,
                 stopped: false,
+                chosen: Choice::default(),
+                ran_with: Choice::default(),
             })
         });
         let at = self.workers.len() - 1;
@@ -694,7 +742,10 @@ impl Team {
             None
         };
         let session = is.sessions.last().cloned().unwrap_or_default();
-        let start = self.start_of(&is.folder, Session::Resume(session), Vec::new());
+        let start = Start {
+            runs: is.chosen.clone(),
+            ..self.start_of(&is.folder, Session::Resume(session), Vec::new())
+        };
         let started = match refused {
             Some(why) => {
                 let why = NotStarted::Other(why);
@@ -703,7 +754,14 @@ impl Team {
             }
             None => conversations.start(&name, &start).map_err(why_over),
         };
-        for mut words in mem::take(&mut self.workers[at].waiting) {
+        for waits in mem::take(&mut self.workers[at].waiting) {
+            let mut words = match waits {
+                Waits::Words(words) => words,
+                Waits::Line(line) => {
+                    conversations.send(&name, line);
+                    continue;
+                }
+            };
             let call = words.call.take();
             match (&started, call) {
                 // It is answered once it is known whether the conversation is
@@ -786,6 +844,7 @@ impl Team {
                     self.look_again(conversations, at);
                 }
             }
+            News::Runs(now) => hand.is.ran_with = now,
             News::Says(Says::Is(state)) => hand.is_at_work(state == State::Running),
             News::Says(Says::Has { session, folder }) => {
                 // The commands it runs can go to another one later.
@@ -1044,6 +1103,18 @@ impl Hand {
             said: Vec::new(),
             waiting: Vec::new(),
             calls: Vec::new(),
+        }
+    }
+
+    fn drop_waiting(&mut self, are: impl Fn(&Words) -> bool) {
+        self.waiting
+            .retain(|waits| !matches!(waits, Waits::Words(words) if are(words)));
+        if !self
+            .waiting
+            .iter()
+            .any(|waits| matches!(waits, Waits::Words(_)))
+        {
+            self.waiting.clear();
         }
     }
 
