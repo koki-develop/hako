@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-WAYS = ["now", "later", "none", "webkit"]
+WAYS = ["now", "later", "none"]
 app, rounds = os.path.abspath(sys.argv[1]), int(sys.argv[2])
 home = os.path.expanduser("~")
 log = f"{home}/Library/Logs/me.koki.hako/hako.log"
