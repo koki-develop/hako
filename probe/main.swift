@@ -10,7 +10,7 @@ func windows() -> String {
   let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
   let names = (list ?? []).compactMap { window -> String? in
     guard let owner = window[kCGWindowOwnerName as String] as? String,
-      let layer = window[kCGWindowLayer as String] as? Int, layer < 20 || layer > 30
+      let layer = window[kCGWindowLayer as String] as? Int
     else { return nil }
     return "\(owner)/\(layer)"
   }
@@ -40,6 +40,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler {
   }
 
   func read(_ why: String) {
+    say(why)
     say("\(why): reading, access \(behavior())")
     let start = Date()
     let urls = NSPasteboard.general.pasteboardItems?.compactMap { $0.string(forType: .fileURL) }
@@ -65,6 +66,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler {
 
     let settings = WKWebViewConfiguration()
     settings.userContentController.add(self, name: "pasted")
+    settings.userContentController.add(self, name: "ready")
     window = NSWindow(
       contentRect: NSRect(x: 200, y: 200, width: 400, height: 200), styleMask: [.titled],
       backing: .buffered, defer: false)
@@ -79,6 +81,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler {
       """
       <div id=a contenteditable style="height:100px">x</div><script>
       a.focus();
+      requestAnimationFrame(() => webkit.messageHandlers.ready.postMessage(""));
       a.addEventListener("paste", (event) => {
         event.preventDefault();
         const seen = [...event.clipboardData.types].join() + " files " + event.clipboardData.files.length;
@@ -100,6 +103,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler {
   }
 
   func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+    if message.name == "ready" { return say("the page is ready") }
     say("the page saw: \(message.body)")
     read("after the paste of the page")
   }

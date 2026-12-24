@@ -2,7 +2,7 @@
 # A probe, not for merge: whether macOS asks about the clipboard after a paste in a page.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
-LIMIT=360 # seconds for all of it, less than timeout-minutes in probe.yml
+LIMIT=420 # seconds for all of it, less than timeout-minutes in probe.yml
 
 sw_vers
 sysctl -n machdep.cpu.brand_string
@@ -24,8 +24,16 @@ shot() {
 where() {
   local pid
   pid=$(pgrep -f "$2/Contents/MacOS/prog" | head -1)
-  at_most 10 sample "$pid" 1 -mayDie 2>/dev/null | sed -n '/com.apple.main-thread/,/^    [0-9]* Thread/p' |
-    grep -iE 'pasteboard|WebKit|mach_msg|CFRunLoopServiceMachPort' | cut -c1-200 | head -14
+  # The first branch of the tree, which is the heaviest.
+  at_most 20 sample "$pid" 1 -mayDie 2>/dev/null | awk '
+    /com.apple.main-thread/ { on = 1; last = 0; next }
+    on && match($0, /[0-9]+ [^ ]/) {
+      if (RSTART <= last) exit
+      last = RSTART
+      name = substr($0, RSTART)
+      sub(/^[0-9]+ /, "", name); sub(/  \(in.*/, "", name)
+      print "    at " substr(name, 1, 110)
+    }' | tail -45
 }
 # Runs the app as one macOS has never seen, which asks when `asks` is yes.
 try() {
@@ -49,17 +57,18 @@ PLIST
   [[ $asks == yes ]] && defaults write "$id" EnablePasteboardPrivacyDeveloperPreview -bool yes
   at_most 10 "$p" copy "$w/a.txt" "$w/b.png"
   at_most 10 open -n "$app" --args "$mode" "$w/$mode-$asks.log"
-  sleep 3
+  sleep 6
   at_most 5 "$p" windows
   where "$mode-$asks" "$app"
   [[ $mode == timer ]] || at_most 5 "$p" key paste
   for turn in 1 2 3; do
-    sleep 3
+    sleep 4
     echo "after $turn: $(at_most 5 "$p" windows)"
     where "$mode-$asks" "$app"
     shot "$mode-$asks-$turn"
     # It allows what is asked, and is nothing to the page.
     [[ $asks == yes ]] && at_most 5 "$p" key return
+    [[ $asks == warm ]] && break
   done
   cat "$w/$mode-$asks.log"
   pkill -9 -f "$app"
@@ -70,6 +79,7 @@ PLIST
 # The most wanted first, what may hang last.
 measure() {
   touch "$w/a.txt" "$w/b.png"
+  try page warm
   try page yes
   try menu yes
   try timer yes
