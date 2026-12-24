@@ -195,12 +195,12 @@ private struct Rows {
 }
 
 /// Waits until the launcher lists every app, as it does with nothing typed,
-/// and returns where it is: eight rows tall on a runner.
+/// and returns where it is: seven rows tall on a runner.
 @discardableResult
 private func waitListOfEveryApp(_ hako: Hako) async throws -> CGRect {
-    let height = Launcher.inputHeight + Launcher.eightRows
+    let height = Launcher.inputHeight + Launcher.sevenRows
     try await wait(
-        for: "the launcher lists every app, eight rows tall", in: hako,
+        for: "the launcher lists every app, seven rows tall", in: hako,
         seen: "height: \(Launcher.window(of: hako)?.frame.height ?? -1)"
     ) {
         Launcher.window(of: hako)?.frame.height == height
@@ -218,7 +218,7 @@ private func waitTwoRows(_ hako: Hako) async throws {
         seen: "height: \(Launcher.window(of: hako)?.frame.height ?? -1)"
     ) {
         (Launcher.window(of: hako)?.frame.height ?? .infinity)
-            < Launcher.inputHeight + Launcher.eightRows
+            < Launcher.inputHeight + Launcher.sevenRows
     }
 }
 
@@ -292,6 +292,7 @@ private func checkNames(_ hako: Hako, _ look: MacLook) async throws -> Rows {
         try check(reading.ratio >= textContrast, "\(what) reads, \(look) (\(reading))")
         say("ok: \(what) reads, \(look) (\(reading))")
     }
+    try checkKeys(picture, hako, look)
     let selectedBackground = median(picture.luminances(in: background(selected)))
     let plainBackground = median(picture.luminances(in: background(plain)))
     let standsOut = contrast(selectedBackground, plainBackground)
@@ -316,6 +317,28 @@ private func checkNames(_ hako: Hako, _ look: MacLook) async throws -> Rows {
         "ok: the row under the pointer stands out, less than the selected row, \(look)"
             + " (contrast: \(format(underPointer)))")
     return Rows(picture: picture, plainBackground: plainBackground)
+}
+
+/// The keys at the bottom read, both what they do and the key itself, which is fainter.
+private func checkKeys(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws {
+    let body = try body(of: hako)
+    let keys = Accessibility.keys(in: hako)
+    try check(
+        keys.count == 2 && keys[0].name.hasPrefix("開く") && keys[1].name.hasPrefix("アクション"),
+        "the bottom says what Enter and Command+K do (it says: \(keys.map(\.name)))")
+    // The left of the bottom has no letters.
+    let background = CGRect(x: body.minX + 40, y: body.maxY - 26, width: 100, height: 14)
+    for (name, frame) in keys {
+        // The key is at the end, past the space around it (8).
+        let key = CGRect(x: frame.maxX - 19, y: frame.midY - 7, width: 11, height: 14)
+        let says = CGRect(x: frame.minX + 8, y: frame.midY - 7, width: 22, height: 14)
+        for (part, text) in [("what it does", says), ("the key", key)] {
+            let reading = try textOn(picture, text: text, background: background)
+            try check(
+                reading.ratio >= textContrast, "\(part) of \(name) reads, \(look) (\(reading))")
+            say("ok: \(part) of \(name) reads, \(look) (\(reading))")
+        }
+    }
 }
 
 /// Types on until nothing is found, and checks that the line that says so reads.
@@ -357,19 +380,27 @@ private func checkEdges(_ rows: Rows, _ hako: Hako, _ look: MacLook) throws {
     }
 }
 
+/// Where the launcher itself is, without the actions below it.
+func body(of hako: Hako) throws -> CGRect {
+    guard let body = Accessibility.body(of: hako) else {
+        throw CheckFailure("the launcher is not there to be measured")
+    }
+    return body
+}
+
 /// The desktop away from the launcher, left of it.
-private func desktop(_ picture: Picture, _ frame: CGRect) throws -> Double {
+func desktop(_ picture: Picture, _ frame: CGRect) throws -> Double {
     let away = CGRect(x: frame.minX - 110, y: frame.midY - 5, width: 10, height: 10)
     return try picture.meanLuminance(in: away)
 }
 
 /// Outside the rounded corners, the screen shows the desktop and not a square
-/// edge of the window or of its shadow: a few points in from each corner of
-/// the window, along the diagonal, the luminance is within 0.4 of the
+/// edge of the launcher or of its shadow: a few points in from each corner of
+/// it, along the diagonal, the luminance is within 0.4 of the
 /// desktop's. A square edge is about 0.9 off, and the shadow of the round
 /// corner itself about 0.15.
-private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws {
-    let frame = try Launcher.frame(of: hako)
+func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws {
+    let frame = try body(of: hako)
     let behind = try desktop(picture, frame)
     let corners: [(String, CGPoint, CGFloat, CGFloat)] = [
         ("top left", CGPoint(x: frame.minX, y: frame.minY), 1, 1),
@@ -395,8 +426,8 @@ private func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) thr
 
 /// No shadow is left below the launcher where a taller launcher was: 100
 /// points below it, the screen is within 5% of the desktop.
-private func checkNoShadowBelow(_ picture: Picture, _ hako: Hako, tallBottom: CGFloat) throws {
-    let frame = try Launcher.frame(of: hako)
+func checkNoShadowBelow(_ picture: Picture, _ hako: Hako, tallBottom: CGFloat) throws {
+    let frame = try body(of: hako)
     let behind = try desktop(picture, frame)
     let below = try picture.meanLuminance(
         in: CGRect(x: frame.midX - 50, y: frame.maxY + 100, width: 100, height: 10))

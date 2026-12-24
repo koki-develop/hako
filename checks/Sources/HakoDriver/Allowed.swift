@@ -25,6 +25,24 @@ public func allowing<Result>(_ what: String, _ attempt: () throws -> Result) thr
     }
 }
 
+/// Runs `attempt` again a second later when it gives what macOS did that left
+/// nothing to check, two times at most like `allowing`. A failure of `attempt` is
+/// that of the check at once.
+public func startingOver(
+    when what: String, _ attempt: () async throws -> String?
+) async throws {
+    var excuses: [String] = []
+    while let excuse = try await attempt() {
+        excuses.append(excuse)
+        try check(
+            excuses.count <= allowedFailures, "\(what), \(excuses.count) times in a row: \(excuse)")
+        try await pause(.seconds(1), while: what)
+    }
+    for excuse in excuses {
+        sayAllowed("\(what): \(excuse)")
+    }
+}
+
 /// Says one failure of macOS that a check let pass, in a line that can be counted
 /// in the logs of CI.
 func sayAllowed(_ failure: String) {

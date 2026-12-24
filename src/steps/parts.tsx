@@ -10,6 +10,7 @@ export function Press({ alarming = false, children }: { alarming?: boolean; chil
 const signs = {
   plus: { name: "＋", stroke: "M8 3v10M3 8h10" },
   minus: { name: "−", stroke: "M3 8h10" },
+  open: { name: "開閉ボタン", stroke: "M6 3l5 5-5 5" },
 };
 
 export function Sign({ of }: { of: keyof typeof signs }) {
@@ -21,11 +22,36 @@ export function Sign({ of }: { of: keyof typeof signs }) {
   );
 }
 
-export function Then() {
+// A switch that is on.
+export function Switch() {
   return (
-    <svg className="then" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3 8h10M9 4l4 4-4 4" />
+    <svg className="switch" viewBox="0 0 30 18" role="img" aria-label="スイッチ">
+      <rect width="30" height="18" rx="9" />
+      <rect className="knob" x="11" y="2" width="17" height="14" rx="7" />
     </svg>
+  );
+}
+
+// What macOS 27.3 warns of, in its words and its order: each has an OK of its own,
+// and the button that allows Hako can be pressed once all of them are.
+const warnings = [
+  "すべてのデータの読み取り、変更、削除、および書き出し",
+  "非表示の写真と最近削除した写真を表示",
+  "履歴を確認し、あなた本人としてウェブサイトで閲覧",
+  "この Mac、アプリ、および設定を制御",
+  "すべての読み取りと監視",
+];
+
+export function Warnings() {
+  return (
+    <ul>
+      {warnings.map((warning) => (
+        <li key={warning}>
+          {warning}
+          <Press alarming>OK</Press>
+        </li>
+      ))}
+    </ul>
   );
 }
 

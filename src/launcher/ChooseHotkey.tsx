@@ -42,7 +42,8 @@ export function ChooseHotkey(props: Props) {
   // The name comes first, as VoiceOver may cut the start.
   useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedBy(inUse).join("") : undefined);
 
-  useLayoutEffect(() => ref.current?.focus(), []);
+  // Without a scroll, as for the actions (Actions.tsx).
+  useLayoutEffect(() => ref.current?.focus({ preventScroll: true }), []);
 
   useEffect(() => {
     if (!chosen) return;

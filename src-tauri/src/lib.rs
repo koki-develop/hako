@@ -152,6 +152,7 @@ pub fn run() {
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::screen::keep_clips_for,
             clipboard::take::take_clip,
             clipboard::take::take_answer,
             clipboard::take::stop_taking,
@@ -164,6 +165,7 @@ pub fn run() {
             apps::uninstall::leave_uninstall,
             items::refresh_items,
             logging::record_page_error,
+            logging::export::show_log_file,
             windows::window_ready,
             settings::read_settings,
             settings::change_settings,
@@ -183,7 +185,6 @@ pub fn run() {
             permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
-            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
@@ -225,8 +226,8 @@ pub fn run() {
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);
-            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
-            clipboard::screen::start(app, &after_first);
+            remember(app, &remembered);
+            clipboard::screen::start(app);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.

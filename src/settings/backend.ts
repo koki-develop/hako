@@ -3,10 +3,15 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import type { AppId } from "../backend";
+import type { AppId, Period } from "../backend";
 
 export function openRepository(): Promise<void> {
   return invoke("open_repository");
+}
+
+// Makes a file of the log and shows it in the Finder. Rust tells the user when it cannot.
+export function showLogFile(): Promise<void> {
+  return invoke("show_log_file");
 }
 
 // The version of Hako.
@@ -21,8 +26,8 @@ export type AppRow = {
   hotkey: string | null;
 };
 
-// The apps `query` finds, and whether they have been looked for at all yet. With
-// nothing typed, those with a hotkey come first.
+// The apps `query` finds, the one with the closest name first, and whether they have
+// been looked for at all yet.
 export function searchAppHotkeys(query: string): Promise<{ rows: AppRow[]; complete: boolean }> {
   return invoke("search_app_hotkeys", { query });
 }
@@ -30,4 +35,11 @@ export function searchAppHotkeys(query: string): Promise<{ rows: AppRow[]; compl
 // Has Rust look for the apps anew. It says when they have changed.
 export function refreshItems(): Promise<void> {
   return invoke("refresh_items");
+}
+
+// Has the clipboard history keep what is copied for the period, and deletes what is
+// older. When there is any and `mayDelete` does not say that the user wants it
+// gone, nothing is changed: it answers with how many clips there are.
+export function keepClipsFor(period: Period, mayDelete: boolean): Promise<number> {
+  return invoke<number>("keep_clips_for", { period, mayDelete });
 }

@@ -118,6 +118,33 @@ extension Checks {
             }
         }
 
+        @Test("how long it is kept is chosen from a menu, and stays after Hako starts again")
+        func period() async throws {
+            try await withHistory { hako in
+                try await openPeriod(hako)
+                try check(
+                    SettingsWindow.period(in: hako) == "1か月", "it is kept for a month at first")
+                try await SettingsWindow.pressPeriod(in: hako)
+                try await wait(for: "its menu opens", in: hako) { Menu.isOpen(in: hako) }
+                try await Keyboard.press(.down)
+                try await Keyboard.press(.enter)
+                try await Pointer.park()
+                try await wait(
+                    for: "it is kept for the next in the menu", in: hako,
+                    seen: "\(SettingsWindow.period(in: hako) as Any)"
+                ) {
+                    !Menu.isOpen(in: hako) && SettingsWindow.period(in: hako) == "3か月"
+                }
+                try await Record.wait(
+                    for: "Hako keeps the choice", in: hako,
+                    lines: "the clipboard history is kept for ThreeMonths from now on")
+            }
+            try await withHistory(remembering: true) { hako in
+                try await openPeriod(hako)
+                try check(SettingsWindow.period(in: hako) == "3か月", "the choice is still there")
+            }
+        }
+
         @Test("another hotkey opens it, also after Hako starts again, and none leaves the row")
         func hotkey() async throws {
             let pressed = Pressed.controlOptionK
@@ -473,6 +500,13 @@ private func withHistory(
             try check(!record.contains(word), "the record has what was copied: \(word)")
         }
     }
+}
+
+/// Opens the settings where they say how long the history is kept.
+private func openPeriod(_ hako: Hako) async throws {
+    try await MenuBar.choose("設定…", in: hako)
+    try await SettingsWindow.waitInFront(hako, "the settings open")
+    try await SettingsWindow.show(.clipboardHistory, in: hako)
 }
 
 /// Shift+Command+V, which shows the history and hides it.

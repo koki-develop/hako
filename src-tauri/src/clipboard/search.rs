@@ -46,7 +46,7 @@ fn push_folded(letter: &str, folded: &mut String) {
 }
 
 /// Whether a letter is one of those most of a Japanese text is made of that fold
-/// to themselves. Told apart, a month of texts is ready for a search before
+/// to themselves. Told apart, three months of texts are ready for a search before
 /// someone has typed.
 fn is_folded(letter: &str) -> bool {
     let mut chars = letter.chars();
