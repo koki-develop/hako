@@ -11,6 +11,8 @@ import {
   uninstall,
   type Uninstalling,
 } from "../backend";
+import { ENTER, ESCAPE } from "../keys";
+import { ShortcutKey } from "../ShortcutKey";
 import { useKeepFocus } from "../useKeepFocus";
 import { sizeOf } from "../windowSize";
 import { bytes } from "./bytes";
@@ -145,7 +147,8 @@ export function Uninstall({ first, changes }: Props) {
         <p className="total">{app.measured && stage !== "left" && <Total files={files} />}</p>
         {stage !== "left" && stage !== "moving" && (
           <button type="button" tabIndex={-1} onClick={goBack}>
-            キャンセル<kbd>esc</kbd>
+            キャンセル
+            <ShortcutKey shortcut={ESCAPE} />
           </button>
         )}
         <button
@@ -156,7 +159,7 @@ export function Uninstall({ first, changes }: Props) {
           onClick={goOn}
         >
           {goOnBy(app)}
-          {!isBusy && <kbd>↵</kbd>}
+          {!isBusy && <ShortcutKey shortcut={ENTER} />}
         </button>
       </footer>
     </div>

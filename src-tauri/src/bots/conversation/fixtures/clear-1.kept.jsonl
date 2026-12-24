@@ -1,0 +1,7 @@
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-24T03:07:18.376Z","sessionId":"44b899d9-8050-4a19-8509-8c68a19a5979","content":"まえ"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"2026-12-24T03:07:18.376Z","sessionId":"44b899d9-8050-4a19-8509-8c68a19a5979"}
+{"isSidechain":false,"type":"user","message":{"role":"user","content":"まえ"},"uuid":"a2f436fc-ad7e-4fe2-98a4-13a5ed89524a","timestamp":"2026-12-24T03:07:18.388Z","origin":{"kind":"human"},"sessionId":"44b899d9-8050-4a19-8509-8c68a19a5979"}
+{"isSidechain":false,"message":{"id":"msg_1798081638412447694","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"はい、終わりました。"}],"stop_reason":"end_turn","stop_sequence":null},"type":"assistant","uuid":"fbd7bc61-6bba-4ccc-9d79-421b7db6f167","timestamp":"2026-12-24T03:07:18.453Z","sessionId":"44b899d9-8050-4a19-8509-8c68a19a5979"}
+{"type":"last-prompt","lastPrompt":"まえ","leafUuid":"070d25f5-8cf3-40b8-85aa-cff15f1f0195","sessionId":"44b899d9-8050-4a19-8509-8c68a19a5979"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-24T03:07:18.463Z","sessionId":"44b899d9-8050-4a19-8509-8c68a19a5979","content":"/clear"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"2026-12-24T03:07:18.463Z","sessionId":"44b899d9-8050-4a19-8509-8c68a19a5979"}

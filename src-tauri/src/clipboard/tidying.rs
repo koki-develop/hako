@@ -53,6 +53,8 @@ mod tests {
         deleted: false,
     };
 
+    const A_DAY: i64 = 86_400_000;
+
     #[test]
     fn tidies_once_a_day() {
         let mut tidying = Tidying::new(NOW);

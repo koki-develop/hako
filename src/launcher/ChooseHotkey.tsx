@@ -6,9 +6,10 @@ import { CrossButton } from "../CrossButton";
 import { inWords } from "../hotkey";
 import { HotkeyText } from "../HotkeyText";
 import { UsedBy } from "../UsedBy";
-import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
+import { usePressElsewhere } from "../usePressElsewhere";
+import { ENTER, isModifier, isPressed, OPEN_ACTIONS } from "./keys";
+import { ShortcutKey } from "./ShortcutKey";
 import { useAnnounce } from "./useAnnounce";
-import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./hotkey.css";
 
@@ -118,9 +119,7 @@ function Used({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
       {inUse.replaceable && (
         <button type="button" className="action hotkey-take" tabIndex={-1} onClick={onReplace}>
           <span className="action-name">置き換える</span>
-          <span className="action-key" aria-hidden="true">
-            ↵
-          </span>
+          <ShortcutKey shortcut={ENTER} />
         </button>
       )}
     </>
