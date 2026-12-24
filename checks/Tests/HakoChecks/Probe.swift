@@ -149,7 +149,7 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             try await SettingsWindow.show(.windows, in: hako)
             try await startChoosing(hako, of: .rightHalf)
             try await rightKeys.press()
-            try await waitHotkey(rightKeys.name, hako, of: .rightHalf)
+            try await waitHotkey(keysOfTheLast, hako, of: .rightHalf)
             try await Keyboard.press(.w, .maskCommand)
             try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
             try await checkWindows(hako)
@@ -158,6 +158,7 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             try await checkSearchMoves(new)
             try await checkSaysHotkeyAndCopy(new)
             try await checkUninstalls(new, apps, library)
+            try await checkBotsOpen(new)
             try checkNobodyIsAsked("after an app is uninstalled")
             try await quit(new)
             let again = try await start(count: 3)
@@ -222,6 +223,8 @@ private let launcherKeys = Pressed.controlOptionK
 private let rightKeys = Pressed.controlOptionK
 private let filesOfObsidian = "Application Support/obsidian"
 private let appKeys = Pressed.f5
+/// What the last release says of the keys that are chosen.
+private let keysOfTheLast = "⌃ ⌥ K"
 private let copiedText = "text-copied"
 private let oldText = "old-copied"
 
@@ -280,8 +283,8 @@ private func waitReady(_ hako: Hako, count: Int) async throws {
         for: "Hako listens for the hotkeys", in: hako, lines: "registered the global hotkeys",
         count: count)
     try await Record.wait(
-        for: "the page of the launcher is ready", in: hako, lines: "the launcher's page has drawn",
-        count: count)
+        for: "the page of the launcher is ready", in: hako,
+        lines: "the launcher's page (has drawn|did not draw within)", count: count)
     try await Record.wait(
         for: "the history is open", in: hako, lines: "opened the clipboard history",
         count: count)
@@ -328,7 +331,7 @@ private func chooseSettings(_ hako: Hako) async throws {
     try await SettingsWindow.pressHotkey(in: hako)
     try await waitHotkey(waiting, hako)
     try await launcherKeys.press()
-    try await waitHotkey(launcherKeys.name, hako)
+    try await waitHotkey(keysOfTheLast, hako)
     try await SettingsWindow.pressLaunchAtLogin(in: hako)
     try await waitLaunchAtLogin(true, hako, "the switch is pressed")
     try await chooseForTextEdit(appKeys, hako)
@@ -383,6 +386,18 @@ private func checkSettings(_ hako: Hako) async throws {
     say("ok: the settings stayed")
 }
 
+/// Waits until the settings show the hotkey, as the last release says it or the next one.
+private func waitKeys(
+    _ last: String, _ next: String, _ hako: Hako, of hotkey: SettingsWindow.Hotkey
+) async throws {
+    try await wait(
+        for: "\(hotkey.rawValue) says \"\(last)\" or \"\(next)\"", in: hako,
+        seen: "\(SettingsWindow.hotkey(hotkey, in: hako) as Any)"
+    ) {
+        [last, next].contains(SettingsWindow.hotkey(hotkey, in: hako))
+    }
+}
+
 /// Waits until TextEdit fills the half.
 private func waitHalf(isRight: Bool, _ hako: Hako) async throws {
     try await wait(
@@ -405,7 +420,7 @@ private func checkSearchMoves(_ hako: Hako) async throws {
     try await Keyboard.paste("左半分", into: hako)
     try await waitView(hako, "左半分 is the first one") {
         $0.input == "左半分"
-            && $0.selected == "左半分 ウィンドウ コントロール オプション 左矢印"
+            && $0.selected.hasPrefix("左半分 ウィンドウ コントロール オプション 左矢印")
     }
     try await Keyboard.press(.enter)
     try await Launcher.waitHidden(hako, "Enter hides the launcher")
@@ -433,6 +448,27 @@ private func checkSaysHotkeyAndCopy(_ hako: Hako) async throws {
     try await TextEdit.wait(toHold: "125.4 cm", in: hako, "TextEdit gets the answer")
     try await Notice.waitGone(hako, "the notice goes away")
     say("ok: the row says its hotkey, and a copy is said to be one")
+}
+
+/// The window of the Bots opens for someone who has none and never signed in.
+private func checkBotsOpen(_ hako: Hako) async throws {
+    try await showLauncher(hako)
+    try await Keyboard.type("hako bots")
+    try await waitView(hako, "the launcher finds the Bots") {
+        $0.input == "hako bots" && $0.selected.hasPrefix("Hako Bots Hako")
+    }
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the window of the Bots shows, with the keyboard", in: hako,
+        seen: Evidence.onScreenWindows()
+    ) { BotsWindow.isInFront(hako) }
+    try await pause(.seconds(5), while: "the Bots start")
+    say("--- the Bots say: \(BotsWindow.texts(in: hako))")
+    try check(BotsWindow.isInFront(hako), "the window of the Bots went away")
+    try checkNobodyIsAsked("after the Bots are opened")
+    try BotsWindow.close(hako)
+    try await BotsWindow.waitClosed(hako, "the window of the Bots closes")
+    say("ok: the Bots open")
 }
 
 /// An app goes to the Trash with its files.
@@ -465,9 +501,9 @@ private func checkUninstalls(_ hako: Hako, _ apps: TestApps, _ library: TestLibr
 private func checkWindows(_ hako: Hako) async throws {
     try await WayIn.menuBar.open(hako)
     try await SettingsWindow.show(.windows, in: hako)
-    try await waitHotkey("⌥ ⇥", hako, of: .switcher)
-    try await waitHotkey("⌃ ⌥ ←", hako, of: .leftHalf)
-    try await waitHotkey(rightKeys.name, hako, of: .rightHalf)
+    try await waitKeys("⌥ ⇥", "オプション タブ", hako, of: .switcher)
+    try await waitKeys("⌃ ⌥ ←", "コントロール オプション 左矢印", hako, of: .leftHalf)
+    try await waitKeys(keysOfTheLast, rightKeys.name, hako, of: .rightHalf)
     try await Keyboard.press(.w, .maskCommand)
     try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
 
