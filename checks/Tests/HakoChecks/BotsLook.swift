@@ -65,6 +65,29 @@ extension Checks {
                     for key in keys { try await Keyboard.press(key) }
                     try await Task.sleep(for: .seconds(1))
                 }
+                func menu(_ bot: Int) async throws {
+                    let window = try BotsWindow.frame(of: hako)
+                    try await Pointer.rightClick(
+                        at: CGPoint(x: window.minX + 140, y: window.minY + 85 + 58 * Double(bot)))
+                    try await Task.sleep(for: .seconds(1))
+                }
+                try await BotsWindow.press("Bot を作る", in: hako)
+                try await Pointer.park()
+                try await Task.sleep(for: .seconds(1))
+                try await both("make", hako)
+                try await Keyboard.type("notes")
+                try await both("make-named", hako)
+                try await keys(.escape)
+                try await menu(1)
+                try await both("menu", hako)
+                try await keys(.enter)
+                try await both("rename", hako)
+                try await keys(.escape)
+                try await menu(1)
+                try await keys(.down, .enter)
+                try await both("delete", hako)
+                try await keys(.escape)
+
                 try await say(0, "push して", "このコマンドの実行を許可しますか？")
                 try await both("ask-run", hako)
                 try await keys(.up)
