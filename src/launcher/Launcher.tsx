@@ -13,7 +13,9 @@ import {
 import { flushSync } from "react-dom";
 
 import { onItemsChanged } from "../backend";
+import { inWords, keysOf } from "../hotkey";
 import { isComposing, selectionStep } from "../keys";
+import { signs } from "../modifiers";
 import { usePointAt } from "../usePointAt";
 import {
   type Answer,
@@ -328,7 +330,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           row={(index) => {
             const entry = results.entries[index];
             const content =
-              entry.kind === "item" ? <Item hit={entry.hit} /> : <Calculated shown={entry.shown} />;
+              entry.kind === "item" ? (
+                <Item hit={entry.hit} selected={entry === selected} />
+              ) : (
+                <Calculated shown={entry.shown} />
+              );
             return { id: rowId(entry), onClick: () => run(entry), content };
           }}
         />
@@ -386,7 +392,7 @@ function Keys({ entry, visible, open, onEnter, onToggle }: KeysProps) {
 // An icon at a new address keeps its image: WebKit shows the picture it had until
 // the new one has loaded, which can take macOS seconds after the icon style
 // changes, and an empty row would say less.
-function Item({ hit }: { hit: Hit }) {
+function Item({ hit, selected }: { hit: Hit; selected: boolean }) {
   return (
     <>
       <img
@@ -402,6 +408,7 @@ function Item({ hit }: { hit: Hit }) {
           <span className="hit-place">{hit.place}</span>
         </>
       )}
+      {selected && hit.hotkey !== null && <Hotkey hotkey={hit.hotkey} />}
       {hit.lacksPermission && (
         <>
           {/* Drawn as nothing, and read as the space between the two. */}{" "}
@@ -413,6 +420,25 @@ function Item({ hit }: { hit: Hit }) {
           </span>
         </>
       )}
+    </>
+  );
+}
+
+// The hotkey that does the same, key by key, and in words for VoiceOver.
+function Hotkey({ hotkey }: { hotkey: string }) {
+  const { held, last } = keysOf(hotkey);
+  return (
+    <>
+      {/* Drawn as nothing, and read as the space between the two. */}{" "}
+      <span className="hit-hotkey">
+        <span className="unseen">{inWords(hotkey)}</span>
+        <span className="keys" aria-hidden="true">
+          {held.map((modifier) => (
+            <kbd key={modifier}>{signs[modifier]}</kbd>
+          ))}
+          <kbd>{last}</kbd>
+        </span>
+      </span>
     </>
   );
 }

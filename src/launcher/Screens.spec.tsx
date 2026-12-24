@@ -131,6 +131,7 @@ function answerOf(command: string, { query, id }: { query: string; id: number })
             lacksPermission: false,
             opens: true,
             hasActions: true,
+            hotkey: null,
           })),
         complete: true,
         calculation: { state: "other" },

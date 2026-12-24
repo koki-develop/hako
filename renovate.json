@@ -24,17 +24,24 @@
     {
       "description": "Only the versions that Anthropic calls stable",
       "matchPackageNames": ["@anthropic-ai/claude-code"],
-      "followTag": "stable"
+      "followTag": "stable",
+      "prBodyNotes": [
+        "Before merging, read what the comment on `VERSION` in `src-tauri/src/bots/claude_code.rs` names."
+      ]
     },
     {
-      "description": "A commit has no date here, so it would never be old enough. What changed in the table is read before each merge",
+      "description": "A commit has no date here, so it would never be old enough. It is a draft until someone has made the table anew and read what changed in it",
       "groupName": "the folders of apps",
       "matchDepNames": ["Homebrew/homebrew-cask", "Homebrew/homebrew-core"],
       "matchDatasources": ["git-refs"],
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "schedule": ["* 0-6 1 * *"],
       "updateNotScheduled": false,
-      "automerge": false
+      "automerge": false,
+      "draftPR": true,
+      "prBodyNotes": [
+        "Before this is ready, the table has to be made of these commits, as `src-tauri/casks/AGENTS.md` says: CI fails until then."
+      ]
     }
   ]
 }

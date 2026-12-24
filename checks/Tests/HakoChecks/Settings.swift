@@ -194,7 +194,8 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                for name in ["一般", "アプリ", "クリップボード履歴", "GitHub", "ログイン時に起動"] {
+                let categories = ["一般", "アプリ", "クリップボード履歴", "ウィンドウ"]
+                for name in categories + ["GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -213,7 +214,8 @@ extension Checks {
                 try await Keyboard.press(.tab)
                 try await waitFocused("ログ Finder に表示", hako, "Tab is pressed")
                 for name in [
-                    "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub", "クリップボード履歴",
+                    "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub", "ウィンドウ",
+                    "クリップボード履歴",
                 ] {
                     try await Keyboard.press(.tab, .maskShift)
                     try await waitFocused(name, hako, "Shift+Tab is pressed")
@@ -221,8 +223,10 @@ extension Checks {
                 try await Keyboard.press(.space)
                 try await SettingsWindow.waitShown(
                     .clipboardHistory, hako, "Space is pressed on it")
-                try await Keyboard.press(.tab)
-                try await waitFocused("GitHub", hako, "Tab is pressed")
+                for name in ["ウィンドウ", "GitHub"] {
+                    try await Keyboard.press(.tab)
+                    try await waitFocused(name, hako, "Tab is pressed")
+                }
                 try await Keyboard.press(.tab)
                 try await wait(
                     for: "Tab goes on to how long the history is kept", in: hako,
@@ -232,6 +236,16 @@ extension Checks {
                 }
                 try await Keyboard.press(.tab)
                 try await waitFocused("履歴を開く ⇧ ⌘ V", hako, "Tab is pressed")
+                try await Keyboard.press(.tab)
+                try await waitFocused(
+                    SettingsWindow.removesHotkey, hako, "Tab is pressed")
+                try await Keyboard.press(.space)
+                try await waitFocused("履歴を開く なし", hako, "Space is pressed on it")
+                try await Keyboard.press(.space)
+                try await waitChoosing(hako, of: .clipboardHistory)
+                try await Pressed.shiftCommandV.press()
+                try await waitHotkey(
+                    Pressed.shiftCommandV.name, hako, of: .clipboardHistory)
                 try await Keyboard.press(.space)
                 try await waitChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.press(.delete)
@@ -335,7 +349,7 @@ extension Checks {
             try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
                 try await Record.wait(
                     for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
-                let looks = try await ShowLook.film {
+                let looks = try await ShowLook.film { _ in
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
                     // What the page has last, which the frames are held against.
@@ -501,15 +515,20 @@ private func firstSetting(
             try SettingsWindow.textFrame("履歴を開く", in: hako),
             try SettingsWindow.hotkeyFrame(.clipboardHistory, in: hako).insetBy(dx: 8, dy: 5)
         )
+    case .windows:
+        return (
+            try SettingsWindow.textFrame("左半分", in: hako),
+            try SettingsWindow.hotkeyFrame(.leftHalf, in: hako).insetBy(dx: 8, dy: 5)
+        )
     case .apps:
         // In the first row the name is right of the icon, and the hotkey, which no app
-        // has yet, is in the middle of the 68 points at the end.
+        // has yet, is in the middle of the 130 points at the end.
         guard let row = SettingsWindow.firstAppFrame(in: hako) else {
             throw CheckFailure("the settings list no app")
         }
         return (
             CGRect(x: row.minX + 41, y: row.midY - 8, width: 40, height: 16),
-            CGRect(x: row.maxX - 66, y: row.midY - 8, width: 40, height: 16)
+            CGRect(x: row.maxX - 97, y: row.midY - 8, width: 40, height: 16)
         )
     }
 }

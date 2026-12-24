@@ -1,0 +1,32 @@
+name: Rust caches made
+description: Say whether test and build-old have saved their Rust caches for what is checked out
+
+outputs:
+  made:
+    description: Whether both have
+    value: ${{ steps.test.outputs.cache-hit == 'true' && steps.build-old.outputs.cache-hit == 'true' }}
+
+runs:
+  using: composite
+  steps:
+    # The jobs of _verify.yml that main runs for their caches alone. build always
+    # runs there. See rust-caches-made-key.sh for the marks, which nothing here
+    # downloads. The path is a part of what GitHub finds one by, so it is written
+    # as in rust-cache/action.yml.
+    - id: keys
+      run: |
+        echo "test=$(.github/scripts/rust-caches-made-key.sh test)" >>"$GITHUB_OUTPUT"
+        echo "build-old=$(.github/scripts/rust-caches-made-key.sh build-old)" >>"$GITHUB_OUTPUT"
+      shell: bash
+    - id: test
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.rust-cache-made
+        key: ${{ steps.keys.outputs.test }}
+        lookup-only: true
+    - id: build-old
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.rust-cache-made
+        key: ${{ steps.keys.outputs.build-old }}
+        lookup-only: true
