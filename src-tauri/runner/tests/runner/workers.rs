@@ -1612,6 +1612,19 @@ fn stops_the_workers_with_their_bot() {
     }
 }
 
+#[test]
+fn has_the_workers_go_on_when_only_their_bot_stops() {
+    let worker =
+        "settings; hears; until [ -e go ]; do sleep 0.02; done; answers done; exec sleep 60";
+    let host = Hako::with(&[("a", worker)], "exec sleep 60");
+    host.line("bot/w1", "started");
+    host.ask(Ask::StopOne);
+    assert!(host.ended("bot").asked);
+    host.write("a/go", "");
+    host.line("bot/w1", "done");
+    host.workers(|all| all[0].unread);
+}
+
 /// One that is to go on, once it has stopped, and one that the Bot asks for on
 /// its way out.
 #[test]

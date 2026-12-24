@@ -5,13 +5,14 @@
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use log::Level;
 
 use super::image::Image;
+use super::lock;
 use super::message::{self, Content, End, Received};
 use super::on_the_way::{Counted, OnTheWay};
 use super::read;
@@ -75,14 +76,14 @@ impl Unread {
     /// Waits until every copy is read, or not worth reading any more, but not
     /// longer than `limit`.
     pub fn wait(&self, limit: Duration) {
-        let count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = lock(&self.count);
         let _ = self
             .changed
             .wait_timeout_while(count, limit, |count| *count > 0);
     }
 
     fn change(&self, change: impl FnOnce(&mut usize)) {
-        change(&mut self.count.lock().unwrap_or_else(PoisonError::into_inner));
+        change(&mut lock(&self.count));
         self.changed.notify_all();
     }
 }
@@ -166,10 +167,6 @@ pub fn this_executable(path: &std::path::Path, count: i64) -> Command {
     let mut command = Command::new(path);
     command.arg(read::ARGUMENT).arg(count.to_string());
     command
-}
-
-fn lock(reading: &Mutex<Reading>) -> MutexGuard<'_, Reading> {
-    reading.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Reads one copy, and waits until the process that reads it is gone.
@@ -287,22 +284,18 @@ fn trouble(
 pub mod testing {
     use std::process::Command;
 
+    use crate::testing::another_process;
+
     /// What a process plays in the place of the one that reads, by the count of
     /// the copy.
     pub const PLAYS: &str = "HAKO_TEST_PLAYS_READING";
     /// Reads a text.
     pub const READS: i64 = 1;
 
-    /// The test starts itself again to have a process that reads: `cargo test`
-    /// has no other. It prints to standard output on its own, so the pipe is
-    /// handed on as another file.
     pub fn plays(count: i64) -> Command {
-        let mut command = Command::new("sh");
-        command
-            .args(["-c", r#"exec "$0" --exact "$1" 3>&1 1>/dev/null"#])
-            .arg(std::env::current_exe().unwrap())
-            .arg("clipboard::recorder::tests::plays_the_process_that_reads")
-            .env(PLAYS, count.to_string());
+        let mut command =
+            another_process("clipboard::recorder::tests::plays_the_process_that_reads");
+        command.env(PLAYS, count.to_string());
         command
     }
 }
@@ -318,12 +311,10 @@ mod tests {
     use crate::clipboard::files::testing::{PHOTO, REPORT};
     use crate::clipboard::image::testing::image;
     use crate::clipboard::message::Sender as Messages;
+    use crate::clipboard::message::testing::content;
     use crate::clipboard::platform::block_every_signal;
     use crate::system::end_this_process_after;
-    use crate::testing::Folder;
-
-    /// Longer than any of these takes, unless it hangs.
-    const PATIENCE: Duration = Duration::from_secs(20);
+    use crate::testing::{Folder, PATIENCE, wait};
 
     /// Where a process that hangs leaves a file once it has sent its text.
     const SENT: &str = "HAKO_TEST_SENT";
@@ -445,13 +436,7 @@ mod tests {
         [REPORT, PHOTO]
             .iter()
             .enumerate()
-            .flat_map(|(item, place)| {
-                [read::FILE, BOOKMARK].map(|form| Content {
-                    item,
-                    form: form.to_owned(),
-                    data: place.as_bytes().to_owned(),
-                })
-            })
+            .flat_map(|(item, place)| [read::FILE, BOOKMARK].map(|form| content(item, form, place)))
             .collect()
     }
 
@@ -498,15 +483,10 @@ mod tests {
         let copied = kept.recv_timeout(PATIENCE).unwrap();
         assert!(copied.at >= before && copied.at <= usage::now());
         assert_eq!(copied.source, safari());
-        let text = Content {
-            item: 0,
-            form: read::TEXT.to_owned(),
-            data: b"text".to_vec(),
-        };
         assert_eq!(
             copied.what,
             What::Text {
-                contents: vec![text],
+                contents: vec![Content::text("text")],
                 whole: true
             }
         );
@@ -613,11 +593,7 @@ mod tests {
             }
         });
         recorder.read(found(HANGS));
-        let started = Instant::now();
-        while !sent.exists() {
-            assert!(started.elapsed() < PATIENCE, "it sent no text");
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait("it sent its text", || sent.exists());
         recorder.read(found(READS));
         assert_eq!(next(&kept), (b"hangs".to_vec(), false, safari()));
         assert_eq!(next(&kept), (b"text".to_vec(), true, safari()));
@@ -685,14 +661,9 @@ mod tests {
     fn records_why_and_when_a_copy_was_not_read_whole_and_nothing_of_it() {
         let status = |raw| Some(ExitStatus::from_raw(raw));
         let (timed_out, exited) = (status(libc::SIGALRM), status(3 << 8));
-        let text = Content {
-            item: 0,
-            form: read::TEXT.to_owned(),
-            data: b"secret".to_vec(),
-        };
         let received = |end| Received {
             began: true,
-            contents: vec![text.clone()],
+            contents: vec![Content::text("secret")],
             end,
             ..Received::default()
         };

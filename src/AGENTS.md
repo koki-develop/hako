@@ -8,7 +8,7 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 - Tauri gives an event sent to one window to every page that listens for it without a `target`. A page does not listen for the names of another window's events.
 - What can be worked out without React goes in a file of its own, as `launcher/list.ts` and `launcher/results.ts` do.
 - VoiceOver says nothing of a live region (`role="status"`, `aria-live`) in the launcher. What it is to say by itself goes through `launcher/useAnnounce.ts`.
-- The voice of VoiceOver passes over signs such as ⌘. What shows a hotkey says it in words too, through `HotkeyText.tsx` or `Spoken.tsx`.
+- The voice of VoiceOver passes over signs such as ⌘. What shows keys says them in words too, through `HotkeyText.tsx`, `ShortcutKey.tsx` or `Spoken.tsx`.
 - The content security policy of the built app blocks what it does not name: a new kind of picture, font, style or address needs its own allowance in `src-tauri/tauri.conf.json`. Neither jsdom nor `bun run tauri dev` shows a mistake, only the checks in CI do.
 - The launcher is shown with what it drew last. So it empties itself as it is hidden, and when it is shown only if text reached the input meanwhile.
 - The launcher's window has more than one screen (`launcher/Screens.tsx`), and Rust says which is on. A new one says it has turned like the others do (`launcher_turned`), and leaves nothing of the user's in the page once the window hides.
