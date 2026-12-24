@@ -25,11 +25,11 @@ extension Checks {
                 try await listens(hako)
                 try await open(hako)
                 try await Task.sleep(for: .seconds(1))
-                for (name, bot) in [
-                    ("usual", "Hako"), ("code", "ghasec"), ("long", "調べもの"), ("table", "ブログ"),
-                ] {
-                    let row = try BotsWindow.textFrame(bot, in: hako)
-                    try await Pointer.click(at: CGPoint(x: row.midX, y: row.midY))
+                for (number, name) in ["usual", "code", "long", "table"].enumerated() {
+                    let window = try BotsWindow.frame(of: hako)
+                    let row = CGPoint(
+                        x: window.minX + 140, y: window.minY + 85 + 58 * Double(number))
+                    try await Pointer.click(at: row)
                     try await Pointer.park()
                     try await Task.sleep(for: .seconds(1))
                     try await both(name, hako)
