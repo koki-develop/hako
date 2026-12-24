@@ -80,11 +80,18 @@ pub mod imp {
         let label = webview.label().to_owned();
         webview.with_webview(move |webview| {
             // SAFETY: Tauri hands out its WKWebView, on the main thread.
-            keep(unsafe { &*webview.inner().cast() }, label);
+            let webview = unsafe { &*webview.inner().cast() };
+            keep(webview, move |end| match end {
+                Ok(()) => log::info!("the page of {label} is no longer kept running"),
+                Err(error) => {
+                    log::error!("WebKit stopped keeping the page of {label} running: {error}");
+                }
+            });
         })
     }
 
-    pub fn keep(webview: &WKWebView, label: String) {
+    /// Calls `ended` once the page is let go, or cannot be kept running any longer.
+    pub fn keep(webview: &WKWebView, ended: impl Fn(Result<(), String>) + 'static) {
         // What waits for the event keeps the promise: WebKit fails a script whose
         // promise nothing on the page holds.
         let script = NSString::from_str(&format!(
@@ -92,13 +99,10 @@ pub mod imp {
         ));
         let answered = RcBlock::new(move |_: *mut AnyObject, error: *mut NSError| {
             // SAFETY: WebKit gives the error of a script that failed, or null.
-            match unsafe { error.as_ref() } {
-                None => log::info!("the page of {label} is no longer kept running"),
-                Some(error) => log::error!(
-                    "WebKit stopped keeping the page of {label} running: {}",
-                    error.localizedDescription()
-                ),
-            }
+            let error = unsafe { error.as_ref() };
+            ended(error.map_or(Ok(()), |error| {
+                Err(error.localizedDescription().to_string())
+            }));
         });
         // SAFETY: the script takes no arguments, and WebKit keeps the block, and calls
         // it on the main thread.
