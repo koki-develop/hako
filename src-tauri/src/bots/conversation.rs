@@ -15,8 +15,9 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::{markdown, words};
-use line::{Block, Boundary, Compaction, Content, Kind, Line, Message, Status};
+use super::markdown;
+use super::trouble::Trouble;
+use line::{Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -34,6 +35,8 @@ pub struct Item {
 pub enum What {
     /// The user said it.
     Said { parts: Vec<Part> },
+    /// To a worker, by its Bot.
+    Told { text: String },
     /// Claude said it, in Markdown.
     Answer {
         text: String,
@@ -63,7 +66,7 @@ pub enum What {
     /// Claude knows nothing of what is above it.
     Cleared,
     /// Claude Code could not go on, for the reason it gives.
-    Trouble { error: String, text: String },
+    Trouble(Trouble),
 }
 
 impl What {
@@ -71,7 +74,7 @@ impl What {
     fn is_words(&self) -> bool {
         matches!(
             self,
-            What::Answer { .. } | What::Printed { .. } | What::Trouble { .. }
+            What::Answer { .. } | What::Printed { .. } | What::Trouble(_)
         )
     }
 }
@@ -150,11 +153,15 @@ pub struct Conversation {
     compacting: Option<String>,
     /// How it did that, until the summary comes.
     compaction: Option<Compaction>,
+    /// Whether it goes on for more than the plan costs, and whether that was said.
+    pays: Option<bool>,
     /// What was said and is not read yet, as Claude Code notes it down in what it
     /// keeps. It keeps texts that waited together as one, and here they are apart.
     waited: Vec<String>,
     /// The IDs of what the user said in Hako, until Claude Code says it too.
     sent: HashSet<String>,
+    /// Whether it is the one of a worker, and shows what the Bot says there.
+    of_worker: bool,
 }
 
 /// Texts that waited together, before the last one comes with all of them.
@@ -173,8 +180,12 @@ impl Conversation {
     /// None is one that is gone.
     ///
     /// It takes a moment when it is long, so it is not for the main thread.
-    pub fn kept(files: &[Option<PathBuf>]) -> io::Result<Conversation> {
-        let mut conversation = Conversation::default();
+    pub fn kept(files: &[Option<PathBuf>], of_worker: bool) -> io::Result<Conversation> {
+        let new = || Conversation {
+            of_worker,
+            ..Conversation::default()
+        };
+        let mut conversation = new();
         let mut gone = false;
         for file in files {
             let Some(file) = file else {
@@ -183,7 +194,7 @@ impl Conversation {
             };
             let file = File::open(file)?;
             if std::mem::take(&mut gone) {
-                conversation = Conversation::default();
+                conversation = new();
             }
             let mut from = BufReader::new(file);
             let mut line = Vec::new();
@@ -220,16 +231,25 @@ impl Conversation {
         last.map(|text| markdown::line(text)).unwrap_or_default()
     }
 
-    /// The first line of the last thing that was said to the user, also of what went
-    /// wrong, among the last ones, `among` in number. Empty when nothing of them is text.
+    /// The first line of the last thing that was said to the user, also of what came in
+    /// the place of an answer, among the last ones, `among` in number. Empty when nothing
+    /// of them is text.
     pub fn last_line(&self, among: usize) -> String {
         let last = self.items.iter().rev().filter(|item| item.what.is_words());
         let mut lines = last.take(among).map(|item| match &item.what {
             What::Answer { text, .. } | What::Printed { text } => markdown::first_line(text),
-            What::Trouble { error, .. } => words::trouble(error).into(),
+            What::Trouble(trouble) => trouble.short.into(),
             _ => String::new(),
         });
         lines.find(|line| !line.is_empty()).unwrap_or_default()
+    }
+
+    /// What came in the place of an answer, when that is the last thing there is.
+    pub fn trouble(&self) -> Option<&Trouble> {
+        match &self.items.last()?.what {
+            What::Trouble(trouble) if !trouble.short.is_empty() => Some(trouble),
+            _ => None,
+        }
     }
 
     /// What Claude wrote so far of the answer that is on its way.
@@ -304,6 +324,15 @@ impl Conversation {
         changes
     }
 
+    /// The Bot says something to its worker. Claude Code says it too, with the same ID,
+    /// but not always.
+    pub fn tell(&mut self, id: &str, text: &str) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let text = text.into();
+        self.add(Some(id.into()), None, What::Told { text }, &mut changes);
+        changes
+    }
+
     /// What the user said with these IDs never gets to Claude.
     pub fn unsay(&mut self, ids: &[String]) -> Vec<Change> {
         let mut changes = Vec::new();
@@ -333,6 +362,10 @@ impl Conversation {
                     let compacts = status.status.as_deref() == Some("compacting");
                     self.compacts(status.written_at.filter(|_| compacts), &mut changes);
                 }
+                ("rate_limit_event", _) => {
+                    let pays = serde_json::from_str::<Limit>(text)?.is.pays;
+                    self.pays = pays.then(|| self.pays.unwrap_or(false));
+                }
                 ("system", Some("compact_boundary")) => {
                     self.compaction = Some(serde_json::from_str::<Boundary>(text)?.compaction);
                 }
@@ -352,6 +385,18 @@ impl Conversation {
         changes
     }
 
+    /// Once, and only when Claude did go on.
+    fn says_that_it_pays(&mut self, kind: &str, line: &Line, changes: &mut Vec<Change>) {
+        if line.is_api_error_message {
+            self.pays = None;
+        } else if self.pays == Some(false) && ["assistant", "result"].contains(&kind) {
+            self.pays = Some(true);
+            let id = line.uuid.as_ref().map(|id| format!("{id}-pays"));
+            let what = What::Trouble(Trouble::pays());
+            self.add(id, line.timestamp.clone(), what, changes);
+        }
+    }
+
     fn read(&mut self, kind: &str, mut line: Line, changes: &mut Vec<Change>) {
         if line.sidechain || line.parent_tool_use_id.is_some() {
             return;
@@ -359,6 +404,7 @@ impl Conversation {
         for id in line.retracted.iter().chain(&line.supersedes) {
             self.remove(id, changes);
         }
+        self.says_that_it_pays(kind, &line, changes);
         match (kind, line.message.take()) {
             ("user", Some(message)) => self.user(&line, message, changes),
             ("assistant", Some(message)) => self.assistant(line, message, changes),
@@ -392,12 +438,18 @@ impl Conversation {
                 let Some(said) = line.attachment else { return };
                 if said.r#type == "queued_command"
                     && said.mode.as_deref() == Some("prompt")
-                    && said.origin.is_none_or(|origin| origin.kind == "human")
                     && let Some(prompt) = said.prompt
                 {
-                    let parts = parts(prompt.text());
+                    let text = prompt.text();
+                    let what = if self.is_of_bot(said.origin.as_ref()) {
+                        What::Told { text }
+                    } else if said.origin.is_none_or(|origin| origin.kind == "human") {
+                        What::Said { parts: parts(text) }
+                    } else {
+                        return;
+                    };
                     let id = said.source_uuid.or(line.uuid);
-                    self.add(id, line.timestamp, What::Said { parts }, changes);
+                    self.add(id, line.timestamp, what, changes);
                 }
             }
             ("queue-operation", _) => {
@@ -435,6 +487,10 @@ impl Conversation {
             self.compacted(line, &compaction, &message.content.text(), changes);
             return;
         }
+        if self.is_of_bot(line.origin.as_ref()) {
+            self.told(line, &message.content.text(), changes);
+            return;
+        }
         // Whatever Claude Code says to Claude is a `user` too.
         if line.meta
             || line.summary
@@ -455,6 +511,24 @@ impl Conversation {
             }
         }
         self.said(line, message.content, changes);
+    }
+
+    /// Whether the Bot said it to its worker. Nothing else that no person says has this
+    /// origin.
+    fn is_of_bot(&self, origin: Option<&Origin>) -> bool {
+        self.of_worker && origin.is_some_and(|origin| origin.kind == "unclassified")
+    }
+
+    /// Texts that waited together are kept as one, as the ones of the user are.
+    fn told(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) {
+        let text = text.strip_prefix(NOT_OF_USER).unwrap_or(text);
+        let texts = find(text, line.merged.len() + 1, &self.waited);
+        let ids = line.merged.iter().chain(&line.uuid);
+        for (id, text) in ids.zip(texts.unwrap_or_else(|| vec![text.into()])) {
+            self.read_one(|waited| waited == text);
+            let at = line.timestamp.clone();
+            self.add(Some(id.clone()), at, What::Told { text }, changes);
+        }
     }
 
     /// The conversation is shorter from here on, for Claude.
@@ -493,6 +567,8 @@ impl Conversation {
     fn said(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
         let id = line.uuid.as_ref();
         if id.is_some_and(|id| self.ids.contains(id) && !self.sent.contains(id)) {
+            // What it printed is after it already.
+            self.printed = None;
             return;
         }
         let at = line.timestamp.clone();
@@ -572,13 +648,11 @@ impl Conversation {
             if line.is_api_error_message {
                 self.give_up_writing(changes);
                 let why = line.error_params.and_then(|params| params.compaction_error);
-                let what = match why {
-                    Some(why) => not_compacted(&why),
-                    None => What::Trouble {
-                        error: line.api_error.or(line.error).unwrap_or_default(),
-                        text,
-                    },
-                };
+                let error = line.api_error.or(line.error).unwrap_or_default();
+                let what = What::Trouble(match why {
+                    Some(why) => Trouble::not_compacted(&why),
+                    None => Trouble::answer(&error, text),
+                });
                 self.add(line.uuid, line.timestamp, what, changes);
             } else if line.is_of_command() {
                 let is_new = self.printed(&line, &text, changes);
@@ -674,7 +748,7 @@ impl Conversation {
             let command = line.command.as_ref().and_then(|run| run.command.as_deref());
             // It prints nothing when it went well, as there is a summary then.
             let what = if command == Some("compact") {
-                not_compacted(text)
+                What::Trouble(Trouble::not_compacted(text))
             } else {
                 What::Printed { text: text.into() }
             };
@@ -770,6 +844,11 @@ impl Conversation {
         if !self.ids.insert(item.id.clone()) {
             return;
         }
+        if let What::Said { parts } = &item.what
+            && before.is_none()
+        {
+            self.signed_in(parts, changes);
+        }
         if item.what.is_words() {
             self.words += 1;
         }
@@ -777,6 +856,44 @@ impl Conversation {
         self.items
             .insert(position.unwrap_or(self.items.len()), item.clone());
         changes.push(Change::Add { item, before });
+    }
+
+    /// The user goes on after they were not signed in. That is not worth a line any more,
+    /// and what is said again is there only once.
+    fn signed_in(&mut self, parts: &[Part], changes: &mut Vec<Change>) {
+        if !self.trouble().is_some_and(Trouble::is_signed_out) {
+            return;
+        }
+        let from = self.unread_from();
+        let is_again =
+            matches!(&self.items[from].what, What::Said { parts: first } if first == parts);
+        let from = if is_again { from } else { self.items.len() - 1 };
+        for item in self.items.split_off(from) {
+            changes.push(Change::Remove(item.id));
+        }
+    }
+
+    /// Where that begins which the user said right before the last item, or that item.
+    fn unread_from(&self) -> usize {
+        let last = self.items.len().saturating_sub(1);
+        let is_said = |item: &&Item| matches!(item.what, What::Said { .. });
+        last - self.items[..last].iter().rev().take_while(is_said).count()
+    }
+
+    /// What the user said right before the last item, as they typed it.
+    pub fn unread(&self) -> Vec<String> {
+        let last = self.items.len().saturating_sub(1);
+        let said = self.items[self.unread_from()..last].iter();
+        said.map(|item| match &item.what {
+            What::Said { parts } => {
+                let parts = parts.iter().map(|part| match part {
+                    Part::Text(text) | Part::Command(text) => text.as_str(),
+                });
+                parts.collect::<Vec<_>>().join(" ")
+            }
+            _ => String::new(),
+        })
+        .collect()
     }
 
     /// Where the item with this ID is. The ones asked for are near the end.
@@ -796,29 +913,14 @@ fn summary(text: &str) -> &str {
         .map_or(text, |(text, _)| text)
 }
 
-/// Claude Code could not make the conversation shorter. It says why in one text, which
-/// also says that it could not, and has no other sign of a plan that is used up.
-fn not_compacted(why: &str) -> What {
-    let why = why
-        .strip_prefix("Error during compaction: ")
-        .or_else(|| why.strip_prefix("Error: "))
-        .unwrap_or(why);
-    let is_used_up = why.starts_with("You've hit your ") || why.starts_with("You're out of ");
-    What::Trouble {
-        error: if is_used_up {
-            "usage_limit_reached".into()
-        } else {
-            "compaction_failed".into()
-        },
-        text: why.into(),
-    }
-}
-
 /// What Claude Code says as the user when the user stops it.
 const INTERRUPTED: [&str; 2] = [
     "[Request interrupted by user]",
     "[Request interrupted by user for tool use]",
 ];
+
+/// What Claude Code puts before what no person said, in what it keeps.
+const NOT_OF_USER: &str = "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n";
 
 /// The `count` texts that `content` was made of. As a text it has a line break
 /// between them, and `waited` has each, among others that may be there still. In
@@ -915,7 +1017,7 @@ mod tests {
     fn kept(names: &[&str]) -> Conversation {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
-        Conversation::kept(&files).unwrap()
+        Conversation::kept(&files, false).unwrap()
     }
 
     /// The conversation, and the items of a page that only followed the changes.
@@ -968,6 +1070,7 @@ mod tests {
                     });
                     format!("> {}", parts.collect::<Vec<_>>().join(" "))
                 }
+                What::Told { text } => format!(">> {}", short(text)),
                 What::Answer { text, cut } => {
                     let start: String = text.chars().take(10).collect();
                     let end = if *cut { "…" } else { "" };
@@ -986,7 +1089,9 @@ mod tests {
                 }
                 What::Compacted { took } => format!("compacted {took:?}"),
                 What::Cleared => "---".into(),
-                What::Trouble { error, text } => format!("! {error}: {text}"),
+                What::Trouble(trouble) => {
+                    format!("! {} {:?}", trouble.says, trouble.why.as_deref())
+                }
             })
             .collect()
     }
@@ -1052,7 +1157,7 @@ mod tests {
                 "> [/context]",
                 "printed ## Context Usage",
                 "> FAIL 400",
-                "! unknown: API Error: 400 だめ",
+                r#"! Claude からエラーが返りました。 Some("API Error: 400 だめ")"#,
             ]
         );
 
@@ -1206,6 +1311,115 @@ mod tests {
         );
     }
 
+    /// When a worker is opened, some of what Hako Bots has is in what Claude Code keeps
+    /// too, however far that got.
+    #[test]
+    fn stays_as_it_is_when_a_line_that_was_kept_comes_again() {
+        for name in ["work", "asks", "plan", "queue", "compact", "worker"] {
+            let read = |kind| std::fs::read_to_string(fixture(&format!("{name}.{kind}"))).unwrap();
+            let (file, lines) = (read("kept"), read("live"));
+            let file: Vec<_> = file.lines().collect();
+            let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], true);
+            let whole = whole.unwrap().items;
+            // Not of what Claude Code itself says to Claude, such as a skill.
+            let is_told = |item: &Item| matches!(item.what, What::Told { .. });
+            assert_eq!(whole.iter().any(is_told), name == "worker", "{name}");
+            // Hako Bots has what came since the last answer ended.
+            let ends = lines.lines().enumerate();
+            let ends = ends.filter(|(_, line)| line.contains(r#""state":"idle""#));
+            let answers = ends.map(|(at, _)| {
+                let lines = lines.lines().take(at + 1);
+                (at + 1, followed(lines).1)
+            });
+            let answers: Vec<_> = answers.collect();
+            for count in 0..=file.len() {
+                let mut conversation = Conversation {
+                    of_worker: true,
+                    ..Conversation::default()
+                };
+                for line in &file[..count] {
+                    conversation.take(line);
+                }
+                let is_there = |item: &Item| {
+                    let mut items = conversation.items.iter();
+                    items.any(|one| (&one.id, &one.what) == (&item.id, &item.what))
+                };
+                let is_in = |(_, items): &&(usize, Vec<Item>)| items.iter().all(is_there);
+                let from = answers.iter().rfind(is_in).map_or(0, |(from, _)| *from);
+                for line in lines.lines().skip(from) {
+                    conversation.take(line);
+                }
+                let what = format!("{name} {count}");
+                // Claude Code does not say what was said to it, but Hako knows that.
+                let is_there = |item: &&Item| conversation.ids.contains(&item.id);
+                let (expected, missing): (Vec<_>, Vec<_>) =
+                    whole.iter().cloned().partition(|item| is_there(&item));
+                let is_known =
+                    |item: &Item| matches!(item.what, What::Said { .. } | What::Told { .. });
+                assert!(missing.iter().all(is_known), "{what} {:?}", words(&missing));
+                assert_eq!(words(&conversation.items), words(&expected), "{what}");
+                assert_eq!(conversation.writing(), "");
+            }
+        }
+    }
+
+    #[test]
+    fn a_worker_shows_what_its_bot_says_to_it() {
+        let file = [Some(fixture("worker.kept"))];
+        let kept = Conversation::kept(&file, true).unwrap();
+        let shown = [
+            ">> ログインを直してください",
+            "ok 5faf",
+            "> RUN:sleep 2;; 途中",
+            "Run { command: \"sleep 2\" } Some((Done, 0, 0))",
+            ">> テストも足して",
+            ">> CI も見て",
+            "> 急がなくていい",
+            "ok",
+            "> SLOW ゆっくり",
+            "0 1 2 3 4 ",
+            ">> ひとつ目",
+            ">> ふたつ目",
+            "ok",
+        ];
+        let start = |words: &[String]| -> Vec<String> {
+            let is_said = |words: &&String| words.contains('>') || words.starts_with('0');
+            words.iter().filter(is_said).cloned().collect()
+        };
+        let expected: Vec<String> = shown.map(String::from).to_vec();
+        assert_eq!(start(&words(&kept.items)), start(&expected));
+        assert_eq!(kept.items.len(), shown.len());
+
+        // Hako says what Claude Code only tells the ID of.
+        let lines = std::fs::read_to_string(fixture("worker.live")).unwrap();
+        let mut live = Conversation {
+            of_worker: true,
+            ..Conversation::default()
+        };
+        for line in lines.lines() {
+            let read: serde_json::Value = serde_json::from_str(line).unwrap();
+            let is_it = |item: &&Item| read["command_uuid"] == item.id;
+            if read["state"] == "started"
+                && let Some(item) = kept.items.iter().find(is_it)
+                && let What::Told { text } = &item.what
+            {
+                live.tell(&item.id, text);
+            }
+            live.take(line);
+        }
+        let ids = |conversation: &Conversation| -> Vec<_> {
+            let items = conversation.items.iter();
+            items
+                .map(|item| (item.id.clone(), item.what.clone()))
+                .collect()
+        };
+        assert_eq!(ids(&live), ids(&kept));
+
+        // In the one of a Bot it is what a worker said, which it has no use for.
+        let of_bot = Conversation::kept(&file, false).unwrap();
+        assert!(!format!("{:?}", of_bot.items).contains("ひとつ目"));
+    }
+
     #[test]
     fn a_line_parts_what_was_said_before_clear() {
         let after = [
@@ -1228,9 +1442,94 @@ mod tests {
 
         // Without the one before, there is nothing to part.
         let files = [Some("work.kept"), None, Some("clear-2.kept")].map(|name| name.map(fixture));
-        assert_eq!(words(&Conversation::kept(&files).unwrap().items), after);
+        assert_eq!(
+            words(&Conversation::kept(&files, false).unwrap().items),
+            after
+        );
         let files = [Some(fixture("clear-1.kept")), None];
-        assert_eq!(Conversation::kept(&files).unwrap().items.len(), 2);
+        assert_eq!(Conversation::kept(&files, false).unwrap().items.len(), 2);
+    }
+
+    #[test]
+    fn has_nothing_twice_that_was_said_again_after_signing_in() {
+        let mut number = 0;
+        let mut said = |text: &str| {
+            number += 1;
+            let id = number.to_string();
+            (id, text.to_string())
+        };
+        let out = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","message":{{"role":"assistant","model":"<synthetic>","content":[{{"type":"text","text":"a"}}]}},"is_api_error_message":true,"error":"authentication_failed"}}"#
+            )
+        };
+        let answer = r#"{"type":"assistant","uuid":"b","message":{"role":"assistant","content":[{"type":"text","text":"b"}]}}"#;
+        let mut talk = Conversation::default();
+        let mut say = |talk: &mut Conversation, text: &str| {
+            let (id, text) = said(text);
+            talk.say(&id, &text)
+        };
+        say(&mut talk, "/a 一 二");
+        say(&mut talk, "三");
+        talk.take(&out("o1"));
+        assert_eq!(talk.unread(), ["/a 一 二", "三"]);
+        let changes = say(&mut talk, "/a 一 二");
+        assert_eq!(changes.len(), 4, "{changes:?}");
+        say(&mut talk, "三");
+        assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三"]);
+        // Something else was said instead.
+        talk.take(&out("o2"));
+        say(&mut talk, "四");
+        assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三", "> 四"]);
+        // It was in the middle of something.
+        talk.take(answer);
+        talk.take(&out("o3"));
+        assert_eq!(talk.unread(), [""; 0]);
+        say(&mut talk, "続けて");
+        assert_eq!(
+            words(&talk.items),
+            ["> [/a] 一 二", "> 三", "> 四", "b", "> 続けて"]
+        );
+    }
+
+    #[test]
+    fn says_once_that_it_goes_on_for_more_than_the_plan() {
+        let limit = |pays: bool| {
+            format!(
+                r#"{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected","isUsingOverage":{pays}}}}}"#
+            )
+        };
+        let answer = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","message":{{"role":"assistant","content":[{{"type":"text","text":"{id}"}}]}}}}"#
+            )
+        };
+        let over = r#"{"type":"assistant","uuid":"e","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"a"}]},"is_api_error_message":true,"api_error":"usage_limit_reached"}"#;
+        let ends = |id: &str| format!(r#"{{"type":"result","uuid":"{id}"}}"#);
+        let mut talk = Conversation::default();
+        for line in [
+            // It got no answer.
+            limit(true),
+            over.into(),
+            ends("r0"),
+            answer("a"),
+            limit(true),
+            ends("r1"),
+            limit(true),
+            answer("b"),
+            ends("r2"),
+            limit(false),
+            answer("c"),
+        ] {
+            talk.take(&line);
+        }
+        let pays = "! プランの上限に達しました。追加料金で続けています。 None";
+        let over = "! Claude のプランの上限に達しました。 None";
+        assert_eq!(words(&talk.items), [over, "a", pays, "b", "c"]);
+        talk.take(&limit(true));
+        talk.take(&ends("r3"));
+        assert_eq!(talk.items.len(), 6);
+        assert_eq!(talk.trouble(), None);
     }
 
     #[test]
@@ -1245,20 +1544,20 @@ mod tests {
             shown,
             [
                 "> [/compact]",
-                "! compaction_failed: No messages to compact",
+                r#"! コンテキストを圧縮できませんでした。 Some("No messages to compact")"#,
                 "> まえ",
                 "> [/compact] 名前を残して",
                 "compacted Some(4219)",
                 "> [/compact]",
-                "! compaction_failed: Not enough messages to compact.",
+                r#"! コンテキストを圧縮できませんでした。 Some("Not enough messages to compact.")"#,
                 "> つづき",
                 "> [/compact]",
-                "! compaction_failed: API Error: 400 bad thing",
+                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
                 // The plan is used up, and then what was paid for besides.
                 "> [/compact]",
-                "! usage_limit_reached: You've hit your 5-hour limit · resets 8:43am (UTC)",
+                "! Claude のプランの上限に達しました。 None",
                 "> [/compact]",
-                "! usage_limit_reached: You're out of usage credits · resets 8:43am (UTC)",
+                "! Claude のプランの上限に達しました。 None",
                 // It was stopped.
                 "> [/compact]",
                 "> MID 1",
@@ -1274,12 +1573,12 @@ mod tests {
                 "> 続く",
                 "> BIG 1",
                 "> 止まる",
-                "! compaction_failed: API Error: 400 bad thing",
+                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
                 "> 上限",
-                "! usage_limit_reached: You've hit your 5-hour limit · resets 8:43am (UTC)",
+                "! Claude のプランの上限に達しました。 None",
                 "> 長すぎる",
                 "compacted Some(4212)",
-                "! prompt_too_long: Prompt is too long",
+                r#"! Claude からエラーが返りました。 Some("Prompt is too long")"#,
                 "> おわり",
             ]
         );
@@ -1530,7 +1829,7 @@ mod tests {
         std::fs::write(&files[0], first.join("\n")).unwrap();
         std::fs::write(&files[1], say("4", &merged, r#""a\nb\nc""#)).unwrap();
         assert_eq!(
-            words(&Conversation::kept(&files.map(Some)).unwrap().items),
+            words(&Conversation::kept(&files.map(Some), false).unwrap().items),
             ["> a", "> b|c", "> a|b", "> c"]
         );
     }

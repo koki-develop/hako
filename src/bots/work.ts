@@ -1,6 +1,6 @@
 // What a Bot is doing while it says nothing.
 
-import type { Item, Tool } from "./backend";
+import type { Item, Tool, What } from "./backend";
 import type { Talk } from "./talk";
 
 // From how many seconds on it is said how long it takes.
@@ -26,10 +26,11 @@ export function workOf(talk: Talk, atWork: boolean): Work | null {
     return began && Math.max(began, wentOn);
   };
   const last: Item | undefined = items[items.length - 1];
-  const asked = last?.what.type === "said";
+  const isAsked = ({ type }: What) => type === "said" || type === "told";
+  const asked = last !== undefined && isAsked(last.what);
   for (let at = items.length - 1; at >= 0; at--) {
     const { id, at: since, what } = items[at];
-    if (what.type === "said") break;
+    if (isAsked(what)) break;
     if (what.type === "step" && what.end === null) {
       return {
         id,

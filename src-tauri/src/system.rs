@@ -11,6 +11,8 @@ use tauri::AppHandle;
 
 #[cfg(target_os = "macos")]
 pub use platform::listed;
+#[cfg(feature = "bots")]
+pub use platform::open_file;
 pub use platform::{open_address, version};
 
 /// Does `work` on the main thread and waits for it, or gives nothing when Hako is

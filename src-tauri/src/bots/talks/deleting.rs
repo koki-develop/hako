@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io;
+use std::iter;
 use std::path::Path;
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -17,7 +18,7 @@ use std::time::Duration;
 use hako_runner::keep;
 use hako_runner::messages::{Ask, Event, Numbered, What, Worker};
 
-use super::{Talks, Told, notices, request, row};
+use super::{Talks, Told, bot_of, notices, request, row};
 
 /// How long to wait for all to stop. Hako Bots kills what does not within some seconds.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -70,12 +71,13 @@ impl Talks {
             };
             all.deleting.insert(id.into(), going);
             // The Hako before can have left one of what it said.
-            let none = || notices::Told::Over(vec![notices::of_words(id)]);
-            let talk = all.talks.remove(id);
-            (self.0.notify)(talk.map_or_else(none, |talk| talk.all_seen(&[])));
-            if all.view.shows(id) {
-                all.view.open = None;
-            }
+            let listed = all.list.remove(id);
+            let asks = listed.iter().flat_map(|listed| listed.news.asks());
+            let asks = asks.map(|asks| notices::of_question(id, asks));
+            let over = iter::once(notices::of_words(id)).chain(asks).collect();
+            (self.0.notify)(notices::Told::Over(over));
+            all.talks.retain(|of, _| bot_of(of) != id);
+            all.view.open.take_if(|open| bot_of(open) == id);
             (self.0.tell)(id, Told::Gone);
         }
         let deleted = self
@@ -91,7 +93,10 @@ impl Talks {
             }
             if let Ok(bot) = self.bot(id) {
                 let all = self.lock();
-                let row = all.talks.get(id).map_or(row(&bot), |talk| talk.row.clone());
+                let row = all
+                    .list
+                    .get(id)
+                    .map_or(row(&bot), |listed| listed.row.clone());
                 (self.0.tell)(id, Told::Row(row));
             }
         }

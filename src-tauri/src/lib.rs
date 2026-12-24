@@ -211,6 +211,8 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::open_bot,
             #[cfg(feature = "bots")]
+            bots::screen::expand_bot,
+            #[cfg(feature = "bots")]
             bots::screen::make_bot,
             #[cfg(feature = "bots")]
             bots::screen::rename_bot,
@@ -236,6 +238,10 @@ pub fn run() {
             bots::screen::stop_bot,
             #[cfg(feature = "bots")]
             bots::screen::read_queue_now,
+            #[cfg(feature = "bots")]
+            bots::screen::go_on_with_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::open_settings_of_bot,
             #[cfg(feature = "bots")]
             bots::screen::take_out_of_queue,
             #[cfg(feature = "bots")]

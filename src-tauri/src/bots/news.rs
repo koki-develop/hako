@@ -6,11 +6,12 @@
 pub struct News {
     /// Up to which of its words ([`Now::words`]) the user knows them.
     known: usize,
-    /// The IDs of what it, or a worker of it, waited for an answer to.
-    asks: Vec<String>,
-    at_work: bool,
-    /// Whether the user stopped it, and so waits for nothing more of it.
-    stopped: bool,
+    /// Whether it said something else that the user has not seen, or broke off.
+    unread: bool,
+    /// The IDs of what it, or a worker of it, waited for an answer to, and whether the
+    /// user saw it.
+    asks: Vec<(String, bool)>,
+    failed: bool,
 }
 
 /// What there is of the Bot now.
@@ -20,10 +21,14 @@ pub struct Now {
     /// Also while it waits for an answer.
     pub at_work: bool,
     pub failed: bool,
+    /// Whether the user stopped it since it was last at work, and so waits for nothing
+    /// more of it.
+    pub stopped: bool,
     /// How often it said something that there is to read.
     pub words: usize,
-    /// The IDs of what it, or a worker of it, waits for an answer to.
-    pub asks: Vec<String>,
+    /// The IDs of what it, or a worker of it, waits for an answer to, and whether the
+    /// user looks at that.
+    pub asks: Vec<(String, bool)>,
 }
 
 /// What came since the last look.
@@ -31,72 +36,75 @@ pub struct Now {
 pub struct Came {
     /// It is done, and said this much that the user did not see.
     pub said: usize,
-    /// It ended while it was at work.
+    /// It cannot go on, or ended while it was at work.
     pub broke_off: bool,
     /// The IDs of what now waits for an answer and the user did not see.
     pub asks: Vec<String>,
-    /// The ones of what does not any more.
+    /// Whether the user saw what it said, or why it broke off.
+    pub seen: bool,
+    /// The IDs of what the user saw now, or what waits for no answer any more.
     pub over: Vec<String>,
-}
-
-impl Came {
-    /// Whether there is something new.
-    pub fn is_any(&self) -> bool {
-        self.said > 0 || self.broke_off || !self.asks.is_empty()
-    }
 }
 
 impl News {
     /// Of a Bot that said this much in the conversations before.
-    pub fn new(words: usize) -> News {
+    pub fn new(words: usize, unread: bool) -> News {
         News {
             known: words,
+            unread,
             ..News::default()
         }
     }
 
-    /// The user stops the Bot.
-    pub fn stop(&mut self) {
-        self.stopped = true;
+    /// The user goes elsewhere, and is to come back to what still waits for an answer.
+    pub fn leave(&mut self) {
+        for (_, seen) in &mut self.asks {
+            *seen = false;
+        }
     }
 
-    /// The Bot goes on with something else that the user said.
-    pub fn go_on(&mut self) {
-        self.stopped = false;
+    /// Whether there is something that the user did not see, as of the last look.
+    pub fn is_any(&self) -> bool {
+        self.unread || self.asks().next().is_some()
     }
 
-    /// The IDs of what waits for an answer, as of the last look.
-    pub fn asks(&self) -> &[String] {
-        &self.asks
+    /// The IDs of what waits for an answer and the user did not see, as of the last look.
+    pub fn asks(&self) -> impl Iterator<Item = &str> {
+        let unseen = self.asks.iter().filter(|(_, seen)| !seen);
+        unseen.map(|(id, _)| id.as_str())
     }
 
     /// Looks what came. While the Bot is at work there is more to come, and what it says
-    /// until then is not new yet.
+    /// until then is not new yet. What was answered is not new any more, wherever the user
+    /// did that.
     pub fn look(&mut self, now: Now) -> Came {
-        let not_in = |ids: &[String], others: &[String]| {
-            let ids = ids.iter().filter(|id| !others.contains(id));
-            ids.cloned().collect::<Vec<_>>()
-        };
-        let mut came = Came {
-            asks: not_in(&now.asks, &self.asks),
-            over: not_in(&self.asks, &now.asks),
-            ..Came::default()
-        };
-        self.asks = now.asks;
-        let was_at_work = std::mem::replace(&mut self.at_work, now.at_work);
+        let mut came = Came::default();
+        let before = std::mem::replace(&mut self.asks, now.asks);
+        for (id, seen) in &mut self.asks {
+            match before.iter().find(|(asked, _)| asked == id) {
+                Some((_, was_seen)) => *seen |= was_seen,
+                None if !*seen => came.asks.push(id.clone()),
+                None => {}
+            }
+        }
+        for (id, was_seen) in before {
+            if !was_seen && !self.asks().any(|asks| asks == id) {
+                came.over.push(id);
+            }
+        }
+        let broke_off = now.failed && !std::mem::replace(&mut self.failed, now.failed);
         if now.seen {
             self.known = now.words;
-            came.asks.clear();
+            came.seen = std::mem::take(&mut self.unread);
         }
-        if now.at_work {
-            return came;
+        if !now.at_work {
+            let known = std::mem::replace(&mut self.known, now.words);
+            if !now.seen && !now.stopped {
+                came.said = now.words.saturating_sub(known);
+                came.broke_off = broke_off;
+            }
         }
-        let known = std::mem::replace(&mut self.known, now.words);
-        let stopped = std::mem::take(&mut self.stopped);
-        if !now.seen && !stopped {
-            came.said = now.words.saturating_sub(known);
-            came.broke_off = was_at_work && now.failed;
-        }
+        self.unread |= came.said > 0 || came.broke_off;
         came
     }
 }
