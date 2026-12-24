@@ -21,7 +21,7 @@ use tauri::{
 };
 
 use crate::permissions::steps;
-use crate::{displays, launcher, placement, switcher};
+use crate::{displays, launcher, placement, switcher, toast};
 use opening::{Ask, Opening, Openings};
 pub use platform::once_drawn;
 
@@ -240,13 +240,14 @@ fn any_ordinary<'a>(labels: impl IntoIterator<Item = &'a String>) -> bool {
     labels.into_iter().any(|label| is_ordinary(label))
 }
 
-/// Neither the launcher, the list to switch between windows nor the steps beside System
-/// Settings are.
+/// Neither the launcher, the list to switch between windows, the notice that something was
+/// copied nor the steps beside System Settings are.
 fn is_ordinary(label: &str) -> bool {
     ![
         launcher::WINDOW_LABEL,
         switcher::WINDOW_LABEL,
         steps::WINDOW_LABEL,
+        toast::WINDOW_LABEL,
     ]
     .contains(&label)
 }
@@ -262,7 +263,7 @@ mod tests {
     #[test]
     fn the_launcher_alone_is_no_open_window() {
         assert!(!open(&["launcher"]));
-        assert!(!open(&["launcher", "switcher", "steps"]));
+        assert!(!open(&["launcher", "switcher", "steps", "toast"]));
     }
 
     #[test]

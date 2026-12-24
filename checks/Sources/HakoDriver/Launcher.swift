@@ -91,7 +91,8 @@ public enum Launcher {
 
     /// Where the window of the launcher is while it shows, in points from the top left
     /// of the screens. It is taller than the launcher while the actions show below that
-    /// (see `Accessibility.body`).
+    /// (see `Accessibility.body`). The page draws first and the window takes its size
+    /// after that, so wait for a size that has just changed.
     public static func frame(of hako: Hako) throws -> CGRect {
         guard let window = window(of: hako) else {
             throw CheckFailure("the launcher is not showing")

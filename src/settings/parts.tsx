@@ -3,11 +3,11 @@
 
 import { type ReactNode, useId, useRef } from "react";
 
-import { usedBy } from "../actions";
-import { AwaitedKeys } from "../AwaitedKeys";
 import type { Action, Hotkeys, InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
+import { HotkeyText } from "../HotkeyText";
 import { useChoosing } from "../useChoosing";
+import { UsedBy } from "../UsedBy";
 import { useStopElsewhere } from "./useStopElsewhere";
 
 type PageProps = {
@@ -237,29 +237,13 @@ export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: H
   );
 }
 
-// What a hotkey says in its row.
-export function HotkeyText({ choosing, hotkey }: { choosing: boolean; hotkey?: string | null }) {
-  return choosing ? <AwaitedKeys /> : (hotkey ?? "なし");
-}
-
 // Says why the keys that were pressed did not become the hotkey, and offers to take
 // them where they can be. Return does it too, so Tab goes by the button.
 export function InUseLine({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
-  const [before, by, after] = usedBy(inUse);
   return (
     <span className="in-use">
-      <span className="used-by" role="alert">
-        {/* In one piece, as assistive technology reads each text apart, unless the name can be
-            too long for the line. */}
-        {inUse.app === null ? (
-          before + by + after
-        ) : (
-          <>
-            <span>{before}</span>
-            <span className="used-by-name">{by}</span>
-            <span>{after}</span>
-          </>
-        )}
+      <span className="in-use-why" role="alert">
+        <UsedBy inUse={inUse} />
       </span>
       {inUse.replaceable && (
         <button type="button" tabIndex={-1} className="replace" onClick={onReplace}>
