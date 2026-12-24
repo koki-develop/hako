@@ -38,6 +38,12 @@ extension Checks {
             try await firstPress()
         }
 
+        @Test("the first Option+Tab chooses the window before, with the files of the app new")
+        func firstFresh() async throws {
+            try renewApp()
+            try await firstPress()
+        }
+
         @Test("the first Option+Tab chooses the window before, on a busy Mac")
         func firstBusy() async throws {
             let burners = try (0..<ProcessInfo.processInfo.activeProcessorCount * 2).map { _ in
@@ -58,6 +64,19 @@ extension Checks {
             try await firstPress()
         }
     }
+}
+
+/// Puts the same app there again as new files, as an update does.
+private func renewApp() throws {
+    try? Hako.killAll()
+    let place = try HakoApp.path()
+    let copy = place + ".copy"
+    let files = FileManager.default
+    if files.fileExists(atPath: copy) { try files.removeItem(atPath: copy) }
+    try files.copyItem(atPath: place, toPath: copy)
+    try files.removeItem(atPath: place)
+    try files.moveItem(atPath: copy, toPath: place)
+    say("--- the app is there as new files")
 }
 
 private func hold(_ name: String, _ value: String) throws {
