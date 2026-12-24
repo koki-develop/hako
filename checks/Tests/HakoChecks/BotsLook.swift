@@ -29,7 +29,7 @@ extension Checks {
             let server = try ModelServer(saying: "Fine.")
             try await server.start()
             defer { server.stop() }
-            let before: () async throws -> Void = { _ = try LookedAt(steps, server: server) }
+            let before: () async throws -> Void = { _ = try LookedAt(stepsBefore, server: server) }
             try await withHako(japanese + ["--login"], before: before) { hako in
                 try await listens(hako)
                 try await open(hako)
@@ -95,7 +95,7 @@ private func both(_ name: String, _ hako: Hako) async throws {
     try await Task.sleep(for: .seconds(1))
 }
 
-private let steps = [
+private let stepsBefore = [
     LookedAt.Talk(
         "Hako",
         turns: [
