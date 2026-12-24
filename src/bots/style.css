@@ -474,7 +474,7 @@ th {
   white-space: nowrap;
 }
 
-.column > .compacted {
+.column > .steps.compacted {
   margin: 20px 0 22px;
 }
 
