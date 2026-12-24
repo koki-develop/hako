@@ -39,14 +39,15 @@ extension Checks {
                         try BotsWindow.close(hako)
                         let answer = "カバレッジは100%です。"
                         try await waitNotice(answer, hako)
+                        let lists = try Record.count("rebuilt the list of apps")
                         try await pressNotice(answer, hako)
-                        // macOS asks Hako to open again too, which shows it otherwise.
-                        try await holds(
-                            "the launcher stays away", in: hako, for: .seconds(1),
-                            every: .milliseconds(10)
-                        ) { Launcher.windows(of: hako).isEmpty }
                         try await BotsWindow.waitInFront(
                             hako, "a press on the notice opens the window")
+                        // macOS asks Hako to open again too. The launcher would be gone at
+                        // once, but it brings the list of the apps up to date as it shows.
+                        try check(
+                            try Record.count("rebuilt the list of apps") == lists,
+                            "the launcher stays away")
                         try await waitText("again", hako, "it shows the conversation")
 
                         try await say("make a file", hako)
