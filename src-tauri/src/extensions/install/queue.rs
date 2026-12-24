@@ -63,6 +63,11 @@ impl<A> Queue<A> {
         }
     }
 
+    /// Whether it is the turn of a file.
+    pub fn is_busy(&self) -> bool {
+        !matches!(self.turn, Turn::Nobodys)
+    }
+
     /// The user answered, and it is the turn of the next.
     pub fn answered(&mut self) {
         self.turn = Turn::Nobodys;
@@ -98,12 +103,15 @@ mod tests {
         let mut queue = Queue::default();
         queue.start();
         queue.add(files(&["a", "b"]));
+        assert!(!queue.is_busy());
         assert_eq!(queue.next(), Some(PathBuf::from("a")));
         assert_eq!(queue.next(), None, "while it is looked at");
+        assert!(queue.is_busy());
         assert_eq!(queue.asked(), None);
         queue.ask("about a");
         assert_eq!(queue.asked(), Some(&"about a"));
         assert_eq!(queue.next(), None, "while it is asked about");
+        assert!(queue.is_busy());
         queue.add(files(&["c"]));
 
         queue.answered();
@@ -113,5 +121,6 @@ mod tests {
         assert_eq!(queue.next(), Some(PathBuf::from("c")));
         queue.answered();
         assert_eq!(queue.next(), None);
+        assert!(!queue.is_busy());
     }
 }

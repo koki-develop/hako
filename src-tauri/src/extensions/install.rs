@@ -81,6 +81,11 @@ pub fn start(app: &AppHandle) -> bool {
     waits
 }
 
+/// Whether an extension is unpacked, asked about or installed.
+pub fn is_busy(app: &AppHandle) -> bool {
+    queue(app).is_busy()
+}
+
 /// Asks about the next file, if there is one and none is asked about.
 fn go_on(app: &AppHandle) {
     let Some(file) = queue(app).next() else {
@@ -247,6 +252,11 @@ fn put(
     trash: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<Put, String> {
     let place = folder.join(&extension.name);
+    // The one before does not go for one that is gone itself, as when the user removed it
+    // while they were asked.
+    if !is_there(&extension.folder) {
+        return Err("what was unpacked is gone".to_owned());
+    }
     let put = if is_there(&place) {
         trash(&place)?;
         Put::Replaced
@@ -318,6 +328,19 @@ mod tests {
         fs::write(folder.join("npm/old"), "").unwrap();
         assert_eq!(put(&extension, folder.path(), refuse), Err("no".to_owned()));
         assert!(folder.join("npm/old").exists() && !folder.join("npm/new").exists());
+    }
+
+    #[test]
+    fn leaves_the_one_that_is_there_when_nothing_can_take_its_place() {
+        let folder = Folder::new();
+        let extension = unpacked(folder.path());
+        fs::create_dir(folder.join("npm")).unwrap();
+        clear(folder.path()).unwrap();
+        let result = put(&extension, folder.path(), |_| {
+            panic!("it went to the Trash")
+        });
+        assert!(result.unwrap_err().contains("gone"));
+        assert!(folder.join("npm").exists());
     }
 
     #[test]
