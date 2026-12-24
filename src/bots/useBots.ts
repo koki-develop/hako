@@ -6,12 +6,14 @@ import {
   botsInFront,
   earlierWithBot,
   followBots,
+  keepChoosing,
   keepDraft,
   type News,
   openBot,
   type Row,
   sayToBot,
 } from "./backend";
+import type { Asked } from "./choosing";
 import { type Talk, told, withEarlier } from "./talk";
 
 // How long what Claude writes is gathered before it is drawn, in milliseconds: about as
@@ -24,11 +26,15 @@ export type BotsNow = {
   talk: Talk | null;
   // What is written to each Bot and not sent.
   drafts: Record<string, string>;
+  // What is chosen of what they ask, by the IDs of the items.
+  choosings: Record<string, Asked>;
 };
+
+const NOTHING: BotsNow = { rows: [], open: null, talk: null, drafts: {}, choosings: {} };
 
 // The Bots as Rust tells of them, and what the user does with them.
 export function useBots() {
-  const [now, setNow] = useState<BotsNow>({ rows: [], open: null, talk: null, drafts: {} });
+  const [now, setNow] = useState(NOTHING);
 
   const open = useCallback(async (id: string) => {
     // What comes of the one before is of no use from here on.
@@ -53,13 +59,14 @@ export function useBots() {
         rows,
         open: first,
         drafts,
+        choosings,
       } = await followBots((news) => {
         waiting.push(news);
         if (!begun) return;
         if (!onlyWrites(news)) draw();
         else timer ??= setTimeout(draw, GATHERED);
       });
-      setNow((now) => ({ ...now, rows, drafts }));
+      setNow((now) => ({ ...now, rows, drafts, choosings }));
       begun = true;
       draw();
       if (first !== null) await open(first);
@@ -102,6 +109,11 @@ export function useBots() {
     void keepDraft(id, text);
   }, []);
 
+  const choose = useCallback((item: string, asked: Asked) => {
+    setNow((now) => ({ ...now, choosings: { ...now.choosings, [item]: asked } }));
+    void keepChoosing(item, asked);
+  }, []);
+
   const say = useCallback(async (id: string, text: string, answers: boolean) => {
     const said = await sayToBot(id, text, answers);
     // Its box can be gone by now, and not empty itself.
@@ -113,7 +125,15 @@ export function useBots() {
     return said;
   }, []);
 
-  return { ...now, onOpen: open, onMore: more, onDraft: draft, onSay: say, onAnswer: answerBot };
+  return {
+    ...now,
+    onOpen: open,
+    onMore: more,
+    onDraft: draft,
+    onSay: say,
+    onAnswer: answerBot,
+    onChoosing: choose,
+  };
 }
 
 function onlyWrites(news: News): boolean {

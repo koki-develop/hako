@@ -368,6 +368,8 @@ pub enum PlanReply {
     /// The user said something in the place of an answer.
     Replied,
     Stopped,
+    /// Nobody was asked, as Claude was not to go ahead with one.
+    Failed,
 }
 
 /// The plan of a `tool_use` of [`PLAN`].
@@ -384,6 +386,7 @@ pub fn plan_reply(line: &Line, result: &Block) -> PlanReply {
     match outcome(line, result) {
         Outcome::Done => PlanReply::Approved,
         Outcome::Refused if !is_stop => PlanReply::Replied,
+        Outcome::Failed => PlanReply::Failed,
         _ => PlanReply::Stopped,
     }
 }

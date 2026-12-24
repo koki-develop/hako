@@ -165,6 +165,7 @@ struct Hako {
     items: Vec<Item>,
     state: State,
     is_writing: bool,
+    asking: Vec<WorkerAsks>,
     queue: Vec<Text>,
     returned: Vec<String>,
     runs: Runs,
@@ -205,6 +206,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         items: Vec::new(),
         state: State::Preparing,
         is_writing: false,
+        asking: Vec::new(),
         queue: Vec::new(),
         returned: Vec::new(),
         runs: Runs::default(),
@@ -239,7 +241,8 @@ impl Hako {
     /// Takes in the next thing it is told.
     fn hears(&mut self) {
         match self.told.recv_timeout(LIMIT).unwrap() {
-            Told::Row(_) | Told::Asking(_) => {}
+            Told::Row(_) => {}
+            Told::Asking(asking) => self.asking = asking,
             Told::Opened { items, .. } => self.items = items,
             Told::Now(state) => self.state = state,
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
@@ -417,7 +420,7 @@ fn waits_for_what_the_user_answers() {
     let asked = questions.lock().unwrap().len();
     hako.reply("あとで");
     assert!(!file.exists());
-    // It is told once, with what became of the command.
+    // At once, with what became of the command.
     let after = questions.lock().unwrap()[asked..].to_vec();
     assert!(after[0].contains("Follow it.") && after[0].contains("あとで"));
 
@@ -449,6 +452,10 @@ fn waits_for_what_the_user_answers() {
     hako.send(&choose("another?"));
     hako.until_idle_or_asks().unwrap();
     hako.reply("先に");
+    hako.send(&choose("one to stop?"));
+    hako.until_idle_or_asks().unwrap();
+    hako.talks.stop(&bot).unwrap();
+    hako.until_idle();
     let shown: Vec<_> = hako.shown();
     let shown: Vec<_> = shown[9..]
         .iter()
@@ -461,9 +468,51 @@ fn waits_for_what_the_user_answers() {
             "fine",
             "Some(Skipped)",
             "先に",
-            "fine"
+            "fine",
+            "Some(Skipped)"
         ]
     );
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn what_was_never_answered_was_not_done_when_it_is_stopped_or_hako_quits() {
+    let (folder, _, _, bot, claude_code) = ready();
+    settings(&folder, &json!({"permissions": {"ask": ["Bash(touch *)"]}}));
+    let mut first = hako(&folder, &bot, &claude_code);
+    let file = folder.join("file");
+    let asks = |hako: &mut Hako, more: &str| {
+        let input = json!({"command": format!("touch {}{more}", file.display())});
+        hako.send(&format!("use Bash {input}"));
+        hako.until_idle_or_asks().unwrap();
+    };
+    asks(&mut first, "");
+    first.send("next");
+    first.until(|hako| hako.queue.len() == 1);
+    first.talks.stop(&bot).unwrap();
+    first.until_idle();
+    first.until(|hako| hako.returned == ["next"]);
+    assert_eq!(first.shown()[1..], ["Refused"]);
+
+    asks(&mut first, " ");
+    // It writes what was said to its file a moment later.
+    thread::sleep(Duration::from_millis(500));
+    first.quit();
+    let shown = |hako: &Hako| {
+        let shown = hako.shown().into_iter();
+        shown.filter(|text| !text.starts_with("use ")).collect()
+    };
+    let mut next = hako(&folder, &bot, &claude_code);
+    let mut expected = vec!["Refused", "Refused"];
+    let is: Vec<_> = shown(&next);
+    assert_eq!(is, expected);
+    next.say("x");
+    next.quit();
+    let next = hako(&folder, &bot, &claude_code);
+    expected.extend(["x", "fine"]);
+    let is: Vec<_> = shown(&next);
+    assert_eq!(is, expected);
+    assert!(!file.exists());
 }
 
 /// Which wakes it up once the worker is done.
@@ -496,6 +545,47 @@ fn has_a_worker_work_and_is_told_what_it_said() {
     while !bots.all().unwrap().unwrap()[0].workers.iter().any(is_done) {
         assert!(since.elapsed() < LIMIT);
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    settings(&folder, &json!({"permissions": {"ask": ["Bash(touch *)"]}}));
+    fs::create_dir(folder.join("a")).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    for (name, answer) in [("yes", Answer::Yes), ("refused", Answer::No)] {
+        let file = folder.join(name);
+        let input = json!({"command": format!("touch {}", file.display())});
+        let prompt = format!("use Bash {input}");
+        let task = json!({"title": name, "folder": folder.join("a"), "prompt": prompt});
+        hako.send(&format!("use mcp__hako__start_worker {task}"));
+        hako.until(|hako| !hako.asking.is_empty());
+        let asks = hako.asking[0].clone();
+        assert_eq!(
+            (asks.title.as_str(), &asks.question.about),
+            (name, &About::Run)
+        );
+        assert!(!file.exists());
+        hako.talks.answer(&asks.worker, &asks.question.id, &answer);
+        hako.until(|hako| hako.asking.is_empty());
+
+        // The Bot hears of it.
+        let state = match answer {
+            Answer::Yes => "done",
+            _ => "not allowed by the user",
+        };
+        let since = Instant::now();
+        let is_told = |question: &String| {
+            question.contains(&format!("title=\\\"{name}\\\"")) && question.contains(state)
+        };
+        while !questions.lock().unwrap().iter().any(is_told) {
+            assert!(since.elapsed() < LIMIT, "{state}");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(file.exists(), answer == Answer::Yes);
+        hako.until_idle();
     }
 }
 

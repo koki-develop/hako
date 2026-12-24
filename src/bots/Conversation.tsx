@@ -18,12 +18,11 @@ import {
   type Answer,
   type Item,
   outputOfStep,
-  type Choice,
   type Part,
   type Question,
   type WorkerAsks,
 } from "./backend";
-import { answersOf, type Choosing } from "./choosing";
+import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
@@ -39,8 +38,6 @@ const NEAR = 4;
 const ABOVE = 600;
 // How much shows above a question that is taller than the window, in pixels.
 const OVER = 64;
-
-export type Asked = { questions: Choice[]; choosing: Choosing };
 
 type ConversationProps = {
   talk: Talk;
@@ -167,7 +164,9 @@ export function Conversation({
   };
 
   const asking = [...(question ? [question] : []), ...talk.asking.map(({ question }) => question)];
-  const order = asking.map(({ id }) => id).join();
+  const chosen = question ? choosings[question.item ?? question.id]?.choosing : undefined;
+  // Another page is not as high.
+  const order = [...asking.map(({ id }) => id), chosen?.page].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const work = workOf(talk, atWork);
   return (
@@ -206,7 +205,7 @@ export function Conversation({
           </div>
         )}
         {work && <Working work={work} />}
-        {order !== "" && (
+        {asking.length > 0 && (
           <div className="asked" ref={frames}>
             {question && (
               <Asking
@@ -214,7 +213,7 @@ export function Conversation({
                 question={question}
                 order={order}
                 onAnswer={(answer) => onAnswer(talk.bot, question.id, answer)}
-                choosing={choosings[question.item ?? question.id]?.choosing}
+                choosing={chosen}
                 onChoosing={(choosing) => onChoosing(question, choosing)}
                 onRevise={() => onRevise(question.id)}
                 onBack={onBack}
@@ -234,7 +233,8 @@ export function Conversation({
         )}
       </div>
       <ReadOut text={plain(lastAnswer(talk.items))} />
-      <ReadOut text={question ? sentence(question.about) : waits(talk.asking)} />
+      <ReadOut text={question ? sentence(question.about) : ""} />
+      <ReadOut text={waits(talk.asking)} />
     </div>
   );
 }
