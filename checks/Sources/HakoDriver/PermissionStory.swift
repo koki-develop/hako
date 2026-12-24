@@ -46,7 +46,7 @@ extension Permission {
                     answers.append("\(entry.value(of: "authValue")) at \(entry.time)")
                 } else if entry.says("Update Access Record: \(service) for \(hako) ") {
                     changes.append(entry.time)
-                } else if entry.says("function=TCCAccessSetInternal") {
+                } else if entry.says("REQUEST:"), entry.says("function=TCCAccessSetInternal") {
                     writers.insert(process(entry.value(of: "sender_pid")))
                 }
             }
