@@ -15,6 +15,7 @@ const YEAR: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 /// The conversations to keep, by their IDs in Claude Code, and the folder that it
 /// has them in.
+/// There is nobody to tell when it fails, and it is tried again after the next answer.
 #[derive(Clone, Default)]
 pub struct Keeper(Arc<Mutex<HashMap<String, PathBuf>>>);
 
@@ -22,13 +23,13 @@ impl Keeper {
     /// Also from now on.
     pub fn keep(&self, logs: &Path, session: &str) {
         self.lock().insert(session.into(), logs.into());
-        keep(logs, session);
+        let _ = keep(logs, session);
     }
 
     /// Once no Claude Code runs any more, which can still write as it ends.
     pub fn keep_all(&self) {
         for (session, logs) in self.lock().iter() {
-            keep(logs, session);
+            let _ = keep(logs, session);
         }
     }
 
@@ -37,14 +38,12 @@ impl Keeper {
     }
 }
 
-/// There is nobody to tell when it fails, and it is tried again after the next
-/// answer. A conversation in which nothing was said yet has no file.
-fn keep(logs: &Path, session: &str) {
-    let _ = find(logs, session).and_then(|file| {
-        file.map_or(Ok(()), |file| {
-            File::open(file)?.set_modified(SystemTime::now() + YEAR)
-        })
-    });
+/// Keeps a conversation, until something is said in it. One in which nothing was said yet
+/// has no file.
+pub fn keep(logs: &Path, session: &str) -> io::Result<()> {
+    find(logs, session)?.map_or(Ok(()), |file| {
+        File::open(file)?.set_modified(SystemTime::now() + YEAR)
+    })
 }
 
 /// The file that Claude Code keeps a conversation in, if there is one. There is a
