@@ -51,9 +51,9 @@ extension Checks {
         @Test("the window shows with all of it from the first frame")
         func firstShown() async throws {
             let look = MacLook(.dark, .white, reduceMotion: false)
-            // The film has the desktop as it was before and after Hako runs too.
-            var (from, to) = (0.0, 0.0)
-            let looks = try await ShowLook.film {
+            // The film begins before Hako runs, with the desktop as it was.
+            var from = 0.0
+            let looks = try await ShowLook.film { film in
                 var frame = CGRect.zero
                 try await withHako(
                     japanese, first: true, look: look, start: .opened,
@@ -62,10 +62,10 @@ extension Checks {
                     try await WelcomeWindow.waitInFront(hako, "the window shows")
                     try await pause(.seconds(2), while: "the window settles")
                     frame = try WelcomeWindow.frame(of: hako)
-                    to = Frame.now()
+                    film.end()
                 }
                 return frame
-            }.filter { (from..<to).contains($0.time) }
+            }.filter { $0.time >= from }
             try await judge(FirstShowVerdict(looks), of: "the welcome")
         }
 
