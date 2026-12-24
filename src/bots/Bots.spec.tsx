@@ -275,6 +275,10 @@ test("does not send what comes back with the second press of the button", async 
   fireEvent.click(send(), { detail: 0 });
   await settle();
   expect(callsOf("say_to_bot")).toEqual([]);
+  // The box has the keyboard by now.
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([]);
   await write("二");
   fireEvent.click(send(), { detail: 0 });
   await settle();
@@ -286,6 +290,19 @@ test("a press beside the text gives the box the keyboard", async () => {
   await now({ type: "working" }, true);
   document.querySelector<HTMLElement>(".conversation")!.focus();
   fireEvent.mouseDown(document.querySelector(".controls")!);
+  expect(document.activeElement).toBe(box());
+  await queued("一");
+  document.querySelector<HTMLElement>(".conversation")!.focus();
+  fireEvent.mouseDown(screen.getByText("送信待ち"));
+  expect(document.activeElement).toBe(box());
+});
+
+test("the box has the keyboard after the button was pressed with it", async () => {
+  await start();
+  await write("一");
+  send().focus();
+  fireEvent.click(send(), { detail: 0 });
+  await settle();
   expect(document.activeElement).toBe(box());
 });
 
@@ -329,6 +346,35 @@ test("shows the queue, has it read, and takes one out", async () => {
   await settle();
   expect(callsOf("read_queue_now")).toHaveLength(2);
   expect(callsOf("say_to_bot")).toEqual([]);
+});
+
+test("takes one out of the queue with a double click, and not the next one", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  await queued("一", "二");
+  for (const name of ["取り下げる", "入力欄に戻す"]) {
+    const [button, next] = screen.getAllByRole("button", { name });
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(next, { detail: 2 });
+  }
+  await settle();
+  expect(callsOf("take_out_of_queue").map(({ said }) => said)).toEqual(["id-一", "id-一"]);
+});
+
+test("has back all that was not sent, also at the same moment", async () => {
+  const replies: ((said: boolean) => void)[] = [];
+  await start();
+  for (const text of ["一", "二"]) {
+    takes = new Promise((resolve) => replies.push(resolve));
+    await write(text);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await settle();
+  }
+  replies.forEach((reply) => reply(false));
+  await settle();
+  expect(lines()).toHaveLength(2);
+  expect(lines()).toEqual(expect.arrayContaining(["一", "二"]));
+  expect(callsOf("keep_draft").every(({ took }) => took === null)).toBe(true);
 });
 
 test("puts what comes back above what is written, once", async () => {
@@ -425,6 +471,17 @@ test("the queue can be used with the keyboard alone", async () => {
   expect(callsOf("read_queue_now")).toHaveLength(1);
   await queued();
   expect(document.activeElement).toBe(box());
+
+  // VoiceOver can go to a button in a text, and presses that then.
+  await queued("三");
+  const drop = screen.getByRole("button", { name: "取り下げる" });
+  drop.focus();
+  await settle();
+  expect(document.activeElement).toBe(drop);
+  const asked = callsOf("take_out_of_queue").length;
+  expect(fireEvent.keyDown(drop, { key: "Enter" })).toBe(true);
+  await settle();
+  expect(callsOf("take_out_of_queue")).toHaveLength(asked);
 
   // The button goes away with the queue.
   await queued("四");
