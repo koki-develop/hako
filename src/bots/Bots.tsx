@@ -22,7 +22,7 @@ export function Bots() {
   const frame = useRef<HTMLFormElement>(null);
 
   const send = async (id: string, text: string) => {
-    const said = await onSay(id, text);
+    const said = await onSay(id, text, question !== null);
     if (said) setSent((sent) => sent + 1);
     return said;
   };

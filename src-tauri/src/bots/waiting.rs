@@ -1,0 +1,486 @@
+//! What the user said to a Bot and Claude Code did not read yet. It is read, or goes
+//! back to the box to write in, or the user drops it: none is lost, and none is said
+//! twice. No Tauri types.
+//!
+//! What is said while the Bot is at work is in the queue, which the window shows
+//! above the box, and becomes part of the conversation once it is read. Claude Code
+//! has a queue of its own and decides itself when it reads it. So each text is given
+//! to it at once, and it is asked for one that is to come back. Only its answer
+//! counts then: it says that it dropped one also when it had read it.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Default)]
+pub struct Waiting {
+    /// In the conversation already.
+    shown: Vec<Text>,
+    queue: Vec<Text>,
+    /// The IDs of those that the Claude Code that runs has.
+    given: HashSet<String>,
+    /// Whether the queue waits for the user: the Claude Code before ended, and the
+    /// user said nothing since. The Bot may only have been opened.
+    held: bool,
+    /// What Claude Code began to read since it last ended an answer.
+    begun: Vec<Text>,
+    asked: Vec<Asked>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Text {
+    pub id: String,
+    pub text: String,
+}
+
+/// What Claude Code was asked and did not answer yet.
+struct Asked {
+    request: String,
+    what: What,
+}
+
+enum What {
+    /// To stop, when these were not read.
+    Stop(Vec<String>),
+    /// For one text, which goes back to the box or is dropped.
+    One { id: String, back: bool },
+}
+
+/// What the user gets back.
+#[derive(Debug, Default, PartialEq)]
+pub struct Back {
+    /// All of it for the box, in the order it was said.
+    pub text: Option<String>,
+    /// The IDs of those that are no more in the conversation.
+    pub shown: Vec<String>,
+}
+
+impl Waiting {
+    /// What the window shows above the box.
+    pub fn queue(&self) -> &[Text] {
+        &self.queue
+    }
+
+    /// Whether Claude Code is about to read something.
+    pub fn is_any_next(&self) -> bool {
+        !self.shown.is_empty() || !self.held && !self.queue.is_empty()
+    }
+
+    /// The user says something. False when it is in the queue, and is not part of the
+    /// conversation yet.
+    pub fn say(&mut self, id: &str, text: &str, at_work: bool) -> bool {
+        self.held = false;
+        let is_shown = !at_work && self.queue.is_empty();
+        let to = if is_shown {
+            &mut self.shown
+        } else {
+            &mut self.queue
+        };
+        to.push(Text {
+            id: id.into(),
+            text: text.into(),
+        });
+        is_shown
+    }
+
+    /// The user wants the queue read.
+    pub fn go_on(&mut self) {
+        self.held = false;
+    }
+
+    /// What Claude Code is to be given now, in order.
+    pub fn give(&mut self) -> Vec<String> {
+        // What is in the conversation is said again in any case, and all after it.
+        self.held &= self.shown.is_empty();
+        let queue = if self.held { &[][..] } else { &self.queue };
+        let texts = self.shown.iter().chain(queue);
+        texts
+            .filter(|text| self.given.insert(text.id.clone()))
+            .map(|text| said(&text.id, &text.text))
+            .collect()
+    }
+
+    /// Claude Code reads the one with this ID. That is given when it is to be shown
+    /// in the conversation from now on.
+    pub fn began(&mut self, id: &str) -> Option<Text> {
+        if let Some(text) = take(&mut self.shown, id) {
+            self.begun.push(text);
+            return None;
+        }
+        let text = take(&mut self.queue, id)?;
+        self.begun.push(text.clone());
+        Some(text)
+    }
+
+    /// Everything goes back, as no Claude Code has it yet.
+    pub fn take_all(&mut self) -> Back {
+        let all = self.ids();
+        self.back(&all)
+    }
+
+    /// The line that stops Claude Code and has it give back what it did not read.
+    pub fn stop(&mut self, request: String) -> String {
+        let line = ask(
+            &request,
+            json!({"subtype": "interrupt", "cancel_queued": true}),
+        );
+        let what = What::Stop(self.ids());
+        self.asked.push(Asked { request, what });
+        line
+    }
+
+    /// Takes the one with this ID out of the queue, for the box or to drop it. When
+    /// Claude Code has it, this is the line that asks for it.
+    pub fn take_one(&mut self, id: &str, back: bool, request: String) -> (Option<String>, Back) {
+        if !self.queue.iter().any(|text| text.id == id) {
+            return (None, Back::default());
+        }
+        if !self.given.contains(id) {
+            return (None, self.one(id, back));
+        }
+        let line = json!({"subtype": "cancel_async_message", "message_uuid": id});
+        let line = ask(&request, line);
+        let id = id.into();
+        let what = What::One { id, back };
+        self.asked.push(Asked { request, what });
+        (Some(line), Back::default())
+    }
+
+    /// Claude Code answered the request with this ID.
+    pub fn answered(&mut self, request: &str, line: &str) -> Back {
+        #[derive(Deserialize)]
+        struct Line {
+            response: Response,
+        }
+        #[derive(Deserialize)]
+        struct Response {
+            response: Answer,
+        }
+        #[derive(Deserialize)]
+        struct Answer {
+            cancelled: Cancelled,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Cancelled {
+            These(Vec<String>),
+            One(bool),
+        }
+        let Some(at) = self.asked.iter().position(|asked| asked.request == request) else {
+            return Back::default();
+        };
+        let asked = self.asked.remove(at);
+        let answer = serde_json::from_str::<Line>(line);
+        match (
+            asked.what,
+            answer.map(|line| line.response.response.cancelled),
+        ) {
+            (What::Stop(before), Ok(Cancelled::These(cancelled))) => {
+                // It does not know of what it was not given.
+                let ours = before.into_iter().filter(|id| !self.given.contains(id));
+                let all: Vec<_> = cancelled.into_iter().chain(ours).collect();
+                self.back(&all)
+            }
+            (What::One { id, back }, Ok(Cancelled::One(true))) => self.one(&id, back),
+            _ => Back::default(),
+        }
+    }
+
+    /// Takes in a line of Claude Code, which can be the end of an answer. A hook of
+    /// the user can hold back what was said, and when it is stopped then, Claude
+    /// never gets that.
+    pub fn ended_one(&mut self, line: &str) -> Back {
+        #[derive(Deserialize)]
+        struct Line {
+            r#type: String,
+            terminal_reason: Option<String>,
+            num_turns: Option<u64>,
+        }
+        let line = serde_json::from_str::<Line>(line);
+        let Some(line) = line.ok().filter(|line| line.r#type == "result") else {
+            return Back::default();
+        };
+        let begun = std::mem::take(&mut self.begun);
+        let why = line.terminal_reason.unwrap_or_default();
+        if why.starts_with("aborted") && line.num_turns == Some(0) {
+            joined(begun)
+        } else {
+            Back::default()
+        }
+    }
+
+    /// There is no Claude Code any more. What it was asked for and did not answer is
+    /// done as if it had, and the rest waits for the next one.
+    pub fn ended(&mut self) -> Back {
+        let mut all = Vec::new();
+        for Asked { what, .. } in std::mem::take(&mut self.asked) {
+            match what {
+                What::Stop(ids) => all.extend(ids),
+                What::One { id, back: true } => all.push(id),
+                What::One { id, back: false } => drop(take(&mut self.queue, &id)),
+            }
+        }
+        self.begun.clear();
+        let back = self.back(&all);
+        self.given.clear();
+        self.held = true;
+        back
+    }
+
+    fn ids(&self) -> Vec<String> {
+        let texts = self.shown.iter().chain(&self.queue);
+        texts.map(|text| text.id.clone()).collect()
+    }
+
+    fn one(&mut self, id: &str, back: bool) -> Back {
+        let ids = [id.to_string()];
+        let taken = self.back(&ids);
+        if back { taken } else { Back::default() }
+    }
+
+    /// Takes the ones with these IDs out.
+    fn back(&mut self, ids: &[String]) -> Back {
+        let ids: HashSet<_> = ids.iter().collect();
+        let out = |texts: &mut Vec<Text>| -> Vec<Text> {
+            texts
+                .extract_if(.., |text| ids.contains(&text.id))
+                .collect()
+        };
+        let shown = out(&mut self.shown);
+        let queue = out(&mut self.queue);
+        let ids = shown.iter().map(|text| text.id.clone()).collect();
+        Back {
+            shown: ids,
+            ..joined([shown, queue].concat())
+        }
+    }
+}
+
+/// All of them, which were in the conversation.
+fn joined(texts: Vec<Text>) -> Back {
+    let shown = texts.iter().map(|text| text.id.clone()).collect();
+    let texts: Vec<_> = texts.into_iter().map(|text| text.text).collect();
+    Back {
+        text: (!texts.is_empty()).then(|| texts.join("\n")),
+        shown,
+    }
+}
+
+fn take(texts: &mut Vec<Text>, id: &str) -> Option<Text> {
+    let at = texts.iter().position(|text| text.id == id)?;
+    Some(texts.remove(at))
+}
+
+/// The line that has Claude Code read the queue at once, whatever it is doing. The
+/// documentation does not have `send_now`, so the tests with the real Claude Code
+/// (`talks/real.rs`) are what says that it is still there.
+pub fn read_now(request: &str) -> String {
+    ask(request, json!({"subtype": "interrupt", "send_now": true}))
+}
+
+fn ask(id: &str, request: Value) -> String {
+    json!({"type": "control_request", "request_id": id, "request": request}).to_string()
+}
+
+fn said(id: &str, text: &str) -> String {
+    json!({
+        "type": "user",
+        "uuid": id,
+        "message": { "role": "user", "content": text },
+        "parent_tool_use_id": null,
+        // Without it, it is not certain that a person said it.
+        "origin": { "kind": "human" },
+    })
+    .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With the first one in the conversation, and all of it given.
+    fn waiting(ids: &[&str]) -> Waiting {
+        let mut waiting = Waiting::default();
+        for id in ids {
+            say(&mut waiting, id);
+        }
+        waiting.give();
+        waiting
+    }
+
+    /// Each says its ID.
+    fn say(waiting: &mut Waiting, id: &str) -> bool {
+        let at_work = waiting.is_any_next();
+        waiting.say(id, id, at_work)
+    }
+
+    fn queue(waiting: &Waiting) -> Vec<&str> {
+        waiting.queue.iter().map(|text| text.id.as_str()).collect()
+    }
+
+    fn ids(lines: &[String]) -> Vec<String> {
+        let lines = lines.iter().map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(line["uuid"], line["message"]["content"]);
+            line["uuid"].as_str().unwrap().to_string()
+        });
+        lines.collect()
+    }
+
+    fn got(text: &str, shown: &[&str]) -> Back {
+        Back {
+            text: Some(text.into()),
+            shown: shown.iter().copied().map(String::from).collect(),
+        }
+    }
+
+    fn answer(cancelled: &Value) -> String {
+        json!({"type": "control_response", "response": {
+            "subtype": "success", "request_id": "r", "response": {"cancelled": cancelled},
+        }})
+        .to_string()
+    }
+
+    #[test]
+    fn what_is_said_while_the_bot_is_at_work_is_in_the_queue_until_it_is_read() {
+        let mut waiting = Waiting::default();
+        assert!(say(&mut waiting, "a"));
+        assert!(!say(&mut waiting, "b"));
+        assert!(!waiting.say("c", "c", true));
+        assert_eq!(ids(&waiting.give()), ["a", "b", "c"]);
+        assert_eq!(waiting.give(), [""; 0]);
+
+        assert_eq!(waiting.began("a"), None);
+        assert_eq!(waiting.began("b").unwrap().text, "b");
+        // Claude Code says so more than once.
+        assert_eq!(waiting.began("b"), None);
+        assert_eq!(queue(&waiting), ["c"]);
+        // One that is said when the Bot is done does not get ahead of the queue.
+        assert!(!waiting.say("d", "d", false));
+        assert_eq!(queue(&waiting), ["c", "d"]);
+        waiting.began("c");
+        waiting.began("d");
+        assert!(!waiting.is_any_next());
+    }
+
+    #[test]
+    fn a_stop_gives_back_what_was_not_read_in_the_order_it_was_said() {
+        let mut waiting = waiting(&["a", "b", "c", "d"]);
+        let line: Value = serde_json::from_str(&waiting.stop("r".into())).unwrap();
+        assert_eq!(line["request_id"], "r");
+        assert_eq!(line["request"]["cancel_queued"], true);
+        // Said and read after the stop.
+        say(&mut waiting, "e");
+        waiting.give();
+        assert!(waiting.began("b").is_some());
+        let back = waiting.answered("r", &answer(&json!(["d", "a", "c"])));
+        assert_eq!(back, got("a\nc\nd", &["a"]));
+        assert_eq!(queue(&waiting), ["e"]);
+        assert_eq!(
+            waiting.answered("r", &answer(&json!(["e"]))),
+            Back::default()
+        );
+    }
+
+    #[test]
+    fn a_stop_before_claude_code_runs_gives_all_back() {
+        let mut waiting = Waiting::default();
+        say(&mut waiting, "a");
+        say(&mut waiting, "b");
+        assert_eq!(waiting.take_all(), got("a\nb", &["a"]));
+        assert_eq!(waiting.take_all(), Back::default());
+    }
+
+    #[test]
+    fn one_of_the_queue_comes_back_or_is_dropped() {
+        for (back, expected) in [(true, got("b", &[])), (false, Back::default())] {
+            // Claude Code has it, and gives it back.
+            let mut waiting = waiting(&["a", "b", "c"]);
+            let (line, now) = waiting.take_one("b", back, "r".into());
+            let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            assert_eq!(line["request"]["message_uuid"], "b");
+            assert_eq!(now, Back::default());
+            assert_eq!(waiting.answered("r", &answer(&json!(true))), expected);
+            assert_eq!(queue(&waiting), ["c"]);
+
+            // It reads it already.
+            waiting.take_one("c", back, "r".into());
+            assert_eq!(
+                waiting.answered("r", &answer(&json!(false))),
+                Back::default()
+            );
+            assert!(waiting.began("c").is_some());
+
+            // It does not have it.
+            say(&mut waiting, "d");
+            assert_eq!(waiting.take_one("d", back, "r".into()).0, None);
+            assert_eq!(queue(&waiting), [""; 0]);
+        }
+        let mut waiting = waiting(&["a"]);
+        assert_eq!(
+            waiting.take_one("a", true, "r".into()),
+            (None, Back::default())
+        );
+    }
+
+    #[test]
+    fn what_was_asked_for_is_done_when_claude_code_ends_before_it_answers() {
+        let mut waiting = waiting(&["a", "b", "c", "d"]);
+        waiting.take_one("b", false, "r1".into());
+        waiting.take_one("d", true, "r2".into());
+        assert_eq!(waiting.ended(), got("d", &[]));
+        assert_eq!(queue(&waiting), ["c"]);
+
+        waiting.give();
+        waiting.stop("r3".into());
+        assert_eq!(waiting.ended(), got("a\nc", &["a"]));
+        assert!(!waiting.is_any_next());
+    }
+
+    #[test]
+    fn the_queue_waits_for_the_user_after_claude_code_ended() {
+        let after = |ids: &[&str]| {
+            let mut waiting = waiting(ids);
+            waiting.began("a");
+            assert_eq!(waiting.ended(), Back::default());
+            waiting
+        };
+        let mut waiting = after(&["a", "b"]);
+        assert!(!waiting.is_any_next());
+        assert_eq!(waiting.give(), [""; 0]);
+        waiting.go_on();
+        assert_eq!(ids(&waiting.give()), ["b"]);
+
+        let mut waiting = after(&["a", "b"]);
+        assert!(!waiting.say("c", "c", false));
+        assert_eq!(ids(&waiting.give()), ["b", "c"]);
+
+        // What is in the conversation is said again in any case.
+        let mut waiting = self::waiting(&["a", "b"]);
+        waiting.ended();
+        assert_eq!(ids(&waiting.give()), ["a", "b"]);
+    }
+
+    #[test]
+    fn what_a_hook_held_back_when_the_bot_was_stopped_comes_back() {
+        let ended = |why: &str, turns: u64| {
+            json!({"type": "result", "terminal_reason": why, "num_turns": turns}).to_string()
+        };
+        for (line, back) in [
+            (ended("aborted_streaming", 0), got("a\nb", &["a", "b"])),
+            (ended("aborted_streaming", 1), Back::default()),
+            // Such as a command of Claude Code itself.
+            (ended("completed", 0), Back::default()),
+        ] {
+            let mut waiting = waiting(&["a", "b"]);
+            waiting.began("a");
+            waiting.began("b");
+            assert_eq!(waiting.ended_one(&line), back);
+            assert_eq!(
+                waiting.ended_one(&ended("aborted_streaming", 0)),
+                Back::default()
+            );
+        }
+    }
+}

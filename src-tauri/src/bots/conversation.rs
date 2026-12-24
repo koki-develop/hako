@@ -246,6 +246,16 @@ impl Conversation {
         changes
     }
 
+    /// What the user said with these IDs never gets to Claude.
+    pub fn unsay(&mut self, ids: &[String]) -> Vec<Change> {
+        let mut changes = Vec::new();
+        for id in ids {
+            self.sent.remove(id);
+            self.remove(id, &mut changes);
+        }
+        changes
+    }
+
     /// Takes in the next line of Claude Code.
     pub fn take(&mut self, text: &str) -> Vec<Change> {
         let mut changes = Vec::new();
@@ -356,6 +366,7 @@ impl Conversation {
         // Whatever Claude Code says to Claude is a `user` too.
         if line.meta
             || line.summary
+            || line.no_command_ran
             || line
                 .origin
                 .as_ref()
@@ -1164,6 +1175,22 @@ mod tests {
             let (_, page) = followed([say("1", AT, &format!("{text:?}")).as_str()]);
             assert_eq!(words(&page), [format!("> {text}")]);
         }
+    }
+
+    #[test]
+    fn a_model_that_hako_set_is_not_what_the_user_says() {
+        let line = |id: &str, more: &str| {
+            let content = "<command-name>/model</command-name><command-args>opus</command-args>";
+            format!(
+                r#"{{"type":"user","uuid":"{id}",{AT}{more}"message":{{"content":"{content}"}}}}"#
+            )
+        };
+        let (_, page) = followed([
+            line("1", "").as_str(),
+            &line("2", r#""noCommandRan":true,"#),
+            r#"{"type":"user","uuid":"3","timestamp":"t","message":{"content":"<local-command-stdout>Set model to `opus`</local-command-stdout>"}}"#,
+        ]);
+        assert_eq!(words(&page), ["> [/model] opus"]);
     }
 
     #[test]

@@ -24,7 +24,8 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
     const answered = talk.state.type === "asks" ? Date.now() : talk.answered;
     return { ...talk, state: news.value, answered };
   }
-  return news.value.reduce(changed, talk);
+  if (news.type === "changed") return news.value.reduce(changed, talk);
+  return talk;
 }
 
 function changed(talk: Talk, change: Change): Talk {

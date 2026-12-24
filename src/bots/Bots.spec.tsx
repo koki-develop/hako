@@ -129,7 +129,7 @@ test("sends what is written with Return, and is empty then", async () => {
   expect(callsOf("keep_draft").pop()).toEqual({ id: "a", draft: "やあ\n\n元気？" });
   fireEvent.keyDown(box(), { key: "Enter" });
   await settle();
-  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "やあ\n\n元気？" }]);
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "やあ\n\n元気？", answers: false }]);
   expect(box().textContent).toBe("");
   expect(callsOf("keep_draft").pop()).toEqual({ id: "a", draft: null });
 });
@@ -159,7 +159,7 @@ test("sends with a Return that comes right after a conversion", async () => {
   expect(callsOf("say_to_bot")).toEqual([]);
   fireEvent.keyDown(box(), { key: "Enter" });
   await settle();
-  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "変換" }]);
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "変換", answers: false }]);
 });
 
 test("does not keep what was sent when another Bot is opened at once", async () => {
@@ -438,7 +438,7 @@ test("sends what is written in the place of an answer", async () => {
   await write("1 はやめて");
   fireEvent.click(send());
   await now({ type: "working" }, true);
-  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "1 はやめて" }]);
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "1 はやめて", answers: true }]);
   expect(screen.queryByRole("form")).toBeNull();
   expect(screen.queryByText("修正してほしいことを入力")).toBeNull();
 });

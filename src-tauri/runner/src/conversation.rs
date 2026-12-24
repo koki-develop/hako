@@ -5,11 +5,14 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::claude::{self, Says, State};
+use crate::claude::{self, Runs, Says, State};
 use crate::keep::Keeper;
 use crate::kept::Kept;
-use crate::messages::{Ended, Event, NotStarted, Numbered, Session, Start, Unread, What};
+use crate::messages::{
+    Choice, Ended, Event, INITIALIZED, NotStarted, Numbered, Session, Start, Unread, What,
+};
 use crate::process::{Output, Process};
+use crate::runs::Running;
 
 #[derive(Default)]
 pub struct Conversation {
@@ -29,6 +32,11 @@ pub enum News {
 struct Run {
     process: Process,
     phase: Phase,
+    runs: Running,
+    /// What was sent before it could go on: not before it is known to have read its
+    /// settings, so that no tool runs without what the user does not allow, nor
+    /// while its model or effort is to change.
+    held: Vec<String>,
     at_work: AtWork,
     /// The questions that wait for an answer, by their IDs.
     unanswered: Vec<(String, Numbered)>,
@@ -56,10 +64,9 @@ impl File {
 }
 
 enum Phase {
-    /// It is not known yet whether it could read its settings. What it is to
-    /// begin with and what was sent meanwhile wait here, so that no tool runs
-    /// without what the user does not allow.
-    Starting(Vec<String>),
+    /// It is not known yet whether it could read its settings. This is what it is
+    /// to begin with.
+    Starting(String),
     Refused(NotStarted),
     Started,
 }
@@ -71,6 +78,35 @@ struct AtWork {
     /// What was said and Claude Code has not got to, by ID. It is `idle` for a
     /// moment before it does.
     unreached: Vec<String>,
+}
+
+impl Run {
+    fn is_started(&self) -> bool {
+        matches!(self.phase, Phase::Started)
+    }
+
+    /// Whether what is sent gets to it now.
+    fn is_ready(&self) -> bool {
+        self.is_started() && !self.runs.is_setting()
+    }
+
+    fn send_held(&mut self) {
+        if self.is_ready() {
+            for line in mem::take(&mut self.held) {
+                self.process.send(line);
+            }
+        }
+    }
+
+    /// Goes on with what it is to run with, and gives what there is to tell.
+    fn runs_with(&mut self, number: u64, runs: Option<Runs>) -> Option<Event> {
+        let (line, event) = self.runs.answered(number, runs);
+        if let Some(line) = line {
+            self.process.send(line);
+        }
+        self.send_held();
+        event
+    }
 }
 
 impl Conversation {
@@ -95,7 +131,9 @@ impl Conversation {
         process.send(claude::settings_question());
         self.run = Some(Run {
             process,
-            phase: Phase::Starting(vec![claude::initialize(start)]),
+            phase: Phase::Starting(claude::initialize(start)),
+            runs: Running::of(start),
+            held: Vec::new(),
             at_work: AtWork::default(),
             unanswered: Vec::new(),
             answered: Vec::new(),
@@ -107,7 +145,7 @@ impl Conversation {
     /// Whether it is done with all it was told, and hears what comes next at once.
     pub fn is_free(&self) -> bool {
         self.run.as_ref().is_some_and(|run| {
-            matches!(run.phase, Phase::Started)
+            run.is_started()
                 && run.asked.is_none()
                 && !run.at_work.busy
                 && run.at_work.unreached.is_empty()
@@ -152,10 +190,22 @@ impl Conversation {
             run.unanswered.remove(at);
         }
         run.at_work.unreached.extend(claude::said(&line));
-        match &mut run.phase {
-            Phase::Starting(waiting) => waiting.push(line),
-            Phase::Refused(_) => {}
-            Phase::Started => run.process.send(line),
+        if run.is_ready() {
+            run.process.send(line);
+        } else {
+            run.held.push(line);
+        }
+        true
+    }
+
+    /// Whether it runs, and is not to stop.
+    pub fn choose(&mut self, choice: Choice) -> bool {
+        let Some(run) = self.run.as_mut().filter(|run| run.asked.is_none()) else {
+            return false;
+        };
+        run.runs.choose(choice);
+        if run.is_started() {
+            run.process.send(run.runs.ask());
         }
         true
     }
@@ -216,13 +266,21 @@ impl Conversation {
             Some(Says::AsksHako(id, message)) => {
                 return (None, Some(News::Says(Says::AsksHako(id, message))));
             }
+            Some(Says::Runs(number, runs)) => {
+                let event = run.runs_with(number, runs);
+                return (event.map(|event| self.happened(event)), None);
+            }
             says => says,
         };
-        if let Some(id) = claude::answered(&line)
-            && let Some(at) = run.answered.iter().position(|answered| *answered == id)
-        {
-            run.answered.swap_remove(at);
-            return (None, Some(News::Says(Says::GotAnswer(id))));
+        if let Some(id) = claude::answered(&line) {
+            if let Some(at) = run.answered.iter().position(|answered| *answered == id) {
+                run.answered.swap_remove(at);
+                return (None, Some(News::Says(Says::GotAnswer(id))));
+            }
+            // Only now does it have all that the settings say.
+            if id == INITIALIZED {
+                run.process.send(run.runs.begin(claude::models(&line)));
+            }
         }
         let session = matches!(says, Some(Says::Is(_)))
             .then(|| claude::session(&line))
@@ -231,6 +289,10 @@ impl Conversation {
         match &says {
             Some(Says::Is(state)) => {
                 run.at_work.busy = *state != State::Idle;
+                // What the user wrote to it can have changed it (`/model`).
+                if !run.at_work.busy && run.is_ready() && run.asked.is_none() {
+                    run.process.send(run.runs.ask());
+                }
                 if let (Some(file), Some(session)) = (&mut run.file, session) {
                     file.session = session;
                     file.keep();
@@ -251,10 +313,9 @@ impl Conversation {
         let run = self.run.as_mut()?;
         let why = match settings {
             Ok(unread) if unread.is_empty() => {
-                if let Phase::Starting(waiting) = mem::replace(&mut run.phase, Phase::Started) {
-                    for line in waiting {
-                        run.process.send(line);
-                    }
+                if let Phase::Starting(begin) = mem::replace(&mut run.phase, Phase::Started) {
+                    run.process.send(begin);
+                    run.send_held();
                 }
                 return Some(self.happened(Event::Started));
             }

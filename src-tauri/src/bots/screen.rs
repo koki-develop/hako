@@ -6,13 +6,14 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
+use hako_runner::messages::Choice;
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
-use super::talks::{Row, Talks, Told};
+use super::talks::{Returned, Row, Talks, Told};
 use crate::{clipboard, preferences, system, windows};
 
 /// The label `tauri.conf.json` gives the window.
@@ -50,6 +51,9 @@ pub struct Begin {
     /// The Bot to open first.
     open: Option<String>,
     drafts: HashMap<String, serde_json::Value>,
+    /// What goes back into the drafts, above what is there. The page can get one as
+    /// news too, with the same number.
+    returned: HashMap<String, Vec<Returned>>,
 }
 
 pub fn is_on_this_mac() -> bool {
@@ -157,8 +161,14 @@ pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, S
         .find(|row| Some(&row.id) == last.as_ref())
         .or(rows.first())
         .map(|row| row.id.clone());
-    let drafts = lock(&state.drafts).clone();
-    Ok(Begin { rows, open, drafts })
+    // Both at once, as `keep_draft` changes them.
+    let drafts = lock(&state.drafts);
+    Ok(Begin {
+        rows,
+        open,
+        returned: talks.returned(),
+        drafts: drafts.clone(),
+    })
 }
 
 /// The user goes to the conversation with a Bot.
@@ -180,12 +190,18 @@ pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String>
     Ok(())
 }
 
-/// Says something to a Bot. False when it is still at work, and then it is not
+/// Says something to a Bot, which reads it when it gets to it, or at once when it
+/// `answers` what the Bot waits for. False when it was not opened, and then it is not
 /// said.
 #[tauri::command]
-pub async fn say_to_bot(app: AppHandle, id: String, text: String) -> Result<bool, String> {
+pub async fn say_to_bot(
+    app: AppHandle,
+    id: String,
+    text: String,
+    answers: bool,
+) -> Result<bool, String> {
     let said = talks(&app)?
-        .say(&id, &text)
+        .say(&id, &text, answers)
         .map_err(|error| record(format!("failed to say something to a Bot: {error}")))?;
     let state = app.state::<State>();
     let mut drafts = lock(&state.drafts);
@@ -228,19 +244,58 @@ pub async fn output_of_step(
     Ok(talks(&app)?.output(&id, &step))
 }
 
-/// Keeps what the user has written and not sent, until Hako quits.
+/// Keeps what the user has written and not sent, until Hako quits. What came back up
+/// to the number `took` is in it now.
 #[tauri::command]
 pub async fn keep_draft(
     app: AppHandle,
     id: String,
     draft: Option<serde_json::Value>,
+    took: Option<u64>,
 ) -> Result<(), String> {
+    let talks = talks(&app)?;
     let state = app.state::<State>();
     let mut drafts = lock(&state.drafts);
+    if let Some(number) = took {
+        talks.took_back(&id, number);
+    }
     match draft {
         Some(draft) => drafts.insert(id, draft),
         None => drafts.remove(&id),
     };
+    Ok(())
+}
+
+/// Stops the answer of a Bot, and gives back what it did not read.
+#[tauri::command]
+pub async fn stop_bot(app: AppHandle, id: String) -> Result<(), String> {
+    let stopped = talks(&app)?.stop(&id);
+    stopped.map_err(|error| record(format!("failed to stop a Bot: {error}")))
+}
+
+/// Has a Bot read all of its queue at once.
+#[tauri::command]
+pub async fn read_queue_now(app: AppHandle, id: String) -> Result<(), String> {
+    let asked = talks(&app)?.read_now(&id);
+    asked.map_err(|error| record(format!("failed to have a Bot read its queue: {error}")))
+}
+
+/// Takes one text out of the queue of a Bot. The user gets it `back`, or drops it.
+#[tauri::command]
+pub async fn take_out_of_queue(
+    app: AppHandle,
+    id: String,
+    said: String,
+    back: bool,
+) -> Result<(), String> {
+    let asked = talks(&app)?.take_out(&id, &said, back);
+    asked.map_err(|error| record(format!("failed to take something out of a queue: {error}")))
+}
+
+/// Chooses the model of a Bot and how much effort it makes.
+#[tauri::command]
+pub async fn choose_for_bot(app: AppHandle, id: String, choice: Choice) -> Result<(), String> {
+    talks(&app)?.choose(&id, choice);
     Ok(())
 }
 
@@ -282,6 +337,7 @@ fn is_for_a_browser(address: &str) -> bool {
 mod tests {
     use super::*;
     use crate::bots::conversation::{Change, Outcome, What};
+    use crate::bots::talks::{Now, Runs};
 
     #[test]
     fn opens_only_what_is_for_a_browser() {
@@ -353,6 +409,29 @@ mod tests {
         assert_eq!(
             news(Told::Now(super::super::talks::State::Working)),
             serde_json::json!({ "bot": "b", "type": "now", "value": { "type": "working" } })
+        );
+        let back = Returned {
+            number: 1,
+            text: "a".into(),
+        };
+        assert_eq!(
+            news(Told::Returned(back)),
+            serde_json::json!({ "bot": "b", "type": "returned", "value": { "number": 1, "text": "a" } })
+        );
+        let runs = Runs {
+            now: Some(Now {
+                model: "m".into(),
+                effort: None,
+            }),
+            ..Runs::default()
+        };
+        assert_eq!(
+            news(Told::Runs(runs))["value"],
+            serde_json::json!({
+                "chosen": { "model": null, "effort": null },
+                "now": { "model": "m", "effort": null },
+                "models": [],
+            })
         );
     }
 }
