@@ -2,7 +2,7 @@
 //! list is in a panel as the launcher is, and the user holds the modifiers of the hotkey
 //! while they choose.
 //!
-//! What macOS, the page and the user do comes in on the main thread, is told the [`Flow`],
+//! What macOS, the page and the user do comes in on the main thread, is told [`Switching`],
 //! and what comes of it is done there, once the lock is let go: showing the panel can have
 //! macOS tell of something at once.
 
@@ -16,6 +16,7 @@ mod pictures;
 mod platform;
 mod question;
 mod session;
+mod switching;
 mod windows;
 mod worker;
 
@@ -29,21 +30,21 @@ use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder, Window, WindowEvent};
 
 use crate::hotkey::{self, key::Hotkey};
-use crate::icons::{self, Changed, Icons, Numbers, Subject, Wanted};
+use crate::icons::{Changed, Icons, Look, Numbers, Subject, Wanted};
 use crate::panel::{Left, Panel};
 use crate::permissions::{self, Permission};
 use crate::placement::{self, Display, Frame};
 use crate::{displays, launcher, preferences};
 use clock::Clock;
-use flow::{Begin, Flow, Pressed, Switch};
+use flow::{Begin, Pressed, Switch};
 use keys::{Heard, Key};
 use layout::Size;
 use order::{App, Id, Known};
-use page::{Page, Told};
-use pictures::Pictures;
+use page::Told;
 use platform::{Failed, Takeable, Tap, Watching};
 use question::Question;
 use session::Do;
+use switching::{Act, DRAW_WAIT, Switching, address};
 use worker::Worker;
 
 /// The label `tauri.conf.json` gives the window.
@@ -70,13 +71,6 @@ const PANEL: Panel = Panel {
     takes_keyboard: true,
 };
 
-/// How often Hako looks which windows are still open while the list shows.
-const LOOKS_EVERY: Duration = Duration::from_millis(500);
-
-/// How long the list waits for the page to draw out of sight before it shows as it comes,
-/// as the launcher does.
-const DRAW_WAIT: Duration = Duration::from_secs(2);
-
 /// How long Hako waits as it quits for the pictures macOS is taking.
 const QUITS_AFTER: Duration = Duration::from_secs(5);
 
@@ -94,24 +88,11 @@ pub struct State {
 
 #[derive(Default)]
 struct Now {
-    flow: Flow,
-    page: Page,
-    pictures: Pictures,
-    /// What the list was opened with.
-    hotkey: Hotkey,
-    /// The display it is on.
-    display: Option<Display>,
+    switching: Switching,
     keys: Option<Tapped>,
     /// What macOS can take pictures of, for the list that shows.
     takeable: Option<Arc<Takeable>>,
-    /// When the page is to have drawn, while it has not.
-    draws_by: Option<Instant>,
-    /// When to look which windows are still open.
-    looks_at: Option<Instant>,
     numbers: Numbers,
-    /// The icons of the apps in the list.
-    icons: HashMap<App, Wanted>,
-    look: u64,
     /// What macOS asks the user before the first picture.
     question: Question,
     /// What there is only once the user gave the permissions.
@@ -128,26 +109,6 @@ struct Works {
     _watching: Watching,
     worker: Worker,
     clock: Clock,
-}
-
-/// What Hako does on the main thread without the lock.
-enum Act {
-    Tell(Told),
-    /// Has the other hotkeys of Hako rest while the list is there.
-    TakeKeys(Hotkey),
-    /// Puts the panel where it shows, out of sight.
-    Place(Size, Display),
-    PutOutOfSight,
-    Show(Hotkey),
-    Hide,
-    /// The user goes to no window, and Hako is not to stay in front with none.
-    LeaveTheFront,
-    Bring(Switch),
-    /// Asks macOS what it can take pictures of, for the list with that number.
-    AskWhatToTake(u64),
-    Take(Arc<Takeable>, Vec<(Id, (usize, usize))>),
-    /// macOS says that Hako may not see the screen.
-    LookAtPermissions,
 }
 
 impl State {
@@ -189,12 +150,12 @@ pub fn permissions_read(app: &AppHandle) {
         let mut now = now(app);
         // How the windows lie tells which were used last, until the user goes to one.
         let lying = platform::front_to_back().into_iter().map(|(id, _)| id);
-        now.flow.order.began(lying.collect());
+        now.switching.flow.order.began(lying.collect());
         now.works = works;
     } else if !given && works {
         go_on(app, |now, at| {
-            now.pictures.drop_all();
-            now.flow.left(at)
+            now.switching.pictures.drop_all();
+            now.switching.flow.left(at)
         });
         now(app).works = None;
     }
@@ -240,9 +201,11 @@ fn work(app: &AppHandle) -> Option<Works> {
             if of == hako() {
                 use_own(&came);
             }
-            go_on(&came, |now, at| now.flow.in_front(of, at));
+            go_on(&came, |now, at| now.switching.flow.in_front(of, at));
         },
-        move |window, of, known: Known, at| now(&used).flow.order.used(window, of, known, at),
+        move |window, of, known: Known, at| {
+            now(&used).switching.flow.order.used(window, of, known, at)
+        },
     );
     let Some(watching) = watching else {
         log::error!("macOS does not tell which windows are used");
@@ -254,7 +217,7 @@ fn work(app: &AppHandle) -> Option<Works> {
         worker: Worker::start(move |window, came| {
             on_main_thread(&done, move |app| {
                 go_on(app, |now, at| {
-                    now.flow.order.done(window, came, at);
+                    now.switching.flow.order.done(window, came, at);
                     Vec::new()
                 });
             });
@@ -283,6 +246,7 @@ fn use_own(app: &AppHandle) {
         .find(|window| window.is_focused().unwrap_or(false));
     if let Some(id) = used.as_ref().and_then(platform::number_of) {
         now(app)
+            .switching
             .flow
             .order
             .used(id, hako(), Known::Told, Instant::now());
@@ -320,14 +284,14 @@ fn once_allowed(app: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static)
 /// The hotkey was pressed with Shift, while the list is there.
 pub fn press_back(app: &AppHandle) {
     let back = Heard::Given(Key::Tab { back: true });
-    go_on(app, |now, at| now.flow.heard(back, at));
+    go_on(app, |now, at| now.switching.flow.heard(back, at));
 }
 
 /// The user chose the switcher in the launcher, with the permissions given: opens the list
 /// in its place. Chosen twice at once, it stays, and nothing shows when the user has left
 /// the launcher since.
 pub fn open_from_launcher(app: &AppHandle) {
-    if !launcher::shows(app, launcher::Screen::Items) || now(app).flow.list().is_some() {
+    if !launcher::shows(app, launcher::Screen::Items) || now(app).switching.flow.list().is_some() {
         return;
     }
     // They can be given since Hako last looked for itself.
@@ -351,7 +315,7 @@ fn press_key(app: &AppHandle, hotkey: Hotkey, key: Key) {
     };
     let mut begun = false;
     act_on(app, |now, at| {
-        let pressed = now.flow.press(key, || begin(display, hotkey), at);
+        let pressed = now.switching.flow.press(key, || begin(display, hotkey), at);
         match pressed {
             Pressed::Came(what) => now.follow(what),
             Pressed::Begins => {
@@ -398,7 +362,7 @@ fn listen(app: &AppHandle, hotkey: Hotkey) {
         Some(tap) => now(app).keys = Some(Tapped { _tap: tap, heard }),
         None => {
             log::error!("macOS does not let Hako hear the keys of the switcher");
-            go_on(app, |now, at| now.flow.left(at));
+            go_on(app, |now, at| now.switching.flow.left(at));
             // The user took the permission away.
             once_allowed(app, |_| {});
         }
@@ -409,8 +373,8 @@ fn listen(app: &AppHandle, hotkey: Hotkey) {
 fn on_left(app: &AppHandle, left: Left) {
     let by_hako = {
         let now = now(app);
-        let is_ours = |app| now.flow.order.is_ours(app, Instant::now());
-        now.flow.list().is_some()
+        let is_ours = |app| now.switching.flow.order.is_ours(app, Instant::now());
+        now.switching.flow.list().is_some()
             && left == Left::ForAnApp
             && platform::in_front().is_some_and(is_ours)
     };
@@ -427,7 +391,7 @@ fn on_left(app: &AppHandle, left: Left) {
                 end(app, left);
                 return;
             }
-            let shows = now(app).flow.is_shown();
+            let shows = now(app).switching.flow.is_shown();
             if shows && let Err(error) = PANEL.show() {
                 log::error!("failed to give the switcher the keyboard again: {error}");
             }
@@ -439,7 +403,7 @@ fn on_left(app: &AppHandle, left: Left) {
 /// is about to.
 fn end(app: &AppHandle, left: Left) {
     act_on(app, |now, at| {
-        let what = now.flow.left(at);
+        let what = now.switching.flow.left(at);
         let mut acts = now.follow(what);
         if left == Left::ForAnApp {
             acts.retain(|act| !matches!(act, Act::LeaveTheFront));
@@ -450,27 +414,22 @@ fn end(app: &AppHandle, left: Left) {
 
 fn on_time(app: &AppHandle) {
     act_on(app, |now, at| {
-        let hotkey = now.hotkey;
+        let hotkey = now.switching.hotkey;
         let is_down = |key: Key| platform::is_down(key.code(hotkey));
-        let mut what = now.flow.time(at, is_down);
-        if now.looks_at.is_some_and(|looks| looks <= at) {
-            now.looks_at = Some(at + LOOKS_EVERY);
-            let open: Vec<Id> = windows::windows(platform::seen())
-                .iter()
-                .map(|window| window.id)
-                .collect();
-            now.pictures.keep_only(&open);
-            what.extend(now.flow.open(&open, at));
-        }
-        if now.draws_by.is_some_and(|by| by <= at) {
+        let open = || {
+            let open = windows::windows(platform::seen());
+            open.iter().map(|window| window.id).collect()
+        };
+        let is_late = now.switching.is_late(at);
+        let what = now.switching.time(at, is_down, open);
+        if is_late {
             log::error!(
                 "the page of the switcher did not draw within {} ms, so it is shown as it comes",
                 DRAW_WAIT.as_millis()
             );
-            what.extend(now.drawn(at));
         }
         let mut acts = now.follow(what);
-        let next = now.pictures.next(at);
+        let next = now.switching.pictures.next(at);
         acts.extend(now.take(&next));
         acts
     });
@@ -479,15 +438,15 @@ fn on_time(app: &AppHandle) {
 /// The page listens.
 #[tauri::command]
 pub fn switcher_ready(app: AppHandle) {
-    act_on(&app, |now, _| now.draw().into_iter().collect());
+    act_on(&app, |now, _| now.switching.draw().into_iter().collect());
 }
 
 /// The page has drawn the list with that number, out of sight.
 #[tauri::command]
 pub fn switcher_drawn(app: AppHandle, round: u64) {
     go_on(&app, |now, at| {
-        if now.page.is_of(round) {
-            now.drawn(at)
+        if now.switching.page.is_of(round) {
+            now.switching.drawn(at)
         } else {
             Vec::new()
         }
@@ -497,7 +456,7 @@ pub fn switcher_drawn(app: AppHandle, round: u64) {
 /// The user clicked on the window in the list.
 #[tauri::command]
 pub fn switch_to(app: AppHandle, id: Id) {
-    go_on(&app, |now, at| now.flow.clicked(id, at));
+    go_on(&app, |now, at| now.switching.flow.clicked(id, at));
 }
 
 /// What the tap told until now comes first and is done, then `came`: hiding a list has
@@ -535,15 +494,9 @@ impl Now {
         let heard: Vec<Heard> = keys.heard.try_iter().collect();
         let mut what = Vec::new();
         for heard in heard {
-            what.extend(self.flow.heard(heard, at));
+            what.extend(self.switching.flow.heard(heard, at));
         }
         self.follow(what)
-    }
-
-    /// The page has drawn the list, or the wait for it is over.
-    fn drawn(&mut self, at: Instant) -> Vec<Do> {
-        self.draws_by = None;
-        self.flow.drawn(at)
     }
 
     fn begins(
@@ -553,30 +506,20 @@ impl Now {
         display: Display,
         at: Instant,
     ) -> Vec<Act> {
-        self.hotkey = hotkey;
-        self.display = Some(display);
-        self.looks_at = Some(at + LOOKS_EVERY);
-        self.draws_by = Some(at + DRAW_WAIT);
-        self.page.begin();
-        // Those of the list before count no more, as its keys do.
+        // Those of the list before count no more.
         self.keys = None;
-        self.find_icons(app);
-        if let Some(list) = self.flow.list() {
-            let open: Vec<Id> = list.windows.iter().map(|window| window.id).collect();
-            self.pictures.keep_only(&open);
-        }
-        let mut acts = vec![Act::TakeKeys(hotkey), Act::PutOutOfSight];
-        acts.extend(self.draw());
-        acts
+        let look = app.state::<State>().icons.look(app);
+        let icons = (self.find_icons(look), self.numbers.number(look));
+        self.switching.begins(hotkey, display, icons, at)
     }
 
-    fn find_icons(&mut self, app: &AppHandle) {
-        let look = app.state::<State>().icons.look(app);
-        self.look = self.numbers.number(look);
-        self.icons.clear();
-        let Some(list) = self.flow.list() else { return };
+    fn find_icons(&self, look: Look) -> HashMap<App, Wanted> {
+        let mut icons = HashMap::new();
+        let Some(list) = self.switching.flow.list() else {
+            return icons;
+        };
         for window in list.windows {
-            if self.icons.contains_key(&window.app) {
+            if icons.contains_key(&window.app) {
                 continue;
             }
             if let Some(path) = platform::path_of(window.app) {
@@ -585,90 +528,34 @@ impl Now {
                     subject: Subject::File(path),
                     look,
                 };
-                self.icons.insert(window.app, wanted);
+                icons.insert(window.app, wanted);
             }
         }
+        icons
     }
 
-    /// What Hako is to do for what the flow came to.
     fn follow(&mut self, what: Vec<Do>) -> Vec<Act> {
-        let mut acts = Vec::new();
-        for what in what {
-            match what {
-                Do::Nothing => {}
-                Do::Choose(_) => {
-                    let told = self.flow.list().map(|list| self.page.choose(&list));
-                    acts.extend(told.map(Act::Tell));
-                }
-                Do::Draw(_) => acts.extend(self.draw()),
-                Do::Show => {
-                    acts.push(Act::Show(self.hotkey));
-                    acts.push(Act::AskWhatToTake(self.page.round()));
-                }
-                Do::SwitchTo(_) => {
-                    acts.extend(self.over());
-                    acts.extend(self.flow.switch().map(Act::Bring));
-                }
-                Do::Stop => {
-                    acts.extend(self.over());
-                    acts.push(Act::LeaveTheFront);
-                }
-            }
+        // Once it is over, the list hears no keys and gets no pictures.
+        if what
+            .iter()
+            .any(|what| matches!(what, Do::SwitchTo(_) | Do::Stop))
+        {
+            self.keys = None;
+            self.takeable = None;
         }
-        acts
-    }
-
-    /// The list as it is now, in a panel of its size.
-    fn draw(&mut self) -> Vec<Act> {
-        let (Some(list), Some(display)) = (self.flow.list(), self.display) else {
-            return Vec::new();
-        };
-        let icon = |window: &windows::Window| {
-            self.icons.get(&window.app).map_or_else(String::new, |of| {
-                icons::address(&of.subject, of.changed, self.look)
-            })
-        };
-        let picture = |id| self.pictures.of(id).map(|of| address(id, of.number));
-        let told = self.page.draw(&list, icon, picture);
-        vec![Act::Place(list.layout.panel, display), Act::Tell(told)]
-    }
-
-    fn over(&mut self) -> [Act; 2] {
-        self.keys = None;
-        self.takeable = None;
-        self.looks_at = None;
-        self.draws_by = None;
-        self.pictures.want_no_more();
-        [Act::Hide, Act::Tell(Told::Over)]
+        self.switching.follow(what)
     }
 
     /// Takes the pictures as large as the page draws them.
     fn take(&self, next: &[Id]) -> Option<Act> {
-        let (takeable, list) = (self.takeable.as_ref()?, self.flow.list()?);
-        let scale = self.display?.scale_factor;
-        let pixels = |points: f64| (points * scale).round() as usize;
-        let next: Vec<_> = list
-            .windows
-            .iter()
-            .zip(&list.layout.tiles)
-            .filter(|(window, _)| next.contains(&window.id))
-            .map(|(window, tile)| {
-                let Size { width, height } = tile.picture;
-                (window.id, (pixels(width), pixels(height)))
-            })
-            .collect();
+        let takeable = self.takeable.as_ref()?;
+        let next = self.switching.pixels(next);
         (!next.is_empty()).then(|| Act::Take(Arc::clone(takeable), next))
     }
 
     fn set_clock(&self, at: Instant) {
         if let Some(works) = &self.works {
-            let times = [
-                self.flow.wakes_at(),
-                self.pictures.goes_on_at(at),
-                self.looks_at,
-                self.draws_by,
-            ];
-            works.clock.set(times.into_iter().flatten().min());
+            works.clock.set(self.switching.wakes_at(at));
         }
     }
 }
@@ -726,7 +613,7 @@ impl Act {
             }
             Act::LookAtPermissions => {
                 // Not once the user has gone on, whatever they did with the permission.
-                if now(app).flow.list().is_some() {
+                if now(app).switching.flow.list().is_some() {
                     once_allowed(app, |_| {});
                 }
                 Ok(())
@@ -748,7 +635,9 @@ fn place(size: Size, display: Display) -> Result<(), String> {
 fn show(app: &AppHandle, hotkey: Hotkey) -> Result<(), String> {
     let given = app.clone();
     platform::hear(hotkey, move |key| {
-        go_on(&given, |now, at| now.flow.heard(Heard::Given(key), at));
+        go_on(&given, |now, at| {
+            now.switching.flow.heard(Heard::Given(key), at)
+        });
     });
     PANEL.show()?;
     PANEL.redraw_shadow()
@@ -770,7 +659,7 @@ fn bring(app: &AppHandle, switch: Switch) {
             works.worker.go_on();
         }
         crate::windows::bring_forward(app, &label);
-        now(app).flow.order.done(id, true, Instant::now());
+        now(app).switching.flow.order.done(id, true, Instant::now());
     } else if let Some(works) = &now(app).works {
         works.worker.bring(switch);
     }
@@ -779,17 +668,17 @@ fn bring(app: &AppHandle, switch: Switch) {
 /// macOS told what it can take pictures of.
 fn can_take(app: &AppHandle, round: u64, takeable: Result<Takeable, Failed>) {
     act_on(app, |now, at| {
-        if !now.page.is_of(round) {
+        if !now.switching.page.is_of(round) {
             return Vec::new();
         }
-        let Some(list) = now.flow.list() else {
+        let Some(list) = now.switching.flow.list() else {
             return Vec::new();
         };
         let ids: Vec<Id> = list.windows.iter().map(|window| window.id).collect();
         match takeable {
             Ok(takeable) => {
                 now.takeable = Some(Arc::new(takeable));
-                let next = now.pictures.want(&ids, at);
+                let next = now.switching.pictures.want(&ids, at);
                 now.take(&next).into_iter().collect()
             }
             Err(failed) => refused(failed).into_iter().collect(),
@@ -804,9 +693,9 @@ fn taken(app: &AppHandle, id: Id, png: Result<Vec<u8>, Failed>) {
             Err(failed) => (None, refused(failed)),
         };
         let is_new = png.is_some();
-        let next = now.pictures.came(id, png, at);
+        let next = now.switching.pictures.came(id, png, at);
         let mut acts: Vec<Act> = refused.into_iter().collect();
-        if is_new && let Some(picture) = now.pictures.of(id) {
+        if is_new && let Some(picture) = now.switching.pictures.of(id) {
             let picture = address(id, picture.number);
             acts.push(Act::Tell(Told::Picture { id, picture }));
         }
@@ -829,19 +718,16 @@ fn refused(failed: Failed) -> Option<Act> {
     }
 }
 
-/// Where the page gets the picture. Each has another address, or the page would go on with
-/// the one before.
-fn address(window: Id, number: u64) -> String {
-    format!("{PICTURE_SCHEME}://localhost/{window}?v={number}")
-}
-
 /// Answers the page asking for the picture of a window. It stays out of every cache on the
 /// disk.
 pub fn serve_picture(app: &AppHandle, request: &Request<Vec<u8>>, responder: UriSchemeResponder) {
     let window = request.uri().path().trim_start_matches('/').parse().ok();
     let png = window.and_then(|window: Id| {
         let now = now(app);
-        now.pictures.of(window).map(|of| Arc::clone(&of.png))
+        now.switching
+            .pictures
+            .of(window)
+            .map(|of| Arc::clone(&of.png))
     });
     let response = match png {
         Some(png) => Response::builder()
@@ -858,13 +744,13 @@ pub fn serve_picture(app: &AppHandle, request: &Request<Vec<u8>>, responder: Uri
 /// The icon the page asks for, of an app in the list.
 pub fn icon(app: &AppHandle, subject: &Subject) -> Option<Wanted> {
     let now = now(app);
-    let mut icons = now.icons.values();
+    let mut icons = now.switching.icons.values();
     icons.find(|wanted| wanted.subject == *subject).cloned()
 }
 
 /// Whether the list is open, or macOS is taking a picture for it.
 pub fn is_in_use(app: &AppHandle) -> bool {
-    now(app).flow.list().is_some() || platform::are_being_taken()
+    now(app).switching.flow.list().is_some() || platform::are_being_taken()
 }
 
 /// To be called as Hako ends. When an app ends while macOS takes a picture for it, macOS can
@@ -889,189 +775,4 @@ fn now(app: &AppHandle) -> MutexGuard<'_, Now> {
         .now
         .lock()
         .expect("the state of the switcher is never poisoned")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const TAB: Key = Key::Tab { back: false };
-    const LET_GO: Heard = Heard::LetGo {
-        keys_unheard: false,
-    };
-    /// Before the list shows, and after the last key that Hako is still to be given.
-    const SOON: Duration = Duration::from_millis(60);
-    const REPEAT: flow::Repeat = flow::Repeat {
-        after: Duration::from_millis(500),
-        every: Duration::from_millis(80),
-    };
-    const DISPLAY: Display = Display {
-        x: 0,
-        y: 0,
-        width: 2940,
-        height: 1912,
-        scale_factor: 2.0,
-    };
-
-    /// The window 1 is of the app 10, and so on.
-    fn window(id: Id) -> windows::Window {
-        windows::Window {
-            id,
-            app: id.cast_signed() * 10,
-            app_name: String::new(),
-            title: String::new(),
-            size: Size {
-                width: 1200.0,
-                height: 800.0,
-            },
-            in_the_dock: false,
-            desktops: vec![1],
-        }
-    }
-
-    /// The first list, of as many windows. The user is in the first.
-    fn began(count: Id, at: Instant) -> Now {
-        let mut now = Now::default();
-        let begin = || Begin {
-            windows: (1..=count).map(window).collect(),
-            in_front: Some(10),
-            on_top: Some(1),
-            display: Size {
-                width: 1470.0,
-                height: 956.0,
-            },
-            held: true,
-            repeat: REPEAT,
-        };
-        assert_eq!(now.flow.press(TAB, begin, at), Pressed::Begins);
-        assert_eq!(now.flow.heard(Heard::Opened, at), []);
-        now.hotkey = Hotkey::OPTION_TAB;
-        now.display = Some(DISPLAY);
-        now.page.begin();
-        now
-    }
-
-    fn panel(now: &Now) -> Size {
-        now.flow.list().expect("a list").layout.panel
-    }
-
-    /// What is done, in a word each.
-    fn named(acts: &[Act]) -> Vec<String> {
-        let name = |act: &Act| match act {
-            Act::Tell(Told::Draw { .. }) => "draw".into(),
-            Act::Tell(Told::Choose { .. }) => "choose".into(),
-            Act::Tell(Told::Picture { .. }) => "picture".into(),
-            Act::Tell(Told::Over) => "over".into(),
-            Act::TakeKeys(_) => "take the keys".into(),
-            Act::Place(size, _) => format!("place {} x {}", size.width, size.height),
-            Act::PutOutOfSight => "put out of sight".into(),
-            Act::Show(_) => "show".into(),
-            Act::Hide => "hide".into(),
-            Act::LeaveTheFront => "leave the front".into(),
-            Act::Bring(switch) => format!("bring {}", switch.window.id),
-            Act::AskWhatToTake(round) => format!("ask what to take for {round}"),
-            Act::Take(..) => "take".into(),
-            Act::LookAtPermissions => "look at the permissions".into(),
-        };
-        acts.iter().map(name).collect()
-    }
-
-    /// What the page is told to draw.
-    fn drawn(acts: &[Act]) -> serde_json::Value {
-        let told = acts.iter().find_map(|act| match act {
-            Act::Tell(told @ Told::Draw { .. }) => Some(told),
-            _ => None,
-        });
-        serde_json::to_value(told.expect("something to draw")).expect("JSON")
-    }
-
-    #[test]
-    fn a_list_that_shows_gets_new_pictures() {
-        let at = Instant::now();
-        let mut now = began(3, at);
-        let mut what = now.flow.drawn(at);
-        what.extend(now.flow.time(at + Duration::from_millis(100), |_| true));
-        let acts = now.follow(what);
-        assert_eq!(named(&acts), ["show", "ask what to take for 1"]);
-        assert!(matches!(acts[0], Act::Show(Hotkey::OPTION_TAB)));
-    }
-
-    #[test]
-    fn going_to_the_next_window_tells_the_page_alone() {
-        let at = Instant::now();
-        let mut now = began(3, at);
-        let what = now.flow.heard(Heard::Tapped(TAB), at);
-        assert_eq!(named(&now.follow(what)), ["choose"]);
-    }
-
-    #[test]
-    fn letting_go_hides_the_list_before_the_window_comes() {
-        let at = Instant::now();
-        let mut now = began(3, at);
-        let what = now.flow.heard(LET_GO, at + SOON);
-        assert_eq!(named(&now.follow(what)), ["hide", "over", "bring 2"]);
-    }
-
-    #[test]
-    fn leaving_the_list_brings_no_window() {
-        let at = Instant::now();
-        let mut now = began(3, at);
-        let what = now.flow.left(at);
-        assert_eq!(
-            named(&now.follow(what)),
-            ["hide", "over", "leave the front"]
-        );
-    }
-
-    /// Keys pressed and let go before Hako looks come all at once, when the list they went
-    /// through is over.
-    #[test]
-    fn a_choice_is_not_told_of_a_list_that_is_over() {
-        let at = Instant::now();
-        let mut now = began(3, at);
-        let mut what = now.flow.heard(Heard::Tapped(TAB), at);
-        what.extend(now.flow.heard(Heard::Given(TAB), at));
-        what.extend(now.flow.heard(LET_GO, at + SOON));
-        assert_eq!(what, [Do::Choose(3), Do::SwitchTo(3)]);
-        assert_eq!(named(&now.follow(what)), ["hide", "over", "bring 3"]);
-        assert!(now.draw().is_empty());
-    }
-
-    #[test]
-    fn the_panel_gets_smaller_as_a_window_closes() {
-        let at = Instant::now();
-        let mut now = began(3, at);
-        let before = panel(&now);
-        let what = now.flow.open(&[1, 3], at);
-        let acts = now.follow(what);
-        let Size { width, height } = panel(&now);
-        assert!(width < before.width);
-        assert_eq!(
-            named(&acts),
-            [format!("place {width} x {height}"), "draw".into()]
-        );
-        assert!(matches!(acts[0], Act::Place(_, DISPLAY)));
-    }
-
-    #[test]
-    fn a_window_is_drawn_with_the_icon_and_the_picture_there_is() {
-        let at = Instant::now();
-        let mut now = began(2, at);
-        let notes = Wanted {
-            subject: Subject::File("/Notes.app".into()),
-            changed: Changed::NEVER,
-            look: icons::Look::default(),
-        };
-        now.icons.insert(10, notes);
-        now.look = 4;
-        let _ = now.pictures.want(&[1, 2], at);
-        let _ = now.pictures.came(2, Some(vec![1]), at);
-
-        let drawn = drawn(&now.draw());
-        let tiles = &drawn["tiles"];
-        assert_eq!(tiles[0]["icon"], "icon://localhost/%2FNotes%2Eapp?v=0.0.4");
-        assert_eq!(tiles[1]["icon"], "");
-        assert_eq!(tiles[0]["picture"], serde_json::Value::Null);
-        assert_eq!(tiles[1]["picture"], "window://localhost/2?v=1");
-    }
 }
