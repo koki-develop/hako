@@ -4,7 +4,12 @@ import Testing
 
 extension Checks {
     @Suite struct BotsLook {
-        @Test func asks() async throws {
+        @Test func signin() async throws { try await look(["signin"]) }
+        @Test func slash() async throws { try await look(["slash"]) }
+        @Test func enter() async throws { try await look(["make", "run"]) }
+        @Test func broke() async throws { try await look(["wait", "broke", "busy"]) }
+
+        private func look(_ stages: [String]) async throws {
             let folder = FileManager.default.temporaryDirectory.path
             func worker(_ title: String, _ prompt: String) -> String {
                 #"{"title":"\#(title)","folder":"\#(folder)","prompt":"\#(prompt)","in_place":true}"#
@@ -74,16 +79,35 @@ extension Checks {
                 }
                 /// Goes on with the next one, as a run on a Mac takes long.
                 func stage(_ name: String, _ look: () async throws -> Void) async throws {
+                    guard stages.contains(name) else { return }
                     do { try await look() } catch {
                         print("STAGE \(name) failed: \(error)")
+                        tell(name)
                         try await both("failed-\(name)", hako)
                         try await keys(.escape)
                     }
                 }
+                try await wait(for: "Claude Code is there", in: hako, timeout: .seconds(120)) {
+                    (try? BotsWindow.buttonFrame(starting: "Hakoダウンロード", in: hako)) == nil
+                }
+                func tell(_ when: String) {
+                    let all = BotsWindow.texts(in: hako)
+                    print("KEYS \(when) \(all.filter { $0.hasPrefix("KEYS") })")
+                    print("FOCUS \(when) \(BotsWindow.focused(in: hako))")
+                    print("TEXTS \(when) \(all.filter { !$0.hasPrefix("KEYS") }.suffix(25))")
+                }
+                try await stage("slash") {
+                    try await say(0, "こんにちは", "はい、わかりました。")
+                    try await Keyboard.type("/compact")
+                    try await Task.sleep(for: .seconds(3))
+                    try await both("slash", hako)
+                    tell("slash")
+                    try await Keyboard.press(.enter)
+                    try await Task.sleep(for: .seconds(1))
+                    try await both("slash-picked", hako)
+                    tell("slash-picked")
+                }
                 try await stage("make") {
-                    try await wait(for: "Claude Code is there", in: hako, timeout: .seconds(120)) {
-                        (try? BotsWindow.buttonFrame(starting: "Hakoダウンロード", in: hako)) == nil
-                    }
                     try await BotsWindow.press("Bot を作る", in: hako)
                     try await Pointer.park()
                     try await Task.sleep(for: .seconds(1))
@@ -148,8 +172,7 @@ extension Checks {
                 }
                 try await stage("signin") {
                     try signOut(server)
-                    try await press("再試行")
-                    try await seen("サインインが必要です", hako)
+                    try await say(0, "サインインしていない", "サインインが必要です")
                     try await both("fail-signin", hako)
                     try signIn()
                     let since = ContinuousClock.now
@@ -167,7 +190,7 @@ extension Checks {
                     try await say(1, "混んでいる", "混み合っています")
                     try await both("fail-busy", hako)
                 }
-                print("TEXTS \(BotsWindow.texts(in: hako).suffix(40))")
+                tell("end")
             }
         }
     }
