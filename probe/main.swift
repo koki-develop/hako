@@ -29,7 +29,7 @@ var shots = 0
 func shoot(_ name: String) {
   shots += 1
   let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-  p.arguments = ["-x", "-R", "0,0,1000,700", String(format: "%@/%02d-%@.png", folder, shots, name)]
+  p.arguments = ["-x", "-t", "jpg", "-R", "40,60,800,420", String(format: "%@/%02d-%@.jpg", folder, shots, name)]
   try? p.run(); p.waitUntilExit()
 }
 func source(_ id: String) {
@@ -106,6 +106,8 @@ Thread {
   _ = js("probe.open('proseMirror')")
   source(japanese)
   set("['前','@','後']", 2); shoot("caret-after-mark"); set("['前','@']", 2); shoot("caret-at-the-end")
+  set("['前','@','後']", 2); type("nihongo"); shoot("typed"); type("  "); shoot("candidates"); press(53); press(53); press(53)
+  set("['@','@']", 1); type("neko"); shoot("between-two"); press(53); press(53); press(53)
   set("[]", 0)
   type("neko\n"); state("neko and Enter"); type("\n"); state("Enter alone"); type("\n"); state("Enter alone again")
   type("neko \n\n"); state("neko, Space, Enter, Enter"); type("\n"); state("Enter alone"); press(6, .maskCommand); usleep(300_000); state("Command+Z")

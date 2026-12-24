@@ -17,3 +17,7 @@ npm install --ignore-scripts --no-audit --no-fund --save-exact esbuild@0.28.2 \
 swiftc "$GITHUB_WORKSPACE/probe/main.swift" -o probe
 sw_vers
 ./probe "$PWD/shots" "$PWD/page.html"
+for shot in shots/*.jpg; do
+  sips -Z 800 -s formatOptions 45 "$shot" >/dev/null
+  echo "SHOT $(basename "$shot") $(base64 -i "$shot" | tr -d '\n')"
+done
