@@ -192,8 +192,6 @@ extension Checks {
                 return apps
             }
             let pressed = Pressed.controlOptionK
-            // As a row says it.
-            let inWords = "コントロール オプション K"
             try await withTestApps(two) { apps in
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
@@ -232,7 +230,7 @@ extension Checks {
                     try await pressed.press()
                     // It is shown for a second, which is too short to look for.
                     try await waitChoice(nil, hako)
-                    try await waitSelected("HakoKey1 \(inWords)", hako)
+                    try await waitSelected("HakoKey1 \(pressed.name)", hako)
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher after it")
                     try await openActions(hako, of: "HakoKey1", [changeHotkey, uninstall])
@@ -244,7 +242,7 @@ extension Checks {
                     try await Keyboard.type("hakokey")
                     try await waitView(hako, "both are listed, the first with its hotkey") {
                         $0.input == "hakokey" && $0.drawn == 2
-                            && $0.selected == "HakoKey1 \(inWords)"
+                            && $0.selected == "HakoKey1 \(pressed.name)"
                     }
                     try await Keyboard.press(.down)
                     try await waitSelected("HakoKey2", hako)
@@ -263,7 +261,7 @@ extension Checks {
                         "HakoKey2 のホットキー\(waiting)\(pressed.name) は HakoKey1 で使用中", hako)
                     try await Keyboard.press(.enter)
                     try await waitChoice(nil, hako)
-                    try await waitSelected("HakoKey2 \(inWords)", hako)
+                    try await waitSelected("HakoKey2 \(pressed.name)", hako)
                     try await Keyboard.press(.up)
                     try await waitSelected("HakoKey1", hako)
                     try check(apps.opened().isEmpty, "choosing the hotkeys opens no app")

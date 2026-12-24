@@ -87,7 +87,7 @@ extension Checks {
             try await withWindows([.red, .green]) { hako, app in
                 try await WayIn.launcherShortcut.open(hako)
                 try await SettingsWindow.show(.windows, in: hako)
-                try await waitHotkey("⌥ ⇥", hako, of: .switcher)
+                try await waitHotkey("オプション タブ", hako, of: .switcher)
                 try await startChoosing(hako, of: .switcher)
                 try await Pressed.controlOptionK.press()
                 try await waitHotkey(Pressed.controlOptionK.name, hako, of: .switcher)
