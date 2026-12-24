@@ -3,9 +3,9 @@ import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { hotkeyOf, usedBy } from "../actions";
 import type { InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
+import { usePressElsewhere } from "../usePressElsewhere";
 import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
 import { useAnnounce } from "./useAnnounce";
-import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./hotkey.css";
 

@@ -456,7 +456,7 @@ impl Talks {
     /// The user chooses what a Bot runs with, from now on.
     pub fn choose(&self, id: &str, choice: Choice) {
         self.act(id, |talk, ask| {
-            let chosen = talk.runs.choose(choice).clone();
+            let chosen = talk.runs.choose(choice, talk.stage == Stage::On).clone();
             self.write(id, |bot| bot.runs = chosen.clone());
             if talk.stage == Stage::On {
                 ask(Ask::Choose(chosen));
@@ -972,19 +972,29 @@ impl Talk {
 }
 
 impl Runs {
-    fn choose(&mut self, choice: Choice) -> &Choice {
-        self.chosen = choice;
+    /// Says at once what it runs with, as far as that follows from the choice. The rest is
+    /// as it was while `is_running`, as Claude Code says it a moment later, and is not
+    /// known otherwise.
+    fn choose(&mut self, choice: Choice, is_running: bool) -> &Choice {
+        let before = std::mem::replace(&mut self.chosen, choice);
+        let now = self.now.take();
         let mut models = self.models.iter();
-        if let Some(model) = models.find(|model| Some(&model.value) == self.chosen.model.as_ref()) {
-            // An effort that this model does not make.
-            self.chosen
-                .effort
-                .take_if(|effort| !model.efforts.contains(effort));
-            let effort = self.chosen.effort.clone();
-            let model = model.id.clone();
-            // Shown at once. Claude Code says it too, when it runs.
-            self.now = Some(Now { model, effort });
-        }
+        let model = models.find(|model| Some(&model.value) == self.chosen.model.as_ref());
+        let is_made = |effort: &String| model.is_none_or(|model| model.efforts.contains(effort));
+        self.chosen.effort.take_if(|effort| !is_made(effort));
+
+        let is_same = self.chosen.model == before.model;
+        let (now, effort) = now.map(|now| (now.model, now.effort)).unzip();
+        let id = model.map(|model| model.id.clone());
+        let effort = effort
+            .flatten()
+            .filter(|effort| is_running && is_made(effort));
+        self.now = id
+            .or(now.filter(|_| is_running || is_same))
+            .map(|model| Now {
+                model,
+                effort: self.chosen.effort.clone().or(effort),
+            });
         &self.chosen
     }
 }
@@ -1787,20 +1797,31 @@ mod tests {
         hako.happens(&hear, Event::Runs { model, effort });
         assert!(matches!(hako.told(), Told::Runs(runs) if runs.now == now("claude-sonnet", None)));
 
-        let choice = |model: &str, effort: Option<&str>| Choice {
-            model: Some(model.into()),
+        let choice = |model: Option<&str>, effort: Option<&str>| Choice {
+            model: model.map(String::from),
             effort: effort.map(String::from),
         };
-        // The second one makes no such effort.
+        // What follows from the choice shows at once, and the rest once it is told. The last
+        // model makes no effort.
         for (asked, chosen, runs_with) in [
             (
-                choice("opus", Some("max")),
-                choice("opus", Some("max")),
+                choice(Some("opus"), Some("max")),
+                choice(Some("opus"), Some("max")),
                 now("claude-opus", Some("max")),
             ),
             (
-                choice("haiku", Some("max")),
-                choice("haiku", None),
+                choice(None, None),
+                choice(None, None),
+                now("claude-opus", Some("max")),
+            ),
+            (
+                choice(None, Some("low")),
+                choice(None, Some("low")),
+                now("claude-opus", Some("low")),
+            ),
+            (
+                choice(Some("haiku"), Some("max")),
+                choice(Some("haiku"), None),
                 now("claude-haiku", None),
             ),
         ] {
@@ -1813,9 +1834,23 @@ mod tests {
             assert_eq!(hako.bots.all().unwrap().unwrap()[0].runs, chosen);
         }
 
+        // Nothing says what the default is while it does not run.
         hako.happens(&hear, ENDED);
+        hako.told();
+        for (asked, runs_with) in [
+            (
+                choice(Some("opus"), Some("low")),
+                now("claude-opus", Some("low")),
+            ),
+            (choice(Some("opus"), None), now("claude-opus", None)),
+            (choice(None, None), None),
+            (choice(Some("haiku"), None), now("claude-haiku", None)),
+        ] {
+            hako.talks.choose(&hako.bot.id, asked);
+            assert!(matches!(hako.told(), Told::Runs(runs) if runs.now == runs_with));
+        }
         assert!(hako.say("次"));
-        assert_eq!(hako.start().runs, choice("haiku", None));
+        assert_eq!(hako.start().runs, choice(Some("haiku"), None));
     }
 
     #[test]

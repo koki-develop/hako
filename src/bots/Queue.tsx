@@ -1,0 +1,103 @@
+import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef } from "react";
+
+import { selectionStep } from "../keys";
+import type { Waiting } from "./backend";
+import { keepKeyboard } from "./keyboard";
+import { BackMark, CrossMark } from "./marks";
+
+type QueueProps = {
+  queue: Waiting[];
+  // The ID of the one that has the keyboard.
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  // Gives the keyboard back to the box to write in.
+  onLeave: () => void;
+  onNow: () => void;
+  onBack: (id: string) => void;
+  onDrop: (id: string) => void;
+};
+
+// What the user said and the Bot did not read yet, on top of the box to write in.
+export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDrop }: QueueProps) {
+  const list = useRef<HTMLUListElement>(null);
+  // Where the selected one was, as it can be read or taken out at any time.
+  const place = useRef(0);
+
+  useEffect(() => {
+    if (selected === null) return;
+    const at = queue.findIndex(({ id }) => id === selected);
+    if (at < 0) {
+      onSelect(queue[Math.min(place.current, queue.length - 1)].id);
+      return;
+    }
+    place.current = at;
+    (list.current!.children[at] as HTMLElement).focus();
+  }, [queue, selected, onSelect]);
+
+  // The one that was said last is in sight.
+  const last = queue[queue.length - 1].id;
+  useLayoutEffect(() => {
+    list.current!.scrollTop = list.current!.scrollHeight;
+  }, [last]);
+
+  const onKeyDown = (event: KeyboardEvent, at: number) => {
+    const step = selectionStep(event);
+    const { id } = queue[at];
+    if (step !== 0) {
+      const to = queue[at + step];
+      if (to) onSelect(to.id);
+    } else if (event.key === "Tab" || event.key === "Escape") {
+      onLeave();
+    } else if (event.key === "Enter") {
+      if (!event.repeat) onBack(id);
+    } else if (event.key === "Backspace" || event.key === "Delete") {
+      if (!event.repeat) onDrop(id);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  };
+  const onBlur = ({ relatedTarget }: FocusEvent) => {
+    if (!list.current!.contains(relatedTarget)) onSelect(null);
+  };
+
+  return (
+    <section className="queue" aria-label="送信待ち">
+      <div className="queue-head">
+        <span>送信待ち</span>
+        <button type="button" onMouseDown={keepKeyboard} onClick={onNow}>
+          今すぐ送信
+        </button>
+      </div>
+      <ul ref={list} data-long={queue.length > 5} onBlur={onBlur}>
+        {queue.map(({ id, text }, at) => (
+          // Has the keyboard as a whole, with a key for each of its buttons.
+          // react-doctor-disable-next-line react-doctor/no-noninteractive-element-interactions
+          <li
+            key={id}
+            tabIndex={-1}
+            aria-label={text}
+            onMouseDown={keepKeyboard}
+            onKeyDown={(event) => onKeyDown(event, at)}
+          >
+            <span>{text}</span>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="入力欄に戻す"
+              onClick={() => onBack(id)}
+            >
+              <BackMark />
+              <span className="tip" aria-hidden="true">
+                入力欄に戻す
+              </span>
+            </button>
+            <button type="button" tabIndex={-1} aria-label="取り下げる" onClick={() => onDrop(id)}>
+              <CrossMark />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
