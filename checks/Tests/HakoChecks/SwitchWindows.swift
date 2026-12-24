@@ -82,6 +82,28 @@ extension Checks {
             }
         }
 
+        @Test("a window whose picture comes while the button is down is gone to")
+        func pictureComes() async throws {
+            try await withWindows([.red, .green, .blue]) { hako, app in
+                let windows: [WindowsApp.Colour] = [.blue, .green, .red]
+                try await Keyboard.hold(.maskAlternate) {
+                    try await Keyboard.press(.tab, .maskAlternate)
+                    try await Switcher.wait(
+                        for: windows, chosen: .green, in: hako, "the windows are listed")
+                    // Its picture is taken last.
+                    let red = try Switcher.frame(of: .red, in: hako)
+                    try await Pointer.hold(
+                        at: CGPoint(x: red.midX, y: red.midY), .maskAlternate
+                    ) {
+                        try await waitPictures(of: windows, in: hako)
+                    }
+                    try await Switcher.waitHidden(hako, "letting go of the button hides the list")
+                }
+                try await Pointer.park()
+                try await app.type("1", into: .red, in: hako)
+            }
+        }
+
         @Test("another hotkey goes to the windows too, and to those of Hako")
         func hotkey() async throws {
             try await withWindows([.red, .green]) { hako, app in

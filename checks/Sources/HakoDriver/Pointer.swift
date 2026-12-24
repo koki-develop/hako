@@ -27,6 +27,22 @@ public enum Pointer {
         return released
     }
 
+    /// Holds the button down at the point while the body runs, without the pointer coming
+    /// there first.
+    public static func hold(
+        at point: CGPoint, _ flags: CGEventFlags = [], _ body: () async throws -> Void
+    ) async throws {
+        try await post(mouse(.leftMouseDown, point), flags)
+        let result: Result<Void, any Error>
+        do {
+            result = .success(try await body())
+        } catch {
+            result = .failure(error)
+        }
+        try await post(mouse(.leftMouseUp, point), flags)
+        try result.get()
+    }
+
     /// Clicks twice, and says of the second click that it is one, as macOS does
     /// for a mouse.
     public static func doubleClick(at point: CGPoint) async throws {
