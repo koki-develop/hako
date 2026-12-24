@@ -226,7 +226,7 @@ export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: H
         {hotkey && !required && (
           <CrossButton
             tabIndex={choosing ? -1 : 0}
-            aria-label="なしにする"
+            aria-label="ホットキーを解除"
             aria-describedby={nameId}
             onClick={focusAnd(remove)}
           />

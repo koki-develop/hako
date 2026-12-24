@@ -75,7 +75,7 @@ test("has the user add Hako again when some apps alone are allowed", async () =>
   await start();
   to = "addAgain";
   await tell("steps-changed");
-  expect(heading()).toBe("Hako を追加し直す");
+  expect(heading()).toBe("Hako を再追加");
   expect(screen.getByText("一部のアプリしか許可されていません。")).toBeTruthy();
   expect(steps()).toEqual(["Hako を選んで−を押す", ...add]);
   expect(heights).toBe(2);

@@ -57,8 +57,8 @@ export function Make({ ref, mark, onMake, onCancel }: MakeProps) {
       </div>
       <label className="task grows" data-text={task}>
         <textarea
-          placeholder="任せること"
-          aria-label="任せること"
+          placeholder="この Bot の役割、ルール、返答のスタイルなど"
+          aria-label="この Bot の役割、ルール、返答のスタイルなど"
           value={task}
           onChange={({ target }) => setTask(target.value)}
         />

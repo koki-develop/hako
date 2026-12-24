@@ -109,7 +109,7 @@ export function Sidebar(props: SidebarProps) {
         <Menu
           key={menu.id}
           label="Bot"
-          rows={[{ name: "名前を変える" }, { name: "削除…", danger: true }]}
+          rows={[{ name: "名前を変更" }, { name: "削除…", danger: true }]}
           byKey={menu.byKey}
           place={{ left: menu.left, top: menu.top }}
           onClose={() => {
@@ -126,7 +126,7 @@ export function Sidebar(props: SidebarProps) {
       {deleted && (
         <Question
           fact={`「${deleted.name}」を削除しますか？`}
-          question={`会話と記憶が消えます。元に戻せません。${
+          question={`会話とメモリーが削除されます。この操作は取り消せません。${
             deleted.workers.some(({ runs, asks }) => runs || asks)
               ? "\n動いているワーカーも止まります。"
               : ""

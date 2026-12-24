@@ -79,7 +79,7 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
       {app.hotkey && (
         <CrossButton
           tabIndex={choosing ? -1 : 0}
-          aria-label="なしにする"
+          aria-label="ホットキーを解除"
           aria-describedby={nameId}
           onClick={focusAnd(remove)}
         />
@@ -110,7 +110,7 @@ export function GoneAppRow({ app, id, selected, onRemove }: GoneAppRowProps) {
           <HotkeyText hotkey={app.hotkey} />
         </span>
       </div>
-      <CrossButton aria-label="なしにする" aria-describedby={nameId} onClick={onRemove} />
+      <CrossButton aria-label="ホットキーを解除" aria-describedby={nameId} onClick={onRemove} />
     </div>
   );
 }
