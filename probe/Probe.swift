@@ -1,5 +1,4 @@
-import AppKit
-import ApplicationServices
+import CoreGraphics
 import Foundation
 import HakoDriver
 import Testing
@@ -54,7 +53,7 @@ extension Checks {
 
         @Test("what VoiceOver says", arguments: [4, 1, 2, 5, 7, 8, 3, 6], [false, true])
         func says(way: Int, opened: Bool) async throws {
-            let before = { if opened { try await TextEdit.typeInEmptyDocument("1") } }
+            let before: () async throws -> Void = { if opened { try await TextEdit.typeInEmptyDocument("1") } }
             try await withHako(
                 ["--probe-way=\(way)"] + (opened ? [] : ["--login"]),
                 start: opened ? .opened : .executable, before: before

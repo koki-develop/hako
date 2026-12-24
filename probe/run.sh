@@ -13,6 +13,9 @@ prepare() {
 }
 case "$1" in
 build)
+  cp probe/Probe.swift checks/Tests/HakoChecks/
+  swift build --package-path checks -c release --build-tests
+  swiftc -O -o measure probe/measure.swift
   (
     bun run tauri build --no-sign --bundles app
     mkdir new
@@ -25,9 +28,6 @@ build)
   cp -R mounted/Hako.app old/
   hdiutil detach mounted
   prepare old
-  cp probe/Probe.swift checks/Tests/HakoChecks/
-  swift build --package-path checks -c release --build-tests
-  swiftc -O -o measure probe/measure.swift
   ;;
 keys)
   checks 260 'Copied/(leavesKeysAndClicks|placeAndTime|overTheSettings|opened|fullScreen|again|announced)'
