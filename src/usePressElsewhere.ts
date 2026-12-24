@@ -4,10 +4,11 @@ import { type RefObject, useEffect } from "react";
 // and does nothing to what it lands on. The button that opens it closes it by itself.
 export function usePressElsewhere(over: RefObject<HTMLElement | null>, onClose: () => void) {
   useEffect(() => {
-    function closeFromElsewhere({ target }: MouseEvent) {
+    function closeFromElsewhere({ target, button, ctrlKey }: MouseEvent) {
       if (!(target instanceof Element) || over.current?.contains(target)) return;
       if (target.closest('[aria-haspopup="menu"][aria-expanded="true"]')) return;
-      dropClick();
+      // One that opens a context menu ends in no click.
+      if (button === 0 && !ctrlKey) dropClick();
       onClose();
     }
 
@@ -16,14 +17,15 @@ export function usePressElsewhere(over: RefObject<HTMLElement | null>, onClose: 
   }, [over, onClose]);
 }
 
-// Keeps the click that ends the current press from the page. A press can end in
-// none, as one of the right button does, so the next press is let through again.
+// Keeps the click that ends the current press from the page, and from a link that the
+// window would go to. A press can end in none, so the next one is let through again.
 function dropClick() {
   const press = new AbortController();
   const options = { capture: true, signal: press.signal };
-  document.addEventListener("click", (event) => event.stopPropagation(), {
-    ...options,
-    once: true,
-  });
+  const drop = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  document.addEventListener("click", drop, { ...options, once: true });
   document.addEventListener("mousedown", () => press.abort(), options);
 }

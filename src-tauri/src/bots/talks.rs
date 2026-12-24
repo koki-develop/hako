@@ -1722,10 +1722,10 @@ mod tests {
             INITIALIZED,
             &json!({
                 "account": {"email": "a@a.example"},
-                "models": [model("opus", "claude-opus", &["low", "max"]), model("haiku", "claude-haiku", &[])],
+                "models": [model("opus", "claude-opus", &["low", "max"]), model("haiku", "claude-haiku", &[]), json!({"value": "own", "displayName": "x"})],
             }),
         );
-        assert!(matches!(hako.told(), Told::Runs(runs) if runs.models.len() == 2));
+        assert!(matches!(hako.told(), Told::Runs(runs) if runs.models[2].id == "own"));
         let now = |model: &str, effort: Option<&str>| {
             let (model, effort) = (model.into(), effort.map(String::from));
             Some(Now { model, effort })
