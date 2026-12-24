@@ -32,7 +32,7 @@ jobs:
       HOMEBREW_NO_ANALYTICS: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       # The same files as main has.
-      RUNS: "51669501016"
+      RUNS: "51662920479"
       PROBES: byHand windowsByHand
     steps:
       - name: Get the checks
