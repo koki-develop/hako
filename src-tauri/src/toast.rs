@@ -12,8 +12,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use crate::panel::Panel;
 use crate::placement::{self, Screen};
 use crate::{displays, launcher, windows};
-pub use showing::Ended;
-use showing::{Do, Showing};
+use showing::{Do, Ended, Showing};
 
 /// The label `tauri.conf.json` gives the window.
 pub const WINDOW_LABEL: &str = "toast";
@@ -25,9 +24,6 @@ const PANEL: Panel = Panel {
     above_floating: 1,
     takes_keyboard: false,
 };
-
-/// What macOS announces through assistive technology, as the page says it.
-const SAYS: &str = "コピーしました";
 
 /// How long the notice shows, from when it starts to until it starts to fade away.
 const SHOWS_FOR: Duration = Duration::from_millis(1500);
@@ -95,7 +91,6 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
         None => return,
         Some(Do::FadeIn) => {
             after(app, SHOWS_FOR, Ended::Time, notice);
-            probe(app, Ended::Drawing);
             PANEL
                 .redraw_shadow()
                 .and_then(|()| PANEL.fade(1.0, FADES_FOR))
@@ -116,36 +111,6 @@ fn ended(app: &AppHandle, what: Ended, notice: u64) {
     if let Err(error) = done {
         log::error!("failed to go on with the notice: {error}");
     }
-}
-
-/// PROBE, not for merge: how macOS is told, by the way asked for.
-pub fn probe(app: &AppHandle, at: Ended) {
-    let way: u8 = std::env::args()
-        .find_map(|one| one.strip_prefix("--probe-way=")?.parse().ok())
-        .unwrap_or(4);
-    #[cfg(target_os = "macos")]
-    match (at, way) {
-        // Before the launcher hides, and right after.
-        (Ended::Patience, 1 | 9 | 11) | (Ended::Time, 2 | 3 | 10) => {
-            launcher::probe_announce(way, None)
-        }
-        (Ended::Drawing, 4 | 8) => launcher::probe_announce(way, None),
-        (Ended::Drawing, 7) => {
-            let panel = PANEL.probe_element().expect("the panel");
-            launcher::probe_announce(way, Some(&panel));
-        }
-        (Ended::Drawing, 5 | 6) => {
-            let app = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(300));
-                let _ = app.run_on_main_thread(move || launcher::probe_announce(way, None));
-            });
-        }
-        _ => {}
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (app, at, way);
-    let _ = SAYS;
 }
 
 fn after(app: &AppHandle, wait: Duration, what: Ended, notice: u64) {

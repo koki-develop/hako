@@ -450,23 +450,11 @@ fn resize(app: &AppHandle, height: f64, below: f64) {
     }
 }
 
-/// PROBE, not for merge.
-#[cfg(target_os = "macos")]
-pub fn probe_announce(way: u8, element: Option<&objc2::runtime::AnyObject>) {
-    if matches!(way, 3 | 6) {
-        platform::unhide();
-    }
-    log::info!("PROBE way {way}: {:?}", {
-        let own = PANEL.probe_element().filter(|_| way == 11);
-        platform::probe_announce(matches!(way, 8..=11), own.as_deref().or(element))
-    });
-}
-
-/// Has macOS announce a text of the webview through assistive technology.
+/// Has macOS announce a text through assistive technology.
 #[tauri::command]
 pub fn announce(text: String) {
     if let Err(error) = platform::announce(&text) {
-        log::error!("failed to announce a text of the launcher: {error}");
+        log::error!("failed to announce a text: {error}");
     }
 }
 

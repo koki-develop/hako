@@ -246,9 +246,10 @@ fn put_and_leave(
             Err(error) => log::error!("failed to paste {name}: {error}"),
         });
     } else {
-        toast::probe(app, toast::Ended::Patience);
+        // As the page of the notice says it, and before the launcher hides: VoiceOver leaves
+        // out most of what an app says that is no longer in front.
+        launcher::announce("コピーしました".to_owned());
         launcher::hide(app);
-        toast::probe(app, toast::Ended::Time);
         toast::copied(app);
         log::info!("copied {name}");
     }
