@@ -82,10 +82,23 @@ export function title(steps: Step[]): Words {
     say(others, "件のツール", USE);
   }
 
-  return said.flatMap(({ what, verb }, at) => {
+  const words = said.flatMap(({ what, verb }, at) => {
     const end = at < said.length - 1 ? `${verb.and}、` : verb.done;
     return [...what, { text: end }];
   });
+  return joined(words);
+}
+
+// There is room between two parts, which no text has inside it.
+function joined(words: Words): Words {
+  const parts: Words = [];
+  for (const word of words) {
+    const last = parts[parts.length - 1];
+    if (last && "text" in last && "text" in word) {
+      parts[parts.length - 1] = { text: last.text + word.text };
+    } else parts.push(word);
+  }
+  return parts;
 }
 
 // What one of `all` did. Files of the same name are told apart by their folder.

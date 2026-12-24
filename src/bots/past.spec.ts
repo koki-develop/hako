@@ -49,6 +49,10 @@ test("puts what goes on between two things said in one line", () => {
 });
 
 test("says what was done in one sentence", () => {
+  expect(title([edit("a"), run("ls"), run("ls")])).toEqual([
+    { code: "a" },
+    { text: "を編集し、2件のコマンドを実行しました" },
+  ]);
   const a = edit("/a/tray.rs");
   expect(words(a, edit("/a/tray.rs"))).toBe("`tray.rs`を編集しました");
   expect(words(a, edit("/b/tray.rs"), step({ type: "write", path: "c" }))).toBe(
