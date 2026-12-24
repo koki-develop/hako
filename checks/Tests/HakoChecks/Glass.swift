@@ -175,7 +175,7 @@ private func glassApps() throws -> TestApps {
 }
 
 /// The contrast WCAG asks of the edges of what can be used.
-private let edgeContrast = 3.0
+let edgeContrast = 3.0
 
 /// How far the selected row stands out from a plain row: at a glance, and in
 /// light mode no more than a row being pressed would. Gray on a light row
@@ -395,12 +395,15 @@ func desktop(_ picture: Picture, _ frame: CGRect) throws -> Double {
 }
 
 /// Outside the rounded corners, the screen shows the desktop and not a square
-/// edge of the launcher or of its shadow: a few points in from each corner of
+/// edge of the launcher, or of what else is at the frame, or of its shadow: a few points in from each corner of
 /// it, along the diagonal, the luminance is within 0.4 of the
 /// desktop's. A square edge is about 0.9 off, and the shadow of the round
 /// corner itself about 0.15.
 func checkCorners(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws {
-    let frame = try body(of: hako)
+    try checkCorners(picture, of: try body(of: hako), look)
+}
+
+func checkCorners(_ picture: Picture, of frame: CGRect, _ look: MacLook) throws {
     let behind = try desktop(picture, frame)
     let corners: [(String, CGPoint, CGFloat, CGFloat)] = [
         ("top left", CGPoint(x: frame.minX, y: frame.minY), 1, 1),
