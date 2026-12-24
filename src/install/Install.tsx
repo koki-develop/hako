@@ -52,27 +52,30 @@ export function Install() {
     void Promise.allSettled([fitted, icons]).then(() => windowReady());
   }, [question, failed]);
 
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || isComposing(event)) return;
-    event.preventDefault();
-    if (!event.repeat) void leaveInstall();
-  });
-  useEffect(() => {
-    addEventListener("keydown", onKeyDown);
-    return () => removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  // So that a button pressed twice does it once.
+  // Once the user agreed it is installed, so nothing is asked again and there is no way back.
   const wentOn = useRef(false);
+  function leave() {
+    if (!extension || !wentOn.current) void leaveInstall();
+  }
   function goOn() {
     if (!isSeen()) return;
     if (!extension) {
-      void leaveInstall();
+      leave();
     } else if (!wentOn.current) {
       wentOn.current = true;
       installExtension().catch(() => setFailed(true));
     }
   }
+
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || isComposing(event)) return;
+    event.preventDefault();
+    if (!event.repeat) leave();
+  });
+  useEffect(() => {
+    addEventListener("keydown", onKeyDown);
+    return () => removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (!question) return null;
   return (
@@ -82,7 +85,7 @@ export function Install() {
       <Words of={extension} file={question.file} />
       <div className="buttons">
         {extension && (
-          <Button onPress={() => void leaveInstall()}>
+          <Button onPress={leave}>
             キャンセル
             <ShortcutKey shortcut={ESCAPE} />
           </Button>

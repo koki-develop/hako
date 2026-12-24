@@ -69,7 +69,6 @@ pub fn opened(app: &AppHandle, addresses: &[Url]) {
         .iter()
         .filter_map(|address| address.to_file_path().ok())
         .collect();
-    log::info!("{} files were opened with Hako", files.len());
     queue(app).add(files);
     go_on(app);
 }
@@ -87,6 +86,8 @@ fn go_on(app: &AppHandle) {
     let Some(file) = queue(app).next() else {
         return;
     };
+    // Not as macOS tells of it, as there may be no record yet then.
+    log::info!("a file was opened with Hako");
     let app = app.clone();
     thread::spawn(move || {
         let extension = {

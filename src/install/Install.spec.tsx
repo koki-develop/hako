@@ -128,6 +128,17 @@ test("installs it once, and not by a key pressed as the window shows", async () 
   expect(callsOf("leave_install")).toEqual([]);
 });
 
+test("has no way back while it is installed", async () => {
+  ends = () => new Promise(() => {});
+  await start();
+  looked += 1_000;
+  await press("Enter");
+  await press("Escape");
+  fireEvent.click(screen.getByRole("button", { name: /キャンセル/ }));
+  expect(callsOf("install_extension")).toHaveLength(1);
+  expect(callsOf("leave_install")).toEqual([]);
+});
+
 test("leaves it by Escape and by the button", async () => {
   await start();
   await press("Escape", { repeat: true });

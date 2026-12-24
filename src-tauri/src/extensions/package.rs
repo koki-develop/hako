@@ -16,6 +16,10 @@ use super::manifest::{self, Extension};
 /// for, and it is unpacked before the user is asked.
 const LIMIT: u64 = 100 * 1024 * 1024;
 
+/// What a file or a folder takes besides what is in it, so that there cannot be any number of
+/// empty ones.
+const EACH: u64 = 4096;
+
 /// What the Finder puts in a zip besides what the user chose.
 const OF_THE_FINDER: [&str; 2] = ["__MACOSX", ".DS_Store"];
 
@@ -56,6 +60,7 @@ fn unpack_from(zip: impl Read + Seek, into: &Path, limit: u64) -> Result<PathBuf
             return Err("it has more than one folder in it".to_owned());
         }
         folder = Some(PathBuf::from(top.as_os_str()));
+        left = left.checked_sub(EACH).ok_or("there is too much in it")?;
 
         let place = into.join(&path);
         let written = if entry.is_dir() {
@@ -272,9 +277,23 @@ mod tests {
         ]);
         let unpack =
             |into: &str, limit| unpack_from(Cursor::new(&whole), &folder.join(into), limit);
-        assert_eq!(unpack("enough", 8), Ok(PathBuf::from("npm")));
-        assert!(unpack("one-less", 7).unwrap_err().contains("too large"));
-        assert!(unpack("much-less", 1).unwrap_err().contains("too large"));
+        let files = 2 * EACH;
+        assert_eq!(unpack("enough", files + 8), Ok(PathBuf::from("npm")));
+        assert!(
+            unpack("one-less", files + 7)
+                .unwrap_err()
+                .contains("too large")
+        );
+        assert!(
+            unpack("much-less", EACH + 1)
+                .unwrap_err()
+                .contains("too large")
+        );
+        assert!(
+            unpack("one-file", files - 1)
+                .unwrap_err()
+                .contains("too much")
+        );
     }
 
     /// As people make them, with the tools of the Mac or of Linux.

@@ -17,7 +17,7 @@ extension Checks {
                     try await Keyboard.press(.escape)
                     try await InstallWindow.waitClosed(hako, "Escape closes the window")
                     try check(!made.isThere(), "nothing was installed")
-                    try await Keyboard.type("2")
+                    try await typeInTextEdit("2", hako)
                     try await TextEdit.wait(
                         toHold: "12", in: hako, "TextEdit has the keyboard back")
 
@@ -29,7 +29,9 @@ extension Checks {
                     try await Record.wait(
                         for: "the record says so", in: hako,
                         lines: "installed the extension \(TestExtension.name)")
+                    try check(!made.hasRun(), "nothing in it was run")
                     try await checkWorks(hako)
+                    try check(made.hasRun(), "its script was, once it was searched with")
 
                     let trashed = try countInTrash()
                     try hako.open(file)
