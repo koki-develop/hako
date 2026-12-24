@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 
 import { type Action, Actions } from "./Actions";
 import { OPEN_ACTIONS } from "./keys";
+import { drawn } from "./testing";
 
 // What the list of actions shows and does by itself. What each screen lists in it is in the specs
 // of the screens.
@@ -15,13 +16,6 @@ function show(actions: Action[], question?: string) {
 
 function press(init: KeyboardEventInit): boolean {
   return fireEvent.keyDown(document.activeElement!, init);
-}
-
-// The names of the actions that are drawn in a way.
-function drawn(as: string): (string | null | undefined)[] {
-  return Array.from(document.querySelectorAll(`.action[data-${as}]`)).map(
-    (action) => action.querySelector(".action-name")?.textContent,
-  );
 }
 
 test("draws the action that is selected apart from the others", () => {

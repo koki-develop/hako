@@ -1,25 +1,8 @@
 /* The head is as tall as the input of the launcher, which it is in the place of. */
 .uninstall {
-  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
-  --line: color-mix(in srgb, CanvasText 12%, transparent);
-  --danger: #b8001c;
-  --danger-button: #c9252d;
-
   outline: 0;
   color: CanvasText;
   font-size: 14px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .uninstall {
-    --danger: #ff8a8a;
-  }
-}
-
-@media (prefers-contrast: more) {
-  .uninstall {
-    --line: color-mix(in srgb, CanvasText 55%, transparent);
-  }
 }
 
 .uninstall-head {
@@ -152,7 +135,7 @@
 }
 
 .uninstall-foot button[data-danger] {
-  background: var(--danger-button);
+  background: var(--danger-fill);
 }
 
 .uninstall-foot button[data-danger],

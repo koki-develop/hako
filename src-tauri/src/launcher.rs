@@ -302,6 +302,30 @@ fn after_a_window(app: &AppHandle, show: impl FnOnce(&AppHandle) + Send + 'stati
     });
 }
 
+/// Waits until macOS has brought Hako to the front for something the user pressed outside
+/// it. The launcher makes room at once. Not on the main thread.
+#[cfg(feature = "bots")]
+pub fn wait_forward(app: &AppHandle) {
+    // It takes some milliseconds.
+    const WAIT: Duration = Duration::from_secs(1);
+    let (tell, came) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        give_way(&handle);
+        // Nobody waits any more when it took too long.
+        platform::once_brought_forward(move || {
+            let _ = tell.send(());
+        });
+    });
+    if let Err(error) = asked {
+        log::error!("failed to wait for Hako to come to the front: {error}");
+        return;
+    }
+    if came.recv_timeout(WAIT).is_err() {
+        log::info!("macOS did not bring Hako to the front in time");
+    }
+}
+
 /// Hides the launcher and hands the keyboard back to the app that had it.
 /// Until the launcher is ready its panel is left alone: nothing of it is seen,
 /// and its page, which waits for frames of the screen, has none off it.
@@ -477,9 +501,9 @@ pub fn hide_window(app: &AppHandle) {
     }
 }
 
-/// Another app was asked to the front, though not from the launcher. It hides alone
-/// when it shows, and does not show any more when it was about to, over that app.
-/// One that is out of sight is left as it is.
+/// Another app, or a window of Hako, was asked to the front, though not from the
+/// launcher. It hides alone when it shows, and does not show any more when it was about
+/// to, over that. One that is out of sight is left as it is.
 pub fn give_way(app: &AppHandle) {
     let ready = readiness(app).hide();
     if !ready {
