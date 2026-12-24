@@ -89,6 +89,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
     use std::time::Instant;
 
     use objc2_foundation::{NSFileManager, NSString, NSURL};
@@ -254,14 +255,20 @@ mod tests {
         assert!(found < LIMIT, "{found:?}");
     }
 
-    /// A disk of its own, in a file.
+    /// A disk of its own, in a file. There is one at a time: macOS cannot tell
+    /// two ExFAT disks made in the same second apart, and finds a file of one on
+    /// the other.
     struct Usb {
         folder: Folder,
+        _alone: MutexGuard<'static, ()>,
     }
 
     impl Usb {
         fn new(format: &str) -> Usb {
+            static ONE: Mutex<()> = Mutex::new(());
             let usb = Usb {
+                // A test that failed with its disk does not fail the next.
+                _alone: ONE.lock().unwrap_or_else(PoisonError::into_inner),
                 folder: Folder::new(),
             };
             let made = ["image", "create", "blank", "--fs", format, "--size", "50m"];

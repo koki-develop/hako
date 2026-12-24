@@ -9,7 +9,14 @@ export default defineConfig({
     license: true,
     // Each window has a page of its own.
     rolldownOptions: {
-      input: ["launcher.html", "settings.html", "permissions.html", "steps.html", "welcome.html"],
+      input: [
+        "launcher.html",
+        "settings.html",
+        "permissions.html",
+        "steps.html",
+        "switcher.html",
+        "welcome.html",
+      ],
     },
   },
   server: {

@@ -5,6 +5,8 @@ mod platform;
 
 use tauri::{AppHandle, RunEvent};
 
+use crate::switcher;
+
 pub use platform::end_at_once;
 
 /// Ends the process once Tauri says that Hako quits.
@@ -16,10 +18,11 @@ pub use platform::end_at_once;
 /// as SQLite does after a crash.
 ///
 /// This can go once SQLCipher is 4.21.0 or later, which leaves the keys while a
-/// database is open. rusqlite has it from 0.44 (DEV-531). Until then nothing may
-/// call Tauri's `restart`: it does not start Hako again, or does not come here.
+/// database is open. rusqlite has it from 0.44. Until then nothing may call
+/// Tauri's `restart`: it does not start Hako again, or does not come here.
 pub fn on_event(app: &AppHandle, event: &RunEvent) {
     if matches!(event, RunEvent::Exit) {
+        switcher::finish_pictures();
         // Tauri does this after the event.
         app.cleanup_before_exit();
         end_at_once(0);

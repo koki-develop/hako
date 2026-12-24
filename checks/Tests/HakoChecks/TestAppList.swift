@@ -33,10 +33,10 @@ extension Checks {
                     let placement = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
                     try await waitView(hako, "the test apps are listed") {
-                        $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 8
+                        $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 7
                     }
                     try await Launcher.waitHeight(
-                        .eightRows, placement, hako, "the launcher stops growing at eight rows")
+                        .sevenRows, placement, hako, "the launcher stops growing at seven rows")
                     // A row shows the icon at 28 points, which is some 450 pixels of
                     // its colour on a display with one pixel a point.
                     try await wait(
@@ -61,7 +61,7 @@ extension Checks {
                     _ = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
                     try await waitView(hako, "the test apps are listed, with the first selected") {
-                        $0.whole == 8 && $0.selected == "HakoCheck01"
+                        $0.whole == 7 && $0.selected == "HakoCheck01"
                     }
                     try await Pointer.click(
                         at: try point(

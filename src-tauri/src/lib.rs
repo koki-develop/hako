@@ -25,6 +25,7 @@ mod search;
 mod settings;
 mod start;
 mod store;
+mod switcher;
 mod system;
 mod system_settings;
 #[cfg(test)]
@@ -33,6 +34,7 @@ mod tray;
 mod updates;
 mod usage;
 mod welcome;
+mod window_management;
 mod windows;
 
 use std::sync::Arc;
@@ -123,14 +125,23 @@ pub fn run() {
         .manage(permissions::Needed::default())
         .manage(permissions::steps::State::default())
         .manage(welcome::State::default())
+        .manage(switcher::State::new(Arc::clone(&icons)))
         .manage(windows::State::default())
         .register_asynchronous_uri_scheme_protocol(
             icons::SCHEME,
-            move |_context, request, responder| {
+            move |context, request, responder| {
                 let (apps, system_settings) = &listed;
                 icons::serve(&drawn, &request, responder, |subject| {
-                    apps.icon(subject).or_else(|| system_settings.icon(subject))
+                    apps.icon(subject)
+                        .or_else(|| system_settings.icon(subject))
+                        .or_else(|| switcher::icon(context.app_handle(), subject))
                 });
+            },
+        )
+        .register_asynchronous_uri_scheme_protocol(
+            switcher::PICTURE_SCHEME,
+            |context, request, responder| {
+                switcher::serve_picture(context.app_handle(), &request, responder);
             },
         )
         .register_asynchronous_uri_scheme_protocol(
@@ -146,12 +157,16 @@ pub fn run() {
             launcher::launcher_ready,
             launcher::launcher_drawn,
             launcher::launcher_turned,
+            switcher::switcher_ready,
+            switcher::switcher_drawn,
+            switcher::switch_to,
             clipboard::screen::first_clips,
             clipboard::screen::search_clips,
             clipboard::screen::read_clip,
             clipboard::screen::find_files,
             clipboard::screen::delete_clip,
             clipboard::screen::delete_all_clips,
+            clipboard::screen::keep_clips_for,
             clipboard::take::take_clip,
             clipboard::take::take_answer,
             clipboard::take::stop_taking,
@@ -164,6 +179,7 @@ pub fn run() {
             apps::uninstall::leave_uninstall,
             items::refresh_items,
             logging::record_page_error,
+            logging::export::show_log_file,
             windows::window_ready,
             settings::read_settings,
             settings::change_settings,
@@ -183,7 +199,6 @@ pub fn run() {
             permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
-            permissions::steps::steps_finished,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
@@ -192,6 +207,7 @@ pub fn run() {
             windows::on_window_event(window, event);
             welcome::on_window_event(window, event);
             permissions::on_window_event(window, event);
+            switcher::on_window_event(window, event);
         })
         .setup(move |app| {
             let app = app.handle();
@@ -225,10 +241,11 @@ pub fn run() {
             tray::build(app)?;
             updates::start(app);
             icons::watch_style(app, icons);
-            let after_first = store::AfterFirst::opening(|| remember(app, &remembered));
-            clipboard::screen::start(app, &after_first);
+            remember(app, &remembered);
+            clipboard::screen::start(app);
             items::refresh(app);
             launcher::finish(app);
+            switcher::start(app);
             // The welcome has the hotkeys listened for once it asks for one.
             let welcomed = shown == Shown::Welcome && welcome::open(app);
             if !welcomed {

@@ -7,11 +7,12 @@ import type { Settings } from "../useSettings";
 import Apps from "./Apps";
 import ClipboardHistory from "./ClipboardHistory";
 import General from "./General";
+import Windows from "./Windows";
 
 // What the page of a category gets: its name, the settings, and how to change them.
 export type CategoryProps = { name: string } & Pick<
   Settings,
-  "values" | "change" | "hotkeysChosen"
+  "values" | "change" | "hotkeysChosen" | "readAgain"
 >;
 
 export type Category = {
@@ -40,5 +41,11 @@ export const categories: readonly [Category, ...Category[]] = [
     name: "クリップボード履歴",
     icon: "M5.6 2.9H4.4A1.4 1.4 0 0 0 3 4.3v8.3A1.4 1.4 0 0 0 4.4 14h7.2a1.4 1.4 0 0 0 1.4-1.4V4.3a1.4 1.4 0 0 0-1.4-1.4h-1.2M6.6 1.7h2.8a1 1 0 0 1 1 1v.7a1 1 0 0 1-1 1H6.6a1 1 0 0 1-1-1v-.7a1 1 0 0 1 1-1M5.7 7.6h4.6M5.7 10.4h4.6",
     Page: ClipboardHistory,
+  },
+  {
+    key: "windows",
+    name: "ウィンドウ",
+    icon: "M3.2 3h9.6a1.7 1.7 0 0 1 1.7 1.7v6.6a1.7 1.7 0 0 1-1.7 1.7H3.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 3.2 3M1.5 6.2h13",
+    Page: Windows,
   },
 ];

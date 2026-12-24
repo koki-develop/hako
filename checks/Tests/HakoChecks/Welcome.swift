@@ -133,8 +133,8 @@ extension Checks {
                 try await Pressed.shiftCommandV.press()
                 try await PermissionsWindow.waitInFront(
                     hako, "Shift+Command+V asks for the permissions once the window is gone")
-                defer { try? Permission.forget() }
-                try Permission.give()
+                defer { try? Permission.control.forget() }
+                try Permission.control.give()
                 try await wait(for: "the switch turns on", in: hako) {
                     PermissionsWindow.switches(of: hako) == [true]
                 }

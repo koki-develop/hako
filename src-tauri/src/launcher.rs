@@ -139,15 +139,16 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
     }
 }
 
-/// The page has what the screen shows, `height` points tall, and the window
-/// takes that height. The page has turned once it has drawn that too: shown any
-/// sooner, the window could have the screen before in its first frame.
+/// The page has what the screen shows, `height` points tall and `below` points
+/// under that, and the window takes that size. The page has turned once it has
+/// drawn that too: shown any sooner, the window could have the screen before in
+/// its first frame.
 #[tauri::command]
-pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
+pub fn launcher_turned(app: AppHandle, round: u64, height: f64, below: f64) {
     if !turns(&app).is_turning(round) {
         return;
     }
-    resize_launcher(height);
+    resize(&app, height, below);
     let handle = app.clone();
     let asked = windows::once_drawn(&window(&app), move || turned(&handle, round));
     if let Err(error) = asked {
@@ -326,7 +327,7 @@ pub fn give_way(app: &AppHandle) {
 
 /// Hands the keyboard back to the app that had it before the launcher was
 /// shown, unless the launcher is showing again: for when the launcher was
-/// hidden for an app that then did not take the keyboard.
+/// hidden for an app that then did not take the keyboard, or for the switcher.
 pub fn return_keyboard(app: &AppHandle) {
     let handle = app.clone();
     // On the main thread, which also shows the launcher, so that it cannot be
@@ -346,11 +347,16 @@ pub fn return_keyboard(app: &AppHandle) {
 /// The page has its first full list, sized the window to it and has the
 /// icons of its rows: the launcher puts its panel, unseen, where it shows,
 /// so that the page draws once. A page that says so again changes nothing.
+/// `gave_up_after` is how many milliseconds the page waited for the icons, when
+/// it stopped before each had loaded or failed.
 #[tauri::command]
-pub fn launcher_ready(app: AppHandle) {
+pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
     let started = readiness(&app).page_ready();
     if !started {
         return;
+    }
+    if let Some(waited) = gave_up_after {
+        log::info!("the launcher's page stopped waiting for its icons after {waited} ms");
     }
     let state = app.state::<State>();
     log::info!(
@@ -400,7 +406,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
-    if let Err(error) = PANEL.hide_unseen() {
+    if let Err(error) = PANEL.hide() {
         log::error!("failed to put the launcher out of sight: {error}");
     }
     if let Some(screen) = wanted {
@@ -417,11 +423,24 @@ pub fn hide_launcher(app: AppHandle) {
 
 /// Makes the launcher `height` points tall, which the webview asks for when
 /// the candidates under the input change, also while it is hidden. The top
-/// edge stays where it is.
+/// edge stays where it is. The window is `below` points taller than that, and
+/// clear there, for the actions that the page shows under the launcher.
 #[tauri::command]
-pub fn resize_launcher(height: f64) {
-    if let Err(error) = try_resize(height) {
+pub fn resize_launcher(app: AppHandle, height: f64, below: f64) {
+    resize(&app, height, below);
+}
+
+fn resize(app: &AppHandle, height: f64, below: f64) {
+    if let Err(error) = PANEL.set_height(height, below) {
         log::error!("failed to resize the launcher: {error}");
+        return;
+    }
+    redraw_shadow();
+    if below > 0.0 {
+        // The actions are part of the shape once the page has drawn them there.
+        if let Err(error) = windows::once_drawn(&window(app), redraw_shadow) {
+            log::error!("failed to wait for the page to draw: {error}");
+        }
     }
 }
 
@@ -455,16 +474,20 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+/// For a panel that shows, whose app macOS would tell assistive technology nothing of.
+/// Taking Hako out of hiding would bring its other windows back too, which the user hid.
+pub fn unhide(app: &AppHandle) {
+    if !windows::is_any_open(app) {
+        platform::unhide();
+    }
+}
+
 fn try_show(app: &AppHandle) -> Result<(), String> {
     platform::stay();
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;
-    // Taking Hako out of hiding would bring its other windows back too, which
-    // the user hid.
-    if !windows::is_any_open(app) {
-        platform::unhide();
-    }
+    unhide(app);
     PANEL.show()?;
     redraw_shadow();
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
@@ -535,12 +558,6 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
         ask_to_turn(app, turn);
     }
     uninstall::launcher_hidden(app);
-    Ok(())
-}
-
-fn try_resize(height: f64) -> Result<(), String> {
-    PANEL.set_height(height)?;
-    redraw_shadow();
     Ok(())
 }
 

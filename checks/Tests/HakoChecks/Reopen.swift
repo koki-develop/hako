@@ -27,8 +27,8 @@ enum HideWay: String, CaseIterable, CustomTestStringConvertible {
         try TextEdit.openEmptyDocument()
         try await TextEdit.wait(toHold: "", "TextEdit has an empty document")
         try await TextEdit.waitInFront()
-        let area = try await Desktop.usableArea()
-        try TextEdit.place(CGRect(x: area.minX, y: area.maxY - 40, width: 300, height: 200))
+        let area = try Desktop.usableArea()
+        try await TextEdit.place(CGRect(x: area.minX, y: area.maxY - 40, width: 300, height: 200))
         try Desktop.activateFinder()
         try await wait(for: "the Finder is in front") { Desktop.isInFront("Finder") }
     }
@@ -80,7 +80,7 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
             try await waitView(
                 hako, "the test apps are listed before the launcher is hidden by \(name)"
             ) {
-                $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 8
+                $0.input == "hakocheck" && $0.first == "HakoCheck01" && $0.whole == 7
             }
             let frame = try Launcher.frame(of: hako)
             let (left, top, width) = (Int(frame.minX), Int(placement.top), Int(frame.width))

@@ -23,19 +23,34 @@ export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
 }
 
 // What a hotkey does, besides bringing an app to the front.
-export type Action = "launcher" | "clipboardHistory";
+export type Action =
+  | "launcher"
+  | "clipboardHistory"
+  | "switcher"
+  | "leftHalf"
+  | "rightHalf"
+  | "topHalf"
+  | "bottomHalf"
+  | "maximized";
 
 // An app a hotkey brings to the front, by the id of its item in the launcher.
 export type AppId = `app:${string}`;
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
-export type Hotkeys = Record<Action, string | null>;
+// macOS before 26 has no way to switch between windows, so its action is not there.
+export type Hotkeys = Record<Exclude<Action, "switcher">, string | null> & {
+  switcher?: string | null;
+};
+
+// How long the clipboard history keeps what was copied.
+export type Period = "day" | "week" | "month" | "threeMonths";
 
 // Everything the user can choose, as Rust gives it.
-export type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
+export type Values = { hotkeys: Hotkeys; launchAtLogin: boolean; keepClipsFor: Period };
 
-// What can be changed by naming it: a hotkey is chosen by pressing it.
-export type Change = Partial<Omit<Values, "hotkeys">>;
+// What can be changed by naming it: a hotkey is chosen by pressing it, and what a
+// shorter period deletes is asked about first.
+export type Change = Partial<Omit<Values, "hotkeys" | "keepClipsFor">>;
 
 export function readSettings(): Promise<Values> {
   return invoke<Values>("read_settings");
@@ -88,7 +103,7 @@ export function removeHotkey(): Promise<void> {
 }
 
 // Something macOS lets Hako do only once the user allows it.
-export type Permission = "controlApps" | "readClipboard" | "controlFinder";
+export type Permission = "controlApps" | "readClipboard" | "controlFinder" | "seeScreen";
 
 export type PermissionState = {
   permission: Permission;

@@ -136,8 +136,11 @@ mod tests {
 
     const PATIENCE: Duration = Duration::from_secs(20);
 
+    /// Nothing is too old for the history.
+    const SINCE: i64 = 0;
+
     fn open(folder: &Folder) -> Arc<History> {
-        Arc::new(History::open(folder.path(), &Memory::default(), usage::now()).unwrap())
+        Arc::new(History::open(folder.path(), &Memory::default(), SINCE).unwrap())
     }
 
     fn content(form: &str, data: &str) -> Content {
@@ -171,7 +174,7 @@ mod tests {
     }
 
     fn texts(history: &History) -> Vec<String> {
-        let list = history.list(usage::now()).unwrap();
+        let list = history.list(SINCE).unwrap();
         list.into_iter().map(|(_, clip)| clip.text).collect()
     }
 
@@ -215,7 +218,7 @@ mod tests {
         recorder.read(found);
 
         wait("it is in the history", || !texts(&history).is_empty());
-        let (id, clip) = history.list(usage::now()).unwrap().remove(0);
+        let (id, clip) = history.list(SINCE).unwrap().remove(0);
         assert_eq!((clip.kind, clip.text.as_str()), (Kind::Text, "text"));
         assert_eq!(clip.source_app.as_deref(), Some("com.apple.Safari"));
         assert_eq!(history.contents(id).unwrap(), [content(read::TEXT, "text")]);
@@ -245,7 +248,7 @@ mod tests {
         }
 
         let kinds = || -> Vec<Kind> {
-            let list = history.list(usage::now()).unwrap();
+            let list = history.list(SINCE).unwrap();
             list.into_iter().map(|(_, clip)| clip.kind).collect()
         };
         wait("all are kept", || kinds().len() == 6);
@@ -382,7 +385,7 @@ mod tests {
 
         let id = write(&history, copied()).unwrap();
 
-        let list = history.list(usage::now()).unwrap();
+        let list = history.list(SINCE).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].1.kind, Kind::Files);
         assert_eq!(list[0].1.text, "report.pdf\nphoto.png\nbills");
@@ -483,10 +486,7 @@ mod tests {
             let size = std::fs::metadata(&path).unwrap().len();
             std::fs::write(&path, vec![b'x'; usize::try_from(size).unwrap()]).unwrap();
             if listed_first {
-                assert!(matches!(
-                    history.list(usage::now()),
-                    Err(Failure::Broken(_))
-                ));
+                assert!(matches!(history.list(SINCE), Err(Failure::Broken(_))));
             }
             let (stop, stopped) = stopped();
             let mut keep = keep_in(move || Ok(history), nothing, OnTheWay::default(), stop);

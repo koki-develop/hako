@@ -12,12 +12,16 @@ public enum SettingsWindow: OrdinaryWindow {
         case general = "一般"
         case apps = "アプリ"
         case clipboardHistory = "クリップボード履歴"
+        case windows = "ウィンドウ"
     }
 
     /// The settings that are a hotkey, each by its name.
     public enum Hotkey: String, Sendable {
         case launcher = "ランチャーを開く"
         case clipboardHistory = "履歴を開く"
+        case switcher = "ウィンドウを切り替える"
+        case leftHalf = "左半分"
+        case rightHalf = "右半分"
     }
 
     public static func isWhole(_ hako: Hako) -> Bool {
@@ -42,6 +46,7 @@ public enum SettingsWindow: OrdinaryWindow {
         case .general: launchAtLogin(in: hako) != nil
         case .apps: !apps(in: hako).isEmpty
         case .clipboardHistory: hotkey(.clipboardHistory, in: hako) != nil
+        case .windows: hotkey(.leftHalf, in: hako) != nil
         }
     }
 
@@ -150,8 +155,43 @@ public enum SettingsWindow: OrdinaryWindow {
         }
     }
 
+    /// How long the clipboard history is kept, by its name in the menu. Nil while
+    /// another category shows.
+    public static func period(in hako: Hako) -> String? {
+        periodMenu(in: hako).flatMap { Accessibility.attribute($0, "AXValue") as? String }
+    }
+
+    /// Where that is, in points from the top left of the screens.
+    public static func periodFrame(in hako: Hako) throws -> CGRect {
+        guard let menu = periodMenu(in: hako) else {
+            throw CheckFailure("the settings do not say how long the history is kept")
+        }
+        return Accessibility.frame(menu)
+    }
+
+    /// Whether the keyboard works on it.
+    public static func isOnPeriod(in hako: Hako) -> Bool {
+        periodMenu(in: hako).flatMap { Accessibility.attribute($0, "AXFocused") as? Bool } == true
+    }
+
+    /// Clicks it, which opens its menu. The pointer stays over the one that is
+    /// chosen, from where the keys go on: away from the menu, none is selected.
+    public static func pressPeriod(in hako: Hako) async throws {
+        let frame = try periodFrame(in: hako)
+        try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    private static func periodMenu(in hako: Hako) -> AXUIElement? {
+        window(of: hako).flatMap { Accessibility.find("AXPopUpButton", in: $0) }
+    }
+
     public static func pressRepository(in hako: Hako) async throws {
         try await press("GitHub", in: hako)
+    }
+
+    /// Clicks the button that makes a file of the log.
+    public static func pressLog(in hako: Hako) async throws {
+        try await press("ログ Finder に表示", in: hako)
     }
 
     private static func control(in hako: Hako) -> AXUIElement? {
