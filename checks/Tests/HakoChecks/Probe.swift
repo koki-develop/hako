@@ -472,19 +472,6 @@ private func checkBotStays(_ hako: Hako) async throws {
 
 private let botName = "notes"
 
-private func openBots(_ hako: Hako) async throws {
-    try await showLauncher(hako)
-    try await Keyboard.type("hako bots")
-    try await waitView(hako, "the launcher finds the Bots") {
-        $0.input == "hako bots" && $0.selected.hasPrefix("Hako Bots Hako")
-    }
-    try await Keyboard.press(.enter)
-    try await wait(
-        for: "the window of the Bots shows, with the keyboard", in: hako,
-        seen: Evidence.onScreenWindows()
-    ) { BotsWindow.isInFront(hako) }
-}
-
 private func waitBot(_ name: String, _ hako: Hako) async throws {
     try await wait(for: "the list has the Bot \(name)", in: hako) {
         (try? BotsWindow.buttonFrame(starting: name, in: hako)) != nil
