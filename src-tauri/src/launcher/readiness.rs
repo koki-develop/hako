@@ -43,6 +43,11 @@ impl Default for Readiness {
 }
 
 impl Readiness {
+    /// Whether the page has yet to say it is ready.
+    pub fn is_loading(&self) -> bool {
+        self.stage == Stage::Loading
+    }
+
     pub fn is_ready(&self) -> bool {
         self.stage == Stage::Ready
     }
@@ -161,7 +166,9 @@ mod tests {
     #[test]
     fn draws_out_of_sight_once() {
         let mut readiness = Readiness::default();
+        assert!(readiness.is_loading());
         assert!(readiness.page_ready());
+        assert!(!readiness.is_loading());
         assert!(!readiness.page_ready());
         assert_eq!(readiness.drawn(), Some(None));
         assert!(!readiness.page_ready());
