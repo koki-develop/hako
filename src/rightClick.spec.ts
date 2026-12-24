@@ -10,7 +10,7 @@ let clicks: number;
 let stop: () => void;
 
 beforeEach(() => {
-  document.body.innerHTML = `<input type="text"><button type="button"><b>開く</b></button>`;
+  document.body.innerHTML = `<input type="text"><textarea></textarea><button type="button"><b>開く</b></button>`;
   field = document.querySelector("input") as HTMLInputElement;
   button = document.querySelector("button") as HTMLButtonElement;
   clicks = 0;
@@ -25,6 +25,7 @@ afterEach(() => {
 
 test("opens a menu in a text field alone", () => {
   expect(fireEvent.contextMenu(field)).toBe(true);
+  expect(fireEvent.contextMenu(document.querySelector("textarea")!)).toBe(true);
   expect(fireEvent.contextMenu(button)).toBe(false);
   expect(fireEvent.contextMenu(document.body)).toBe(false);
 });
