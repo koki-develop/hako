@@ -226,6 +226,20 @@ pub async fn rename_bot(app: AppHandle, id: String, name: String) -> Result<(), 
     renamed.map_err(|error| record(format!("failed to give a Bot another name: {error}")))
 }
 
+/// Deletes a Bot. It is gone for the page at once, and the rest takes some seconds.
+#[tauri::command]
+pub async fn delete_bot(app: AppHandle, id: String) -> Result<(), String> {
+    let talks = talks(&app)?.clone();
+    thread::spawn(move || {
+        if let Err(error) = talks.delete(&id) {
+            log::error!("failed to delete a Bot: {error}");
+            return;
+        }
+        lock(&app.state::<State>().drafts).remove(&id);
+    });
+    Ok(())
+}
+
 /// Whether the window of the Bots has the keyboard.
 #[tauri::command]
 pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String> {

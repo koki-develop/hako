@@ -1,6 +1,7 @@
 import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isComposing } from "../keys";
+import { Question } from "../Question";
 import { sentence } from "./asks";
 import type { Row } from "./backend";
 import { keepKeyboard } from "./keyboard";
@@ -10,7 +11,7 @@ import { Menu } from "./Menu";
 import { NameField } from "./NameField";
 
 // How much room a menu needs at the pointer.
-const MENU = { width: 158, height: 51 };
+const MENU = { width: 158, height: 95 };
 
 function says({ asks, last }: Row): string {
   return asks ? sentence(asks) : plain(last ?? "");
@@ -24,12 +25,13 @@ type SidebarProps = {
   onOpen: (id: string) => void;
   onMake: () => void;
   onRename: (id: string, name: string) => void;
+  onDelete: (id: string) => void;
   // Gives the keyboard back to what the user writes in.
   onLeave: () => void;
 };
 
 export function Sidebar(props: SidebarProps) {
-  const { rows, open, making, onOpen, onMake, onRename, onLeave } = props;
+  const { rows, open, making, onOpen, onMake, onRename, onDelete, onLeave } = props;
   const [menu, setMenu] = useState<{
     id: string;
     byKey: boolean;
@@ -37,6 +39,8 @@ export function Sidebar(props: SidebarProps) {
     top: number;
   } | null>(null);
   const [renamed, setRenamed] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const deleted = rows.find(({ id }) => id === asked);
 
   const onMenu = (event: MouseEvent, id: string) =>
     setMenu({
@@ -79,7 +83,7 @@ export function Sidebar(props: SidebarProps) {
                 type="button"
                 className="bot"
                 data-unread={row.unread}
-                data-menu={row.id === menu?.id}
+                data-menu={row.id === (menu?.id ?? asked)}
                 aria-current={row.id === open}
                 onClick={() => onOpen(row.id)}
                 onContextMenu={(event) => onMenu(event, row.id)}
@@ -105,16 +109,35 @@ export function Sidebar(props: SidebarProps) {
         <Menu
           key={menu.id}
           label="Bot"
-          rows={[{ name: "名前を変える" }]}
+          rows={[{ name: "名前を変える" }, { name: "削除…", danger: true }]}
           byKey={menu.byKey}
           place={{ left: menu.left, top: menu.top }}
           onClose={() => {
             setMenu(null);
             onLeave();
           }}
-          onChoose={() => {
+          onChoose={(at) => {
             setMenu(null);
-            setRenamed(menu.id);
+            if (at === 0) setRenamed(menu.id);
+            else setAsked(menu.id);
+          }}
+        />
+      )}
+      {deleted && (
+        <Question
+          fact={`「${deleted.name}」を削除しますか？`}
+          question={`会話と記憶が消えます。元に戻せません。${
+            deleted.workers ? "\n動いているワーカーも止まります。" : ""
+          }`}
+          action="削除"
+          onAct={() => {
+            setAsked(null);
+            onDelete(deleted.id);
+            onLeave();
+          }}
+          onCancel={() => {
+            setAsked(null);
+            onLeave();
           }}
         />
       )}

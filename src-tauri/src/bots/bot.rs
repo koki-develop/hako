@@ -164,6 +164,12 @@ impl Bots {
         self.write(&bot)
     }
 
+    /// Forgets the Bot with this ID. Its folder stays.
+    pub fn remove(&self, id: &str) -> io::Result<()> {
+        let _changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        fs::remove_file(self.file(id))
+    }
+
     fn file(&self, id: &str) -> PathBuf {
         self.folder.join(format!("{id}.json"))
     }
@@ -237,7 +243,10 @@ mod tests {
 
         let bot = bots.make("Hako", 0, " \n").unwrap();
         assert_eq!(fs::read_dir(bots.folder(&bot.id)).unwrap().count(), 0);
-        fs::remove_file(data.join(format!("bots/{}.json", bot.id))).unwrap();
+        bots.remove(&bot.id).unwrap();
+        assert_eq!(bots.all().unwrap(), Some(vec![]));
+        // It is not there again with what comes late.
+        assert!(bots.change(&bot.id, |bot| bot.unread = true).is_err());
         assert_eq!(bots.all().unwrap(), Some(vec![]));
     }
 

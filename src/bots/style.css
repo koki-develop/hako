@@ -17,6 +17,7 @@
   --strong: light-dark(#1f1d1b, #ebe8e3);
   --on-strong: light-dark(#fff, #171615);
   --done: light-dark(#1c7339, #6cc083);
+  --delete: #c4262c;
   --failed: light-dark(#c4262c, #ff8f86);
   --added: light-dark(rgb(46 184 92 / 17%), rgb(63 185 80 / 15%));
   --removed: light-dark(rgb(240 72 72 / 11%), rgb(248 81 73 / 16%));
@@ -251,6 +252,66 @@ aside {
   .spinner {
     animation-duration: 3s;
   }
+}
+
+/* The question before a Bot is deleted */
+
+.over {
+  position: fixed;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: light-dark(rgb(30 28 25 / 26%), rgb(0 0 0 / 50%));
+}
+
+.question {
+  box-sizing: border-box;
+  width: 420px;
+  padding: 28px 24px 20px;
+  border-radius: 20px;
+  outline: 0;
+  background: var(--box);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent),
+    0 24px 60px -10px rgb(0 0 0 / 38%);
+  text-align: center;
+}
+
+.question h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.question p {
+  margin: 6px 0 20px;
+  color: var(--quiet);
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-line;
+}
+
+.question .answers {
+  display: flex;
+  gap: 10px;
+}
+
+.question .answers button {
+  flex: 1;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.question .answers .danger {
+  background: var(--delete);
+  color: #fff;
 }
 
 /* The conversation */
@@ -1509,6 +1570,27 @@ main[data-empty="true"] .composer::before {
 
 .menu > div[data-selected] {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.menu > div[data-danger] {
+  position: relative;
+  margin-top: 13px;
+  color: light-dark(var(--delete), #ffa49d);
+}
+
+.menu > div[data-danger]::before {
+  position: absolute;
+  inset: -7px 11px auto;
+  height: 1px;
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+  content: "";
+}
+
+.menu > div[data-danger][data-selected] {
+  background: light-dark(
+    color-mix(in srgb, var(--delete) 10%, transparent),
+    color-mix(in srgb, #ffa49d 13%, transparent)
+  );
 }
 
 .menu span {

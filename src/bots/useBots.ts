@@ -5,6 +5,7 @@ import {
   answerBot,
   botsInFront,
   chooseForBot,
+  deleteBot,
   earlierWithBot,
   followBots,
   keepChoosing,
@@ -28,7 +29,7 @@ import { type Talk, told, withEarlier } from "./talk";
 const GATHERED = 16;
 
 export type BotsNow = {
-  // Whether the rows are there. There can be none.
+  // Whether the rows are there. There can be none, and none is open then.
   begun: boolean;
   rows: Row[];
   open: string | null;
@@ -62,7 +63,7 @@ export function useBots() {
 
   // Whether the user asked for the place to make a Bot.
   const [asks, setAsks] = useState(false);
-  const making = asks || (now.begun && now.rows.length === 0);
+  const making = asks || (now.begun && now.open === null);
 
   const open = useCallback(async (id: string) => {
     setAsks(false);
@@ -127,7 +128,7 @@ export function useBots() {
       makes.current = true;
       const row = await makeBot(name, nextMark, task).finally(() => (makes.current = false));
       if (row === null) return;
-      setNow((now) => ({ ...now, rows: [...now.rows, row], nextMark: row.mark + 1 }));
+      setNow((now) => ({ ...now, rows: withRow(now.rows, row), nextMark: row.mark + 1 }));
       await open(row.id);
     },
     [nextMark, open],
@@ -182,6 +183,7 @@ export function useBots() {
     onAsk: setAsks,
     onMake: make,
     onRename: rename,
+    onDelete: deleteBot,
     onMore: more,
     onDraft: draft,
     onSay: say,
@@ -198,10 +200,17 @@ function onlyWrites(news: News): boolean {
   return news.type === "changed" && news.value.every(({ type }) => type === "writes");
 }
 
+// In the order that the Bots were made in, which is the one of their IDs.
+function withRow(rows: Row[], row: Row): Row[] {
+  if (rows.some(({ id }) => id === row.id)) return rows.map((is) => (is.id === row.id ? row : is));
+  return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
+}
+
 function after(now: BotsNow, news: News): BotsNow {
-  if (news.type === "row") {
-    const rows = now.rows.map((row) => (row.id === news.bot ? news.value : row));
-    return { ...now, rows };
+  if (news.type === "row") return { ...now, rows: withRow(now.rows, news.value) };
+  if (news.type === "gone") {
+    const rows = now.rows.filter(({ id }) => id !== news.bot);
+    return now.open === news.bot ? { ...now, rows, open: null, talk: null } : { ...now, rows };
   }
   if (news.type === "returned") {
     const before = now.returned[news.bot] ?? [];
