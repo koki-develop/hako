@@ -2,12 +2,20 @@ import Foundation
 
 /// Only to look at the window: some Bots that were talked to.
 public struct LookedAt {
+    public enum Part: Sendable {
+        case say(String)
+        /// The tool, its input and what is kept as JSON, how long it took, and whether it failed.
+        case did(String, String, String, String, Int, Bool)
+    }
     public struct Talk: Sendable {
         let name: String
-        let said: [(String, String)]
+        let said: [(String, [Part])]
         public init(_ name: String, _ said: [(String, String)]) {
+            self.init(name, turns: said.map { ($0.0, [.say($0.1)]) })
+        }
+        public init(_ name: String, turns: [(String, [Part])]) {
             self.name = name
-            self.said = said
+            self.said = turns
         }
     }
     private let claude = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
@@ -33,19 +41,41 @@ public struct LookedAt {
                 ["name": talk.name, "mark": index, "sessions": [session]],
                 to: bots.appending(path: "\(id).json"))
             var lines: [[String: Any]] = []
-            for said in talk.said {
-                for (type, content) in [
-                    ("user", said.0 as Any), ("assistant", [["type": "text", "text": said.1]]),
-                ] {
-                    var line: [String: Any] = [
-                        "type": type, "uuid": UUID().uuidString.lowercased(),
-                        "parentUuid": lines.last?["uuid"] ?? NSNull(), "isSidechain": false,
-                        "sessionId": session, "cwd": folder.path, "version": "2.1.352",
-                        "timestamp": "2026-12-24T00:00:00.000Z", "userType": "external",
-                        "message": ["role": type, "content": content],
-                    ]
-                    if type == "user" { line["origin"] = ["kind": "human"] }
-                    lines.append(line)
+            var clock = 0
+            func add(_ type: String, _ content: Any, _ more: [String: Any] = [:]) {
+                let time = String(
+                    format: "2026-12-24T%02d:%02d:%02d.000Z", clock / 3600, clock / 60 % 60,
+                    clock % 60)
+                let line: [String: Any] = [
+                    "type": type, "uuid": UUID().uuidString.lowercased(),
+                    "parentUuid": lines.last?["uuid"] ?? NSNull(), "isSidechain": false,
+                    "sessionId": session, "cwd": folder.path, "version": "2.1.352",
+                    "timestamp": time, "userType": "external",
+                    "message": ["role": type, "content": content],
+                ]
+                lines.append(line.merging(more) { $1 })
+            }
+            func json(_ text: String) throws -> Any {
+                try JSONSerialization.jsonObject(with: Data(text.utf8))
+            }
+            for (question, parts) in talk.said {
+                add("user", question, ["origin": ["kind": "human"]])
+                for part in parts {
+                    switch part {
+                    case .say(let text): add("assistant", [["type": "text", "text": text]])
+                    case .did(let tool, let input, let told, let kept, let seconds, let failed):
+                        let id = "toolu_\(lines.count)"
+                        let call: [String: Any] = [
+                            "type": "tool_use", "id": id, "name": tool, "input": try json(input),
+                        ]
+                        add("assistant", [call])
+                        clock += seconds
+                        let result: [String: Any] = [
+                            "type": "tool_result", "tool_use_id": id, "content": told,
+                            "is_error": failed,
+                        ]
+                        add("user", [result], ["toolUseResult": try json(kept)])
+                    }
                 }
             }
             let named = String(
