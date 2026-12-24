@@ -32,7 +32,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       pull: ${{ steps.release.outputs.prs_created == 'true' && fromJSON(steps.release.outputs.pr).number || '' }}
     steps:
-      - uses: googleapis/release-please-action@v5.0.2
+      - uses: googleapis/release-please-action@v5.0.3
         id: release
       # A release is made of the commit this run built, or not at all: a
       # release made by a later run (after this one's release-please was
