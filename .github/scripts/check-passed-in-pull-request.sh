@@ -306,8 +306,9 @@ attempt 1 1 failure
 expect_not "a pull request with a commit GitHub does not give" "a request to GitHub failed"
 
 # A job on Linux that failed does not count, as main runs those that check
-# something whatever passed. One with a condition, or that waits for another, could
-# be skipped there, and so could all of them if _verify.yml were.
+# something whatever passed. One that waits for another could be skipped there, and
+# so could one with a condition, on the job or a step of it, and all of them if
+# _verify.yml had one.
 # shellcheck disable=SC2016 # The ${} in it is JavaScript's.
 bun -e '
   const [ci, verify, app] = await Promise.all(
@@ -315,7 +316,7 @@ bun -e '
   );
   const onLinux = (job) => !String(job["runs-on"] ?? "macos").startsWith("macos");
   const wrong = [
-    ...Object.entries(verify).filter(([, job]) => onLinux(job) && (job.if || job.needs)).map(([name]) => `${name} of _verify.yml`),
+    ...Object.entries(verify).filter(([, job]) => onLinux(job) && (job.needs || [job, ...job.steps].some((part) => part.if))).map(([name]) => `${name} of _verify.yml`),
     ...Object.entries(app).filter(([, job]) => onLinux(job)).map(([name]) => `${name} of _app.yml`),
     ...(ci.verify.if ? ["verify of ci.yml"] : []),
   ];

@@ -21,7 +21,7 @@
 # Anything else, such as GitHub giving no answer, makes it fail, and everything
 # runs.
 #
-# usage, in a clone that has the commit: passed-in-pull-request.sh <commit>
+# usage, at the root of a clone that has the commit: passed-in-pull-request.sh <commit>
 set -euo pipefail
 
 # shellcheck source=.github/scripts/documents.sh
