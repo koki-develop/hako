@@ -156,6 +156,11 @@ fn try_show(app: &AppHandle, label: &str) -> tauri::Result<()> {
         window.unminimize()?;
     }
     window.show()?;
+    let later = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        try_front(&later, "settled");
+    });
     window.set_focus()
 }
 
@@ -220,10 +225,8 @@ fn follow(app: &AppHandle) {
 fn try_front(app: &AppHandle, when: &'static str) {
     #[cfg(target_os = "macos")]
     if let Err(error) = app.run_on_main_thread(move || {
-        use objc2_app_kit::{
-            NSApplication, NSApplicationActivationOptions, NSRunningApplication, NSWorkspace,
-        };
-        use objc2_foundation::{MainThreadMarker, NSString};
+        use objc2_app_kit::{NSApplication, NSRunningApplication, NSWorkspace};
+        use objc2_foundation::MainThreadMarker;
         let Some(main) = MainThreadMarker::new() else {
             return;
         };
@@ -244,22 +247,6 @@ fn try_front(app: &AppHandle, when: &'static str) {
             );
         };
         say("was");
-        if !ours.isActive() {
-            return;
-        }
-        match (way.trim(), when) {
-            ("hide", "before the Dock") | ("late hide", "before it shows") => ours.hide(None),
-            ("deactivate", "before the Dock") => ours.deactivate(),
-            ("dock", "before the Dock") => {
-                let id = NSString::from_str("com.apple.dock");
-                let docks = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id);
-                if let Some(dock) = docks.firstObject() {
-                    dock.activateWithOptions(NSApplicationActivationOptions::empty());
-                }
-            }
-            _ => return,
-        }
-        say("is");
     }) {
         log::error!("TRY {error}");
     }

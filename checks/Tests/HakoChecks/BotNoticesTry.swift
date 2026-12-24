@@ -11,7 +11,7 @@ extension Checks {
             let server = try ModelServer(
                 saying: "カバレッジは**100%**になりました。\n\n残りは明日見ます。",
                 uses: [.init(when: "make a file", tool: "Bash", input: input)],
-                after: 4)
+                after: 1)
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -105,29 +105,37 @@ extension Checks {
                     await look("after allowing")
                     settings("after allowing")
                 }
-                for (way, leaves) in [
-                    ("none", false), ("hide", false), ("none", false), ("hide", false),
-                    ("none", true), ("hide", true), ("late hide", false), ("deactivate", false),
-                    ("none", false), ("hide", false),
-                ] {
-                    let name = "\(way)\(leaves ? ", from the Finder" : "")"
-                    await step("a press without the window: \(name)") {
+                var bad = 0
+                for round in 1...30 {
+                    let way = round % 3 == 0 ? "none" : "wait"
+                    let leaves = round % 2 == 0
+                    let name = "\(round) \(way)\(leaves ? ", from the Finder" : "")"
+                    await step("a press: \(name)") {
                         try Data(way.utf8).write(to: URL(filePath: "/tmp/hako-try"))
-                        try await waitDone(hako)
+                        if BotsWindow.windows(of: hako).isEmpty { try await openIt(hako) }
+                        let settled = try Record.count("TRY settled")
+                        try await wait(for: "no notice", timeout: .seconds(5)) {
+                            !NoticeTry.says("カバレッジは")
+                        }
+                        try await Task.sleep(for: .seconds(1))
                         try await click(try BotsWindow.boxFrame(in: hako))
                         try await Keyboard.type("said")
                         try await Keyboard.press(.enter)
                         try BotsWindow.close(hako)
                         if leaves { try Desktop.activateFinder() }
                         try await waitNotice()
-                        say("before: \((try? Desktop.frontmostApp()) ?? "?")")
-                        try await press(hako)
-                        say("after: \((try? Desktop.frontmostApp()) ?? "?")")
-                        try await Keyboard.type("typed")
-                        try await Task.sleep(for: .seconds(1))
-                        await look("without the window, \(name)")
-                        try Desktop.activateFinder()
-                        try await openIt(hako)
+                        let frame = NoticeTry.frame(saying: "カバレッジは")
+                        guard let frame else { throw CheckFailure("no notice") }
+                        try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+                        try await wait(for: "it settles", timeout: .seconds(10)) {
+                            (try? Record.count("TRY settled")) ?? 0 > settled
+                        }
+                        let front = (try? Desktop.frontmostApp()) ?? "?"
+                        say("RESULT \(name): \(front), \(BotsWindow.isInFront(hako))")
+                        if front != "hako" {
+                            bad += 1
+                            if bad < 3 { await look("bad \(round)") }
+                        }
                     }
                 }
             }
