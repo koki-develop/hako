@@ -7,8 +7,7 @@
   --radius-control: 6px;
   /* What frames a part of a page. */
   --radius-frame: 8px;
-  /* What floats over a page: a menu, a dialog. Its rows lie 6px inside, so that their corners follow
-     its own. */
+  /* What floats over a page: a menu, a dialog. Rows that lie 6px inside follow its corners. */
   --radius-float: 12px;
   /* A window of glass, which gets the same corners from `src-tauri/tauri.conf.json`. */
   --radius-window: 16px;

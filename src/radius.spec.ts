@@ -9,7 +9,7 @@ const sheets = import.meta.glob<string>(["./**/*.css", "!./radius.css"], {
   import: "default",
   eager: true,
 });
-const pages = import.meta.glob<string>("./**/*.tsx", {
+const scripts = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./radius.spec.ts"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -20,16 +20,8 @@ const named = new Map(
   [...radii.matchAll(/^\s*(--radius-\S+): (.+);$/gm)].map(([, name, is]) => [`var(${name})`, is]),
 );
 
-/** The corner of the logo is a measure of its drawing, and only for what is part of that. */
-const withLogo = ["./screen.css", "./welcome/style.css"];
-
-function isNamed(corner: string, file: string) {
-  return (
-    named.has(corner) ||
-    ["0", "inherit"].includes(corner) ||
-    (corner === "var(--corner)" && withLogo.includes(file))
-  );
-}
+/** What a corner may be beside those names. The one of the logo has a test of its own. */
+const others = ["0", "inherit", "var(--corner)"];
 
 test("every corner in the pages is one that radius.css names", () => {
   const corners = Object.entries(sheets).flatMap(([file, sheet]) =>
@@ -38,14 +30,25 @@ test("every corner in the pages is one that radius.css names", () => {
     ),
   );
   const strays = corners.filter(
-    ({ file, property, value }) =>
-      property.startsWith("--") || !value.split(/[\s/]+/).every((corner) => isNamed(corner, file)),
+    ({ property, value }) =>
+      property.startsWith("--") ||
+      !value.split(/[\s/]+/).every((corner) => named.has(corner) || others.includes(corner)),
   );
-  const inPages = Object.keys(pages).filter((file) => pages[file].includes("borderRadius"));
+  const inScripts = Object.keys(scripts).filter((file) => scripts[file].includes("borderRadius"));
 
   expect(corners.length).toBeGreaterThan(0);
   expect(strays).toEqual([]);
-  expect(inPages).toEqual([]);
+  expect(inScripts).toEqual([]);
+});
+
+test("only the mark and the large keys have the corner of the logo", () => {
+  const withLogo = Object.values(sheets).flatMap((sheet) =>
+    [...sheet.matchAll(/([^{}*/]+)\{[^{}]*border-radius: var\(--corner\);/g)].map(([, rule]) =>
+      rule.trim(),
+    ),
+  );
+
+  expect(withLogo.sort()).toEqual([".cap,\n.hole", ".turning"]);
 });
 
 // Rust draws the glass, with the corners of tauri.conf.json, and the page is cut to the same ones.

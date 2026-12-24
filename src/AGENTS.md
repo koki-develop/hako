@@ -4,7 +4,7 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 
 ## Rules
 
-- A corner is round by one of the names in `radius.css`, by what the part is for. `radius.spec.ts` fails on a number.
+- How round a corner is comes from the names in `radius.css`, by what the part is for. Only the logo has its own (`--corner`).
 - What a page asks of Rust and hears from it is in its `backend.ts`, or in `src/backend.ts` when other pages ask it too, and the names of commands and events are written nowhere else.
 - Tauri gives an event sent to one window to every page that listens for it without a `target`. A page does not listen for the names of another window's events.
 - What can be worked out without React goes in a file of its own, as `launcher/list.ts` and `launcher/results.ts` do.
