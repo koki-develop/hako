@@ -201,7 +201,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     }
 
     let claude_code = claude_code.to_path_buf();
-    let (forgets, bin) = (claude_code.clone(), folder.join("trash"));
+    let bin = folder.join("trash");
     let means = Means {
         claude_code: Box::new(move || Ok(claude_code.clone())),
         path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
@@ -209,7 +209,6 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
             let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
-        forget: Box::new(move |folder| claude_code::forget(&forgets, folder)),
         trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
         logs: folder.join("home/.claude/projects"),
         worktrees: folder.join("home/.hako/worktrees"),
@@ -636,23 +635,24 @@ fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
 fn deletes_a_bot_with_its_worker() {
     let (folder, _, bots, bot, claude_code) = ready();
     fs::create_dir(folder.join("a")).unwrap();
-    let logs = folder.join("home/.claude/projects");
+    let home = folder.join("home/.claude");
     let task =
         json!({"title": "題名", "folder": folder.join("a"), "prompt": "work", "in_place": true});
     let mut hako = hako(&folder, &bot, &claude_code);
     hako.say(&format!("use mcp__hako__start_worker {task}"));
     let since = Instant::now();
-    let worker = loop {
+    let of_worker = loop {
         assert!(since.elapsed() < LIMIT);
         let workers = &bots.all().unwrap().unwrap()[0].workers;
-        if let Some(worker) = workers.iter().find(|worker| worker.begun) {
-            break worker.sessions[0].clone();
+        // It gets a file a moment after it began.
+        let mut sessions = workers.iter().flat_map(|worker| &worker.sessions);
+        if let Some(file) = sessions.find_map(|id| hako.talks.log(id).unwrap()) {
+            break file;
         }
         thread::sleep(Duration::from_millis(20));
     };
     let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
     let own = own.unwrap().unwrap();
-    let of_worker = hako.talks.log(&worker).unwrap().unwrap();
     let of_user = of_worker.with_file_name("of-the-user.jsonl");
     fs::write(&of_user, "").unwrap();
 
@@ -660,11 +660,7 @@ fn deletes_a_bot_with_its_worker() {
     assert!(!own.exists() && !own.parent().unwrap().exists());
     assert!(!of_worker.exists() && of_user.exists());
     assert!(folder.join("trash").is_dir() && folder.join("a").is_dir());
-    let left = Command::new("grep")
-        .arg("-rl")
-        .arg(&bot)
-        .arg(&logs)
-        .output();
+    let left = Command::new("grep").args(["-rl", &bot]).arg(home).output();
     assert_eq!(String::from_utf8_lossy(&left.unwrap().stdout), "");
     assert_eq!(bots.all().unwrap(), Some(vec![]));
 }

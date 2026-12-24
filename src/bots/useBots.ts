@@ -65,12 +65,18 @@ export function useBots() {
   const [asks, setAsks] = useState(false);
   const making = asks || (now.begun && now.open === null);
 
-  const open = useCallback(async (id: string) => {
-    setAsks(false);
+  const show = useCallback(async (id: string) => {
     // What comes of the one before is of no use from here on.
     setNow((now) => ({ ...now, open: id, talk: now.talk?.bot === id ? now.talk : null }));
     await openBot(id);
   }, []);
+  const open = useCallback(
+    (id: string) => {
+      setAsks(false);
+      return show(id);
+    },
+    [show],
+  );
 
   useEffect(() => {
     let waiting: News[] = [];
@@ -94,11 +100,11 @@ export function useBots() {
       setNow((now) => ({ ...now, ...known, begun: true }));
       begun = true;
       draw();
-      if (first !== null) await open(first);
+      if (first !== null) await show(first);
     };
     void begin();
     return () => clearTimeout(timer);
-  }, [open]);
+  }, [show]);
 
   // The conversation comes after the answer to what opened it.
   const drawn = now.talk !== null || making;
@@ -139,6 +145,20 @@ export function useBots() {
     setNow((now) => ({ ...now, rows: now.rows.map(named) }));
     void renameBot(id, name);
   }, []);
+
+  const { rows, open: opened } = now;
+  const remove = useCallback(
+    (id: string) => {
+      const at = rows.findIndex((row) => row.id === id);
+      const next = rows[at + 1] ?? rows[at - 1];
+      // It takes a moment, and nothing can be done with the Bot from here on. Its row
+      // comes again when it could not be deleted.
+      setNow((now) => without(now, id));
+      if (id === opened && next) void show(next.id);
+      void deleteBot(id);
+    },
+    [rows, opened, show],
+  );
 
   // The first item that something earlier is on its way for.
   const asked = useRef("");
@@ -183,7 +203,7 @@ export function useBots() {
     onAsk: setAsks,
     onMake: make,
     onRename: rename,
-    onDelete: deleteBot,
+    onDelete: remove,
     onMore: more,
     onDraft: draft,
     onSay: say,
@@ -206,12 +226,14 @@ function withRow(rows: Row[], row: Row): Row[] {
   return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
 }
 
+function without(now: BotsNow, bot: string): BotsNow {
+  const rows = now.rows.filter(({ id }) => id !== bot);
+  return now.open === bot ? { ...now, rows, open: null, talk: null } : { ...now, rows };
+}
+
 function after(now: BotsNow, news: News): BotsNow {
   if (news.type === "row") return { ...now, rows: withRow(now.rows, news.value) };
-  if (news.type === "gone") {
-    const rows = now.rows.filter(({ id }) => id !== news.bot);
-    return now.open === news.bot ? { ...now, rows, open: null, talk: null } : { ...now, rows };
-  }
+  if (news.type === "gone") return without(now, news.bot);
   if (news.type === "returned") {
     const before = now.returned[news.bot] ?? [];
     // It can be what the page began with.

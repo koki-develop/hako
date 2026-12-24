@@ -1,6 +1,11 @@
-//! Deletes a Bot: its conversations and what it remembers, those of its workers, and
-//! its folder, which goes to the Trash. What the workers made is the user's own, so
-//! their worktrees and branches stay.
+//! Deletes a Bot: its folder, which goes to the Trash, and what Claude Code keeps of it
+//! and its workers: the conversations, and what it remembers. What the workers made is
+//! the user's own, so their worktrees and branches stay.
+//!
+//! `claude purge` is not for this. Where a folder above is in a git repository, as with
+//! one for the settings in the home folder, it deletes what the user has there as well.
+//! All that stays without it is an entry with the path of the folder in `~/.claude.json`,
+//! which is the user's file too.
 
 use std::collections::HashSet;
 use std::fs;
@@ -73,8 +78,11 @@ impl Talks {
         let deleted = self
             .stop_all(id)
             .and_then(|workers| self.delete_files(id, &workers));
-        self.lock().deleting.remove(id);
+        let going = self.lock().deleting.remove(id);
         if deleted.is_err() {
+            if let Some(going) = going {
+                self.write(id, |bot| bot.workers = going.workers);
+            }
             if let Err(error) = self.read(id) {
                 log::error!("failed to read what is left of a Bot: {error}");
             }
@@ -133,41 +141,60 @@ impl Talks {
         Ok(())
     }
 
+    /// What most likely fails comes first, while there is still all of the rest.
     fn delete_files(&self, id: &str, workers: &[Worker]) -> Result<(), String> {
-        let means = &self.0.means;
-        let folder = self.0.bots.folder(id);
         let bot = self.bot(id).map_err(|error| error.to_string())?;
-        // Claude Code has nothing of one that nobody talked to.
-        if !bot.sessions.is_empty() {
-            (means.forget)(&folder)?;
+        let folder = self.0.bots.folder(id);
+        let kept = self.0.means.logs.join(project_of(&folder));
+        if folder.exists() {
+            (self.0.means.trash)(&folder)?;
         }
-        // The user can have conversations of their own in the folders of the workers.
-        for session in workers.iter().flat_map(|worker| &worker.sessions) {
-            delete_conversation(&means.logs, session)
+        let of_workers = workers.iter().flat_map(|worker| &worker.sessions);
+        for session in bot.sessions.iter().chain(of_workers) {
+            delete_conversation(&self.0.means.logs, session)
                 .map_err(|error| format!("failed to delete a conversation: {error}"))?;
         }
-        if folder.exists() {
-            (means.trash)(&folder)?;
-        }
-        self.0.bots.remove(id).map_err(|error| error.to_string())
+        // With what it remembers, and what it said while it stopped.
+        delete_folder(&kept)
+            .and_then(|()| self.0.bots.remove(id))
+            .map_err(|error| error.to_string())
     }
 }
 
-/// Deletes the conversation with this ID, and the folder beside it with what was too
-/// long for it.
+/// The name of the folder in `logs` that is of the work in `folder`. Claude Code has a dash
+/// there for all but letters and digits, each unit of UTF-16 on its own.
+fn project_of(folder: &Path) -> String {
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.into());
+    let dashes = |char: char| match char {
+        'a'..='z' | 'A'..='Z' | '0'..='9' => char.to_string(),
+        _ => "-".repeat(char.len_utf16()),
+    };
+    folder.to_string_lossy().chars().map(dashes).collect()
+}
+
+/// Deletes the conversation with this ID, and what there is of it elsewhere: what was too
+/// long for it, the list of what is to be done, and the files as they were before it
+/// changed them. The user can have conversations of their own in the same folder.
 fn delete_conversation(logs: &Path, session: &str) -> io::Result<()> {
     // Anything else could be the name of another folder.
     if !is_id(session) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     while let Some(file) = keep::find(logs, session)? {
-        let more = file.with_extension("");
-        if more.is_dir() {
-            fs::remove_dir_all(more)?;
-        }
+        delete_folder(&file.with_extension(""))?;
         fs::remove_file(file)?;
     }
+    for more in ["../file-history", "../tasks"] {
+        delete_folder(&logs.join(more).join(session))?;
+    }
     Ok(())
+}
+
+fn delete_folder(folder: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// Whether it is a UUID, as Claude Code has for each of its conversations.
@@ -185,23 +212,37 @@ mod tests {
 
     #[test]
     fn deletes_one_conversation_and_no_other() {
-        let logs = Folder::new();
+        let home = Folder::new();
+        let logs = &home.join("projects");
         let id = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50";
         let other = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a51";
         for id in [id, other] {
             fs::create_dir_all(logs.join(format!("-a/{id}/tool-results"))).unwrap();
             fs::write(logs.join(format!("-a/{id}.jsonl")), "").unwrap();
+            fs::create_dir_all(home.join(format!("tasks/{id}"))).unwrap();
+            fs::create_dir_all(home.join(format!("file-history/{id}"))).unwrap();
         }
-        delete_conversation(logs.path(), id).unwrap();
-        delete_conversation(logs.path(), id).unwrap();
+        delete_conversation(logs, id).unwrap();
+        delete_conversation(logs, id).unwrap();
         assert!(!logs.join(format!("-a/{id}")).exists());
-        assert_eq!(keep::find(logs.path(), id).unwrap(), None);
+        for more in ["tasks", "file-history"] {
+            assert!(!home.join(format!("{more}/{id}")).exists());
+            assert!(home.join(format!("{more}/{other}")).exists());
+        }
+        assert_eq!(keep::find(logs, id).unwrap(), None);
         assert!(logs.join(format!("-a/{other}/tool-results")).is_dir());
-        assert!(keep::find(logs.path(), other).unwrap().is_some());
+        assert!(keep::find(logs, other).unwrap().is_some());
 
         for id in ["", ".", "..", "../-a", "*"] {
-            assert!(delete_conversation(logs.path(), id).is_err(), "{id}");
+            assert!(delete_conversation(logs, id).is_err(), "{id}");
         }
-        assert!(logs.join("-a").is_dir());
+        assert!(logs.join("-a").is_dir() && home.join("tasks").is_dir());
+    }
+
+    #[test]
+    fn finds_what_claude_code_keeps_of_a_folder() {
+        let folder = Path::new("/nowhere/Application Support/me.koki.hako/山😀/a1");
+        let name = "-nowhere-Application-Support-me-koki-hako-----a1";
+        assert_eq!(project_of(folder), name);
     }
 }
