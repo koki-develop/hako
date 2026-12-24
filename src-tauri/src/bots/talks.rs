@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::fs;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,7 @@ use hako_runner::messages::{
 use serde::Serialize;
 use serde_json::json;
 
+use super::attach::Found;
 use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
 use super::conversation::question::{About, Answer, Question};
@@ -51,6 +53,10 @@ const PAGE: usize = 100;
 
 /// The name of the Bot there is from the start.
 const FIRST: &str = "Hako";
+
+/// The name of the folder of what the user attached: of the images in the data folder, and
+/// of files in the folder of each Bot.
+const ATTACHED: &str = "attached";
 
 /// What there is to tell of a Bot or a worker, in order. All but what is of the list is
 /// only of the one whose conversation is open.
@@ -329,7 +335,7 @@ impl Talks {
             logs: home.join(".claude/projects"),
             worktrees: home.join(".hako/worktrees"),
         };
-        let pictures = Pictures::new(data.join("attached"));
+        let pictures = Pictures::new(data.join(ATTACHED));
         let (tell, notify) = (Box::new(tell), Box::new(notify));
         Talks::with(Bots::new(data), means, pictures, tell, notify)
     }
@@ -887,17 +893,39 @@ impl Talks {
             .cloned()
     }
 
-    /// Keeps an image that the user attaches, until Hako quits. None when it is no image
-    /// that Claude takes. `path` is of the file that it is from.
-    pub fn attach(&self, data: &[u8], path: Option<String>) -> io::Result<Option<Image>> {
-        let id = new_uuid()?;
-        let size = self.0.pictures.attach(&id, data)?;
-        Ok(size.map(|Size { width, height, .. }| Image {
-            id,
-            path,
-            width,
-            height,
-        }))
+    /// What was found of something that the user attaches, as a part of what they say. An
+    /// image is kept until Hako quits. None when it is no image and has no file.
+    pub fn attach(&self, Found { path, image }: Found) -> io::Result<Option<Part>> {
+        if let Some(image) = image {
+            let id = new_uuid()?;
+            if let Some(Size { width, height, .. }) = self.0.pictures.attach(&id, &image)? {
+                return Ok(Some(Part::Image(Image {
+                    id,
+                    path,
+                    width,
+                    height,
+                })));
+            }
+        }
+        Ok(path.map(|path| Part::File(said::File { path })))
+    }
+
+    /// Keeps what is in a file that is nowhere for the Bot or the worker with this ID, for
+    /// as long as the Bot is there: Claude Code only gets to know where the file is.
+    pub fn keep_file(&self, id: &str, name: &str, data: &[u8]) -> io::Result<Part> {
+        let bot = bot_of(id);
+        let bots = self.0.bots.all()?.unwrap_or_default();
+        // It can be gone by now, and its folder would be there again.
+        if !bots.iter().any(|known| known.id == bot) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "the Bot is gone"));
+        }
+        let folder = self.0.bots.folder(bot).join(ATTACHED).join(new_uuid()?);
+        fs::create_dir_all(&folder)?;
+        let name = Path::new(name).file_name().unwrap_or(ATTACHED.as_ref());
+        let file = folder.join(name);
+        fs::write(&file, data)?;
+        let path = file.to_string_lossy().into_owned();
+        Ok(Part::File(said::File { path }))
     }
 
     /// The image with this ID and its form, which is attached or in a conversation.
@@ -1927,9 +1955,19 @@ mod tests {
         let hako = ready(&[]);
         hako.open();
         let png = crate::bots::picture::testing::png(30, 20);
-        let attach = |data| hako.talks.attach(data, Some("/a.png".into())).unwrap();
-        assert_eq!(attach(b"plain"), None);
-        let image = attach(&png).unwrap();
+        let found = |path: Option<&str>, image: &[u8]| Found {
+            path: path.map(String::from),
+            image: Some(image.to_owned()),
+        };
+        let attach = |found| hako.talks.attach(found).unwrap();
+        assert_eq!(attach(Found::default()), None);
+        let file = Part::File(said::File {
+            path: "/a.png".into(),
+        });
+        assert_eq!(attach(found(Some("/a.png"), b"plain")), Some(file));
+        let Some(Part::Image(image)) = attach(found(Some("/a.png"), &png)) else {
+            panic!();
+        };
         assert_eq!((image.width, image.height), (30, 20));
         assert_eq!(hako.talks.picture(&image.id), Some(("image/png", png)));
 
@@ -1951,6 +1989,31 @@ mod tests {
         let items = all.talks[&hako.bot.id].conversation.as_ref().unwrap();
         let said = &items.items(None, 1)[0].what;
         assert!(matches!(said, Shown::Said { parts: said } if *said == parts));
+    }
+
+    #[test]
+    fn keeps_a_file_that_is_nowhere_with_the_bot() {
+        let hako = ready(&[]);
+        for (name, kept) in [
+            ("見積.pdf", "見積.pdf"),
+            ("../a b", "a b"),
+            ("..", "attached"),
+        ] {
+            // A worker has no folder of its own.
+            let worker = format!("{}/1", hako.bot.id);
+            let part = hako.talks.keep_file(&worker, name, b"a").unwrap();
+            let Part::File(said::File { path }) = part else {
+                panic!();
+            };
+            assert_eq!(fs::read(&path).unwrap(), b"a");
+            let path = Path::new(&path);
+            let folder = hako.talks.0.bots.folder(&hako.bot.id);
+            assert!(path.starts_with(folder.join(ATTACHED)));
+            assert_eq!(path.file_name().unwrap(), kept);
+        }
+        for gone in ["gone", ".."] {
+            assert!(hako.talks.keep_file(gone, "a", b"a").is_err());
+        }
     }
 
     #[test]

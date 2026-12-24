@@ -552,6 +552,7 @@ main::before {
   box-sizing: border-box;
   max-width: 240px;
   height: 26px;
+  margin: 0 2px;
   padding: 0 9px 0 3px;
   border-radius: 7px;
   background: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -559,11 +560,6 @@ main::before {
   line-height: 26px;
   vertical-align: middle;
   white-space: pre;
-}
-
-.said code:has(+ .chip),
-.chip:has(+ .chip) {
-  margin-right: 4px;
 }
 
 button.chip:hover {
@@ -576,6 +572,7 @@ button.chip:hover {
   height: 20px;
   margin-right: 7px;
   border-radius: 4px;
+  -webkit-user-drag: none;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
   object-fit: cover;
 }
@@ -616,6 +613,7 @@ button.chip:hover {
 }
 
 .large img {
+  -webkit-user-drag: none;
   max-width: 88vw;
   max-height: 84vh;
   border-radius: 12px;
@@ -1612,6 +1610,12 @@ button.line:hover {
   background: var(--box);
 }
 
+.box[data-over="true"] {
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 10px 30px -6px rgb(0 0 0 / 20%);
+}
+
 /* The queue is on a surface of its own, which the box is on too. */
 .composer:has(.queue)::after {
   position: absolute;
@@ -1812,6 +1816,48 @@ main[data-empty="true"] .composer::before {
   position: relative;
 }
 
+/* ProseMirror needs these for what is no text in it. */
+.ProseMirror img.ProseMirror-separator {
+  display: inline;
+  width: 0;
+  height: 0;
+  margin: 0;
+  border: 0;
+}
+
+.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+/* It is selected as a whole. */
+[data-place] ::selection {
+  background: transparent;
+}
+
+:is([data-selected], .ProseMirror-selectednode) button.chip {
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+
+/* Where what is dragged would go. */
+.drop-caret {
+  z-index: 1;
+  background: var(--ink);
+}
+
+.peek {
+  position: absolute;
+  z-index: 2;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent),
+    0 12px 32px -4px rgb(0 0 0 / 30%);
+  pointer-events: none;
+}
+
 /* Grows up to eight lines, and scrolls then. */
 .ProseMirror {
   /* All of the queue is in the window with it, however low that is. */
@@ -1913,6 +1959,21 @@ main[data-empty="true"] .composer::before {
   align-items: center;
 }
 
+.add {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -2px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+
+.add svg {
+  width: 16px;
+  height: 16px;
+}
+
 .choice {
   position: relative;
 }
@@ -1954,11 +2015,6 @@ main[data-empty="true"] .composer::before {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
     0 12px 32px -4px rgb(0 0 0 / 22%);
-}
-
-/* No further out than the box. */
-.choice:first-child .menu {
-  left: 0;
 }
 
 .menu > div {

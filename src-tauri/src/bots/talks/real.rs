@@ -1345,8 +1345,9 @@ fn images_and_files_are_where_the_user_put_them_for_claude_and_after_hako_quit()
     let talks = hako.talks.clone();
     let image = |which: usize, path: Option<&str>| {
         let data = BASE64_STANDARD.decode(IMAGES[which]).unwrap();
-        let image = talks.attach(&data, path.map(String::from)).unwrap();
-        Part::Image(image.unwrap())
+        let path = path.map(String::from);
+        let image = Some(data);
+        talks.attach(Found { path, image }).unwrap().unwrap()
     };
     let last = || questions.lock().unwrap().last().unwrap().clone();
 

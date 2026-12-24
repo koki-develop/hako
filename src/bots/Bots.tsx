@@ -1,10 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
+import { droppedFiles } from "./backend";
 import type { Box } from "./Composer";
 import { Make } from "./Make";
+import { loaded } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { Talking } from "./Talking";
+import { useAttaching } from "./useAttaching";
 import { useBots } from "./useBots";
+import { useDrop } from "./useDrop";
 import { useQuestion } from "./useQuestion";
 import { whoIs } from "./who";
 
@@ -14,6 +18,28 @@ export function Bots() {
   const who = whoIs(rows, open);
   const asked = useQuestion(talk);
   const box = useRef<Box>(null);
+
+  // Before who the conversation is with, as the user can go to another one before what
+  // they attached is there.
+  const attaching = useAttaching();
+  const { found } = attaching;
+  // The box of who is open does so by itself, as the user can be converting in it.
+  const boxed = making ? null : open;
+  const onFound = useEffectEvent(() => {
+    for (const [id, draft] of Object.entries(bots.drafts)) {
+      const isLoading = draft.some((part) => part.type === "loading" && found[part.key]);
+      if (isLoading && id !== boxed) bots.onDraft(id, loaded(draft, found), null);
+    }
+  });
+  useEffect(() => onFound(), [found]);
+  const place = useRef<HTMLElement>(null);
+  // There can be nobody to give it to.
+  const takes = !making && who !== null && talk !== null && talk.state.type !== "stopped";
+  const isOver = useDrop(takes ? place : null, ({ dataTransfer, clientX: left, clientY: top }) => {
+    const files = Array.from(dataTransfer!.files);
+    const attached = attaching.attachFiles(who!.id, files, droppedFiles());
+    box.current?.attach?.(attached, { left, top });
+  });
 
   // They came to see and answer, whatever had the keyboard before.
   useEffect(() => {
@@ -36,6 +62,7 @@ export function Bots() {
         onLeave={() => box.current?.focus()}
       />
       <main
+        ref={place}
         data-empty={
           making || (talk?.items.length === 0 && !["failed", "heldUp"].includes(talk.state.type))
         }
@@ -49,7 +76,15 @@ export function Bots() {
           />
         )}
         {!making && who && talk && (
-          <Talking bots={bots} who={who} talk={talk} asked={asked} box={box} />
+          <Talking
+            bots={bots}
+            who={who}
+            talk={talk}
+            asked={asked}
+            box={box}
+            attaching={attaching}
+            isOver={isOver}
+          />
         )}
       </main>
     </>

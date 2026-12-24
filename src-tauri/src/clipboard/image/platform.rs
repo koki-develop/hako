@@ -10,7 +10,7 @@ mod imp {
     };
     use objc2_core_graphics::CGImage;
     use objc2_image_io::{
-        CGImageDestination, CGImageSource, kCGImagePropertyColorModel,
+        CGImageDestination, CGImageSource, CGImageSourceStatus, kCGImagePropertyColorModel,
         kCGImagePropertyColorModelGray, kCGImagePropertyColorModelRGB, kCGImagePropertyIsFloat,
         kCGImagePropertyOrientation, kCGImagePropertyPixelHeight, kCGImagePropertyPixelWidth,
         kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform,
@@ -76,6 +76,21 @@ mod imp {
                 let image = unsafe { source.image_at_index(index, None) }?;
                 // With its resolution, which is not in the image itself.
                 written(&image, PNG, Some(&page.properties))
+            })
+        }
+
+        fn is_whole_and_upright(&self, data: &[u8]) -> bool {
+            autoreleasepool(|_| {
+                let Some(source) = source(data) else {
+                    return false;
+                };
+                let Some(index) = shown(&source) else {
+                    return false;
+                };
+                // SAFETY: it asks nothing of the caller.
+                let status = unsafe { source.status_at_index(index) };
+                status == CGImageSourceStatus::StatusComplete
+                    && page(&source, index).is_some_and(|page| page.orientation() == 1)
             })
         }
     }
@@ -225,6 +240,10 @@ mod imp {
 
         fn png(&self, _tiff: &[u8]) -> Option<Vec<u8>> {
             None
+        }
+
+        fn is_whole_and_upright(&self, _data: &[u8]) -> bool {
+            false
         }
     }
 }
@@ -451,6 +470,10 @@ mod tests {
         let small = Mac.small(&photo, 900).unwrap();
 
         assert_eq!(size(&small), (20, 40));
+        assert!(!Mac.is_whole_and_upright(&photo));
+        assert!(Mac.is_whole_and_upright(&small));
+        // Such as a download that broke off.
+        assert!(!Mac.is_whole_and_upright(&small[..small.len() / 2]));
         let [_, red, ..] = colors(&decoded(&small))[..] else {
             unreachable!()
         };

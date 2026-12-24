@@ -8,6 +8,9 @@ const BEFORE_KIND = 4;
 // What is longer than this after the last dot says nothing of the kind.
 const KIND = 8;
 
+// The names of the images that Rust makes one of for Claude.
+const IMAGE = /\.(?:png|jpe?g|gif|webp|hei[cf]|tiff?|bmp)$/i;
+
 // What one sees as a letter can be several.
 const symbols = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -20,12 +23,26 @@ export type NamedPart =
   | { type: "text"; text: string }
   | { type: "command"; text: string };
 
+// Something that the user attached, before Rust told what it is. `name` is of its file.
+export type Loading = { type: "loading"; key: string; name: string | null };
+export type NamedLoading = { type: "loading"; isImage: boolean; name: string };
+
+// What is written and not sent.
+export type Draft = (Part | Loading)[];
+
 // The images that are from no file are counted.
-export function named(parts: Part[]): NamedPart[] {
+export function named(parts: Part[]): NamedPart[];
+export function named(parts: Draft): (NamedPart | NamedLoading)[];
+export function named(parts: Draft): (NamedPart | NamedLoading)[] {
   let count = 0;
-  return parts.map((part): NamedPart => {
+  return parts.map((part): NamedPart | NamedLoading => {
     if (part.type === "text" || part.type === "command") {
       return { type: part.type, text: part.value };
+    }
+    if (part.type === "loading") {
+      const { type, name } = part;
+      if (name === null) return { type, isImage: true, name: `画像${++count}` };
+      return { type, isImage: IMAGE.test(name), name };
     }
     if (part.type === "file") {
       const { path } = part.value;
@@ -54,8 +71,19 @@ export function wordsOf(parts: Part[]): string {
     .join("");
 }
 
-export function typed(text: string): Part[] {
-  return text === "" ? [] : [{ type: "text", value: text }];
+// Whether there is nothing to send in it.
+export function isBlank(draft: Draft): boolean {
+  return draft.every((part) => part.type === "text" && part.value.trim() === "");
+}
+
+// What of it Rust knows, or can keep.
+export function withoutLoading(draft: Draft): Part[] {
+  return draft.filter((part) => part.type !== "loading");
+}
+
+// With what there is in the place of what was loading, by its key.
+export function loaded(draft: Draft, found: Record<string, Part[]>): Draft {
+  return draft.flatMap((part) => (part.type === "loading" && found[part.key]) || [part]);
 }
 
 // A name in two, so that what does not fit goes missing in between, and not the end.

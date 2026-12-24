@@ -336,6 +336,30 @@ export function copyText(text: string): Promise<boolean> {
   return invoke("copy_from_bot", { text });
 }
 
+// The URLs of the files that the user just pasted, dropped or chose. What is no file of
+// this Mac has none.
+export function pastedFiles(): Promise<string[]> {
+  return invoke("pasted_files");
+}
+export function droppedFiles(): Promise<string[]> {
+  return invoke("dropped_files");
+}
+export function chooseFiles(): Promise<string[]> {
+  return invoke("choose_files");
+}
+
+// What there is at a URL, as something that the user can say.
+export function attachFile(url: string): Promise<Part | null> {
+  return invoke("attach_file", { url });
+}
+
+// The same for a file that has no URL. It is kept for as long as the Bot is there, unless
+// it is an image.
+export async function attachData(bot: string, file: File): Promise<Part | null> {
+  const headers = { bot, name: encodeURIComponent(file.name) };
+  return invoke("attach_data", await file.arrayBuffer(), { headers });
+}
+
 export function addressOf({ id }: Image): string {
   return `picture://localhost/${id}`;
 }

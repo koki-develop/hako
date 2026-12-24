@@ -1,10 +1,12 @@
 import { type RefObject, useRef, useState } from "react";
 
-import type { Returned } from "./backend";
+import { type Part, pastedFiles, type Returned } from "./backend";
 import { type Box, Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { enter } from "./frames";
+import type { Draft } from "./parts";
 import type { Talk } from "./talk";
+import type { useAttaching } from "./useAttaching";
 import type { BotsNow, useBots } from "./useBots";
 import type { useQuestion } from "./useQuestion";
 import type { Who } from "./who";
@@ -15,6 +17,7 @@ const AROUND = 36 + 16;
 const BELOW = 44;
 
 const NONE: Returned[] = [];
+const NOTHING: Draft = [];
 
 type TalkingProps = {
   bots: ReturnType<typeof useBots>;
@@ -23,10 +26,13 @@ type TalkingProps = {
   // What it asks.
   asked: ReturnType<typeof useQuestion>;
   box: RefObject<Box | null>;
+  attaching: ReturnType<typeof useAttaching>;
+  // Whether files are dragged over it.
+  isOver: boolean;
 };
 
 // The conversation with a Bot or a worker, and the box to write to it in.
-export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
+export function Talking({ bots, who, talk, asked, box, attaching, isOver }: TalkingProps) {
   const { came, drafts, choosings, returned } = bots;
   const { asks, question, isMeant, onWrite } = asked;
   const [sent, setSent] = useState(0);
@@ -39,9 +45,9 @@ export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
   const closed = talk.state.type === "stopped";
   const writes = !closed || hasDraft(bots, who.id);
 
-  const send = (text: string) => {
+  const send = (parts: Part[], answers: boolean) => {
     setSent((sent) => sent + 1);
-    void bots.onSay(who.id, text, isMeant());
+    void bots.onSay(who.id, parts, answers);
   };
 
   return (
@@ -77,11 +83,16 @@ export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
           ref={box}
           name={who.name}
           hint={question && question.id === revised ? "修正してほしいことを入力" : null}
-          draft={drafts[who.id] ?? ""}
-          onDraft={(text, took) => {
-            onWrite(text);
-            bots.onDraft(who.id, text, took);
+          draft={drafts[who.id] ?? NOTHING}
+          onDraft={(draft, took) => {
+            // It also empties itself, once what was in it is sent.
+            if (draft.length > 0) onWrite();
+            bots.onDraft(who.id, draft, took);
           }}
+          found={attaching.found}
+          isOver={isOver}
+          onFiles={(files) => attaching.attachFiles(who.id, files, pastedFiles())}
+          onUrls={attaching.attachUrls}
           returned={returned[who.id] ?? NONE}
           queue={talk.queue}
           runs={talk.runs}
@@ -91,6 +102,8 @@ export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
           atWork={who.atWork || asks}
           closed={closed}
           asks={question !== null || talk.asking.length > 0}
+          question={question?.id ?? null}
+          isMeant={isMeant}
           onSend={send}
           onStop={() => void bots.onStop(who.id)}
           onNow={() => void bots.onNow(who.id)}
@@ -105,5 +118,5 @@ export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
 }
 
 function hasDraft({ drafts, returned }: BotsNow, id: string): boolean {
-  return Boolean(drafts[id]) || (returned[id] ?? NONE).length > 0;
+  return (drafts[id] ?? NOTHING).length > 0 || (returned[id] ?? NONE).length > 0;
 }
