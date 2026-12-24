@@ -461,6 +461,18 @@ test("a press beside the text gives the box the keyboard", async () => {
   expect(document.activeElement).toBe(box());
 });
 
+test("a press on who is open already gives the box the keyboard back", async () => {
+  await start();
+  await has([LOGIN]);
+  for (const name of [/^Hako$/, new RegExp(LOGIN.title), new RegExp(LOGIN.title)]) {
+    // WebKit takes it from the box, and gives it to no button.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(screen.getByRole("button", { name }));
+    await settle();
+    expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+  }
+});
+
 test("the box has the keyboard after the button was pressed with it", async () => {
   await start();
   await write("一");

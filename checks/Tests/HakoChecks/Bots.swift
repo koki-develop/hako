@@ -54,7 +54,9 @@ extension Checks {
 
                 try await opensWhatWasDone(hako)
 
+                // The press on the Bot that is open leaves the keyboard in the box.
                 try await click(box)
+                try await click(try BotsWindow.buttonFrame(starting: "Hako", in: hako))
                 try await Keyboard.type("how are you")
                 try await Keyboard.press(.enter)
                 try await waitText("how are you", hako, "what is said shows at once")
