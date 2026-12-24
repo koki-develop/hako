@@ -1,29 +1,37 @@
 //! Asks fend, the library that calculates.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use fend_core::{Context, Interrupt, evaluate_with_interrupt};
 
 /// More digits than an answer shows, so that what is rounded here is right.
 const DIGITS: usize = 60;
 
-/// The work fend may still do. It asks before each step whether to stop, and the
-/// steps are counted, not timed, so that a question has the same answer on a busy Mac.
-pub struct Work(AtomicU32);
+/// What fend may still do. It asks before each step whether to stop, and the steps are
+/// counted, so that a question has the same answer on a busy Mac. One that takes more
+/// steps than that goes on as long as it has not taken the time any question may.
+pub struct Work {
+    left: AtomicU32,
+    until: Instant,
+}
 
 impl Work {
-    pub fn new(most: u32) -> Work {
-        Work(AtomicU32::new(most))
+    pub fn new(most: u32, time: Duration) -> Work {
+        Work {
+            left: AtomicU32::new(most),
+            until: Instant::now() + time,
+        }
     }
 
     #[cfg(test)]
     fn left(&self) -> u32 {
-        self.0.load(Ordering::Relaxed)
+        self.left.load(Ordering::Relaxed)
     }
 }
 
 struct Steps<'a> {
-    left: &'a Work,
+    work: &'a Work,
     /// The work of each.
     each: u32,
 }
@@ -31,20 +39,21 @@ struct Steps<'a> {
 impl Interrupt for Steps<'_> {
     fn should_interrupt(&self) -> bool {
         let after_one = |left: u32| left.checked_sub(self.each);
-        self.left
-            .0
+        self.work
+            .left
             .try_update(Ordering::Relaxed, Ordering::Relaxed, after_one)
             .is_err()
+            && Instant::now() >= self.work.until
     }
 }
 
 /// The number `question` comes to, in plain digits, and whether it is exact.
-/// Nothing if it takes more than the work `left`, of which each step is `each`, or is
-/// no plain number.
-pub fn ask(question: &str, left: &Work, each: u32) -> Option<(String, bool)> {
+/// Nothing if it takes more than what `work` has left, of which each step is `each`, or
+/// is no plain number.
+pub fn ask(question: &str, work: &Work, each: u32) -> Option<(String, bool)> {
     let question = format!("{question} to {DIGITS} sf");
     let answer =
-        evaluate_with_interrupt(&question, &mut Context::new(), &Steps { left, each }).ok()?;
+        evaluate_with_interrupt(&question, &mut Context::new(), &Steps { work, each }).ok()?;
     let answer = answer.get_main_result();
     let (answer, exact) = match answer.strip_prefix("approx. ") {
         Some(answer) => (answer, false),
@@ -63,8 +72,12 @@ mod tests {
 
     const MANY: u32 = 100_000;
 
+    fn work(most: u32) -> Work {
+        Work::new(most, Duration::ZERO)
+    }
+
     fn answer(question: &str) -> Option<(String, bool)> {
-        ask(question, &Work::new(MANY), 1)
+        ask(question, &work(MANY), 1)
     }
 
     #[test]
@@ -88,26 +101,33 @@ mod tests {
 
     #[test]
     fn stops_once_no_work_is_left() {
-        let work = Work::new(MANY);
-        let whole = ask("1.05^10", &work, 1);
+        let left = work(MANY);
+        let whole = ask("1.05^10", &left, 1);
         assert!(whole.is_some());
-        let steps = MANY - work.left();
+        let steps = MANY - left.left();
 
         for each in [1, 3] {
             let enough = steps * each;
-            assert_eq!(ask("1.05^10", &Work::new(enough), each), whole);
-            assert_eq!(ask("1.05^10", &Work::new(enough - 1), each), None);
+            assert_eq!(ask("1.05^10", &work(enough), each), whole);
+            assert_eq!(ask("1.05^10", &work(enough - 1), each), None);
         }
     }
 
     #[test]
-    fn has_what_one_question_left_for_the_next() {
-        let work = Work::new(MANY);
-        ask("1.05^10", &work, 1);
-        let steps = MANY - work.left();
+    fn goes_on_without_work_until_the_time_is_over() {
+        let long = Duration::from_secs(600);
+        assert!(ask("1.05^10", &Work::new(0, long), 1).is_some());
+        assert_eq!(ask("1.05^10", &work(0), 1), None);
+    }
 
-        let work = Work::new(steps * 2 - 1);
-        assert!(ask("1.05^10", &work, 1).is_some());
-        assert_eq!(ask("1.05^10", &work, 1), None);
+    #[test]
+    fn has_what_one_question_left_for_the_next() {
+        let left = work(MANY);
+        ask("1.05^10", &left, 1);
+        let steps = MANY - left.left();
+
+        let left = work(steps * 2 - 1);
+        assert!(ask("1.05^10", &left, 1).is_some());
+        assert_eq!(ask("1.05^10", &left, 1), None);
     }
 }

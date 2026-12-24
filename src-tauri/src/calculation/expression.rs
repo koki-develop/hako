@@ -61,6 +61,14 @@ const MOST_DIGITS: f64 = 20_000.0;
 /// out as far as a computer's own numbers go.
 const ROOT_DIGITS: f64 = 20.0;
 
+/// With more digits than this in what is raised to a power with decimals, each step of
+/// fend takes long.
+const SHORT_DIGITS: f64 = 100.0;
+
+/// How many times the digits of a power that is not whole count: a root is found by
+/// trying, over and over.
+const ROOT_WORK: f64 = 10.0;
+
 /// The largest power. Compound interest over thirty years of months is 360.
 const LARGEST_POWER: f64 = 4_000.0;
 
@@ -68,9 +76,13 @@ const LARGEST_POWER: f64 = 4_000.0;
 /// which takes some of the stack to read.
 const DEEPEST: usize = 12;
 
-/// The digits a power that is not whole may have. Each more takes fend sixty times
-/// as long.
+/// The digits of a power that is calculated, as in 2^(1/365), and is not whole. Each
+/// more takes fend about forty times as long.
 const MOST_ROOT_DIGITS: f64 = 5.0;
+
+/// How many parentheses may be in each other in a power with decimals, which has one
+/// for each of them. An answer of Hako has nine or fewer.
+const DEEPEST_POWER: usize = 14;
 
 /// About the largest number, past what an answer has room for.
 const LARGEST: f64 = 1e45;
@@ -149,6 +161,52 @@ fn summed(one: &str, other: &str, adds: bool) -> String {
     }
 }
 
+/// How many parentheses of `text` are in each other.
+fn depth(text: &str) -> usize {
+    let mut open = 0;
+    let depths = text.bytes().map(|b| {
+        match b {
+            b'(' => open += 1,
+            b')' => open -= 1,
+            _ => {}
+        }
+        open
+    });
+    depths.max().unwrap_or(0)
+}
+
+/// `base` to a power that is typed with decimals, and about the digits it takes.
+/// Fend finds 2^1.234 as the 1000th root of 2^1234, which takes it a hundred times as
+/// long as the tenth roots in 2^1*(2^2*(2^3*(2^4)^0.1)^0.1)^0.1.
+fn by_tenth_roots(base: &Expression, power: &Expression) -> Option<(String, f64)> {
+    let negative = power.text.strip_prefix("(-");
+    let typed = negative.map_or(Some(&*power.text), |typed| typed.strip_suffix(')'))?;
+    let (whole, decimals) = typed.split_once('.')?;
+    // A tenth or a quarter is a root fend finds soon.
+    let is_easy = decimals.len() < 2 || matches!(decimals, "25" | "50" | "75");
+    let is_whole_number = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    if is_easy && power.digits <= MOST_ROOT_DIGITS
+        || decimals.len() + depth(&base.text) > DEEPEST_POWER
+        || !is_whole_number(whole)
+        || !is_whole_number(decimals)
+    {
+        return None;
+    }
+    let mut roots = String::new();
+    for digit in decimals.chars().rev() {
+        roots = format!("*({}^{digit}{roots})^0.1", base.text);
+    }
+    let text = format!("({}^{whole}{roots})", base.text);
+    let text = if negative.is_some() {
+        format!("(1/{text})")
+    } else {
+        text
+    };
+    // The base is written once more for each decimal.
+    let work = ROOT_WORK * decimals.len().saturating_sub(2).max(1) as f64;
+    Some((text, base.digits * power.near.abs().max(1.0) * work))
+}
+
 /// The unit an answer of `dimension` is shown in when what was typed names none,
 /// as in 10 cm * 3 cm. `first` and `second` are what the two of them counted.
 fn named(dimension: Dimension, first: Counts, second: Counts) -> Counts {
@@ -198,7 +256,7 @@ fn below(unit: &Unit) -> Option<&'static Unit> {
 pub struct Calculation {
     expression: Expression,
     target: Option<&'static Unit>,
-    /// Whether it has a power that is not whole, of which each step takes fend long.
+    /// Whether it has a power of which each step takes fend long.
     pub has_slow_power: bool,
 }
 
@@ -425,16 +483,26 @@ impl Parser<'_> {
         if base.near < 0.0 && !is_whole {
             return Err(Stop::Units);
         }
-        if power.near.abs() > LARGEST_POWER || !is_whole && power.digits > MOST_ROOT_DIGITS {
+        if power.near.abs() > LARGEST_POWER {
             return Err(Stop::Size);
         }
-        self.has_slow_power |= !is_whole;
+        let near = base.near.powf(power.near);
+        if base.near > 0.0
+            && !is_whole
+            && let Some((text, digits)) = by_tenth_roots(&base, &power)
+        {
+            self.has_slow_power |= base.digits > SHORT_DIGITS;
+            return Expression::calculated(text, Counts::Nothing, near, digits);
+        }
+        if !is_whole && power.digits > MOST_ROOT_DIGITS {
+            return Err(Stop::Size);
+        }
+        self.has_slow_power |= !is_whole && power.digits == MOST_ROOT_DIGITS;
         Expression::calculated(
             format!("({}^{})", base.text, power.text),
             Counts::Nothing,
-            base.near.powf(power.near),
-            // A root is found by trying, over and over.
-            base.digits * power.near.abs().max(1.0) * if is_whole { 1.0 } else { 10.0 },
+            near,
+            base.digits * power.near.abs().max(1.0) * if is_whole { 1.0 } else { ROOT_WORK },
         )
     }
 

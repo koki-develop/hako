@@ -13,6 +13,8 @@ mod number;
 mod tokens;
 mod units;
 
+use std::time::Duration;
+
 use serde::Serialize;
 
 use expression::{Calculation, Stop, parse};
@@ -39,15 +41,20 @@ pub struct Answer {
     pub copied: String,
 }
 
-/// The most work the calculation of what was typed may be, in steps of fend. The
-/// search it is part of is on the main thread, which has everything else of Hako wait:
-/// for up to 100 ms with this much (measured on Linux). Five years of interest by the
-/// day, (1+0.0105/365)^1825, are 38,000, and a root of them is a million.
-const MOST_WORK: u32 = 600_000;
+/// The most work the calculation of what was typed may be, in steps of fend, once it
+/// has taken `SHORT_TIME`. The search it is part of is on the main thread, which has
+/// everything else of Hako wait: for up to 100 ms (measured on Linux). Five years of
+/// interest by the day, (1+0.0105/365)^1825, are 38,000, and a root of them is a million.
+const MOST_WORK: u32 = 400_000;
 
-/// The work of a step of a calculation with a power that is not whole, which takes
-/// about as much longer than any other: 1.05^2.333 has 36,000 of them.
+/// The work of a step of a calculation with a slow power, which takes up to about as
+/// much longer than another: 1.05^(1/997) has 14,000 of them.
 const SLOW_STEP: u32 = 12;
+
+/// The time a calculation may take whatever its work is. The work alone would have some
+/// stop that take a few milliseconds, as steps differ, and the time alone would have
+/// short ones stop on a busy Mac.
+const SHORT_TIME: Duration = Duration::from_millis(50);
 
 /// The bytes of the longest text read.
 const LONGEST: usize = 200;
@@ -58,7 +65,7 @@ const LONGEST_ANSWER: usize = 40;
 /// How `typed` reads. While it goes on being typed, the answer is the one of what
 /// can be calculated so far.
 pub fn read(typed: &str) -> Reading {
-    let work = Work::new(MOST_WORK);
+    let work = Work::new(MOST_WORK, SHORT_TIME);
     let text = tokens::tidied(typed);
     let reading = read_tidied(&text, &work);
     // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
@@ -887,17 +894,58 @@ mod tests {
             ("√(1.015^360)", "14.58436769"),
             ("1.05^2.333", "1.120558759"),
             ("7.25^3.333", "737.0663356"),
+            ("√(1.02^365)", "37.11345163"),
+            ("1.05^(1/365)", "1.000133681"),
         ]);
+    }
+
+    // The values are of Python's decimal, with 80 digits.
+    #[test]
+    fn has_an_answer_to_a_power_with_decimals() {
+        check(&[
+            ("1.05^0.08", "1.003910841"),
+            ("1.5^3.333", "3.862888445"),
+            ("123.45^2.333", "75,761.52761"),
+            ("3.14159265358979^3.333", "45.39421661"),
+            ("2^1.41421356237", "2.665144143"),
+            ("2^40.123", "1,197,364,880,975"),
+            ("1.05^-3.333", "0.8499161196"),
+            ("1.05^123.25", "408.8661063"),
+            ("(1+5%)^3.333", "1.176586697"),
+            ("1.05^0.08333333333", "1.004074124"),
+            ("16^0.25", "2"),
+            ("1^2.345", "1"),
+            ("0^2.345", "0"),
+        ]);
+    }
+
+    // What takes fend a few milliseconds, but more steps than others that take it long.
+    #[test]
+    fn has_an_answer_to_a_power_of_a_power() {
+        check(&[
+            ("(1.02^365)^0.5", "37.11345163"),
+            ("1000*(1.02^365)^0.5", "37,113.45163"),
+            ("√(1.02^365)*1.5^0.5", "45.45450954"),
+            ("√(1.05^360)^0.5", "80.73036505"),
+            ("√((1+0.0105/365)^365)*2^0.5", "1.4216576"),
+            ("(1.02^365)^(30/365)", "1.811361584"),
+            ("(2^0.123)^0.456", "1.039642848"),
+        ]);
+    }
+
+    // It would take fend too much of the stack.
+    #[test]
+    fn has_no_answer_to_a_power_with_very_many_decimals() {
+        check_all(
+            &["2^0.123456789012345", "(2^0.12345678)^0.12345678"],
+            &Reading::Other,
+        );
     }
 
     #[test]
     fn has_no_answer_to_what_takes_too_long() {
         check_all(
-            &[
-                "123.45^2.333",
-                "3.14159265358979^3.333",
-                "√(√((1+0.0105/365)^1825))",
-            ],
+            &["1.05^(1/9973)", "√(√((1+0.0105/365)^1825))"],
             &Reading::Other,
         );
     }
