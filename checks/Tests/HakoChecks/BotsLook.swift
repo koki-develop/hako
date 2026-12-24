@@ -88,6 +88,55 @@ extension Checks {
             }
         }
 
+        @Test func copies() async throws {
+            let server = try ModelServer(saying: "Fine.")
+            try await server.start()
+            defer { server.stop() }
+            let before: () async throws -> Void = {
+                _ = try LookedAt([stepsBefore[2]], server: server)
+            }
+            try await withHako(japanese + ["--login"], before: before) { hako in
+                try await listens(hako)
+                try await open(hako)
+                try await Task.sleep(for: .seconds(1))
+                func press(_ words: String) async throws {
+                    let frame = try BotsWindow.buttonFrame(starting: words, in: hako)
+                    try await Pointer.click(at: CGPoint(x: frame.minX + 40, y: frame.midY))
+                    try await Task.sleep(for: .seconds(1))
+                }
+                try await press("3件のファイルを")
+                try await press("launcher.rsを")
+                let first = try BotsWindow.textFrame("    clear(window)?;", in: hako)
+                let last = try BotsWindow.textFrame("}", in: hako)
+                let said = try BotsWindow.textFrame("一覧を空にしてから隠すようにしました。", in: hako)
+                print("COPY frames \(first) \(last) \(said)")
+                func copied(_ name: String) async throws {
+                    try LookedAt.shoot("copy-\(name)", hako)
+                    print("COPY \(name) focus \(BotsWindow.focused(in: hako))")
+                    NSPasteboard.general.clearContents()
+                    try await Keyboard.press(.c, .maskCommand)
+                    try await Task.sleep(for: .seconds(2))
+                    let text = NSPasteboard.general.string(forType: .string)
+                    print("COPY \(name): \(text.debugDescription)")
+                }
+                let begin = CGPoint(x: first.minX + 1, y: first.midY)
+                try await Pointer.click(at: begin)
+                try await Pointer.click(at: CGPoint(x: last.maxX + 20, y: last.midY), .maskShift)
+                try await copied("shift-far")
+                try await Pointer.click(at: begin)
+                try await Pointer.click(at: CGPoint(x: last.maxX - 1, y: last.midY), .maskShift)
+                try await copied("shift-near")
+                try await Pointer.drag(from: begin, to: CGPoint(x: last.maxX + 20, y: last.midY))
+                try await copied("drag")
+                try await Pointer.drag(
+                    from: CGPoint(x: said.minX + 20, y: said.midY),
+                    to: CGPoint(x: said.minX + 120, y: said.midY))
+                try await copied("said")
+                try await Pointer.doubleClick(at: CGPoint(x: said.minX + 20, y: said.midY))
+                try await copied("double")
+            }
+        }
+
         @Test func asks() async throws {
             let folder = FileManager.default.temporaryDirectory.path
             func worker(_ title: String, _ prompt: String) -> String {
