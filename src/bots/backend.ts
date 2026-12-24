@@ -129,6 +129,8 @@ export type News = { bot: string } & (
   | { type: "opened"; value: { items: Item[]; writing: string; state: State } }
   | { type: "changed"; value: Change[] }
   | { type: "now"; value: State }
+  // What the window does not show yet.
+  | { type: "queue" | "runs" | "returned" }
 );
 
 export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
@@ -156,10 +158,10 @@ export function botsInFront(inFront: boolean): Promise<void> {
   return inTurn("bots_in_front", { inFront });
 }
 
-// Answers with whether it was said: a Bot that is at work takes nothing. One that waits
-// for an answer goes by this instead.
-export function sayToBot(id: string, text: string): Promise<boolean> {
-  return inTurn("say_to_bot", { id, text });
+// Answers with whether it was said. A Bot that is at work reads it when it gets to it, or
+// at once when it `answers` what the Bot waits for.
+export function sayToBot(id: string, text: string, answers: boolean): Promise<boolean> {
+  return inTurn("say_to_bot", { id, text, answers });
 }
 
 export function answerBot(id: string, question: string, answer: Answer): Promise<void> {

@@ -13,6 +13,7 @@ mod instructions;
 pub mod login_shell;
 pub mod screen;
 pub mod talks;
+mod waiting;
 
 use std::fs::File;
 use std::io;

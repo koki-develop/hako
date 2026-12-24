@@ -67,6 +67,9 @@ pub enum Ask {
     /// the runner cannot tell whether Claude Code got to it. Something said to a
     /// worker that does not run has it go on, if it ever began and was not ended.
     Send { line: String },
+    /// What it runs with from now on, as in [`Start::runs`]. Whoever asks has it in
+    /// the next `Start` too.
+    Choose(Choice),
     /// All that came after this number once more, and what comes from now on.
     CatchUp { after: u64 },
     /// What came up to this number is not asked for again.
@@ -85,13 +88,23 @@ pub struct Start {
     /// from macOS, without the tools the user installed.
     pub path: String,
     pub session: Session,
-    /// More arguments, such as the model.
+    pub runs: Choice,
+    /// More arguments. The model and the effort are not among them.
     pub arguments: Vec<String>,
     /// What a Bot needs to have workers. A conversation without it gets no tools
     /// of Hako.
     pub workers: Option<Box<Workers>>,
     /// Else Claude Code deletes it when nobody goes on with it for a month.
     pub keep: Option<Keep>,
+}
+
+/// The model of a conversation and how much effort it makes, as Claude Code calls
+/// them. What was not chosen is what the settings of the user say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 /// The workers of a Bot. The conversation of the third one is `<Bot>/w3`.
@@ -203,6 +216,13 @@ pub enum Event {
     /// does not read that.
     Output {
         line: String,
+    },
+    /// What it runs with now, chosen or not, once it is known and whenever it
+    /// changed. The model is a `resolvedModel` of the answer to [`INITIALIZED`]. One
+    /// can have no effort.
+    Runs {
+        model: String,
+        effort: Option<String>,
     },
     /// In the conversation of a Bot: its workers, whenever something of them
     /// changes.

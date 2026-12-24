@@ -38,6 +38,10 @@ pub struct Line {
     pub meta: bool,
     #[serde(rename = "isCompactSummary", default)]
     pub summary: bool,
+    /// It has the form of a command, but notes down that a program changed the
+    /// model. The user typed none.
+    #[serde(rename = "noCommandRan", default)]
+    pub no_command_ran: bool,
     pub origin: Option<Origin>,
 
     pub message: Option<Message>,

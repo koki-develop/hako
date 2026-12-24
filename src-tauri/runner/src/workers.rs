@@ -25,7 +25,7 @@ use crate::conversation::{Conversation, News};
 use crate::conversations::Conversations;
 use crate::keep;
 use crate::mcp::{self, Asks, Task, Tool};
-use crate::messages::{Ended, Event, NotStarted, Session, Start, Worker, Workers};
+use crate::messages::{Choice, Ended, Event, NotStarted, Session, Start, Worker, Workers};
 use crate::worktree;
 
 /// What a worker does without. The first two would have it go on by itself later,
@@ -716,6 +716,7 @@ impl Team {
             folder: folder.to_path_buf(),
             path: self.start.path.clone(),
             session,
+            runs: Choice::default(),
             arguments,
             workers: None,
             keep: None,

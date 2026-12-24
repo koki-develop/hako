@@ -6,10 +6,11 @@
 //! `Value` or an enum with a tag, which take in the whole line first.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::mcp;
@@ -32,6 +33,10 @@ const ENVIRONMENT: [(&str, &str); 4] = [
 /// The ID of the question about the settings. Those of the others that ask are
 /// UUIDs.
 const SETTINGS: &str = "hako-runner-settings";
+
+/// What the IDs begin with of all that is asked for what it runs with (`runs.rs`).
+/// The number of the question comes after it.
+const RUNS: &str = "hako-runner-runs";
 
 pub fn arguments(start: &Start) -> Vec<String> {
     let (option, id) = match &start.session {
@@ -66,8 +71,17 @@ pub fn arguments(start: &Start) -> Vec<String> {
             .iter()
             .flat_map(|_| ["--allowedTools".into(), mcp::names()]),
     )
+    .chain(option_of("--model", start.runs.model.as_ref()))
+    .chain(option_of("--effort", start.runs.effort.as_ref()))
     .chain(start.arguments.iter().cloned())
     .collect()
+}
+
+fn option_of(name: &str, value: Option<&String>) -> impl Iterator<Item = String> + use<> {
+    value
+        .map(|value| [name.to_string(), value.clone()])
+        .into_iter()
+        .flatten()
 }
 
 pub fn environment(start: &Start) -> impl Iterator<Item = (&str, &str)> {
@@ -85,6 +99,35 @@ pub fn settings_question() -> String {
     )
 }
 
+/// Asks what it runs with, and what the settings say of that.
+pub fn runs_question(number: u64) -> String {
+    ask_for_runs(number, &json!({"subtype": "get_settings"}))
+}
+
+/// Has it use this model from its next question to the model on. `default` is the
+/// one of the account of the user, whatever the settings say. It can answer what is
+/// asked after it first.
+pub fn set_model(number: u64, model: &str) -> String {
+    ask_for_runs(number, &json!({"subtype": "set_model", "model": model}))
+}
+
+/// Has it make this much effort from its next answer on. None is what the model
+/// does by itself, whatever the settings say.
+pub fn set_effort(number: u64, effort: Option<&str>) -> String {
+    ask_for_runs(
+        number,
+        &json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}}),
+    )
+}
+
+fn ask_for_runs(number: u64, request: &Value) -> String {
+    ask(&format!("{RUNS}-{number}"), request)
+}
+
+fn ask(id: &str, request: &Value) -> String {
+    json!({"type": "control_request", "request_id": id, "request": request}).to_string()
+}
+
 /// Begins the conversation, and says whether there are the tools of Hako.
 pub fn initialize(start: &Start) -> String {
     let servers: &[&str] = if start.workers.is_some() {
@@ -92,12 +135,10 @@ pub fn initialize(start: &Start) -> String {
     } else {
         &[]
     };
-    json!({
-        "type": "control_request",
-        "request_id": INITIALIZED,
-        "request": { "subtype": "initialize", "sdkMcpServers": servers },
-    })
-    .to_string()
+    ask(
+        INITIALIZED,
+        &json!({"subtype": "initialize", "sdkMcpServers": servers}),
+    )
 }
 
 /// The answer to [`Says::AsksHako`].
@@ -160,6 +201,54 @@ pub enum Says {
     /// The answer to [`settings_question`], which is for the runner alone: all
     /// settings are in it, keys too.
     Settings(Result<Vec<Unread>, String>),
+    /// The answer to [`runs_question`] with this number, or that something was set,
+    /// which is for the runner alone too.
+    Runs(u64, Option<Runs>),
+}
+
+/// What it runs with, and what the settings say of that.
+#[derive(Debug, PartialEq)]
+pub struct Runs {
+    pub model: String,
+    pub effort: Option<String>,
+    pub in_settings: InSettings,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct InSettings {
+    model: Option<String>,
+    env: Env,
+    #[serde(rename = "modelSettings")]
+    of_models: HashMap<String, OfModel>,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+struct Env {
+    #[serde(rename = "ANTHROPIC_MODEL")]
+    model: Option<String>,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+struct OfModel {
+    #[serde(rename = "effortLevel")]
+    effort: Option<String>,
+}
+
+impl InSettings {
+    /// The model that a new conversation would begin with.
+    pub fn model(&self) -> &str {
+        let chosen = self.env.model.as_ref().or(self.model.as_ref());
+        chosen.map_or("default", String::as_str)
+    }
+
+    /// The effort that this model would begin with, unless it is what the model does
+    /// by itself. An `effortLevel` for all models counts for the older ones alone.
+    pub fn effort(&self, model: &str) -> Option<&str> {
+        self.of_models.get(model)?.effort.as_deref()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -283,6 +372,29 @@ struct Settings {
     errors: Vec<Unread>,
 }
 
+#[derive(Deserialize)]
+struct RunsAnswer {
+    response: RunsResponse,
+}
+
+#[derive(Deserialize)]
+struct RunsResponse {
+    response: AllSettings,
+}
+
+#[derive(Deserialize)]
+struct AllSettings {
+    applied: Applied,
+    #[serde(rename = "effective")]
+    in_settings: InSettings,
+}
+
+#[derive(Deserialize)]
+struct Applied {
+    model: String,
+    effort: Option<String>,
+}
+
 fn read<'a, T: Deserialize<'a>>(line: &'a str) -> Option<T> {
     serde_json::from_str(line).ok()
 }
@@ -401,7 +513,12 @@ impl Says {
             }
             ("control_response", _) => {
                 // The answer to another question has other things in it.
-                if answered(line)? != SETTINGS {
+                let id = answered(line)?;
+                if let Some(number) = id.strip_prefix(RUNS) {
+                    let number = number.strip_prefix('-')?.parse().ok()?;
+                    return Some(Says::Runs(number, runs(line)));
+                }
+                if id != SETTINGS {
                     return None;
                 }
                 let settings = match read::<Answer>(line).map(|answer| answer.response) {
@@ -419,6 +536,50 @@ impl Says {
             _ => None,
         }
     }
+}
+
+fn runs(line: &str) -> Option<Runs> {
+    let AllSettings {
+        applied: Applied { model, effort },
+        in_settings,
+    } = read::<RunsAnswer>(line)?.response.response;
+    Some(Runs {
+        model,
+        effort,
+        in_settings,
+    })
+}
+
+/// A model to choose.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Model {
+    /// What it is called in the settings, such as `opus`. One is `default`.
+    pub value: String,
+    #[serde(rename(deserialize = "resolvedModel"))]
+    pub id: String,
+    #[serde(rename(deserialize = "displayName"))]
+    pub name: String,
+    #[serde(rename(deserialize = "supportedEffortLevels"), default)]
+    pub efforts: Vec<String>,
+}
+
+/// The models that the answer to [`initialize`] has. The account of the user is in
+/// it too, and stays there.
+pub fn models(line: &str) -> Vec<Model> {
+    #[derive(Deserialize)]
+    struct Line {
+        response: Response,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        response: Models,
+    }
+    #[derive(Deserialize)]
+    struct Models {
+        models: Vec<Model>,
+    }
+    let models = read::<Line>(line).map(|line| line.response.response.models);
+    models.unwrap_or_default()
 }
 
 /// The question that a line answers, by its ID.

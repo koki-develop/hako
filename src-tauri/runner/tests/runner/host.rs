@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use hako_runner::messages::{
-    Ask, Ended, Event, Message, NotStarted, Numbered, Request, Session, Start, What,
+    Ask, Choice, Ended, Event, Message, NotStarted, Numbered, Request, Session, Start, What,
 };
 use hako_runner::{HakoBots, Over, Said};
 
@@ -163,6 +163,7 @@ impl Host {
             folder: self.folder().to_path_buf(),
             path: "/usr/bin:/bin".into(),
             session: Session::New(ID.into()),
+            runs: Choice::default(),
             arguments: Vec::new(),
             workers: None,
             keep: None,
@@ -213,7 +214,7 @@ impl Host {
             let numbered = self.happens();
             match &numbered.event {
                 Event::Output { line } if line.contains(part) => return numbered,
-                Event::Output { .. } | Event::Started => {}
+                Event::Output { .. } | Event::Started | Event::Runs { .. } => {}
                 other => panic!("{other:?} before {part}"),
             }
         }
