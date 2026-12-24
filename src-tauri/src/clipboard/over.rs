@@ -1,5 +1,5 @@
 //! The clipboard history over the launcher, in a panel of its own: for the user who asks
-//! for it with its hotkey while they see the launcher's items. The launcher stays under it
+//! for it with its hotkey while they see the launcher's items, or an extension. The launcher stays under it
 //! with what is typed there, and what they take is pasted into its input. It closes alone,
 //! or with the launcher when the user leaves both.
 
@@ -96,7 +96,7 @@ pub fn covers(app: &AppHandle) -> Option<u64> {
     showing(app).covers()
 }
 
-/// Opens the history over the launcher, which shows its items. It shows once its page
+/// Opens the history over the launcher, which shows an input. It shows once its page
 /// has drawn it, and until then the launcher is as it always is. A page that never
 /// answers shows nothing. On the main thread.
 pub fn open(app: &AppHandle) {

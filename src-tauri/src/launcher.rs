@@ -15,7 +15,7 @@ use crate::apps::uninstall;
 use crate::clipboard::over::Was;
 use crate::panel::{Left, Panel};
 use crate::placement::{self, Frame, Point};
-use crate::{clipboard, displays, hotkey, items, system, toast, windows};
+use crate::{clipboard, displays, extensions, hotkey, items, system, toast, windows};
 use progress::{Progress, Step};
 use readiness::{Readiness, Show};
 pub use turns::Screen;
@@ -225,8 +225,9 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
-        Screen::Uninstall => clipboard::screen::turn_away(app),
+        Screen::Uninstall | Screen::Extension => clipboard::screen::turn_away(app),
     }
+    extensions::turned(app, turn.to, turn.round);
     if turn.to != Screen::Uninstall {
         uninstall::turn_away(app);
     }
@@ -387,11 +388,14 @@ pub fn is_visible() -> Option<bool> {
         .ok()
 }
 
-/// Whether the user sees the launcher with its items, which the page is not turning from
-/// or to. Called on the main thread.
-pub fn rests_at_the_items(app: &AppHandle) -> bool {
+/// Whether the user sees the launcher with an input that what they copied can go into: that
+/// of the items or of an extension, which the page is not turning from or to. Called on the
+/// main thread.
+pub fn rests_at_an_input(app: &AppHandle) -> bool {
     let ready = readiness(app).is_ready();
-    ready && is_visible() == Some(true) && turns(app).rests_at(Screen::Items)
+    let has_input = [Screen::Items, Screen::Extension];
+    let rests = || has_input.iter().any(|screen| turns(app).rests_at(*screen));
+    ready && is_visible() == Some(true) && rests()
 }
 
 /// A number for what the history is read for while the page stays where it is.

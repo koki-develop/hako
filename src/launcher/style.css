@@ -96,6 +96,8 @@ body,
   flex: none;
   width: 28px;
   height: 28px;
+  /* That of an extension can have another shape. */
+  object-fit: contain;
 }
 
 /* Smaller, so that a setting and the pane it is in tell apart, and as wide with its margins. */

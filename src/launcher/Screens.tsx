@@ -15,6 +15,8 @@ import {
 import { Clipboard } from "./clipboard/Clipboard";
 import { oncePictured, readFirst } from "./clipboard/first";
 import type { First } from "./clipboard/useWhole";
+import { type FirstExtension, readFirst as readExtension } from "./extension/ask";
+import { Extension } from "./extension/Extension";
 import Launcher, { type LauncherHandle } from "./Launcher";
 import { type FirstUninstall, Uninstall } from "./uninstall/Uninstall";
 import { sizeOf } from "./windowSize";
@@ -22,11 +24,12 @@ import { sizeOf } from "./windowSize";
 type Screen =
   | { of: "items"; round: number }
   | { of: "clipboard"; round: number; first: First; back: boolean }
-  | { of: "uninstall"; round: number; first: FirstUninstall };
+  | { of: "uninstall"; round: number; first: FirstUninstall }
+  | { of: "extension"; round: number; first: FirstExtension };
 
 // The screens of the launcher, one at a time in its window: the items, which the
-// page starts with, the clipboard history, and uninstalling an app. Rust says when
-// to turn to one. The page turns once it has what that screen shows first, and says
+// page starts with, the clipboard history, uninstalling an app, and an extension. Rust says
+// when to turn to one. The page turns once it has what that screen shows first, and says
 // so: Rust shows the window once that is drawn, as macOS shows it with what the page
 // drew last. From a screen the user chose in the items they go back to them, so what
 // they typed there stays until the window hides.
@@ -53,10 +56,7 @@ export function Screens() {
         setScreen({ of: "items", round });
         return;
       }
-      const next =
-        to === "uninstall"
-          ? await readUninstalling(round, uninstallChanged.current)
-          : await readHistory(round, changed.current, back);
+      const next = await read(to, round, back);
       if (latest.current !== round || !next) return;
       // Where the window has room for the actions it is clear, and the screen would show there.
       await itemsRef.current?.closeActions();
@@ -64,6 +64,12 @@ export function Screens() {
       // The text stays for when the user goes back.
       if (!back) itemsRef.current?.empty();
       setScreen(next);
+    }
+
+    function read(to: "clipboard" | "uninstall" | "extension", round: number, back: boolean) {
+      if (to === "uninstall") return readUninstalling(round, uninstallChanged.current);
+      if (to === "extension") return readOpened(round);
+      return readHistory(round, changed.current, back);
     }
 
     const listening = Promise.all([
@@ -105,6 +111,9 @@ export function Screens() {
       {screen.of === "uninstall" && (
         <Uninstall key={screen.round} first={screen.first} changes={uninstallChanges} />
       )}
+      {screen.of === "extension" && (
+        <Extension key={screen.round} first={screen.first} visible={visible} />
+      )}
     </div>
   );
 }
@@ -118,4 +127,10 @@ async function readHistory(round: number, changes: number, back: boolean): Promi
 async function readUninstalling(round: number, changes: number): Promise<Screen | undefined> {
   const read = await readUninstall();
   return read ? { of: "uninstall", round, first: { changes, read } } : undefined;
+}
+
+// The screen of the extension that was opened, or nothing when none is any more.
+async function readOpened(round: number): Promise<Screen | undefined> {
+  const first = await readExtension(round);
+  return first && { of: "extension", round, first };
 }
