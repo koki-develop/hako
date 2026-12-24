@@ -268,7 +268,7 @@ private func checkStays(_ hako: Hako) async throws {
 /// Starts Hako in the background, and an app with the windows once Hako listens for its
 /// hotkeys. Checks that the record has none of their titles. Unless `asked`, macOS asks
 /// about pictures of the screen as Hako starts.
-private func withWindows(
+func withWindows(
     _ colours: [WindowsApp.Colour], allowed: Bool = true, asked: Bool = true,
     _ body: (Hako, WindowsApp) async throws -> Void
 ) async throws {
