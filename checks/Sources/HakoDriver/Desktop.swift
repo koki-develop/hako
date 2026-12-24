@@ -49,18 +49,23 @@ public enum Desktop {
     }
 
     /// What the menu bar and the Dock leave of the main display, in points from its
-    /// top left.
-    public static func usableArea() async throws -> CGRect {
-        let area = await MainActor.run {
-            NSScreen.screens.first.map { screen in
-                CGRect(
-                    x: screen.visibleFrame.minX,
-                    y: screen.frame.height - screen.visibleFrame.maxY,
-                    width: screen.visibleFrame.width, height: screen.visibleFrame.height)
-            }
-        }
-        guard let area else { throw CheckFailure("there is no display") }
-        return area
+    /// top left. The Dock gets lower as apps join it, and AppKit goes on telling this
+    /// process what there was at first, so a new process asks.
+    public static func usableArea() throws -> CGRect {
+        let read = try run(
+            "/usr/bin/osascript",
+            [
+                "-l", "JavaScript", "-e",
+                "ObjC.import(\"AppKit\");"
+                    + " const screen = $.NSScreen.screens.objectAtIndex(0);"
+                    + " const area = screen.visibleFrame;"
+                    + " [area.origin.x,"
+                    + " screen.frame.size.height - area.origin.y - area.size.height,"
+                    + " area.size.width, area.size.height].join(\" \")",
+            ])
+        let numbers = read.split(separator: " ").compactMap { Double($0) }
+        guard numbers.count == 4 else { throw CheckFailure("there is no display: \(read)") }
+        return CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
     }
 
     /// A point of the menu bar between the menus of the app in front and the

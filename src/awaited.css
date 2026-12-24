@@ -1,0 +1,4 @@
+/* The pages it is in say what is quiet on what they have behind it. */
+.awaited {
+  color: var(--quiet);
+}

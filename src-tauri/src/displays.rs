@@ -5,12 +5,12 @@ use tauri::{AppHandle, Monitor};
 
 use crate::placement::{Display, Point};
 
-/// Works out a place from the cursor, the primary display and every display,
+/// Works out something, such as a place, from the cursor, the primary display and every display,
 /// in the units Tauri gives them, or `None` when no display is connected.
-pub fn place(
+pub fn place<T>(
     app: &AppHandle,
-    at: impl FnOnce(Point, Display, &[Display]) -> Point,
-) -> tauri::Result<Option<Point>> {
+    at: impl FnOnce(Point, Display, &[Display]) -> T,
+) -> tauri::Result<Option<T>> {
     let Some(primary) = app.primary_monitor()? else {
         return Ok(None);
     };
