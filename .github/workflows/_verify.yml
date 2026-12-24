@@ -58,6 +58,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          # The commit before too, for check-casks-table.sh.
+          fetch-depth: 2
       - uses: $/.github/actions/setup
       - run: ghasec --online --format github-actions
         env:

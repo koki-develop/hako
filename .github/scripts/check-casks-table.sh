@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
 # Checks that the table of the casks in the repository is the one that
 # src-tauri/casks/generate.ts makes of the commits in commits.txt, by making it
-# anew. That fetches files from GitHub, which does not always answer, so only a
-# pull request that changes something in src-tauri/casks does it.
+# anew. That fetches files from GitHub, which does not always answer, so it is
+# done only when the last commit changes something in src-tauri/casks. For a pull
+# request, that is the merge commit CI checks out, and so all of it.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 folder=src-tauri/casks
 
-if [[ -z "${GITHUB_BASE_REF:-}" ]]; then
-  echo "ok: the table of the casks was checked in the pull request that changed it"
-  exit 0
-fi
-git fetch --quiet --depth=1 origin "$GITHUB_BASE_REF"
-if git diff --quiet FETCH_HEAD HEAD -- "$folder"; then
-  echo "ok: this pull request does not change $folder"
+if git diff --quiet HEAD^ HEAD -- "$folder"; then
+  echo "ok: $folder is as it was"
   exit 0
 fi
 
