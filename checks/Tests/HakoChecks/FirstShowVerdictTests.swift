@@ -73,6 +73,21 @@ import Testing
         #expect(problems.first?.contains("in 1 of 2 frames") == true)
     }
 
+    /// What the launcher measured on the Macs of CI, in its first frame and once
+    /// settled.
+    @Test("tells the launcher without its icons from the whole one, as measured on CI")
+    func measured() {
+        func problems(_ first: Int, _ settled: Int) -> [String] {
+            Self.problems([
+                Self.look(2, (true, true, first, 30)), Self.look(3, (true, true, settled, 31)),
+            ])
+        }
+        for (first, settled) in [(1046, 1355), (1046, 1290), (1101, 1339)] {
+            #expect(!problems(first, settled).isEmpty)
+        }
+        #expect(problems(1339, 1355).isEmpty)
+    }
+
     @Test("fails when the film does not end on the launcher with its list")
     func notMeasured() {
         let problems = Self.problems([Self.look(1, Self.whole), Self.look(2, Self.desktop)])

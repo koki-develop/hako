@@ -26,8 +26,8 @@ export type AppRow = {
   hotkey: string | null;
 };
 
-// The apps `query` finds, and whether they have been looked for at all yet. With
-// nothing typed, those with a hotkey come first.
+// The apps `query` finds, the one with the closest name first, and whether they have
+// been looked for at all yet.
 export function searchAppHotkeys(query: string): Promise<{ rows: AppRow[]; complete: boolean }> {
   return invoke("search_app_hotkeys", { query });
 }
