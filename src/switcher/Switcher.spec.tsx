@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Heard, Tile } from "./backend";
 import { Switcher } from "./Switcher";
@@ -18,6 +18,10 @@ beforeEach(() => {
   );
   // jsdom loads no image.
   vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function tile(id: number, more: Partial<Tile> = {}): Tile {
@@ -47,6 +51,11 @@ function tell(heard: Heard) {
 
 function draw(round: number, tiles: Tile[]) {
   return tell({ kind: "draw", round, roomHeight: 60, tiles, chosen: tiles[1].id, scrolled: 0 });
+}
+
+// Lets that many milliseconds pass.
+function pass(ms: number) {
+  return act(() => vi.advanceTimersByTimeAsync(ms));
 }
 
 function called(command: string) {
@@ -81,6 +90,22 @@ test("moves the choice, and scrolls to it", async () => {
   expect(chosen().parentElement?.style.transform).toBe("translateY(-140px)");
 });
 
+test("lays each window out where and as large as it was told", async () => {
+  await open();
+  const wide = { left: 120, top: 162, width: 188, pictureWidth: 168, pictureHeight: 40 };
+  await draw(1, [tile(1), tile(2, wide)]);
+
+  const { style } = chosen();
+  expect([style.left, style.top, style.width]).toEqual(["120px", "162px", "188px"]);
+  expect(chosen().querySelector<HTMLElement>(".room")?.style.height).toBe("60px");
+  const picture = chosen().querySelector<HTMLImageElement>(".picture");
+  expect([picture?.width, picture?.height]).toEqual([168, 40]);
+
+  await draw(2, [tile(1), tile(2, { ...wide, picture: null })]);
+  const none = chosen().querySelector<HTMLElement>(".picture")?.style;
+  expect([none?.width, none?.height]).toEqual(["168px", "40px"]);
+});
+
 test("says the app of each window, once where that is all its name", async () => {
   await open();
   await draw(1, [tile(1), tile(2, { title: "メモ" })]);
@@ -89,6 +114,52 @@ test("says the app of each window, once where that is all its name", async () =>
     "窓 1、メモ",
     "メモ",
   ]);
+});
+
+test("says it has drawn a list once, also when the choice moves or a window closes", async () => {
+  await open();
+  vi.useFakeTimers();
+  await draw(1, [tile(1), tile(2), tile(3)]);
+  await pass(50);
+  expect(called("switcher_drawn")).toHaveLength(1);
+  await tell({ kind: "choose", round: 1, chosen: 3, scrolled: 0 });
+  await draw(1, [tile(1), tile(2)]);
+  await pass(200);
+
+  expect(called("switcher_drawn")).toHaveLength(1);
+});
+
+test("waits for the pictures it was given before it says it has drawn", async () => {
+  vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+  await open();
+  vi.useFakeTimers();
+  await draw(1, [tile(1), tile(2)]);
+  await pass(50);
+  expect(called("switcher_drawn")).toHaveLength(0);
+  for (const image of document.querySelectorAll("img")) fireEvent.load(image);
+  await pass(40);
+
+  expect(called("switcher_drawn")).toHaveLength(1);
+});
+
+test("waits no longer than a moment for a picture that does not come", async () => {
+  vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+  await open();
+  vi.useFakeTimers();
+  await draw(1, [tile(1), tile(2)]);
+  await pass(200);
+
+  expect(called("switcher_drawn")).toHaveLength(1);
+});
+
+test("does not say it has drawn a list that was over before", async () => {
+  await open();
+  vi.useFakeTimers();
+  await draw(1, [tile(1), tile(2)]);
+  await tell({ kind: "over" });
+  await pass(200);
+
+  expect(called("switcher_drawn")).toHaveLength(0);
 });
 
 test("has the focus in each list, also after a click took it away", async () => {

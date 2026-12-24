@@ -197,7 +197,11 @@ mod tests {
             tags: bits::FLOATING | bits::MODAL,
             ..shown()
         };
-        assert!(ids(vec![palette]).is_empty());
+        let modal_alone = Seen {
+            tags: bits::MODAL,
+            ..shown()
+        };
+        assert!(ids(vec![palette, modal_alone]).is_empty());
         assert_eq!(ids(vec![asking]), [1]);
     }
 

@@ -623,6 +623,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_window_that_gets_no_taller_is_not_asked_to_be_again_and_again() {
+        let window = fake(State {
+            limits: Limits {
+                most: (9999.0, 500.0),
+                ..ANY
+            },
+            ..state(SOMEWHERE)
+        });
+        send(&window, Place::LeftHalf).expect("moved");
+        assert_eq!(
+            window.0.did.take(),
+            [
+                Did::Size(960.0, 1055.0),
+                Did::Corner(0.0, 25.0),
+                // It may have lacked room where it was.
+                Did::Size(960.0, 1055.0),
+                Did::Corner(0.0, 302.0),
+            ]
+        );
+    }
+
     /// As TextEdit did on macOS 26 and 27.
     #[test]
     fn a_window_does_not_end_under_the_dock_when_its_app_has_that_higher() {
