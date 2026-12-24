@@ -192,6 +192,8 @@ extension Checks {
                 return apps
             }
             let pressed = Pressed.controlOptionK
+            // As a row says it.
+            let inWords = "コントロール オプション K"
             try await withTestApps(two) { apps in
                 try await withHako(japanese) { hako in
                     _ = try await showAgain(hako)
@@ -230,6 +232,7 @@ extension Checks {
                     try await pressed.press()
                     // It is shown for a second, which is too short to look for.
                     try await waitChoice(nil, hako)
+                    try await waitSelected("HakoKey1 \(inWords)", hako)
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape hides the launcher after it")
                     try await openActions(hako, of: "HakoKey1", [changeHotkey, uninstall])
@@ -237,7 +240,21 @@ extension Checks {
                     try await Keyboard.press(.escape)
                     try await Launcher.waitHidden(hako, "Escape twice hides the launcher")
 
-                    try await openActions(hako, of: "HakoKey2", [setHotkey, uninstall])
+                    try await showLauncher(hako)
+                    try await Keyboard.type("hakokey")
+                    try await waitView(hako, "both are listed, the first with its hotkey") {
+                        $0.input == "hakokey" && $0.drawn == 2
+                            && $0.selected == "HakoKey1 \(inWords)"
+                    }
+                    try await Keyboard.press(.down)
+                    try await waitSelected("HakoKey2", hako)
+                    try await Keyboard.press(.k, .maskCommand)
+                    try await wait(for: "Command+K lists what can be done", in: hako) {
+                        Accessibility.actions(in: hako).map {
+                            areActions($0, [setHotkey, uninstall])
+                        }
+                            == true
+                    }
                     try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey2 のホットキー\(waiting)", hako)
@@ -246,6 +263,9 @@ extension Checks {
                         "HakoKey2 のホットキー\(waiting)\(pressed.name) は HakoKey1 で使用中", hako)
                     try await Keyboard.press(.enter)
                     try await waitChoice(nil, hako)
+                    try await waitSelected("HakoKey2 \(inWords)", hako)
+                    try await Keyboard.press(.up)
+                    try await waitSelected("HakoKey1", hako)
                     try check(apps.opened().isEmpty, "choosing the hotkeys opens no app")
                     try check(
                         announcements.texts == [
@@ -272,6 +292,11 @@ func waitChoice(_ says: String?, _ hako: Hako) async throws {
     ) {
         Accessibility.hotkeyChoice(in: hako) == says?.filter { $0 != " " }
     }
+}
+
+/// Waits until the selected row of the launcher reads as `row`, its hotkey with it.
+private func waitSelected(_ row: String, _ hako: Hako) async throws {
+    try await waitView(hako, "the selected row is \"\(row)\"") { $0.selected == row }
 }
 
 /// The name of the app in a row, which ends with one of the hotkeys.

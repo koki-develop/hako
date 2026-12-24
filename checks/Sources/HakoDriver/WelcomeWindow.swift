@@ -28,10 +28,20 @@ public enum WelcomeWindow: OrdinaryWindow {
         public var buttons: [String] {
             switch self {
             case .hello: ["はじめる"]
-            case .login: ["起動する", "起動しない"]
-            case .permissions: ["あとで"]
-            case .hotkey: ["ホットキーを変更"]
+            case .login: ["戻る", "起動する", "起動しない"]
+            case .permissions: ["戻る", "あとで"]
+            case .hotkey: ["戻る", "ホットキーを変更"]
             case .choosing: ["キャンセル"]
+            }
+        }
+
+        /// What the bar says of how far the user is, where there is one.
+        public var progress: String? {
+            switch self {
+            case .hello: nil
+            case .login: "3つ中1つ目"
+            case .permissions: "3つ中2つ目"
+            case .hotkey, .choosing: "3つ中3つ目"
             }
         }
     }
@@ -54,8 +64,18 @@ public enum WelcomeWindow: OrdinaryWindow {
     public static func line(in hako: Hako) -> String {
         guard let window = window(of: hako) else { return "" }
         let headings = all("AXHeading", in: window).map(text)
-        return all("AXStaticText", in: window).map(words).filter { !headings.contains($0) }
-            .joined()
+        // The permissions have texts of their own after it.
+        return all("AXStaticText", in: window).map(words).first { !headings.contains($0) } ?? ""
+    }
+
+    /// What the bar says of how far the user is, and where it is, or nil while
+    /// there is none.
+    public static func progress(in hako: Hako) -> (says: String, frame: CGRect)? {
+        guard let window = window(of: hako),
+            let bar = all("AXProgressIndicator", in: window).first
+        else { return nil }
+        let says = Accessibility.attribute(bar, "AXValueDescription") as? String
+        return (says ?? "", Accessibility.frame(bar))
     }
 
     /// Where the keys of the hotkey are, or the places for them, in points from
