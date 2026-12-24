@@ -126,7 +126,9 @@ pub fn probe(app: &AppHandle, at: Ended) {
     #[cfg(target_os = "macos")]
     match (at, way) {
         // Before the launcher hides, and right after.
-        (Ended::Patience, 1) | (Ended::Time, 2 | 3) => launcher::probe_announce(way, None),
+        (Ended::Patience, 1 | 9 | 11) | (Ended::Time, 2 | 3 | 10) => {
+            launcher::probe_announce(way, None)
+        }
         (Ended::Drawing, 4 | 8) => launcher::probe_announce(way, None),
         (Ended::Drawing, 7) => {
             let panel = PANEL.probe_element().expect("the panel");

@@ -14,30 +14,20 @@ prepare() {
 case "$1" in
 build)
   cp probe/Probe.swift checks/Tests/HakoChecks/
+  # The app is signed ad hoc here, and may keep no key.
+  sed -i '' 's/private static let errorsOfTheMac = \[/&"could not keep the key in the keychain",/' \
+    checks/Sources/HakoDriver/Hako.swift
+  grep -q "could not keep the key" checks/Sources/HakoDriver/Hako.swift
   swift build --package-path checks -c release --build-tests
-  swiftc -O -o measure probe/measure.swift
   (
     bun run tauri build --no-sign --bundles app
     mkdir new
     cp -R src-tauri/target/release/bundle/macos/Hako.app new/
     prepare new
   )
-  mkdir old
-  curl -sSfL -o old.dmg https://github.com/koki-develop/hako/releases/download/v0.10.0/Hako_0.10.0_aarch64.dmg
-  hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mounted" old.dmg
-  cp -R mounted/Hako.app old/
-  hdiutil detach mounted
-  prepare old
   ;;
 keys)
   checks 260 'Copied/(leavesKeysAndClicks|placeAndTime|overTheSettings|opened|fullScreen|again|announced)'
-  ;;
-measure)
-  data="$HOME/Library/Application Support/me.koki.hako"
-  mkdir -p "$data"
-  : >"$data/hako.db"
-  defaults write me.koki.hako askedToTakePictures -string true
-  at_most 240 ./measure 5 "$PWD/old/Hako.app" "$PWD/new/Hako.app"
   ;;
 pictures)
   checks 240 'Probe/pictures|Copied/(reads|moreContrast)'

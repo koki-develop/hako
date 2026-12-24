@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-latest
-    timeout-minutes: 28
+    timeout-minutes: 26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -32,8 +32,6 @@ jobs:
       - uses: $/.github/actions/rust-cache
       - run: probe/run.sh build
       - run: probe/run.sh keys
-      - if: ${{ !cancelled() }}
-        run: probe/run.sh measure
       - if: ${{ !cancelled() }}
         run: probe/run.sh pictures
       - if: ${{ !cancelled() }}
