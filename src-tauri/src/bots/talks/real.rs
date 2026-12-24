@@ -225,6 +225,17 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
         trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
+        // What Claude Code keeps of someone who signed in, where there is no Keychain.
+        sign_in: Box::new({
+            let kept = folder.join("home/.claude/.credentials.json");
+            move |_| {
+                let scopes = ["user:inference", "user:profile"];
+                let is = json!({"claudeAiOauth": {"accessToken": "none", "refreshToken": "none",
+                    "expiresAt": 9_999_999_999_999_u64, "scopes": scopes, "subscriptionType": "max"}});
+                fs::write(&kept, is.to_string()).unwrap();
+                Ok((Box::new(()), Box::new(|| true)))
+            }
+        }),
         home: folder.join("home"),
         logs: folder.join("home/.claude/projects"),
         worktrees: folder.join("home/.hako/worktrees"),
@@ -386,7 +397,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
             "#!/bin/sh
             export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
             export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE
+            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST
             echo $$ >'{}/pid'
             exec '{program}' \"$@\"",
             folder.path().display(),
@@ -582,6 +593,31 @@ fn the_queue_is_read_in_the_place_of_an_answer() {
     assert!(last.contains("Follow it.") && last.contains("next"));
 }
 
+/// The one that runs gets to know of it by itself.
+#[test]
+#[ignore = "needs Claude Code"]
+#[cfg(not(target_os = "macos"))]
+fn goes_on_by_itself_once_the_user_signed_in() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let script = fs::read_to_string(&claude_code).unwrap();
+    let signed_out = script.replace("CLAUDE_CODE_OAUTH_TOKEN=none", "");
+    fs::write(&claude_code, signed_out).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say("text-1");
+    assert_eq!(
+        hako.shown(),
+        ["text-1", "Claude へのサインインが必要です。"]
+    );
+    assert!(questions.lock().unwrap().is_empty());
+
+    hako.talks.go_on(&bot).unwrap();
+    hako.until(|hako| hako.state == State::Working);
+    hako.until_idle();
+    assert_eq!(hako.shown(), ["text-1", "fine"]);
+    let items = hako.quit();
+    assert_eq!(self::hako(&folder, &bot, &claude_code).items, items);
+}
+
 #[test]
 #[ignore = "needs Claude Code"]
 fn says_so_while_claude_does_not_answer() {
@@ -624,6 +660,26 @@ fn hears_of_a_worker_also_when_its_claude_code_was_killed_before_that() {
         }
         hako.until_idle();
     }
+}
+
+/// Its file is there a moment before what was said is in it, and Claude Code finds no
+/// conversation in such a one.
+#[test]
+#[ignore = "needs Claude Code"]
+fn is_talked_to_again_after_its_claude_code_was_killed_at_the_first_words() {
+    let (folder, _, bots, bot, claude_code) = ready();
+    let mut first = hako(&folder, &bot, &claude_code);
+    first.say("text-1");
+    first.quit();
+    let session = bots.all().unwrap().unwrap().remove(0).sessions.remove(0);
+    let logs = folder.join("home/.claude/projects");
+    let file = keep::find(&logs, &session).unwrap().unwrap();
+    let lines = fs::read_to_string(&file).unwrap();
+    fs::write(&file, lines.lines().next().unwrap().to_owned() + "\n").unwrap();
+
+    let mut next = hako(&folder, &bot, &claude_code);
+    next.say("text-2");
+    assert_eq!(next.shown(), ["text-2", "fine"]);
 }
 
 /// Which wakes it up once the worker is done.
@@ -698,6 +754,41 @@ fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
         assert_eq!(file.exists(), answer == Answer::Yes);
         hako.until_idle();
     }
+}
+
+/// Claude Code deletes what is older than a month as it runs, in all of the home folder.
+#[test]
+#[ignore = "needs Claude Code"]
+fn deletes_nothing_old_that_the_user_has_in_claude_code() {
+    let (folder, _, _, bot, claude_code) = ready();
+    let home = folder.join("home/.claude");
+    let old = [
+        home.join("projects/-a/6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50.jsonl"),
+        home.join("plans/a.md"),
+    ];
+    for file in &old {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "{}").unwrap();
+        let time = SystemTime::now() - Duration::from_secs(60 * 86400);
+        fs::File::open(file).unwrap().set_modified(time).unwrap();
+    }
+    // It writes this once it is done, and does it once a day.
+    let done = home.join(".last-cleanup");
+    let looked = |by: &str| {
+        let since = Instant::now();
+        while !done.exists() {
+            assert!(since.elapsed() < LIMIT, "{by}");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(old.iter().all(|file| file.exists()), "{by}");
+    };
+    let mut hako = hako(&folder, &bot, &claude_code);
+    looked("the Bot");
+    fs::remove_file(&done).unwrap();
+    let task = json!({"title": "題名", "folder": folder.path(), "in_place": true,
+        "prompt": "use Bash {\"command\": \"sleep 20\"}"});
+    hako.say(&format!("use mcp__hako__start_worker {task}"));
+    looked("a worker");
 }
 
 /// All that Claude Code has of it, but nothing of the user and of another Bot. With the

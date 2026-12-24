@@ -41,6 +41,7 @@ pub struct Error {
 
 const AGAIN: Option<&str> = Some("再試行");
 const GO_ON: Option<&str> = Some("再開");
+const SIGN_IN: Option<&str> = Some("サインイン");
 
 impl Trouble {
     /// There is no Claude Code to run.
@@ -153,12 +154,18 @@ impl Trouble {
         self.goes_on == GO_ON
     }
 
+    /// Whether the user has to sign in to Claude, before what they said gets there.
+    pub fn is_signed_out(&self) -> bool {
+        self.goes_on == SIGN_IN
+    }
+
     /// What Claude Code says in the place of an answer, with the name that it has for it.
     pub fn answer(error: &str, text: String) -> Trouble {
         match error {
             "authentication_failed" | "no_credential" => Trouble {
                 says: "Claude へのサインインが必要です。",
                 short: "サインインが必要です。",
+                goes_on: SIGN_IN,
                 ..Trouble::default()
             },
             "usage_limit_reached" => Trouble::used_up(),

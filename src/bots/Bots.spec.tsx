@@ -1582,6 +1582,15 @@ test("opens the menu of a Bot with the keyboard too", async () => {
   expect(document.activeElement).toBe(nameField());
 });
 
+test("the first arrow in a menu goes to its first row, where the pointer opened it", async () => {
+  await start();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }), { button: 2 });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await settle();
+  expect(document.activeElement).toBe(nameField());
+});
+
 test("leaves the name with Escape, and takes it with a press elsewhere", async () => {
   await start();
   fireEvent.doubleClick(screen.getByText("ghasec"));
@@ -1967,4 +1976,26 @@ test("has the box say which row is selected while there are any", async () => {
   await press("Escape");
   expect(box().ariaMultiLine).toBe("true");
   expect(box().hasAttribute("aria-activedescendant")).toBe(false);
+});
+
+test("has the user sign in from the line that says so, as long as that came last", async () => {
+  const what: Item["what"] = {
+    type: "trouble",
+    ...trouble("Claude へのサインインが必要です。", { goesOn: "サインイン" }),
+  };
+  kept.a = [{ id: "1", at: null, what }];
+  await start();
+  const signIn = () => screen.queryByRole("button", { name: "サインイン" });
+  fireEvent.click(signIn()!);
+  await settle();
+  // Nothing tells of a page in the browser that the user closed.
+  fireEvent.click(signIn()!);
+  await settle();
+  expect(callsOf("go_on_with_bot")).toEqual([{ id: "a" }, { id: "a" }]);
+  expect(document.activeElement).toBe(box());
+  await now({ type: "working" }, true);
+  expect(signIn()).toBeNull();
+  await now({ type: "idle" }, false);
+  await changes({ type: "add", value: { item: answer("2", "はい"), before: null } });
+  expect(signIn()).toBeNull();
 });

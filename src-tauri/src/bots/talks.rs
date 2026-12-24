@@ -13,10 +13,11 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use hako_runner::Said;
 use hako_runner::claude::{self, Model, Says, State as Doing, session};
-use hako_runner::keep;
+use hako_runner::keep::{self, KEEPS_ALL};
 use hako_runner::messages::{
     Ask, Choice, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Request, Session, Start,
     What, Worker, Workers,
@@ -32,12 +33,15 @@ use super::holdup::Holdup;
 use super::news::{self, News};
 use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
-use super::{claude_code, hako_bots, instructions, login_shell, trash, words};
+use super::{claude_code, hako_bots, instructions, login_shell, sign_in, trash, words};
 
 mod deleting;
 
 /// What the user says to a Bot that broke off.
 const GO_ON: &str = "続けて";
+
+/// A user who signs in is done by then. The others closed the page, which nobody tells.
+const SIGN_IN_TIME: Duration = Duration::from_secs(10 * 60);
 
 /// How many items the window gets at once.
 const PAGE: usize = 100;
@@ -155,6 +159,10 @@ type Tell = Box<dyn Fn(&str, Told) + Send + Sync>;
 type ClaudeCode = dyn Fn(&dyn Fn(u64, u64)) -> Result<PathBuf, String> + Send + Sync;
 type Hear = Box<dyn Fn(Said) + Send>;
 type Asks = Box<dyn Fn(Request) + Send>;
+/// Opens the page to sign in with this Claude Code. It waits in the second one, which
+/// answers with whether the user is signed in, and gives up when the first is dropped.
+type SignsIn =
+    dyn Fn(&Path) -> Result<(Box<dyn Send>, Box<dyn FnOnce() -> bool>), String> + Send + Sync;
 type Trash = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 /// What it takes to run a Claude Code.
@@ -164,6 +172,7 @@ struct Means {
     hako_bots: Box<dyn Fn(Hear) -> Result<Asks, String> + Send + Sync>,
     /// Moves a folder to the Trash.
     trash: Trash,
+    sign_in: Box<SignsIn>,
     /// The one of the user.
     home: PathBuf,
     /// The folder where Claude Code keeps its conversations.
@@ -195,6 +204,19 @@ struct All {
     talks: HashMap<String, Talk>,
     deleting: HashMap<String, deleting::Going>,
     view: View,
+    signing_in: Option<SignIn>,
+    /// How often the user was to sign in.
+    sign_ins: u64,
+}
+
+/// The user signs in to Claude in their browser.
+struct SignIn {
+    number: u64,
+    since: Instant,
+    /// The Bots that go on after it.
+    bots: Vec<String>,
+    /// None until the page opens. When this is dropped, it is given up.
+    _going: Option<Box<dyn Send>>,
 }
 
 /// What the user looks at.
@@ -275,6 +297,10 @@ impl Talks {
                 Ok(Box::new(move |request| hako_bots.ask(request)))
             }),
             trash: Box::new(trash::trash),
+            sign_in: Box::new(|claude_code| {
+                let (going, child) = sign_in::start(claude_code)?;
+                Ok((Box::new(going), Box::new(|| sign_in::is_signed_in(child))))
+            }),
             home: home.to_path_buf(),
             logs: home.join(".claude/projects"),
             worktrees: home.join(".hako/worktrees"),
@@ -416,9 +442,20 @@ impl Talks {
     /// The user wants a Bot to go on that something kept from it. Where it broke off, it
     /// has to be told so, unless there is something else that it is to read.
     pub fn go_on(&self, id: &str) -> io::Result<()> {
-        let has_failed = |talk: &Talk| talk.failure.is_some();
-        if !self.lock().talks.get(id).is_some_and(has_failed) {
-            return self.open(id);
+        let is_signed_out = {
+            let all = self.lock();
+            match all.talks.get(id) {
+                Some(talk) if talk.failure.is_some() => false,
+                Some(talk) if talk.is_signed_out() => true,
+                _ => {
+                    drop(all);
+                    return self.open(id);
+                }
+            }
+        };
+        if is_signed_out {
+            self.sign_in(id);
+            return Ok(());
         }
         let said = new_uuid()?;
         self.act(id, |talk, _| {
@@ -432,6 +469,92 @@ impl Talks {
         });
         self.start(id);
         Ok(())
+    }
+
+    /// Has the user sign in to Claude in their browser. Nobody tells when they close the
+    /// page there, so asked again it opens another one, and the one before is given up.
+    fn sign_in(&self, id: &str) {
+        let mut all = self.lock();
+        all.sign_ins += 1;
+        let number = all.sign_ins;
+        let mut bots = all.signing_in.take().map_or(Vec::new(), |last| last.bots);
+        if !bots.iter().any(|bot| bot == id) {
+            bots.push(id.into());
+        }
+        all.signing_in = Some(SignIn {
+            number,
+            since: Instant::now(),
+            bots,
+            _going: None,
+        });
+        drop(all);
+        let talks = self.clone();
+        thread::spawn(move || {
+            let means = &talks.0.means;
+            let started = (means.claude_code)(&|_, _| {});
+            let is_this = |last: &mut SignIn| last.number == number;
+            let (going, is_signed_in) = match started.and_then(|path| (means.sign_in)(&path)) {
+                Ok(started) => started,
+                Err(error) => {
+                    log::error!("failed to have the user sign in to Claude: {error}");
+                    talks.lock().signing_in.take_if(is_this);
+                    return;
+                }
+            };
+            match talks
+                .lock()
+                .signing_in
+                .as_mut()
+                .filter(|last| last.number == number)
+            {
+                Some(this) => this._going = Some(going),
+                // Asked again meanwhile.
+                None => drop(going),
+            }
+            let is_signed_in = is_signed_in();
+            let done = talks.lock().signing_in.take_if(is_this);
+            let Some(done) = done else { return };
+            log::info!("the user signed in to Claude: {is_signed_in}");
+            if !is_signed_in {
+                return;
+            }
+            // Not one that nobody opened since Hako started.
+            let mut bots = done.bots;
+            for (id, talk) in &talks.lock().talks {
+                if talk.stage == Stage::On && !bots.contains(id) {
+                    bots.push(id.clone());
+                }
+            }
+            for bot in bots {
+                talks.say_again(&bot);
+            }
+        });
+    }
+
+    /// Says to a Bot what it did not get, as the user was not signed in.
+    fn say_again(&self, id: &str) {
+        let said = match new_uuid() {
+            Ok(said) => said,
+            Err(error) => {
+                log::error!("failed to make a UUID: {error}");
+                return;
+            }
+        };
+        self.act(id, |talk, ask| {
+            if !talk.is_signed_out() {
+                return Vec::new();
+            }
+            // Else it was in the middle of something.
+            let text = talk.conversation.unread().unwrap_or(GO_ON.into());
+            let changes = if talk.waiting.say(&said, &text, false) {
+                talk.conversation.say(&said, &text)
+            } else {
+                Vec::new()
+            };
+            talk.give(ask);
+            changes
+        });
+        self.start(id);
     }
 
     /// The first file with settings that keep a Bot from going on.
@@ -729,7 +852,10 @@ impl Talks {
                 || talk.waiting.is_any_next()
                 || !talk.waiting.queue().is_empty()
         };
-        !all.deleting.is_empty() || all.talks.values().any(is_at_work)
+        let signs_in = |signing_in: &SignIn| signing_in.since.elapsed() < SIGN_IN_TIME;
+        !all.deleting.is_empty()
+            || all.signing_in.as_ref().is_some_and(signs_in)
+            || all.talks.values().any(is_at_work)
     }
 
     fn lock(&self) -> MutexGuard<'_, All> {
@@ -970,13 +1096,14 @@ impl Talks {
             return Ok(());
         };
 
-        // Claude Code cannot go on with one that it has no file of: it ended
-        // before it wrote it, or it deleted it.
+        // Claude Code cannot go on with one that nothing is said in: it ended before
+        // it wrote that, or it deleted the file.
         let sessions = &mut talk.sessions;
         while let Some(last) = sessions.last() {
             // Not when it cannot tell, or the conversation is lost to the user.
             let file = self.log(last).map_err(|error| error.to_string())?;
-            if file.is_some() {
+            let is_said = file.map_or(Ok(false), |file| keep::is_anything_said(&file));
+            if is_said.map_err(|error| error.to_string())? {
                 break;
             }
             sessions.pop();
@@ -1003,7 +1130,11 @@ impl Talks {
                         "--settings".into(),
                         // Else it can be the one of a git repository above the folder, and
                         // what the Bot remembers mixes with what is the user's.
-                        json!({"autoMemoryDirectory": self.kept_of(id).join("memory")}).to_string(),
+                        json!({
+                            "autoMemoryDirectory": self.kept_of(id).join("memory"),
+                            KEEPS_ALL.0: KEEPS_ALL.1,
+                        })
+                        .to_string(),
                     ],
                     arguments(instructions::of_bot(&bot.name)),
                 ]
@@ -1313,6 +1444,15 @@ impl Talk {
         }
     }
 
+    /// Whether it waits for the user to sign in to Claude.
+    fn is_signed_out(&self) -> bool {
+        !self.is_at_work()
+            && self
+                .conversation
+                .trouble()
+                .is_some_and(Trouble::is_signed_out)
+    }
+
     /// Gives Claude Code what it does not have yet, when there is one.
     fn give(&mut self, ask: &dyn Fn(Ask)) {
         if self.stage == Stage::On {
@@ -1445,7 +1585,7 @@ mod real;
 mod tests {
     use std::fs;
     use std::sync::mpsc::{Receiver, Sender, channel};
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
 
     use hako_runner::messages::{Ended, Worker};
 
@@ -1462,10 +1602,20 @@ mod tests {
         bot: Bot,
         told: Receiver<Told>,
         asked: Receiver<Request>,
+        /// Where to say whether the user signed in, for each time they are to.
+        sign_ins: Receiver<Sender<bool>>,
         /// Where each Hako Bots says something, the last one last.
         hears: Receiver<Hear>,
         logs: PathBuf,
         folder: Folder,
+    }
+
+    struct GivenUp(Sender<bool>);
+
+    impl Drop for GivenUp {
+        fn drop(&mut self) {
+            let _ = self.0.send(false);
+        }
     }
 
     fn outside(sessions: &[&str], claude_code: Result<PathBuf, String>) -> Outside {
@@ -1485,6 +1635,8 @@ mod tests {
         fs::create_dir_all(logs.join("-a")).unwrap();
 
         let (ask, asked) = channel();
+        let (to_sign_in, sign_ins) = channel();
+        let to_sign_in = Mutex::new(to_sign_in);
         let (add, hears): (Sender<Hear>, _) = channel();
         let add = Mutex::new(add);
         let means = Means {
@@ -1500,6 +1652,12 @@ mod tests {
             trash: Box::new({
                 let trash = folder.join("trash");
                 move |folder| fs::rename(folder, &trash).map_err(|error| error.to_string())
+            }),
+            sign_in: Box::new(move |_| {
+                let (done, wait) = channel();
+                to_sign_in.lock().unwrap().send(done.clone()).unwrap();
+                let going = Box::new(GivenUp(done));
+                Ok((going, Box::new(move || wait.recv().unwrap())))
             }),
             home: folder.path().to_path_buf(),
             logs: logs.clone(),
@@ -1520,6 +1678,7 @@ mod tests {
             bot,
             told,
             asked,
+            sign_ins,
             hears,
             logs,
             folder,
@@ -2085,6 +2244,15 @@ mod tests {
         assert_eq!(hako.start().session, Session::Resume("a".into()));
     }
 
+    /// Claude Code has a file for it a moment before it has what was said.
+    #[test]
+    fn starts_a_new_conversation_when_it_ended_before_anything_was_said_in_one() {
+        let hako = ready(&["a"]);
+        hako.log("a", "{\"type\":\"api-request-route\"}\n{\"type\":\"us");
+        hako.open();
+        assert!(matches!(hako.start().session, Session::New(_)));
+    }
+
     #[test]
     fn says_it_again_to_the_next_one_when_one_ends_before_it_gets_to_it() {
         let hako = ready(&[]);
@@ -2528,6 +2696,44 @@ mod tests {
         assert!(hako.talks.rows().unwrap()[0].at_work);
         hako.line(&hear, &answer("a", "b"));
         while hako.told() != Told::Now(State::Working) {}
+    }
+
+    /// What Claude Code says to someone who is not signed in.
+    const SIGNED_OUT: &str = r#"{"type":"assistant","uuid":"e","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"a"}]},"is_api_error_message":true,"error":"authentication_failed","api_error":"no_credential"}"#;
+
+    #[test]
+    fn says_the_same_again_once_the_user_signed_in() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        hako.start();
+        hako.say("a");
+        let (said, _) = hako.sent();
+        hako.line(&hear, &began(&said));
+        hako.line(&hear, SIGNED_OUT);
+        while hako.row().says != "サインインが必要です。" {}
+        let go_on = || {
+            hako.talks.go_on(&hako.bot.id).unwrap();
+            hako.sign_ins.recv_timeout(LIMIT).unwrap()
+        };
+
+        // The user closed the page, or said no there.
+        let first = go_on();
+        let second = go_on();
+        assert!(hako.talks.is_any_at_work());
+        let _ = first.send(true);
+        second.send(false).unwrap();
+        hako.asks_nothing();
+
+        go_on().send(true).unwrap();
+        let (again, text) = hako.sent();
+        assert_eq!((text.as_str(), again != said), ("a", true));
+        let shown = hako.talks.lock().talks[&hako.bot.id]
+            .conversation
+            .items(None, PAGE)
+            .to_vec();
+        let ids: Vec<_> = shown.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, [again.as_str()]);
     }
 
     #[test]

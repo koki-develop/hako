@@ -1,17 +1,26 @@
 //! Keeps the conversations of the Bots from being deleted. Claude Code deletes
 //! the ones that nobody went on with for a month, by the time of their files,
-//! whenever one of it runs: the user's own too. It sets the time to now whenever
-//! it writes, so it is moved ahead after that. The long outputs of commands, which
-//! it has in files of their own for itself to look up, are left to go.
+//! whenever one of it runs. Those of Hako do not ([`KEEPS_ALL`]), but the user can have
+//! one of their own. It sets the time to now whenever it writes, so it is moved ahead
+//! after that. The long outputs of commands, which it has in files of their own for
+//! itself to look up, are left to go.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use serde::Deserialize;
+
 const YEAR: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+
+/// The setting that has the Claude Codes of Hako delete nothing by its age, and its value.
+/// It would be what the user has of their own as well: the conversations and plans of a
+/// month ago, once a Bot is opened. Claude Code takes the last `--settings` alone, so it
+/// goes in each.
+pub const KEEPS_ALL: (&str, u32) = ("cleanupPeriodDays", 100 * 365);
 
 /// The conversations to keep, by their IDs in Claude Code, and the folder that it
 /// has them in.
@@ -63,6 +72,24 @@ pub fn find(logs: &Path, session: &str) -> io::Result<Option<PathBuf>> {
         }
     }
     Ok(None)
+}
+
+/// Whether the file of a conversation has more than what Claude Code notes for itself.
+/// It has a file a moment before what was said first is in it.
+pub fn is_anything_said(file: &Path) -> io::Result<bool> {
+    #[derive(Deserialize)]
+    struct Line {
+        r#type: String,
+    }
+    for line in BufReader::new(File::open(file)?).split(b'\n') {
+        // The last one can be cut off.
+        if let Ok(Line { r#type }) = serde_json::from_slice(&line?)
+            && matches!(r#type.as_str(), "user" | "assistant")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The name of the folder that Claude Code has for its conversations in `folder`. It has a
