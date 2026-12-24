@@ -31,7 +31,17 @@ extension Checks {
                     let all = FileManager.default.temporaryDirectory
                         .appending(path: "shot-\(shot)-\(name)-screen.png")
                     try Screen.shootAll(to: all)
-                    await attach(files + [all])
+                    for file in files + [all] {
+                        let small = file.deletingPathExtension().appendingPathExtension("jpg")
+                        try run(
+                            "/usr/bin/sips",
+                            [
+                                "-s", "format", "jpeg", "-s", "formatOptions", "85", file.path,
+                                "--out", small.path,
+                            ])
+                        let text = try Data(contentsOf: small).base64EncodedString()
+                        print("SHOT \(small.lastPathComponent) \(text)")
+                    }
                     try await Keyboard.press(.enter)
                     try await InstallWindow.waitClosed(hako, "it closes")
                 }
