@@ -167,7 +167,8 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
         });
     }
     #[cfg(target_os = "macos")]
-    if step == Step::Loaded && std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "hold") {
+    if step == Step::Loading && std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "hold")
+    {
         let app = webview.app_handle().clone();
         let _ = webview.with_webview(move |webview| hold(&app, webview.inner()));
     }
