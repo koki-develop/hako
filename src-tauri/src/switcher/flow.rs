@@ -452,7 +452,7 @@ mod tests {
         hold(580, &[Do::Choose(4)]);
         assert_eq!(until(&mut flow, start + ms(1000), false), []);
 
-        // The same with a key pressed while the list shows.
+        // The same with another key.
         let right = Key::Arrow(Direction::Right);
         let came = flow.heard(Heard::Tapped(right), start + ms(1000));
         assert_eq!(came, [Do::Choose(5)]);

@@ -134,9 +134,10 @@ test("waits for the pictures it was given before it says it has drawn", async ()
   await open();
   vi.useFakeTimers();
   await draw(1, [tile(1), tile(2)]);
-  await pass(50);
+  for (const icon of document.querySelectorAll(".name img")) fireEvent.load(icon);
+  await pass(40);
   expect(called("switcher_drawn")).toHaveLength(0);
-  for (const image of document.querySelectorAll("img")) fireEvent.load(image);
+  for (const picture of document.querySelectorAll(".picture")) fireEvent.load(picture);
   await pass(40);
 
   expect(called("switcher_drawn")).toHaveLength(1);
@@ -147,7 +148,9 @@ test("waits no longer than a moment for a picture that does not come", async () 
   await open();
   vi.useFakeTimers();
   await draw(1, [tile(1), tile(2)]);
-  await pass(200);
+  await pass(99);
+  expect(called("switcher_drawn")).toHaveLength(0);
+  await pass(50);
 
   expect(called("switcher_drawn")).toHaveLength(1);
 });
