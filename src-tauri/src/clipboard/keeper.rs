@@ -449,17 +449,14 @@ mod tests {
                 .pragma_update(None, "max_page_count", most)
                 .unwrap();
         };
-        let large = text(&"x".repeat(100_000));
-        // It is not made less than there are, so the disk is as good as full.
-        pages(1);
-
-        let small = text("small");
-        let copies = [large, text("small")].into_iter().map(|copied| {
-            if copied == small {
-                pages(1_000_000);
-            }
-            (copied, OnTheWay::default().count())
-        });
+        // The disk is as good as full for the first, as the count is not made less
+        // than there are, and has room again for the next.
+        let copies = [("x", 1), ("y", 1_000_000)]
+            .into_iter()
+            .map(|(letter, most)| {
+                pages(most);
+                (text(&letter.repeat(100_000)), OnTheWay::default().count())
+            });
         write_all(
             || Ok(Arc::clone(&history)),
             nothing,
@@ -468,7 +465,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(texts(&history), ["small"]);
+        assert_eq!(texts(&history), ["y".repeat(100_000)]);
     }
 
     #[test]

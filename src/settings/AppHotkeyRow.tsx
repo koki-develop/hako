@@ -74,9 +74,14 @@ export function AppHotkeyRow({ app, id, selected, onEnded, ref }: AppHotkeyRowPr
           <HotkeyText choosing={choosing} hotkey={app.hotkey} />
         </span>
       </button>
-      {/* Tab ends the waiting, and what is only there meanwhile goes away with it. */}
-      {choosing && app.hotkey && (
-        <CrossButton tabIndex={-1} aria-label="なしにする" onClick={focusAnd(remove)} />
+      {/* Tab ends the waiting, and goes on from the row. Delete does what this does then. */}
+      {app.hotkey && (
+        <CrossButton
+          tabIndex={choosing ? -1 : 0}
+          aria-label="なしにする"
+          aria-describedby={nameId}
+          onClick={focusAnd(remove)}
+        />
       )}
       {inUse && <InUseLine inUse={inUse} onReplace={focusAnd(replace)} />}
     </div>
