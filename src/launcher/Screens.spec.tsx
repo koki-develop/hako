@@ -250,6 +250,12 @@ function chosen(): string | null | undefined {
     ?.textContent;
 }
 
+// The actions that are drawn in a way.
+function drawn(as: string): (string | null)[] {
+  const names = document.querySelectorAll(`.action[data-${as}] .action-name`);
+  return Array.from(names, (name) => name.textContent);
+}
+
 // Opens the actions and goes down to one.
 async function openActionsAt(name: string) {
   await press(COMMAND_K);
@@ -1243,6 +1249,16 @@ test("opens the actions on Command+K, with the first chosen", async () => {
 
   expect(actions()).toEqual(["貼り付け↵", "コピー⌘↵", "削除⌘X", "すべて削除…"]);
   expect(chosen()).toBe("貼り付け↵");
+});
+
+test("draws the actions that delete as such, and the first of them apart from the others", async () => {
+  await openHistory();
+  await openActionsAt("すべて削除…");
+  expect(drawn("danger")).toEqual(["削除", "すべて削除…"]);
+  expect(drawn("apart")).toEqual(["削除"]);
+
+  await press({ key: "Enter" });
+  expect(drawn("danger")).toEqual(["すべて削除"]);
 });
 
 test("offers to paste the text alone only of a text with styles", async () => {

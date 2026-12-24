@@ -134,11 +134,25 @@ function callsOf(command: string) {
   return calls.filter((call) => call.command === command).map((call) => call.args);
 }
 
+// The actions that are drawn in a way.
+function drawn(as: string): (string | null)[] {
+  const names = document.querySelectorAll(`.action[data-${as}] .action-name`);
+  return Array.from(names, (name) => name.textContent);
+}
+
 const group = () => screen.queryByRole("group");
 const title = () => screen.queryByRole("heading")?.textContent;
 const files = () => screen.queryAllByRole("listitem").map((file) => file.textContent);
 const buttons = () => screen.queryAllByRole("button").map((button) => button.textContent);
 const input = () => screen.getByRole<HTMLInputElement>("combobox");
+
+test("draws the actions that end an app at once as such, and the one that uninstalls it apart", async () => {
+  await start();
+  await press({ key: "k", metaKey: true });
+
+  expect(drawn("danger")).toEqual(["強制終了", "アンインストール…"]);
+  expect(drawn("apart")).toContain("アンインストール…");
+});
 
 test("asks Rust for it from the actions, which stay until the page turns", async () => {
   await start();
@@ -271,8 +285,8 @@ test("has its main button in red while that deletes, and off while there is noth
   expect(await looks({ stage: "left" })).toEqual([false, false, true]);
 });
 
-test("shows that there are files under the edge of the list, until it is scrolled to its end", async () => {
-  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(420);
+test("shows that there are files under the edge of the list, until it is scrolled to its end or shorter", async () => {
+  const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(420);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(270);
   await open();
   const list = screen.getByRole("list");
@@ -286,6 +300,13 @@ test("shows that there are files under the edge of the list, until it is scrolle
   // Less than this is no file.
   list.scrollTop = 146;
   fireEvent.scroll(list);
+  expect(hasMore()).toBe(false);
+
+  list.scrollTop = 0;
+  fireEvent.scroll(list);
+  expect(hasMore()).toBe(true);
+  height.mockReturnValue(270);
+  await changeTo({ files: SLACK.files.slice(0, 1) });
   expect(hasMore()).toBe(false);
 });
 
@@ -446,10 +467,11 @@ test("fits the window to the files as they become fewer", async () => {
 
 test("leaves the window as it is while the files are as many", async () => {
   await open();
-  const sized = callsOf("resize_launcher").length;
   await changeTo({ stage: "quitting" });
 
-  expect(callsOf("resize_launcher")).toHaveLength(sized);
+  // The turn gives the window its height already.
+  expect(callsOf("launcher_turned")).toMatchObject([{ height: 202 }]);
+  expect(callsOf("resize_launcher")).not.toContainEqual({ height: 202, below: 0 });
 });
 
 test("goes back to the list as it was on Escape, with the actions closed", async () => {
