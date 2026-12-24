@@ -2,12 +2,13 @@
 //! by pressing it, which any page can ask for.
 
 mod apps;
-mod key;
+pub mod key;
 mod listener;
 mod platform;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::slice;
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
@@ -16,9 +17,12 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::beep::beep;
-use crate::items::Items;
+use crate::items::{self, Items};
 use crate::search::Searchable;
-use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, welcome};
+use crate::window_management::{self, Place};
+use crate::{
+    clipboard, commands, keyboard, launcher, opening, permissions, preferences, switcher, welcome,
+};
 use apps::{App, AppHotkeys};
 use key::{Hotkey, Keys};
 use listener::{End, Heard, Kept, Listener, Purpose};
@@ -33,6 +37,11 @@ pub enum Action {
     Launcher,
     /// The same, with the clipboard history.
     ClipboardHistory,
+    /// Lists the windows to go to one, for as long as its modifiers are held.
+    Switcher,
+    /// Moves the window the user works in there.
+    #[serde(untagged)]
+    MoveWindow(Place),
     /// Brings an app to the front, which it stays in when it is there. The page
     /// passes the id of its item in the place of a name.
     #[serde(untagged)]
@@ -41,14 +50,46 @@ pub enum Action {
 
 impl Action {
     /// All but the apps, which are as many as the user gave a hotkey.
-    const ALL: [Action; 2] = [Action::Launcher, Action::ClipboardHistory];
+    const ALL: [Action; 8] = [
+        Action::Launcher,
+        Action::ClipboardHistory,
+        Action::Switcher,
+        Action::MoveWindow(Place::LeftHalf),
+        Action::MoveWindow(Place::RightHalf),
+        Action::MoveWindow(Place::TopHalf),
+        Action::MoveWindow(Place::BottomHalf),
+        Action::MoveWindow(Place::Maximized),
+    ];
+
+    /// Those that this macOS has what they need for.
+    fn all_there() -> impl Iterator<Item = Action> {
+        let is_there = |action: &Action| *action != Action::Switcher || switcher::is_there();
+        Action::ALL.into_iter().filter(is_there)
+    }
 
     /// The name its hotkey is kept under.
     fn setting(&self) -> &'static str {
         match self {
             Action::Launcher => "launcherHotkey",
             Action::ClipboardHistory => "clipboardHistoryHotkey",
+            Action::Switcher => "switcherHotkey",
+            Action::MoveWindow(Place::LeftHalf) => "leftHalfHotkey",
+            Action::MoveWindow(Place::RightHalf) => "rightHalfHotkey",
+            Action::MoveWindow(Place::TopHalf) => "topHalfHotkey",
+            Action::MoveWindow(Place::BottomHalf) => "bottomHalfHotkey",
+            Action::MoveWindow(Place::Maximized) => "maximizedHotkey",
             Action::App(_) => apps::SETTING,
+        }
+    }
+
+    /// The id of the item of the launcher that does the same, which its hotkey shows on.
+    fn item(&self) -> Option<String> {
+        match self {
+            Action::Launcher => None,
+            Action::ClipboardHistory => Some(commands::id(commands::CLIPBOARD_HISTORY)),
+            Action::Switcher => Some(commands::id(commands::SWITCH_WINDOWS)),
+            Action::MoveWindow(place) => window_management::item(*place),
+            Action::App(given) => Some(given.id()),
         }
     }
 
@@ -56,6 +97,14 @@ impl Action {
         match self {
             Action::Launcher => Some(Hotkey::OPTION_SPACE),
             Action::ClipboardHistory => Some(Hotkey::SHIFT_COMMAND_V),
+            Action::Switcher => Some(Hotkey::OPTION_TAB),
+            Action::MoveWindow(place) => Some(Hotkey::control_option(match place {
+                Place::LeftHalf => key::LEFT,
+                Place::RightHalf => key::RIGHT,
+                Place::TopHalf => key::UP,
+                Place::BottomHalf => key::DOWN,
+                Place::Maximized => key::RETURN,
+            })),
             Action::App(_) => None,
         }
     }
@@ -72,6 +121,16 @@ impl Action {
                 log::info!("the hotkey of the clipboard history was pressed");
                 clipboard::screen::toggle(app);
             }
+            Action::Switcher => {
+                let hotkey = listener(app).hotkey(self);
+                if let Some(hotkey) = hotkey {
+                    switcher::press(app, hotkey);
+                }
+            }
+            Action::MoveWindow(place) => {
+                log::info!("the hotkey to move a window was pressed: {place:?}");
+                window_management::move_by_hotkey(app, *place);
+            }
             Action::App(opened) => {
                 log::info!("the hotkey of an app was pressed");
                 opening::open_by_hotkey(app, PathBuf::from(opened.path()));
@@ -86,6 +145,8 @@ impl Purpose for Action {
         match self {
             Action::Launcher => true,
             Action::ClipboardHistory => false,
+            Action::Switcher => false,
+            Action::MoveWindow(_) => false,
             Action::App(_) => false,
         }
     }
@@ -168,10 +229,16 @@ pub struct OfItem {
 struct Asked {
     action: Action,
     in_use: Channel<InUse>,
-    /// Whether it was in the launcher, and not in a window of its own.
-    in_launcher: bool,
+    /// The label of the window it was in.
+    window: String,
     /// Is told once choosing ended.
     answer: Sender<Ended>,
+}
+
+impl Asked {
+    fn in_launcher(&self) -> bool {
+        self.window == launcher::WINDOW_LABEL
+    }
 }
 
 pub struct State {
@@ -192,7 +259,7 @@ impl State {
 /// Gets the hotkeys ready, for the user to see and choose. They do nothing until
 /// [`listen`], or until the user has chosen one.
 pub fn start(app: &AppHandle) -> Result<(), String> {
-    let kept = Action::ALL.map(|action| {
+    let kept = Action::all_there().map(|action| {
         let kept = match (preferences::read(action.setting()), action.default_hotkey()) {
             (None, Some(first)) => Kept::First(first),
             (chosen, _) => Kept::Chosen(chosen.flatten()),
@@ -222,6 +289,11 @@ pub fn listen_for_the_launcher(app: &AppHandle) {
     listen_for(app, |action| *action == Action::Launcher);
 }
 
+/// Has the one of the launcher do nothing until it is listened for again.
+pub fn rest_the_launcher(app: &AppHandle) {
+    listener(app).rest(&Action::Launcher);
+}
+
 fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
     let came = listener(app).listen(wanted);
     if came.iter().any(|(_, registered)| registered.is_ok()) {
@@ -234,15 +306,35 @@ fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
     }
 }
 
+/// Leaves the keys to the list of the switcher, which has some that can be the hotkey of
+/// something else, until [`give_back`]. `extra` is one that is its own alone.
+pub fn give_to_switcher(app: &AppHandle, extra: Option<Hotkey>) {
+    let stay = |action: &Action| matches!(action, Action::Launcher | Action::Switcher);
+    listener(app).pause(stay, extra);
+}
+
+pub fn give_back(app: &AppHandle) {
+    listener(app).resume();
+}
+
 /// On the main thread.
 pub fn names(app: &AppHandle) -> Names {
     let listener = listener(app);
-    Action::ALL
+    Action::all_there()
         .map(|action| {
             let hotkey = listener.hotkey(&action);
             (action, hotkey.map(name))
         })
-        .into()
+        .collect()
+}
+
+/// What the hotkeys read as that do the same as an item of the launcher, by its id. On
+/// the main thread.
+pub fn names_by_item(app: &AppHandle) -> HashMap<String, String> {
+    listener(app)
+        .hotkeys()
+        .filter_map(|(action, hotkey)| Some((action.item()?, name(hotkey))))
+        .collect()
 }
 
 /// On the main thread.
@@ -273,16 +365,15 @@ pub async fn choose_hotkey(
     let handle = app.clone();
     app.run_on_main_thread(move || {
         stop(&handle);
-        let in_launcher = window.label() == launcher::WINDOW_LABEL;
         let asked = Asked {
             action: action.clone(),
             in_use,
-            in_launcher,
+            window: window.label().to_owned(),
             answer,
         };
         // It may have lost the keyboard since it asked, and nothing would stop
         // it then.
-        let has_keyboard = if in_launcher {
+        let has_keyboard = if asked.in_launcher() {
             launcher::has_keyboard()
         } else {
             window.is_focused().unwrap_or(false)
@@ -324,21 +415,22 @@ pub fn remove_hotkey(app: AppHandle) {
     ended_with(&app, ended);
 }
 
-/// Leaves an app without a hotkey, though none is being chosen for it.
+/// Leaves the action without a hotkey, though none is being chosen for it, and
+/// answers with the hotkeys as they are then. On the main thread.
 #[tauri::command]
-pub fn remove_app_hotkey(app: AppHandle, id: App) {
-    forget(&app, id);
+pub fn remove_hotkey_of(app: AppHandle, action: Action) -> Names {
+    forget(&app, &action);
+    names(&app)
 }
 
 /// Leaves the app at `path` without a hotkey, as it was uninstalled. On the main thread.
 pub fn on_uninstalled(app: &AppHandle, path: &str) {
-    forget(app, App::at(path));
+    forget(app, &Action::App(App::at(path)));
 }
 
-fn forget(app: &AppHandle, id: App) {
-    let action = Action::App(id);
-    if listener(app).forget(&action) {
-        keep(app, &[action]);
+fn forget(app: &AppHandle, action: &Action) {
+    if listener(app).forget(action) {
+        keep(app, slice::from_ref(action));
     }
 }
 
@@ -400,7 +492,7 @@ pub fn on_launcher_hidden(app: &AppHandle) {
 }
 
 fn is_choosing_in_launcher(listener: &Listener<ThisMac, Action, Asked>) -> bool {
-    listener.asked().is_some_and(|asked| asked.in_launcher)
+    listener.asked().is_some_and(Asked::in_launcher)
 }
 
 /// The keys that open and close what can be done with an item of the launcher
@@ -421,6 +513,11 @@ fn hear(app: &AppHandle, told: Told) -> bool {
     let heard = {
         let mut listener = listener(app);
         match told {
+            Told::HotkeyPressed(id) if listener.is_extra(id) => {
+                drop(listener);
+                switcher::press_back(app);
+                return true;
+            }
             Told::HotkeyPressed(id) => listener.hotkey_pressed(id),
             Told::KeyPressed {
                 keys,
@@ -478,6 +575,9 @@ fn answer(app: &AppHandle, asked: Asked, end: End<Action>) {
     if how == How::Refused {
         beep();
     }
+    if how == How::Chosen && asked.action == Action::Launcher {
+        welcome::hotkey_chosen(app, &asked.window);
+    }
     // A page that is gone waits for no answer.
     let _ = asked.answer.try_send(Ended {
         how,
@@ -485,7 +585,9 @@ fn answer(app: &AppHandle, asked: Asked, end: End<Action>) {
     });
 }
 
-/// Keeps the hotkeys of the actions as they are now, also when one has none.
+/// Keeps the hotkeys of the actions as they are now, also when one has none. Every
+/// change of a hotkey comes here, and the pages hear that the items changed, which show
+/// theirs.
 fn keep(app: &AppHandle, actions: &[Action]) {
     for action in actions {
         let hotkey = listener(app).hotkey(action);
@@ -497,6 +599,9 @@ fn keep(app: &AppHandle, actions: &[Action]) {
             Ok(()) => log::info!("kept what the hotkey is now: {}", action.setting()),
             Err(error) => log::error!("failed to keep the hotkey that was chosen: {error}"),
         }
+    }
+    if !actions.is_empty() {
+        items::changed(app);
     }
 }
 
@@ -541,6 +646,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::commands::Commands;
+    use crate::items::Source;
 
     fn slack() -> Action {
         serde_json::from_value(json!("app:/Applications/Slack.app")).expect("an action")
@@ -552,14 +659,56 @@ mod tests {
     fn a_hotkey_is_kept_under_the_name_it_always_was() {
         assert_eq!(
             Action::ALL.map(|action| action.setting()),
-            ["launcherHotkey", "clipboardHistoryHotkey"]
+            [
+                "launcherHotkey",
+                "clipboardHistoryHotkey",
+                "switcherHotkey",
+                "leftHalfHotkey",
+                "rightHalfHotkey",
+                "topHalfHotkey",
+                "bottomHalfHotkey",
+                "maximizedHotkey",
+            ]
         );
         assert_eq!(slack().setting(), "appHotkeys");
     }
 
+    /// Under an id the launcher does not list, the hotkey would show nowhere.
+    #[test]
+    fn a_hotkey_shows_on_the_item_that_does_the_same() {
+        let listed: Vec<String> = [
+            Commands::all().listed(),
+            window_management::Actions::new().listed(),
+        ]
+        .iter()
+        .flat_map(|listed| listed.items.iter().map(|item| item.id().to_owned()))
+        .collect();
+        let ids = Action::ALL.map(|action| action.item());
+        assert_eq!(
+            ids.each_ref().map(Option::as_deref),
+            [
+                None,
+                Some("command:clipboard-history"),
+                Some("command:switch-windows"),
+                Some("window:leftHalf"),
+                Some("window:rightHalf"),
+                Some("window:topHalf"),
+                Some("window:bottomHalf"),
+                Some("window:maximized"),
+            ]
+        );
+        for id in ids.into_iter().flatten() {
+            assert!(listed.contains(&id), "{id}");
+        }
+        assert_eq!(
+            slack().item().as_deref(),
+            Some("app:/Applications/Slack.app")
+        );
+    }
+
     #[test]
     fn the_page_names_an_action_or_the_item_of_an_app() {
-        for name in ["launcher", "app:/Applications/Slack.app"] {
+        for name in ["launcher", "leftHalf", "app:/Applications/Slack.app"] {
             let action: Action = serde_json::from_value(json!(name)).expect("an action");
             assert_eq!(serde_json::to_value(action).expect("JSON"), json!(name));
         }
@@ -567,13 +716,56 @@ mod tests {
     }
 
     #[test]
+    fn the_first_hotkeys_are_those_the_design_has() {
+        let printed = |_| Some("v".to_owned());
+        assert_eq!(
+            Action::ALL.map(|action| {
+                let first = action.default_hotkey().expect("a hotkey");
+                first.name(printed)
+            }),
+            [
+                "⌥ Space",
+                "⇧ ⌘ V",
+                "⌥ ⇥",
+                "⌃ ⌥ ←",
+                "⌃ ⌥ →",
+                "⌃ ⌥ ↑",
+                "⌃ ⌥ ↓",
+                "⌃ ⌥ ↩"
+            ]
+        );
+    }
+
+    #[test]
     fn tells_the_page_what_has_the_keys_by_the_names_it_knows() {
-        let of_actions = Action::ALL.map(|by| InUse {
-            hotkey: "⌥ Space".to_owned(),
-            replaceable: !by.always_has_one(),
-            by,
-            app: None,
+        let of_actions = Action::ALL.map(|by| {
+            let in_use = InUse {
+                hotkey: "⌥ Space".to_owned(),
+                replaceable: !by.always_has_one(),
+                by,
+                app: None,
+            };
+            serde_json::to_value(in_use).expect("JSON")
         });
+        let names = [
+            "launcher",
+            "clipboardHistory",
+            "switcher",
+            "leftHalf",
+            "rightHalf",
+            "topHalf",
+            "bottomHalf",
+            "maximized",
+        ];
+        assert_eq!(
+            of_actions,
+            names.map(|name| json!({
+                "hotkey": "⌥ Space",
+                "by": name,
+                "app": null,
+                "replaceable": name != "launcher",
+            }))
+        );
         let of_app = InUse {
             hotkey: "⌥ S".to_owned(),
             replaceable: !slack().always_has_one(),
@@ -581,24 +773,13 @@ mod tests {
             app: Some("Slack".to_owned()),
         };
         assert_eq!(
-            serde_json::to_value((of_actions, of_app)).expect("JSON"),
-            json!([
-                [
-                    { "hotkey": "⌥ Space", "by": "launcher", "app": null, "replaceable": false },
-                    {
-                        "hotkey": "⌥ Space",
-                        "by": "clipboardHistory",
-                        "app": null,
-                        "replaceable": true,
-                    },
-                ],
-                {
-                    "hotkey": "⌥ S",
-                    "by": "app:/Applications/Slack.app",
-                    "app": "Slack",
-                    "replaceable": true,
-                },
-            ])
+            serde_json::to_value(of_app).expect("JSON"),
+            json!({
+                "hotkey": "⌥ S",
+                "by": "app:/Applications/Slack.app",
+                "app": "Slack",
+                "replaceable": true,
+            })
         );
     }
 
