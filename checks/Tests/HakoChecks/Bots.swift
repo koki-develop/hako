@@ -103,11 +103,11 @@ private func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
 }
 
 private var didBefore: [TalkedBefore.Did] {
-    [
+    let printed = (1...200).map(String.init).joined(separator: "\n")
+    return [
         TalkedBefore.Did(
-            "Bash", ["command": "seq 200"],
-            told: (1...200).map(String.init).joined(separator: "\n"),
-            kept: ["stdout": "", "stderr": ""]),
+            "Bash", ["command": "seq 200"], told: printed,
+            kept: ["stdout": printed, "stderr": ""]),
         TalkedBefore.Did(
             "Edit", ["file_path": "/tmp/notes.txt", "old_string": "two", "new_string": "\nthree"],
             told: "The file /tmp/notes.txt has been updated successfully.",
