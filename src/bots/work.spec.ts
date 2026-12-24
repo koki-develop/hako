@@ -14,7 +14,10 @@ const step = (id: string, ended: string | null) =>
   });
 
 function work(items: Item[], { writing = "", atWork = true } = {}) {
-  return workOf({ bot: "a", items, writing, state: { type: "idle" }, whole: true }, atWork);
+  return workOf(
+    { bot: "a", items, writing, state: { type: "idle" }, queue: [], whole: true },
+    atWork,
+  );
 }
 
 test("says how long something took, the shorter the less it matters", () => {

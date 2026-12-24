@@ -72,18 +72,36 @@ export type State =
         | { type: "ended" };
     };
 
-// Something about the Bot with the ID `bot`. All but `row` is only of the one that was
-// opened last, and starts with `opened`.
+// What the user said to a Bot at work, which it did not read yet.
+export type Waiting = { id: string; text: string };
+
+// What the user gets back in the box to write in: the Bot was stopped before it read it,
+// or it was taken out of the queue. The number is higher each time.
+export type Returned = { number: number; text: string };
+
+// Something about the Bot with the ID `bot`. All but `row` and `returned` is only of the
+// one that was opened last, and starts with `opened`.
 export type News = { bot: string } & (
   | { type: "row"; value: Row }
-  | { type: "opened"; value: { items: Item[]; writing: string; state: State } }
+  | {
+      type: "opened";
+      value: { items: Item[]; writing: string; state: State; queue: Waiting[] };
+    }
   | { type: "changed"; value: Change[] }
   | { type: "now"; value: State }
+  | { type: "queue"; value: Waiting[] }
+  | { type: "returned"; value: Returned }
   // What the window does not show yet.
-  | { type: "queue" | "runs" | "returned" }
+  | { type: "runs" }
 );
 
-export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
+export type Begin = {
+  rows: Row[];
+  open: string | null;
+  drafts: Record<string, string>;
+  // What is not in the drafts yet.
+  returned: Record<string, Returned[]>;
+};
 
 // These run side by side in Rust, and what the user did last has to come last.
 let last: Promise<unknown> = Promise.resolve();
@@ -108,7 +126,7 @@ export function botsInFront(inFront: boolean): Promise<void> {
   return inTurn("bots_in_front", { inFront });
 }
 
-// Answers with whether it was said: a Bot that is at work takes nothing.
+// Answers with whether it was said. A Bot at work reads it later.
 export function sayToBot(id: string, text: string): Promise<boolean> {
   return inTurn("say_to_bot", { id, text });
 }
@@ -118,9 +136,25 @@ export function earlierWithBot(id: string, before: string): Promise<Item[]> {
   return invoke("earlier_with_bot", { id, before });
 }
 
-// Keeps what is written and not sent, as the window can close at any time.
-export function keepDraft(id: string, draft: string): Promise<void> {
-  return inTurn("keep_draft", { id, draft: draft === "" ? null : draft });
+// Stops what the Bot does, and gives back what it did not read.
+export function stopBot(id: string): Promise<void> {
+  return inTurn("stop_bot", { id });
+}
+
+// Has the Bot read all of its queue at once, and leave what it does for that.
+export function readQueueNow(id: string): Promise<void> {
+  return inTurn("read_queue_now", { id });
+}
+
+// Takes one text out of the queue. The user gets it `back`, or drops it.
+export function takeOutOfQueue(id: string, said: string, back: boolean): Promise<void> {
+  return inTurn("take_out_of_queue", { id, said, back });
+}
+
+// Keeps what is written and not sent, as the window can close at any time. What came
+// back up to the number `took` is in it now, and Rust does not keep that any more.
+export function keepDraft(id: string, draft: string, took: number | null = null): Promise<void> {
+  return inTurn("keep_draft", { id, draft: draft === "" ? null : draft, took });
 }
 
 // Answers with whether it is copied.

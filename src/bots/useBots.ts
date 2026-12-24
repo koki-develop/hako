@@ -8,8 +8,12 @@ import {
   keepDraft,
   type News,
   openBot,
+  readQueueNow,
+  type Returned,
   type Row,
   sayToBot,
+  stopBot,
+  takeOutOfQueue,
 } from "./backend";
 import { type Talk, told, withEarlier } from "./talk";
 
@@ -23,11 +27,15 @@ export type BotsNow = {
   talk: Talk | null;
   // What is written to each Bot and not sent.
   drafts: Record<string, string>;
+  // What goes back into the drafts, once the box to write in is there.
+  returned: Record<string, Returned[]>;
 };
+
+const NOTHING: BotsNow = { rows: [], open: null, talk: null, drafts: {}, returned: {} };
 
 // The Bots as Rust tells of them, and what the user does with them.
 export function useBots() {
-  const [now, setNow] = useState<BotsNow>({ rows: [], open: null, talk: null, drafts: {} });
+  const [now, setNow] = useState(NOTHING);
 
   const open = useCallback(async (id: string) => {
     // What comes of the one before is of no use from here on.
@@ -52,13 +60,14 @@ export function useBots() {
         rows,
         open: first,
         drafts,
+        returned,
       } = await followBots((news) => {
         waiting.push(news);
         if (!begun) return;
         if (!onlyWrites(news)) draw();
         else timer ??= setTimeout(draw, GATHERED);
       });
-      setNow((now) => ({ ...now, rows, drafts }));
+      setNow((now) => ({ ...now, rows, drafts, returned }));
       begun = true;
       draw();
       if (first !== null) await open(first);
@@ -96,23 +105,33 @@ export function useBots() {
     setNow((now) => ({ ...now, talk: withEarlier(now.talk, bot, first, earlier) }));
   }, []);
 
-  const draft = useCallback((id: string, text: string) => {
-    setNow((now) => ({ ...now, drafts: { ...now.drafts, [id]: text } }));
-    void keepDraft(id, text);
+  const draft = useCallback((id: string, text: string, took: number | null) => {
+    setNow((now) => {
+      const drafts = { ...now.drafts, [id]: text };
+      if (took === null) return { ...now, drafts };
+      const returned = (now.returned[id] ?? []).filter(({ number }) => number > took);
+      return { ...now, drafts, returned: { ...now.returned, [id]: returned } };
+    });
+    void keepDraft(id, text, took);
   }, []);
 
   const say = useCallback(async (id: string, text: string) => {
-    const said = await sayToBot(id, text);
-    // Its box can be gone by now, and not empty itself.
-    if (said) {
-      setNow((now) =>
-        now.drafts[id] === text ? { ...now, drafts: { ...now.drafts, [id]: "" } } : now,
-      );
-    }
-    return said;
+    const said = await sayToBot(id, text).catch(() => false);
+    // It goes back like what a Bot gives back, which Rust does not have.
+    const back = { bot: id, type: "returned", value: { number: 0, text } } as const;
+    if (!said) setNow((now) => after(now, back));
   }, []);
 
-  return { ...now, onOpen: open, onMore: more, onDraft: draft, onSay: say };
+  return {
+    ...now,
+    onOpen: open,
+    onMore: more,
+    onDraft: draft,
+    onSay: say,
+    onStop: stopBot,
+    onNow: readQueueNow,
+    onTakeOut: takeOutOfQueue,
+  };
 }
 
 function onlyWrites(news: News): boolean {
@@ -123,6 +142,13 @@ function after(now: BotsNow, news: News): BotsNow {
   if (news.type === "row") {
     const rows = now.rows.map((row) => (row.id === news.bot ? news.value : row));
     return { ...now, rows };
+  }
+  if (news.type === "returned") {
+    const before = now.returned[news.bot] ?? [];
+    // It can be what the page began with.
+    const { number } = news.value;
+    if (number > 0 && before.some((back) => back.number >= number)) return now;
+    return { ...now, returned: { ...now.returned, [news.bot]: [...before, news.value] } };
   }
   return { ...now, talk: told(now.talk, now.open, news) };
 }

@@ -1,47 +1,102 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
+import type { Returned, Waiting } from "./backend";
 import { edit, type Editor } from "./editor";
-import { SendMark } from "./marks";
+import { keepKeyboard } from "./keyboard";
+import { SendMark, StopMark } from "./marks";
+import { Queue } from "./Queue";
 
 type ComposerProps = {
   name: string;
   // What is written.
   draft: string;
-  onDraft: (text: string) => void;
-  // Whether the Bot is at work: what is written stays until it is not.
-  busy: boolean;
-  // Answers with whether it was sent.
-  onSend: (text: string) => Promise<boolean>;
+  // What came back up to the number `took` is in it now.
+  onDraft: (text: string, took: number | null) => void;
+  // What goes back into the draft, in the order it came.
+  returned: Returned[];
+  queue: Waiting[];
+  atWork: boolean;
+  onSend: (text: string) => void;
+  onStop: () => void;
+  onNow: () => void;
+  onTakeOut: (id: string, back: boolean) => void;
   onHeight: (height: number) => void;
 };
 
-// The box to write to a Bot in, one for each.
-export function Composer({ name, draft, onDraft, busy, onSend, onHeight }: ComposerProps) {
+// The box to write to a Bot in, one for each, with what the Bot did not read yet.
+export function Composer({
+  name,
+  draft,
+  onDraft,
+  returned,
+  queue,
+  atWork,
+  onSend,
+  onStop,
+  onNow,
+  onTakeOut,
+  onHeight,
+}: ComposerProps) {
   const box = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
-  const sending = useRef(false);
+  const took = useRef<number>(null);
+  const [composing, setComposing] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
   // A space goes only between Japanese and what is not.
   const label = `${name}${/[!-~]$/.test(name) ? " " : ""}にメッセージ`;
 
-  const ready = draft.trim() !== "" && !busy;
-  const send = async () => {
+  const empty = draft.trim() === "";
+  const stops = atWork && empty;
+  const send = () => {
     const written = editor.current!.text();
-    if (written.trim() === "" || busy || sending.current) return;
-    sending.current = true;
-    try {
-      if ((await onSend(written)) && editor.current?.text() === written) editor.current.begin("");
-    } finally {
-      sending.current = false;
-    }
+    if (written.trim() === "") return;
+    // First, so that Rust has it before the draft is gone.
+    onSend(written);
+    editor.current!.begin("");
   };
-  const onEnter = useEffectEvent(() => void send());
+  const onClick = ({ detail }: MouseEvent) => {
+    // The button is for something else by the second click of a double click.
+    if (detail > 1) return;
+    if (stops) onStop();
+    else send();
+  };
+  const onEnter = useEffectEvent(send);
+  const onReadNow = useEffectEvent(() => {
+    if (empty && queue.length > 0) onNow();
+  });
+  const onEscape = useEffectEvent(() => {
+    if (atWork) onStop();
+    return atWork;
+  });
+  const onUp = useEffectEvent(() => {
+    const last = queue[queue.length - 1];
+    if (last) setSelected(last.id);
+    return last !== undefined;
+  });
   const onText = useEffectEvent((now: string) => {
-    if (now !== draft) onDraft(now);
+    if (now !== draft || took.current !== null) onDraft(now, took.current);
+    took.current = null;
   });
 
   useEffect(() => {
-    const made = edit(place.current!, { label, onText, onSend: onEnter });
+    const made = edit(place.current!, {
+      label,
+      onText,
+      onComposing: setComposing,
+      onSend: onEnter,
+      onNow: onReadNow,
+      onEscape,
+      onUp,
+    });
     editor.current = made;
     made.begin(draft);
     made.focus();
@@ -53,6 +108,15 @@ export function Composer({ name, draft, onDraft, busy, onSend, onHeight }: Compo
     // oxlint-disable-next-line react/exhaustive-deps
   }, [label]);
 
+  // Not in the middle of a conversion, which it would break off.
+  useEffect(() => {
+    if (composing) return;
+    for (const { number, text } of returned) {
+      took.current = number;
+      editor.current!.putAbove(text);
+    }
+  }, [returned, composing]);
+
   const onSize = useEffectEvent(() => onHeight(box.current!.offsetHeight));
   useLayoutEffect(() => {
     onSize();
@@ -61,27 +125,53 @@ export function Composer({ name, draft, onDraft, busy, onSend, onHeight }: Compo
     return () => observer.disconnect();
   }, []);
 
+  const onLeave = useCallback(() => editor.current!.focus(), []);
+  // The one that had the keyboard was the last.
+  const gone = selected !== null && queue.length === 0;
+  useEffect(() => {
+    if (!gone) return;
+    // Goes with the keyboard, which only an effect can move.
+    // react-doctor-disable-next-line react-doctor/no-adjust-state-on-prop-change
+    setSelected(null);
+    onLeave();
+  }, [gone, onLeave]);
+
   return (
     <div className="composer" ref={box}>
-      <div className="written" ref={place}>
-        {draft === "" && (
-          <span className="placeholder" aria-hidden="true">
-            {label}
-          </span>
-        )}
-      </div>
-      <div className="controls">
-        <button
-          type="button"
-          className="send"
-          aria-label="送信"
-          disabled={!ready}
-          // The box keeps the keyboard.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => void send()}
-        >
-          <SendMark />
-        </button>
+      {queue.length > 0 && (
+        <Queue
+          queue={queue}
+          selected={selected}
+          onSelect={setSelected}
+          onLeave={onLeave}
+          onNow={onNow}
+          onBack={(id) => {
+            onTakeOut(id, true);
+            onLeave();
+          }}
+          onDrop={(id) => onTakeOut(id, false)}
+        />
+      )}
+      <div className="box">
+        <div className="written" ref={place}>
+          {draft === "" && (
+            <span className="placeholder" aria-hidden="true">
+              {label}
+            </span>
+          )}
+        </div>
+        <div className="controls">
+          <button
+            type="button"
+            className="send"
+            aria-label={stops ? "停止" : "送信"}
+            disabled={empty && !stops}
+            onMouseDown={keepKeyboard}
+            onClick={onClick}
+          >
+            {stops ? <StopMark /> : <SendMark />}
+          </button>
+        </div>
       </div>
     </div>
   );
