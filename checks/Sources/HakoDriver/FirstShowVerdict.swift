@@ -120,6 +120,7 @@ public struct ShowLook: Sendable, CustomStringConvertible {
         let (stills, launcher) = try await Film.take(
             "the film", scale: Still.scale, keep: Still.init
         ) { _ in try await body() }
+        Trial.stills = stills
         return stills.map { measure($0, in: launcher) }
     }
 

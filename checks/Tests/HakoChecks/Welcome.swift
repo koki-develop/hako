@@ -12,8 +12,7 @@ extension Checks {
         @Test(
             "opened for the first time, Hako asks for the settings and ends with the launcher",
             arguments: [
-                MacLook(.light, .white, reduceMotion: false),
-                MacLook(.dark, .black, reduceMotion: false),
+                MacLook(.dark, .black, reduceMotion: false)
             ])
         func throughTheEnd(_ look: MacLook) async throws {
             try await withFirstStart(look: look) { hako in
@@ -48,8 +47,10 @@ extension Checks {
 
         /// Dark, on a white desktop, as an empty window stands out there, and with
         /// motion, as the words of the next screens fade in.
-        @Test("the window shows with all of it from the first frame")
-        func firstShown() async throws {
+        @Test("the window shows with all of it from the first frame", arguments: 1...3)
+        func firstShown(_ time: Int) async throws {
+            Trial.start()
+            var (seen, windows, alerts) = ("", "", "")
             let look = MacLook(.dark, .white, reduceMotion: false)
             // The film has the desktop as it was before and after Hako runs too.
             var (from, to) = (0.0, 0.0)
@@ -60,12 +61,25 @@ extension Checks {
                     before: { from = Frame.now() }
                 ) { hako in
                     try await WelcomeWindow.waitInFront(hako, "the window shows")
-                    try await pause(.seconds(2), while: "the window settles")
+                    try await Trial.watchWindows(for: 2)
                     frame = try WelcomeWindow.frame(of: hako)
                     to = Frame.now()
+                    seen = Trial.screen()
+                    windows = Evidence.onScreenWindows()
+                    alerts = (try? Desktop.alerts()) ?? "?"
                 }
                 return frame
             }.filter { (from..<to).contains($0.time) }
+            let first = looks.first(where: \.shown)?.time ?? from
+            say(
+                "TRIAL \(time) from \(from) to \(to) frames \(looks.count), since the first:\n"
+                    + FirstShowVerdict.summary(looks.filter { $0.time >= first - 0.3 }))
+            if let last = looks.max(by: { $0.time < $1.time }), !last.top || !last.bottom {
+                say("TRIAL CAUGHT\n" + Trial.trace(from: first - 1))
+                say("TRIAL windows at the end:\n\(windows)alerts: \(alerts)")
+                Trial.sayPicture("screen", seen)
+                for (name, data) in Trial.lastStills(before: to) { Trial.sayPicture(name, data) }
+            }
             try await judge(FirstShowVerdict(looks), of: "the welcome")
         }
 

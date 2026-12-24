@@ -91,6 +91,22 @@ final class ScreenStream: NSObject, SCStreamOutput, @unchecked Sendable {
         _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
         of type: SCStreamOutputType
     ) {
+        let arrived = Self.now()
+        if type == .screen {
+            let info =
+                CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]]
+            let status = info?.first?[.status] as? Int ?? -1
+            let shown = (info?.first?[.displayTime] as? UInt64).map(Self.seconds) ?? 0
+            let rects = (info?.first?[.dirtyRects] as? [NSDictionary] ?? []).compactMap {
+                CGRect(dictionaryRepresentation: $0 as CFDictionary)
+            }
+            Trial.note(
+                String(
+                    format: "arrived %.3f shown %.3f status %d dirty %@", arrived, shown, status,
+                    "\(rects.prefix(6))"))
+        }
+        defer { if type == .screen { Trial.note(String(format: "  done %.3f", Self.now())) } }
         guard type == .screen,
             let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
