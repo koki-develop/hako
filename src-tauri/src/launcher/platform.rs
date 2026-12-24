@@ -163,10 +163,23 @@ mod imp {
     /// Has macOS announce the text through assistive technology, which does nothing
     /// while none is on. Its priority is that of what is worth hearing but no alarm.
     pub fn announce(text: &str) -> Result<(), String> {
+        announce_on(text, false, None)
+    }
+
+    /// PROBE, not for merge.
+    pub fn probe_announce(high: bool, element: Option<&AnyObject>) -> Result<(), String> {
+        announce_on("コピーしました", high, element)
+    }
+
+    fn announce_on(text: &str, high: bool, element: Option<&AnyObject>) -> Result<(), String> {
         let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
         let app = NSApplication::sharedApplication(mtm);
         let text = NSString::from_str(text);
-        let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::Medium.0);
+        let priority = NSNumber::new_isize(if high {
+            NSAccessibilityPriorityLevel::High.0
+        } else {
+            NSAccessibilityPriorityLevel::Medium.0
+        });
         // SAFETY: the names are constants of AppKit, the values are of the types they
         // take, and the app is what an announcement of no one element is posted on.
         unsafe {
@@ -175,7 +188,7 @@ mod imp {
                 &[text.as_ref(), priority.as_ref()],
             );
             NSAccessibilityPostNotificationWithUserInfo(
-                &app,
+                element.unwrap_or(app.as_ref()),
                 NSAccessibilityAnnouncementRequestedNotification,
                 Some(&info),
             );
@@ -197,6 +210,9 @@ mod imp {
 }
 
 /// Linux builds are for checking and testing the code, and are never in front.
+#[cfg(target_os = "macos")]
+pub use imp::probe_announce;
+
 #[cfg(not(target_os = "macos"))]
 mod imp {
     pub fn is_frontmost() -> bool {

@@ -123,6 +123,16 @@ mod imp {
     }
 
     impl Panel {
+        /// PROBE, not for merge.
+        pub fn probe_element(self) -> Option<Retained<AnyObject>> {
+            MADE.with_borrow(|all| {
+                all.get(self.label).map(|made| {
+                    // SAFETY: every object is one.
+                    unsafe { Retained::cast_unchecked(made.panel.clone()) }
+                })
+            })
+        }
+
         /// Makes the panel and moves what the window shows into it. `left` is
         /// called on the main thread each time the user leaves the panel, and
         /// with how: when it loses the keyboard, and when they click away from it.

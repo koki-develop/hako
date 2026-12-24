@@ -246,7 +246,9 @@ fn put_and_leave(
             Err(error) => log::error!("failed to paste {name}: {error}"),
         });
     } else {
+        toast::probe(app, toast::Ended::Patience);
         launcher::hide(app);
+        toast::probe(app, toast::Ended::Time);
         toast::copied(app);
         log::info!("copied {name}");
     }
