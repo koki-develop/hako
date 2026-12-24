@@ -346,7 +346,7 @@ impl Talks {
             ask(request(id, Ask::Send { line }));
             // After it, as Claude goes on with what it has once these are answered.
             for question in asks {
-                let line = question.answer(Answer::Reply);
+                let line = question.answer(&Answer::Reply);
                 ask(request(id, Ask::Send { line }));
             }
         }
@@ -356,7 +356,7 @@ impl Talks {
     }
 
     /// The user answers the question with the ID `question`, unless it was taken back.
-    pub fn answer(&self, id: &str, question: &str, answer: Answer) {
+    pub fn answer(&self, id: &str, question: &str, answer: &Answer) {
         let mut all = self.lock();
         let All {
             hako_bots: Some((_, ask)),
@@ -1396,11 +1396,11 @@ mod tests {
         asks("2");
         assert_eq!((row().at_work, row().asks), (false, Some(About::Run)));
         assert!(row().unread && hako.talks.is_any_at_work());
-        hako.talks.answer(&hako.bot.id, "1", Answer::Yes);
+        hako.talks.answer(&hako.bot.id, "1", &Answer::Yes);
         assert!(asked("2"));
         assert!(answered().contains("allow"));
         // It is answered already.
-        hako.talks.answer(&hako.bot.id, "1", Answer::No);
+        hako.talks.answer(&hako.bot.id, "1", &Answer::No);
         hako.line(
             &hear,
             r#"{"type":"control_cancel_request","request_id":"2"}"#,
@@ -1416,7 +1416,7 @@ mod tests {
         hako.talks.close();
         assert!(row().unread);
         hako.open();
-        hako.talks.answer(&hako.bot.id, "2", Answer::No);
+        hako.talks.answer(&hako.bot.id, "2", &Answer::No);
         assert!(answered().contains("interrupt"));
         while hako.told() != Told::Now(State::Working) {}
 

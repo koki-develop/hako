@@ -76,10 +76,21 @@ export type About =
   | { type: "edit" }
   | { type: "plan" }
   // To use the tool with this name.
-  | { type: "use"; value: string };
+  | { type: "use"; value: string }
+  // To know this, and maybe more.
+  | { type: "ask"; value: string };
+
+export type Choice = {
+  question: string;
+  // Whether more than one can be chosen.
+  several: boolean;
+  options: { label: string; description: string | null }[];
+};
 
 export type Question = {
   id: string;
+  // The ID of the item that it is about.
+  item: string | null;
   about: About;
   // What Claude says that it is for.
   description: string | null;
@@ -87,8 +98,15 @@ export type Question = {
     | { type: "code"; text: string }
     // Each line starts with a plus, a minus or a space.
     | { type: "change"; path: string; lines: string[] }
-    | { type: "plan"; text: string };
+    | { type: "plan"; text: string }
+    | { type: "choices"; questions: Choice[] };
 };
+
+export type Answer =
+  | { type: "yes" }
+  | { type: "no" }
+  // For each of the choices, what was chosen and written.
+  | { type: "chosen"; value: string[][] };
 
 export type State =
   | { type: "idle" }
@@ -144,7 +162,7 @@ export function sayToBot(id: string, text: string): Promise<boolean> {
   return inTurn("say_to_bot", { id, text });
 }
 
-export function answerBot(id: string, question: string, answer: "yes" | "no"): Promise<void> {
+export function answerBot(id: string, question: string, answer: Answer): Promise<void> {
   return inTurn("answer_bot", { id, question, answer });
 }
 

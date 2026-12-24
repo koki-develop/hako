@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { type Box, Composer } from "./Composer";
-import { Conversation } from "./Conversation";
+import { type Asked, Conversation } from "./Conversation";
 import { Sidebar } from "./Sidebar";
 import { useBots } from "./useBots";
 import { useQuestion } from "./useQuestion";
@@ -18,6 +18,7 @@ export function Bots() {
   const { asks, question, onWrite } = useQuestion(talk);
   // The plan that the user wants to be different.
   const [revised, setRevised] = useState("");
+  const [choosings, setChoosings] = useState<Record<string, Asked>>({});
   const box = useRef<Box>(null);
   const frame = useRef<HTMLFormElement>(null);
 
@@ -44,6 +45,12 @@ export function Bots() {
               question={question}
               frame={frame}
               onAnswer={(question, answer) => void onAnswer(bot.id, question, answer)}
+              choosings={choosings}
+              onChoosing={({ id, item, shown }, choosing) => {
+                if (shown.type !== "choices") return;
+                const { questions } = shown;
+                setChoosings((all) => ({ ...all, [item ?? id]: { questions, choosing } }));
+              }}
               onRevise={(question) => {
                 setRevised(question);
                 box.current?.focus();
@@ -64,7 +71,12 @@ export function Bots() {
               busy={bot.atWork || (asks && question === null)}
               onSend={(text) => send(bot.id, text)}
               onHeight={setHeight}
-              onUp={() => frame.current?.querySelector<HTMLElement>(".yes")?.focus()}
+              onUp={() => {
+                // The one that is the closest: the answers, or what can be written.
+                const { current } = frame;
+                const yes = current?.querySelector<HTMLElement>(".yes:enabled");
+                (yes ?? current?.querySelector("textarea"))?.focus();
+              }}
             />
           </>
         )}

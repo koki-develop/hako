@@ -225,6 +225,7 @@ impl Hako {
             Shown::Answer { text, .. } => text.clone(),
             Shown::Cleared => "---".into(),
             Shown::Step { end: Some(end), .. } => format!("{:?}", end.outcome),
+            Shown::Asked { reply, .. } => format!("{reply:?}"),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -306,12 +307,12 @@ fn waits_for_what_the_user_answers() {
     };
 
     let (file, id) = asks(&mut hako, "yes");
-    hako.talks.answer(&hako.bot, &id, Answer::Yes);
+    hako.talks.answer(&hako.bot, &id, &Answer::Yes);
     hako.until_idle();
     assert!(file.exists());
 
     let (file, id) = asks(&mut hako, "refused");
-    hako.talks.answer(&hako.bot, &id, Answer::No);
+    hako.talks.answer(&hako.bot, &id, &Answer::No);
     hako.until_idle();
     assert!(!file.exists());
 
@@ -331,6 +332,40 @@ fn waits_for_what_the_user_answers() {
     assert_eq!(
         shown,
         ["Done", "fine", "Refused", "Refused", "あとで", "fine"]
+    );
+
+    let choose = |question: &str| {
+        let options =
+            json!([{ "label": "1", "description": "" }, { "label": "2", "description": "" }]);
+        let one = json!({ "question": question, "header": "a", "multiSelect": false, "options": options });
+        let two =
+            json!({ "question": "b", "header": "b", "multiSelect": true, "options": options });
+        format!("use AskUserQuestion {}", json!({ "questions": [one, two] }))
+    };
+    assert!(hako.talks.say(&bot, &choose("one?")).unwrap());
+    let question = hako.until_idle_or_asks().unwrap();
+    assert_eq!(question.about, About::Ask("one?".into()));
+    let chosen = vec![vec!["2".into()], vec!["1".into(), "ほか".into()]];
+    hako.talks
+        .answer(&hako.bot, &question.id, &Answer::Chosen(chosen));
+    hako.until_idle();
+    assert!(hako.talks.say(&bot, &choose("another?")).unwrap());
+    hako.until_idle_or_asks().unwrap();
+    hako.say("先に");
+    let shown: Vec<_> = hako.shown();
+    let shown: Vec<_> = shown[9..]
+        .iter()
+        .filter(|text| !text.starts_with("use "))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            r#"Some(Answers([["2"], ["1", "ほか"]]))"#,
+            "fine",
+            "Some(Skipped)",
+            "先に",
+            "fine"
+        ]
     );
 }
 

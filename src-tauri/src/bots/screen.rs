@@ -214,7 +214,7 @@ pub async fn answer_bot(
     question: String,
     answer: Answer,
 ) -> Result<(), String> {
-    talks(&app)?.answer(&id, &question, answer);
+    talks(&app)?.answer(&id, &question, &answer);
     Ok(())
 }
 

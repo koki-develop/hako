@@ -366,12 +366,14 @@ test("tells Rust whether the user looks at it", async () => {
 
 const command: Question = {
   id: "q1",
+  item: null,
   about: { type: "run" },
   description: "push する",
   shown: { type: "code", text: "git push\nls" },
 };
 const plan: Question = {
   id: "q2",
+  item: null,
   about: { type: "plan" },
   description: null,
   shown: { type: "plan", text: "# 計画\n\n1. 読む" },
@@ -401,7 +403,7 @@ test("asks before it runs a command, and takes no press that was not meant for i
   await later();
   fireEvent.click(pressed("許可"));
   await settle();
-  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "q1", answer: "yes" }]);
+  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "q1", answer: { type: "yes" } }]);
 });
 
 test("takes an answer from the keyboard, but not with Return alone", async () => {
@@ -421,7 +423,7 @@ test("takes an answer from the keyboard, but not with Return alone", async () =>
   fireEvent.keyDown(pressed("許可"), { key: "ArrowLeft" });
   fireEvent.click(pressed("拒否"));
   await settle();
-  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "q1", answer: "no" }]);
+  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "q1", answer: { type: "no" } }]);
   expect(document.activeElement).toBe(box());
 });
 
@@ -472,4 +474,87 @@ test("keeps a line of what was refused and of a plan, which opens", async () => 
   expect(document.querySelector("pre")?.textContent).toBe("git pushls");
   fireEvent.click(pressed("計画を承認しました"));
   expect(screen.getByRole("heading", { name: "計画" })).toBeTruthy();
+});
+
+const choices: Question = {
+  id: "q3",
+  item: "asked",
+  about: { type: "ask", value: "色は？" },
+  description: null,
+  shown: {
+    type: "choices",
+    questions: [
+      {
+        question: "色は？",
+        several: false,
+        options: [
+          { label: "赤", description: "明るい" },
+          { label: "青", description: null },
+        ],
+      },
+      { question: "形は？", several: true, options: [{ label: "丸", description: null }] },
+    ],
+  },
+};
+const asked = (reply: Extract<Item["what"], { type: "asked" }>["reply"]): Item => ({
+  id: "asked",
+  at: null,
+  what: { type: "asked", questions: ["色は？", "形は？"], reply },
+});
+const free = () => screen.getByPlaceholderText<HTMLTextAreaElement>("自由に入力");
+const active = () => document.activeElement?.textContent;
+
+test("lets the user choose, one question at a time", async () => {
+  await start();
+  await asks(choices);
+  await later();
+  const sends = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "送信" })[0];
+  expect(sends().disabled).toBe(true);
+  fireEvent.click(screen.getByRole("radio", { name: /青/ }));
+  expect(screen.getByRole("form", { name: "形は？" })).toBeTruthy();
+  expect(screen.getByText("2 / 2")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "丸" }));
+  fireEvent.change(free(), { target: { value: "三角" } });
+  fireEvent.click(pressed("前の質問"));
+  expect(screen.getByRole("radio", { name: /青/, checked: true })).toBeTruthy();
+  fireEvent.click(sends());
+  await settle();
+  const answer = { type: "chosen", value: [["青"], ["丸", "三角"]] };
+  expect(callsOf("answer_bot")).toEqual([{ id: "a", question: "q3", answer }]);
+});
+
+test("lets the user choose with the keyboard alone", async () => {
+  await start();
+  await asks(choices);
+  await later();
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  expect(document.activeElement).toBe(free());
+  fireEvent.keyDown(free(), { key: "ArrowUp" });
+  expect(active()).toBe("青");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  fireEvent.keyDown(free(), { key: "ArrowDown" });
+  expect(document.activeElement).toBe(box());
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  fireEvent.change(free(), { target: { value: "緑" } });
+  fireEvent.keyDown(free(), { key: "Enter" });
+  expect(active()).toBe("丸");
+  fireEvent.click(document.activeElement!);
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  fireEvent.keyDown(free(), { key: "Enter" });
+  await settle();
+  expect(callsOf("answer_bot")).toMatchObject([{ answer: { value: [["緑"], ["丸"]] } }]);
+  expect(document.activeElement).toBe(box());
+});
+
+test("shows what was answered, and what was not with what was chosen by then", async () => {
+  await start();
+  await asks(choices);
+  fireEvent.click(screen.getByRole("radio", { name: /赤/ }));
+  await now({ type: "working" }, true);
+  await changes({ type: "add", value: { item: asked({ type: "skipped" }), before: null } });
+  fireEvent.click(pressed("2件の質問をスキップしました"));
+  expect(screen.getByText("赤").tagName).toBe("DD");
+  const value = [["青"], ["丸", "三角"]];
+  await changes({ type: "replace", value: asked({ type: "answers", value }) });
+  expect(screen.getByRole("group", { name: "自分" }).textContent).toBe("色は？青形は？丸、三角");
 });
