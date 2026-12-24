@@ -7,12 +7,16 @@
 
 use std::collections::HashMap;
 
+use std::mem;
+
 use crate::claude::{self, Runs};
 use crate::messages::{Choice, Event, Session, Start};
 
 pub struct Running {
     choice: Choice,
     step: Step,
+    /// Whether another choice came while one was being set, which is to end first.
+    again: bool,
     /// The number of what was asked last. An answer to anything before it is
     /// outdated.
     asked: u64,
@@ -43,6 +47,7 @@ impl Running {
         Running {
             choice: start.runs.clone(),
             step: if by_itself { Step::Tell } else { Step::Model },
+            again: false,
             asked: 0,
             effort_set: start.runs.effort.is_some(),
             told: None,
@@ -55,9 +60,18 @@ impl Running {
         self.step != Step::Tell
     }
 
-    pub fn choose(&mut self, choice: Choice) {
+    /// What it runs with is told in any case then, also when nothing changes: whoever
+    /// chose expects the choice, and the settings can have the last word.
+    pub fn choose(&mut self, choice: Choice) -> Option<String> {
         self.choice = choice;
+        self.told = None;
+        self.again = matches!(self.step, Step::ModelIsSet | Step::EffortIsSet);
+        if self.again {
+            return None;
+        }
         self.step = Step::Model;
+        // Nothing was asked before it began, and it goes by the choice then.
+        (self.asked > 0).then(|| self.ask())
     }
 
     /// It has read its settings now, and says which models there are.
@@ -78,6 +92,7 @@ impl Running {
         }
         if matches!(self.step, Step::ModelIsSet | Step::EffortIsSet) {
             self.step = match self.step {
+                _ if mem::take(&mut self.again) => Step::Model,
                 Step::ModelIsSet => Step::Effort,
                 _ => Step::Tell,
             };

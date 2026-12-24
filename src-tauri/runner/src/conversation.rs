@@ -203,9 +203,8 @@ impl Conversation {
         let Some(run) = self.run.as_mut().filter(|run| run.asked.is_none()) else {
             return false;
         };
-        run.runs.choose(choice);
-        if run.is_started() {
-            run.process.send(run.runs.ask());
+        if let Some(line) = run.runs.choose(choice) {
+            run.process.send(line);
         }
         true
     }
