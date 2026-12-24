@@ -253,10 +253,12 @@ fn connects_to_the_tools_of_hako_and_says_which_models_there_are() {
         let host = Host::new();
         host.write("home/x", "");
         host.ask(Ask::Start(Start {
-            workers: has.then(|| Workers {
-                arguments: Vec::new(),
-                logs: host.folder().join("home/.claude/projects"),
-                known: Vec::new(),
+            workers: has.then(|| {
+                Box::new(Workers {
+                    arguments: Vec::new(),
+                    logs: host.folder().join("home/.claude/projects"),
+                    known: Vec::new(),
+                })
             }),
             ..new(&host)
         }));
@@ -476,11 +478,11 @@ fn team(in_repository: bool) -> (Hako, Start, Asked) {
     let allowed = ["--allowedTools".into(), "Bash".into()];
     let start = Start {
         arguments: allowed.to_vec(),
-        workers: Some(Workers {
+        workers: Some(Box::new(Workers {
             arguments: allowed.to_vec(),
             logs: host.folder().join("home/.claude/projects"),
             known: Vec::new(),
-        }),
+        })),
         ..start
     };
     (host, start, asked)
@@ -622,9 +624,11 @@ fn says_so_when_there_is_no_worker_to_go_on_with() {
         ..worker(&host, 1)
     };
     let start = Start {
-        workers: start.workers.map(|workers| Workers {
-            known: vec![gone],
-            ..workers
+        workers: start.workers.map(|workers| {
+            Box::new(Workers {
+                known: vec![gone],
+                ..*workers
+            })
         }),
         ..start
     };

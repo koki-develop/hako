@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 
 use crate::Input;
 use crate::conversation::{Conversation, News};
+use crate::keep::Keeper;
 use crate::messages::{Event, Message, NotStarted, Start, What};
 use crate::process::{Output, Processes};
 
@@ -14,16 +15,23 @@ pub struct Conversations {
     /// How many were started, which is the number of the last one.
     started: u64,
     processes: Processes,
+    keeper: Keeper,
     pub inputs: Sender<Input>,
     messages: Sender<Message>,
 }
 
 impl Conversations {
-    pub fn new(processes: Processes, inputs: Sender<Input>, messages: Sender<Message>) -> Self {
+    pub fn new(
+        processes: Processes,
+        keeper: Keeper,
+        inputs: Sender<Input>,
+        messages: Sender<Message>,
+    ) -> Self {
         Conversations {
             all: HashMap::new(),
             started: 0,
             processes,
+            keeper,
             inputs,
             messages,
         }
@@ -90,7 +98,7 @@ impl Conversations {
             Ok(process) => {
                 let (current, at) = self.all.entry(name.to_string()).or_default();
                 *current = number;
-                at.started(process, start);
+                at.started(process, start, &self.keeper);
                 Ok(())
             }
             Err(error) => {

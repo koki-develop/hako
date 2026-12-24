@@ -197,7 +197,9 @@ jobs:
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/claude" \
             "https://downloads.claude.ai/claude-code-releases/$version/darwin-arm64/claude"
           chmod +x "$RUNNER_TEMP/claude"
-          HAKO_CLAUDE_CODE="$RUNNER_TEMP/claude" cargo test --package hako-runner real -- --ignored
+          export HAKO_CLAUDE_CODE="$RUNNER_TEMP/claude"
+          cargo test --package hako-runner real -- --ignored
+          cargo test bots::talks::real -- --ignored
         working-directory: src-tauri
 
   # What the app and the disk image are: how they are signed (and notarized,

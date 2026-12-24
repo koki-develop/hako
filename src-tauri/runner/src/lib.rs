@@ -14,9 +14,10 @@
 //!   had.
 
 pub mod app;
-mod claude;
+pub mod claude;
 mod conversation;
 mod conversations;
+pub mod keep;
 mod kept;
 mod mcp;
 pub mod messages;
@@ -30,6 +31,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use conversations::Conversations;
+use keep::Keeper;
 use messages::{Ask, Message, Request, Start, What};
 pub use outside::{HakoBots, Over, Said};
 use process::{Output, Processes};
@@ -40,6 +42,7 @@ use workers::{Look, Team};
 struct Runner {
     inputs: Sender<Input>,
     processes: Processes,
+    keeper: Keeper,
 }
 
 impl Runner {
@@ -47,12 +50,22 @@ impl Runner {
     fn new(messages: Sender<Message>) -> Runner {
         let (inputs, received) = channel();
         let processes = Processes::default();
+        let keeper = Keeper::default();
         let all = All {
-            conversations: Conversations::new(processes.clone(), inputs.clone(), messages),
+            conversations: Conversations::new(
+                processes.clone(),
+                keeper.clone(),
+                inputs.clone(),
+                messages,
+            ),
             teams: HashMap::new(),
         };
         thread::spawn(move || all.run(received));
-        Runner { inputs, processes }
+        Runner {
+            inputs,
+            processes,
+            keeper,
+        }
     }
 
     /// Does not wait for it to be done.
@@ -67,6 +80,7 @@ impl Runner {
         // Claude Code says on its way out.
         let _ = self.inputs.send(Input::End);
         self.processes.end();
+        self.keeper.keep_all();
     }
 }
 

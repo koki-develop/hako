@@ -116,11 +116,12 @@ jobs:
           fi
         env:
           BEFORE: ${{ github.event.before }}
-      # Whether what gets Claude Code changed, what runs it, or its version.
+      # Whether what gets Claude Code changed, what runs it or talks to it, or its
+      # version.
       - id: claude-code
         if: github.event_name == 'pull_request'
         run: |
-          if ! git diff --quiet HEAD^ HEAD -- src-tauri/src/bots/claude_code.rs src-tauri/src/bots/claude_code src-tauri/runner; then
+          if ! git diff --quiet HEAD^ HEAD -- src-tauri/src/bots src-tauri/runner; then
             echo "changed=true" >>"$GITHUB_OUTPUT"
           fi
 

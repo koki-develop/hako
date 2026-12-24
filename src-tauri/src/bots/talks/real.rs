@@ -1,0 +1,238 @@
+//! With the real Hako Bots and Claude Code, and a server in here in the place of
+//! the model, so nobody has to be signed in and nothing is paid for. It is the
+//! whole way that a text goes, but for the window. `HAKO_CLAUDE_CODE` is the path
+//! of the one to try, and Hako Bots has to be built:
+//!
+//! ```sh
+//! cargo build --package hako-runner
+//! HAKO_CLAUDE_CODE="$(which claude)" cargo test bots::talks::real -- --ignored
+//! ```
+
+use std::fs::{self, Permissions};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime};
+
+use hako_runner::HakoBots;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::bots::conversation::{Part, What as Shown};
+use crate::testing::Folder;
+
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// All that the model was asked.
+type Questions = Arc<Mutex<Vec<String>>>;
+
+/// Stands in for the server of Anthropic. The model says "fine" to everything.
+fn serve() -> (String, Questions) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let questions = Questions::default();
+    let all = questions.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let questions = questions.clone();
+            thread::spawn(move || answer(stream, &questions));
+        }
+    });
+    (address, all)
+}
+
+fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
+    let mut from = BufReader::new(stream.try_clone().ok()?);
+    let mut to = stream;
+    let mut first = String::new();
+    from.read_line(&mut first).ok()?;
+    let mut length = 0;
+    loop {
+        let mut header = String::new();
+        from.read_line(&mut header).ok()?;
+        if header.trim().is_empty() {
+            break;
+        }
+        if let Some(value) = header.to_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().ok()?;
+        }
+    }
+    let mut body = vec![0; length];
+    from.read_exact(&mut body).ok()?;
+    if !first.starts_with("POST /v1/messages?") {
+        let none = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        return to.write_all(none.as_bytes()).ok();
+    }
+    let question: Value = serde_json::from_slice(&body).ok()?;
+    let questions = questions.lock();
+    questions.unwrap().push(question["messages"].to_string());
+
+    let mut text = String::from(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n",
+    );
+    for event in [
+        json!({"type": "message_start", "message": {
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude", "content": [],
+            "stop_reason": null, "stop_sequence": null,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        }}),
+        json!({"type": "content_block_start", "index": 0,
+            "content_block": {"type": "text", "text": ""}}),
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "text_delta", "text": "fine"}}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null},
+            "usage": {"output_tokens": 1}}),
+        json!({"type": "message_stop"}),
+    ] {
+        let name = event["type"].as_str()?;
+        text.push_str(&format!("event: {name}\ndata: {event}\n\n"));
+    }
+    to.write_all(text.as_bytes()).ok()
+}
+
+/// A Hako that was just started, and the items as a window has them that only
+/// goes by what it is told.
+struct Hako {
+    talks: Talks,
+    told: Receiver<Told>,
+    bot: String,
+    items: Vec<Item>,
+}
+
+fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
+    let hako_bots = std::env::current_exe().unwrap();
+    let hako_bots = hako_bots.parent().unwrap().with_file_name("hako-bots");
+    assert!(hako_bots.is_file(), "{} is not built", hako_bots.display());
+    // As the one in the data folder of Hako.
+    let copy = folder.join("Hako Bots.app/Contents/MacOS/hako-bots");
+    if !copy.exists() {
+        fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        fs::write(folder.join("Hako Bots.app/Contents/Info.plist"), "").unwrap();
+        fs::copy(&hako_bots, &copy).unwrap();
+    }
+
+    let claude_code = claude_code.to_path_buf();
+    let means = Means {
+        claude_code: Box::new(move || Ok(claude_code.clone())),
+        path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
+        hako_bots: Box::new(move |hear| {
+            let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
+            Ok(Box::new(move |request| hako_bots.ask(request)))
+        }),
+        logs: folder.join("home/.claude/projects"),
+    };
+    let (tell, told) = channel();
+    let tell = Mutex::new(tell);
+    let tell: Tell = Box::new(move |_, what| {
+        let _ = tell.lock().unwrap().send(what);
+    });
+    let mut hako = Hako {
+        talks: Talks::with(Bots::new(folder.path()), means, tell),
+        told,
+        bot: bot.into(),
+        items: Vec::new(),
+    };
+    hako.talks.open(bot).unwrap();
+    hako.until_idle();
+    hako
+}
+
+impl Hako {
+    fn until_idle(&mut self) {
+        loop {
+            match self.told.recv_timeout(LIMIT).unwrap() {
+                Told::Opened { items, .. } => self.items = items,
+                Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
+                Told::Now(State::Idle) => return,
+                Told::Now(State::Failed(why)) => panic!("{why:?}"),
+                Told::Now(_) => {}
+            }
+        }
+    }
+
+    fn take(&mut self, change: Change) {
+        let items = &mut self.items;
+        match change {
+            Change::Add { item, before: None } => items.push(item),
+            Change::Replace(item) => {
+                let at = items.iter().position(|is| is.id == item.id).unwrap();
+                items[at] = item;
+            }
+            Change::Writes(_) | Change::Written => {}
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn say(&mut self, text: &str) {
+        assert!(self.talks.say(&self.bot, text).unwrap());
+        self.until_idle();
+    }
+
+    fn shown(&self) -> Vec<String> {
+        let words = |item: &Item| match &item.what {
+            Shown::Said { parts } => match &parts[..] {
+                [Part::Text(text) | Part::Command(text)] => text.clone(),
+                other => panic!("{other:?}"),
+            },
+            Shown::Answer { text, .. } => text.clone(),
+            Shown::Cleared => "---".into(),
+            other => panic!("{other:?}"),
+        };
+        self.items.iter().map(words).collect()
+    }
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn goes_on_after_hako_quit_and_has_what_was_said_before_a_clear() {
+    let folder = Folder::new();
+    let (address, questions) = serve();
+    let claude_code = folder.join("claude");
+    let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
+    fs::write(
+        &claude_code,
+        format!(
+            "#!/bin/sh
+            export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
+            export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+            exec '{program}' \"$@\"",
+            folder.path().display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&claude_code, Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir(folder.join("home")).unwrap();
+    let bots = Bots::new(folder.path());
+    let bot = bots.make("Hako", 0).unwrap().id;
+
+    let mut first = hako(&folder, &bot, &claude_code);
+    for text in ["やあ", "/clear", "次"] {
+        first.say(text);
+    }
+    let expected = ["やあ", "fine", "/clear", "---", "次", "fine"];
+    assert_eq!(first.shown(), expected);
+    let items = first.items.clone();
+    drop(first.talks);
+    // It is over once nobody has anything to tell any more.
+    while first.told.recv_timeout(LIMIT).is_ok() {}
+
+    let mut next = hako(&folder, &bot, &claude_code);
+    assert_eq!(next.items, items);
+    next.say("続き");
+    let question = questions.lock().unwrap().last().unwrap().clone();
+    assert!(question.contains("次") && !question.contains("やあ"));
+
+    let sessions = bots.all().unwrap().unwrap().remove(0).sessions;
+    assert_eq!(sessions.len(), 2);
+    for session in sessions {
+        let file = next.talks.log(&session).unwrap().unwrap();
+        let time = file.metadata().unwrap().modified().unwrap();
+        let ahead = time.duration_since(SystemTime::now()).unwrap();
+        assert!(ahead > Duration::from_secs(360 * 86400), "{ahead:?}");
+    }
+}

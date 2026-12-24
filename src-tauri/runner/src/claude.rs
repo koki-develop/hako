@@ -434,6 +434,15 @@ pub fn answered(line: &str) -> Option<String> {
         .map(|answer| answer.response.request_id)
 }
 
+/// The conversation that a line of Claude Code is of, by its ID there.
+pub fn session(line: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Of {
+        session_id: String,
+    }
+    read::<Of>(line).map(|of| of.session_id)
+}
+
 /// The ID of what a line has the user say.
 pub fn said(line: &str) -> Option<String> {
     #[derive(Deserialize)]
