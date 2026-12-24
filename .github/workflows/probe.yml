@@ -1,0 +1,43 @@
+# A probe, not for merge.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/show-hotkey-on-selected-row-xufp7d]
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 28
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - name: Build
+        run: |
+          swift build --package-path checks -c release --build-tests >"$RUNNER_TEMP/swift" 2>&1 &
+          checks=$!
+          bun run tauri build --no-sign --bundles app
+          wait "$checks" || { tail -n 60 "$RUNNER_TEMP/swift"; exit 1; }
+          mkdir app
+          cp -R src-tauri/target/release/bundle/macos/Hako.app app/
+          codesign --force --deep --sign - app/Hako.app
+      - name: Pictures and checks
+        run: probe/run.sh pictures
+      - name: What VoiceOver says
+        if: ${{ !cancelled() }}
+        run: |
+          probe/voiceover.sh
+          probe/run.sh says
