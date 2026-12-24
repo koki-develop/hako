@@ -15,7 +15,7 @@ Read the `AGENTS.md` of a folder before changing anything in it: not every agent
 ## What must stay true
 
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
-- A window shows once its page has drawn what it has to show, or after a limit of its own, and the launcher never shows the text it was hidden with. The launcher waits for its page to be ready, and for each source of items that does not say otherwise (`is_waited_for`), however long that takes: one that never gets ready keeps it from ever showing.
+- A window shows once its page has drawn what it has to show, and the launcher never shows the text it was hidden with. When a page never draws, each window has its own way: one shows after some seconds, another never. The launcher waits for its page to be ready, and for each source of items that does not say otherwise (`is_waited_for`), however long that takes: one that never gets ready keeps it from ever showing.
 - The text Hako shows is short, plain Japanese, in the pages, the menu and the dialogs. Do not add sentences that explain, and put a 「、」 only where the sentence needs it.
 - Neither the record nor `hako.db` holds what the user typed or the content they work with. The clipboard history holds what was copied, passwords too, so it is encrypted.
 - What a new feature can do is found in the launcher too. Quitting Hako and starting it at login are not.
@@ -64,5 +64,5 @@ These files hold what an agent needs before it starts and cannot find in the cod
 - What a file does is in the comment at its top or on its main item, and why a line is as it is, beside the line. A rule is here only when someone can break it without opening the file that says it.
 - A rule for one folder goes in the `AGENTS.md` of that folder.
 - Each file is 6,000 bytes at most, which the hooks and CI check. When one is full, move something out rather than write more densely.
-- A pull request that adds a feature usually changes none of these files. When it makes a line in one of them untrue, it fixes the line: read this file and those of the folders you changed again at the end.
+- A pull request that adds a feature usually changes none of these files. When it makes a line in one of them untrue, it fixes the line: read this file and those of the folders you changed again at the end, and search the others for the files you changed.
 - A rule of the owner that holds for later changes too goes in with the first pull request that follows it, unless it is private.
