@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hako_runner::messages::{
     Ask, Ended, Event, INITIALIZED, Keep, NotStarted, Numbered, Session, Start, Unread, What,
+    Workers,
 };
 use serde_json::{Value, json};
 
@@ -296,10 +297,16 @@ fn asks_again_until_it_is_answered() {
 
 #[test]
 fn begins_with_the_tools_of_hako_only_when_it_is_to_have_them() {
-    for (tools, servers) in [(true, json!(["hako"])), (false, json!([]))] {
+    let workers = Box::new(Workers {
+        arguments: Vec::new(),
+        logs: "/".into(),
+        worktrees: "/".into(),
+        known: Vec::new(),
+    });
+    for (workers, servers) in [(Some(workers), json!(["hako"])), (None, json!([]))] {
         let host = Host::new();
         host.ask(Ask::Start(Start {
-            tools,
+            workers,
             ..host.fake(
                 r#"settings
                 echo "$initialize" >initialize
@@ -317,66 +324,6 @@ fn begins_with_the_tools_of_hako_only_when_it_is_to_have_them() {
     }
 }
 
-#[test]
-fn answers_for_its_tools_itself_and_tells_nobody() {
-    let host = Host::new();
-    host.start(&format!(
-        r#"settings
-        for message in \
-          '{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"protocolVersion":"2025-11-25"}}}}' \
-          '{{"jsonrpc":"2.0","method":"notifications/initialized"}}' \
-          '{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}' \
-          '{{"jsonrpc":"2.0","id":"p","method":"ping"}}' \
-          '{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"none","arguments":{{}}}}}}' \
-          '{{"jsonrpc":"2.0","id":3,"method":"resources/list"}}'
-        do
-          asks_hako m1 "$message"
-          echo "$answer" >>answers
-          # What it is sent comes back.
-          say "$answer"
-        done
-        say '{QUESTION}'
-        stay"#
-    ));
-
-    let question = host.line_with("");
-    assert_eq!(question.number, 2, "{question:?}");
-    assert_eq!(host.catch_up(0).unanswered, [question]);
-
-    let answers: Vec<Value> = host
-        .read("answers")
-        .lines()
-        .map(|line| {
-            let answer: Value = serde_json::from_str(line).unwrap();
-            assert_eq!(answer["type"], "control_response");
-            assert_eq!(answer["response"]["subtype"], "success");
-            assert_eq!(answer["response"]["request_id"], "m1");
-            answer["response"]["response"]["mcp_response"].clone()
-        })
-        .collect();
-    let [begun, heard, tools, ping, called, unknown] = &answers[..] else {
-        panic!("{answers:?}");
-    };
-    assert_eq!(begun["id"], 0);
-    assert_eq!(begun["result"]["protocolVersion"], "2025-11-25");
-    assert_eq!(begun["result"]["capabilities"], json!({"tools": {}}));
-    assert_eq!(begun["result"]["serverInfo"]["name"], "hako");
-    assert_eq!(heard["result"], json!({}));
-    assert_eq!(
-        (&tools["id"], &tools["result"]),
-        (&json!(1), &json!({"tools": []}))
-    );
-    assert_eq!((&ping["id"], &ping["result"]), (&json!("p"), &json!({})));
-    assert_eq!(
-        (&called["id"], &called["error"]["code"]),
-        (&json!(2), &json!(-32602))
-    );
-    assert_eq!(
-        (&unknown["id"], &unknown["error"]["code"]),
-        (&json!(3), &json!(-32601))
-    );
-}
-
 /// The words of an MCP server come as they are.
 #[test]
 fn asks_again_what_has_half_an_emoji_in_it() {
@@ -388,21 +335,6 @@ fn asks_again_what_has_half_an_emoji_in_it() {
     );
     let question = host.line_with("elicitation");
     assert_eq!(host.catch_up(0).unanswered, [question]);
-}
-
-#[test]
-fn hands_on_the_answers_to_the_questions_of_whoever_asks() {
-    let host = Host::new();
-    host.start(&format!(
-        r#"settings; asks_hako m1 '{{"jsonrpc":"2.0","id":1,"method":"ping"}}'; say "$answer"
-        say '{QUESTION}'; read -r answer; say "$answer"; stay"#
-    ));
-    host.line_with("can_use_tool");
-    host.ask(Ask::Send {
-        line: r#"{"type":"control_response","response":{"subtype":"success","request_id":"q1","response":{"behavior":"allow"}}}"#
-            .into(),
-    });
-    host.line_with(r#""request_id":"q1""#);
 }
 
 #[test]

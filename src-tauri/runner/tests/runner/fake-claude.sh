@@ -26,6 +26,56 @@ asks_hako() {
   read -r answer
 }
 
+# The conversation and the folder it works in, as it was told.
+for argument; do
+  case "$last" in
+    --session-id | --resume) session=$argument ;;
+    --worktree) cwd=$(dirname "$PWD")/apart/$argument && mkdir -p "$cwd" ;;
+  esac
+  last=$argument
+done
+: "${cwd:=$PWD}"
+
+init() { say "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$session\",\"cwd\":\"$cwd\"}"; }
+
+lifecycle() { say "{\"type\":\"command_lifecycle\",\"command_uuid\":\"$1\",\"state\":\"$2\"}"; }
+
+# Reads what is said next, says it back and begins with it.
+hears() {
+  read -r line || return
+  id=${line#*'"uuid":"'}
+  id=${id%%'"'*}
+  say "$line"
+  state running
+  lifecycle "$id" started
+  init
+}
+
+# Ends an answer, with more to say of it.
+result() { say "{\"type\":\"result\",\"num_turns\":1,$1}"; }
+
+# Answers with this and is done, or only says that it is done with what it was
+# only to read.
+answers() {
+  case "$line" in
+    *'"shouldQuery":false'*) say '{"type":"result","is_error":false,"num_turns":0,"result":""}' ;;
+    *) result "\"is_error\":false,\"result\":\"$1\"" ;;
+  esac
+  state idle
+}
+
+# Uses a tool of Hako, and says what came of it.
+calls() {
+  count=$((count + 1))
+  asks_hako "m$count" "{\"jsonrpc\":\"2.0\",\"id\":$count,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
+  say "{\"type\":\"told\",\"answer\":$answer}"
+  # As the real one does.
+  say "$answer"
+}
+
+# Waits until there is this file.
+awaits() { until [ -e "$1" ]; do sleep 0.02; done; }
+
 # Stays until its input is closed or it is stopped.
 stay() { while read -r _; do :; done; }
 

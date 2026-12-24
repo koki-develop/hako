@@ -3,7 +3,9 @@
 use std::mem;
 use std::path::PathBuf;
 
-use crate::claude::{self, Says};
+use serde_json::Value;
+
+use crate::claude::{self, Says, State};
 use crate::keep::Keeper;
 use crate::kept::Kept;
 use crate::messages::{Ended, Event, NotStarted, Numbered, Session, Start, Unread, What};
@@ -13,6 +15,15 @@ use crate::process::{Output, Process};
 pub struct Conversation {
     kept: Kept,
     run: Option<Run>,
+}
+
+/// What there is to know of a conversation, besides what is told of it.
+pub enum News {
+    /// It read its settings, and gets what is sent to it.
+    Started,
+    Says(Says),
+    /// It ended, or did not start.
+    Over(Event),
 }
 
 struct Run {
@@ -93,17 +104,52 @@ impl Conversation {
         });
     }
 
-    pub fn did_not_start(&mut self, why: String) -> What {
-        self.happened(Event::NotStarted(NotStarted::Other(why)))
+    /// Whether it is done with all it was told, and hears what comes next at once.
+    pub fn is_free(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| {
+            matches!(run.phase, Phase::Started)
+                && run.asked.is_none()
+                && !run.at_work.busy
+                && run.at_work.unreached.is_empty()
+        })
     }
 
-    /// Whether it runs, and is not to stop, so that the line can get there.
+    /// Whether a command that it left running still runs.
+    pub fn has_background(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| run.at_work.background)
+    }
+
+    /// Whether it waits for an answer of the user.
+    pub fn has_asked(&self) -> bool {
+        self.run
+            .as_ref()
+            .is_some_and(|run| !run.unanswered.is_empty())
+    }
+
+    /// Answers what it asked of the tools of Hako.
+    pub fn answer(&mut self, id: String, answer: &Value) {
+        if let Some(run) = &mut self.run {
+            run.process.send(claude::answer_of_hako(&id, answer));
+            run.answered.push(id);
+        }
+    }
+
+    /// Whether it runs and is not to stop.
+    pub fn is_open(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| run.asked.is_none())
+    }
+
+    /// Whether it runs, and is not to stop, so that the line can get there. A
+    /// question is answered once: the user can see it in two places.
     pub fn send(&mut self, line: String) -> bool {
         let Some(run) = self.run.as_mut().filter(|run| run.asked.is_none()) else {
             return false;
         };
         if let Some(id) = claude::answered(&line) {
-            run.unanswered.retain(|(asked, _)| *asked != id);
+            let Some(at) = run.unanswered.iter().position(|(asked, _)| *asked == id) else {
+                return true;
+            };
+            run.unanswered.remove(at);
         }
         run.at_work.unreached.extend(claude::said(&line));
         match &mut run.phase {
@@ -145,22 +191,30 @@ impl Conversation {
         self.kept.forget(through);
     }
 
-    /// Takes in what comes from the process, and says what there is to tell.
-    pub fn came(&mut self, output: Output) -> Option<What> {
+    /// Takes in what comes from the process, and gives what there is to tell, and
+    /// what else there is to know.
+    pub fn came(&mut self, output: Output) -> (Option<What>, Option<News>) {
         match output {
             Output::Line(line) => self.line(line),
-            Output::Closed(error) => self.closed(error),
+            Output::Closed(error) => match self.closed(error) {
+                Some(event) => (Some(self.happened(event.clone())), Some(News::Over(event))),
+                None => (None, None),
+            },
         }
     }
 
-    fn line(&mut self, line: String) -> Option<What> {
-        let run = self.run.as_mut()?;
+    fn line(&mut self, line: String) -> (Option<What>, Option<News>) {
+        let Some(run) = &mut self.run else {
+            return (None, None);
+        };
         let says = match Says::read(&line) {
-            Some(Says::Settings(settings)) => return self.settings(settings),
+            Some(Says::Settings(settings)) => {
+                let started = self.settings(settings);
+                let news = started.is_some().then_some(News::Started);
+                return (started, news);
+            }
             Some(Says::AsksHako(id, message)) => {
-                run.process.send(claude::answer_of_hako(&id, &message));
-                run.answered.push(id);
-                return None;
+                return (None, Some(News::Says(Says::AsksHako(id, message))));
             }
             says => says,
         };
@@ -168,27 +222,29 @@ impl Conversation {
             && let Some(at) = run.answered.iter().position(|answered| *answered == id)
         {
             run.answered.swap_remove(at);
-            return None;
+            return (None, Some(News::Says(Says::GotAnswer(id))));
         }
-        let session = matches!(says, Some(Says::Idle(_)))
+        let session = matches!(says, Some(Says::Is(_)))
             .then(|| claude::session(&line))
             .flatten();
         let numbered = self.kept.add(Event::Output { line });
-        match says {
-            Some(Says::Idle(idle)) => {
-                run.at_work.busy = !idle;
+        match &says {
+            Some(Says::Is(state)) => {
+                run.at_work.busy = *state != State::Idle;
                 if let (Some(file), Some(session)) = (&mut run.file, session) {
                     file.session = session;
                     file.keep();
                 }
             }
-            Some(Says::Background(runs)) => run.at_work.background = runs,
-            Some(Says::Reached(id)) => run.at_work.unreached.retain(|said| *said != id),
-            Some(Says::Asks(id)) => run.unanswered.push((id, numbered.clone())),
-            Some(Says::TakesBack(id)) => run.unanswered.retain(|(asked, _)| *asked != id),
-            Some(Says::Settings(_) | Says::AsksHako(..)) | None => {}
+            Some(Says::Background(runs)) => run.at_work.background = *runs,
+            Some(Says::Began(id) | Says::Dropped(id)) => {
+                run.at_work.unreached.retain(|said| said != id);
+            }
+            Some(Says::Asks(id, _)) => run.unanswered.push((id.clone(), numbered.clone())),
+            Some(Says::TakesBack(id)) => run.unanswered.retain(|(asked, _)| asked != id),
+            _ => {}
         }
-        Some(What::Happened(numbered))
+        (Some(What::Happened(numbered)), says.map(News::Says))
     }
 
     fn settings(&mut self, settings: Result<Vec<Unread>, String>) -> Option<What> {
@@ -211,13 +267,13 @@ impl Conversation {
         None
     }
 
-    fn closed(&mut self, error: String) -> Option<What> {
+    fn closed(&mut self, error: String) -> Option<Event> {
         let run = self.run.take()?;
         let status = run.process.end();
         if let Some(file) = &run.file {
             file.keep();
         }
-        let event = match run.phase {
+        Some(match run.phase {
             Phase::Refused(why) => Event::NotStarted(why),
             Phase::Starting(_) if run.asked.is_none() => {
                 Event::NotStarted(NotStarted::Other(format!("{status}\n{error}")))
@@ -233,11 +289,10 @@ impl Conversation {
                     error,
                 })
             }
-        };
-        Some(self.happened(event))
+        })
     }
 
-    fn happened(&mut self, event: Event) -> What {
+    pub fn happened(&mut self, event: Event) -> What {
         What::Happened(self.kept.add(event))
     }
 }

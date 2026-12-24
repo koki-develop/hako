@@ -164,6 +164,13 @@ fn ask_to_stop(child: &Arc<Mutex<Child>>) {
     });
 }
 
+/// Asks one that was started in a group of its own to stop, with all in it.
+pub fn stop_group(child: &Child) {
+    // SAFETY: killpg reads no memory of this process. The ID is still of this
+    // child, as `child` was not waited for.
+    unsafe { libc::killpg(child.id().cast_signed(), libc::SIGTERM) };
+}
+
 fn runs(child: &Arc<Mutex<Child>>) -> bool {
     matches!(lock(child).try_wait(), Ok(None))
 }
@@ -209,7 +216,7 @@ mod tests {
             path: String::new(),
             session: Session::New(String::new()),
             arguments: Vec::new(),
-            tools: false,
+            workers: None,
             keep: None,
         };
         let processes = Processes::default();

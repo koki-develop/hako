@@ -9,6 +9,7 @@ pub mod bot;
 pub mod claude_code;
 pub mod conversation;
 pub mod hako_bots;
+mod instructions;
 pub mod login_shell;
 pub mod screen;
 pub mod talks;

@@ -16,6 +16,7 @@
 pub mod app;
 pub mod claude;
 mod conversation;
+mod conversations;
 pub mod keep;
 mod kept;
 mod mcp;
@@ -23,16 +24,19 @@ pub mod messages;
 mod outside;
 mod permissions;
 mod process;
+mod workers;
+pub mod worktree;
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use conversation::Conversation;
+use conversations::Conversations;
 use keep::Keeper;
 use messages::{Ask, Message, Request, Start, What};
 pub use outside::{HakoBots, Over, Said};
 use process::{Output, Processes};
+use workers::{Look, Team};
 
 /// Takes requests, from any thread.
 #[derive(Clone)]
@@ -49,12 +53,13 @@ impl Runner {
         let processes = Processes::default();
         let keeper = Keeper::default();
         let all = All {
-            conversations: HashMap::new(),
-            started: 0,
-            processes: processes.clone(),
-            keeper: keeper.clone(),
-            inputs: inputs.clone(),
-            messages,
+            conversations: Conversations::new(
+                processes.clone(),
+                keeper.clone(),
+                inputs.clone(),
+                messages,
+            ),
+            teams: HashMap::new(),
         };
         thread::spawn(move || all.run(received));
         Runner {
@@ -72,6 +77,9 @@ impl Runner {
 
     /// Stops every Claude Code, and starts none after that.
     fn end(&self) {
+        // First, so that each conversation knows what this cuts off, whatever
+        // Claude Code says on its way out.
+        let _ = self.inputs.send(Input::End);
         self.processes.end();
         self.keeper.keep_all();
     }
@@ -82,100 +90,127 @@ impl Runner {
 /// nothing is told twice or left out.
 enum Input {
     Asked(Request),
+    End,
     /// From the process with this number.
     Came {
         conversation: String,
         process: u64,
         output: Output,
     },
+    /// Whether the folder for a worker is in a git repository, or why it is not
+    /// for a worker.
+    Looked {
+        bot: String,
+        look: Look,
+        found: Result<bool, String>,
+    },
 }
 
 struct All {
-    conversations: HashMap<String, (u64, Conversation)>,
-    /// How many were started, which is the number of the last one.
-    started: u64,
-    processes: Processes,
-    keeper: Keeper,
-    inputs: Sender<Input>,
-    messages: Sender<Message>,
+    conversations: Conversations,
+    /// The Bots, by the names of their conversations.
+    teams: HashMap<String, Team>,
 }
 
 impl All {
     fn run(mut self, inputs: Receiver<Input>) {
         for input in inputs {
-            let (conversation, what) = match input {
+            let conversation = match input {
+                Input::End => {
+                    self.conversations.stop_all();
+                    continue;
+                }
                 Input::Asked(Request { conversation, ask }) => {
-                    let what = self.asked(&conversation, ask);
-                    (conversation, what)
+                    self.asked(&conversation, ask);
+                    conversation
                 }
                 Input::Came {
                     conversation,
                     process,
                     output,
                 } => {
-                    // The last one can still have something to say once the next
-                    // one runs.
-                    let what = self
-                        .conversations
-                        .get_mut(&conversation)
-                        .filter(|(current, _)| *current == process)
-                        .and_then(|(_, at)| at.came(output));
-                    (conversation, what)
+                    if let Some(news) = self.conversations.came(&conversation, process, output)
+                        && let Some((team, worker)) = team_of(&mut self.teams, &conversation)
+                    {
+                        team.hear(&mut self.conversations, worker, news);
+                    }
+                    conversation
+                }
+                Input::Looked { bot, look, found } => {
+                    if let Some(team) = self.teams.get_mut(&bot) {
+                        team.looked(&mut self.conversations, &look, found);
+                    }
+                    bot
                 }
             };
-            if let Some(what) = what {
-                // Nobody may listen just now. It can be asked for again.
-                let _ = self.messages.send(Message { conversation, what });
+            if let Some((team, _)) = team_of(&mut self.teams, &conversation) {
+                team.settle(&mut self.conversations);
             }
         }
     }
 
-    /// Does what was asked, and says what there is to tell at once.
-    fn asked(&mut self, name: &str, ask: Ask) -> Option<What> {
-        if let Ask::Start(start) = ask {
-            return self.start(name, &start);
-        }
-        let Some((_, at)) = self.conversations.get_mut(name) else {
-            return Some(What::NotRunning);
-        };
-        match ask {
-            Ask::Start(_) => None,
-            Ask::Send { line } => (!at.send(line)).then_some(What::NotRunning),
-            Ask::CatchUp { after } => Some(at.catch_up(after)),
+    fn asked(&mut self, name: &str, ask: Ask) {
+        let team = team_of(&mut self.teams, name);
+        let done = match ask {
+            Ask::Start(start) => {
+                self.start(name, start);
+                return;
+            }
+            Ask::Send { line } => match team {
+                Some((team, worker)) => team.send(&mut self.conversations, worker, line),
+                None => self.conversations.send(name, line),
+            },
+            Ask::Stop => {
+                if let Some((team, None)) = team {
+                    team.stop(&mut self.conversations);
+                }
+                self.conversations.stop(name)
+            }
+            Ask::CatchUp { after } => match self.conversations.get(name) {
+                Some(at) => {
+                    self.conversations.tell(name, at.catch_up(after));
+                    true
+                }
+                None => false,
+            },
             Ask::Forget { through } => {
-                at.forget(through);
-                None
+                if let Some(at) = self.conversations.get_mut(name) {
+                    at.forget(through);
+                }
+                true
             }
-            Ask::Stop => (!at.stop()).then_some(What::NotRunning),
+        };
+        if !done {
+            self.conversations.tell(name, What::NotRunning);
         }
     }
 
-    fn start(&mut self, name: &str, start: &Start) -> Option<What> {
-        let (process, at) = self.conversations.entry(name.to_string()).or_default();
-        if at.is_running() {
-            return None;
+    fn start(&mut self, name: &str, start: Start) {
+        if self.conversations.is_running(name) {
+            return;
         }
-        self.started += 1;
-        *process = self.started;
-        let number = self.started;
-        let inputs = self.inputs.clone();
-        let conversation = name.to_string();
-        match self.processes.start(start, move |output| {
-            let _ = inputs.send(Input::Came {
-                conversation: conversation.clone(),
-                process: number,
-                output,
-            });
-        }) {
-            Ok(started) => {
-                at.started(started, start, &self.keeper);
-                None
+        let started = self.conversations.start(name, &start).is_ok();
+        if let Some(workers) = &start.workers {
+            let team = self
+                .teams
+                .entry(name.to_string())
+                .or_insert_with(|| Team::new(name, &start, workers));
+            if started {
+                team.started(&mut self.conversations, start);
             }
-            Err(error) => Some(at.did_not_start(format!(
-                "{} in {}: {error}",
-                start.program.display(),
-                start.folder.display()
-            ))),
         }
     }
+}
+
+/// The Bot that a conversation is of, and the number of the worker when it is
+/// the one of a worker.
+fn team_of<'a>(
+    teams: &'a mut HashMap<String, Team>,
+    conversation: &str,
+) -> Option<(&'a mut Team, Option<u64>)> {
+    let (bot, worker) = match conversation.rsplit_once("/w") {
+        Some((bot, number)) => (bot, Some(number.parse().ok()?)),
+        None => (conversation, None),
+    };
+    teams.get_mut(bot).map(|team| (team, worker))
 }

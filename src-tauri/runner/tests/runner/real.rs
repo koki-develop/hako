@@ -11,19 +11,21 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use hako_runner::messages::{Ask, Event, INITIALIZED, NotStarted, Session, Start};
+use hako_runner::messages::{Ask, Event, INITIALIZED, NotStarted, Session, Start, Worker, Workers};
 use serde_json::{Value, json};
 
-use crate::host::{Host, ID};
+use crate::host::{Host, ID, LIMIT};
+use crate::workers::{Hako, worker};
 
 /// What Claude Code asked the model so far.
 type Asked = Arc<Mutex<Vec<Value>>>;
 
 /// Stands in for the server of Anthropic. When what was said last is
 /// `run <command>` or `leave <command>`, the model has it run that, when it is
-/// `limit`, the plan of the user is used up, and else it says "fine".
+/// `use <tool> <input>`, it uses that, when it is `limit`, the plan of the user is
+/// used up, and else it says "fine".
 fn serve() -> (String, Asked) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -64,7 +66,7 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
     }
 
     let question: Value = serde_json::from_slice(&body).ok()?;
-    if last_said(&question)?.iter().any(|text| text == "limit") {
+    if told(&question)?.iter().any(|told| told == "limit") {
         let error =
             json!({"type": "error", "error": {"type": "rate_limit_error", "message": "used up"}})
                 .to_string();
@@ -80,10 +82,15 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
         return to.write_all(limited.as_bytes()).ok();
     }
     let block = next_block(&question);
-    asked.lock().unwrap().push(question);
-    let (start, delta) = if let Some(input) = &block {
+    // Two answers with one ID would be one to Claude Code.
+    let number = {
+        let mut asked = asked.lock().unwrap();
+        asked.push(question);
+        asked.len()
+    };
+    let (start, delta) = if let Some((name, input)) = &block {
         (
-            json!({"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}}),
+            json!({"type": "tool_use", "id": format!("toolu_{number}"), "name": name, "input": {}}),
             json!({"type": "input_json_delta", "partial_json": input.to_string()}),
         )
     } else {
@@ -99,7 +106,7 @@ fn answer(stream: TcpStream, asked: &Asked) -> Option<()> {
     };
     let events = [
         json!({"type": "message_start", "message": {
-            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude", "content": [],
+            "id": format!("msg_{number}"), "type": "message", "role": "assistant", "model": "claude", "content": [],
             "stop_reason": null, "stop_sequence": null,
             "usage": {"input_tokens": 1, "output_tokens": 1},
         }}),
@@ -143,16 +150,31 @@ fn last_said(question: &Value) -> Option<Vec<String>> {
     )
 }
 
-/// What the model has Bash do next, if anything.
-fn next_block(question: &Value) -> Option<Value> {
-    last_said(question)?.iter().find_map(|text| {
-        let (command, leave) = match text.strip_prefix("run ") {
-            Some(command) => (command, false),
-            None => (text.strip_prefix("leave ")?, true),
-        };
-        Some(json!({
-            "command": command, "description": "test", "run_in_background": leave,
-        }))
+/// What the model is told to do. Claude Code puts a line of its own before what no
+/// person said.
+fn told(question: &Value) -> Option<Vec<String>> {
+    let said = last_said(question)?;
+    let last = said.iter().filter_map(|text| text.lines().last());
+    Some(last.map(String::from).collect())
+}
+
+/// The tool the model uses next, if any.
+fn next_block(question: &Value) -> Option<(String, Value)> {
+    let bash = |command: &str, leave: bool| {
+        let input = json!({"command": command, "description": "test", "run_in_background": leave});
+        ("Bash".to_string(), input)
+    };
+    told(question)?.iter().find_map(|text| {
+        let (how, what) = text.split_once(' ')?;
+        match how {
+            "run" => Some(bash(what, false)),
+            "leave" => Some(bash(what, true)),
+            "use" => {
+                let (tool, input) = what.split_once(' ')?;
+                Some((tool.into(), serde_json::from_str(input).unwrap()))
+            }
+            _ => None,
+        }
     })
 }
 
@@ -227,11 +249,18 @@ fn asks_first_answers_and_remembers_when_it_is_resumed() {
 #[test]
 #[ignore = "needs Claude Code"]
 fn connects_to_the_tools_of_hako_and_says_which_models_there_are() {
-    for (tools, servers) in [(true, 1), (false, 0)] {
+    for (has, servers) in [(true, 1), (false, 0)] {
         let host = Host::new();
         host.write("home/x", "");
         host.ask(Ask::Start(Start {
-            tools,
+            workers: has.then(|| {
+                Box::new(Workers {
+                    arguments: Vec::new(),
+                    logs: host.folder().join("home/.claude/projects"),
+                    worktrees: host.folder().join("worktrees"),
+                    known: Vec::new(),
+                })
+            }),
             ..new(&host)
         }));
         host.say(A, "hello");
@@ -427,4 +456,231 @@ fn stops_what_it_runs_and_says_what_was_cut_off() {
         assert_eq!((ended.cut_off, ended.background), expected, "{ended:?}");
         assert!(!is_alive(&host), "{how}: the command goes on");
     }
+}
+
+/// A Bot whose workers are real too, in the folder `a`, which is in a git
+/// repository when it is to be.
+fn team(in_repository: bool) -> (Hako, Start, Asked) {
+    let host = Hako::new();
+    host.write("home/x", "");
+    let (start, asked) = real(&host, Session::New(ID.into()));
+    host.write("a/claude.sh", &host.read("claude.sh"));
+    if in_repository {
+        let git = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "git init -q && git -c user.name=t -c user.email=t@example.com \\
+                 -c commit.gpgsign=false commit -q --allow-empty -m x",
+            ])
+            .current_dir(host.folder().join("a"))
+            .status();
+        assert!(git.unwrap().success());
+    }
+    let allowed = ["--allowedTools".into(), "Bash".into()];
+    let start = Start {
+        arguments: allowed.to_vec(),
+        workers: Some(Box::new(Workers {
+            arguments: allowed.to_vec(),
+            logs: host.folder().join("home/.claude/projects"),
+            worktrees: host.folder().join("worktrees"),
+            known: Vec::new(),
+        })),
+        ..start
+    };
+    (host, start, asked)
+}
+
+fn starts_worker(host: &Hako, id: &str, prompt: &str) {
+    let task = json!({"title": "t", "folder": host.folder().join("a"), "prompt": prompt});
+    host.say(id, &format!("use mcp__hako__start_worker {task}"));
+}
+
+/// What the model was asked with this in what was said last. What no person said
+/// is only to be seen there.
+fn asked_with(asked: &Asked, part: &str) -> (String, Value) {
+    let since = Instant::now();
+    loop {
+        for question in asked.lock().unwrap().iter() {
+            let said = last_said(question).unwrap().join("\n");
+            if said.contains(part) && question["tools"][0].is_object() {
+                return (said, question["tools"].clone());
+            }
+        }
+        assert!(since.elapsed() < LIMIT, "nothing with {part}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn has(tools: &Value, name: &str) -> bool {
+    let mut tools = tools.as_array().unwrap().iter();
+    tools.any(|tool| tool["name"] == name)
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_a_worker_do_something_and_hears_of_it() {
+    let (host, start, asked) = team(true);
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run touch made");
+
+    let (text, of_bot) = asked_with(&asked, "<worker id=\"w1\"");
+    assert!(
+        text.contains("state=\"done\"") && text.contains("\nfine\n"),
+        "{text}"
+    );
+    let mut parts = text.split(['<', '>']);
+    let log = parts.find(|part| part.ends_with(".jsonl")).unwrap();
+    assert!(std::fs::read_to_string(log).unwrap().contains("touch made"));
+    // The answers to the user and to the worker.
+    host.line("bot", r#""result":"fine""#);
+    host.line("bot", r#""result":"fine""#);
+
+    let is = host.workers(|all| all[0].begun && !all[0].working && !all[0].unread);
+    let apart = is[0].works_in.clone();
+    assert!(apart.join("made").exists() && !host.folder().join("a/made").exists());
+    assert!(has(&of_bot, "AskUserQuestion") && has(&of_bot, "mcp__hako__stop_worker"));
+    let (_, of_worker) = asked_with(&asked, "]\nrun touch made");
+    for tool in ["AskUserQuestion", "ScheduleWakeup", "CronCreate"] {
+        assert!(!has(&of_worker, tool), "{tool}");
+    }
+
+    // It goes on where it was.
+    host.ask_in("bot/w1", Ask::Stop);
+    host.ended("bot/w1");
+    host.say_to("bot/w1", B, "run touch more");
+    asked_with(&asked, "The user wrote to it: run touch more");
+    assert!(apart.join("more").exists());
+    let messages = format!("{:?}", host.messages.borrow());
+    assert!(!messages.contains("can_use_tool"));
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn lets_the_bot_know_of_a_worker_without_an_answer() {
+    let (host, start, asked) = team(false);
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "limit");
+    host.line("bot", r#""result":"fine""#);
+    host.line("bot", r#""num_turns":0"#);
+    host.workers(|all| all[0].begun && !all[0].working && !all[0].unread);
+
+    host.say(B, "hello");
+    let (text, _) = asked_with(&asked, "usage limit");
+    assert!(text.contains("hello"), "{text}");
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn keeps_what_a_worker_said_when_the_bot_is_stopped() {
+    let (host, start, asked) = team(false);
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run sleep 1");
+    host.line("bot", r#""result":"fine""#);
+    host.say(B, "run sleep 60");
+    host.workers(|all| all[0].unread);
+    host.ask(Ask::Send {
+        line: json!({"type": "control_request", "request_id": "1",
+            "request": {"subtype": "interrupt", "cancel_queued": true}})
+        .to_string(),
+    });
+    host.line("bot", r#""num_turns":0"#);
+    host.workers(|all| !all[0].unread);
+
+    // And when it no longer knows of anyone.
+    host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a03", "/clear");
+    host.line("bot", r#""num_turns":0"#);
+    host.line("bot", r#""num_turns":0"#);
+    host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a04", "who is there?");
+    let (text, _) = asked_with(&asked, "cleared the conversation");
+    assert!(
+        text.contains("who is there?") && !text.contains("<worker id"),
+        "{text}"
+    );
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn puts_a_worker_in_the_folder_of_hako_and_keeps_it_from_the_one_of_the_user() {
+    let (host, start, asked) = team(true);
+    host.ask(Ask::Start(start.clone()));
+    starts_worker(&host, A, "run pwd > where");
+    let (told, _) = asked_with(&asked, "<worker id");
+    let is = host.workers(|all| all.iter().all(|is| !is.working && is.begun));
+    let apart = host.folder().join("worktrees/a");
+    assert_eq!(is[0].works_in.parent(), Some(&*apart), "{told}");
+    assert!(is[0].works_in.join("where").exists());
+    assert!(!host.folder().join("a/.claude").exists());
+
+    // Also once it was resumed.
+    host.ask_in("bot/w1", Ask::Stop);
+    host.ended("bot/w1");
+    let file = host.folder().join("a/mine");
+    let write = json!({"file_path": file, "content": "x"});
+    host.say(
+        B,
+        &format!(
+            "use mcp__hako__message_worker {}",
+            json!({"worker": "w1", "message": format!("use Write {write}")})
+        ),
+    );
+    host.line("bot/w1", "isolated in the worktree");
+    assert!(!file.exists());
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_so_when_there_is_no_worktree_to_have() {
+    let (host, start, asked) = team(false);
+    host.write("a/.git/x", "");
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run pwd");
+    asked_with(&asked, "not a git repository");
+}
+
+/// Which is while its worktree is made, too.
+#[test]
+#[ignore = "needs Claude Code"]
+fn hears_of_a_worker_that_was_stopped_before_it_began() {
+    let (host, start, asked) = team(true);
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run sleep 60");
+    host.event("said", "bot/w1", |event| {
+        matches!(event, Event::Said { .. }).then_some(())
+    });
+    let line = json!({"type": "control_request", "request_id": "1",
+        "request": {"subtype": "interrupt", "cancel_queued": true}});
+    let line = line.to_string();
+    host.ask_in("bot/w1", Ask::Send { line });
+    host.line("bot", r#""num_turns":0"#);
+    host.say(B, "how is it?");
+    asked_with(&asked, "stopped by the user");
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_so_when_there_is_no_worker_to_go_on_with() {
+    let (host, start, _) = team(false);
+    let gone = Worker {
+        sessions: vec![B.into()],
+        ..worker(&host, 1)
+    };
+    let start = Start {
+        workers: start.workers.map(|workers| {
+            Box::new(Workers {
+                known: vec![gone],
+                ..*workers
+            })
+        }),
+        ..start
+    };
+    host.ask(Ask::Start(start));
+    host.say(
+        A,
+        r#"use mcp__hako__message_worker {"worker":"w1","message":"go on"}"#,
+    );
+    let line = host.line("bot", "tool_result").to_string();
+    assert!(
+        line.contains("No conversation found") && line.contains("Start another"),
+        "{line}"
+    );
 }
