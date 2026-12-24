@@ -121,8 +121,8 @@ extension Checks {
         func leavesNothing() async throws {
             // The history opens with the first alone, and without the second an action says that
             // it needs it.
-            try Permission.give()
-            defer { try? Permission.forget() }
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
             try FinderPermission.give()
             try await withTestApps(Self.one) { apps in
                 try await apps.start("HakoOf1n1")

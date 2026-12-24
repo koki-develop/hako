@@ -23,13 +23,24 @@ export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
 }
 
 // What a hotkey does, besides bringing an app to the front.
-export type Action = "launcher" | "clipboardHistory";
+export type Action =
+  | "launcher"
+  | "clipboardHistory"
+  | "switcher"
+  | "leftHalf"
+  | "rightHalf"
+  | "topHalf"
+  | "bottomHalf"
+  | "maximized";
 
 // An app a hotkey brings to the front, by the id of its item in the launcher.
 export type AppId = `app:${string}`;
 
 // What the hotkeys read as, such as "⌥ Space", or null for an action without one.
-export type Hotkeys = Record<Action, string | null>;
+// macOS before 26 has no way to switch between windows, so its action is not there.
+export type Hotkeys = Record<Exclude<Action, "switcher">, string | null> & {
+  switcher?: string | null;
+};
 
 // How long the clipboard history keeps what was copied.
 export type Period = "day" | "week" | "month" | "threeMonths";
@@ -98,7 +109,7 @@ export function removeHotkeyOf(action: Action | AppId): Promise<Hotkeys> {
 }
 
 // Something macOS lets Hako do only once the user allows it.
-export type Permission = "controlApps" | "readClipboard" | "controlFinder";
+export type Permission = "controlApps" | "readClipboard" | "controlFinder" | "seeScreen";
 
 export type PermissionState = {
   permission: Permission;

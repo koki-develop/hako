@@ -194,7 +194,8 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                for name in ["一般", "アプリ", "クリップボード履歴", "GitHub", "ログイン時に起動"] {
+                let categories = ["一般", "アプリ", "クリップボード履歴", "ウィンドウ"]
+                for name in categories + ["GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -213,7 +214,8 @@ extension Checks {
                 try await Keyboard.press(.tab)
                 try await waitFocused("ログ Finder に表示", hako, "Tab is pressed")
                 for name in [
-                    "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub", "クリップボード履歴",
+                    "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub", "ウィンドウ",
+                    "クリップボード履歴",
                 ] {
                     try await Keyboard.press(.tab, .maskShift)
                     try await waitFocused(name, hako, "Shift+Tab is pressed")
@@ -221,8 +223,10 @@ extension Checks {
                 try await Keyboard.press(.space)
                 try await SettingsWindow.waitShown(
                     .clipboardHistory, hako, "Space is pressed on it")
-                try await Keyboard.press(.tab)
-                try await waitFocused("GitHub", hako, "Tab is pressed")
+                for name in ["ウィンドウ", "GitHub"] {
+                    try await Keyboard.press(.tab)
+                    try await waitFocused(name, hako, "Tab is pressed")
+                }
                 try await Keyboard.press(.tab)
                 try await wait(
                     for: "Tab goes on to how long the history is kept", in: hako,
@@ -510,6 +514,11 @@ private func firstSetting(
         return (
             try SettingsWindow.textFrame("履歴を開く", in: hako),
             try SettingsWindow.hotkeyFrame(.clipboardHistory, in: hako).insetBy(dx: 8, dy: 5)
+        )
+    case .windows:
+        return (
+            try SettingsWindow.textFrame("左半分", in: hako),
+            try SettingsWindow.hotkeyFrame(.leftHalf, in: hako).insetBy(dx: 8, dy: 5)
         )
     case .apps:
         // In the first row the name is right of the icon, and the hotkey, which no app
