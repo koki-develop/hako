@@ -396,6 +396,7 @@ mod tests {
     use crate::clipboard::files::testing::{DELETED, FOLDER, Fake as Disk, PHOTO, REPORT};
     use crate::clipboard::image::testing::{Fake as Images, image};
     use crate::clipboard::kind::OF_THE_FINDER;
+    use crate::clipboard::message::testing::content;
     use crate::clipboard::message::{Content, Received, receive};
     use crate::testing::Folder;
 
@@ -576,14 +577,6 @@ mod tests {
         }
         let received = receive(&**pipe.0.borrow());
         (received, fake.now.get())
-    }
-
-    fn content(item: usize, form: &str, data: &str) -> Content {
-        Content {
-            item,
-            form: form.to_owned(),
-            data: data.as_bytes().to_owned(),
-        }
     }
 
     fn got(acts: impl IntoIterator<Item = (u64, Act)>) -> (Vec<Content>, Option<End>) {

@@ -194,16 +194,12 @@ fn answer(images: &impl Images, from: impl Read, to: impl Write) -> io::Result<(
 mod tests {
     use std::fs::{self, OpenOptions};
     use std::path::PathBuf;
-    use std::time::Instant;
 
     use super::*;
     use crate::clipboard::history::key::testing::Memory;
     use crate::clipboard::history::{Clip, Kind};
     use crate::clipboard::image::testing::{CMYK, Fake, image};
-    use crate::testing::Folder;
-
-    /// Longer than any of these takes, unless it hangs.
-    const PATIENCE: Duration = Duration::from_secs(20);
+    use crate::testing::{Folder, PATIENCE, another_process, wait};
 
     /// Some time in December 2026.
     const NOW: i64 = 1_797_000_000_000;
@@ -221,17 +217,12 @@ mod tests {
     const HANGS: &str = "hangs";
     const WAITS: &str = "waits";
 
-    /// As the tests of `recorder.rs` do it: this test starts itself again, and
-    /// the pipe it answers through is handed on as another file.
     fn plays(folder: &Folder) -> impl Fn() -> Command + Send + use<> {
         let folder = folder.path().to_owned();
         move || {
-            let mut command = Command::new("sh");
-            command
-                .args(["-c", r#"exec "$0" --exact "$1" 3>&1 1>/dev/null"#])
-                .arg(std::env::current_exe().unwrap())
-                .arg("clipboard::convert::tests::plays_the_process_that_converts")
-                .env(PLAYS, &folder);
+            let mut command =
+                another_process("clipboard::convert::tests::plays_the_process_that_converts");
+            command.env(PLAYS, &folder);
             command
         }
     }
@@ -267,14 +258,6 @@ mod tests {
         }
         say("ends");
         answer(&Fake, &*asked, pipe).unwrap();
-    }
-
-    fn wait(what: &str, done: impl Fn() -> bool) {
-        let started = Instant::now();
-        while !done() {
-            assert!(started.elapsed() < PATIENCE, "{what}");
-            thread::sleep(Duration::from_millis(5));
-        }
     }
 
     fn log(folder: &Folder) -> Vec<String> {

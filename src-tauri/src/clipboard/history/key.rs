@@ -12,9 +12,7 @@ pub struct Key([u8; LENGTH]);
 
 impl Key {
     fn random() -> Result<Key, String> {
-        let mut bytes = [0; LENGTH];
-        getrandom::fill(&mut bytes).map_err(|error| format!("could not make a key: {error}"))?;
-        Ok(Key(bytes))
+        random_bytes().map(Key)
     }
 
     #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
@@ -34,14 +32,24 @@ impl Key {
     /// The key as SQLCipher takes one that is used as it is. Any other text
     /// is a password for it, which it makes a key from.
     pub fn for_sqlcipher(&self) -> String {
-        let mut text = String::from("x'");
-        for byte in self.0 {
-            // Writing to a String does not fail.
-            let _ = write!(text, "{byte:02x}");
-        }
-        text.push('\'');
-        text
+        format!("x'{}'", hex(&self.0))
     }
+}
+
+pub fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).map_err(|error| format!("could not make a key: {error}"))?;
+    Ok(bytes)
+}
+
+/// The bytes in hexadecimal digits.
+pub fn hex(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    for byte in bytes {
+        // Writing to a String does not fail.
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
 }
 
 /// Where the key is kept.
