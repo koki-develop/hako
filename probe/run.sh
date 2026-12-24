@@ -20,6 +20,13 @@ shot() {
     sips -Z 640 -s formatOptions 30 "$w/s.jpg" >/dev/null &&
     echo "=== picture $1 $(base64 -i "$w/s.jpg")"
 }
+# What the main thread waits for.
+where() {
+  local pid
+  pid=$(pgrep -f "$2/Contents/MacOS/prog" | head -1)
+  at_most 10 sample "$pid" 1 -mayDie 2>/dev/null | sed -n '/com.apple.main-thread/,/^    [0-9]* Thread/p' |
+    grep -iE 'pasteboard|WebKit|mach_msg|CFRunLoopServiceMachPort' | cut -c1-200 | head -14
+}
 # Runs the app as one macOS has never seen, which asks when `asks` is yes.
 try() {
   local mode=$1 asks=$2 id app
@@ -44,11 +51,17 @@ PLIST
   at_most 10 open -n "$app" --args "$mode" "$w/$mode-$asks.log"
   sleep 3
   at_most 5 "$p" windows
+  where "$mode-$asks" "$app"
   [[ $mode == timer ]] || at_most 5 "$p" key paste
-  sleep 3
+  for turn in 1 2 3; do
+    sleep 3
+    echo "after $turn: $(at_most 5 "$p" windows)"
+    where "$mode-$asks" "$app"
+    shot "$mode-$asks-$turn"
+    # It allows what is asked, and is nothing to the page.
+    [[ $asks == yes ]] && at_most 5 "$p" key return
+  done
   cat "$w/$mode-$asks.log"
-  at_most 5 "$p" windows
-  shot "$mode-$asks"
   pkill -9 -f "$app"
   at_most 5 "$p" key escape
   sleep 1
@@ -59,10 +72,8 @@ measure() {
   touch "$w/a.txt" "$w/b.png"
   try page yes
   try menu yes
-  try late yes
   try timer yes
   try page no
-  try timer no
   part "end"
 }
 

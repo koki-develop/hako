@@ -30,7 +30,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler {
   }
 
   func say(_ text: String) {
-    log.write(Data("\(text)\n".utf8))
+    let at = String(format: "%.2f", ProcessInfo.processInfo.systemUptime)
+    log.write(Data("\(at) \(text)\n".utf8))
   }
 
   func behavior() -> String {
@@ -91,7 +92,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler {
     }
   }
 
-  @objc func own() { read("own menu item") }
+  @objc func own() {
+    read("own menu item")
+    page.window!.makeFirstResponder(page)
+    NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self)
+    say("own menu item: gave it to the page")
+  }
 
   func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
     say("the page saw: \(message.body)")
@@ -110,11 +116,12 @@ case "copy":
   print("copied: \(NSPasteboard.general.writeObjects(urls)), access here \(NSPasteboard.general.accessBehavior.rawValue)")
   sleep(1)
 case "key":
-  // ⌘V, or Escape.
+  // ⌘V, Escape or Return.
   let isPaste = args[1] == "paste"
+  let other: CGKeyCode = args[1] == "return" ? 36 : 53
   let source = CGEventSource(stateID: .hidSystemState)
   for down in [true, false] {
-    let event = CGEvent(keyboardEventSource: source, virtualKey: isPaste ? 9 : 53, keyDown: down)!
+    let event = CGEvent(keyboardEventSource: source, virtualKey: isPaste ? 9 : other, keyDown: down)!
     event.flags = isPaste ? .maskCommand : []
     event.post(tap: .cghidEventTap)
     usleep(60_000)
