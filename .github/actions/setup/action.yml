@@ -15,9 +15,3 @@ runs:
     # own would save one too, in the room of the Rust caches.
     - run: bun install --frozen-lockfile
       shell: bash
-      env:
-        # A download that gets no answer is asked for again after some 10
-        # seconds, up to five times. Without this bun waits for minutes each
-        # time. When no connection opens at all, it still waits until the system
-        # gives up on that, and asks again then.
-        BUN_CONFIG_HTTP_IDLE_TIMEOUT: 10
