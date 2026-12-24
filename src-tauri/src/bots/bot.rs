@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hako_runner::messages::Worker;
+use hako_runner::messages::{Choice, Worker};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
@@ -37,6 +37,9 @@ pub struct Bot {
     /// As Hako Bots last told of them.
     #[serde(default)]
     pub workers: Vec<Worker>,
+    /// The model and the effort that the user chose.
+    #[serde(default)]
+    pub runs: Choice,
     /// What another part of Hako, or a newer Hako, has in the file.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -135,6 +138,7 @@ impl Bots {
             sessions: Vec::new(),
             unread: false,
             workers: Vec::new(),
+            runs: Choice::default(),
             rest: Map::new(),
         };
         fs::create_dir_all(self.folder(&bot.id))?;
@@ -293,7 +297,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "others": [{"name": "w1"}], "later": null,
+                "workers": [], "runs": {"model": null, "effort": null}, "others": [{"name": "w1"}], "later": null,
             })
         );
     }

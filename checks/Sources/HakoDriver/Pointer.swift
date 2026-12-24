@@ -27,23 +27,16 @@ public enum Pointer {
         return released
     }
 
-    /// Only to look: drags from one point to the other.
+    /// Presses at one point and lets go at the other, as to select what is between.
     public static func drag(from: CGPoint, to: CGPoint) async throws {
         try await move(to: from)
-        func press(_ type: CGEventType, _ point: CGPoint) async throws {
-            let event = mouse(type, point)
-            event?.setIntegerValueField(.mouseEventClickState, value: 1)
-            try await post(event)
+        try await post(mouse(.leftMouseDown, from))
+        for part in [0.25, 0.5, 0.75, 1] {
+            let point = CGPoint(
+                x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)
+            try await post(mouse(.leftMouseDragged, point))
         }
-        try await press(.leftMouseDown, from)
-        for step in 1...5 {
-            let part = Double(step) / 5
-            try await press(
-                .leftMouseDragged,
-                CGPoint(
-                    x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
-        }
-        try await press(.leftMouseUp, to)
+        try await post(mouse(.leftMouseUp, to))
     }
 
     /// Clicks twice, and says of the second click that it is one, as macOS does

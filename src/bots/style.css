@@ -188,7 +188,7 @@ aside {
 
 main {
   /* How wide a scroll bar is that always shows, which does not fade out. */
-  --scroller: 16px;
+  --scroller: 11px;
   position: relative;
   container-type: inline-size;
   flex: 1;
@@ -631,6 +631,7 @@ button.line:hover {
 
 .scroller {
   overflow: auto;
+  scrollbar-width: thin;
 }
 
 .scroller[data-from="end"] {
@@ -1192,8 +1193,4 @@ main[data-empty="true"] .composer::before {
 .send:disabled {
   background: color-mix(in srgb, var(--ink) 13%, transparent);
   color: color-mix(in srgb, var(--ink) 50%, transparent);
-}
-
-#root:has(.bot[aria-current="true"] .bot-mark[style*="232, 89, 12"]) {
-  -webkit-font-smoothing: antialiased;
 }

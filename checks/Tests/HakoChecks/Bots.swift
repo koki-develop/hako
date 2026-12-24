@@ -89,8 +89,9 @@ private func opensWhatWasDone(_ hako: Hako) async throws {
     try await waitText("three", hako, "it shows what changed")
     let first = try BotsWindow.textFrame("one", in: hako)
     let last = try BotsWindow.textFrame("three", in: hako)
-    try await Pointer.click(at: CGPoint(x: first.minX + 1, y: first.midY))
-    try await Pointer.click(at: CGPoint(x: last.maxX + 20, y: last.midY), .maskShift)
+    try await Pointer.drag(
+        from: CGPoint(x: first.minX + 1, y: first.midY),
+        to: CGPoint(x: last.maxX + 20, y: last.midY))
     NSPasteboard.general.clearContents()
     try await Keyboard.press(.c, .maskCommand)
     // Without the numbers and the signs of the lines.

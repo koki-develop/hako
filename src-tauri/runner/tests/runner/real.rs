@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use hako_runner::messages::{Ask, Event, INITIALIZED, NotStarted, Session, Start, Worker, Workers};
+use hako_runner::messages::{
+    Ask, Choice, Event, INITIALIZED, NotStarted, Session, Start, Worker, Workers,
+};
 use serde_json::{Value, json};
 
 use crate::host::{Host, ID, LIMIT};
@@ -683,4 +685,128 @@ fn says_so_when_there_is_no_worker_to_go_on_with() {
         line.contains("No conversation found") && line.contains("Start another"),
         "{line}"
     );
+}
+
+/// The next time that it says what it runs with.
+fn runs(host: &Host) -> (String, Option<String>) {
+    loop {
+        match host.happens().event {
+            Event::Runs { model, effort } => return (model, effort),
+            Event::Started | Event::Output { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// What the model was asked with last, when this was said.
+fn asked_as(asked: &Asked, said: &str) -> (String, Option<String>) {
+    let asked = asked.lock().unwrap();
+    let question = asked
+        .iter()
+        .rfind(|question| told(question).unwrap().iter().any(|told| told == said))
+        .unwrap();
+    let text = |value: &Value| value.as_str().map(String::from);
+    (
+        text(&question["model"]).unwrap(),
+        text(&question["output_config"]["effort"]),
+    )
+}
+
+const C: &str = "0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a03";
+
+/// It goes by the settings as they are now, just as a new conversation does, also
+/// after it had something else. Claude Code itself does neither.
+#[test]
+#[ignore = "needs Claude Code"]
+fn runs_with_what_the_settings_say_unless_something_was_chosen() {
+    for settings in [
+        json!({}),
+        json!({"model": "opus", "effortLevel": "low"}),
+        json!({"model": "opus", "modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}),
+        json!({"model": "opus", "env": {"ANTHROPIC_MODEL": "haiku"}}),
+        json!({"env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"}}),
+    ] {
+        let host = Host::new();
+        host.write("home/.claude/settings.json", &settings.to_string());
+        let (start, asked) = real(&host, Session::New(ID.into()));
+        host.ask(Ask::Start(start));
+        let expected = runs(&host);
+        host.say(A, "one");
+        host.line_with(r#""state":"idle""#);
+        assert_eq!(asked_as(&asked, "one"), expected, "{settings}");
+
+        let chosen = Choice {
+            model: Some("sonnet".into()),
+            effort: Some("max".into()),
+        };
+        host.ask(Ask::Choose(chosen));
+        host.say(B, "two");
+        host.line_with(r#""state":"idle""#);
+        let (model, effort) = asked_as(&asked, "two");
+        assert!(model.contains("sonnet"), "{model}");
+        let fixed = settings["env"]["CLAUDE_CODE_EFFORT_LEVEL"].as_str();
+        assert_eq!(effort.as_deref(), Some(fixed.unwrap_or("max")));
+        host.ask(Ask::Choose(Choice::default()));
+        host.say(C, "three");
+        host.line_with(r#""state":"idle""#);
+        assert_eq!(asked_as(&asked, "three"), expected, "{settings}");
+
+        // The conversation has another model than the settings.
+        host.ask(Ask::Choose(Choice {
+            model: Some("sonnet".into()),
+            effort: None,
+        }));
+        host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a04", "four");
+        host.line_with(r#""state":"idle""#);
+        host.ask(Ask::Stop);
+        host.end();
+        let (start, asked) = real(&host, Session::Resume(ID.into()));
+        host.ask(Ask::Start(start));
+        host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a05", "five");
+        assert_eq!(runs(&host), expected, "{settings}");
+        host.line_with(r#""state":"idle""#);
+        assert_eq!(asked_as(&asked, "five"), expected, "{settings}");
+        let all = format!("{:?}", host.catch_up(0).kept);
+        assert!(!all.contains("hako-runner-runs"), "{all}");
+    }
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn starts_with_what_was_chosen_and_changes_it_in_the_middle_of_an_answer() {
+    let host = Host::new();
+    host.write("home/x", "");
+    let (start, asked) = real(&host, Session::New(ID.into()));
+    host.ask(Ask::Start(Start {
+        runs: Choice {
+            model: Some("opus".into()),
+            effort: Some("max".into()),
+        },
+        arguments: vec!["--allowedTools".into(), "Bash".into()],
+        ..start
+    }));
+    let (model, effort) = runs(&host);
+    assert!(model.contains("opus") && effort.as_deref() == Some("max"));
+    host.say(A, "run sleep 1");
+    host.line_with(r#""tool_use""#);
+
+    // It goes on answering, whatever became of its settings.
+    host.write("home/.claude/settings.json", "{");
+    host.ask(Ask::Choose(Choice {
+        model: Some("haiku".into()),
+        effort: Some("max".into()),
+    }));
+    assert!(runs(&host).0.contains("haiku"));
+    host.line_with(r#""state":"idle""#);
+    let asked = asked.lock().unwrap();
+    assert!(
+        asked.last().unwrap()["model"]
+            .as_str()
+            .unwrap()
+            .contains("haiku")
+    );
+    drop(asked);
+
+    host.say(B, "/model sonnet");
+    assert!(runs(&host).0.contains("sonnet"));
 }
