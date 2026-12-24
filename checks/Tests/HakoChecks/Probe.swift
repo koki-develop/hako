@@ -536,14 +536,6 @@ private func checkWindows(_ hako: Hako) async throws {
     say("ok: the hotkeys move a window and go to another one")
 }
 
-private func png() throws -> Data {
-    let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8,
-        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-        bytesPerRow: 0, bitsPerPixel: 0)
-    return try #require(bitmap?.representation(using: .png, properties: [:]))
-}
-
 /// Copies two texts, an image and a file, in this order.
 private func copyAll() async throws {
     try await copy(oldText)
