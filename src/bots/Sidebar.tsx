@@ -127,7 +127,9 @@ export function Sidebar(props: SidebarProps) {
         <Question
           fact={`「${deleted.name}」を削除しますか？`}
           question={`会話と記憶が消えます。元に戻せません。${
-            deleted.workers.some(({ runs }) => runs) ? "\n動いているワーカーも止まります。" : ""
+            deleted.workers.some(({ runs, asks }) => runs || asks)
+              ? "\n動いているワーカーも止まります。"
+              : ""
           }`}
           action="削除"
           onAct={() => {

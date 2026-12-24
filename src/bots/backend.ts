@@ -27,6 +27,8 @@ export type WorkerRow = {
   // Also while only a command that it left running still runs.
   runs: boolean;
   atWork: boolean;
+  // Whether it waits for an answer.
+  asks: boolean;
 };
 
 // The ID of the Bot that has the worker with this ID, or that has it itself.

@@ -15,6 +15,7 @@ use hako_runner::messages::{Ask, Choice, Event, Numbered, Worker};
 use serde::Serialize;
 
 use super::super::conversation::{Change, Conversation};
+use super::super::waiting::Text;
 use super::super::words;
 use super::{All, Bot, Now, Runs, Stage, Talk, Talks, WorkerAsks};
 
@@ -30,6 +31,8 @@ pub struct WorkerRow {
     pub runs: bool,
     /// Whether it answers.
     pub at_work: bool,
+    /// Whether it waits for an answer.
+    pub asks: bool,
 }
 
 pub struct Hand {
@@ -40,6 +43,9 @@ pub struct Hand {
     /// What the Bot said to it and Claude Code may not have kept yet. What it never gets
     /// to is not in here: Hako Bots tells the Bot so.
     heard: Vec<Heard>,
+    /// Whether what Claude Code keeps could not be read, so that there is no conversation
+    /// to say something in.
+    pub is_unread: bool,
     /// What Claude Code keeps, while Hako Bots is asked for the rest.
     loading: Option<Conversation>,
 }
@@ -47,6 +53,8 @@ pub struct Hand {
 struct Heard {
     id: String,
     text: String,
+    /// Whether it is in the conversation before the worker gets to it.
+    shown: bool,
     begun: bool,
 }
 
@@ -111,6 +119,7 @@ pub fn rows(workers: &[(&str, &Hand, &Talk)]) -> Vec<WorkerRow> {
             title: hand.is.title.clone(),
             runs: talk.asks.is_empty() && (hand.is.working || talk.is_at_work()),
             at_work: talk.asks.is_empty() && talk.is_at_work(),
+            asks: !talk.asks.is_empty(),
         })
         .collect()
 }
@@ -124,6 +133,7 @@ pub fn rows_before(bot: &str, workers: &[Worker]) -> Vec<WorkerRow> {
             title: worker.title.clone(),
             runs: false,
             at_work: false,
+            asks: false,
         })
         .collect()
 }
@@ -167,6 +177,7 @@ impl Talk {
             },
             running: false,
             heard: Vec::new(),
+            is_unread: false,
             loading: None,
         });
         (id, talk)
@@ -182,6 +193,7 @@ impl Talk {
     pub fn close(&mut self) {
         if let Some(hand) = &mut self.worker {
             hand.loading = None;
+            hand.is_unread = false;
             self.conversation = None;
         }
     }
@@ -196,16 +208,26 @@ impl Talk {
         }
     }
 
+    /// Whether it is to get to something that the Bot said.
+    pub fn is_told(&self) -> bool {
+        let mut heard = self.worker.iter().flat_map(|hand| &hand.heard);
+        heard.any(|heard| !heard.begun)
+    }
+
     /// The Bot said something to its worker. It is shown once the worker gets to it.
     pub fn told(&mut self, id: String, text: String) -> Vec<Change> {
-        let is_next = !self.is_at_work();
+        let is_next = !self.has_next();
         let Some(hand) = &mut self.worker else {
             return Vec::new();
         };
         let conversation = self.conversation.as_mut().filter(|_| is_next);
         let changes = conversation.map(|conversation| conversation.tell(&id, &text));
-        let begun = false;
-        hand.heard.push(Heard { id, text, begun });
+        hand.heard.push(Heard {
+            id,
+            text,
+            shown: is_next,
+            begun: false,
+        });
         changes.unwrap_or_default()
     }
 
@@ -236,23 +258,23 @@ impl Talk {
         conversation.map_or(Vec::new(), |conversation| conversation.unsay(&ids))
     }
 
-    /// Nobody is there to talk to any more. What it did not read stays in the conversation, and
-    /// Hako Bots tells the Bot of it.
+    /// Nobody is there to talk to any more. What it did not read stays in the conversation, as
+    /// Hako Bots tells the Bot of it, and the user gets back what Hako Bots does not have.
     pub fn end(&mut self) -> Vec<Change> {
         self.unanswered = self.unanswered();
         self.asks.clear();
-        let unread = self.waiting.show_all();
-        let changes = unread
-            .iter()
-            .flat_map(|text| self.says(&text.id, &text.parts));
-        changes.collect()
+        let (unread, back) = self.waiting.end();
+        let mut changes = self.get_back(back);
+        for Text { id, parts } in unread {
+            changes.extend(self.says(&id, &parts));
+        }
+        changes
     }
 
     /// Has the conversation, with what came after what Claude Code kept. That is only
     /// for the conversation: what there is to answer is known already, and can have been
     /// answered since. Whether there is something to show now.
     fn load(&mut self, kept: Vec<Numbered>) -> bool {
-        let is_next = !self.is_at_work();
         let Some(hand) = &mut self.worker else {
             return false;
         };
@@ -275,7 +297,11 @@ impl Talk {
         for text in self.waiting.shown() {
             conversation.say(&text.id, &text.parts);
         }
-        for heard in hand.heard.iter().filter(|heard| is_next && !heard.begun) {
+        for heard in hand
+            .heard
+            .iter()
+            .filter(|heard| heard.shown && !heard.begun)
+        {
             conversation.tell(&heard.id, &heard.text);
         }
         if !self.busy {
@@ -309,6 +335,7 @@ impl Talks {
             if is_open && talk.conversation.is_none() {
                 if let Some(hand) = &mut talk.worker {
                     hand.loading = Some(kept);
+                    hand.is_unread = false;
                 }
                 is_asked = runs;
                 if runs {
@@ -356,6 +383,24 @@ impl Talks {
             });
         }
         self.write(bot, |bot| bot.workers = workers.to_vec());
+    }
+
+    /// The Bot did not start. What keeps it from that does so with its workers too, and
+    /// those that have nothing to do yet are started again together with it.
+    pub(super) fn start_with_bot(&self, all: &mut All, bot: &str) {
+        let trouble = all.talks.get(bot).and_then(|talk| talk.failure.clone());
+        for id in with(bot, &all.talks) {
+            self.change(all, &id, |talk, _| {
+                let is_at_rest = talk.stage == Stage::On && !talk.is_at_work();
+                let hand = talk.worker.as_ref().filter(|_| is_at_rest);
+                match hand {
+                    Some(hand) if !(hand.running || hand.is.working || talk.failure.is_some()) => {
+                        talk.off(trouble.clone())
+                    }
+                    _ => Vec::new(),
+                }
+            });
+        }
     }
 
     /// What there is to choose is the same for the workers, which can all be at rest.

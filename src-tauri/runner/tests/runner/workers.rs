@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fs;
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::symlink;
 use std::time::{Duration, Instant};
@@ -1014,7 +1015,13 @@ fn goes_on_with_a_worker_that_does_not_run() {
         for w in w3 w2 w1; do calls message_worker "{{\"worker\":\"$w\",\"message\":\"go on\"}}"; done
         answers ok; {LISTENS}"#
     );
-    let known = vec![worker(&host, 1), gone, never];
+    // It is there, but cannot be looked into.
+    let closed = Worker {
+        works_in: host.folder().join("closed"),
+        ..worker(&host, 4)
+    };
+    fs::write(&closed.works_in, "").unwrap();
+    let known = vec![worker(&host, 1), gone, never, closed];
     host.ask(Ask::Start(bot(&host, &script, known)));
     host.say("u1", "go");
 
@@ -1042,6 +1049,12 @@ fn goes_on_with_a_worker_that_does_not_run() {
         _ => None,
     });
     assert!(why.contains("gone"), "{why}");
+    host.say_to("bot/w4", "u4", "from me");
+    let why = host.event("bot/w4", "bot/w4", |event| match event {
+        Event::NotStarted(NotStarted::Other(why)) => Some(why.clone()),
+        _ => None,
+    });
+    assert!(why.contains("closed"), "{why}");
     assert!(host.workers(|_| true)[0].worked >= 5000);
 }
 
@@ -1465,6 +1478,26 @@ fn knows_what_the_end_of_all_cut_off() {
             assert!(all[0].working || all[0].cut_off, "{all:?}");
         }
     }
+}
+
+#[test]
+fn tells_of_a_worker_before_what_is_said_to_it() {
+    let host = Hako::with(&[("a", ECHO)], "answers ok");
+    let mut is_known = false;
+    loop {
+        let Said::Message(message) = host.said() else {
+            continue;
+        };
+        let What::Happened(numbered) = message.what else {
+            continue;
+        };
+        match numbered.event {
+            Event::Workers(all) => is_known = all[0].working,
+            Event::Said { .. } if message.conversation == "bot/w1" => break,
+            _ => {}
+        }
+    }
+    assert!(is_known);
 }
 
 /// By Hako, and not by its Bot.

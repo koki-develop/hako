@@ -1545,13 +1545,13 @@ const dialog = () => screen.queryByRole("alertdialog");
 test("asks before it deletes a Bot, and opens the one below or above", async () => {
   begin.rows = [
     row("a", "Hako"),
-    row("b", "ghasec", { workers: [{ ...TESTS, id: "b/w1" }] }),
+    row("b", "ghasec", { workers: [{ ...TESTS, id: "b/w1", runs: false, asks: true }] }),
     row("d", "ブログ"),
   ];
   begin.open = "b";
   kept.d = [];
   await start();
-  await menuOf(/ghasec動作中/, "削除…");
+  await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain("動いているワーカーも止まります。");
   // Return is for no button, and Escape does not stop the Bot too.
@@ -1562,7 +1562,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   expect(callsOf("stop_bot")).toEqual([]);
   expect(document.activeElement).toBe(box("ghasec"));
 
-  await menuOf(/ghasec動作中/, "削除…");
+  await menuOf(/ghasec停止中/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await settle();
   expect(callsOf("delete_bot")).toEqual([{ id: "b" }]);
@@ -2067,6 +2067,7 @@ const worker = (number: number, title: string, more: Partial<WorkerRow> = {}): W
   title,
   runs: false,
   atWork: false,
+  asks: false,
   ...more,
 });
 const LOGIN = worker(1, "ログインを直す");
