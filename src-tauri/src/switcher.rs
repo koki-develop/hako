@@ -210,12 +210,17 @@ fn ask_before_pictures(app: &AppHandle) {
         question::Do::Forget => keep_asked(false),
         question::Do::Ask => {
             let app = app.clone();
-            platform::try_taking(move |tried| match tried {
-                Ok(()) => on_main_thread(&app, |_| keep_asked(true)),
-                // It is tried again when Hako next starts.
-                Err(failed) => {
-                    log::error!("macOS took no first picture of the screen: {failed:?}");
-                }
+            platform::try_taking(move |tried| {
+                on_main_thread(&app, move |app| {
+                    now(app).question.came();
+                    match tried {
+                        Ok(()) => keep_asked(true),
+                        // It is tried again when Hako next starts.
+                        Err(failed) => {
+                            log::error!("macOS took no first picture of the screen: {failed:?}");
+                        }
+                    }
+                });
             });
         }
     }
@@ -312,6 +317,10 @@ pub fn open_from_launcher(app: &AppHandle) {
 fn press_key(app: &AppHandle, hotkey: Hotkey, key: Key) {
     if now(app).works.is_none() {
         // What macOS did not give for it is in the record.
+        return;
+    }
+    if now(app).question.holds_back() {
+        log::info!("macOS asks about pictures of the screen, and no list opens under it");
         return;
     }
     let display = displays::place(app, placement::under);

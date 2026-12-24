@@ -27,6 +27,12 @@ public enum Permission: String, CaseIterable, Sendable {
         (try? Desktop.alerts())?.contains("private window picker") ?? false
     }
 
+    public static func waitAskingAboutPictures(_ hako: Hako, _ what: String) async throws {
+        try await wait(for: what, in: hako, seen: (try? Desktop.alerts()) ?? "?") {
+            isAskingAboutPictures()
+        }
+    }
+
     public static func allowPictures() throws {
         try Desktop.press("Allow")
     }

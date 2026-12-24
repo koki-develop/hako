@@ -250,7 +250,7 @@ fn image(pixels: &CVPixelBuffer) -> Option<CFRetained<CGImage>> {
         CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0,
     );
     // SAFETY: 8 bits for each of four colours, in the order asked for in
-    // `Takeable::take`, and no pointer to values to decode with.
+    // `take`, and no pointer to values to decode with.
     unsafe {
         CGImage::new(
             width,
