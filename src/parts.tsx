@@ -24,11 +24,13 @@ export function Buttons({ children }: { children: ReactNode }) {
 type ButtonProps = {
   // The one Return presses too, wherever the keyboard is but on another button.
   main?: boolean;
+  // The answer there is already, which gets a check mark.
+  chosen?: boolean;
   onPress: () => void;
   children: ReactNode;
 };
 
-export function Button({ main = false, onPress, children }: ButtonProps) {
+export function Button({ main = false, chosen = false, onPress, children }: ButtonProps) {
   const press = useRef(onPress);
   useEffect(() => {
     press.current = onPress;
@@ -48,13 +50,19 @@ export function Button({ main = false, onPress, children }: ButtonProps) {
   return (
     <button
       type="button"
-      className={main ? "main" : undefined}
+      className={[main && "main", chosen && "chosen"].filter(Boolean).join(" ") || undefined}
+      aria-current={chosen || undefined}
       // The second click of a double click is for the screen before, whose
       // buttons are in the same place.
       onClick={(event) => {
         if (event.detail < 2) onPress();
       }}
     >
+      {chosen && (
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M2.5 7.5l3 3l6-7" />
+        </svg>
+      )}
       {children}
     </button>
   );

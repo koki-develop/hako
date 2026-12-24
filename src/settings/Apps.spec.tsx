@@ -5,10 +5,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { AppId, Hotkeys, How, InUse } from "../backend";
+import { firstHotkeys } from "../testing";
 import Apps from "./Apps";
 import type { AppRow } from "./backend";
-
-const hotkeys: Hotkeys = { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" };
 
 let calls: { command: string; args: Record<string, unknown> }[];
 // What Rust has for what is typed. A test can hand back a promise to decide when it
@@ -39,6 +38,7 @@ beforeEach(() => {
       if (command === "search_app_hotkeys") {
         return { rows: await find((args as { query: string }).query), complete };
       }
+      if (command === "remove_hotkey_of") return firstHotkeys;
       if (command !== "choose_hotkey") return;
       const { inUse } = args as { inUse: Channel<InUse> };
       refuse = (told) => act(() => inUse.onmessage(told));
@@ -48,7 +48,7 @@ beforeEach(() => {
           await settle();
         };
         end = async (how = "chosen") => {
-          resolve({ how, hotkeys });
+          resolve({ how, hotkeys: firstHotkeys });
           await settle();
         };
       });
@@ -138,7 +138,7 @@ function callsOf(command: string): Record<string, unknown>[] {
 
 function waiting(): string[] {
   return rows()
-    .filter((one) => one.textContent!.includes("キーを押してください"))
+    .filter((one) => one.textContent!.includes("キーを入力"))
     .map((one) => one.querySelector(".app-name")!.textContent!);
 }
 
@@ -174,7 +174,7 @@ test("a row pressed waits for the keys, and shows the hotkey they became", async
   find = () => [app("Slack", "⌥ S"), app("Zoom"), app("Safari", "⌥ F")];
   await end();
   expect(listed()).toEqual(["Safari⌥ F", "Slack⌥ S", "Zoomなし"]);
-  expect(hotkeysChosen).toHaveBeenCalledWith(hotkeys);
+  expect(hotkeysChosen).toHaveBeenCalledWith(firstHotkeys);
   expect(document.activeElement).toBe(button("Safari"));
 });
 
@@ -189,6 +189,32 @@ test("the hotkey there was does not show again between the two", async () => {
   await settle();
   expect(listed()).toEqual(["Safari⌥ F"]);
 });
+
+// Rust says that the items changed as the hotkey does, before or after its answer.
+test.each(["before", "after"])(
+  "nor does it when the apps are listed again just %s choosing ends",
+  async (when) => {
+    await start();
+    press(button("Safari"));
+    const answers: ((rows: AppRow[]) => void)[] = [];
+    find = () => new Promise((resolve) => answers.push(resolve));
+    const change = async () => {
+      await act(() => emit("items-changed"));
+      await settle();
+    };
+    if (when === "before") await change();
+    await end();
+    if (when === "after") await change();
+    expect(answers).toHaveLength(2);
+
+    answers[0]([app("Safari", "⌥ F")]);
+    await settle();
+    expect(waiting()).toEqual(["Safari"]);
+    answers[1]([app("Safari", "⌥ F")]);
+    await settle();
+    expect(listed()).toEqual(["Safari⌥ F"]);
+  },
+);
 
 test("the row that waits goes on when it is pressed again, anywhere on it", async () => {
   await start();
@@ -240,7 +266,7 @@ test("keys the launcher has cannot be taken", async () => {
 test("a hotkey is removed while its row waits, and only one there is", async () => {
   await start();
   press(button("Safari"));
-  expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
+  expect(within(row("Safari")).queryByRole("button", { name: "なしにする" })).toBeNull();
   await end("stopped");
 
   press(button("Slack"));
@@ -254,6 +280,18 @@ test("a hotkey is removed while its row waits, and only one there is", async () 
   expect(waiting()).toEqual([]);
 });
 
+test("a hotkey is removed without its row waiting", async () => {
+  await start();
+  find = () => [app("Safari"), app("Slack"), app("Zoom")];
+  press(within(row("Slack")).getByRole("button", { name: "なしにする" }));
+  await settle();
+  expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Slack") }]);
+  expect(callsOf("choose_hotkey")).toHaveLength(0);
+  expect(listed()).toEqual(["Safariなし", "Slackなし", "Zoomなし"]);
+  expect(hotkeysChosen).toHaveBeenCalledWith(firstHotkeys);
+  expect(document.activeElement).toBe(button("Slack"));
+});
+
 test("an app that is gone says so, and can only lose its hotkey, with which its row goes", async () => {
   find = () => [app("Safari"), app("Slack", "⌥ S"), gone("Zoom", "⌥ Z")];
   await start();
@@ -265,9 +303,20 @@ test("an app that is gone says so, and can only lose its hotkey, with which its 
   find = () => [app("Safari"), app("Slack", "⌥ S")];
   press(within(row("Zoom")).getByRole("button", { name: "なしにする" }));
   await settle();
-  expect(callsOf("remove_app_hotkey")).toEqual([{ id: idOf("Zoom") }]);
+  expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Zoom") }]);
   expect(listed()).toEqual(["Safariなし", "Slack⌥ S"]);
   expect(document.activeElement).toBe(search());
+});
+
+test("a double click on the button of an app that is gone leaves the hotkey of the next", async () => {
+  find = () => [gone("Figma", "⌥ F"), app("Slack", "⌥ S")];
+  await start();
+  find = () => [app("Slack", "⌥ S")];
+  press(within(row("Figma")).getByRole("button", { name: "なしにする" }));
+  await settle();
+  // The row of the next app is where the first click was.
+  fireEvent.click(within(row("Slack")).getByRole("button", { name: "なしにする" }), { detail: 2 });
+  expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Figma") }]);
 });
 
 test("apps that come and go while it is open leave the list by name, and scroll nothing", async () => {

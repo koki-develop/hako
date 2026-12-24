@@ -22,13 +22,15 @@ public enum Key: CGKeyCode, Sendable {
     case delete = 51
     case escape = 53
     case f5 = 96
+    case left = 123
+    case right = 124
     case down = 125
     case up = 126
 
     /// What macOS says is held with the key whether it is or not: fn.
     var always: CGEventFlags {
         switch self {
-        case .f5, .down, .up: .maskSecondaryFn
+        case .f5, .left, .right, .down, .up: .maskSecondaryFn
         default: []
         }
     }
