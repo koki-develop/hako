@@ -82,6 +82,12 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
     }
 }
 
+/// PROBE: now, later, none or webkit.
+pub fn probe() -> &'static str {
+    static WAY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    WAY.get_or_init(|| std::env::var("HAKO_PROBE").unwrap_or_else(|_| "now".to_owned()))
+}
+
 pub fn run() {
     // Before anything of an app: this process is there to read the clipboard, to
     // convert an image from it, or to look for files.
@@ -217,6 +223,10 @@ pub fn run() {
             let app = app.handle();
             // First, so that what follows is recorded.
             logging::start(app);
+            // Where Tauri makes the windows by itself, right before this.
+            if matches!(probe(), "now" | "webkit") {
+                toast::make(app);
+            }
             let at_login = autostart::launched_at_login(std::env::args());
             log::info!(
                 "Hako {} started (commit {}, at login: {at_login})",
@@ -250,7 +260,9 @@ pub fn run() {
             items::refresh(app);
             launcher::finish(app);
             switcher::start(app);
-            toast::finish(app);
+            if matches!(probe(), "now" | "webkit") {
+                toast::finish(app);
+            }
             // The welcome has the hotkeys listened for once it asks for one.
             let welcomed = shown == Shown::Welcome && welcome::open(app);
             if !welcomed {

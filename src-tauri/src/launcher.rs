@@ -372,8 +372,17 @@ pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
     if let Err(error) = place(&app) {
         log::error!("failed to place the launcher: {error}");
     }
+    PANEL.probe_occlusion(state.started);
     if let Err(error) = PANEL.show_unseen() {
         log::error!("failed to show the launcher out of sight: {error}");
+    }
+    if crate::probe() == "webkit" {
+        let handle = app.clone();
+        if let Some(window) = app.get_webview_window(WINDOW_LABEL)
+            && let Err(error) = windows::once_drawn(&window, move || drawn(&handle, true))
+        {
+            log::error!("PROBE failed to wait for the page to draw: {error}");
+        }
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, DRAW_EVENT, ()) {
         log::error!("failed to ask the webview to draw: {error}");
@@ -389,9 +398,16 @@ pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
     });
 }
 
+/// PROBE.
+pub fn probe_at(app: &AppHandle, what: &str) {
+    let at = app.state::<State>().started.elapsed().as_millis();
+    log::info!("PROBE {what}, at {at} ms");
+}
+
 /// The page has drawn out of sight, which it says after two frames.
 #[tauri::command]
-pub fn launcher_drawn(app: AppHandle) {
+pub fn launcher_drawn(app: AppHandle, probe: String) {
+    probe_at(&app, &format!("frames: {probe}"));
     drawn(&app, true);
 }
 
@@ -418,6 +434,10 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
     if let Some(screen) = wanted {
         let asked = turns(app).show(screen, false);
         act(app, asked);
+    }
+    if crate::probe() == "later" {
+        toast::make(app);
+        toast::finish(app);
     }
 }
 

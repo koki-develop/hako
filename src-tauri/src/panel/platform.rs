@@ -275,6 +275,37 @@ mod imp {
             self.with(|made| made.panel.isVisible())
         }
 
+        /// PROBE: says when macOS says that the panel is seen, or no longer.
+        pub fn probe_occlusion(self, started: std::time::Instant) {
+            use objc2_app_kit::{
+                NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
+            };
+            let _ = self.with(|made| {
+                let panel = made.panel.clone();
+                let say = move |when: &str| {
+                    log::info!(
+                        "PROBE macOS sees the launcher ({when}): {}, at {} ms",
+                        panel
+                            .occlusionState()
+                            .contains(NSWindowOcclusionState::Visible),
+                        started.elapsed().as_millis()
+                    );
+                };
+                say("before");
+                let block = RcBlock::new(move |_: NonNull<NSNotification>| say("changed"));
+                // SAFETY: as in `move_in`.
+                unsafe {
+                    let _ = NSNotificationCenter::defaultCenter()
+                        .addObserverForName_object_queue_usingBlock(
+                            Some(NSWindowDidChangeOcclusionStateNotification),
+                            Some(&made.panel),
+                            None,
+                            &block,
+                        );
+                }
+            });
+        }
+
         /// Puts the panel in front of the others but out of sight: clear, letting
         /// clicks through, and without the keyboard, so that its page draws
         /// without anyone seeing it.
@@ -482,6 +513,8 @@ mod imp {
         pub fn is_visible(self) -> Result<bool, String> {
             Ok(false)
         }
+
+        pub fn probe_occlusion(self, _started: std::time::Instant) {}
 
         pub fn show_unseen(self) -> Result<(), String> {
             Ok(())

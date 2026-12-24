@@ -42,6 +42,8 @@
       },
       {
         "label": "toast",
+        "create": false,
+        "focus": false,
         "url": "toast.html",
         "title": "Hako",
         "width": 150,

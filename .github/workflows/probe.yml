@@ -1,0 +1,36 @@
+# A probe, not for merge: how long the launcher takes to draw as Hako starts, with the
+# notice of a copy made with it, made later, or not at all.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/probe-launcher-draw]
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: $/.github/actions/rust-cache
+      - run: bun run tauri build --no-sign --bundles app
+      - run: codesign --force --deep --sign - src-tauri/target/release/bundle/macos/Hako.app
+      - run: python3 -I probe/starts.py src-tauri/target/release/bundle/macos/Hako.app 30
+        timeout-minutes: 25

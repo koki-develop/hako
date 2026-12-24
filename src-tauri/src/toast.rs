@@ -39,6 +39,20 @@ pub struct State {
     showing: Mutex<Showing>,
 }
 
+/// PROBE.
+pub fn make(app: &AppHandle) {
+    let start = std::time::Instant::now();
+    let made = tauri::WebviewWindowBuilder::from_config(app, windows::config(app, WINDOW_LABEL))
+        .and_then(tauri::WebviewWindowBuilder::build);
+    if let Err(error) = made {
+        log::error!("PROBE failed to make the notice: {error}");
+    }
+    log::info!(
+        "PROBE made the notice in {} ms",
+        start.elapsed().as_millis()
+    );
+}
+
 /// Moves the notice into its panel. Once, before it is first shown.
 pub fn finish(app: &AppHandle) {
     // It never has the keyboard to lose, and does not hear of clicks.
@@ -48,6 +62,7 @@ pub fn finish(app: &AppHandle) {
 /// The page has what to show.
 #[tauri::command]
 pub fn toast_ready(app: AppHandle) {
+    launcher::probe_at(&app, "the page of the notice is ready");
     showing(&app).page_ready();
 }
 

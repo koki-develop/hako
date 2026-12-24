@@ -36,6 +36,7 @@ import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
 import { placeOfActions } from "./list";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
+import { whenDrawn } from "./probe";
 import {
   answered,
   enterOn,
@@ -165,7 +166,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     const stopChanged = onItemsChanged(() => search(queryRef.current));
     // Two frames: the first has the page laid out, the second drawn.
     const stopDraw = onLauncherDraw(() => {
-      requestAnimationFrame(() => requestAnimationFrame(() => void launcherDrawn()));
+      whenDrawn((said) => void launcherDrawn(said));
     });
 
     // The list for an empty input is there from the start, asked for once the

@@ -111,8 +111,8 @@ export function launcherReady(gaveUpAfter: number | null): Promise<void> {
 }
 
 // Says the page has drawn out of sight.
-export function launcherDrawn(): Promise<void> {
-  return invoke("launcher_drawn");
+export function launcherDrawn(probe: string): Promise<void> {
+  return invoke("launcher_drawn", { probe });
 }
 
 // The screen the page is to show, and the number to say back once it does.
