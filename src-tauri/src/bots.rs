@@ -14,6 +14,7 @@ pub mod login_shell;
 pub mod screen;
 pub mod talks;
 mod trash;
+pub mod trouble;
 mod waiting;
 
 use std::fs::File;

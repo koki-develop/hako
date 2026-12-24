@@ -210,6 +210,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
         trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
+        home: folder.join("home"),
         logs: folder.join("home/.claude/projects"),
         worktrees: folder.join("home/.hako/worktrees"),
     };
@@ -333,7 +334,7 @@ impl Hako {
             Shown::Step { end: Some(end), .. } => format!("{:?}", end.outcome),
             Shown::Asked { reply, .. } => format!("{reply:?}"),
             Shown::Step { .. } => "step".into(),
-            Shown::Trouble { error, .. } => error.clone(),
+            Shown::Trouble(_) => "!".into(),
             Shown::Cleared => "---".into(),
             other => panic!("{other:?}"),
         };
@@ -555,6 +556,33 @@ fn the_queue_is_read_in_the_place_of_an_answer() {
     assert!(!file.exists());
     let last = questions.lock().unwrap().last().unwrap().clone();
     assert!(last.contains("Follow it.") && last.contains("next"));
+}
+
+/// The user hears nothing of a Claude Code that is gone while only a worker is at work, and
+/// the next one hears of the worker.
+#[test]
+#[ignore = "needs Claude Code"]
+fn hears_of_a_worker_also_when_its_claude_code_was_killed_before_that() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.until(|hako| hako.runs.now.is_some());
+    let pid = fs::read_to_string(folder.join("pid")).unwrap();
+    let wait = json!({"command": "sleep 2"});
+    let task = json!({"title": "題名", "folder": folder.path(), "in_place": true,
+        "prompt": format!("use Bash {wait}")});
+    hako.say(&format!("use mcp__hako__start_worker {task}"));
+    let killed = Command::new("kill").args(["-9", pid.trim()]).status();
+    assert!(killed.unwrap().success());
+    // `until` takes no failure.
+    hako.until(|hako| hako.state == State::Preparing);
+    hako.until_idle();
+    let since = Instant::now();
+    let is_of_worker = |question: &String| question.contains(r#"<worker id=\"w1\""#);
+    while !questions.lock().unwrap().iter().any(is_of_worker) {
+        assert!(since.elapsed() < LIMIT);
+        thread::sleep(Duration::from_millis(20));
+    }
+    hako.until_idle();
 }
 
 /// Which wakes it up once the worker is done.
@@ -784,8 +812,7 @@ fn the_queue_is_part_of_the_conversation_when_the_plan_is_used_up() {
     hako.send("text-1");
     hako.until_idle();
     assert!(hako.queue.is_empty());
-    let over = "usage_limit_reached";
-    assert_eq!(hako.shown(), ["use it up", over, "text-1", over]);
+    assert_eq!(hako.shown(), ["use it up", "!", "text-1", "!"]);
 }
 
 #[test]
@@ -799,14 +826,11 @@ fn the_queue_is_there_after_claude_code_was_killed_and_is_read_when_the_user_say
     let pid = fs::read_to_string(folder.join("pid")).unwrap();
     let killed = Command::new("kill").args(["-9", pid.trim()]).status();
     assert!(killed.unwrap().success());
-    while hako.state != State::Failed(Failure::Ended) {
+    while hako.state != State::Failed(Trouble::broke_off("signal: 9 (SIGKILL)".into())) {
         hako.hears();
     }
 
     hako.talks.open(&bot).unwrap();
-    hako.state = State::Preparing;
-    hako.until_idle();
-    hako.until(|hako| hako.runs.now.is_some());
     thread::sleep(Duration::from_millis(500));
     assert_eq!((hako.queue.len(), questions.lock().unwrap().len()), (2, 1));
     hako.talks.read_now(&bot).unwrap();

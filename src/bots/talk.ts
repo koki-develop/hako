@@ -1,7 +1,7 @@
 // The conversation that is open, as it is after each thing Rust tells of it. Nothing
 // here draws or asks anything.
 
-import type { Change, Item, News, Runs, State, Waiting, WorkerAsks } from "./backend";
+import type { Change, Item, News, Runs, State, Trouble, Waiting, WorkerAsks } from "./backend";
 
 export type Talk = {
   bot: string;
@@ -75,4 +75,10 @@ export function lastAnswer(items: Item[]): string {
     if (what.type === "answer") return what.text;
   }
   return "";
+}
+
+// What came in the place of an answer, when that is the last thing there is.
+export function lastTrouble(items: Item[]): Trouble | null {
+  const what = items[items.length - 1]?.what;
+  return what?.type === "trouble" ? what : null;
 }

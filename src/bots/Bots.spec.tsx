@@ -15,6 +15,7 @@ import type {
   Runs,
   State,
   Tool,
+  Trouble,
   Waiting,
   What,
   WorkerAsks,
@@ -39,6 +40,13 @@ const answer = (id: string, text: string): Item => ({
   id,
   at: null,
   what: { type: "answer", text, cut: false },
+});
+const trouble = (says: string, more: Partial<Trouble> = {}): Trouble => ({
+  says,
+  why: null,
+  files: [],
+  goesOn: null,
+  ...more,
 });
 const UNKNOWN: Runs = { chosen: { model: null, effort: null }, now: null, models: [] };
 
@@ -259,7 +267,7 @@ test("does not keep what was sent when another Bot is opened at once", async () 
 });
 
 test("asks for what is above until there is enough to scroll, or no more", async () => {
-  kept.a = [{ id: "3", at: null, what: { type: "trouble", error: "", text: "" } }];
+  kept.a = [{ id: "3", at: null, what: { type: "trouble", ...trouble("") } }];
   earlier = [[answer("2", "二")], [answer("1", "一")]];
   await start();
   const asked = callsOf("earlier_with_bot").map(({ before }) => before);
@@ -1538,4 +1546,60 @@ test("leaves the name with Escape, and takes it with a press elsewhere", async (
   await settle();
   expect(callsOf("rename_bot")).toEqual([{ id: "b", name: "" }]);
   expect(screen.getByText("ghasec")).toBeTruthy();
+});
+
+const notices = () => [...document.querySelectorAll(".trouble")].map((it) => it.textContent);
+
+test("says what went wrong, and goes on once the user wants that", async () => {
+  await start();
+  await write("途中");
+  const broke = trouble("異常終了しました。", { why: "signal: 9 (SIGKILL)", goesOn: "再開" });
+  await now({ type: "failed", value: broke }, false);
+  expect(notices()).toEqual(["異常終了しました。signal: 9 (SIGKILL)再開"]);
+  expect(document.querySelector("main")!.dataset.empty).toBe("false");
+  expect(screen.getAllByRole("status").map((it) => it.textContent)).toContain("異常終了しました。");
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
+  pressed("再開").focus();
+  fireEvent.click(pressed("再開"));
+  await now({ type: "working" }, true);
+  expect(callsOf("go_on_with_bot")).toEqual([{ id: "a" }]);
+  expect(notices()).toEqual([]);
+  expect(document.activeElement).toBe(box());
+  expect(lines()).toEqual(["途中"]);
+});
+
+test("shows each setting that cannot be read, and opens the file", async () => {
+  await start();
+  const files = [
+    {
+      name: "~/.claude/settings.json",
+      errors: [
+        { setting: "one", message: "is wrong" },
+        { setting: "", message: "is broken" },
+      ],
+    },
+    { name: "/a.json", errors: [{ setting: "two", message: "too" }] },
+  ];
+  await now({ type: "failed", value: trouble("設定", { files, goesOn: "再試行" }) }, false);
+  expect(notices()).toEqual([
+    "設定~/.claude/settings.jsononeis wrongis broken/a.jsontwotooファイルを開く再試行",
+  ]);
+  expect(screen.getAllByRole("term")).toHaveLength(2);
+  fireEvent.click(pressed("ファイルを開く"));
+  fireEvent.click(pressed("再試行"));
+  await settle();
+  expect(callsOf("open_settings_of_bot")).toEqual([{ id: "a" }]);
+  expect(callsOf("go_on_with_bot")).toHaveLength(1);
+});
+
+test("keeps what came in the place of an answer, with nothing to press", async () => {
+  const what: Item["what"] = { type: "trouble", ...trouble("エラー", { why: "400" }) };
+  kept.a = [{ id: "1", at: null, what }];
+  await start();
+  expect(notices()).toEqual(["エラー400"]);
+  const read = () => screen.getAllByRole("status").map((it) => it.textContent);
+  expect(read()).toContain("エラー");
+  await changes({ type: "add", value: { item: answer("2", "はい"), before: null } });
+  expect(notices()).toEqual(["エラー400"]);
+  expect(read()).not.toContain("エラー");
 });

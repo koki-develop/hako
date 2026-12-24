@@ -235,6 +235,10 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::read_queue_now,
             #[cfg(feature = "bots")]
+            bots::screen::go_on_with_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::open_settings_of_bot,
+            #[cfg(feature = "bots")]
             bots::screen::take_out_of_queue,
             #[cfg(feature = "bots")]
             bots::screen::choose_for_bot,

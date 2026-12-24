@@ -44,7 +44,7 @@ export function Bots() {
         onDelete={bots.onDelete}
         onLeave={() => box.current?.focus()}
       />
-      <main data-empty={making || talk?.items.length === 0}>
+      <main data-empty={making || (talk?.items.length === 0 && talk.state.type !== "failed")}>
         {making && (
           <Make
             ref={box}
@@ -75,6 +75,8 @@ export function Bots() {
                 setRevised(question);
                 box.current?.focus();
               }}
+              onOpenFile={() => void bots.onOpenFile(bot.id)}
+              onGoOn={() => void bots.onGoOn(bot.id)}
               onBack={() => box.current?.focus()}
             />
             <Composer

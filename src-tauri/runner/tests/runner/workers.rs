@@ -1298,6 +1298,7 @@ fn keeps_what_a_bot_got_that_ended_at_once() {
     }
 }
 
+/// It is to answer to that once it was started again.
 #[test]
 fn keeps_what_a_bot_that_ended_did_not_hear() {
     let host = Hako::with(
@@ -1314,7 +1315,7 @@ fn keeps_what_a_bot_that_ended_did_not_hear() {
         Vec::new(),
     )));
     let (text, wakes) = host.letter();
-    assert!(text.contains("\ndone\n") && !wakes, "{text}");
+    assert!(text.contains("\ndone\n") && wakes, "{text}");
 }
 
 #[test]
