@@ -438,23 +438,27 @@ private func checkSaysHotkeyAndCopy(_ hako: Hako) async throws {
     say("ok: the row says its hotkey, and a copy is said to be one")
 }
 
-/// The user makes a Bot in the last release, without a sign-in to Claude.
+/// The user makes a second Bot in the last release, without a sign-in to Claude. The first
+/// one is there from the start.
 private func makeBot(_ hako: Hako) async throws {
     try await openBots(hako)
+    try await waitBot("Hako", hako)
+    try await BotsWindow.press("Bot を作る", in: hako)
     try await wait(
-        for: "the keyboard is on the name of the first Bot", in: hako,
+        for: "the keyboard is on the name of the new Bot", in: hako,
         seen: BotsWindow.focused(in: hako)
     ) { BotsWindow.focused(in: hako) == "名前" }
     try await Keyboard.type(botName)
     try await Keyboard.press(.enter)
-    try await waitBot(hako)
+    try await waitBot(botName, hako)
     try await closeBots(hako)
 }
 
-/// The Bot from before is there and can be written to, and macOS asks nothing.
+/// The Bots from before are there and can be written to, and macOS asks nothing.
 private func checkBotStays(_ hako: Hako) async throws {
     try await openBots(hako)
-    try await waitBot(hako)
+    try await waitBot("Hako", hako)
+    try await waitBot(botName, hako)
     try await wait(for: "the Bot has the box to write in", in: hako) {
         (try? BotsWindow.boxFrame(in: hako)) != nil
     }
@@ -463,7 +467,7 @@ private func checkBotStays(_ hako: Hako) async throws {
     try check(BotsWindow.isInFront(hako), "the window of the Bots went away")
     try checkNobodyIsAsked("after the Bots are opened")
     try await closeBots(hako)
-    say("ok: the Bot stayed")
+    say("ok: the Bots stayed")
 }
 
 private let botName = "notes"
@@ -481,9 +485,9 @@ private func openBots(_ hako: Hako) async throws {
     ) { BotsWindow.isInFront(hako) }
 }
 
-private func waitBot(_ hako: Hako) async throws {
-    try await wait(for: "the list has the Bot", in: hako) {
-        (try? BotsWindow.buttonFrame(starting: botName, in: hako)) != nil
+private func waitBot(_ name: String, _ hako: Hako) async throws {
+    try await wait(for: "the list has the Bot \(name)", in: hako) {
+        (try? BotsWindow.buttonFrame(starting: name, in: hako)) != nil
     }
 }
 
