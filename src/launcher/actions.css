@@ -4,8 +4,6 @@
 .actions {
   --menu: rgb(250 250 251 / 97%);
   --edge: rgb(0 0 0 / 20%);
-  --danger: #b8001c;
-  --danger-selected: #c9252d;
 
   position: absolute;
   right: 8px;
@@ -25,7 +23,6 @@
   .actions {
     --menu: rgb(44 46 50 / 97%);
     --edge: rgb(255 255 255 / 22%);
-    --danger: #ff8a8a;
   }
 }
 
@@ -109,7 +106,7 @@ button.action {
   flex: none;
   align-items: center;
   gap: 8px;
-  color: color-mix(in srgb, CanvasText 74%, transparent);
+  color: var(--quiet);
   font-size: 13px;
 }
 
@@ -142,7 +139,7 @@ button.action {
 }
 
 .action[data-danger][data-selected] {
-  background: var(--danger-selected);
+  background: var(--danger-fill);
   color: #fff;
 }
 
