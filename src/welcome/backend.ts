@@ -5,8 +5,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-// The page shows another screen. The hotkey of the launcher works from when one
-// asks for it.
+// The page shows another screen. The hotkey of the launcher works while one asks
+// for it.
 export function welcomeShows(asksForHotkey: boolean): Promise<void> {
   return invoke("welcome_shows", { asksForHotkey });
 }

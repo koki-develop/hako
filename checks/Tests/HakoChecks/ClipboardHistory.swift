@@ -171,8 +171,7 @@ extension Checks {
                 try await MenuBar.choose("設定…", in: hako)
                 try await SettingsWindow.waitInFront(hako, "the settings open")
                 try await SettingsWindow.show(.clipboardHistory, in: hako)
-                try await startChoosing(hako, of: .clipboardHistory)
-                try await Keyboard.press(.delete)
+                try await SettingsWindow.press(SettingsWindow.removesHotkey, in: hako)
                 try await waitHotkey("なし", hako, of: .clipboardHistory)
                 try await pressed.press()
                 try await holds("no keys open it", in: hako, for: .seconds(2)) {
@@ -238,21 +237,18 @@ extension Checks {
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed again")
 
                 // Hako does not ask macOS until something is copied.
-                try Permission.give()
+                try Permission.control.give()
                 try TextEdit.activate()
                 try await copy("allowed-copied")
                 try await openHistory(hako, listing: ["allowed-copied"])
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "1allowed-copied", in: hako, "it is pasted")
 
-                try Permission.turnOff()
+                try Permission.control.turnOff()
                 try await copy("after-copied")
                 try await pressHistory()
                 try await waitAsked(hako, "Shift+Command+V once it is taken back")
-                try Permission.give()
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                try await PermissionsWindow.giveControl(hako)
                 try await openHistory(hako, listing: ["allowed-copied"])
                 try check(
                     PermissionsWindow.windows(of: hako).isEmpty, "the permissions are closed")
@@ -400,35 +396,31 @@ extension Checks {
 
         @Test("the answer to a calculation is pasted, and is in the history once, from Hako")
         func answer() async throws {
-            // The history has the name of the app from the Hako that is installed.
-            try await withTestApps(TestApps.init) { apps in
-                try apps.installHako()
-                try await withHistory { hako in
-                    try await copy("one-copied")
-                    try await TextEdit.typeInEmptyDocument("1")
-                    try await calculate(hako)
-                    try await Keyboard.chord(.enter, .maskCommand)
-                    try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
-                    try await openHistory(hako, listing: ["25.4 cm", "one-copied"])
-                    try await wait(
-                        for: "it is from Hako", in: hako, seen: "\(Accessibility.texts(in: hako))"
-                    ) { Accessibility.texts(in: hako).contains("Hako") }
-                    try await Keyboard.press(.down)
-                    try await wait(
-                        for: "the other is not", in: hako, seen: "\(Accessibility.texts(in: hako))"
-                    ) { !Accessibility.texts(in: hako).contains("Hako") }
-                    try await Keyboard.press(.escape)
-                    try await Launcher.waitHidden(hako, "Escape hides it")
+            try await withHistory { hako in
+                try await copy("one-copied")
+                try await TextEdit.typeInEmptyDocument("1")
+                try await calculate(hako)
+                try await Keyboard.chord(.enter, .maskCommand)
+                try await TextEdit.wait(toHold: "125.4 cm", in: hako, "Command+Enter pastes it")
+                try await openHistory(hako, listing: ["25.4 cm", "one-copied"])
+                try await wait(
+                    for: "it is from Hako", in: hako, seen: "\(Accessibility.texts(in: hako))"
+                ) { Accessibility.texts(in: hako).contains("Hako") }
+                try await Keyboard.press(.down)
+                try await wait(
+                    for: "the other is not", in: hako, seen: "\(Accessibility.texts(in: hako))"
+                ) { !Accessibility.texts(in: hako).contains("Hako") }
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
 
-                    try await copy("two-copied")
-                    try await calculate(hako)
-                    try await Keyboard.press(.enter)
-                    try await Launcher.waitHidden(hako, "Enter hides the launcher")
-                    try check(onClipboard() == "25.4 cm", "it is on the clipboard")
-                    try await openHistory(hako, listing: ["25.4 cm", "two-copied", "one-copied"])
-                    try check(
-                        try Record.text()?.contains("25.4") == false, "the record has no answer")
-                }
+                try await copy("two-copied")
+                try await calculate(hako)
+                try await Keyboard.press(.enter)
+                try await Launcher.waitHidden(hako, "Enter hides the launcher")
+                try check(onClipboard() == "25.4 cm", "it is on the clipboard")
+                try await openHistory(hako, listing: ["25.4 cm", "two-copied", "one-copied"])
+                try check(
+                    try Record.text()?.contains("25.4") == false, "the record has no answer")
             }
         }
 
@@ -442,10 +434,7 @@ extension Checks {
                 try await waitAsked(hako, "Command+Enter")
                 try check(onClipboard() == "before-copied", "the clipboard is as it was")
 
-                try Permission.give()
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                try await PermissionsWindow.giveControl(hako)
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
                 try await TextEdit.waitInFront(in: hako)
@@ -487,8 +476,8 @@ private func withHistory(
     allowed: Bool = true, remembering: Bool = false, start: Start = .opened,
     _ body: (Hako) async throws -> Void
 ) async throws {
-    if allowed { try Permission.give() } else { try Permission.forget() }
-    defer { try? Permission.forget() }
+    if allowed { try Permission.control.give() } else { try Permission.control.forget() }
+    defer { try? Permission.control.forget() }
     try await withHako(japanese + ["--login"], remembering: remembering, start: start) { hako in
         try await Record.wait(
             for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")

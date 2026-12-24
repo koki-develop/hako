@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 
 /// One frame of the whole screen in grey, at half its size.
-struct Still {
+public struct Still: Sendable {
     /// Points of the screen to a pixel, each way.
     static let scale = 2
 
@@ -116,10 +116,11 @@ public struct ShowLook: Sendable, CustomStringConvertible {
     /// Films the screen while `body` runs, and measures each frame that changed
     /// where `body` says the launcher is, in points. Where it shows is not known
     /// beforehand, so whole frames are kept until then.
-    public static func film(while body: () async throws -> CGRect) async throws -> [ShowLook] {
+    public static func film(
+        while body: (Film<Still>) async throws -> CGRect
+    ) async throws -> [ShowLook] {
         let (stills, launcher) = try await Film.take(
-            "the film", scale: Still.scale, keep: Still.init
-        ) { _ in try await body() }
+            "the film", scale: Still.scale, keep: Still.init, while: body)
         return stills.map { measure($0, in: launcher) }
     }
 
