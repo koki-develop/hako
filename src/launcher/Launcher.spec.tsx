@@ -2431,7 +2431,7 @@ test("draws the rows as high as the scrolling is worked out for", () => {
 
 // ---- The keys at the bottom
 
-// What the bottom of the launcher shows, a key beside each, as assistive technology reads it.
+// What the bottom of the launcher shows, a key beside each.
 const keys = () => screen.queryAllByRole("button", { hidden: false }).map(seen);
 
 test("says the keys in words, at the bottom and in the actions", async () => {
