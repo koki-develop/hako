@@ -38,10 +38,19 @@ extension Checks {
             try await firstPress()
         }
 
-        @Test("the first Option+Tab chooses the window before, with the files of the app new")
-        func firstFresh() async throws {
-            try renewApp()
-            try await firstPress()
+        /// The window server is stopped for a while right after Tab goes down, and Tab is
+        /// let go meanwhile: nothing of that is passed on until it runs again.
+        @Test(
+            "the first Option+Tab chooses the window before, when the window server stalls at once")
+        func firstStalledEarly() async throws {
+            try await firstPress(stalledAfter: 3000)
+        }
+
+        @Test(
+            "the first Option+Tab chooses the window before, when the window server stalls a little later"
+        )
+        func firstStalledLate() async throws {
+            try await firstPress(stalledAfter: 20000)
         }
 
         @Test("the first Option+Tab chooses the window before, on a busy Mac")
@@ -66,17 +75,55 @@ extension Checks {
     }
 }
 
-/// Puts the same app there again as new files, as an update does.
-private func renewApp() throws {
-    try? Hako.killAll()
-    let place = try HakoApp.path()
-    let copy = place + ".copy"
-    let files = FileManager.default
-    if files.fileExists(atPath: copy) { try files.removeItem(atPath: copy) }
-    try files.copyItem(atPath: place, toPath: copy)
-    try files.removeItem(atPath: place)
-    try files.moveItem(atPath: copy, toPath: place)
-    say("--- the app is there as new files")
+/// Stops the window server for a while when asked, and lets it run again by itself.
+private final class Staller {
+    private let process = Process()
+    private let asks = Pipe()
+    private let answers = Pipe()
+
+    init(seconds: Double) throws {
+        let server = try run("/usr/bin/pgrep", ["-x", "WindowServer"])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+        process.arguments = [
+            "/bin/sh", "-c",
+            "read go; kill -STOP \(server); echo stopped; sleep \(seconds); kill -CONT \(server)",
+        ]
+        process.standardInput = asks
+        process.standardOutput = answers
+        try process.run()
+    }
+
+    /// Returns once the window server is stopped.
+    func stall() {
+        asks.fileHandleForWriting.write(Data("go\n".utf8))
+        _ = answers.fileHandleForReading.availableData
+    }
+
+    func wait() {
+        process.waitUntilExit()
+    }
+}
+
+private func post(_ code: CGKeyCode, down: Bool) {
+    let source = CGEventSource(stateID: .hidSystemState)
+    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+    event?.flags = .maskAlternate
+    event?.post(tap: .cghidEventTap)
+}
+
+/// Presses Tab with Option held, and has the window server stall so many microseconds
+/// after it went down, before it is let go.
+private func pressAndStall(after: UInt32) throws {
+    let staller = try Staller(seconds: 0.7)
+    usleep(300_000)
+    post(48, down: true)
+    usleep(after)
+    staller.stall()
+    post(48, down: false)
+    say("--- the window server is stopped, and Tab let go")
+    staller.wait()
+    say("--- the window server runs again")
 }
 
 private func hold(_ name: String, _ value: String) throws {
@@ -100,7 +147,7 @@ private func withProbed(_ body: (Hako) async throws -> Void) async throws {
 
 /// As the probe of an update did it: TextEdit, then two windows, then Option+Tab once,
 /// and once more.
-private func firstPress() async throws {
+private func firstPress(stalledAfter: UInt32? = nil) async throws {
     try await withProbed { hako in
         try await TextEdit.typeInEmptyDocument("1")
         let app = try WindowsApp([.red, .green])
@@ -108,9 +155,11 @@ private func firstPress() async throws {
         try await app.activate(.red)
         try await app.activate(.green)
         try await Keyboard.hold(.maskAlternate) {
-            say("--- Tab goes down at \(DispatchTime.now().uptimeNanoseconds) ns")
-            try await Keyboard.press(.tab, .maskAlternate)
-            say("--- Tab is up by \(DispatchTime.now().uptimeNanoseconds) ns")
+            if let stalledAfter {
+                try pressAndStall(after: stalledAfter)
+            } else {
+                try await Keyboard.press(.tab, .maskAlternate)
+            }
             try await wait(
                 for: "the list has the windows, and the one before is chosen", in: hako,
                 timeout: .seconds(5),
@@ -122,7 +171,6 @@ private func firstPress() async throws {
                     && Switcher.chosen(in: hako) == ["red-window"]
             }
             try await pause(.seconds(1), while: "the list stays")
-            say("--- Tab goes down again at \(DispatchTime.now().uptimeNanoseconds) ns")
             try await Keyboard.press(.tab, .maskAlternate)
             let third = Switcher.titles(in: hako).dropFirst(2).first ?? ""
             try await wait(
