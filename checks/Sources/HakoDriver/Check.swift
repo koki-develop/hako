@@ -85,19 +85,7 @@ public func pause(_ duration: Duration, while what: String = "a pause") async th
     }
 }
 
-/// Writes a line to standard error, and to the file `HAKO_CHECKS_PROGRESS` names
-/// when it names one: `swift test` shows what the tests write only once they
-/// end, and nothing when they are stopped.
+/// Writes a line to standard error, which goes to the log.
 public func say(_ line: String) {
-    let data = Data((line + "\n").utf8)
-    FileHandle.standardError.write(data)
-    if let path = ProcessInfo.processInfo.environment["HAKO_CHECKS_PROGRESS"] {
-        if !FileManager.default.fileExists(atPath: path) {
-            FileManager.default.createFile(atPath: path, contents: nil)
-        }
-        guard let file = FileHandle(forWritingAtPath: path) else { return }
-        file.seekToEndOfFile()
-        file.write(data)
-        try? file.close()
-    }
+    FileHandle.standardError.write(Data((line + "\n").utf8))
 }

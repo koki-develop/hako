@@ -631,48 +631,75 @@ fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
     }
 }
 
-/// All that Claude Code has of it, but nothing of the user who works in the same folder.
+/// All that Claude Code has of it, but nothing of the user and of another Bot. With the
+/// settings of the user in a git repository, Claude Code takes the Bots for a part of it.
 #[test]
 #[ignore = "needs Claude Code"]
 fn deletes_a_bot_with_its_worker() {
-    let (folder, questions, bots, bot, claude_code) = ready();
-    fs::create_dir(folder.join("a")).unwrap();
-    // As with the settings of the user in one.
-    let git = Command::new("git").arg("init").arg(folder.path()).output();
-    assert!(git.unwrap().status.success());
-    let home = folder.join("home/.claude");
-    let task =
-        json!({"title": "題名", "folder": folder.join("a"), "prompt": "work", "in_place": true});
-    let mut hako = hako(&folder, &bot, &claude_code);
-    hako.say(&format!("use mcp__hako__start_worker {task}"));
-    let since = Instant::now();
-    let of_worker = loop {
-        assert!(since.elapsed() < LIMIT);
-        let workers = &bots.all().unwrap().unwrap()[0].workers;
-        // It gets a file a moment after it began.
-        let mut sessions = workers.iter().flat_map(|worker| &worker.sessions);
-        if let Some(file) = sessions.find_map(|id| hako.talks.log(id).unwrap()) {
-            break file;
+    for is_in_repository in [false, true] {
+        let (folder, questions, bots, bot, claude_code) = ready();
+        if is_in_repository {
+            let git = Command::new("git").arg("init").arg(folder.path()).output();
+            assert!(git.unwrap().status.success());
         }
-        thread::sleep(Duration::from_millis(20));
-    };
-    let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
-    let own = own.unwrap().unwrap();
-    let memory = own.with_file_name("memory");
-    let told = |question: &String| question.contains(memory.to_str().unwrap());
-    assert!(questions.lock().unwrap().iter().any(told));
-    fs::create_dir_all(&memory).unwrap();
-    fs::write(memory.join("MEMORY.md"), "a").unwrap();
-    let of_user = of_worker.with_file_name("of-the-user.jsonl");
-    fs::write(&of_user, "").unwrap();
+        let home = folder.join("home/.claude");
+        let logs = home.join("projects");
+        let write = |file: &Path, text: &str| {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        let other = bots.make("ほかの Bot", 0, "").unwrap().id;
+        let of_others = [folder.path().to_path_buf(), bots.folder(&other)].map(|folder| {
+            let file = logs
+                .join(keep::project_of(&folder))
+                .join("memory/MEMORY.md");
+            write(&file, "a");
+            file
+        });
+        write(&home.join("settings.json"), r#"{"language":"日本語"}"#);
+        let config = home.with_file_name(".claude.json");
+        let project = json!({"allowedTools": ["Bash(of-the-user)"]});
+        let projects = json!({"projects": {folder.path().to_str().unwrap(): project}});
+        write(&config, &projects.to_string());
 
-    hako.talks.delete(&bot).unwrap();
-    assert!(!own.exists() && !own.parent().unwrap().exists());
-    assert!(!of_worker.exists() && of_user.exists());
-    assert!(folder.join("trash").is_dir() && folder.join("a").is_dir());
-    let left = Command::new("grep").args(["-rl", &bot]).arg(home).output();
-    assert_eq!(String::from_utf8_lossy(&left.unwrap().stdout), "");
-    assert_eq!(bots.all().unwrap(), Some(vec![]));
+        fs::create_dir(folder.join("a")).unwrap();
+        let task = json!({"title": "題名", "folder": folder.join("a"), "prompt": "work",
+            "in_place": true});
+        let mut hako = hako(&folder, &bot, &claude_code);
+        hako.say(&format!("use mcp__hako__start_worker {task}"));
+        let since = Instant::now();
+        let of_worker = loop {
+            assert!(since.elapsed() < LIMIT);
+            let workers = bots.all().unwrap().unwrap().remove(0).workers;
+            // It gets a file a moment after it began.
+            let mut sessions = workers.iter().flat_map(|worker| &worker.sessions);
+            if let Some(file) = sessions.find_map(|id| hako.talks.log(id).unwrap()) {
+                break file;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
+        let own = own.unwrap().unwrap();
+        let memory = own.with_file_name("memory");
+        let told = |question: &String| question.contains(memory.to_str().unwrap());
+        assert!(questions.lock().unwrap().iter().any(told));
+        write(&memory.join("MEMORY.md"), "a");
+        let of_user = of_worker.with_file_name("of-the-user.jsonl");
+        write(&of_user, "");
+
+        hako.talks.delete(&bot).unwrap();
+        assert!(!own.exists() && !own.parent().unwrap().exists());
+        assert!(!of_worker.exists() && of_user.exists());
+        assert!(folder.join("trash").is_dir() && folder.join("a").is_dir());
+        let left = Command::new("grep").args(["-rl", &bot]).arg(&home).output();
+        assert_eq!(String::from_utf8_lossy(&left.unwrap().stdout), "");
+        let left = bots.all().unwrap().unwrap();
+        assert!(left.len() == 1 && left[0].id == other && bots.folder(&other).is_dir());
+        assert!(of_others.iter().all(|file| file.exists()));
+        assert!(home.join("settings.json").exists());
+        let config = fs::read_to_string(config).unwrap();
+        assert!(config.contains("Bash(of-the-user)"));
+    }
 }
 
 /// What the documentation of Claude Code does not have is in here: `send_now`, and
