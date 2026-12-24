@@ -21,7 +21,9 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use std::cell::RefCell;
     use std::process::Command;
+    use std::rc::Rc;
     use std::time::{Duration, Instant};
 
     use objc2::rc::Retained;
@@ -46,7 +48,11 @@ mod macos {
         NSApplication::sharedApplication(mtm)
             .setActivationPolicy(NSApplicationActivationPolicy::Accessory);
         let kept = Page::load(mtm);
-        keep(&kept.webview, "a test".to_owned());
+        let end = Rc::new(RefCell::new(None));
+        let ended = Rc::clone(&end);
+        keep(&kept.webview, move |how| {
+            ended.replace(Some(how));
+        });
         // Loaded after it, so it comes to the background after it too.
         let other = Page::load(mtm);
         assert_ne!(kept.process, other.process);
@@ -61,6 +67,7 @@ mod macos {
                 priority > BACKGROUND,
                 "a page kept running has the priority {priority}"
             );
+            assert_eq!(*end.borrow(), None);
             turn();
         }
 
@@ -69,9 +76,8 @@ mod macos {
             kept.webview
                 .evaluateJavaScript_completionHandler(&NSString::from_str(&let_go_script()), None);
         }
-        wait("a page let go is in the background", || {
-            kept.priority() < BACKGROUND
-        });
+        wait("a page is let go", || end.borrow().is_some());
+        assert_eq!(*end.borrow(), Some(Ok(())));
     }
 
     struct Page {
