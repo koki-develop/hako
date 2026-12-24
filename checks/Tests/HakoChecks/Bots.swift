@@ -25,6 +25,7 @@ extension Checks {
             defer { try? talked?.restore() }
             let start: () async throws -> Void = {
                 talked = try TalkedBefore(answersBefore, did: didBefore, server: server)
+                try moreBots()
             }
             try await withHako(japanese + ["--login"], before: start) { hako in
                 try await Record.wait(
@@ -44,6 +45,7 @@ extension Checks {
                     return space > 0 && space < 80
                 }
 
+                try await shoot("list", hako)
                 try await showsAnImage(hako)
 
                 NSPasteboard.general.clearContents()
@@ -253,6 +255,7 @@ private func talksToWorker(_ hako: Hako) async throws {
         guard let said = texts.firstIndex(of: "go on") else { return false }
         return texts[said...].contains("thanks")
     }
+    try await shoot("worker", hako)
     try await click(bot)
     try await waitText("ask a worker", hako, "the Bot is there again")
 }
@@ -261,6 +264,7 @@ private func talksToWorker(_ hako: Hako) async throws {
 private func makesAnother(_ hako: Hako) async throws {
     try await BotsWindow.press("Bot を作る", in: hako)
     try await waitFocused("名前", hako)
+    try await shoot("make", hako)
     try await Keyboard.type("notes")
     try await Keyboard.press(.enter)
     try await waitButton("notes", hako)
@@ -289,6 +293,46 @@ private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
     }
     try check(
         (try? BotsWindow.buttonFrame(starting: "Hako", in: hako)) == nil, "it is still in the list")
+}
+
+/// Eleven more Bots than the one that was talked to, so that the list has every mark.
+private func moreBots() throws {
+    let names = [
+        "ghasec", "gat", "blog", "infra", "docs", "tests", "design", "release", "review", "mail",
+        "home",
+    ]
+    let bots = try Remembered.folder().appending(path: "bots")
+    for (number, name) in names.enumerated() {
+        let id = "b0000000000\(String(number, radix: 16))"
+        try FileManager.default.createDirectory(
+            at: bots.appending(path: id), withIntermediateDirectories: true)
+        let bot: [String: Any] = ["name": name, "mark": number + 1, "sessions": [String]()]
+        try JSONSerialization.data(withJSONObject: bot)
+            .write(to: bots.appending(path: "\(id).json"))
+    }
+}
+
+/// Prints a picture of the window of the Bots to the log, in the dark and in the light.
+private func shoot(_ name: String, _ hako: Hako) async throws {
+    for mode in [MacLook.Mode.dark, .light] {
+        try await Appearance.setMode(mode)
+        try await pause(.seconds(2), while: "the page follows the Mac")
+        guard let window = BotsWindow.windows(of: hako).first else {
+            throw CheckFailure("the window of the Bots is not there for a picture")
+        }
+        let file = FileManager.default.temporaryDirectory.appending(path: "shot-\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Screen.shoot(window: window.id, to: file)
+        let text = try Data(contentsOf: file).base64EncodedString()
+        var start = text.startIndex
+        var number = 0
+        while start < text.endIndex {
+            let end = text.index(start, offsetBy: 4000, limitedBy: text.endIndex) ?? text.endIndex
+            say("SHOT \(name)-\(mode.rawValue) \(number) \(text[start..<end])")
+            start = end
+            number += 1
+        }
+    }
 }
 
 private func waitFocused(_ name: String, _ hako: Hako) async throws {
