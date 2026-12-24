@@ -37,8 +37,9 @@ export function Menu({ label, rows, columns, byKey, place, onClose, onChoose }: 
     0,
   );
   const [at, setAt] = useState(chosen);
-  // Not before the user goes to one, with the pointer or a key.
-  const [shown, setShown] = useState(byKey);
+  // Not before the user goes to one, with the pointer or a key. One with columns marks
+  // the one that is chosen, so the keys start from it.
+  const [shown, setShown] = useState(byKey || columns !== undefined);
 
   useLayoutEffect(() => {
     (menu.current!.children[at] as HTMLElement).focus({ preventScroll: true });

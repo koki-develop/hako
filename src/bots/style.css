@@ -1788,9 +1788,12 @@ main[data-empty="true"] .composer::before {
 }
 
 /* The mark is a button, and stays where one that is none would be. */
+.named > .marks {
+  margin: -6px -5px -6px -6px;
+}
+
 .marks {
   position: relative;
-  margin: -6px -5px -6px -6px;
 }
 
 .marks > button {
