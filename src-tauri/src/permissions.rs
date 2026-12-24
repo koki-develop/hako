@@ -302,7 +302,7 @@ pub async fn read_permissions(
     .ok_or_else(|| "Hako is quitting".to_owned())
 }
 
-fn now_ms() -> u128 {
+pub(crate) fn now_ms() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis())
@@ -435,6 +435,7 @@ pub fn record() {
         macos.minor,
         control::start()
     );
+    control::probe();
     finder::start();
     if macos >= ADDED_BY_HAND && !platform::tells_all_apps_from_some() {
         log::error!("macOS cannot tell whether Hako may control all apps or some alone");

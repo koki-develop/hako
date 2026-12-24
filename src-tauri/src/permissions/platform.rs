@@ -64,6 +64,39 @@ mod imp {
         all_apps().is_some()
     }
 
+    pub fn probe(way: &str) -> i32 {
+        #[link(name = "ApplicationServices", kind = "framework")]
+        unsafe extern "C" {
+            fn AXIsProcessTrusted() -> u8;
+        }
+        match way {
+            // SAFETY: it takes nothing.
+            "trusted" => i32::from(unsafe { AXIsProcessTrusted() }),
+            "options" => i32::from(is_trusted(false, None)),
+            "cg" => i32::from(objc2_core_graphics::CGPreflightPostEventAccess()),
+            _ => {
+                // SAFETY: the paths and names end with a zero, and the function is
+                // called with what it takes.
+                unsafe {
+                    let library = libc::dlopen(
+                        c"/System/Library/PrivateFrameworks/TCC.framework/TCC".as_ptr(),
+                        libc::RTLD_NOW,
+                    );
+                    let found = libc::dlsym(library, c"TCCAccessPreflight".as_ptr());
+                    if found.is_null() {
+                        return 99;
+                    }
+                    let ask: unsafe extern "C" fn(&CFString, *const std::ffi::c_void) -> i32 =
+                        std::mem::transmute(found);
+                    ask(
+                        &CFString::from_static_str("kTCCServiceAccessibility"),
+                        std::ptr::null(),
+                    ) + 50
+                }
+            }
+        }
+    }
+
     /// Whether the user lets Hako have the Finder do anything, or what macOS says
     /// instead, as while the Finder does not run. With `ask`, macOS asks a user it did
     /// not ask yet, and answers once they did. Not on the main thread.
@@ -201,6 +234,10 @@ mod imp {
         false
     }
 
+    pub fn probe(_way: &str) -> i32 {
+        0
+    }
+
     pub fn control_finder(_ask: bool) -> Result<Finder, i32> {
         Ok(Finder::NotAskedYet)
     }
@@ -211,6 +248,6 @@ mod imp {
 }
 
 pub use imp::{
-    ask_to_control_apps, control, control_finder, keep_behind_on_click, settings,
+    ask_to_control_apps, control, control_finder, keep_behind_on_click, probe, settings,
     tells_all_apps_from_some,
 };
