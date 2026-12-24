@@ -6,8 +6,8 @@ extension Checks {
     @Suite struct BotsLook {
         @Test func signin() async throws { try await look(["signin"]) }
         @Test func slash() async throws { try await look(["slash"]) }
-        @Test func enter() async throws { try await look(["make", "run"]) }
-        @Test func broke() async throws { try await look(["wait", "broke", "busy"]) }
+        @Test func enter() async throws { try await look(["make", "run", "busy"]) }
+        @Test func broke() async throws { try await look(["wait", "broke"]) }
 
         private func look(_ stages: [String]) async throws {
             let folder = FileManager.default.temporaryDirectory.path
@@ -38,6 +38,8 @@ extension Checks {
                     use("2つ頼んで", start, worker("0.5.0 のリリースノート", "リリースノートを更新")),
                     use("Tauri を更新", "Bash", push),
                     use("リリースノートを更新", "Bash", notes),
+                    .init(when: "\"content\":\"Tauri を更新", tool: "Bash", input: push),
+                    .init(when: "\"content\":\"リリースノートを更新", tool: "Bash", input: notes),
                 ])
             try await server.start()
             defer { server.stop() }

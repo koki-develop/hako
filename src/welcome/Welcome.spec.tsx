@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { InUse, PermissionState, Values } from "../backend";
 import { Mark } from "../Mark";
-import { firstHotkeys } from "../testing";
+import { firstHotkeys, heard, seen } from "../testing";
 import Welcome from "./Welcome";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -130,6 +130,11 @@ async function goToHotkey() {
   await start();
   await press("はじめる");
   await press("起動しない");
+}
+
+// The line under the heading, as it is seen.
+function line(): string | undefined {
+  return seen(document.querySelector(".words p"));
 }
 
 function caps(): string[] {
@@ -347,7 +352,8 @@ test("goes through the screens, and says which one asks for the hotkey", async (
   await press("起動しない");
   expect(heading()).toBe("ホットキーで Hako を開く");
   expect(lastShown()).toEqual({ asksForHotkey: true });
-  expect(screen.getByText("⌥ Space を押してください。")).toBeTruthy();
+  expect(line()).toBe("⌥ Space を押してください。");
+  expect(heard(document.querySelector(".words p"))).toBe("オプション スペースを押してください。");
   expect(caps()).toEqual(["option", "space"]);
 });
 
@@ -438,7 +444,7 @@ test("another hotkey takes the place of the one there was", async () => {
   chosen("⌃ ⇧ K");
   await settle();
   expect(heading()).toBe("ホットキーで Hako を開く");
-  expect(screen.getByText("⌃ ⇧ K を押してください。")).toBeTruthy();
+  expect(line()).toBe("⌃ ⇧ K を押してください。");
   expect(caps()).toEqual(["control", "shift", "K"]);
 });
 
@@ -452,7 +458,7 @@ test("Cancel leaves the hotkey as it is", async () => {
   fireEvent.click(cancel);
   await settle();
   expect(heading()).toBe("ホットキーで Hako を開く");
-  expect(screen.getByText("⌥ Space を押してください。")).toBeTruthy();
+  expect(line()).toBe("⌥ Space を押してください。");
   expect(callsOf("choose_hotkey")).toHaveLength(1);
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
 });
@@ -462,12 +468,13 @@ test("keys that are in use can be taken, and another can be pressed instead", as
   await press("ホットキーを変更");
   expect(screen.queryByRole("alert")).toBeNull();
   refused({ hotkey: "⇧ ⌘ V", by: "clipboardHistory", app: null, replaceable: true });
-  expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
+  expect(seen(screen.getByRole("alert"))).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
+  expect(heard(screen.getByRole("alert"))).toBe("シフト コマンド V はクリップボード履歴で使用中");
   expect(heading()).toBe("ホットキーを変更");
   await press("置き換える");
   expect(callsOf("replace_hotkey")).toHaveLength(1);
   expect(heading()).toBe("ホットキーで Hako を開く");
-  expect(screen.getByText("⇧ ⌘ V を押してください。")).toBeTruthy();
+  expect(line()).toBe("⇧ ⌘ V を押してください。");
 
   await press("ホットキーを変更");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -475,7 +482,7 @@ test("keys that are in use can be taken, and another can be pressed instead", as
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
   chosen("⌃ ⌥ K");
   await settle();
-  expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();
+  expect(line()).toBe("⌃ ⌥ K を押してください。");
 });
 
 test("while another is chosen, the keys held down show for as long as they are", async () => {
@@ -496,7 +503,7 @@ test("a hotkey chosen in the settings meanwhile shows once the window has the ke
   kept = { ...kept, hotkeys: { ...kept.hotkeys, launcher: "⌃ ⌥ K" } };
   fireEvent.focus(window);
   await settle();
-  expect(screen.getByText("⌃ ⌥ K を押してください。")).toBeTruthy();
+  expect(line()).toBe("⌃ ⌥ K を押してください。");
 });
 
 test.each([

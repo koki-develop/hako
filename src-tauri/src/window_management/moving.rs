@@ -3,10 +3,8 @@
 //! read again, and what came of it decides what is written next. Nothing here asks
 //! macOS anything: that goes through [`Window`].
 
-use super::target::{
-    self, Place, Screen, Side, corner, has_corner, has_size, is_near, is_same, target,
-};
-use crate::placement::{Frame, Point};
+use super::target::{self, Place, Side, corner, has_corner, has_size, is_near, is_same, target};
+use crate::placement::{Frame, Point, Screen};
 
 /// Why a window did not get where it was to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,7 +222,6 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::window_management::target::is_near;
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Did {
@@ -621,6 +618,28 @@ mod tests {
             send(&window, place).expect("moved");
             assert_eq!(window.0.did.take(), written, "{from:?} to {place:?}");
         }
+    }
+
+    #[test]
+    fn a_window_that_gets_no_taller_is_not_asked_to_be_again_and_again() {
+        let window = fake(State {
+            limits: Limits {
+                most: (9999.0, 500.0),
+                ..ANY
+            },
+            ..state(SOMEWHERE)
+        });
+        send(&window, Place::LeftHalf).expect("moved");
+        assert_eq!(
+            window.0.did.take(),
+            [
+                Did::Size(960.0, 1055.0),
+                Did::Corner(0.0, 25.0),
+                // It may have lacked room where it was.
+                Did::Size(960.0, 1055.0),
+                Did::Corner(0.0, 302.0),
+            ]
+        );
     }
 
     /// As TextEdit did on macOS 26 and 27.
