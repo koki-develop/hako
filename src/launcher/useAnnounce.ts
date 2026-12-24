@@ -8,12 +8,16 @@ import { announce } from "./backend";
 const AFTER_TYPING = 1400;
 
 // Has VoiceOver say `text`, which the page shows, once the user has typed no more than
-// `typed` for a moment and the page still shows it. It is asked of macOS, as VoiceOver
-// says nothing of a live region (role="status", aria-live) in the launcher, though
-// WebKit tells of it.
-export function useAnnounce(text: string | undefined, typed: string) {
+// `typed` for a moment and the page still shows it, or at once where nothing is typed.
+// It is asked of macOS, as VoiceOver says nothing of a live region (role="status",
+// aria-live) in the launcher, though WebKit tells of it.
+export function useAnnounce(text: string | undefined, typed?: string) {
   useEffect(() => {
     if (text === undefined) return;
+    if (typed === undefined) {
+      void announce(text);
+      return;
+    }
     const timer = setTimeout(() => void announce(text), AFTER_TYPING);
     return () => clearTimeout(timer);
   }, [text, typed]);

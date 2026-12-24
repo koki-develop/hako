@@ -14,6 +14,8 @@ function items(count: number): Answer {
       place: null,
       inside: false,
       lacksPermission: false,
+      opens: true,
+      hasActions: true,
     };
   });
   return { hits, complete: true, calculation: { state: "other" } };

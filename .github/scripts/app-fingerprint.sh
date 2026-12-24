@@ -22,6 +22,7 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude,glob).github/scripts/swift-*.sh' \
   ':(exclude).github/scripts/caches-changed.sh' \
   ':(exclude).github/scripts/cask.sh' \
+  ':(exclude).github/scripts/compare-casks.sh' \
   ':(exclude).github/scripts/delete-stale-branches.sh' \
   ':(exclude).github/scripts/find-app.sh' \
   ':(exclude).github/scripts/macos-plan.sh' \
@@ -35,6 +36,7 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude).github/scripts/verify-update.sh' \
   ':(exclude).github/workflows/_verify.yml' \
   ':(exclude).github/workflows/check-named.yml' \
+  ':(exclude).github/workflows/check-rust.yml' \
   ':(exclude).github/workflows/ci.yml' \
   ':(exclude).github/workflows/daily.yml' \
   ':(exclude).github/workflows/delete-stale-branches.yml' \

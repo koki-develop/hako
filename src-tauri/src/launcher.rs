@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
+use crate::apps::uninstall;
 use crate::panel::{Left, Panel};
 use crate::placement::{self, Point};
-use crate::{clipboard, displays, items, system, windows};
+use crate::{clipboard, displays, hotkey, items, system, windows};
 use readiness::{Readiness, Show};
 pub use turns::Screen;
 use turns::{Do, Turn, Turns, Way};
@@ -124,24 +125,30 @@ fn refresh(app: &AppHandle, screen: Screen) {
 /// Asks the page to turn to a screen. The history is read for as long as the
 /// page is to show it, and no longer.
 fn ask_to_turn(app: &AppHandle, turn: Turn) {
+    clipboard::take::stop(app);
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
+        Screen::Uninstall => clipboard::screen::turn_away(app),
+    }
+    if turn.to != Screen::Uninstall {
+        uninstall::turn_away(app);
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, TURN_EVENT, turn) {
         log::error!("failed to ask the webview to turn: {error}");
     }
 }
 
-/// The page has what the screen shows, `height` points tall, and the window
-/// takes that height. The page has turned once it has drawn that too: shown any
-/// sooner, the window could have the screen before in its first frame.
+/// The page has what the screen shows, `height` points tall and `below` points
+/// under that, and the window takes that size. The page has turned once it has
+/// drawn that too: shown any sooner, the window could have the screen before in
+/// its first frame.
 #[tauri::command]
-pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
+pub fn launcher_turned(app: AppHandle, round: u64, height: f64, below: f64) {
     if !turns(&app).is_turning(round) {
         return;
     }
-    resize_launcher(height);
+    resize(&app, height, below);
     let handle = app.clone();
     let asked = windows::once_drawn(&window(&app), move || turned(&handle, round));
     if let Err(error) = asked {
@@ -254,6 +261,12 @@ pub fn toggle(app: &AppHandle, screen: Screen) {
     }
 }
 
+/// Whether the launcher is showing the screen, or `None` when it is hidden. Called on
+/// the main thread.
+pub fn is_at(app: &AppHandle, screen: Screen) -> Option<bool> {
+    (is_visible() == Some(true)).then(|| turns(app).is_at(screen))
+}
+
 /// Whether the launcher is showing, or `None` when that cannot be told, which is
 /// recorded. Called on the main thread.
 pub fn is_visible() -> Option<bool> {
@@ -275,6 +288,17 @@ pub fn is_seen(app: &AppHandle) -> bool {
 /// thread, so it is called on another one (`system::on_main_thread`).
 pub fn is_shown(app: &AppHandle) -> bool {
     system::on_main_thread(app, || PANEL.is_visible().unwrap_or(true)).unwrap_or(true)
+}
+
+/// Whether the keys pressed go to the launcher. Tauri's window for it never has the
+/// keyboard, so it cannot be asked. Called on the main thread.
+pub fn has_keyboard() -> bool {
+    PANEL
+        .has_keyboard()
+        .inspect_err(|error| {
+            log::error!("failed to read whether the launcher has the keyboard: {error}");
+        })
+        .unwrap_or(false)
 }
 
 /// Hides the launcher alone, for when another app is about to take the
@@ -323,11 +347,16 @@ pub fn return_keyboard(app: &AppHandle) {
 /// The page has its first full list, sized the window to it and has the
 /// icons of its rows: the launcher puts its panel, unseen, where it shows,
 /// so that the page draws once. A page that says so again changes nothing.
+/// `gave_up_after` is how many milliseconds the page waited for the icons, when
+/// it stopped before each had loaded or failed.
 #[tauri::command]
-pub fn launcher_ready(app: AppHandle) {
+pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
     let started = readiness(&app).page_ready();
     if !started {
         return;
+    }
+    if let Some(waited) = gave_up_after {
+        log::info!("the launcher's page stopped waiting for its icons after {waited} ms");
     }
     let state = app.state::<State>();
     log::info!(
@@ -394,11 +423,24 @@ pub fn hide_launcher(app: AppHandle) {
 
 /// Makes the launcher `height` points tall, which the webview asks for when
 /// the candidates under the input change, also while it is hidden. The top
-/// edge stays where it is.
+/// edge stays where it is. The window is `below` points taller than that, and
+/// clear there, for the actions that the page shows under the launcher.
 #[tauri::command]
-pub fn resize_launcher(height: f64) {
-    if let Err(error) = try_resize(height) {
+pub fn resize_launcher(app: AppHandle, height: f64, below: f64) {
+    resize(&app, height, below);
+}
+
+fn resize(app: &AppHandle, height: f64, below: f64) {
+    if let Err(error) = PANEL.set_height(height, below) {
         log::error!("failed to resize the launcher: {error}");
+        return;
+    }
+    redraw_shadow();
+    if below > 0.0 {
+        // The actions are part of the shape once the page has drawn them there.
+        if let Err(error) = windows::once_drawn(&window(app), redraw_shadow) {
+            log::error!("failed to wait for the page to draw: {error}");
+        }
     }
 }
 
@@ -502,6 +544,8 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// of the history is left in it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     PANEL.hide()?;
+    hotkey::on_launcher_hidden(app);
+    clipboard::take::stop(app);
     let back = turns(app).hide();
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
@@ -509,12 +553,7 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     if let Some(turn) = back {
         ask_to_turn(app, turn);
     }
-    Ok(())
-}
-
-fn try_resize(height: f64) -> Result<(), String> {
-    PANEL.set_height(height)?;
-    redraw_shadow();
+    uninstall::launcher_hidden(app);
     Ok(())
 }
 
