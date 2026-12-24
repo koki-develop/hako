@@ -8,7 +8,7 @@ pub struct News {
     known: usize,
     /// The IDs of what it, or a worker of it, waited for an answer to.
     asks: Vec<String>,
-    at_work: bool,
+    failed: bool,
     /// Whether the user stopped it, and so waits for nothing more of it.
     stopped: bool,
 }
@@ -50,7 +50,7 @@ impl News {
     pub fn is_any(&mut self, now: Now) -> bool {
         let asks = now.asks.iter().any(|id| !self.asks.contains(id));
         self.asks = now.asks;
-        let was_at_work = std::mem::replace(&mut self.at_work, now.at_work);
+        let broke_off = now.failed && !std::mem::replace(&mut self.failed, now.failed);
         if now.seen {
             self.known = now.words;
         }
@@ -58,7 +58,6 @@ impl News {
             return asks && !now.seen;
         }
         let said = now.words > std::mem::replace(&mut self.known, now.words);
-        let broke_off = was_at_work && now.failed;
         let stopped = std::mem::take(&mut self.stopped);
         !now.seen && (asks || !stopped && (said || broke_off))
     }

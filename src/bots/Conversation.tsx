@@ -21,7 +21,7 @@ import { Markdown } from "./Markdown";
 import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Steps } from "./Steps";
-import { lastAnswer, type Talk } from "./talk";
+import { lastAnswer, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
 import { workOf } from "./work";
 import { Working } from "./Working";
@@ -51,6 +51,8 @@ type ConversationProps = {
   choosings: Record<string, Asked>;
   onChoosing: (question: Question, choosing: Choosing) => void;
   onRevise: (question: string) => void;
+  onOpenFile: () => void;
+  onGoOn: () => void;
   // Gives the keyboard back to the box to write in.
   onBack: () => void;
 };
@@ -68,6 +70,8 @@ export function Conversation({
   choosings,
   onChoosing,
   onRevise,
+  onOpenFile,
+  onGoOn,
   onBack,
 }: ConversationProps) {
   const view = useRef<HTMLDivElement>(null);
@@ -172,6 +176,7 @@ export function Conversation({
   const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const work = workOf(talk, atWork);
+  const trouble = talk.state.type === "failed" ? talk.state.value : null;
   return (
     <div
       className="conversation"
@@ -209,6 +214,16 @@ export function Conversation({
           </div>
         )}
         {work && <Working work={work} />}
+        {trouble && (
+          <Trouble
+            trouble={trouble}
+            onOpenFile={onOpenFile}
+            onGoOn={() => {
+              onGoOn();
+              onBack();
+            }}
+          />
+        )}
         {asking.length > 0 && (
           <div className="asked" ref={frames}>
             {question && (
@@ -238,6 +253,7 @@ export function Conversation({
       </div>
       <ReadOut text={plain(lastAnswer(talk.items))} />
       <ReadOut text={question?.sentence ?? ""} />
+      <ReadOut text={(trouble ?? lastTrouble(talk.items))?.says ?? ""} />
       <div className="read-out" role="log">
         {[...talk.asking].reverse().map(({ title, wish, question }) => (
           <p key={question.id}>{`「${title}」${wish}`}</p>
@@ -298,8 +314,6 @@ const Shown = memo(function Shown({
       return <p className="cleared">会話をクリアしました</p>;
     case "compacted":
       return <Compacted bot={bot} id={id} took={what.took} onOpened={onOpened} />;
-    case "trouble":
-      return <Trouble error={what.error} text={what.text} />;
     case "step":
     case "plan":
       return <Decided what={what} chosen={undefined} onOpened={onOpened} />;
@@ -318,6 +332,8 @@ const Shown = memo(function Shown({
           onOpened={onOpened}
         />
       );
+    case "trouble":
+      return <Trouble trouble={what} />;
   }
 });
 

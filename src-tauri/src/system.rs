@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use tauri::AppHandle;
 
+#[cfg(feature = "bots")]
+pub use platform::open_file;
 #[cfg(target_os = "macos")]
 pub use platform::{Described, accessibility, described, frame, listed, number};
 pub use platform::{open_address, version};
