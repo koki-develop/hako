@@ -60,6 +60,11 @@ pub fn names() -> String {
         .join(",")
 }
 
+/// Whether this is one of them, as Claude Code has it.
+pub fn is_tool(name: &str) -> bool {
+    names().split(',').any(|tool| tool == name)
+}
+
 /// Claude Code waits for an answer to a notification too, though MCP has none,
 /// and does not look at it.
 pub fn read(message: &Value) -> Asks {
