@@ -8,13 +8,13 @@ use tauri::Url;
 use super::manifest;
 
 /// A screen, as the page gets it.
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Screen {
     List { rows: Vec<Row> },
 }
 
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Row {
     title: String,
     subtitle: Option<String>,
@@ -25,14 +25,14 @@ pub struct Row {
 }
 
 /// What can be done with a row.
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "Written")]
 pub struct Action {
     name: String,
     does: Does,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Does {
     /// Opens this address in the browser.
@@ -98,7 +98,7 @@ fn can_run(run: &[String]) -> bool {
 }
 
 /// The address as macOS takes it, if it is one of the web.
-fn address(written: &str) -> Option<String> {
+pub fn address(written: &str) -> Option<String> {
     let address = Url::parse(written).ok()?;
     matches!(address.scheme(), "http" | "https").then(|| address.into())
 }

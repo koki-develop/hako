@@ -80,3 +80,26 @@ test("keeps the keys it does something with, and leaves the others to the page",
   expect(press({ key: "c", metaKey: true })).toBe(true);
   expect(screen.getAllByRole("menuitem")).toHaveLength(2);
 });
+
+test("scrolls to the selected one, no further than shows it, when there are more than fit", () => {
+  // jsdom lays nothing out: 32 for each, and 6 around them, of which 204 show.
+  const place = (name: string, value: (of: HTMLElement) => number) =>
+    vi.spyOn(HTMLElement.prototype, name as "offsetTop", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return value(this);
+    });
+  place("offsetHeight", () => 32);
+  place("offsetTop", (of) => 6 + 32 * [...(of.parentElement?.children ?? [])].indexOf(of));
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(204);
+  show(Array.from({ length: 9 }, (_, index) => ({ name: `${index}`, run })));
+  const menu = screen.getByRole("menu");
+  const scrolled = [menu.scrollTop];
+  for (const key of ["ArrowDown", "ArrowUp"].flatMap((key) => Array<string>(8).fill(key))) {
+    press({ key });
+    scrolled.push(menu.scrollTop);
+  }
+
+  expect(scrolled.slice(0, 9)).toEqual([0, 0, 0, 0, 0, 0, 32, 64, 96]);
+  expect(scrolled.slice(9)).toEqual([96, 96, 96, 96, 96, 64, 32, 0]);
+});
