@@ -890,3 +890,188 @@ fn now(app: &AppHandle) -> MutexGuard<'_, Now> {
         .lock()
         .expect("the state of the switcher is never poisoned")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TAB: Key = Key::Tab { back: false };
+    const LET_GO: Heard = Heard::LetGo {
+        keys_unheard: false,
+    };
+    /// Before the list shows, and after the last key that Hako is still to be given.
+    const SOON: Duration = Duration::from_millis(60);
+    const REPEAT: flow::Repeat = flow::Repeat {
+        after: Duration::from_millis(500),
+        every: Duration::from_millis(80),
+    };
+    const DISPLAY: Display = Display {
+        x: 0,
+        y: 0,
+        width: 2940,
+        height: 1912,
+        scale_factor: 2.0,
+    };
+
+    /// The window 1 is of the app 10, and so on.
+    fn window(id: Id) -> windows::Window {
+        windows::Window {
+            id,
+            app: id.cast_signed() * 10,
+            app_name: String::new(),
+            title: String::new(),
+            size: Size {
+                width: 1200.0,
+                height: 800.0,
+            },
+            in_the_dock: false,
+            desktops: vec![1],
+        }
+    }
+
+    /// The first list, of as many windows. The user is in the first.
+    fn began(count: Id, at: Instant) -> Now {
+        let mut now = Now::default();
+        let begin = || Begin {
+            windows: (1..=count).map(window).collect(),
+            in_front: Some(10),
+            on_top: Some(1),
+            display: Size {
+                width: 1470.0,
+                height: 956.0,
+            },
+            held: true,
+            repeat: REPEAT,
+        };
+        assert_eq!(now.flow.press(TAB, begin, at), Pressed::Begins);
+        assert_eq!(now.flow.heard(Heard::Opened, at), []);
+        now.hotkey = Hotkey::OPTION_TAB;
+        now.display = Some(DISPLAY);
+        now.page.begin();
+        now
+    }
+
+    fn panel(now: &Now) -> Size {
+        now.flow.list().expect("a list").layout.panel
+    }
+
+    /// What is done, in a word each.
+    fn named(acts: &[Act]) -> Vec<String> {
+        let name = |act: &Act| match act {
+            Act::Tell(Told::Draw { .. }) => "draw".into(),
+            Act::Tell(Told::Choose { .. }) => "choose".into(),
+            Act::Tell(Told::Picture { .. }) => "picture".into(),
+            Act::Tell(Told::Over) => "over".into(),
+            Act::TakeKeys(_) => "take the keys".into(),
+            Act::Place(size, _) => format!("place {} x {}", size.width, size.height),
+            Act::PutOutOfSight => "put out of sight".into(),
+            Act::Show(_) => "show".into(),
+            Act::Hide => "hide".into(),
+            Act::LeaveTheFront => "leave the front".into(),
+            Act::Bring(switch) => format!("bring {}", switch.window.id),
+            Act::AskWhatToTake(round) => format!("ask what to take for {round}"),
+            Act::Take(..) => "take".into(),
+            Act::LookAtPermissions => "look at the permissions".into(),
+        };
+        acts.iter().map(name).collect()
+    }
+
+    /// What the page is told to draw.
+    fn drawn(acts: &[Act]) -> serde_json::Value {
+        let told = acts.iter().find_map(|act| match act {
+            Act::Tell(told @ Told::Draw { .. }) => Some(told),
+            _ => None,
+        });
+        serde_json::to_value(told.expect("something to draw")).expect("JSON")
+    }
+
+    #[test]
+    fn a_list_that_shows_gets_new_pictures() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let mut what = now.flow.drawn(at);
+        what.extend(now.flow.time(at + Duration::from_millis(100), |_| true));
+        let acts = now.follow(what);
+        assert_eq!(named(&acts), ["show", "ask what to take for 1"]);
+        assert!(matches!(acts[0], Act::Show(Hotkey::OPTION_TAB)));
+    }
+
+    #[test]
+    fn going_to_the_next_window_tells_the_page_alone() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let what = now.flow.heard(Heard::Tapped(TAB), at);
+        assert_eq!(named(&now.follow(what)), ["choose"]);
+    }
+
+    #[test]
+    fn letting_go_hides_the_list_before_the_window_comes() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let what = now.flow.heard(LET_GO, at + SOON);
+        assert_eq!(named(&now.follow(what)), ["hide", "over", "bring 2"]);
+    }
+
+    #[test]
+    fn leaving_the_list_brings_no_window() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let what = now.flow.left(at);
+        assert_eq!(
+            named(&now.follow(what)),
+            ["hide", "over", "leave the front"]
+        );
+    }
+
+    /// Keys pressed and let go before Hako looks come all at once, when the list they went
+    /// through is over.
+    #[test]
+    fn a_choice_is_not_told_of_a_list_that_is_over() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let mut what = now.flow.heard(Heard::Tapped(TAB), at);
+        what.extend(now.flow.heard(Heard::Given(TAB), at));
+        what.extend(now.flow.heard(LET_GO, at + SOON));
+        assert_eq!(what, [Do::Choose(3), Do::SwitchTo(3)]);
+        assert_eq!(named(&now.follow(what)), ["hide", "over", "bring 3"]);
+        assert!(now.draw().is_empty());
+    }
+
+    #[test]
+    fn the_panel_gets_smaller_as_a_window_closes() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let before = panel(&now);
+        let what = now.flow.open(&[1, 3], at);
+        let acts = now.follow(what);
+        let Size { width, height } = panel(&now);
+        assert!(width < before.width);
+        assert_eq!(
+            named(&acts),
+            [format!("place {width} x {height}"), "draw".into()]
+        );
+        assert!(matches!(acts[0], Act::Place(_, DISPLAY)));
+    }
+
+    #[test]
+    fn a_window_is_drawn_with_the_icon_and_the_picture_there_is() {
+        let at = Instant::now();
+        let mut now = began(2, at);
+        let notes = Wanted {
+            subject: Subject::File("/Notes.app".into()),
+            changed: Changed::NEVER,
+            look: icons::Look::default(),
+        };
+        now.icons.insert(10, notes);
+        now.look = 4;
+        let _ = now.pictures.want(&[1, 2], at);
+        let _ = now.pictures.came(2, Some(vec![1]), at);
+
+        let drawn = drawn(&now.draw());
+        let tiles = &drawn["tiles"];
+        assert_eq!(tiles[0]["icon"], "icon://localhost/%2FNotes%2Eapp?v=0.0.4");
+        assert_eq!(tiles[1]["icon"], "");
+        assert_eq!(tiles[0]["picture"], serde_json::Value::Null);
+        assert_eq!(tiles[1]["picture"], "window://localhost/2?v=1");
+    }
+}
