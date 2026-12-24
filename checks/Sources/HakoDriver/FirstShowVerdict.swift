@@ -113,8 +113,8 @@ public struct ShowLook: Sendable, CustomStringConvertible, FilmedFrame {
 
     public var description: String {
         String(
-            format: "%.3f top %@ bottom %@ edges %d grey %d", time, "\(top)", "\(bottom)", edges,
-            grey)
+            format: "%.3f (came %.3f) top %@ bottom %@ edges %d grey %d", time, cameAt,
+            "\(top)", "\(bottom)", edges, grey)
     }
 
     /// The launcher stands out from the white desktop where its average grey is
@@ -252,10 +252,16 @@ public struct FirstShowVerdict {
     public func failure(of window: String = "the launcher") -> String? {
         let problems = problems(of: window)
         if problems.isEmpty { return nil }
+        let shown = shown
+        let few = shown.prefix(12)
         var film = looks.ending
-        if let place = looks.last?.place {
-            let first = Self.summary(Array(shown.prefix(12)))
-            film += "; with \(window): \(shown.isEmpty ? "none at \(place)" : first)"
+        if !shown.isEmpty {
+            film +=
+                "; \(shown.count) with \(window)"
+                + (few.count < shown.count ? ", the first \(few.count): " : ": ")
+                + Self.summary(Array(few))
+        } else if let place = looks.last?.place {
+            film += "; none with \(window), looked for at \(place)"
         }
         return problems.joined(separator: "; ") + " (\(film))"
     }

@@ -20,7 +20,7 @@ public struct Frame: Sendable, CustomStringConvertible, FilmedFrame {
     public var look: Look { Look(brightness: brightness, edges: edges) }
 
     public var description: String {
-        String(format: "%.3f %d %d", time, brightness, edges)
+        String(format: "%.3f (came %.3f) %d %d", time, cameAt, brightness, edges)
     }
 
     /// The time of the clock frames are timed by, in seconds.
@@ -206,7 +206,7 @@ public struct ReopenVerdict {
             }
         }
         return runs.map { first, count in
-            String(format: "%.2f s ", first.time - start)
+            String(format: "%.2f s (came %.2f s) ", first.time - start, first.cameAt - start)
                 + "\(first.brightness) \(first.edges) x\(count)"
         }.joined(separator: ", ")
     }

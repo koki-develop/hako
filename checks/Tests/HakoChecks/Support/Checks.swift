@@ -110,6 +110,7 @@ func attach(_ files: [URL], writing write: () throws -> Void = {}) async {
         try write()
     } catch {
         say("could not write what to attach: \(error)")
+        return
     }
     for file in files {
         do {

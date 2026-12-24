@@ -144,9 +144,10 @@ import Testing
     func saysTheRecording() {
         #expect(
             Self.whole(Self.shownAgainEmpty).recording == """
-                5 frames judged, the last: 14.000 226 0, came at 14.010; the launcher hidden at \
+                5 frames judged, the last: 14.000 (came 14.010) 226 0; the launcher hidden at \
                 9.000, the picture 2.00 s after that, Option+Space 3.00 s after it; brightness and \
-                edges, in seconds from then: -0.50 s 224 300 x2, 1.10 s 0 0 x1, 4.40 s 226 0 x2
+                edges, in seconds from then: -0.50 s (came -0.49 s) 224 300 x2, 1.10 s (came 1.11 s) \
+                0 0 x1, 4.40 s (came 4.41 s) 226 0 x2
                 """)
     }
 

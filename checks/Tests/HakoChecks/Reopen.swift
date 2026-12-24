@@ -114,9 +114,10 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
                     frames.map(String.init(describing:)).joined(separator: "\n") + "\n"
                 let file = FileManager.default.temporaryDirectory.appending(
                     path: "frames-\(way).txt")
-                await attach([file, hidden]) {
+                await attach([file]) {
                     try text.write(to: file, atomically: true, encoding: .utf8)
                 }
+                await attach([hidden])
                 throw CheckFailure(failure)
             }
             say(
