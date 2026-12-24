@@ -18,6 +18,13 @@ public final class WindowsApp {
             case .blue: (0, 0, 1)
             }
         }
+
+        /// A picture of the window went through the colours of the display, so near
+        /// enough counts.
+        func isNear(_ seen: (Double, Double, Double)) -> Bool {
+            abs(seen.0 - parts.red) < 0.35 && abs(seen.1 - parts.green) < 0.35
+                && abs(seen.2 - parts.blue) < 0.35
+        }
     }
 
     private let process = Process()

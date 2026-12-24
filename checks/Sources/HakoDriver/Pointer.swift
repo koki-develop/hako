@@ -27,20 +27,24 @@ public enum Pointer {
         return released
     }
 
-    /// Holds the button down at the point while the body runs, without the pointer coming
-    /// there first.
+    /// Holds the button down at the point while the body runs, without the pointer
+    /// moving there first, which takes time. Returns when the button went down, in the
+    /// seconds frames are timed by.
+    @discardableResult
     public static func hold(
-        at point: CGPoint, _ flags: CGEventFlags = [], _ body: () async throws -> Void
-    ) async throws {
-        try await post(mouse(.leftMouseDown, point), flags)
+        at point: CGPoint, _ flags: CGEventFlags = [], while body: () async throws -> Void
+    ) async throws -> Double {
+        let pressed = ScreenStream.now()
         let result: Result<Void, any Error>
         do {
+            try await post(mouse(.leftMouseDown, point), flags)
             result = .success(try await body())
         } catch {
             result = .failure(error)
         }
         try await post(mouse(.leftMouseUp, point), flags)
         try result.get()
+        return pressed
     }
 
     /// Clicks twice, and says of the second click that it is one, as macOS does

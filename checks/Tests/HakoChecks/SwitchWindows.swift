@@ -82,26 +82,61 @@ extension Checks {
             }
         }
 
+        /// The picture can be there before the button is down. That is a click like any
+        /// other, so this tries again with another Hako. The Macs of CI with macOS 27 leave
+        /// the page out of films of the screen, so when the picture came cannot be told there.
         @Test("a window whose picture comes while the button is down is gone to")
         func pictureComes() async throws {
+            if #available(macOS 27, *) { return }
+            for _ in 1...3 {
+                if try await pressBeforePicture() { return }
+            }
+            throw CheckFailure("the picture was there before the button was down, 3 times")
+        }
+
+        /// Presses on a window in the list, lets go once its picture is there and checks
+        /// that this goes to the window. Gives false when it had its picture before.
+        private func pressBeforePicture() async throws -> Bool {
+            var isInTime = false
             try await withWindows([.red, .green, .blue]) { hako, app in
                 let windows: [WindowsApp.Colour] = [.blue, .green, .red]
                 try await Keyboard.hold(.maskAlternate) {
-                    try await Keyboard.press(.tab, .maskAlternate)
-                    try await Switcher.wait(
-                        for: windows, chosen: .green, in: hako, "the windows are listed")
-                    // Its picture is taken last.
-                    let red = try Switcher.frame(of: .red, in: hako)
-                    try await Pointer.hold(
-                        at: CGPoint(x: red.midX, y: red.midY), .maskAlternate
-                    ) {
-                        try await waitPictures(of: windows, in: hako)
+                    let (film, (red, pressed)) = try await ColourFilm.take {
+                        () async throws -> (CGPoint, Double) in
+                        try await Keyboard.press(.tab, .maskAlternate)
+                        // Asking for what is in it takes longer than the pictures do.
+                        try await wait(
+                            for: "the list shows", in: hako, every: .milliseconds(5)
+                        ) {
+                            Switcher.window(of: hako) != nil
+                        }
+                        guard let list = Switcher.window(of: hako)?.frame else {
+                            throw CheckFailure("the list went away")
+                        }
+                        // On the last of three alike, whose picture is taken last.
+                        let red = CGPoint(x: list.minX + list.width * 5 / 6, y: list.midY)
+                        let pressed = try await Pointer.hold(at: red, .maskAlternate) {
+                            try await waitPictures(of: windows, in: hako)
+                            try check(
+                                Switcher.frame(of: .red, in: hako).contains(red),
+                                "the button is down on the red window")
+                        }
+                        return (red, pressed)
                     }
-                    try await Switcher.waitHidden(hako, "letting go of the button hides the list")
+                    // The page hears of the button a moment after.
+                    isInTime = !film.has(.red, at: red, time: pressed + 0.05)
+                    say("the picture came while the button was down: \(isInTime)")
+                    try check(
+                        film.has(.red, at: red, time: .infinity), "the film has the picture")
+                    if isInTime {
+                        try await Switcher.waitHidden(
+                            hako, "letting go of the button hides the list")
+                    }
                 }
                 try await Pointer.park()
-                try await app.type("1", into: .red, in: hako)
+                if isInTime { try await app.type("1", into: .red, in: hako) }
             }
+            return isInTime
         }
 
         @Test("another hotkey goes to the windows too, and to those of Hako")
