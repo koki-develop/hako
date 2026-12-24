@@ -24,7 +24,7 @@ export function Footer({ visible, enter, actions, children }: Props) {
       {children}
       {enter && !actions?.open && (
         <button type="button" className="footer-key" tabIndex={-1} onClick={enter.run}>
-          {enter.name}
+          <span className="footer-name">{enter.name}</span>
           <ShortcutKey shortcut={ENTER} />
         </button>
       )}
