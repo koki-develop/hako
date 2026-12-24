@@ -1,5 +1,4 @@
 import {
-  Fragment,
   type KeyboardEvent,
   type Ref,
   useCallback,
@@ -14,7 +13,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { onItemsChanged } from "../backend";
-import { keysOf } from "../hotkey";
+import { inWords, keysOf } from "../hotkey";
 import { isComposing, selectionStep } from "../keys";
 import { signs } from "../modifiers";
 import { usePointAt } from "../usePointAt";
@@ -425,18 +424,17 @@ function Item({ hit, selected }: { hit: Hit; selected: boolean }) {
   );
 }
 
-// The hotkey that does the same, key by key. The spaces are as those in the row.
+// The hotkey that does the same, key by key, and in words for VoiceOver.
 function Hotkey({ hotkey }: { hotkey: string }) {
   const { held, last } = keysOf(hotkey);
   return (
     <>
-      {" "}
+      {/* Drawn as nothing, and read as the space between the two. */}{" "}
       <span className="hit-hotkey">
-        <span className="keys">
+        <span className="unseen">{inWords(hotkey)}</span>
+        <span className="keys" aria-hidden="true">
           {held.map((modifier) => (
-            <Fragment key={modifier}>
-              <kbd>{signs[modifier]}</kbd>{" "}
-            </Fragment>
+            <kbd key={modifier}>{signs[modifier]}</kbd>
           ))}
           <kbd>{last}</kbd>
         </span>

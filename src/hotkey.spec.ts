@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { keysOf } from "./hotkey";
+import { inWords, keysOf } from "./hotkey";
 
 test.each([
   ["⌥ Space", ["option"], "Space"],
@@ -12,4 +12,20 @@ test.each([
   ["⌘ ⌃", ["command"], "⌃"],
 ])("takes %s apart", (hotkey, held, last) => {
   expect(keysOf(hotkey)).toEqual({ held, last });
+});
+
+test.each([
+  ["⇧ ⌘ V", "シフト コマンド V"],
+  ["⌃ ⌥ ←", "コントロール オプション 左矢印"],
+  ["⌥ Space", "オプション スペース"],
+  ["⌘ テンキー 5", "コマンド テンキー 5"],
+  ["F5", "F5"],
+])("says %s as %s", (hotkey, said) => {
+  expect(inWords(hotkey)).toBe(said);
+});
+
+// Every name of Rust but those that are words or letters.
+test("has a word for each sign", () => {
+  const signs = [..."⌃⌥⇧⌘←→↓↑↖↘⇞⇟⌦↩⇥⌫⎋⌤⌧"];
+  for (const sign of signs) expect(inWords(sign)).not.toBe(sign);
 });

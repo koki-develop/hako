@@ -689,17 +689,25 @@ function keysInRows(): string[][] {
     .map((row) => [...row.querySelectorAll("kbd")].map((key) => key.textContent));
 }
 
+// The rows as assistive technology reads them.
+function read(): string[] {
+  return screen.getAllByRole("option").map((option) => {
+    const row = option.cloneNode(true) as HTMLElement;
+    for (const unread of row.querySelectorAll("[aria-hidden]")) unread.remove();
+    return row.textContent;
+  });
+}
+
 test("shows the hotkey of the selected row alone, wherever the selection goes", async () => {
   answer = () => [{ ...notes, hotkey: "⌥ N" }, history, numbers];
   await start();
   await show();
   expect(keysInRows()).toEqual([["⌥", "N"], [], []]);
-  expect(listed()).toEqual(["メモ ⌥ N", "クリップボード履歴 Hako", "Numbers"]);
-  expect(pointedAt()).toBe("メモ ⌥ N");
+  expect(read()).toEqual(["メモ オプション N", "クリップボード履歴 Hako", "Numbers"]);
 
   press({ key: "ArrowDown" });
   expect(keysInRows()).toEqual([[], ["⇧", "⌘", "V"], []]);
-  expect(pointedAt()).toBe("クリップボード履歴 Hako ⇧ ⌘ V");
+  expect(read()).toEqual(["メモ", "クリップボード履歴 Hako シフト コマンド V", "Numbers"]);
 
   press({ key: "ArrowDown" });
   expect(keysInRows()).toEqual([[], [], []]);
@@ -723,13 +731,12 @@ test.each([
   answer = () => [{ ...notes, hotkey }];
   await start();
   expect(keysInRows()).toEqual([keys]);
-  expect(selected()).toBe(`メモ ${hotkey}`);
 });
 
 test("has the hotkey between where an item is and that it lacks a permission", async () => {
   answer = () => [{ ...history, lacksPermission: true }];
   await start();
-  expect(selected()).toBe("クリップボード履歴 Hako ⇧ ⌘ V 許可が必要");
+  expect(read()).toEqual(["クリップボード履歴 Hako シフト コマンド V 許可が必要"]);
 });
 
 test("follows a hotkey that changes, goes and comes to another item, with the selection as it was", async () => {
@@ -737,11 +744,11 @@ test("follows a hotkey that changes, goes and comes to another item, with the se
   await start();
   await type("n");
   press({ key: "ArrowDown" });
-  expect(selected()).toBe("クリップボード履歴 Hako ⇧ ⌘ V");
+  expect(read()).toEqual(["メモ", "クリップボード履歴 Hako シフト コマンド V"]);
 
   answer = () => [notes, { ...history, hotkey: "⌃ H" }];
   await itemsChanged();
-  expect(selected()).toBe("クリップボード履歴 Hako ⌃ H");
+  expect(read()).toEqual(["メモ", "クリップボード履歴 Hako コントロール H"]);
 
   answer = () => [
     { ...notes, hotkey: "⌃ H" },
@@ -750,7 +757,7 @@ test("follows a hotkey that changes, goes and comes to another item, with the se
   await itemsChanged();
   expect(selected()).toBe("クリップボード履歴 Hako");
   press({ key: "ArrowUp" });
-  expect(selected()).toBe("メモ ⌃ H");
+  expect(read()).toEqual(["メモ コントロール H", "クリップボード履歴 Hako"]);
 });
 
 test("has a hotkey that changed while the launcher was hidden as it shows", async () => {
@@ -760,7 +767,7 @@ test("has a hotkey that changed while the launcher was hidden as it shows", asyn
   answer = () => [{ ...notes, hotkey: "⌥ M" }];
   await itemsChanged();
   await show();
-  expect(selected()).toBe("メモ ⌥ M");
+  expect(keysInRows()).toEqual([["⌥", "M"]]);
 });
 
 test("keeps the hotkey of the row while its actions are open", async () => {
@@ -770,7 +777,7 @@ test("keeps the hotkey of the row while its actions are open", async () => {
   press({ key: "k", metaKey: true });
   await act(async () => {});
   expect(screen.getByRole("menu")).not.toBeNull();
-  expect(selected()).toBe("メモ ⌥ N");
+  expect(keysInRows()).toEqual([["⌥", "N"]]);
 });
 
 test("names the list of items for assistive technology", async () => {

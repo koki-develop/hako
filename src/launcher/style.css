@@ -134,9 +134,19 @@ body,
   font-size: 13px;
 }
 
+/* Says to VoiceOver what it cannot tell from what is seen. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Never cut. WebKit puts a space between two parts of what VoiceOver reads only where one of them
    is a block, which what lacks a permission is not, so this one is, and its keys are laid out in
-   it. */
+   it. What it says to VoiceOver is out of sight in it too. */
 .hit-hotkey {
   flex: none;
 }

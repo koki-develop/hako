@@ -23,13 +23,13 @@ private enum Place: String, CaseIterable {
     var selectedRow: String {
         let key =
             switch self {
-            case .leftHalf: "←"
-            case .rightHalf: "→"
-            case .topHalf: "↑"
-            case .bottomHalf: "↓"
-            case .maximized: "↩"
+            case .leftHalf: "左矢印"
+            case .rightHalf: "右矢印"
+            case .topHalf: "上矢印"
+            case .bottomHalf: "下矢印"
+            case .maximized: "リターン"
             }
-        return "\(row) ⌃ ⌥ \(key)"
+        return "\(row) コントロール オプション \(key)"
     }
 
     func press() async throws {

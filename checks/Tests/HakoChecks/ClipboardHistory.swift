@@ -10,7 +10,7 @@ private let bold = #"{\rtf1\ansi {\b styled}}"#
 /// launcher, without a hotkey and with its first one.
 private let placeholder = "クリップボード履歴"
 private let rowAlone = "\(placeholder) Hako"
-private let row = "\(rowAlone) \(Pressed.shiftCommandV.name)"
+private let row = "\(rowAlone) シフト コマンド V"
 
 extension Checks {
     /// Keeping what is copied, and opening it with Shift+Command+V and from the

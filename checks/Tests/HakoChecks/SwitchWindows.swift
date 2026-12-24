@@ -120,7 +120,7 @@ extension Checks {
                 try await Keyboard.type("switch windows")
                 try await waitView(hako, "the switcher is found first") {
                     $0.input == "switch windows"
-                        && $0.selected == "ウィンドウを切り替える Hako ⌥ ⇥"
+                        && $0.selected == "ウィンドウを切り替える Hako オプション タブ"
                 }
                 try await Keyboard.press(.enter)
                 let windows: [WindowsApp.Colour] = [.blue, .green, .red]

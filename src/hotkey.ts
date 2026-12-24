@@ -1,4 +1,4 @@
-// The keys of a hotkey, one by one, for a page that draws each by itself.
+// What a hotkey reads as, taken apart into its keys or put into words.
 
 import { type Modifier, modifiers, signs } from "./modifiers";
 
@@ -16,4 +16,37 @@ export function keysOf(hotkey: string): Keys {
     parts.shift();
   }
   return { held, last: parts.join(" ") };
+}
+
+// The voice of VoiceOver passes over most signs without a word. The keys that Rust
+// names with one are in `src-tauri/src/hotkey/key.rs`.
+const words: Record<string, string> = {
+  [signs.control]: "コントロール",
+  [signs.option]: "オプション",
+  [signs.shift]: "シフト",
+  [signs.command]: "コマンド",
+  "←": "左矢印",
+  "→": "右矢印",
+  "↓": "下矢印",
+  "↑": "上矢印",
+  "↖": "ホーム",
+  "↘": "エンド",
+  "⇞": "ページアップ",
+  "⇟": "ページダウン",
+  "⌦": "前方削除",
+  "↩": "リターン",
+  "⇥": "タブ",
+  Space: "スペース",
+  "⌫": "デリート",
+  "⎋": "エスケープ",
+  "⌤": "エンター",
+  "⌧": "クリア",
+};
+
+// The hotkey as it is said, such as "シフト コマンド V".
+export function inWords(hotkey: string): string {
+  return hotkey
+    .split(" ")
+    .map((part) => words[part] ?? part)
+    .join(" ");
 }
