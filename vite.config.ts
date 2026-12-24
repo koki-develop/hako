@@ -18,6 +18,7 @@ export default defineConfig({
         "switcher.html",
         "toast.html",
         "welcome.html",
+        "bots.html",
       ],
     },
   },

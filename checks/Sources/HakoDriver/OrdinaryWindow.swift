@@ -99,13 +99,13 @@ extension OrdinaryWindow {
 
     /// Where the text is, in points from the top left of the screens.
     public static func textFrame(_ text: String, in hako: Hako) throws -> CGRect {
-        try frame("AXStaticText", saying: text, in: hako)
+        try frame(["AXStaticText"], saying: text, in: hako)
     }
 
     /// Where the button with the name is, in points from the top left of the
-    /// screens.
+    /// screens. One that stays down (`aria-pressed`) is a checkbox to macOS.
     public static func buttonFrame(_ name: String, in hako: Hako) throws -> CGRect {
-        try frame("AXButton", saying: name, in: hako)
+        try frame(["AXButton", "AXCheckBox"], saying: name, in: hako)
     }
 
     /// Clicks the button with the name.
@@ -120,16 +120,16 @@ extension OrdinaryWindow {
         try await Pointer.park()
     }
 
-    private static func frame(_ role: String, saying words: String, in hako: Hako) throws
+    private static func frame(_ roles: [String], saying words: String, in hako: Hako) throws
         -> CGRect
     {
         guard let window = window(of: hako) else {
             throw CheckFailure("\(title) is not there to be read")
         }
-        let found = all(role, in: window)
+        let found = roles.flatMap { all($0, in: window) }
         guard let element = found.first(where: { Self.words(of: $0) == words }) else {
             throw CheckFailure(
-                "\(title) has no \(role) \"\(words)\", only \(found.map(Self.words))")
+                "\(title) has no \(roles[0]) \"\(words)\", only \(found.map(Self.words))")
         }
         return Accessibility.frame(element)
     }

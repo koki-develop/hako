@@ -1,0 +1,96 @@
+// The conversation that is open, as it is after each thing Rust tells of it. Nothing
+// here draws or asks anything.
+
+import type { Change, Item, News, Runs, State, Trouble, Waiting, WorkerAsks } from "./backend";
+
+export type Talk = {
+  bot: string;
+  items: Item[];
+  // What came so far of the answer that is on its way, which is below all items.
+  writing: string;
+  // Since when Claude Code makes the conversation shorter, if it does.
+  compacting: string | null;
+  state: State;
+  queue: Waiting[];
+  runs: Runs;
+  // How often there was something else to offer after a slash.
+  offers: number;
+  // What its workers wait for, the newest first.
+  asking: WorkerAsks[];
+  // Whether there is nothing before the first item.
+  whole: boolean;
+  // When it last went on, in milliseconds, after it waited for an answer or the
+  // conversation was made shorter.
+  wentOn: number;
+};
+
+// None until Rust told all of the one that was opened.
+export function told(talk: Talk | null, open: string | null, news: News): Talk | null {
+  if (news.bot !== open || news.type === "row") return talk;
+  if (news.type === "opened") {
+    return { bot: news.bot, ...news.value, offers: 0, whole: false, wentOn: 0 };
+  }
+  if (talk?.bot !== news.bot) return talk;
+  if (news.type === "now") {
+    const wentOn = talk.state.type === "asks" ? Date.now() : talk.wentOn;
+    return { ...talk, state: news.value, wentOn };
+  }
+  if (news.type === "queue") return { ...talk, queue: news.value };
+  if (news.type === "runs") return { ...talk, runs: news.value };
+  if (news.type === "commands") return { ...talk, offers: talk.offers + 1 };
+  if (news.type === "asking") return { ...talk, asking: news.value };
+  if (news.type === "changed") return news.value.reduce(changed, talk);
+  return talk;
+}
+
+function changed(talk: Talk, change: Change): Talk {
+  const { items } = talk;
+  switch (change.type) {
+    case "add": {
+      const { item, before } = change.value;
+      const at = before === null ? -1 : items.findIndex(({ id }) => id === before);
+      if (at < 0) return { ...talk, items: [...items, item] };
+      return { ...talk, items: [...items.slice(0, at), item, ...items.slice(at)] };
+    }
+    case "replace": {
+      const now = change.value;
+      return { ...talk, items: items.map((item) => (item.id === now.id ? now : item)) };
+    }
+    case "remove":
+      return { ...talk, items: items.filter(({ id }) => id !== change.value) };
+    case "writes":
+      return { ...talk, writing: talk.writing + change.value };
+    case "written":
+      return { ...talk, writing: "" };
+    case "compacts": {
+      const wentOn = change.value === null ? Date.now() : talk.wentOn;
+      return { ...talk, compacting: change.value, wentOn };
+    }
+  }
+}
+
+// With the items that come before the one with the ID `before`, if that is still the
+// first one: the conversation can have been opened anew since they were asked for.
+export function withEarlier(
+  talk: Talk | null,
+  bot: string,
+  before: string,
+  earlier: Item[],
+): Talk | null {
+  if (talk?.bot !== bot || talk.items[0]?.id !== before) return talk;
+  return { ...talk, items: [...earlier, ...talk.items], whole: earlier.length === 0 };
+}
+
+export function lastAnswer(items: Item[]): string {
+  for (let at = items.length - 1; at >= 0; at--) {
+    const { what } = items[at];
+    if (what.type === "answer") return what.text;
+  }
+  return "";
+}
+
+// What came in the place of an answer, when that is the last thing there is.
+export function lastTrouble(items: Item[]): Trouble | null {
+  const what = items[items.length - 1]?.what;
+  return what?.type === "trouble" ? what : null;
+}

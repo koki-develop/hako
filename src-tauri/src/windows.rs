@@ -4,8 +4,8 @@
 //! with ⌘Tab too; when the last one closes, Hako goes back to the menu bar
 //! alone.
 //!
-//! `tauri.conf.json` declares each, and none has a button that puts it away in
-//! the Dock. One is made when it is asked for, out of sight, shows once its page
+//! `tauri.conf.json` declares each, and only the one of the Bots has a button that
+//! puts it away in the Dock. One is made when it is asked for, out of sight, shows once its page
 //! has drawn what it has to show, and is gone when it closes.
 
 mod opening;
@@ -151,6 +151,9 @@ fn try_show(app: &AppHandle, label: &str) -> tauri::Result<()> {
     };
     #[cfg(target_os = "macos")]
     app.show()?;
+    if window.is_minimized()? {
+        window.unminimize()?;
+    }
     window.show()?;
     window.set_focus()
 }

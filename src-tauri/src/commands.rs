@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use tauri::AppHandle;
 
+#[cfg(feature = "bots")]
+use crate::bots;
 use crate::clipboard;
 use crate::items::{self, Item, Listed, Outcome, Source};
 use crate::permissions::Permission;
@@ -94,6 +96,21 @@ const COMMANDS: &[Command] = &[
         opens: false,
         run: logging::export::show_file,
     },
+    #[cfg(feature = "bots")]
+    Command {
+        key: "bots",
+        name: "Hako Bots",
+        full_name: "Hako Bots",
+        other_names: &["Bots"],
+        icon: "/bots.svg",
+        needed: &[],
+        is_there: || true,
+        opens: true,
+        run: |app| {
+            bots::screen::open(app);
+            Outcome::now(Ok(()))
+        },
+    },
 ];
 
 /// The id of the item of the command with `key`.
@@ -120,10 +137,10 @@ impl Commands {
         Commands::of(COMMANDS.iter().filter(|command| (command.is_there)()))
     }
 
-    /// Those of the newest macOS too.
+    /// Those of the newest macOS too, but not the Bots, which not every build has.
     #[cfg(test)]
     pub fn all() -> Commands {
-        Commands::of(COMMANDS.iter())
+        Commands::of(COMMANDS.iter().filter(|command| command.key != "bots"))
     }
 
     fn of(commands: impl Iterator<Item = &'static Command>) -> Commands {
@@ -300,6 +317,20 @@ mod tests {
     fn puts_the_settings_of_the_mac_before_those_of_hako() {
         for query in ["設定", "settings"] {
             assert_eq!(found(query), ["システム設定", "設定"], "{query}");
+        }
+    }
+
+    #[cfg(feature = "bots")]
+    #[test]
+    fn finds_the_bots() {
+        let all = Commands::new();
+        for (query, first) in [
+            ("bots", "Hako Bots"),
+            ("hako b", "Hako Bots"),
+            ("hako", "設定"),
+        ] {
+            let found = search::search([&all.items[..]], query, |_| 0.0);
+            assert_eq!(found[0].name(), first, "{query}");
         }
     }
 

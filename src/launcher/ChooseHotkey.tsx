@@ -6,9 +6,9 @@ import { CrossButton } from "../CrossButton";
 import { inWords } from "../hotkey";
 import { HotkeyText } from "../HotkeyText";
 import { UsedBy } from "../UsedBy";
+import { usePressElsewhere } from "../usePressElsewhere";
 import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
 import { useAnnounce } from "./useAnnounce";
-import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./hotkey.css";
 
