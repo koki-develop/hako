@@ -347,8 +347,7 @@ extension Checks {
         @Test("the settings show with all of it from the first frame")
         func firstShown() async throws {
             try await withHako(["--login"] + japanese, look: MacLook(.dark, .white)) { hako in
-                try await Record.wait(
-                    for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
+                try await Record.waitStarted(hako)
                 let looks = try await ShowLook.film { _ in
                     try await WayIn.menuBar.open(hako)
                     try await pause(.seconds(2), while: "the settings settle")
