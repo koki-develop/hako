@@ -82,6 +82,12 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
     }
 }
 
+/// PROBE: what the page waits for before it says it is ready, as in "busy 10000".
+#[tauri::command]
+fn probe_wait() -> String {
+    std::env::var("HAKO_PROBE_WAIT").unwrap_or_default()
+}
+
 pub fn run() {
     // Before anything of an app: this process is there to read the clipboard, to
     // convert an image from it, or to look for files.
@@ -160,6 +166,7 @@ pub fn run() {
             },
         )
         .invoke_handler(tauri::generate_handler![
+            probe_wait,
             launcher::hide_launcher,
             launcher::resize_launcher,
             launcher::announce,
@@ -272,9 +279,18 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(false);
 
+    let mut context: tauri::Context = tauri::generate_context!();
+    if std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "disabled") {
+        for window in &mut context.config_mut().app.windows {
+            if window.label == launcher::WINDOW_LABEL {
+                window.background_throttling =
+                    Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+            }
+        }
+    }
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut app = builder
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
     // No Dock icon until a window opens (`windows.rs`). Info.plist says the
     // same for the bundled app; this covers running the bare executable, as

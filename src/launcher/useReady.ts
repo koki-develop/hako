@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef } from "react";
 
 import { loaded } from "../loaded";
 import { launcherReady } from "./backend";
+import { probeWait } from "./probe";
 import type { Results } from "./results";
 
 // How long the page waits for the icons of its rows before it says it is
@@ -32,7 +33,8 @@ export function useReady(
     if (saidReady.current || !results.complete || results.query !== "") return;
     saidReady.current = true;
     const icons = Array.from(list.current?.querySelectorAll("img") ?? []);
-    void Promise.all([sized.current, loaded(icons, ICON_WAIT_MS)]).then(([, all]) => {
+    void Promise.all([sized.current, loaded(icons, ICON_WAIT_MS)]).then(async ([, all]) => {
+      await probeWait();
       if (!unmounted.current) void launcherReady(all ? null : ICON_WAIT_MS);
     });
   }, [results, list, sized]);

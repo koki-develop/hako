@@ -121,6 +121,18 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
         PageLoadEvent::Finished => Step::Loaded,
     };
     reached(webview.app_handle(), step);
+    #[cfg(target_os = "macos")]
+    if step == Step::Loading {
+        let _ = webview.with_webview(|webview| {
+            // SAFETY: PROBE. Tauri hands out its WKWebView, on the main thread, and the method
+            // gives a pid_t.
+            let pid: i32 = unsafe {
+                let webview: &objc2::runtime::NSObject = &*webview.inner().cast();
+                objc2::msg_send![webview, _webProcessIdentifier]
+            };
+            log::info!("PROBE the launcher's page is in process {pid}");
+        });
+    }
 }
 
 /// The page asked for the items.
