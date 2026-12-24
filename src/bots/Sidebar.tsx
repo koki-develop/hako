@@ -30,12 +30,19 @@ type SidebarProps = {
 
 export function Sidebar(props: SidebarProps) {
   const { rows, open, making, onOpen, onMake, onRename, onLeave } = props;
-  const [menu, setMenu] = useState<{ id: string; left: number; top: number } | null>(null);
+  const [menu, setMenu] = useState<{
+    id: string;
+    byKey: boolean;
+    left: number;
+    top: number;
+  } | null>(null);
   const [renamed, setRenamed] = useState<string | null>(null);
 
   const onMenu = (event: MouseEvent, id: string) =>
     setMenu({
       id,
+      // As VoiceOver opens it.
+      byKey: event.button !== 2 && !event.ctrlKey,
       left: Math.min(event.clientX, window.innerWidth - MENU.width),
       top: Math.min(event.clientY, window.innerHeight - MENU.height),
     });
@@ -52,7 +59,7 @@ export function Sidebar(props: SidebarProps) {
       >
         <PlusMark />
       </button>
-      <ul className="bots" aria-label="Bot" data-tauri-drag-region>
+      <ul className="bots" aria-label="Bot">
         {rows.map((row) =>
           row.id === renamed ? (
             <li key={row.id} className="bot" data-current={row.id === open}>
@@ -99,7 +106,7 @@ export function Sidebar(props: SidebarProps) {
           key={menu.id}
           label="Bot"
           rows={[{ name: "名前を変える" }]}
-          byKey={false}
+          byKey={menu.byKey}
           place={{ left: menu.left, top: menu.top }}
           onClose={() => {
             setMenu(null);

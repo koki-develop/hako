@@ -24,7 +24,8 @@ export function Make({ ref, mark, onMake, onCancel }: MakeProps) {
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || isComposing(event)) return;
-    onCancel?.();
+    // A key held down may have closed something first.
+    if (!event.repeat) onCancel?.();
   });
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKeyDown(event);

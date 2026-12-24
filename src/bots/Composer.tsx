@@ -151,8 +151,8 @@ export function Composer({
     });
     editor.current = made;
     made.begin(draft);
-    // Not while the user gives a Bot another name.
-    if (!(document.activeElement instanceof HTMLInputElement)) made.focus();
+    // Not while the user gives a Bot another name, or has a menu open.
+    if (!document.activeElement?.closest("input, [role=menu]")) made.focus();
     return () => {
       made.destroy();
       editor.current = null;

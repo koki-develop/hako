@@ -293,9 +293,11 @@ impl Talks {
     /// name can be another one than the user wrote.
     pub fn rename(&self, id: &str, name: &str) -> io::Result<()> {
         let name = bot::name(name);
-        if !name.is_empty() {
-            self.0.bots.change(id, |bot| bot.name = name.clone())?;
-        }
+        let changed = if name.is_empty() {
+            Ok(())
+        } else {
+            self.0.bots.change(id, |bot| bot.name = name)
+        };
         let bot = self.bot(id)?;
         let mut all = self.lock();
         let row = match all.talks.get_mut(id) {
@@ -306,7 +308,7 @@ impl Talks {
             None => row(&bot),
         };
         (self.0.tell)(id, Told::Row(row));
-        Ok(())
+        changed
     }
 
     /// Has Claude Code not delete the conversations of the Bots that nobody talked to
@@ -625,7 +627,7 @@ impl Talks {
         let files: io::Result<Vec<_>> = bot.sessions.iter().map(|id| self.log(id)).collect();
         let mut conversation = Conversation::kept(&files?)?;
         conversation.end_all(&bot.unanswered);
-        let talk = Talk {
+        let mut talk = Talk {
             row: row(&bot),
             sessions: bot.sessions,
             conversation,
@@ -648,6 +650,8 @@ impl Talks {
         };
         // It can have been read here and there at once, and be at work already.
         let mut all = self.lock();
+        // The user can have given it another name since.
+        talk.row.name = self.bot(id)?.name;
         let All { talks, view, .. } = &mut *all;
         if let Entry::Vacant(place) = talks.entry(id.into()) {
             let talk = place.insert(talk);

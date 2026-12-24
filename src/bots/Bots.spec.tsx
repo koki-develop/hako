@@ -1329,6 +1329,8 @@ test("goes back with Escape or to another Bot, and makes nothing", async () => {
   await write("書きかけ");
   fireEvent.click(plus());
   fireEvent.keyDown(nameField(), { key: "Escape", isComposing: true });
+  fireEvent.keyDown(nameField(), { key: "Escape", repeat: true });
+  expect(nameField()).toBeTruthy();
   fireEvent.keyDown(nameField(), { key: "Escape" });
   await settle();
   expect(lines()).toEqual(["書きかけ"]);
@@ -1362,7 +1364,8 @@ test("cuts a long name, but not in the middle of a conversion", async () => {
   await start();
   fireEvent.click(plus());
   const long = "あ".repeat(50);
-  fireEvent.input(nameField(), { target: { value: long }, isComposing: true });
+  fireEvent.compositionStart(nameField());
+  fireEvent.input(nameField(), { target: { value: long } });
   expect(nameField().value).toBe(long);
   fireEvent.compositionEnd(nameField());
   expect(nameField().value).toBe("あ".repeat(40));
@@ -1371,7 +1374,7 @@ test("cuts a long name, but not in the middle of a conversion", async () => {
 });
 
 async function rename(name: string) {
-  fireEvent.contextMenu(screen.getByRole("button", { name }));
+  fireEvent.contextMenu(screen.getByRole("button", { name }), { button: 2 });
   fireEvent.click(screen.getByRole("menuitem", { name: "名前を変える" }));
   await settle();
 }
@@ -1390,6 +1393,14 @@ test("gives a Bot another name", async () => {
   news.onmessage({ bot: "a", type: "row", value: row("a", "箱2") });
   await settle();
   expect(screen.getByRole("button", { name: "箱2" })).toBeTruthy();
+});
+
+test("opens the menu of a Bot with the keyboard too", async () => {
+  await start();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await settle();
+  expect(document.activeElement).toBe(nameField());
 });
 
 test("leaves the name with Escape, and takes it with a press elsewhere", async () => {
