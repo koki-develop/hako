@@ -109,24 +109,19 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
             let verdict = ReopenVerdict(
                 frames, hidingAt: times.hiding, pictureAt: times.picture, pressedAt: times.pressed,
                 whileHidden: try Look.measure(picture: hidden, left: left, top: top, width: width))
-            let problems = verdict.problems(hiddenBy: name)
-            if !problems.isEmpty {
+            if let failure = verdict.failure(hiddenBy: name) {
                 let text =
                     frames.map(String.init(describing:)).joined(separator: "\n") + "\n"
                 let file = FileManager.default.temporaryDirectory.appending(
                     path: "frames-\(way).txt")
-                try text.write(to: file, atomically: true, encoding: .utf8)
-                await attach([file, hidden])
+                await attach([file, hidden]) {
+                    try text.write(to: file, atomically: true, encoding: .utf8)
+                }
+                throw CheckFailure(failure)
             }
-            try check(
-                problems.isEmpty,
-                problems.joined(separator: "; ")
-                    + " (brightness and edges, frame by frame: "
-                    + ReopenVerdict.summary(frames) + ")")
             say(
                 "ok: the launcher shown again after \(name) has an empty input from its"
-                    + " first frame (\(verdict.shownAgain) frames recorded; brightness and edges,"
-                    + " frame by frame: \(ReopenVerdict.summary(frames)))")
+                    + " first frame (\(verdict.shownAgain) frames of it; \(verdict.recording))")
         }
     }
 }

@@ -26,16 +26,21 @@ import Testing
     ]
 
     static func frame(_ time: Double, _ look: (brightness: Int, edges: Int)) -> Frame {
-        Frame(time: time, brightness: look.brightness, edges: look.edges)
+        Frame(time: time, cameAt: time + 0.01, brightness: look.brightness, edges: look.edges)
     }
 
     static func verdict(
         _ frames: [Frame], whileHidden: (brightness: Int, edges: Int) = desktop
     ) -> [String] {
+        whole(frames, whileHidden: whileHidden).problems(hiddenBy: "Escape")
+    }
+
+    static func whole(
+        _ frames: [Frame], whileHidden: (brightness: Int, edges: Int) = desktop
+    ) -> ReopenVerdict {
         ReopenVerdict(
             frames, hidingAt: 9, pictureAt: 11, pressedAt: 12,
-            whileHidden: Look(brightness: whileHidden.brightness, edges: whileHidden.edges)
-        ).problems(hiddenBy: "Escape")
+            whileHidden: Look(brightness: whileHidden.brightness, edges: whileHidden.edges))
     }
 
     @Test("passes when the launcher shown again is empty")
@@ -133,5 +138,25 @@ import Testing
         let problems = Self.verdict(Self.shownAgainEmpty, whileHidden: Self.empty)
         #expect(problems.count == 1)
         #expect(problems.first?.contains("is still on the screen while it is hidden") == true)
+    }
+
+    @Test("says each look the recording had, from when, and what came last")
+    func saysTheRecording() {
+        #expect(
+            Self.whole(Self.shownAgainEmpty).recording == """
+                5 frames judged, the last: 14.000 226 0, came at 14.010; the launcher hidden at \
+                9.000, the picture 2.00 s after that, Option+Space 3.00 s after it; brightness and \
+                edges, in seconds from then: -0.50 s 224 300 x2, 1.10 s 0 0 x1, 4.40 s 226 0 x2
+                """)
+    }
+
+    @Test("says the recording when something is wrong, and nothing when not")
+    func saysWhatIsWrong() {
+        let wrong = Self.whole(Array(Self.shownAgainEmpty.prefix(3)))
+        #expect(
+            wrong.failure(hiddenBy: "Escape")
+                == "the recording did not see the launcher shown again after Escape"
+                + " (\(wrong.recording))")
+        #expect(Self.whole(Self.shownAgainEmpty).failure(hiddenBy: "Escape") == nil)
     }
 }

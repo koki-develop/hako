@@ -102,8 +102,15 @@ func withTidyDesktop(_ body: () async throws -> Void) async throws {
     }
 }
 
-/// Attaches files to the check that is running.
-func attach(_ files: [URL]) async {
+/// Attaches files to the check that is running, once `write` has made them. What
+/// goes wrong with them is said and no more: the check goes on to say its own
+/// failure.
+func attach(_ files: [URL], writing write: () throws -> Void = {}) async {
+    do {
+        try write()
+    } catch {
+        say("could not write what to attach: \(error)")
+    }
     for file in files {
         do {
             Attachment.record(try await Attachment(contentsOf: file))
