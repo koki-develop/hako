@@ -31,20 +31,18 @@
 .hotkey-chosen {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   box-sizing: border-box;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 8px 0 10px;
   border-radius: 7px;
   font-size: 14px;
 }
 
 .hotkey-wait {
-  justify-content: space-between;
-  padding-right: 8px;
   outline: 2px solid #0a7aff;
   outline-offset: -2px;
-  color: var(--quiet);
 }
 
 .hotkey-wait .cross {

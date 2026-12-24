@@ -23,19 +23,28 @@ export function useAppRows() {
   // What was typed last, and how many times Rust was asked, to tell its last answer.
   const latest = useRef("");
   const asked = useRef(0);
+  const last = useRef<Promise<void>>(undefined);
 
-  const find = useCallback(async (query: string) => {
+  // It is over once the rows are those of the last answer, though that is to a later
+  // question.
+  const find = useCallback((query: string) => {
     latest.current = query;
     const turn = ++asked.current;
-    // Rust records its failures.
-    const found = await searchAppHotkeys(query).catch(() => null);
-    if (!found || turn !== asked.current) return;
-    const { rows, complete } = found;
-    setShown((before) => {
-      const stays = before?.query === query && rows.some(({ id }) => id === before.closest);
-      const closest = stays ? before.closest : rows[0]?.id;
-      return { query, rows: byName(rows), closest, complete };
-    });
+    const read = async () => {
+      // Rust records its failures.
+      const found = await searchAppHotkeys(query).catch(() => null);
+      if (turn !== asked.current) return last.current;
+      if (!found) return;
+      const { rows, complete } = found;
+      setShown((before) => {
+        const stays = before?.query === query && rows.some(({ id }) => id === before.closest);
+        const closest = stays ? before.closest : rows[0]?.id;
+        return { query, rows: byName(rows), closest, complete };
+      });
+    };
+    const reading = read();
+    last.current = reading;
+    return reading;
   }, []);
   const update = useCallback(() => find(latest.current), [find]);
 

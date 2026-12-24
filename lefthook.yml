@@ -8,9 +8,10 @@ pre-commit:
     doctor:
       glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,html}"
       run: bun run doctor --staged
+    # A commit may have nothing but files that .oxfmtrc.json leaves out.
     fmt:
       glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,json,jsonc,yml,yaml,toml,md,html,css}"
-      run: bun run fmt:check {staged_files}
+      run: bun run fmt:check --no-error-on-unmatched-pattern {staged_files}
     rustfmt:
       root: src-tauri/
       glob: "*.rs"
