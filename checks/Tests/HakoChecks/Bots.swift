@@ -112,7 +112,7 @@ private func offersAfterASlash(_ hako: Hako) async throws {
     try await Keyboard.type("/compact")
     try await wait(
         for: "the row of the command is selected", in: hako, seen: BotsWindow.focused(in: hako)
-    ) { BotsWindow.focused(in: hako).hasPrefix("/compact") }
+    ) { BotsWindow.focused(in: hako).contains("会話を要約") }
     let row = try BotsWindow.focusedFrame(in: hako)
     let box = try BotsWindow.boxFrame(in: hako)
     try check(
