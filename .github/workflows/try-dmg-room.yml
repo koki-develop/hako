@@ -1,0 +1,53 @@
+name: Try dmg room
+on:
+  push:
+    branches: [claude/try-dmg-room]
+permissions: {}
+jobs:
+  measure:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-unsigned
+          path: failed
+          run-id: "51613635772"
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hako-unsigned
+          path: signed
+          run-id: "51601376261"
+          github-token: ${{ github.token }}
+      - shell: bash
+        run: |
+          set -uo pipefail
+          for which in signed failed; do
+            echo "=== $which: $(ls $which)"
+            work="$(mktemp -d)"
+            mkdir "$work/mount"
+            diskutil image create from --format RAW "$which"/*.dmg "$work/rw.dmg" >/dev/null
+            diskutil image attach --nobrowse --mountPoint "$work/mount" "$work/rw.dmg" >/dev/null
+            app="$work/mount/Hako.app"
+            df -k "$work/mount"
+            echo "free bytes: $(( $(df -k "$work/mount" | awk 'END { print $4 }') * 1024 ))"
+            echo "executable bytes: $(stat -f %z "$app/Contents/MacOS/hako")"
+            echo "--- in the disk image, ad hoc"
+            codesign --force --options runtime --sign - "$app/Contents/Helpers/Hako Bots.app"
+            codesign --force --options runtime --sign - "$app"
+            echo "exit $?"
+            echo "--- outside it, ad hoc"
+            ditto "$app" "$work/Hako.app"
+            codesign --force --options runtime --sign - "$work/Hako.app"
+            echo "exit $?"
+            echo "--- in the disk image, with some files taken out of the app"
+            echo "free bytes: $(( $(df -k "$work/mount" | awk 'END { print $4 }') * 1024 ))"
+            rm -rf "$app/Contents/Resources/licenses" "$app/Contents/Resources/Assets.car"
+            echo "free bytes: $(( $(df -k "$work/mount" | awk 'END { print $4 }') * 1024 ))"
+            codesign --force --options runtime --sign - "$app"
+            echo "exit $?"
+            diskutil eject force "$work/mount" >/dev/null
+          done
