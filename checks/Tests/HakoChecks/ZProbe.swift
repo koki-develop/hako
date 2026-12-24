@@ -45,21 +45,23 @@ private func choose(_ app: String, _ keys: Key, _ what: String, _ hako: Hako) as
 
 extension Checks {
     @Suite struct ZProbe {
-        @Test func says() async throws {
-            try shell("probe/kyoko.sh")
-            try shell("probe/voiceover.sh")
-            let heard = "/tmp/probe-heard"
-            let listener = try shell(
-                "exec osascript probe/listen.applescript >\(heard) 2>&1", waits: false)
+        @Test func inLauncher() async throws { try await listening { try await launcher() } }
+
+        @Test func inSettings() async throws { try await listening { try await settings() } }
+
+        @Test func inWelcome() async throws { try await listening { try await welcome() } }
+
+        private func listening(_ body: () async throws -> Void) async throws {
+            try shell("pgrep -x VoiceOver || probe/voiceover.sh")
+            let heard = "/tmp/probe-heard-\(UUID().uuidString)"
+            let listener = try shell("exec probe/listen.sh \(heard)", waits: false)
             defer {
                 listener.terminate()
-                _ = try? shell("pkill -x VoiceOver; echo '=== heard'; cat \(heard); echo '=== end'")
+                _ = try? shell("echo '=== heard'; cat \(heard); echo '=== end'")
             }
             try Permission.control.give()
             defer { try? Permission.control.forget() }
-            do { try await launcher() } catch { say("launcher: \(error)") }
-            do { try await settings() } catch { say("settings: \(error)") }
-            do { try await welcome() } catch { say("welcome: \(error)") }
+            try await body()
             mark("the end")
         }
 
@@ -86,7 +88,7 @@ extension Checks {
                         try await choose("HakoKey1", key, name, hako)
                         mark("the row with \(name)")
                         try await find("HakoKey1", hako)
-                        try await pause(.seconds(4))
+                        try await pause(.seconds(3))
                     }
                 }
             }
