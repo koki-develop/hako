@@ -436,7 +436,25 @@ impl Items {
                 Hit::of(item, !allowed)
             })
             .collect();
+        let state = |reading: &calculation::Reading| match reading {
+            calculation::Reading::Other => "other",
+            calculation::Reading::Unfinished => "unfinished",
+            calculation::Reading::Answer(_) => "answer",
+        };
+        let started = std::time::Instant::now();
         let calculation = calculation::read(query, calculation::LIMIT);
+        if !query.is_empty() {
+            let first = started.elapsed().as_micros();
+            let started = std::time::Instant::now();
+            let again = calculation::read(query, std::time::Duration::from_secs(10));
+            log::info!(
+                "calculated {} letters: {} in {first} us, then {} in {} us",
+                query.chars().count(),
+                state(&calculation),
+                state(&again),
+                started.elapsed().as_micros()
+            );
+        }
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();

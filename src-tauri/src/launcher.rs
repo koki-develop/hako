@@ -467,6 +467,7 @@ fn try_show(app: &AppHandle) -> Result<(), String> {
     }
     PANEL.show()?;
     redraw_shadow();
+    log::info!("tells the page that the launcher shows");
     app.emit_to(WINDOW_LABEL, SHOWN_EVENT, ())
         .map_err(|error| error.to_string())
 }
@@ -528,6 +529,7 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
     hotkey::on_launcher_hidden(app);
     clipboard::take::stop(app);
     let back = turns(app).hide();
+    log::info!("tells the page that the launcher is hidden");
     if let Err(error) = app.emit_to(WINDOW_LABEL, HIDDEN_EVENT, ()) {
         log::error!("failed to tell the webview the launcher was hidden: {error}");
     }

@@ -5,9 +5,14 @@ extension Checks {
     /// Calculating what is typed. How text is read as a calculation is for the
     /// unit tests: what is checked here is the way from the page to the clipboard.
     @Suite struct Calculate {
-        @Test("Enter copies the answer of a conversion, to paste in the app before")
-        func copies() async throws {
+        @Test(
+            "Enter copies the answer of a conversion, to paste in the app before",
+            arguments: 1...8)
+        func copies(_ round: Int) async throws {
             try await withHakoOverTextEdit { hako in
+                // Every other time macOS forgets the files it has read, as after a start.
+                if round % 2 == 0 { try run("/usr/bin/sudo", ["/usr/sbin/purge"]) }
+                print("--- round \(round)")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher")
                 try await Keyboard.paste("10 inch to cm", into: hako)
