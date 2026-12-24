@@ -34,19 +34,19 @@ type Props = {
 
 // The list of what can be done with what is selected, over the screen that opened
 // it. It knows nothing of what the actions do. It has the keyboard while it is
-// open, so what is typed goes nowhere. With nothing to do it says so. With a question
-// no action is selected at first, so that a key pressed once too often answers
-// nothing.
+// open, so what is typed goes nowhere. With a question no action is selected at first, so
+// that a key pressed once too often answers nothing.
 export function Actions({ actions, question, first = 0, onBack, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(question === undefined ? first : -1);
 
   // Assistive technology says what has the keyboard, so the selected action does, from
-  // the moment the list is there.
+  // the moment the list is there. The window may have no room for it yet, and the page would
+  // scroll to show it.
   useLayoutEffect(() => {
     const menu = menuRef.current;
     const items = menu?.querySelectorAll<HTMLElement>('[role="menuitem"]');
-    (items?.[selected] ?? menu)?.focus();
+    (items?.[selected] ?? menu)?.focus({ preventScroll: true });
   }, [selected]);
 
   usePressElsewhere(menuRef, onClose);
@@ -88,11 +88,6 @@ export function Actions({ actions, question, first = 0, onBack, onClose }: Props
       onKeyDown={handleKeyDown}
     >
       {question !== undefined && <p className="actions-question">{question}</p>}
-      {actions.length === 0 && (
-        <div className="no-actions" role="menuitem" aria-disabled tabIndex={-1}>
-          アクションはありません
-        </div>
-      )}
       {actions.map((action, index) => (
         <div
           key={action.name}
