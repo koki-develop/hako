@@ -127,14 +127,16 @@ mod tests {
             ("file:///a/.zshrc", ".zshrc", "", false),
             ("file:///a/b.%2Fc%3F", "b./c?", "/c?", false),
         ] {
-            let icon = Icon::of(place, name, Appearance::Dark);
-            assert_eq!(
-                (icon.extension.as_str(), icon.is_folder),
-                (extension, is_folder),
-                "{place}"
-            );
-            for icon in [icon.clone(), icon.alone()] {
-                assert_eq!(asked_at(path(&icon.address())), Some(Asked::Icon(icon)));
+            for appearance in [Appearance::Light, Appearance::Dark] {
+                let icon = Icon::of(place, name, appearance);
+                assert_eq!(
+                    (icon.extension.as_str(), icon.is_folder),
+                    (extension, is_folder),
+                    "{place}"
+                );
+                for icon in [icon.clone(), icon.alone()] {
+                    assert_eq!(asked_at(path(&icon.address())), Some(Asked::Icon(icon)));
+                }
             }
         }
     }

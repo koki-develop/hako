@@ -198,8 +198,8 @@ fn is_allowed_now(is_allowed: impl Fn() -> bool, before: &mut bool) -> bool {
     now
 }
 
-fn lock(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
-    following.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Opens the history in Hako's data folder. It reads the whole file, which
@@ -231,7 +231,7 @@ pub fn ask_by_reading() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Folder;
+    use crate::testing::{Folder, PATIENCE};
 
     #[test]
     fn looks_until_nothing_can_be_kept() {
@@ -267,7 +267,7 @@ mod tests {
         following.keep("25.4 cm", "not allowed");
         allowed.store(true, Ordering::Relaxed);
         following.keep("25.4 cm", "allowed");
-        let source = kept.recv_timeout(Duration::from_secs(20)).unwrap();
+        let source = kept.recv_timeout(PATIENCE).unwrap();
         assert_eq!(source.as_deref(), Some("allowed"));
     }
 

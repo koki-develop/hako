@@ -396,6 +396,7 @@ mod tests {
     use crate::clipboard::files::testing::{DELETED, FOLDER, Fake as Disk, PHOTO, REPORT};
     use crate::clipboard::image::testing::{Fake as Images, image};
     use crate::clipboard::kind::OF_THE_FINDER;
+    use crate::clipboard::message::testing::content;
     use crate::clipboard::message::{Content, Received, receive};
     use crate::testing::Folder;
 
@@ -576,14 +577,6 @@ mod tests {
         }
         let received = receive(&**pipe.0.borrow());
         (received, fake.now.get())
-    }
-
-    fn content(item: usize, form: &str, data: &str) -> Content {
-        Content {
-            item,
-            form: form.to_owned(),
-            data: data.as_bytes().to_owned(),
-        }
     }
 
     fn got(acts: impl IntoIterator<Item = (u64, Act)>) -> (Vec<Content>, Option<End>) {
@@ -838,11 +831,21 @@ mod tests {
             let acts = [(0, Add(0, PNG, cat())), (0, Add(1, PNG, other))];
             assert_eq!(images(acts), Err(end));
         }
-        let late = Form::IsLate(1, image(PNG, 3, 2, "late").data);
+    }
+
+    #[test]
+    fn an_image_that_is_late_is_asked_for_again_after_a_while() {
+        let late = image(PNG, 3, 2, "late");
+        let (_, at_once) = reading([(0, Add(0, PNG, given(&late)))]);
+
+        let form = Form::IsLate(1, late.data.clone());
+        let (received, after) = reading([(0, Add(0, PNG, form))]);
+
         assert_eq!(
-            images([(0, Add(0, PNG, late))]),
-            Ok(vec![image(PNG, 3, 2, "late")])
+            (received.images, received.end),
+            (vec![late], Some(End::Whole))
         );
+        assert_eq!(after, at_once + SETTLED);
     }
 
     #[test]
