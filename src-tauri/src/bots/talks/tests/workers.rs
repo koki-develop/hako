@@ -654,20 +654,24 @@ type Does<'a> = &'a dyn Fn(&Outside, &Hear);
 #[test]
 fn what_a_bot_said_and_its_worker_never_reads_goes_from_the_conversation() {
     let dropped = |id: &str| began(id).replace("started", "cancelled");
-    let after: [(bool, Does); 3] = [
+    // The last one ends Hako Bots.
+    let after: [(Does, bool); 3] = [
         // The user stopped it.
-        (false, &|hako, hear| {
-            hako.says(hear, 4, &dropped("二つ目"));
-            // One that it did not end the answer to, which it says so too.
-            hako.says(hear, 5, &dropped("一つ目"));
-            hako.is(hear, 6, IDLE);
-        }),
-        (false, &|hako, hear| hako.of_worker(hear, 4, ENDED)),
-        (true, &|_, hear| hear(OVER)),
+        (
+            &|hako, hear| {
+                hako.says(hear, 4, &dropped("二つ目"));
+                // One that it did not end the answer to, which it says so too.
+                hako.says(hear, 5, &dropped("一つ目"));
+                hako.is(hear, 6, IDLE);
+            },
+            false,
+        ),
+        (&|hako, hear| hako.of_worker(hear, 4, ENDED), false),
+        (&|_, hear| hear(OVER), true),
     ];
     for is_read in [true, false] {
-        for (is_over, after) in after {
-            let (hako, mut hear) = running();
+        for (after, is_over) in after {
+            let (hako, hear) = running();
             hako.open_worker();
             hako.catches_up(&hear, vec![]);
             let tells = |number: u64, id: &str| {
@@ -687,10 +691,11 @@ fn what_a_bot_said_and_its_worker_never_reads_goes_from_the_conversation() {
             assert_eq!(hako.shown(), left);
             // Nor does it come back.
             hako.open();
-            // Nobody hears the one that is over any more.
-            if is_over {
-                hear = hako.hears.recv_timeout(LIMIT).unwrap();
-            }
+            // Then it is the next one that says what there is.
+            let hear = match is_over {
+                true => hako.hears.recv_timeout(LIMIT).unwrap(),
+                false => hear,
+            };
             hako.settle(&hear);
             hako.open_worker();
             hako.catches_up(&hear, vec![]);
@@ -1100,9 +1105,8 @@ fn the_user_gets_back_what_nobody_got_from_hako() {
         .say(&hako.worker(), &["あと".into()], false)
         .unwrap();
     hear(OVER);
-    hako.open();
     hako.settle(&hear);
-    hako.talks.go_on(&hako.bot.id).unwrap();
+    hako.open();
     hako.start();
     let hear = hako.hears.recv_timeout(LIMIT).unwrap();
     let stopped = Worker {
