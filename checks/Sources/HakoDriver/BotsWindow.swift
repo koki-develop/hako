@@ -17,8 +17,12 @@ public enum BotsWindow: OrdinaryWindow {
 
     /// Where the button is whose words start with `words`, in points from the top left of
     /// the screens. What is between them does not count, as macOS adds spaces of its own.
+    /// One that opens a menu (`aria-haspopup`) is a pop-up button to macOS.
     public static func buttonFrame(starting words: String, in hako: Hako) throws -> CGRect {
-        let buttons = window(of: hako).map { all("AXButton", in: $0) } ?? []
+        let buttons =
+            window(of: hako).map { window in
+                ["AXButton", "AXPopUpButton"].flatMap { all($0, in: window) }
+            } ?? []
         func plain(_ button: AXUIElement) -> String {
             self.words(of: button).filter { !$0.isWhitespace }
         }

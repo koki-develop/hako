@@ -216,7 +216,7 @@ test("the hotkey there is stays in view while another is chosen, and can go", as
   expect(screen.getByRole("img", { name: "キーを入力" }).textContent).toBe("⌥");
   fireEvent.keyUp(dialog()!, { key: "Alt" });
   expect(seen(dialog())).toBe("メールのホットキー⌥ Mキーを入力");
-  fireEvent.click(screen.getByRole("button", { name: "なしにする" }));
+  fireEvent.click(screen.getByRole("button", { name: "ホットキーを解除" }));
   expect(callsOf("remove_hotkey")).toHaveLength(1);
 
   hotkeys[mail] = null;
@@ -232,7 +232,7 @@ test("an app without one has nothing to take away", async () => {
   await start();
   await openActions();
   await choose();
-  expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ホットキーを解除" })).toBeNull();
 });
 
 test("keys in use are said with what has them, and can be taken", async () => {

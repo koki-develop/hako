@@ -27,15 +27,15 @@ const HIDDEN: [&str; 10] = [
 /// What Hako says of the ones that come with Claude Code. It shows the others as Claude
 /// Code describes them.
 const JAPANESE: [(&str, &str); 9] = [
-    ("clear", "会話を最初からやり直す"),
+    ("clear", "会話をリセット"),
     ("compact", "会話を要約してコンテキストを空ける"),
     ("context", "コンテキストの使用量を見る"),
     ("usage", "使用量を見る"),
     ("code-review", "変更をレビューする"),
     ("security-review", "変更の安全性を確認する"),
     ("simplify", "変更したコードを整理する"),
-    ("init", "CLAUDE.md を作る"),
-    ("reload-skills", "スキルを読み込み直す"),
+    ("init", "CLAUDE.md を作成"),
+    ("reload-skills", "スキルを再読み込み"),
 ];
 
 /// All that there are, in the order they show before anything is typed.
@@ -397,7 +397,7 @@ mod tests {
             {"name": "front:build", "description": "(front) Build it"},
             {"name": "mine", "description": "(front) Build it (user)", "descriptionEnding": " (user)"},
         ]));
-        assert_eq!(said(&commands, "clear"), "会話を最初からやり直す");
+        assert_eq!(said(&commands, "clear"), "会話をリセット");
         assert_eq!(said(&commands, "explain"), "Explain $ARGUMENTS");
         assert_eq!(said(&commands, "front:build"), "Build it");
         assert_eq!(said(&commands, "mine"), "(front) Build it");
