@@ -161,7 +161,7 @@ fn real(host: &Host, session: Session) -> (Start, Asked) {
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
     let (address, asked) = serve();
     let start = host.fake(&format!(
-        "export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' ANTHROPIC_API_KEY=none
+        "export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
         export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
         exec '{program}' \"$@\"",
         host.folder().display()
@@ -273,7 +273,10 @@ fn ends_its_answer_when_the_plan_is_used_up() {
     let Event::Output { line } = host.line_with(r#""type":"result""#).event else {
         panic!();
     };
-    assert!(line.contains(r#""api_error_status":429"#), "{line}");
+    assert!(
+        line.contains(r#""api_error":"usage_limit_reached""#),
+        "{line}"
+    );
 }
 
 #[test]
@@ -299,7 +302,7 @@ fn goes_by_what_it_is_told_to_be_when_it_is_resumed() {
     assert!(system.contains("the second") && !system.contains("the first"));
 }
 
-/// What no person said does not come back as said, as everything else does.
+/// What no person said may not come back as said, as everything else does.
 #[test]
 #[ignore = "needs Claude Code"]
 fn knows_that_it_got_to_what_no_person_said() {

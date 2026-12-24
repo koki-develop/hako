@@ -18,7 +18,8 @@ const ENVIRONMENT: [(&str, &str); 4] = [
     ("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1"),
     // Hako has the version it was made with, and gets the next one itself.
     ("DISABLE_UPDATES", "1"),
-    // It goes on trying for as long as it cannot reach Anthropic.
+    // It goes on trying for as long as it cannot reach Anthropic, or Anthropic
+    // is too busy.
     ("CLAUDE_CODE_RETRY_WATCHDOG", "1"),
     // Never without this one: it would also wait for hours when the plan of the
     // user is used up, and then go on by itself. With 0 it does.
@@ -153,16 +154,18 @@ struct Question {
 }
 
 #[derive(Deserialize)]
-struct Asked {
+struct Asked<T> {
     request_id: String,
-    request: Request,
+    request: T,
 }
 
 #[derive(Deserialize)]
 struct Request {
     subtype: String,
-    /// What an MCP server is asked.
-    #[serde(default)]
+}
+
+#[derive(Deserialize)]
+struct OfHako {
     message: Value,
 }
 
@@ -202,17 +205,20 @@ impl Says {
             ("user", _) => read::<Replayed>(line)
                 .filter(|said| said.is_replay)
                 .map(|said| Says::Reached(said.uuid)),
-            // What a person said comes back too, a moment later. What the runner
-            // has it read does not.
+            // What a person said comes back too, a moment later. Anything else
+            // may not.
             ("command_lifecycle", _) => read::<Lifecycle>(line)
                 .filter(|is| is.state == "started" || is.state == "cancelled")
                 .map(|is| Says::Reached(is.command_uuid)),
             // The tools of Hako are the only ones it asks for in this way.
             ("control_request", _) => {
-                read::<Asked>(line).map(|is| match is.request.subtype.as_str() {
-                    "mcp_message" => Says::AsksHako(is.request_id, is.request.message),
-                    _ => Says::Asks(is.request_id),
-                })
+                let is: Asked<Request> = read(line)?;
+                if is.request.subtype != "mcp_message" {
+                    return Some(Says::Asks(is.request_id));
+                }
+                // What the model says has no half an emoji by then.
+                read::<Asked<OfHako>>(line)
+                    .map(|is| Says::AsksHako(is.request_id, is.request.message))
             }
             ("control_cancel_request", _) => {
                 read::<Question>(line).map(|is| Says::TakesBack(is.request_id))

@@ -376,6 +376,19 @@ fn answers_for_its_tools_itself_and_tells_nobody() {
     );
 }
 
+/// The words of an MCP server come as they are.
+#[test]
+fn asks_again_what_has_half_an_emoji_in_it() {
+    let host = Host::new();
+    host.start(
+        r#"settings
+        say '{"type":"control_request","request_id":"q1","request":{"subtype":"elicitation","message":"x \ud83d"}}'
+        stay"#,
+    );
+    let question = host.line_with("elicitation");
+    assert_eq!(host.catch_up(0).unanswered, [question]);
+}
+
 #[test]
 fn hands_on_the_answers_to_the_questions_of_whoever_asks() {
     let host = Host::new();
@@ -440,7 +453,7 @@ fn knows_an_answer_that_was_cut_off_from_one_that_was_done() {
             (false, false),
         ),
         (
-            "said by no one, which does not come back",
+            "said by no person, which may not come back",
             r#"state running; say '{"type":"command_lifecycle","command_uuid":"a","state":"started"}'; state idle"#,
             (false, false),
         ),
