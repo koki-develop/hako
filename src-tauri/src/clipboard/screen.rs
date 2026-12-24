@@ -11,11 +11,12 @@ use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, UriSchemeResponder};
 
-use super::files::{self, BOOKMARK};
+use super::files;
 use super::keeper::News;
 use super::period::{self, Period};
 use super::pictures::{Asked, asked_at};
 use super::platform;
+use super::put::bookmarks_of;
 use super::shown::{Answer, WholeOf};
 use super::tidying::{Tidying, Use};
 use super::view::View;
@@ -242,11 +243,8 @@ pub async fn find_files(app: AppHandle, id: i64) -> Result<Vec<Option<Found>>, S
     in_the_background(move || {
         let history = app.state::<State>().view.history();
         let history = history.ok_or("the history is not open")?;
-        let mut contents = history.contents(id).map_err(Failure::into_message)?;
-        contents.retain(|content| content.form == BOOKMARK);
-        contents.sort_by_key(|content| content.item);
-        let bookmarks = contents.into_iter().map(|content| content.data).collect();
-        let places = files::find(bookmarks).map_err(|error| error.to_string())?;
+        let contents = history.contents(id).map_err(Failure::into_message)?;
+        let places = files::find(bookmarks_of(contents)).map_err(|error| error.to_string())?;
         let home = home(&app);
         Ok(places
             .into_iter()

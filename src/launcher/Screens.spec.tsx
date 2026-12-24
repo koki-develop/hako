@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { heard, seen } from "../testing";
 import { Screens } from "./Screens";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -251,13 +252,19 @@ function whole(): string | null | undefined {
   return screen.queryByRole("region", { name: "内容" })?.textContent;
 }
 
-function actions(): (string | null)[] {
-  return screen.queryAllByRole("menuitem").map((action) => action.textContent);
+function actions(): (string | undefined)[] {
+  return screen.queryAllByRole("menuitem").map(seen);
 }
 
-function chosen(): string | null | undefined {
-  return screen.queryAllByRole("menuitem").find((action) => action === document.activeElement)
-    ?.textContent;
+function chosen(): string | undefined {
+  const items = screen.queryAllByRole("menuitem");
+  return seen(items.find((action) => action === document.activeElement));
+}
+
+// The actions that are drawn in a way.
+function drawn(as: string): (string | null)[] {
+  const names = document.querySelectorAll(`.action[data-${as}] .action-name`);
+  return Array.from(names, (name) => name.textContent);
 }
 
 // Opens the actions and goes down to one.
@@ -533,6 +540,55 @@ test("keeps the room for the actions when a turn is called off before it", async
   expect(last("launcher_turned")).toEqual({ round: 2, height: 140, below: 109 });
 });
 
+test.each([
+  ["clipboard", "first_clips"],
+  ["uninstall", "read_uninstall"],
+] as const)(
+  "leaves the items as they are when a turn that was called off has what it waited for: %s",
+  async (to, command) => {
+    await openItemActions();
+    const release = hold(command);
+    await turn(to, 1);
+    await turn("items", 2);
+
+    await release();
+
+    expect(actions()).not.toEqual([]);
+    expect(callsOf("launcher_turned")).toEqual([{ round: 2, height: 140, below: 109 }]);
+  },
+);
+
+test.each(["clipboard", "uninstall"] as const)(
+  "does not turn once it was called off while the window gave up the room for the actions: %s",
+  async (to) => {
+    await openItemActions();
+    const release = hold("resize_launcher");
+    await turn(to, 1);
+    await turn("items", 2);
+
+    await release();
+
+    expect(input().placeholder).toBe("検索");
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(callsOf("launcher_turned").map(({ round }) => round)).toEqual([2]);
+  },
+);
+
+test("leaves the size of the items to the turn back to them, and sizes the window from then on", async () => {
+  await openHistory();
+  apps = ["Numbers"];
+  await tell("items-changed");
+  expect(callsOf("resize_launcher")).toHaveLength(1);
+
+  await turn("items", 2);
+  expect(last("launcher_turned")).toEqual({ round: 2, height: 100, below: 0 });
+  expect(callsOf("resize_launcher")).toHaveLength(1);
+
+  apps = ["Numbers", "カレンダー", "メモ"];
+  await tell("items-changed");
+  expect(callsOf("resize_launcher").slice(1)).toEqual([{ height: 180, below: 0 }]);
+});
+
 test("shows what Enter does with a clip, and does it on a click", async () => {
   await openHistory();
   const paste = () => screen.queryByRole("button", { name: /貼り付け/ });
@@ -561,6 +617,29 @@ test("tells assistive technology of the history only while it is on the screen",
   await tell("launcher-hidden");
   expect(screen.queryAllByRole("option")).toEqual([]);
   expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+});
+
+test("tells assistive technology which list the input has, and of none where nothing is listed", async () => {
+  await start();
+  await turn("clipboard", 1);
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+
+  await tell("launcher-shown");
+  expect(input().getAttribute("aria-expanded")).toBe("true");
+  expect(input().getAttribute("aria-controls")).toBe(screen.getByRole("listbox").id);
+
+  await type("ない");
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  expect(input().hasAttribute("aria-controls")).toBe(false);
+});
+
+test("has the keyboard in the input of the history each time the launcher shows with it", async () => {
+  await openHistory();
+  input().blur();
+
+  await tell("launcher-shown");
+
+  expect(document.activeElement).toBe(input());
 });
 
 test("shows without the history when it takes long to read, and lists it once it is read", async () => {
@@ -702,6 +781,19 @@ test("shows nothing of the clip before while the one selected is read", async ()
   expect(whole()).toBe(texts[2]);
 });
 
+test("keeps the whole of the selected clip when that of the one before is read late", async () => {
+  await openHistory();
+  const release = hold("read_clip");
+  await press({ key: "ArrowDown" });
+  held.clear();
+  await press({ key: "ArrowDown" });
+  expect(whole()).toBe(texts[2]);
+
+  await release();
+
+  expect(whole()).toBe(texts[2]);
+});
+
 test("selects a row that is clicked, and does nothing else", async () => {
   await openHistory();
 
@@ -711,6 +803,42 @@ test("selects a row that is clicked, and does nothing else", async () => {
   expect(selected()).toBe("見積の件です");
   expect(callsOf("run_item")).toEqual([]);
   expect(callsOf("hide_launcher")).toEqual([]);
+});
+
+test("selects a row above the selected one that is clicked", async () => {
+  await openHistory();
+  await press({ key: "ArrowDown" });
+  await press({ key: "ArrowDown" });
+
+  fireEvent.click(screen.getAllByRole("option")[1]);
+
+  expect(selected()).toBe("git fetch origin main");
+});
+
+test("keeps the keys it does something with from the input", async () => {
+  await openHistory();
+  for (const key of [{ key: "ArrowDown" }, { key: "ArrowUp" }, PASTE, COPY, { key: "Escape" }]) {
+    expect(await press(key)).toBe(false);
+  }
+  expect(await press({ ...COMMAND_K, repeat: true })).toBe(false);
+  expect(actions()).toEqual([]);
+  expect(await press(COMMAND_K)).toBe(false);
+  expect(actions()).not.toEqual([]);
+});
+
+test("lights the row under the pointer until a key is pressed, and has the actions over the list", async () => {
+  await openHistory();
+  const lit = () => document.querySelector(".clipboard")?.hasAttribute("data-pointer");
+  const place = () => document.querySelector(".clipboard")?.getAttribute("data-actions");
+  fireEvent.mouseMove(document.body, { movementX: 1 });
+  expect(lit()).toBe(true);
+
+  await press({ key: "ArrowDown" });
+  expect(lit()).toBe(false);
+
+  expect(place()).toBeNull();
+  await press(COMMAND_K);
+  expect(place()).toBe("over");
 });
 
 // ---- Taking a clip out of it
@@ -837,6 +965,48 @@ test("keeps the whole in sight while what is found in it changes", async () => {
 
   await release();
   expect(document.querySelector("mark")?.textContent).toBe("金曜");
+});
+
+test("ignores what an earlier text finds when that comes after what the latest does", async () => {
+  await openHistory();
+  const release = hold("search_clips");
+  await type("git");
+  held.clear();
+  await type("件");
+  expect(rows()).toEqual(["見積の件です"]);
+
+  await release();
+
+  expect(rows()).toEqual(["見積の件です"]);
+});
+
+test("marks what was found in the parts of a long text that WebKit lays out", async () => {
+  history = [copied(1, `見積\n${"行\n".repeat(200)}見積`)];
+  await openHistory();
+  await type("見積");
+  history[0].whole = {
+    kind: "text",
+    text: history[0].text,
+    marks: [0, history[0].text.length - 2].map((start) => ({ start, end: start + 2 })),
+  };
+  await tell("clips-changed");
+  const parts = document.querySelectorAll(".part");
+  const marks = () => Array.from(parts, (part) => part.querySelectorAll("mark").length);
+  const lay = (part: Element, skipped: boolean) =>
+    act(async () => {
+      const event = new Event("contentvisibilityautostatechange");
+      part.dispatchEvent(Object.assign(event, { skipped }));
+    });
+  expect(parts.length).toBeGreaterThan(2);
+  expect(marks().slice(0, 1)).toEqual([1]);
+  expect(marks().slice(-1)).toEqual([0]);
+
+  await lay(parts[parts.length - 1], false);
+  expect(marks().slice(-1)).toEqual([1]);
+
+  await lay(parts[parts.length - 1], true);
+  expect(marks().slice(-1)).toEqual([0]);
+  expect(whole()).toBe(history[0].text);
 });
 
 test("stays on the selected clip when something is copied", async () => {
@@ -982,6 +1152,33 @@ test("shows one of the images copied at once in the row, and all of them beside 
   expect(inWhole()).toHaveLength(3);
 });
 
+test("shows an image as large as it fits, and smaller where another follows it", async () => {
+  history = [images(5, picture(7)), images(4, picture(8), picture(9))];
+  await openHistory();
+  const sizes = () =>
+    Array.from(document.querySelectorAll<HTMLElement>(".picture"), ({ style }) => [
+      style.width,
+      style.aspectRatio,
+    ]);
+  expect(sizes()).toEqual([["388px", "388 / 252"]]);
+
+  await press({ key: "ArrowDown" });
+  expect(sizes()).toEqual([
+    ["326px", "326 / 212"],
+    ["326px", "326 / 212"],
+  ]);
+});
+
+test("begins at the start of images when one of them is wider than its window", async () => {
+  history = [images(5, picture(7), picture(8, 4000, 100)), images(4, picture(9))];
+  await openHistory();
+  const isWide = () => document.querySelector(".pictures")?.classList.contains("wide");
+  expect(isWide()).toBe(true);
+
+  await press({ key: "ArrowDown" });
+  expect(isWide()).toBe(false);
+});
+
 test("has a frame in the place of an image until its picture is made", async () => {
   history = [images(5, picture(null))];
   await openHistory();
@@ -1080,10 +1277,12 @@ test("says that a file is gone, and makes its row faint", async () => {
   history = [files(5, "議事録.pdf"), copied(4, "text")];
   places.set(5, [null]);
   await openHistory();
-  expect(document.querySelectorAll(".hit .gone")).toHaveLength(0);
+  expect(rows()).toEqual(["議事録.pdf", "text"]);
+  expect(document.querySelectorAll(".hit .gone, .hit-others")).toHaveLength(0);
 
   await pass(REST);
   expect(whole()).toBe("ファイルがありません~/Desktop");
+  expect(rows()).toEqual(["議事録.pdfファイルがありません", "text"]);
 
   // It stays so once another is selected.
   await press({ key: "ArrowDown" });
@@ -1134,8 +1333,18 @@ test("opens the actions on Command+K, with the first chosen", async () => {
   await openHistory();
   await press(COMMAND_K);
 
-  expect(actions()).toEqual(["貼り付け↵", "コピー⌘↵", "削除⌘X", "すべて削除…"]);
-  expect(chosen()).toBe("貼り付け↵");
+  expect(actions()).toEqual(["貼り付け ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
+  expect(chosen()).toBe("貼り付け ↵");
+});
+
+test("draws the actions that delete as such, and the first of them apart from the others", async () => {
+  await openHistory();
+  await openActionsAt("すべて削除…");
+  expect(drawn("danger")).toEqual(["削除", "すべて削除…"]);
+  expect(drawn("apart")).toEqual(["削除"]);
+
+  await press({ key: "Enter" });
+  expect(drawn("danger")).toEqual(["すべて削除"]);
 });
 
 test("offers to paste the text alone only of a text with styles", async () => {
@@ -1145,10 +1354,17 @@ test("offers to paste the text alone only of a text with styles", async () => {
   await press(COMMAND_K);
 
   expect(actions()).toEqual([
-    "貼り付け↵",
-    "文字だけ貼り付け⇧↵",
-    "コピー⌘↵",
-    "削除⌘X",
+    "貼り付け ↵",
+    "文字だけ貼り付け ⇧↵",
+    "コピー ⌘↵",
+    "削除 ⌘X",
+    "すべて削除…",
+  ]);
+  expect(screen.queryAllByRole("menuitem").map(heard)).toEqual([
+    "貼り付け リターン",
+    "文字だけ貼り付け シフト リターン",
+    "コピー コマンド リターン",
+    "削除 コマンド X",
     "すべて削除…",
   ]);
 });
@@ -1215,14 +1431,14 @@ test("chooses an action by the keys that move a selection, and stops at the ends
   await press(COMMAND_K);
 
   await press({ key: "ArrowUp" });
-  expect(chosen()).toBe("貼り付け↵");
+  expect(chosen()).toBe("貼り付け ↵");
   await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
   await press({ key: "n", ctrlKey: true });
   await press({ key: "n", ctrlKey: true });
   expect(chosen()).toBe("すべて削除…");
   await press({ key: "p", ctrlKey: true });
-  expect(chosen()).toBe("削除⌘X");
+  expect(chosen()).toBe("削除 ⌘X");
   expect(selected()).toBe("金曜の定例は 15 時から");
 });
 
@@ -1357,6 +1573,22 @@ test("keeps what is typed while something is deleted, and lists what it finds", 
   expect(rows()).toEqual(["見積の件です"]);
 });
 
+test("keeps what is typed while everything is deleted", async () => {
+  await openHistory();
+  await type("git");
+  await openActionsAt("すべて削除…");
+  await press({ key: "Enter" });
+  await press({ key: "ArrowDown" });
+  const release = hold("delete_all_clips");
+  await press({ key: "Enter" });
+  await type("件");
+
+  await release();
+
+  expect(input().value).toBe("件");
+  expect(said()).toBe("履歴はありません");
+});
+
 test("leaves the row there when it could not be deleted, and can try again", async () => {
   await openHistory();
   failing.add("delete_clip");
@@ -1427,8 +1659,8 @@ test("goes back to the actions from the question on Escape or by its answer", as
     await openActionsAt("すべて削除…");
     await press({ key: "Enter" });
     await goBack();
-    expect(actions()).toEqual(["貼り付け↵", "コピー⌘↵", "削除⌘X", "すべて削除…"]);
-    expect(chosen()).toBe("貼り付け↵");
+    expect(actions()).toEqual(["貼り付け ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
+    expect(chosen()).toBe("貼り付け ↵");
     await press({ key: "Escape" });
   }
   expect(callsOf("delete_all_clips")).toEqual([]);

@@ -144,10 +144,16 @@ pub fn run() {
             icons::SCHEME,
             move |context, request, responder| {
                 let (apps, system_settings) = &listed;
-                icons::serve(&drawn, &request, responder, |subject| {
+                let app = context.app_handle();
+                let find = |subject: &_| {
                     apps.icon(subject)
                         .or_else(|| system_settings.icon(subject))
-                        .or_else(|| switcher::icon(context.app_handle(), subject))
+                        .or_else(|| switcher::icon(app, subject))
+                };
+                let (asker, page) = (app.clone(), context.webview_label().to_owned());
+                launcher::asked_for_icon(app, &page);
+                icons::serve(&drawn, &request, responder, find, move || {
+                    launcher::given_icon(&asker, &page);
                 });
             },
         )
@@ -280,6 +286,7 @@ pub fn run() {
             bots::screen::open_link,
         ])
         .on_menu_event(menu::on_event)
+        .on_page_load(launcher::on_page_load)
         .on_window_event(|window, event| {
             hotkey::on_window_event(window, event);
             launcher::on_window_event(window, event);
@@ -294,6 +301,7 @@ pub fn run() {
             let app = app.handle();
             // First, so that what follows is recorded.
             logging::start(app);
+            launcher::record_a_slow_start(app);
             let at_login = autostart::launched_at_login(std::env::args());
             log::info!(
                 "Hako {} started (commit {}, at login: {at_login})",
@@ -329,7 +337,6 @@ pub fn run() {
             items::refresh(app);
             launcher::finish(app);
             switcher::start(app);
-            toast::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.
             let welcomed = shown == Shown::Welcome && welcome::open(app);
             if !welcomed {
