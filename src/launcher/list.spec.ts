@@ -9,6 +9,7 @@ import {
   relisted,
   ROW_HEIGHT,
   scrolled,
+  seen,
   type View,
 } from "./list";
 
@@ -157,6 +158,20 @@ test("pulls the list up when it is listed again shorter than where it was", () =
 function run(first: number, last: number): number[] {
   return Array.from({ length: last - first }, (_, index) => first + index);
 }
+
+test("changes nothing of what is shown when the list is where it was", () => {
+  const current = seen({ view: listed(30) }, 400);
+
+  expect(current.view.top).toBe(400);
+  expect(seen(current, 400)).toBe(current);
+});
+
+test("follows a scroll by hand before it moves the selection", () => {
+  const { view } = seen({ view: listed(30) }, 400, 1);
+
+  // The second row is above the window, so the list goes up to it.
+  expect(view).toMatchObject({ selected: 1, top: 40, placed: { top: 40 } });
+});
 
 function indexes(view: View): number[] {
   return drawn(view).rows.map((row) => row.index);

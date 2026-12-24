@@ -358,6 +358,11 @@ mod tests {
         assert_eq!(line("見積", &text), "…おかきくけこ見積です");
         // Near the start the line is as it is.
         assert_eq!(line("見積", "先ほどの見積です"), "先ほどの見積です");
+        let text = format!("one\n12345678invoice{}", "x".repeat(500));
+        assert!(line("invoice", &text).starts_with("12345678invoice"));
+        // In a line that is not the first.
+        let text = format!("one\ntwo\n{}1234567890invoice", "x".repeat(500));
+        assert_eq!(line("invoice", &text), "…567890invoice");
     }
 
     #[test]

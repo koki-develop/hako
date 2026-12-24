@@ -1,6 +1,7 @@
 //! Writes each copy in the history, on a thread of its own: opening the history
 //! reads all of it, and what is copied until then waits in line. No Tauri types.
 
+use std::borrow::Cow;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -9,6 +10,7 @@ use std::thread;
 use super::convert;
 use super::files;
 use super::history::{Clip, Digest, History, Kind};
+use super::message::Content;
 use super::on_the_way::{Counted, OnTheWay};
 use super::read;
 use super::recorder::{Copied, What};
@@ -87,39 +89,41 @@ fn write(history: &History, copied: Copied) -> Result<i64, Failure> {
         source_app: copied.source.clone(),
         text,
     };
-    let (mut contents, whole) = match copied.what {
-        What::Text { contents, whole } => (contents, whole),
+    match copied.what {
+        What::Text {
+            mut contents,
+            whole,
+        } => {
+            // One that was late was read after the ones behind it.
+            contents.sort_by_key(|content| content.item);
+            let clip = clip(Kind::Text, texts_of(&contents, read::TEXT).join("\n"));
+            let digest = Digest::of(Kind::Text, &contents);
+            history.keep(&clip, &contents, digest, whole)
+        }
         // Nothing in an image can be searched for.
-        What::Images(images) => {
-            return history.keep_images(&clip(Kind::Image, String::new()), images);
-        }
+        What::Images(images) => history.keep_images(&clip(Kind::Image, String::new()), images),
         What::Files(contents) => {
-            let places: Vec<_> = contents
-                .iter()
-                .filter(|content| content.form == read::FILE)
-                .map(|content| String::from_utf8_lossy(&content.data))
-                .collect();
+            let places = texts_of(&contents, read::FILE);
             let names: Vec<_> = places.iter().map(|place| files::name(place)).collect();
+            let clip = clip(Kind::Files, names.join("\n"));
             let digest = Digest::of_files(&files::identity(places.iter().map(AsRef::as_ref)));
-            return history.keep_files(&clip(Kind::Files, names.join("\n")), &contents, digest);
+            history.keep_files(&clip, &contents, digest)
         }
-    };
-    // One that was late was read after the ones behind it.
-    contents.sort_by_key(|content| content.item);
-    let texts: Vec<_> = contents
+    }
+}
+
+/// What each of the `contents` in the form says.
+fn texts_of<'a>(contents: &'a [Content], form: &str) -> Vec<Cow<'a, str>> {
+    contents
         .iter()
-        .filter(|content| content.form == read::TEXT)
+        .filter(|content| content.form == form)
         .map(|content| String::from_utf8_lossy(&content.data))
-        .collect();
-    let clip = clip(Kind::Text, texts.join("\n"));
-    let digest = Digest::of(Kind::Text, &contents);
-    history.keep(&clip, &contents, digest, whole)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::{Receiver, channel};
-    use std::time::{Duration, Instant};
 
     use super::*;
     use crate::clipboard::files::testing::{FOLDER, PHOTO, REPORT};
@@ -127,28 +131,18 @@ mod tests {
     use crate::clipboard::history::key::testing::Memory;
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
-    use crate::clipboard::message::Content;
+    use crate::clipboard::message::testing::content;
     use crate::clipboard::recorder::Recorder;
     use crate::clipboard::recorder::testing::{READS, plays};
     use crate::clipboard::watch::Watch;
-    use crate::testing::Folder;
+    use crate::testing::{Folder, PATIENCE, wait};
     use crate::usage;
-
-    const PATIENCE: Duration = Duration::from_secs(20);
 
     /// Nothing is too old for the history.
     const SINCE: i64 = 0;
 
     fn open(folder: &Folder) -> Arc<History> {
         Arc::new(History::open(folder.path(), &Memory::default(), SINCE).unwrap())
-    }
-
-    fn content(form: &str, data: &str) -> Content {
-        Content {
-            item: 0,
-            form: form.to_owned(),
-            data: data.as_bytes().to_owned(),
-        }
     }
 
     fn copied(contents: Vec<Content>) -> Copied {
@@ -163,7 +157,7 @@ mod tests {
     }
 
     fn text(text: &str) -> Copied {
-        copied(vec![content(read::TEXT, text)])
+        copied(vec![Content::text(text)])
     }
 
     fn an_image(shows: &str) -> Copied {
@@ -176,14 +170,6 @@ mod tests {
     fn texts(history: &History) -> Vec<String> {
         let list = history.list(SINCE).unwrap();
         list.into_iter().map(|(_, clip)| clip.text).collect()
-    }
-
-    fn wait(what: &str, done: impl Fn() -> bool) {
-        let started = Instant::now();
-        while !done() {
-            assert!(started.elapsed() < PATIENCE, "{what}");
-            thread::sleep(Duration::from_millis(10));
-        }
     }
 
     /// For a history without images.
@@ -221,7 +207,7 @@ mod tests {
         let (id, clip) = history.list(SINCE).unwrap().remove(0);
         assert_eq!((clip.kind, clip.text.as_str()), (Kind::Text, "text"));
         assert_eq!(clip.source_app.as_deref(), Some("com.apple.Safari"));
-        assert_eq!(history.contents(id).unwrap(), [content(read::TEXT, "text")]);
+        assert_eq!(history.contents(id).unwrap(), [Content::text("text")]);
     }
 
     #[test]
@@ -316,13 +302,13 @@ mod tests {
         let history = open(&folder);
         for own in read::OF_WEB_APPS {
             for data in ["1", "2"] {
-                let contents = vec![content(read::TEXT, "page"), content(own, data)];
+                let contents = vec![Content::text("page"), content(0, own, data)];
                 write(&history, copied(contents)).unwrap();
             }
         }
         assert_eq!(texts(&history), ["page"]);
 
-        let styled = vec![content(read::TEXT, "page"), content("public.html", "<b>")];
+        let styled = vec![Content::text("page"), content(0, "public.html", "<b>")];
         write(&history, copied(styled)).unwrap();
         assert_eq!(texts(&history), ["page", "page"]);
     }
@@ -331,11 +317,8 @@ mod tests {
     fn a_text_of_several_items_shows_them_all() {
         let folder = Folder::new();
         let history = open(&folder);
-        let second = Content {
-            item: 1,
-            ..content(read::TEXT, "two")
-        };
-        write(&history, copied(vec![content(read::TEXT, "one"), second])).unwrap();
+        let second = content(1, read::TEXT, "two");
+        write(&history, copied(vec![Content::text("one"), second])).unwrap();
         assert_eq!(texts(&history), ["one\ntwo"]);
     }
 
@@ -344,12 +327,9 @@ mod tests {
     fn a_text_of_several_items_is_in_their_order_whichever_was_read_first() {
         let folder = Folder::new();
         let history = open(&folder);
-        let second = Content {
-            item: 1,
-            ..content(read::TEXT, "two")
-        };
+        let second = content(1, read::TEXT, "two");
 
-        write(&history, copied(vec![second, content(read::TEXT, "one")])).unwrap();
+        write(&history, copied(vec![second, Content::text("one")])).unwrap();
 
         assert_eq!(texts(&history), ["one\ntwo"]);
     }
@@ -358,10 +338,10 @@ mod tests {
     fn files(places: &[&str], at: i64) -> Copied {
         let places = places.iter().enumerate();
         let contents = places.flat_map(|(item, place)| {
-            [(read::FILE, *place), (BOOKMARK, &at.to_string())].map(|(form, data)| Content {
-                item,
-                ..content(form, data)
-            })
+            [
+                content(item, read::FILE, place),
+                content(item, BOOKMARK, at.to_string()),
+            ]
         });
         Copied {
             what: What::Files(contents.collect()),

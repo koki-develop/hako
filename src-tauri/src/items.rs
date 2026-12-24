@@ -589,14 +589,19 @@ pub fn changed(app: &AppHandle) {
 /// there are, and what it comes to as a calculation.
 #[tauri::command]
 pub fn search_items(app: AppHandle, items: State<Items>, query: String) -> Answer {
+    launcher::asked_for_items(&app);
     let hotkeys = hotkey::names_by_item(&app);
-    items.search(
+    let answer = items.search(
         &query,
         usage::now(),
         launcher::is_seen(&app),
         |needed| permissions::are_given(&app, needed),
         |id| hotkeys.get(id).cloned(),
-    )
+    );
+    if answer.complete {
+        launcher::given_every_item(&app);
+    }
+    answer
 }
 
 /// Runs the item with `id`, which has to be one a search returned, and
