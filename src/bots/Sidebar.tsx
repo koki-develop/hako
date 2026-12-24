@@ -2,21 +2,24 @@ import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "re
 
 import { isComposing } from "../keys";
 import { Question } from "../Question";
-import type { Row } from "./backend";
+import { botOf, type Row } from "./backend";
 import { keepKeyboard } from "./keyboard";
 import { BotMark, PlusMark, Spinner } from "./marks";
 import { Menu } from "./Menu";
 import { NameField } from "./NameField";
+import { Fold, Runs, Workers } from "./Workers";
 
 // How much room a menu needs at the pointer.
 const MENU = { width: 158, height: 95 };
 
 type SidebarProps = {
   rows: Row[];
+  // The ID of a Bot or of a worker.
   open: string | null;
   // Whether the user makes a Bot just now.
   making: boolean;
   onOpen: (id: string) => void;
+  onExpand: (id: string, expanded: boolean) => void;
   onMake: () => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
@@ -25,7 +28,7 @@ type SidebarProps = {
 };
 
 export function Sidebar(props: SidebarProps) {
-  const { rows, open, making, onOpen, onMake, onRename, onDelete, onLeave } = props;
+  const { rows, open, making, onOpen, onExpand, onMake, onRename, onDelete, onLeave } = props;
   const [menu, setMenu] = useState<{
     id: string;
     byKey: boolean;
@@ -58,27 +61,28 @@ export function Sidebar(props: SidebarProps) {
         <PlusMark />
       </button>
       <ul className="bots" aria-label="Bot">
-        {rows.map((row) =>
-          row.id === renamed ? (
-            <li key={row.id} className="bot" data-current={row.id === open}>
-              <BotMark mark={row.mark} />
-              <Rename
-                name={row.name}
-                onDone={(name) => {
-                  setRenamed(null);
-                  if (name !== null) onRename(row.id, name);
-                  onLeave();
-                }}
-              />
-            </li>
-          ) : (
-            <li key={row.id}>
+        {rows.map((row) => (
+          <li key={row.id}>
+            {row.id === renamed ? (
+              <div className="bot" data-current={isIn(row, open)}>
+                <BotMark mark={row.mark} />
+                <Rename
+                  name={row.name}
+                  onDone={(name) => {
+                    setRenamed(null);
+                    if (name !== null) onRename(row.id, name);
+                    onLeave();
+                  }}
+                />
+              </div>
+            ) : (
               <button
                 type="button"
                 className="bot"
                 data-unread={row.unread}
+                data-workers={row.workers.length > 0}
                 data-menu={row.id === (menu?.id ?? asked)}
-                aria-current={row.id === open}
+                aria-current={isIn(row, open)}
                 onClick={() => onOpen(row.id)}
                 onContextMenu={(event) => onMenu(event, row.id)}
               >
@@ -88,16 +92,18 @@ export function Sidebar(props: SidebarProps) {
                   {row.says && <small>{row.says}</small>}
                 </span>
                 <span className="sign">
-                  {row.unread ? (
-                    <i className="dot" role="img" aria-label="未読" />
-                  ) : (
-                    row.atWork && <Spinner label="動作中" />
-                  )}
+                  <Sign row={row} />
                 </span>
               </button>
-            </li>
-          ),
-        )}
+            )}
+            {row.workers.length > 0 && row.id !== renamed && (
+              <Fold row={row} onExpand={(expanded) => onExpand(row.id, expanded)} />
+            )}
+            {row.expanded && row.workers.length > 0 && (
+              <Workers name={row.name} workers={row.workers} open={open} onOpen={onOpen} />
+            )}
+          </li>
+        ))}
       </ul>
       {menu && (
         <Menu
@@ -121,7 +127,9 @@ export function Sidebar(props: SidebarProps) {
         <Question
           fact={`「${deleted.name}」を削除しますか？`}
           question={`会話と記憶が消えます。元に戻せません。${
-            deleted.workers ? "\n動いているワーカーも止まります。" : ""
+            deleted.workers.some(({ runs, asks }) => runs || asks)
+              ? "\n動いているワーカーも止まります。"
+              : ""
           }`}
           action="削除"
           onAct={() => {
@@ -137,6 +145,20 @@ export function Sidebar(props: SidebarProps) {
       )}
     </aside>
   );
+}
+
+// Whether what is open is the Bot, or a worker that has no row of its own now.
+function isIn({ id, workers, expanded }: Row, open: string | null): boolean {
+  if (open === null || botOf(open) !== id) return false;
+  return !(expanded && workers.some((worker) => worker.id === open));
+}
+
+function Sign({ row: { unread, atWork, workers, expanded } }: { row: Row }) {
+  if (unread) return <i className="dot" role="img" aria-label="未読" />;
+  if (atWork) return <Spinner label="動作中" />;
+  // Of the ones that do not show.
+  if (expanded || workers.length === 0) return null;
+  return <Runs runs={workers.some(({ runs }) => runs)} />;
 }
 
 type RenameProps = {

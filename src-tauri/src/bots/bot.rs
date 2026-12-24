@@ -37,6 +37,9 @@ pub struct Bot {
     /// As Hako Bots last told of them.
     #[serde(default)]
     pub workers: Vec<Worker>,
+    /// Whether the list shows the workers below it.
+    #[serde(default)]
+    pub expanded: bool,
     /// The model and the effort that the user chose.
     #[serde(default)]
     pub runs: Choice,
@@ -142,6 +145,7 @@ impl Bots {
             sessions: Vec::new(),
             unread: false,
             workers: Vec::new(),
+            expanded: false,
             runs: Choice::default(),
             unanswered: Vec::new(),
             rest: Map::new(),
@@ -324,7 +328,7 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
             serde_json::json!({
                 "name": "ghasec", "mark": 2, "sessions": ["s1"], "unread": false,
-                "workers": [], "runs": {"model": null, "effort": null}, "unanswered": [], "others": [{"name": "w1"}], "later": null,
+                "workers": [], "expanded": false, "runs": {"model": null, "effort": null}, "unanswered": [], "others": [{"name": "w1"}], "later": null,
             })
         );
     }

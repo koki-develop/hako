@@ -250,6 +250,8 @@ pub enum NotStarted {
     /// Claude Code leaves out the whole file when it cannot read one setting in
     /// it, and with it what the user does not allow.
     Settings(Vec<Unread>),
+    /// The folder that a worker works in is gone, in the words of macOS.
+    NoFolder(String),
     /// Why, in the words of macOS or of Claude Code.
     Other(String),
 }

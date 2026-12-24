@@ -115,6 +115,22 @@ impl Trouble {
         }
     }
 
+    /// A worker cannot go on, as the folder that it worked in is gone.
+    pub fn no_folder() -> Trouble {
+        Trouble {
+            says: "作業フォルダがないため再開できません。",
+            ..Trouble::default()
+        }
+    }
+
+    /// Nor without what Claude Code kept of it, which it deletes after a month.
+    pub fn no_log() -> Trouble {
+        Trouble {
+            says: "会話の記録がないため再開できません。",
+            ..Trouble::default()
+        }
+    }
+
     /// Claude Code could not make the conversation shorter. It says why in one text, which
     /// also says that it could not, and has no other sign of a plan that is used up.
     pub fn not_compacted(why: &str) -> Trouble {

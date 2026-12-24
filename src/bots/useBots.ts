@@ -3,11 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { windowReady } from "../backend";
 import {
   answerBot,
+  botOf,
   botsInFront,
   chooseForBot,
   commandsOfBot,
   deleteBot,
   earlierWithBot,
+  expandBot,
   followBots,
   goOnWithBot,
   keepChoosing,
@@ -149,6 +151,12 @@ export function useBots() {
     void renameBot(id, name);
   }, []);
 
+  const expand = useCallback((id: string, expanded: boolean) => {
+    const changed = (row: Row) => (row.id === id ? { ...row, expanded } : row);
+    setNow((now) => ({ ...now, rows: now.rows.map(changed) }));
+    void expandBot(id, expanded);
+  }, []);
+
   const { rows, open: opened } = now;
   const remove = useCallback(
     (id: string) => {
@@ -158,7 +166,7 @@ export function useBots() {
       // comes again when it could not be deleted.
       setNow((now) => without(now, id));
       void deleteBot(id);
-      if (id === opened && next) void show(next.id);
+      if (opened !== null && botOf(opened) === id && next) void show(next.id);
     },
     [rows, opened, show],
   );
@@ -203,6 +211,7 @@ export function useBots() {
     ...now,
     making,
     onOpen: open,
+    onExpand: expand,
     onAsk: setAsks,
     onMake: make,
     onRename: rename,
@@ -234,7 +243,8 @@ function withRow(rows: Row[], row: Row): Row[] {
 
 function without(now: BotsNow, bot: string): BotsNow {
   const rows = now.rows.filter(({ id }) => id !== bot);
-  return now.open === bot ? { ...now, rows, open: null, talk: null } : { ...now, rows };
+  const isOpen = now.open !== null && botOf(now.open) === bot;
+  return isOpen ? { ...now, rows, open: null, talk: null } : { ...now, rows };
 }
 
 function after(now: BotsNow, news: News): BotsNow {

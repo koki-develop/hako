@@ -20,6 +20,7 @@ import type {
   Waiting,
   What,
   WorkerAsks,
+  WorkerRow,
 } from "./backend";
 import { Bots } from "./Bots";
 import type { Asked } from "./choosing";
@@ -33,7 +34,8 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   says: "",
   unread: false,
   atWork: false,
-  workers: false,
+  workers: [],
+  expanded: false,
   ...more,
 });
 const answer = (id: string, text: string): Item => ({
@@ -58,6 +60,7 @@ const step = (id: string, tool: Tool, end: object | null = {}): Item => {
 
 let calls: Call[];
 let begins: Runs;
+let states: Record<string, State>;
 let outputs: Record<string, Output>;
 const scrollIntoView = vi.fn();
 let begin: Begin;
@@ -75,6 +78,7 @@ beforeEach(() => {
   scrollIntoView.mockClear();
   calls = [];
   begins = UNKNOWN;
+  states = {};
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec")],
     open: "a",
@@ -111,7 +115,7 @@ beforeEach(() => {
       return begin;
     }
     if (command === "open_bot") {
-      const tells = () => tell(id, "opened", kept[id]);
+      const tells = () => tell(id, "opened", kept[id] ?? []);
       return opens ? opens.then(tells) : tells();
     }
     if (command === "say_to_bot") return takes;
@@ -137,7 +141,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
       items,
       writing: "",
       compacting: null,
-      state: { type: "idle" },
+      state: states[bot] ?? { type: "idle" },
       queue: [],
       runs: begins,
       asking: [],
@@ -1459,11 +1463,15 @@ async function gone(bot: string) {
 const dialog = () => screen.queryByRole("alertdialog");
 
 test("asks before it deletes a Bot, and opens the one below or above", async () => {
-  begin.rows = [row("a", "Hako"), row("b", "ghasec", { workers: true }), row("d", "ブログ")];
+  begin.rows = [
+    row("a", "Hako"),
+    row("b", "ghasec", { workers: [{ ...TESTS, id: "b/w1", runs: false, asks: true }] }),
+    row("d", "ブログ"),
+  ];
   begin.open = "b";
   kept.d = [];
   await start();
-  await menuOf(/ghasec/, "削除…");
+  await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain("動いているワーカーも止まります。");
   // Return is for no button, and Escape does not stop the Bot too.
@@ -1474,7 +1482,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   expect(callsOf("stop_bot")).toEqual([]);
   expect(document.activeElement).toBe(box("ghasec"));
 
-  await menuOf(/ghasec/, "削除…");
+  await menuOf(/ghasec停止中/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await settle();
   expect(callsOf("delete_bot")).toEqual([{ id: "b" }]);
@@ -1976,6 +1984,159 @@ test("has the box say which row is selected while there are any", async () => {
   await press("Escape");
   expect(box().ariaMultiLine).toBe("true");
   expect(box().hasAttribute("aria-activedescendant")).toBe(false);
+});
+
+const worker = (number: number, title: string, more: Partial<WorkerRow> = {}): WorkerRow => ({
+  id: `a/w${number}`,
+  title,
+  runs: false,
+  atWork: false,
+  asks: false,
+  ...more,
+});
+const LOGIN = worker(1, "ログインを直す");
+const TESTS = worker(2, "テストを足す", { runs: true });
+
+// The first Bot has these workers, which the list shows.
+async function has(workers: WorkerRow[], more: Partial<Row> = {}) {
+  const value = row("a", "Hako", { workers, expanded: true, ...more });
+  news.onmessage({ bot: "a", type: "row", value });
+  await settle();
+}
+
+async function openWorker(title: string) {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(title) }));
+  await settle();
+}
+
+const current = () => screen.getByRole("button", { current: true }).textContent;
+const writesToWorker = () => screen.queryByRole("textbox", { name: "ワーカーにメッセージ" });
+
+test("shows the workers of a Bot below it, or what they do in its place", async () => {
+  await start();
+  expect(screen.queryByRole("button", { name: "Hako のワーカーを表示" })).toBeNull();
+  await has([LOGIN, TESTS], { expanded: false });
+  const fold = screen.getByRole("button", { name: "Hako のワーカーを表示", expanded: false });
+  expect(screen.queryByRole("list", { name: "Hako のワーカー" })).toBeNull();
+  // One of them is enough.
+  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  await has([LOGIN], { expanded: false });
+  expect(screen.getByRole("img", { name: "停止中" })).toBeTruthy();
+  await has([LOGIN, TESTS], { expanded: false, unread: true });
+  expect(screen.getAllByRole("img").map(({ ariaLabel }) => ariaLabel)).toEqual(["未読"]);
+
+  fireEvent.click(fold);
+  await settle();
+  expect(callsOf("expand_bot")).toEqual([{ id: "a", expanded: true }]);
+  expect(fold.ariaExpanded).toBe("true");
+  // It is not to open the Bot too.
+  expect(callsOf("open_bot")).toHaveLength(1);
+  const items = [...document.querySelectorAll(".workers li")];
+  expect(items.map(({ textContent }) => textContent)).toEqual([LOGIN.title, TESTS.title]);
+  const signs = screen.getAllByRole("img").map((sign) => sign.getAttribute("aria-label"));
+  expect(signs).toEqual(["未読", "停止中", "動作中"]);
+});
+
+test("the conversation with a worker is as the one with a Bot", async () => {
+  kept["a/w1"] = [
+    { id: "1", at: null, what: { type: "told", text: "直してください" } },
+    answer("2", "直しました"),
+  ];
+  await start();
+  await has([{ ...LOGIN, runs: true, atWork: true }, TESTS]);
+  await openWorker(LOGIN.title);
+  expect(callsOf("open_bot").pop()).toEqual({ id: "a/w1" });
+  expect(current()).toBe(LOGIN.title);
+  const told = screen.getByRole("group", { name: "Hako" });
+  expect(told.textContent).toBe("直してください");
+  expect(told.querySelector(".bot-mark")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "ワーカー" }).textContent).toBe("直しました");
+
+  fireEvent.click(screen.getByRole("button", { name: "停止" }));
+  expect(writesToWorker()).toBeTruthy();
+  news.onmessage({ bot: "a/w1", type: "now", value: { type: "asks", value: command } });
+  await settle();
+  await later();
+  fireEvent.click(pressed("許可"));
+  await settle();
+  expect(callsOf("stop_bot")).toEqual([{ id: "a/w1" }]);
+  expect(callsOf("answer_bot")).toEqual([
+    { id: "a/w1", question: command.id, answer: { type: "yes" } },
+  ]);
+
+  // What is only left running is none of its answer.
+  await openWorker(TESTS.title);
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
+  // Hidden, it is in its Bot.
+  await has([LOGIN, TESTS], { expanded: false });
+  expect(current()).toContain("Hako");
+  fireEvent.click(screen.getByRole("button", { current: true }));
+  await settle();
+  expect(callsOf("open_bot").pop()).toEqual({ id: "a" });
+  expect(box()).toBeTruthy();
+});
+
+test("what is written to a worker is not what is written to its Bot", async () => {
+  await start();
+  await has([LOGIN]);
+  await put("Bot に");
+  await openWorker(LOGIN.title);
+  expect(writesToWorker()!.textContent).toBe("");
+  await put("ワーカーに");
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  expect(box().textContent).toBe("Bot に");
+  await openWorker(LOGIN.title);
+  expect(writesToWorker()!.textContent).toBe("ワーカーに");
+});
+
+test("a worker that its Bot is done with can only be read", async () => {
+  kept["a/w1"] = [answer("1", "直しました")];
+  await start();
+  await has([LOGIN]);
+  await openWorker(LOGIN.title);
+  const written = writesToWorker()!;
+  await put("書きかけ");
+  expect(send().disabled).toBe(false);
+
+  // It stays open, and so does what was written, for the user to take elsewhere.
+  news.onmessage({ bot: "a/w1", type: "now", value: { type: "stopped" } });
+  await has([]);
+  expect(current()).toContain("Hako");
+  expect(screen.getByRole("group", { name: "ワーカー" }).textContent).toBe("直しました");
+  expect(written.textContent).toBe("書きかけ");
+  expect(send().disabled).toBe(true);
+  fireEvent.keyDown(written, { key: "Enter" });
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([]);
+  expect(written.textContent).toBe("書きかけ");
+  fireEvent.keyDown(written, { key: "a", ctrlKey: true });
+  fireEvent.keyDown(written, { key: "Backspace" });
+  await settle();
+  expect(writesToWorker()).toBeNull();
+
+  states["a/w1"] = { type: "stopped" };
+  fireEvent.click(screen.getByRole("button", { current: true }));
+  await settle();
+  expect(box()).toBeTruthy();
+});
+
+test("a Bot goes with the worker that is open, and keeps its workers under another name", async () => {
+  await start();
+  await has([LOGIN]);
+  await openWorker(LOGIN.title);
+  await menuOf(/^Hako$/, "名前を変える");
+  expect(screen.getByRole("textbox", { name: "名前" })).toBeTruthy();
+  expect(current()).toBe(LOGIN.title);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await settle();
+  expect(document.activeElement).toBe(writesToWorker());
+
+  await menuOf(/^Hako$/, "削除…");
+  expect(dialog()!.textContent).not.toContain("ワーカー");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await gone("a");
+  expect(box("ghasec")).toBeTruthy();
 });
 
 test("has the user sign in from the line that says so, as long as that came last", async () => {

@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use super::markdown;
 use super::trouble::Trouble;
-use line::{Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Status};
+use line::{Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -35,6 +35,8 @@ pub struct Item {
 pub enum What {
     /// The user said it.
     Said { parts: Vec<Part> },
+    /// To a worker, by its Bot.
+    Told { text: String },
     /// Claude said it, in Markdown.
     Answer {
         text: String,
@@ -158,6 +160,8 @@ pub struct Conversation {
     waited: Vec<String>,
     /// The IDs of what the user said in Hako, until Claude Code says it too.
     sent: HashSet<String>,
+    /// Whether it is the one of a worker, and shows what the Bot says there.
+    of_worker: bool,
 }
 
 /// Texts that waited together, before the last one comes with all of them.
@@ -176,8 +180,12 @@ impl Conversation {
     /// None is one that is gone.
     ///
     /// It takes a moment when it is long, so it is not for the main thread.
-    pub fn kept(files: &[Option<PathBuf>]) -> io::Result<Conversation> {
-        let mut conversation = Conversation::default();
+    pub fn kept(files: &[Option<PathBuf>], of_worker: bool) -> io::Result<Conversation> {
+        let new = || Conversation {
+            of_worker,
+            ..Conversation::default()
+        };
+        let mut conversation = new();
         let mut gone = false;
         for file in files {
             let Some(file) = file else {
@@ -186,7 +194,7 @@ impl Conversation {
             };
             let file = File::open(file)?;
             if std::mem::take(&mut gone) {
-                conversation = Conversation::default();
+                conversation = new();
             }
             let mut from = BufReader::new(file);
             let mut line = Vec::new();
@@ -303,6 +311,15 @@ impl Conversation {
         changes
     }
 
+    /// The Bot says something to its worker. Claude Code says it too, with the same ID,
+    /// but not always.
+    pub fn tell(&mut self, id: &str, text: &str) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let text = text.into();
+        self.add(Some(id.into()), None, What::Told { text }, &mut changes);
+        changes
+    }
+
     /// What the user said with these IDs never gets to Claude.
     pub fn unsay(&mut self, ids: &[String]) -> Vec<Change> {
         let mut changes = Vec::new();
@@ -409,12 +426,18 @@ impl Conversation {
                 let Some(said) = line.attachment else { return };
                 if said.r#type == "queued_command"
                     && said.mode.as_deref() == Some("prompt")
-                    && said.origin.is_none_or(|origin| origin.kind == "human")
                     && let Some(prompt) = said.prompt
                 {
-                    let parts = parts(prompt.text());
+                    let text = prompt.text();
+                    let what = if self.is_of_bot(said.origin.as_ref()) {
+                        What::Told { text }
+                    } else if said.origin.is_none_or(|origin| origin.kind == "human") {
+                        What::Said { parts: parts(text) }
+                    } else {
+                        return;
+                    };
                     let id = said.source_uuid.or(line.uuid);
-                    self.add(id, line.timestamp, What::Said { parts }, changes);
+                    self.add(id, line.timestamp, what, changes);
                 }
             }
             ("queue-operation", _) => {
@@ -452,6 +475,10 @@ impl Conversation {
             self.compacted(line, &compaction, &message.content.text(), changes);
             return;
         }
+        if self.is_of_bot(line.origin.as_ref()) {
+            self.told(line, &message.content.text(), changes);
+            return;
+        }
         // Whatever Claude Code says to Claude is a `user` too.
         if line.meta
             || line.summary
@@ -472,6 +499,24 @@ impl Conversation {
             }
         }
         self.said(line, message.content, changes);
+    }
+
+    /// Whether the Bot said it to its worker. Nothing else that no person says has this
+    /// origin.
+    fn is_of_bot(&self, origin: Option<&Origin>) -> bool {
+        self.of_worker && origin.is_some_and(|origin| origin.kind == "unclassified")
+    }
+
+    /// Texts that waited together are kept as one, as the ones of the user are.
+    fn told(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) {
+        let text = text.strip_prefix(NOT_OF_USER).unwrap_or(text);
+        let texts = find(text, line.merged.len() + 1, &self.waited);
+        let ids = line.merged.iter().chain(&line.uuid);
+        for (id, text) in ids.zip(texts.unwrap_or_else(|| vec![text.into()])) {
+            self.read_one(|waited| waited == text);
+            let at = line.timestamp.clone();
+            self.add(Some(id.clone()), at, What::Told { text }, changes);
+        }
     }
 
     /// The conversation is shorter from here on, for Claude.
@@ -510,6 +555,8 @@ impl Conversation {
     fn said(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
         let id = line.uuid.as_ref();
         if id.is_some_and(|id| self.ids.contains(id) && !self.sent.contains(id)) {
+            // What it printed is after it already.
+            self.printed = None;
             return;
         }
         let at = line.timestamp.clone();
@@ -850,6 +897,9 @@ const INTERRUPTED: [&str; 2] = [
     "[Request interrupted by user for tool use]",
 ];
 
+/// What Claude Code puts before what no person said, in what it keeps.
+const NOT_OF_USER: &str = "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n";
+
 /// The `count` texts that `content` was made of. As a text it has a line break
 /// between them, and `waited` has each, among others that may be there still. In
 /// blocks they are apart, unless there is something else than text.
@@ -945,7 +995,7 @@ mod tests {
     fn kept(names: &[&str]) -> Conversation {
         let files: Vec<_> = names.iter().map(|name| fixture(name)).collect();
         let files: Vec<_> = files.into_iter().map(Some).collect();
-        Conversation::kept(&files).unwrap()
+        Conversation::kept(&files, false).unwrap()
     }
 
     /// The conversation, and the items of a page that only followed the changes.
@@ -998,6 +1048,7 @@ mod tests {
                     });
                     format!("> {}", parts.collect::<Vec<_>>().join(" "))
                 }
+                What::Told { text } => format!(">> {}", short(text)),
                 What::Answer { text, cut } => {
                     let start: String = text.chars().take(10).collect();
                     let end = if *cut { "…" } else { "" };
@@ -1238,6 +1289,115 @@ mod tests {
         );
     }
 
+    /// When a worker is opened, some of what Hako Bots has is in what Claude Code keeps
+    /// too, however far that got.
+    #[test]
+    fn stays_as_it_is_when_a_line_that_was_kept_comes_again() {
+        for name in ["work", "asks", "plan", "queue", "compact", "worker"] {
+            let read = |kind| std::fs::read_to_string(fixture(&format!("{name}.{kind}"))).unwrap();
+            let (file, lines) = (read("kept"), read("live"));
+            let file: Vec<_> = file.lines().collect();
+            let whole = Conversation::kept(&[Some(fixture(&format!("{name}.kept")))], true);
+            let whole = whole.unwrap().items;
+            // Not of what Claude Code itself says to Claude, such as a skill.
+            let is_told = |item: &Item| matches!(item.what, What::Told { .. });
+            assert_eq!(whole.iter().any(is_told), name == "worker", "{name}");
+            // Hako Bots has what came since the last answer ended.
+            let ends = lines.lines().enumerate();
+            let ends = ends.filter(|(_, line)| line.contains(r#""state":"idle""#));
+            let answers = ends.map(|(at, _)| {
+                let lines = lines.lines().take(at + 1);
+                (at + 1, followed(lines).1)
+            });
+            let answers: Vec<_> = answers.collect();
+            for count in 0..=file.len() {
+                let mut conversation = Conversation {
+                    of_worker: true,
+                    ..Conversation::default()
+                };
+                for line in &file[..count] {
+                    conversation.take(line);
+                }
+                let is_there = |item: &Item| {
+                    let mut items = conversation.items.iter();
+                    items.any(|one| (&one.id, &one.what) == (&item.id, &item.what))
+                };
+                let is_in = |(_, items): &&(usize, Vec<Item>)| items.iter().all(is_there);
+                let from = answers.iter().rfind(is_in).map_or(0, |(from, _)| *from);
+                for line in lines.lines().skip(from) {
+                    conversation.take(line);
+                }
+                let what = format!("{name} {count}");
+                // Claude Code does not say what was said to it, but Hako knows that.
+                let is_there = |item: &&Item| conversation.ids.contains(&item.id);
+                let (expected, missing): (Vec<_>, Vec<_>) =
+                    whole.iter().cloned().partition(|item| is_there(&item));
+                let is_known =
+                    |item: &Item| matches!(item.what, What::Said { .. } | What::Told { .. });
+                assert!(missing.iter().all(is_known), "{what} {:?}", words(&missing));
+                assert_eq!(words(&conversation.items), words(&expected), "{what}");
+                assert_eq!(conversation.writing(), "");
+            }
+        }
+    }
+
+    #[test]
+    fn a_worker_shows_what_its_bot_says_to_it() {
+        let file = [Some(fixture("worker.kept"))];
+        let kept = Conversation::kept(&file, true).unwrap();
+        let shown = [
+            ">> ログインを直してください",
+            "ok 5faf",
+            "> RUN:sleep 2;; 途中",
+            "Run { command: \"sleep 2\" } Some((Done, 0, 0))",
+            ">> テストも足して",
+            ">> CI も見て",
+            "> 急がなくていい",
+            "ok",
+            "> SLOW ゆっくり",
+            "0 1 2 3 4 ",
+            ">> ひとつ目",
+            ">> ふたつ目",
+            "ok",
+        ];
+        let start = |words: &[String]| -> Vec<String> {
+            let is_said = |words: &&String| words.contains('>') || words.starts_with('0');
+            words.iter().filter(is_said).cloned().collect()
+        };
+        let expected: Vec<String> = shown.map(String::from).to_vec();
+        assert_eq!(start(&words(&kept.items)), start(&expected));
+        assert_eq!(kept.items.len(), shown.len());
+
+        // Hako says what Claude Code only tells the ID of.
+        let lines = std::fs::read_to_string(fixture("worker.live")).unwrap();
+        let mut live = Conversation {
+            of_worker: true,
+            ..Conversation::default()
+        };
+        for line in lines.lines() {
+            let read: serde_json::Value = serde_json::from_str(line).unwrap();
+            let is_it = |item: &&Item| read["command_uuid"] == item.id;
+            if read["state"] == "started"
+                && let Some(item) = kept.items.iter().find(is_it)
+                && let What::Told { text } = &item.what
+            {
+                live.tell(&item.id, text);
+            }
+            live.take(line);
+        }
+        let ids = |conversation: &Conversation| -> Vec<_> {
+            let items = conversation.items.iter();
+            items
+                .map(|item| (item.id.clone(), item.what.clone()))
+                .collect()
+        };
+        assert_eq!(ids(&live), ids(&kept));
+
+        // In the one of a Bot it is what a worker said, which it has no use for.
+        let of_bot = Conversation::kept(&file, false).unwrap();
+        assert!(!format!("{:?}", of_bot.items).contains("ひとつ目"));
+    }
+
     #[test]
     fn a_line_parts_what_was_said_before_clear() {
         let after = [
@@ -1260,9 +1420,12 @@ mod tests {
 
         // Without the one before, there is nothing to part.
         let files = [Some("work.kept"), None, Some("clear-2.kept")].map(|name| name.map(fixture));
-        assert_eq!(words(&Conversation::kept(&files).unwrap().items), after);
+        assert_eq!(
+            words(&Conversation::kept(&files, false).unwrap().items),
+            after
+        );
         let files = [Some(fixture("clear-1.kept")), None];
-        assert_eq!(Conversation::kept(&files).unwrap().items.len(), 2);
+        assert_eq!(Conversation::kept(&files, false).unwrap().items.len(), 2);
     }
 
     #[test]
@@ -1646,7 +1809,7 @@ mod tests {
         std::fs::write(&files[0], first.join("\n")).unwrap();
         std::fs::write(&files[1], say("4", &merged, r#""a\nb\nc""#)).unwrap();
         assert_eq!(
-            words(&Conversation::kept(&files.map(Some)).unwrap().items),
+            words(&Conversation::kept(&files.map(Some), false).unwrap().items),
             ["> a", "> b|c", "> a|b", "> c"]
         );
     }

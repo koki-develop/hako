@@ -214,6 +214,8 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::open_bot,
             #[cfg(feature = "bots")]
+            bots::screen::expand_bot,
+            #[cfg(feature = "bots")]
             bots::screen::make_bot,
             #[cfg(feature = "bots")]
             bots::screen::rename_bot,

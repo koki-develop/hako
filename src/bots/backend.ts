@@ -14,9 +14,27 @@ export type Row = {
   says: string;
   unread: boolean;
   atWork: boolean;
-  // Whether one of its workers is at work.
-  workers: boolean;
+  // The ones that it is not done with, the oldest first.
+  workers: WorkerRow[];
+  // Whether they are shown.
+  expanded: boolean;
 };
+
+// All that can be done with a Bot can be done with a worker, by its ID.
+export type WorkerRow = {
+  id: string;
+  title: string;
+  // Also while only a command that it left running still runs.
+  runs: boolean;
+  atWork: boolean;
+  // Whether it waits for an answer.
+  asks: boolean;
+};
+
+// The ID of the Bot that has the worker with this ID, or that has it itself.
+export function botOf(id: string): string {
+  return id.split("/")[0];
+}
 
 export type Tool =
   | { type: "run"; command: string }
@@ -48,6 +66,8 @@ export type Part = { type: "text"; value: string } | { type: "command"; value: s
 
 export type What =
   | { type: "said"; parts: Part[] }
+  // To a worker, by its Bot.
+  | { type: "told"; text: string }
   | { type: "answer"; text: string; cut: boolean }
   | { type: "step"; tool: Tool; end: End | null }
   | {
@@ -127,7 +147,9 @@ export type State =
   | { type: "working" }
   | { type: "heldUp"; value: Holdup }
   | { type: "asks"; value: Question }
-  | { type: "failed"; value: Trouble };
+  | { type: "failed"; value: Trouble }
+  // Its Bot is done with it, and it can only be read.
+  | { type: "stopped" };
 
 // What the user said to a Bot at work, which it did not read yet.
 export type Waiting = { id: string; text: string };
@@ -208,6 +230,11 @@ export function followBots(onNews: (news: News) => void): Promise<Begin> {
 
 export function openBot(id: string): Promise<void> {
   return inTurn("open_bot", { id });
+}
+
+// Shows the workers of a Bot in the list, or hides them, also the next time.
+export function expandBot(id: string, expanded: boolean): Promise<void> {
+  return inTurn("expand_bot", { id, expanded });
 }
 
 // Makes a Bot that is to do the `task`. Nothing when there is nothing to see in the name.
