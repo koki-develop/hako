@@ -19,6 +19,8 @@ body,
 .windows {
   height: 100%;
   overflow: hidden;
+  /* That of the glass, in `tauri.conf.json`: a row cut at an edge stays within it. */
+  border-radius: 22px;
 }
 
 .rows {

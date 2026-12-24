@@ -106,9 +106,30 @@ public enum PermissionsWindow: OrdinaryWindow {
 
     /// Whether each switch is on, from the top.
     public static func switches(of hako: Hako) -> [Bool] {
-        guard let window = window(of: hako) else { return [] }
-        return all("AXCheckBox", in: window).map {
+        found(in: hako).map {
             (Accessibility.attribute($0, "AXValue") as? NSNumber)?.boolValue ?? false
+        }
+    }
+
+    /// Clicks the first switch.
+    public static func pressSwitch(in hako: Hako) async throws {
+        guard let first = found(in: hako).first else {
+            throw CheckFailure("\(title) has no switch")
+        }
+        try await click(Accessibility.frame(first))
+    }
+
+    private static func found(in hako: Hako) -> [AXUIElement] {
+        window(of: hako).map { all("AXCheckBox", in: $0) } ?? []
+    }
+}
+
+/// The small window beside System Settings with the steps to a permission, which is
+/// in front of the windows of every app.
+public enum StepsWindow {
+    public static func isShown(_ hako: Hako) -> Bool {
+        ScreenWindow.onScreen().contains {
+            $0.pid == hako.pid && $0.layer > 0 && $0.title == "Hako の許可"
         }
     }
 }

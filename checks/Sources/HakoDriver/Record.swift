@@ -47,6 +47,13 @@ public enum Record {
         }.max() ?? -1
     }
 
+    /// How many milliseconds the launcher waited for its icons, when it stopped
+    /// before macOS had given an answer for each.
+    public static func waitForIcons() throws -> Int? {
+        let regex = /stopped waiting for its icons after ([0-9]+) ms/
+        return try (text() ?? "").firstMatch(of: regex).flatMap { Int($0.1) }
+    }
+
     /// Waits until the record has at least that many lines matching the pattern.
     /// Hako writes some of them from other threads, so they come a moment later.
     public static func wait(

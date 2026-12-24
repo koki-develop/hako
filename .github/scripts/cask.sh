@@ -14,11 +14,19 @@ url="$3"
 # goes by the version of the app that is installed, and `brew upgrade` leaves
 # alone one that is as new as the cask or newer.
 #
+# Homebrew asks Hako to quit and, after 10 seconds, removes it even while it runs.
+# `signal` ends one that did not quit, which would go on without its files. The
+# clipboard history takes that (history.rs). An upgrade leaves the signal out.
+#
 # What Hako leaves outside the app: what it remembers (store.rs), the record
 # (logging.rs), its login item (autostart.rs) and the file that was it up to
 # 0.3.0, and what the web view and macOS keep for it. An upgrade runs
 # `uninstall` too, so these go in `zap` alone, which leaves the login item in
 # place across upgrades.
+#
+# macOS keeps the settings (preferences.rs) in memory as well and gives them to a
+# Hako installed later, even when their file is gone, so `defaults` deletes them
+# first. It fails, and says so, where the user never chose any.
 #
 # The oldest macOS is `bundle.macOS.minimumSystemVersion` in tauri.conf.json.
 cat <<CASK
@@ -40,9 +48,16 @@ cask "hako" do
 
   app "Hako.app"
 
-  uninstall quit: "me.koki.hako"
+  uninstall quit:   "me.koki.hako",
+            signal: [["TERM", "me.koki.hako"]]
 
   zap login_item: "Hako",
+      script:     {
+        executable:   "/usr/bin/defaults",
+        args:         ["delete", "me.koki.hako"],
+        must_succeed: false,
+        print_stderr: false,
+      },
       trash:      [
         "~/Library/Application Support/me.koki.hako",
         "~/Library/Caches/me.koki.hako",

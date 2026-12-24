@@ -71,6 +71,12 @@ login_items() {
 }
 starts_at_login() { grep -qx "$app" <<<"$(login_items path)"; }
 old_login_item_gone() { [[ ! -e "$old_login_item" ]]; }
+# What macOS gives an app for the setting. It goes on giving one whose file is gone,
+# which `defaults read` does not show.
+chosen_hotkey() {
+  osascript -l JavaScript -e 'ObjC.import("Foundation")' \
+    -e '$.NSUserDefaults.alloc.initWithSuiteName("me.koki.hako").stringForKey("launcherHotkey").js || ""'
+}
 wrote_data() { [[ -d "$HOME/Library/Application Support/me.koki.hako" ]]; }
 
 diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg" >/dev/null
@@ -172,10 +178,17 @@ echo "ok: an upgrade leaves a Hako alone that has updated itself"
 wait_until "Hako wrote no record in ~/Library/Logs" wrote_record
 wait_until "Hako wrote no data in ~/Library/Application Support" wrote_data
 echo "ok: Hako wrote its record and its data"
+# A hotkey the user chose, as Hako keeps it (preferences.rs).
+defaults write me.koki.hako launcherHotkey -string '{"key":49,"control":true,"option":true}'
+[[ -n "$(chosen_hotkey)" ]] || fail "macOS does not give the hotkey that was chosen"
+
+# A Hako that hangs does not quit when it is asked to. The upgrade above shows that
+# Homebrew quits one that does not hang.
+kill -STOP "$(running)"
 
 brew uninstall --cask --zap "$cask"
-wait_until "Hako still runs after it was uninstalled" stopped
-echo "ok: uninstalling quits Hako"
+wait_until "a Hako that hangs still runs after it was uninstalled" stopped
+echo "ok: uninstalling ends a Hako that hangs"
 [[ ! -e "$app" ]] || fail "the cask left $app behind"
 echo "ok: uninstalling removes $app"
 
@@ -183,6 +196,10 @@ echo "ok: uninstalling removes $app"
 left="$(login_items name)"
 if grep -qx Hako <<<"$left"; then fail "zapping the cask left the login item behind"; fi
 echo "ok: zapping the cask removes the login item"
+
+left="$(chosen_hotkey)"
+[[ -z "$left" ]] || fail "a Hako installed after the cask was zapped still has the hotkey $left"
+echo "ok: zapping the cask removes the settings"
 
 # What Hako wrote in the Library is under its identifier, or its name for the
 # file of the login item of an older one.

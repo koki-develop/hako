@@ -17,6 +17,7 @@ import { Clipboard } from "./clipboard/Clipboard";
 import type { First } from "./clipboard/useWhole";
 import Launcher, { type LauncherHandle } from "./Launcher";
 import { type FirstUninstall, Uninstall } from "./uninstall/Uninstall";
+import { sizeOf } from "./windowSize";
 
 // How long the page waits for the pictures of the history before it shows without
 // them.
@@ -59,11 +60,15 @@ export function Screens() {
         const read = await readUninstall();
         if (latest.current !== round || !read) return;
         // The text stays, for when the user goes back.
-        itemsRef.current?.closeActions();
+        await itemsRef.current?.closeActions();
+        if (latest.current !== round) return;
         setScreen({ of: "uninstall", round, first: { changes, read } });
         return;
       }
       const first = await readFirst(round, changed.current, Date.now());
+      if (latest.current !== round) return;
+      // Where the window has room for the actions it is clear, and this screen would show there.
+      await itemsRef.current?.closeActions();
       if (latest.current !== round) return;
       itemsRef.current?.empty();
       setScreen({ of: "clipboard", round, first });
@@ -79,15 +84,15 @@ export function Screens() {
     return () => void listening.then((stops) => stops.forEach((stop) => stop()));
   }, []);
 
-  // The page has the screen now, and its height.
+  // The page has the screen now, and its size.
   const { round } = screen;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || round === 0) return;
-    const height = Math.ceil(root.getBoundingClientRect().height);
+    const size = sizeOf(root);
     const pictures = Array.from(root.querySelectorAll<HTMLImageElement>(".clipboard img"));
-    if (pictures.length === 0) void launcherTurned(round, height);
-    else void loaded(pictures, PICTURE_WAIT_MS).then(() => launcherTurned(round, height));
+    if (pictures.length === 0) void launcherTurned(round, size);
+    else void loaded(pictures, PICTURE_WAIT_MS).then(() => launcherTurned(round, size));
   }, [round]);
 
   return (

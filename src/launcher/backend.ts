@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { AppId } from "../backend";
+import type { WindowSize } from "./windowSize";
 
 // An item as Rust lists it, whatever its kind. Its id tells it apart from every
 // other item, and the page passes it back as it came, reading nothing in it. Its
@@ -15,7 +16,8 @@ import type { AppId } from "../backend";
 // says where it is when the name alone does not, and an item is inside when it is
 // a part of something that is listed too, as a setting is of its pane. One that
 // lacks a permission cannot run: running it has Rust ask the user for what is
-// missing.
+// missing. Most items open as they are run, and the others do something at once. Only
+// what has actions is asked for them.
 export type Hit = {
   id: string;
   name: string;
@@ -23,6 +25,8 @@ export type Hit = {
   place: string | null;
   inside: boolean;
   lacksPermission: boolean;
+  opens: boolean;
+  hasActions: boolean;
 };
 
 // How the text reads as a calculation or a conversion of units: not as one, as one
@@ -86,9 +90,8 @@ export function hideLauncher(): Promise<void> {
   return invoke("hide_launcher");
 }
 
-// Makes the window as tall as the page, in points.
-export function resizeLauncher(height: number): Promise<void> {
-  return invoke("resize_launcher", { height });
+export function resizeLauncher(size: WindowSize): Promise<void> {
+  return invoke("resize_launcher", size);
 }
 
 // Has macOS announce the text through assistive technology, which does nothing while
@@ -98,9 +101,11 @@ export function announce(text: string): Promise<void> {
 }
 
 // Says the page has its first full list, sized the window to it and has the
-// icons of its rows, so that Rust can have it draw once out of sight.
-export function launcherReady(): Promise<void> {
-  return invoke("launcher_ready");
+// icons of its rows, so that Rust can have it draw once out of sight. Some icons
+// may be missing when it waited for them as long as it does: `gaveUpAfter` is
+// then how long that was, in milliseconds.
+export function launcherReady(gaveUpAfter: number | null): Promise<void> {
+  return invoke("launcher_ready", { gaveUpAfter });
 }
 
 // Says the page has drawn out of sight.
@@ -116,10 +121,10 @@ export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenF
   return listen<Turn>("launcher-turn", (event) => handler(event.payload));
 }
 
-// Says the page has turned, and how tall it is now, in points: the window takes
-// that height, and once this is drawn it shows, if it was waiting for the page.
-export function launcherTurned(round: number, height: number): Promise<void> {
-  return invoke("launcher_turned", { round, height });
+// Says the page has turned, and how large it is now: the window takes that size, and
+// once this is drawn it shows, if it was waiting for the page.
+export function launcherTurned(round: number, size: WindowSize): Promise<void> {
+  return invoke("launcher_turned", { round, ...size });
 }
 
 // Rust asks the page to draw once while the launcher is out of sight.
