@@ -167,34 +167,39 @@ export type Returned = { number: number; text: string };
 
 // Something about the Bot with the ID `bot`. All but `row` and `returned` is only of the
 // one that was opened last, and starts with `opened`.
-export type News = { bot: string } & (
-  | { type: "row"; value: Row }
-  | {
-      type: "opened";
-      value: {
-        items: Item[];
-        writing: string;
-        compacting: string | null;
-        state: State;
-        queue: Waiting[];
-        runs: Runs;
-        asking: WorkerAsks[];
-      };
-    }
-  | { type: "changed"; value: Change[] }
-  | { type: "now"; value: State }
-  | { type: "queue"; value: Waiting[] }
-  | { type: "returned"; value: Returned }
-  | { type: "runs"; value: Runs }
-  // There may be something else to offer after a slash.
-  | { type: "commands" }
-  // The newest first.
-  | { type: "asking"; value: WorkerAsks[] }
-);
+export type News = { bot: string } &
+  // It can be one that was gone.
+  (
+    | { type: "row"; value: Row }
+    | { type: "gone" }
+    | {
+        type: "opened";
+        value: {
+          items: Item[];
+          writing: string;
+          compacting: string | null;
+          state: State;
+          queue: Waiting[];
+          runs: Runs;
+          asking: WorkerAsks[];
+        };
+      }
+    | { type: "changed"; value: Change[] }
+    | { type: "now"; value: State }
+    | { type: "queue"; value: Waiting[] }
+    | { type: "returned"; value: Returned }
+    | { type: "runs"; value: Runs }
+    // There may be something else to offer after a slash.
+    | { type: "commands" }
+    // The newest first.
+    | { type: "asking"; value: WorkerAsks[] }
+  );
 
 export type Begin = {
   rows: Row[];
   open: string | null;
+  // The mark that the next Bot gets.
+  nextMark: number;
   drafts: Record<string, string>;
   choosings: Record<string, Asked>;
   // What is not in the drafts yet.
@@ -222,6 +227,21 @@ export function openBot(id: string): Promise<void> {
 // Shows the workers of a Bot in the list, or hides them, also the next time.
 export function expandBot(id: string, expanded: boolean): Promise<void> {
   return inTurn("expand_bot", { id, expanded });
+}
+
+// Makes a Bot that is to do the `task`. Nothing when there is nothing to see in the name.
+export function makeBot(name: string, mark: number, task: string): Promise<Row | null> {
+  return inTurn("make_bot", { name, mark, task });
+}
+
+// The row of the Bot comes after it, with the name that it has then.
+export function renameBot(id: string, name: string): Promise<void> {
+  return inTurn("rename_bot", { id, name });
+}
+
+// The Bot is gone with the news of that, and its conversations a moment later.
+export function deleteBot(id: string): Promise<void> {
+  return inTurn("delete_bot", { id });
 }
 
 // Whether the window has the keyboard, and the user sees what comes.

@@ -54,8 +54,9 @@ export function useOffers({ editor, onFind, offers, onSend }: OffersProps) {
   }, [editor, list, row]);
 
   const pick = (command: Command) => {
-    setPicked(command);
     editor.current!.pick(command.name);
+    // After that, which is something written too.
+    setPicked(command);
   };
   const select = (selected: number) => setOffered((now) => now && { ...now, selected });
 
@@ -63,6 +64,8 @@ export function useOffers({ editor, onFind, offers, onSend }: OffersProps) {
     setSlash(now);
     if (now === null) setOffered(null);
   };
+
+  const onWritten = () => setPicked(null);
 
   const onAnswer = useEffectEvent((commands: Command[]) => {
     // The same letters, with something else to find.
@@ -112,5 +115,5 @@ export function useOffers({ editor, onFind, offers, onSend }: OffersProps) {
     return true;
   };
 
-  return { list, shown, picked, pick, select, onSlash, onKey };
+  return { list, shown, picked, pick, select, onSlash, onKey, onWritten };
 }

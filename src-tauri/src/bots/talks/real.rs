@@ -210,6 +210,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     }
 
     let claude_code = claude_code.to_path_buf();
+    let bin = folder.join("trash");
     let means = Means {
         claude_code: Box::new(move || Ok(claude_code.clone())),
         path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
@@ -217,6 +218,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
             let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
+        trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
         logs: folder.join("home/.claude/projects"),
         worktrees: folder.join("home/.hako/worktrees"),
     };
@@ -288,7 +290,7 @@ impl Hako {
     /// Takes in the next thing it is told.
     fn hears(&mut self) {
         match self.told.recv_timeout(LIMIT).unwrap() {
-            Told::Row(_) => {}
+            Told::Row(_) | Told::Gone => {}
             Told::Asking(asking) => self.asking = asking,
             Told::Opened {
                 items, compacting, ..
@@ -391,12 +393,14 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     let (address, questions) = serve();
     let claude_code = folder.join("claude");
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
+    // An agent that runs the tests can have Claude Code without what it remembers.
     fs::write(
         &claude_code,
         format!(
             "#!/bin/sh
             export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
             export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE
             echo $$ >'{}/pid'
             exec '{program}' \"$@\"",
             folder.path().display(),
@@ -407,7 +411,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     fs::set_permissions(&claude_code, Permissions::from_mode(0o755)).unwrap();
     fs::create_dir(folder.join("home")).unwrap();
     let bots = Bots::new(folder.path());
-    let bot = bots.make("Hako", 0).unwrap().id;
+    let bot = bots.make("Hako", 0, "").unwrap().id;
     (folder, questions, bots, bot, claude_code)
 }
 
@@ -731,6 +735,77 @@ fn the_user_reads_what_a_worker_does_and_talks_to_it() {
     }
     assert_eq!(last.returned, ["最後"]);
     assert_eq!(last.shown(), shown);
+}
+
+/// All that Claude Code has of it, but nothing of the user and of another Bot. With the
+/// settings of the user in a git repository, Claude Code takes the Bots for a part of it.
+#[test]
+#[ignore = "needs Claude Code"]
+fn deletes_a_bot_with_its_worker() {
+    for is_in_repository in [false, true] {
+        let (folder, questions, bots, bot, claude_code) = ready();
+        if is_in_repository {
+            let git = Command::new("git").arg("init").arg(folder.path()).output();
+            assert!(git.unwrap().status.success());
+        }
+        let home = folder.join("home/.claude");
+        let logs = home.join("projects");
+        let write = |file: &Path, text: &str| {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        let other = bots.make("ほかの Bot", 0, "").unwrap().id;
+        let of_others = [folder.path().to_path_buf(), bots.folder(&other)].map(|folder| {
+            let file = logs
+                .join(keep::project_of(&folder))
+                .join("memory/MEMORY.md");
+            write(&file, "a");
+            file
+        });
+        write(&home.join("settings.json"), r#"{"language":"日本語"}"#);
+        let config = home.with_file_name(".claude.json");
+        let project = json!({"allowedTools": ["Bash(of-the-user)"]});
+        let projects = json!({"projects": {folder.path().to_str().unwrap(): project}});
+        write(&config, &projects.to_string());
+
+        fs::create_dir(folder.join("a")).unwrap();
+        let task = json!({"title": "題名", "folder": folder.join("a"), "prompt": "work",
+            "in_place": true});
+        let mut hako = hako(&folder, &bot, &claude_code);
+        hako.say(&format!("use mcp__hako__start_worker {task}"));
+        let since = Instant::now();
+        let of_worker = loop {
+            assert!(since.elapsed() < LIMIT);
+            let workers = bots.all().unwrap().unwrap().remove(0).workers;
+            // It gets a file a moment after it began.
+            let mut sessions = workers.iter().flat_map(|worker| &worker.sessions);
+            if let Some(file) = sessions.find_map(|id| hako.talks.log(id).unwrap()) {
+                break file;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let own = hako.talks.log(&bots.all().unwrap().unwrap()[0].sessions[0]);
+        let own = own.unwrap().unwrap();
+        let memory = own.with_file_name("memory");
+        let told = |question: &String| question.contains(memory.to_str().unwrap());
+        assert!(questions.lock().unwrap().iter().any(told));
+        write(&memory.join("MEMORY.md"), "a");
+        let of_user = of_worker.with_file_name("of-the-user.jsonl");
+        write(&of_user, "");
+
+        hako.talks.delete(&bot).unwrap();
+        assert!(!own.exists() && !own.parent().unwrap().exists());
+        assert!(!of_worker.exists() && of_user.exists());
+        assert!(folder.join("trash").is_dir() && folder.join("a").is_dir());
+        let left = Command::new("grep").args(["-rl", &bot]).arg(&home).output();
+        assert_eq!(String::from_utf8_lossy(&left.unwrap().stdout), "");
+        let left = bots.all().unwrap().unwrap();
+        assert!(left.len() == 1 && left[0].id == other && bots.folder(&other).is_dir());
+        assert!(of_others.iter().all(|file| file.exists()));
+        assert!(home.join("settings.json").exists());
+        let config = fs::read_to_string(config).unwrap();
+        assert!(config.contains("Bash(of-the-user)"));
+    }
 }
 
 /// What the documentation of Claude Code does not have is in here: `send_now`, and

@@ -72,6 +72,14 @@ export function BackMark() {
   );
 }
 
+export function PlusMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
 export function CrossMark() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

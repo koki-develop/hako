@@ -16,6 +16,7 @@ mod markdown;
 mod news;
 pub mod screen;
 pub mod talks;
+mod trash;
 mod waiting;
 mod words;
 

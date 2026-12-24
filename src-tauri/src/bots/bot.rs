@@ -2,7 +2,7 @@
 //! keeps itself. In `bots` of Hako's data folder there is, for each Bot:
 //!
 //! - `<ID>.json`: what is in [`Bot`]
-//! - `<ID>/`: the folder it works in
+//! - `<ID>/`: the folder it works in, with what the user has it do in `CLAUDE.md`
 //!
 //! It is not in `hako.db`, which never holds what the user typed. No Tauri types.
 
@@ -136,8 +136,8 @@ impl Bots {
         Ok(Some(bots))
     }
 
-    /// Makes a Bot, and the folder it works in.
-    pub fn make(&self, name: &str, mark: usize) -> io::Result<Bot> {
+    /// Makes a Bot, and the folder it works in. `task` is what the user has it do.
+    pub fn make(&self, name: &str, mark: usize, task: &str) -> io::Result<Bot> {
         let bot = Bot {
             id: new_id()?,
             name: self::name(name),
@@ -150,7 +150,11 @@ impl Bots {
             unanswered: Vec::new(),
             rest: Map::new(),
         };
-        fs::create_dir_all(self.folder(&bot.id))?;
+        let folder = self.folder(&bot.id);
+        fs::create_dir_all(&folder)?;
+        if !task.trim().is_empty() {
+            fs::write(folder.join("CLAUDE.md"), task)?;
+        }
         self.write(&bot)?;
         Ok(bot)
     }
@@ -162,6 +166,12 @@ impl Bots {
         let mut bot = read(&self.file(id)).map_err(io::Error::other)?;
         change(&mut bot);
         self.write(&bot)
+    }
+
+    /// Forgets the Bot with this ID. Its folder stays.
+    pub fn remove(&self, id: &str) -> io::Result<()> {
+        let _changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        fs::remove_file(self.file(id))
     }
 
     fn file(&self, id: &str) -> PathBuf {
@@ -235,10 +245,22 @@ mod tests {
         let bots = Bots::new(data.path());
         assert_eq!(bots.all().unwrap(), None);
 
-        let bot = bots.make("Hako", 0).unwrap();
-        assert!(bots.folder(&bot.id).is_dir());
-        fs::remove_file(data.join(format!("bots/{}.json", bot.id))).unwrap();
+        let bot = bots.make("Hako", 0, " \n").unwrap();
+        assert_eq!(fs::read_dir(bots.folder(&bot.id)).unwrap().count(), 0);
+        bots.remove(&bot.id).unwrap();
         assert_eq!(bots.all().unwrap(), Some(vec![]));
+        // It is not there again with what comes late.
+        assert!(bots.change(&bot.id, |bot| bot.unread = true).is_err());
+        assert_eq!(bots.all().unwrap(), Some(vec![]));
+    }
+
+    #[test]
+    fn has_what_it_is_to_do_in_its_folder() {
+        let data = Folder::new();
+        let bots = Bots::new(data.path());
+        let bot = bots.make("調べもの", 1, "ライブラリを比べる。\n").unwrap();
+        let task = fs::read_to_string(bots.folder(&bot.id).join("CLAUDE.md"));
+        assert_eq!(task.unwrap(), "ライブラリを比べる。\n");
     }
 
     #[test]
@@ -247,7 +269,7 @@ mod tests {
         let bots = Bots::new(data.path());
         let made = ["ん", "あ", "あ"].map(|name| {
             std::thread::sleep(std::time::Duration::from_millis(2));
-            bots.make(name, 1).unwrap()
+            bots.make(name, 1, "").unwrap()
         });
         assert_eq!(bots.all().unwrap().unwrap(), made);
         for bot in made {
@@ -315,7 +337,7 @@ mod tests {
     fn a_file_it_cannot_read_stays_as_it_is_and_the_others_are_there() {
         let data = Folder::new();
         let bots = Bots::new(data.path());
-        bots.make("Hako", 0).unwrap();
+        bots.make("Hako", 0, "").unwrap();
         let broken = data.join("bots/a1.json");
         fs::write(&broken, r#"{"name": "ghas"#).unwrap();
         // What was on its way when the Mac went off.

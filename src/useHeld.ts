@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { Modifier } from "./keys";
+import type { Modifier } from "./modifiers";
 
 // Which of Control, Option, Shift and Command are held down. macOS tells the
 // window of none of it once another has the keyboard.

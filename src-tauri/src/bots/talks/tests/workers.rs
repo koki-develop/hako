@@ -47,7 +47,7 @@ fn running() -> (Outside, Hear) {
 
 impl Outside {
     fn worker(&self) -> String {
-        super::worker(self)
+        super::worker_of(self)
     }
 
     /// What was told and asked before does not matter.

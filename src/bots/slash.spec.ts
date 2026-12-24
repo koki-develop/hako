@@ -1,3 +1,4 @@
+import { splitBlock } from "prosemirror-commands";
 import { history, undo } from "prosemirror-history";
 import { Schema } from "prosemirror-model";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
@@ -96,6 +97,7 @@ test("goes by what is before the caret, and closes once it leaves the word", () 
   const out = move(open, -4);
   expect(typed(out)).toBeNull();
   expect(typed(move(out, 4))).toBeNull();
+  expect(typed(dispatched(open, (dispatch) => splitBlock(open, dispatch)))).toBeNull();
   const some = TextSelection.create(open.doc, 2, 4);
   expect(typed(open.apply(open.tr.setSelection(some)))).toBeNull();
 });
