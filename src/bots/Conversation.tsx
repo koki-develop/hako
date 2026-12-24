@@ -24,7 +24,7 @@ import { Steps } from "./Steps";
 import { lastAnswer, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
 import { workOf } from "./work";
-import { Working } from "./Working";
+import { HeldUp, Working } from "./Working";
 
 // How far from the bottom still counts as at the bottom, in pixels.
 const NEAR = 4;
@@ -176,6 +176,7 @@ export function Conversation({
   const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const work = workOf(talk, atWork);
+  const holdup = talk.state.type === "heldUp" ? talk.state.value : null;
   const trouble = talk.state.type === "failed" ? talk.state.value : null;
   return (
     <div
@@ -213,7 +214,7 @@ export function Conversation({
             <Markdown text={talk.writing} unfinished />
           </div>
         )}
-        {work && <Working work={work} />}
+        {holdup ? <HeldUp holdup={holdup} /> : work && <Working work={work} />}
         {trouble && (
           <Trouble
             trouble={trouble}
@@ -251,14 +252,7 @@ export function Conversation({
           </div>
         )}
       </div>
-      <ReadOut text={plain(lastAnswer(talk.items))} />
-      <ReadOut text={question?.sentence ?? ""} />
-      <ReadOut text={(trouble ?? lastTrouble(talk.items))?.says ?? ""} />
-      <div className="read-out" role="log">
-        {[...talk.asking].reverse().map(({ title, wish, question }) => (
-          <p key={question.id}>{`「${title}」${wish}`}</p>
-        ))}
-      </div>
+      <ReadOuts talk={talk} />
     </div>
   );
 }
@@ -275,6 +269,29 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
     </p>
   );
 });
+
+// What VoiceOver says of the Bot, as it comes.
+function ReadOuts({ talk }: { talk: Talk }) {
+  const { state, items, asking } = talk;
+  const now = {
+    asks: state.type === "asks" ? state.value.sentence : "",
+    trouble: (state.type === "failed" ? state.value : lastTrouble(items))?.says ?? "",
+    holdup: state.type === "heldUp" ? state.value.says : "",
+  };
+  return (
+    <>
+      <ReadOut text={plain(lastAnswer(items))} />
+      <ReadOut text={now.asks} />
+      <ReadOut text={now.trouble} />
+      <ReadOut text={now.holdup} />
+      <div className="read-out" role="log">
+        {[...asking].reverse().map(({ title, wish, question }) => (
+          <p key={question.id}>{`「${title}」${wish}`}</p>
+        ))}
+      </div>
+    </>
+  );
+}
 
 type ShownProps = {
   bot: string;

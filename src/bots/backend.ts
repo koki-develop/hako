@@ -74,6 +74,9 @@ export type Change =
   // Since when Claude Code makes the conversation shorter, if it does.
   | { type: "compacts"; value: string | null };
 
+// What a Bot waits for that goes on by itself. `soFar` is how far it is.
+export type Holdup = { says: string; soFar: string | null };
+
 // What keeps a Bot from going on.
 export type Trouble = {
   says: string;
@@ -122,6 +125,7 @@ export type State =
   | { type: "idle" }
   | { type: "preparing" }
   | { type: "working" }
+  | { type: "heldUp"; value: Holdup }
   | { type: "asks"; value: Question }
   | { type: "failed"; value: Trouble };
 

@@ -11,7 +11,8 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub struct Trouble {
     pub says: &'static str,
-    /// In the list, where the name of the Bot is above it.
+    /// In the list, where the name of the Bot is above it. Empty when that says nothing
+    /// of it.
     #[serde(skip)]
     pub short: &'static str,
     /// In the words of Claude Code or of macOS.
@@ -127,6 +128,14 @@ impl Trouble {
             says: "コンテキストを圧縮できませんでした。",
             short: "コンテキストを圧縮できませんでした。",
             why: said(why.into()),
+            ..Trouble::default()
+        }
+    }
+
+    /// The plan is used up, and the user has Claude go on for more.
+    pub fn pays() -> Trouble {
+        Trouble {
+            says: "プランの上限に達しました。追加料金で続けています。",
             ..Trouble::default()
         }
     }

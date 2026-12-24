@@ -659,6 +659,11 @@ th {
   flex: none;
 }
 
+/* It counts up. */
+.so-far {
+  font-variant-numeric: tabular-nums;
+}
+
 /* What went wrong */
 .trouble {
   display: grid;

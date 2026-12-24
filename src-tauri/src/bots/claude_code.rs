@@ -69,15 +69,16 @@ const EXECUTABLE: &str = "claude";
 /// it is not for the main thread, nor for a task that is not to block. Asked
 /// from several threads at once, one gets it and the others wait.
 ///
-/// `data` is Hako's data folder.
-pub fn executable(data: &Path) -> Result<PathBuf, String> {
+/// `data` is Hako's data folder. `got` is told how much of a download is there, and how
+/// much there will be, in bytes.
+pub fn executable(data: &Path, got: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
     Copies {
         folder: data.join("claude-code"),
         releases: RELEASES,
         read_timeout: READ_TIMEOUT,
         mac: ThisMac,
     }
-    .executable()
+    .executable(got)
 }
 
 /// What is asked of the Mac about a Claude Code.
@@ -123,14 +124,14 @@ struct Copies<'a, M> {
 }
 
 impl<M: Mac> Copies<'_, M> {
-    fn executable(&self) -> Result<PathBuf, String> {
+    fn executable(&self, got: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
         // It can be got again, and is large.
         backup::make_folder_left_out(&self.folder)?;
         let lock = lock(&self.folder)
             .map_err(|error| format!("could not lock the copies of Claude Code: {error}"))?;
         let path = self.folder.join(VERSION).join(EXECUTABLE);
         if !path.is_file() {
-            self.get()
+            self.get(got)
                 .map_err(|error| format!("could not get Claude Code {VERSION}: {error}"))?;
         }
         if let Err(error) = self.remove_others() {
@@ -142,7 +143,7 @@ impl<M: Mac> Copies<'_, M> {
 
     /// Gets the version into a folder that nothing uses, and gives that its name
     /// once all is checked.
-    fn get(&self) -> Result<(), String> {
+    fn get(&self, got: &dyn Fn(u64, u64)) -> Result<(), String> {
         let start = Instant::now();
         let new = self.folder.join("new");
         let kept = self.folder.join(VERSION);
@@ -150,7 +151,7 @@ impl<M: Mac> Copies<'_, M> {
         // left of a version when someone deleted the executable alone.
         remove(&new)?;
         remove(&kept)?;
-        self.get_into(&new)
+        self.get_into(&new, got)
             .and_then(|()| {
                 fs::rename(&new, &kept)
                     .map_err(|error| format!("could not put it in place: {error}"))
@@ -167,7 +168,7 @@ impl<M: Mac> Copies<'_, M> {
         Ok(())
     }
 
-    fn get_into(&self, folder: &Path) -> Result<(), String> {
+    fn get_into(&self, folder: &Path, got: &dyn Fn(u64, u64)) -> Result<(), String> {
         let client = client(self.read_timeout)?;
         let release = format!("{}/{VERSION}", self.releases);
         let manifest = ask(&client, &format!("{release}/manifest.json"))?;
@@ -181,8 +182,14 @@ impl<M: Mac> Copies<'_, M> {
 
         let file = folder.join(EXECUTABLE);
         let download = ask(&client, &format!("{release}/{PLATFORM}/{EXECUTABLE}"))?;
+        let whole = download.content_length();
+        let got = |so_far| {
+            if let Some(whole) = whole {
+                got(so_far, whole);
+            }
+        };
         let checksum = fs::create_dir(folder)
-            .and_then(|()| write_executable(&file, download))
+            .and_then(|()| write_executable(&file, download, got))
             .map_err(|error| format!("the download failed: {error}"))?;
         if checksum != *expected {
             return Err(format!("its checksum is {checksum}, not {expected}"));
@@ -276,18 +283,21 @@ fn whole(error: &reqwest::Error) -> String {
 }
 
 /// Writes `content` to a new `file` that can be run, and gives its SHA-256 in
-/// hexadecimal.
-fn write_executable(file: &Path, mut content: impl Read) -> io::Result<String> {
+/// hexadecimal. `got` is told how many bytes are there.
+fn write_executable(file: &Path, mut content: impl Read, got: impl Fn(u64)) -> io::Result<String> {
     let mut file = File::create_new(file)?;
     let mut digest = digest::Context::new(&digest::SHA256);
     let mut buffer = vec![0; 64 * 1024];
+    let mut so_far = 0;
     loop {
+        got(so_far);
         let length = content.read(&mut buffer)?;
         if length == 0 {
             break;
         }
         digest.update(&buffer[..length]);
         file.write_all(&buffer[..length])?;
+        so_far += length as u64;
     }
     file.set_permissions(Permissions::from_mode(0o755))?;
     // On the disk before it gets its name, or a power cut could leave a broken
@@ -312,6 +322,7 @@ fn remove(folder: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::io::{BufRead, BufReader};
     use std::net::{TcpListener, TcpStream};
     use std::sync::{Arc, Mutex};
@@ -531,10 +542,15 @@ mod tests {
     fn gets_the_version_that_is_not_there() {
         let (folder, server) = (Folder::new(), Server::new());
 
+        let told = RefCell::new(Vec::new());
+
         let path = copies(&folder, &server, FakeMac::default())
-            .executable()
+            .executable(&|got, whole| told.borrow_mut().push((got, whole)))
             .unwrap();
 
+        let whole = CONTENT.len() as u64;
+        assert_eq!(told.borrow().first(), Some(&(0, whole)));
+        assert_eq!(told.borrow().last(), Some(&(whole, whole)));
         assert_eq!(path, path_of(&folder, VERSION));
         assert_eq!(fs::read(path).unwrap(), CONTENT);
         assert_eq!(names(&folder), [VERSION]);
@@ -544,10 +560,10 @@ mod tests {
     fn asks_nobody_for_the_version_that_is_there() {
         let (folder, server) = (Folder::new(), Server::new());
         let copies = copies(&folder, &server, FakeMac::default());
-        let first = copies.executable().unwrap();
+        let first = copies.executable(&|_, _| {}).unwrap();
         let asked = server.asked();
 
-        assert_eq!(copies.executable().unwrap(), first);
+        assert_eq!(copies.executable(&|_, _| {}).unwrap(), first);
 
         assert_eq!(asked.len(), 2, "{asked:?}");
         assert_eq!(server.asked(), asked);
@@ -561,7 +577,7 @@ mod tests {
             for _ in 0..3 {
                 scope.spawn(|| {
                     copies(&folder, &server, FakeMac::default())
-                        .executable()
+                        .executable(&|_, _| {})
                         .unwrap()
                 });
             }
@@ -576,7 +592,7 @@ mod tests {
         let start = Instant::now();
 
         copies(&folder, &server, FakeMac::default())
-            .executable()
+            .executable(&|_, _| {})
             .unwrap();
 
         assert!(start.elapsed() > SILENCE, "it was no slow one");
@@ -589,12 +605,12 @@ mod tests {
             let mut copies = copies(&folder, &server, FakeMac::default());
             copies.read_timeout = Duration::from_millis(300);
 
-            copies.executable().unwrap_err();
+            copies.executable(&|_, _| {}).unwrap_err();
             assert_eq!(names(&folder), [""; 0]);
 
             server.send(Sends::All);
             copies.read_timeout = SILENCE;
-            copies.executable().unwrap();
+            copies.executable(&|_, _| {}).unwrap();
         }
     }
 
@@ -604,7 +620,7 @@ mod tests {
         server.releases = "http://127.0.0.1:1/releases".to_owned();
 
         copies(&folder, &server, FakeMac::default())
-            .executable()
+            .executable(&|_, _| {})
             .unwrap_err();
 
         assert_eq!(names(&folder), [""; 0]);
@@ -621,7 +637,7 @@ mod tests {
             let (folder, server) = (Folder::new(), Server::with_manifest(manifest));
 
             let error = copies(&folder, &server, FakeMac::default())
-                .executable()
+                .executable(&|_, _| {})
                 .unwrap_err();
 
             assert!(error.contains("manifest"), "{error}");
@@ -637,7 +653,7 @@ mod tests {
         );
 
         let error = copies(&folder, &server, FakeMac::default())
-            .executable()
+            .executable(&|_, _| {})
             .unwrap_err();
 
         assert!(error.contains("checksum"), "{error}");
@@ -678,7 +694,9 @@ mod tests {
         for (mac, expected) in cases {
             let (folder, server) = (Folder::new(), Server::new());
 
-            let error = copies(&folder, &server, mac).executable().unwrap_err();
+            let error = copies(&folder, &server, mac)
+                .executable(&|_, _| {})
+                .unwrap_err();
 
             assert!(error.contains(expected), "{error}");
             assert_eq!(names(&folder), [""; 0]);
@@ -692,7 +710,7 @@ mod tests {
         fs::write(folder.join("claude-code/new/more"), "").unwrap();
 
         let path = copies(&folder, &server, FakeMac::default())
-            .executable()
+            .executable(&|_, _| {})
             .unwrap();
 
         assert_eq!(fs::read(path).unwrap(), CONTENT);
@@ -708,7 +726,7 @@ mod tests {
         fs::remove_file(&path).unwrap();
 
         let path = copies(&folder, &server, FakeMac::default())
-            .executable()
+            .executable(&|_, _| {})
             .unwrap();
 
         assert_eq!(fs::read(path).unwrap(), CONTENT);
@@ -725,12 +743,12 @@ mod tests {
         };
 
         copies(&folder, &server, with(vec!["/bin/sh".into(), used]))
-            .executable()
+            .executable(&|_, _| {})
             .unwrap();
         assert_eq!(names(&folder), [OLDER, VERSION]);
 
         copies(&folder, &server, with(vec!["/bin/sh".into()]))
-            .executable()
+            .executable(&|_, _| {})
             .unwrap();
         assert_eq!(names(&folder), [VERSION]);
     }
@@ -744,7 +762,9 @@ mod tests {
             ..FakeMac::default()
         };
 
-        copies(&folder, &server, mac).executable().unwrap();
+        copies(&folder, &server, mac)
+            .executable(&|_, _| {})
+            .unwrap();
 
         assert_eq!(names(&folder), [OLDER, VERSION]);
     }
@@ -767,9 +787,9 @@ mod tests {
         fn gets_the_real_one_and_keeps_the_one_that_runs() {
             let folder = Folder::new();
 
-            let path = executable(folder.path()).unwrap();
+            let path = executable(folder.path(), &|_, _| {}).unwrap();
             let made = fs::metadata(&path).unwrap().modified().unwrap();
-            assert_eq!(executable(folder.path()).unwrap(), path);
+            assert_eq!(executable(folder.path(), &|_, _| {}).unwrap(), path);
             assert_eq!(
                 fs::metadata(&path).unwrap().modified().unwrap(),
                 made,
@@ -792,11 +812,11 @@ mod tests {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap();
-            executable(folder.path()).unwrap();
+            executable(folder.path(), &|_, _| {}).unwrap();
             assert_eq!(names(&folder), [OLDER, VERSION]);
             running.kill().unwrap();
             running.wait().unwrap();
-            executable(folder.path()).unwrap();
+            executable(folder.path(), &|_, _| {}).unwrap();
             assert_eq!(names(&folder), [VERSION]);
 
             // The last test, as it breaks the file.
@@ -823,7 +843,7 @@ mod tests {
             let (folder, server) = (Folder::new(), Server::new());
 
             copies(&folder, &server, FakeMac::default())
-                .executable()
+                .executable(&|_, _| {})
                 .unwrap();
 
             let marks = |path: &Path| {
