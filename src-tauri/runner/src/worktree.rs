@@ -6,6 +6,8 @@
 //! takes the place of all that Claude Code does to make one, so the rest is as it
 //! does it: which commit it begins from, and `.worktreeinclude`. It runs in the
 //! folder of the worker, also for a subagent that gets a worktree of its own.
+//! This is to go once the setting `worktree.location` is not for the desktop app of
+//! Claude alone.
 //! <https://code.claude.com/docs/en/worktrees>
 
 use std::collections::HashSet;
@@ -14,7 +16,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -71,21 +73,21 @@ pub fn run(worktrees: &Path) -> ExitCode {
 }
 
 fn make(worktrees: &Path, name: &str) -> Result<PathBuf, String> {
-    let mut parts = Path::new(name).components();
-    if !matches!((parts.next(), parts.next()), (Some(Component::Normal(part)), None) if part == name)
-    {
+    // As Claude Code does it.
+    let name = name.replace('/', "+");
+    if matches!(&*name, "" | "." | "..") {
         return Err(format!("this cannot be the name of a worktree: {name:?}"));
     }
     // The first one is the repository itself, also from within another one.
     let all = git(&["worktree", "list", "--porcelain", "-z"])?;
-    let repository = all
+    let (repository, folder) = all
         .split(|byte| *byte == 0)
         .next()
         .and_then(|line| line.strip_prefix(b"worktree "))
         .map(|path| Path::new(OsStr::from_bytes(path)))
-        .and_then(Path::file_name)
+        .and_then(|path| Some((path, path.file_name()?)))
         .ok_or("git does not say where the repository is")?;
-    let path = worktrees.join(repository).join(name);
+    let path = worktrees.join(folder).join(&name);
 
     let mut add = command(&["-c", "core.hooksPath=/dev/null", "worktree", "add"]);
     add.args(["--quiet", "--no-track", "-b"])
@@ -93,7 +95,7 @@ fn make(worktrees: &Path, name: &str) -> Result<PathBuf, String> {
         .arg(&path)
         .arg(newest());
     output(add)?;
-    include(&path)?;
+    include(repository, &path);
     Ok(path)
 }
 
@@ -102,20 +104,25 @@ fn make(worktrees: &Path, name: &str) -> Result<PathBuf, String> {
 fn newest() -> &'static str {
     const DEFAULT: &str = "refs/remotes/origin/HEAD";
     let branch = || {
+        // It can lead to a branch that is gone.
+        git(&["rev-parse", "--verify", "--quiet", DEFAULT]).ok()?;
         let name = git(&["symbolic-ref", "--quiet", DEFAULT]).ok()?;
         let name = String::from_utf8(name).ok()?;
         Some(name.trim().strip_prefix("refs/remotes/origin/")?.to_owned())
     };
+    let until = Instant::now() + PATIENCE;
     // Only a clone knows it from the start.
     let known = branch().or_else(|| {
-        reach(&["remote", "set-head", "origin", "--auto"]);
+        reach(&["remote", "set-head", "origin", "--auto"], until);
         branch()
     });
     let Some(branch) = known else {
         return "HEAD";
     };
     if !is_new() {
-        reach(&["fetch", "--quiet", "origin", &branch]);
+        // In full, as the remote can name it like an option or a tag.
+        let branch = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+        reach(&["fetch", "--quiet", "origin", &branch], until);
     }
     DEFAULT
 }
@@ -128,19 +135,19 @@ fn is_new() -> bool {
         .is_some_and(|age| age < NEW)
 }
 
-/// Asks the remote, for a few seconds at most. What is here is good enough when
-/// that does not work, as without a network.
-fn reach(arguments: &[&str]) {
+/// Asks the remote. What is here is good enough when that does not work in time,
+/// as without a network.
+fn reach(arguments: &[&str], until: Instant) {
     let mut git = command(arguments);
     // With what it starts, such as ssh.
     git.process_group(0)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let Ok(mut git) = git.spawn() else { return };
-    let since = Instant::now();
     while matches!(git.try_wait(), Ok(None)) {
-        if since.elapsed() > PATIENCE {
-            process::kill_group(&git);
+        if Instant::now() > until {
+            // Not by force: it would leave its locks behind.
+            process::stop_group(&git);
             let _ = git.wait();
             return;
         }
@@ -149,27 +156,38 @@ fn reach(arguments: &[&str]) {
 }
 
 /// Copies the files that git ignores and `.worktreeinclude` lists, such as `.env`.
-fn include(to: &Path) -> Result<(), String> {
-    let top = git(&["rev-parse", "--show-toplevel"])?;
-    let from = Path::new(OsStr::from_bytes(top.trim_ascii_end()));
-    let list = match fs::read_to_string(from.join(INCLUDE)) {
-        Ok(list) => list,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(format!("could not read {INCLUDE}: {error}")),
+/// Like Claude Code, it does without the ones that it cannot copy.
+fn include(repository: &Path, worktree: &Path) {
+    let Ok(list) = fs::read(repository.join(INCLUDE)) else {
+        return;
     };
-    for file in included(from, &list)? {
+    let files = included(repository, &String::from_utf8_lossy(&list));
+    for file in files.unwrap_or_default() {
         let file = Path::new(OsStr::from_bytes(&file));
-        let (one, copy) = (from.join(file), to.join(file));
+        let from = repository.join(file);
         // Claude Code leaves links out too.
-        if !fs::symlink_metadata(&one).is_ok_and(|kind| kind.is_file()) {
-            continue;
+        if fs::symlink_metadata(&from).is_ok_and(|kind| kind.is_file())
+            && let Some(to) = place(worktree, file)
+        {
+            let _ = fs::copy(from, to);
         }
-        copy.parent()
-            .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::copy(&one, &copy))
-            .map_err(|error| format!("could not copy {}: {error}", file.display()))?;
     }
-    Ok(())
+}
+
+/// Where a file goes in the worktree, whose folders are made. There is none when
+/// something of the commit is there, or on the way: a link could lead anywhere.
+fn place(worktree: &Path, file: &Path) -> Option<PathBuf> {
+    let mut path = worktree.to_path_buf();
+    for folder in file.parent()? {
+        path.push(folder);
+        match fs::symlink_metadata(&path) {
+            Ok(kind) if kind.is_dir() => {}
+            Ok(_) => return None,
+            Err(_) => fs::create_dir(&path).ok()?,
+        }
+    }
+    path.push(file.file_name()?);
+    fs::symlink_metadata(&path).is_err().then_some(path)
 }
 
 /// A folder that git ignores as a whole, such as `node_modules`, only has some of

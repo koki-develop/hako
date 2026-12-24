@@ -212,8 +212,11 @@ fn copies_what_git_ignores_and_the_repository_lists() {
     );
     symlink("/etc/hosts", clone.at("hako/link")).unwrap();
     fs::set_permissions(clone.at("hako/whole/a"), Permissions::from_mode(0o755)).unwrap();
-    // The default branch need not have the list.
+    // The default branch need not have the list, nor the worktree of a worker, which
+    // is where a subagent gets one.
     let made = clone.make("hako/sub", "a1");
+    let made_there = clone.make(&made, "a2");
+    assert!(clone.at(&made_there).join(".env").exists());
 
     let all = clone.git(&made, &["-c", "core.quotePath=false", "ls-files", "-o"]);
     let mut all: Vec<&str> = all.lines().collect();
@@ -240,7 +243,7 @@ fn copies_what_git_ignores_and_the_repository_lists() {
 #[test]
 fn says_why_it_could_not_and_leaves_what_is_there() {
     let clone = Clone::new();
-    for name in ["", ".", "..", "../a", "a/b", "/a"] {
+    for name in ["", ".", ".."] {
         let why = clone.fail("hako", name);
         assert!(why.contains("name"), "{name}: {why}");
     }
@@ -256,6 +259,80 @@ fn says_why_it_could_not_and_leaves_what_is_there() {
     fs::create_dir(clone.at("plain")).unwrap();
     let why = clone.fail("plain", "a3");
     assert!(why.contains("not a git repository"), "{why}");
+}
+
+/// What the user has here can be something else in the commit that it begins from.
+#[test]
+fn copies_nothing_over_what_is_there_or_through_a_link() {
+    let clone = Clone::new();
+    clone.write("mine/x", "mine");
+    clone.write("origin/file", "of the commit");
+    clone.write("origin/folder", "of the commit");
+    symlink(clone.at("mine/x"), clone.at("origin/link")).unwrap();
+    symlink(clone.at("mine"), clone.at("origin/linked")).unwrap();
+    clone.commit("origin", "two");
+
+    // The last one is not UTF-8.
+    let files = "file\nfolder/\nlink\nlinked/\nother\n";
+    clone.write("hako/.gitignore", files);
+    let list = [files.as_bytes(), b"# \xff\n"].concat();
+    fs::write(clone.at("hako/.worktreeinclude"), list).unwrap();
+    for file in [
+        "file",
+        "folder/x",
+        "link",
+        "linked/x",
+        "linked/new/x",
+        "other",
+    ] {
+        clone.write(&format!("hako/{file}"), "changed");
+    }
+    let made = clone.make("hako", "a1");
+    assert_eq!(clone.git(&made, &["status", "--short"]), "?? other");
+    assert_eq!(fs::read_to_string(clone.at("mine/x")).unwrap(), "mine");
+    assert_eq!(fs::read_dir(clone.at("mine")).unwrap().count(), 1);
+}
+
+/// It renamed its branch.
+#[test]
+fn finds_the_default_branch_again_when_the_one_it_knew_is_gone() {
+    let clone = Clone::new();
+    clone.git("origin", &["branch", "-m", "main"]);
+    clone.git("hako", &["fetch", "-q", "--prune"]);
+    clone.commit("hako", "mine");
+    let made = clone.make("hako", "a1");
+    assert_eq!(clone.subject(&made), "one");
+}
+
+/// Its name is what the remote says, and could be an option of git.
+#[test]
+fn takes_the_name_of_the_branch_for_nothing_else() {
+    let clone = Clone::new();
+    let ran = clone.at("ran");
+    clone.write("run", &format!("#!/bin/sh\ntouch {}\n", ran.display()));
+    fs::set_permissions(clone.at("run"), Permissions::from_mode(0o755)).unwrap();
+    let name = format!("--upload-pack={}", clone.at("run").display());
+    let branch = format!("refs/heads/{name}");
+    clone.git("origin", &["update-ref", &branch, "HEAD"]);
+    clone.git("origin", &["symbolic-ref", "HEAD", &branch]);
+    clone.git(".", &["clone", "-q", "origin", "other"]);
+    clone.git("origin", &["switch", "-q", "trunk"]);
+    clone.make("other", "a1");
+    assert!(!ran.exists());
+
+    // Nor for a tag.
+    clone.git("origin", &["tag", "trunk"]);
+    clone.commit("origin", "two");
+    let made = clone.make("hako", "a2");
+    assert_eq!(clone.subject(&made), "two");
+}
+
+/// A bare one has no files of the user to copy.
+#[test]
+fn makes_one_of_a_bare_repository() {
+    let clone = Clone::new();
+    clone.git(".", &["clone", "-q", "--bare", "origin", "bare.git"]);
+    assert_eq!(clone.make("bare.git", "a/b"), "worktrees/bare.git/a+b");
 }
 
 /// Such as those of lefthook, which can fail, and are for the user.
