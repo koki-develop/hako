@@ -105,14 +105,14 @@ extension Checks {
                 let question = "「\(TestExtension.title)」をアンインストールしますか？"
                 func isAsked() -> Bool { Accessibility.words(in: hako).contains(question) }
                 try await chooseAction(action, hako)
-                try await wait(for: "the launcher asks first", in: hako, isAsked)
+                try await wait(for: "the launcher asks first", in: hako, until: isAsked)
                 try await Keyboard.press(.escape)
                 try await waitView(hako, "Escape goes back to the text typed", isAtItems)
                 try check(made.isThere(), "the extension is there still")
 
                 let trashed = try countInTrash()
                 try await chooseAction(action, hako)
-                try await wait(for: "the launcher asks again", in: hako, isAsked)
+                try await wait(for: "the launcher asks again", in: hako, until: isAsked)
                 // A key pressed as the question shows does nothing.
                 try await pause(.seconds(1))
                 try await Keyboard.press(.enter)
