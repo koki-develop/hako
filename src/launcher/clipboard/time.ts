@@ -1,5 +1,6 @@
 // When something was copied, as the history says it: the time alone today, and
-// with the day before. It keeps nothing for longer than a month, so no year.
+// with the day before. It keeps nothing for longer than three months, so no
+// year.
 export function copiedAt(at: number, now: number): string {
   const date = new Date(at);
   const today = new Date(now);

@@ -26,31 +26,6 @@ body,
   flex-direction: column;
 }
 
-/* The actions of an item are over the list, 8px below its first row at least, and above the
-   edge. They share the space of the list, so that the window is as tall as the taller of the two
-   needs. Above them are the line of the input (1), the space above the list (6) and a row (40). */
-.launcher[data-actions] {
-  display: grid;
-  grid-template: auto 1fr / 100%;
-}
-
-.launcher[data-actions] > :not(.search) {
-  grid-area: 2 / 1;
-}
-
-.launcher > .actions {
-  position: relative;
-  right: auto;
-  bottom: auto;
-  align-self: end;
-  justify-self: end;
-  margin: calc(1px + 6px + 40px + 8px) 8px 8px;
-}
-
-.launcher[data-actions] > .hits {
-  align-self: start;
-}
-
 /* Another screen is in its place. */
 .launcher[hidden] {
   display: none;
@@ -96,7 +71,7 @@ body,
 .nothing-found {
   height: var(--row-height);
   margin: 0;
-  padding: var(--list-padding-top) 20px var(--list-padding-bottom);
+  padding: var(--list-padding-top) 20px 0;
   border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
   color: var(--quiet);
   font-size: 15px;
@@ -207,12 +182,18 @@ body,
   }
 }
 
-.launcher[data-pointer] .hit:not([aria-selected="true"]):hover {
+.launcher[data-pointer]:not([data-actions]) .hit:not([aria-selected="true"]):hover {
   background: color-mix(in srgb, CanvasText var(--row-under-pointer), transparent);
 }
 
 .hit[aria-selected="true"] {
   background: color-mix(in srgb, CanvasText var(--selected-row), transparent);
+}
+
+/* While the actions are open, one of them is what is selected, and a click on a row
+   closes them. */
+.launcher[data-actions] .hit[aria-selected="true"] {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
 /* With Increase Contrast, the line under the input and an outline of the
@@ -224,7 +205,7 @@ body,
     border-top-color: color-mix(in srgb, CanvasText 55%, transparent);
   }
 
-  .hit[aria-selected="true"] {
+  .launcher:not([data-actions]) .hit[aria-selected="true"] {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 55%, transparent);
   }
 }

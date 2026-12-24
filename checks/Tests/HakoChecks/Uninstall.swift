@@ -95,6 +95,41 @@ extension Checks {
             }
         }
 
+        /// As Discord is: the one people open starts another, which it keeps with its files.
+        @Test("an app that runs from its own folder quits, and goes with that folder")
+        func runsFromItsFolder() async throws {
+            let library = try TestLibrary()
+            defer { library.removeAll() }
+            try FinderPermission.give()
+
+            try await withTestApps(TestApps.init) { apps in
+                try library.make(Self.byName)
+                try apps.make("Obsidian", identifier: Self.identifier)
+                try apps.register("Obsidian")
+                try apps.makeOneThatQuits(
+                    "HakoKept", identifier: Self.identifier,
+                    at: "Library/\(Self.byName)/app-1.0/Obsidian.app")
+                try apps.makeOneThatQuits(
+                    "HakoHelper", identifier: "\(Self.identifier).helper", helping: "HakoKept")
+                try await apps.start("HakoHelper")
+                try await apps.start("HakoKept", inFront: true)
+                try await withHako(japanese, start: Self.start) { hako in
+                    _ = try await showAgain(hako)
+                    try await openFiles(hako)
+                    let words = Accessibility.words(in: hako)
+                    try check(words.contains("obsidian"), "its folder is listed (read: \(words))")
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.enter)
+                    try await wait(for: "the app and its folder go", in: hako) {
+                        !apps.isThere("Obsidian") && !library.has(Self.byName)
+                    }
+                    try check(
+                        !apps.isRunning("HakoKept") && !apps.isRunning("HakoHelper"),
+                        "the one in the folder and its helper were quit")
+                }
+            }
+        }
+
         /// The settings go on listing an app that is gone while it has a hotkey.
         @Test("the hotkey of an app goes with it")
         func takesTheHotkey() async throws {
@@ -274,8 +309,10 @@ extension Checks {
                     try await PermissionsWindow.press("閉じる", in: hako)
                     try await PermissionsWindow.waitClosed(hako, "its button closes it")
 
-                    try await openActions(hako, of: "Obsidian") { $0 == [setHotkey, uninstall] }
-                    try await Keyboard.press(.down)
+                    try await openActions(hako, of: "Obsidian") {
+                        areActions($0, [setHotkey, uninstall])
+                    }
+                    try await Keyboard.press(.down, times: 2)
                     try await Keyboard.press(.enter)
                     try await wait(
                         for: "the launcher asks before it uninstalls", in: hako,
@@ -329,9 +366,9 @@ extension Checks {
 private func askForThePermission(_ hako: Hako) async throws {
     _ = try await showAgain(hako)
     try await openActions(hako, of: "Obsidian") {
-        $0.count == 2 && $0[1].hasPrefix(uninstall) && $0[1].hasSuffix("許可が必要")
+        $0.count == 3 && $0[2].hasPrefix(uninstall) && $0[2].hasSuffix("許可が必要")
     }
-    try await Keyboard.press(.down)
+    try await Keyboard.press(.down, times: 2)
     try await Keyboard.press(.enter)
     try await Launcher.waitHidden(hako, "the launcher hides")
     try await PermissionsWindow.waitInFront(hako, "the permission shows")
@@ -347,7 +384,7 @@ private func openFiles(_ hako: Hako) async throws {
     } else {
         try await openActions(hako, of: "Obsidian", ["終了", "強制終了", setHotkey, uninstall])
     }
-    for _ in 1...3 { try await Keyboard.press(.down) }
+    try await Keyboard.press(.down, times: 4)
     try await Keyboard.press(.enter)
     try await wait(
         for: "the launcher asks before it uninstalls", in: hako,
@@ -355,11 +392,18 @@ private func openFiles(_ hako: Hako) async throws {
     ) {
         Accessibility.words(in: hako).contains("Obsidian を終了してアンインストールしますか？")
     }
+    // The buttons are in the middle of the bottom, 52 high, which ends with the window.
+    let window = try Launcher.frame(of: hako)
+    let button = try #require(Accessibility.keys(in: hako).last)
+    try check(
+        abs(window.maxY - button.frame.midY - 26) <= 1,
+        "no room is left below it where the actions were (\(button), the window: \(window))")
 }
 
 /// Gives an Obsidian that does not run a hotkey from the launcher, and hides that.
 private func giveHotkey(_ hako: Hako) async throws {
     try await openActions(hako, of: "Obsidian", [setHotkey, uninstall])
+    try await Keyboard.press(.down)
     try await Keyboard.press(.enter)
     try await waitChoice("Obsidian のホットキー\(waiting)", hako)
     try await Pressed.controlOptionK.press()
@@ -373,7 +417,7 @@ private func openFilesOfOneThatRests(
     _ hako: Hako, others: Int = 0, hotkey: String = setHotkey
 ) async throws -> [String] {
     try await openActions(hako, of: "Obsidian", others: others, [hotkey, uninstall])
-    try await Keyboard.press(.down)
+    try await Keyboard.press(.down, times: 2)
     try await Keyboard.press(.enter)
     try await wait(
         for: "the launcher asks before it uninstalls", in: hako,

@@ -36,11 +36,11 @@ test("starts over when what was copied before a time is the latest", () => {
 });
 
 test("keeps the selected clip in sight when rows come in above it", () => {
-  const last = select(fresh("", found(...many)), 7);
+  const last = select(fresh("", found(...many)), 6);
 
   const listed = answered(last, "", found(22, 21, ...many));
 
-  expect(selectedClip(listed)?.id).toBe(13);
+  expect(selectedClip(listed)?.id).toBe(14);
   expect(listed.view.top).toBe(2 * ROW_HEIGHT);
   expect(listed.view.placed.top).toBe(2 * ROW_HEIGHT);
 });

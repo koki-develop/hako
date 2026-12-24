@@ -127,8 +127,11 @@ mod tests {
     const HTML: &str = "public.html";
     const NOW: i64 = 1_797_000_000_000;
 
+    /// Nothing is too old for the history.
+    const SINCE: i64 = 0;
+
     fn open(folder: &Folder) -> History {
-        History::open(folder.path(), &Memory::default(), NOW).unwrap()
+        History::open(folder.path(), &Memory::default(), SINCE).unwrap()
     }
 
     fn content(item: usize, form: &str, data: &str) -> Content {
