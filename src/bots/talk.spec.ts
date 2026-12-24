@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import type { Change, Item, News, Runs } from "./backend";
 import { type Talk, told, withEarlier } from "./talk";
@@ -16,9 +16,11 @@ const talk: Talk = {
   state: { type: "idle" },
   queue: [],
   runs: RUNS,
+  offers: 0,
   whole: false,
   asking: [],
-  answered: 0,
+  compacting: null,
+  wentOn: 0,
 };
 
 function after(...value: Change[]): Talk {
@@ -45,13 +47,23 @@ test("follows each change in order", () => {
   expect(written?.writing).toBe("");
 });
 
+test("knows since when the conversation is made shorter, and when that was over", () => {
+  vi.setSystemTime(1000);
+  const compacts = after({ type: "compacts", value: "t" });
+  expect(compacts).toMatchObject({ compacting: "t", wentOn: 0 });
+  const over: News = { bot: "a", type: "changed", value: [{ type: "compacts", value: null }] };
+  expect(told(compacts, "a", over)).toMatchObject({ compacting: null, wentOn: 1000 });
+  vi.useRealTimers();
+});
+
 test("takes nothing of a Bot that is not open, or not told of yet", () => {
   const now = { bot: "b", type: "now", value: { type: "working" } } as const;
   expect(told(talk, "a", now)).toBe(talk);
   expect(told(null, "b", now)).toBeNull();
-  const value: Omit<Talk, "bot" | "whole" | "answered"> = {
+  const value: Omit<Talk, "bot" | "offers" | "whole" | "wentOn"> = {
     items: [item("9")],
     writing: "い",
+    compacting: null,
     state: { type: "working" },
     queue: [{ id: "8", text: "う" }],
     runs: RUNS,
@@ -59,7 +71,13 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
   };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
-  expect(told(null, "b", opened)).toEqual({ bot: "b", ...value, whole: false, answered: 0 });
+  expect(told(null, "b", opened)).toEqual({
+    bot: "b",
+    ...value,
+    offers: 0,
+    whole: false,
+    wentOn: 0,
+  });
 });
 
 test("puts what came earlier above, unless something else is open by then", () => {

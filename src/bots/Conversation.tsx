@@ -13,9 +13,9 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { sentence, wish } from "./asks";
 import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
+import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
@@ -192,6 +192,7 @@ export function Conversation({
           part.type === "item" ? (
             <Shown
               key={part.id}
+              bot={talk.bot}
               item={part.item}
               name={name}
               asked={choosings[part.id]}
@@ -237,11 +238,11 @@ export function Conversation({
                 onBack={onBack}
               />
             )}
-            {talk.asking.map(({ worker, title, question }) => (
+            {talk.asking.map(({ worker, title, wish, question }) => (
               <Asking
                 key={question.id}
                 question={question}
-                worker={title}
+                worker={{ title, wish }}
                 order={order}
                 onAnswer={(answer) => onAnswer(worker, question.id, answer)}
                 onBack={onBack}
@@ -251,11 +252,11 @@ export function Conversation({
         )}
       </div>
       <ReadOut text={plain(lastAnswer(talk.items))} />
-      <ReadOut text={question ? sentence(question.about) : ""} />
+      <ReadOut text={question?.sentence ?? ""} />
       <ReadOut text={(trouble ?? lastTrouble(talk.items))?.says ?? ""} />
       <div className="read-out" role="log">
-        {[...talk.asking].reverse().map(({ title, question }) => (
-          <p key={question.id}>{`「${title}」${wish(question.about)}`}</p>
+        {[...talk.asking].reverse().map(({ title, wish, question }) => (
+          <p key={question.id}>{`「${title}」${wish}`}</p>
         ))}
       </div>
     </div>
@@ -276,6 +277,7 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
 });
 
 type ShownProps = {
+  bot: string;
   item: Item;
   name: string;
   asked: Asked | undefined;
@@ -283,7 +285,8 @@ type ShownProps = {
 };
 
 const Shown = memo(function Shown({
-  item: { what },
+  bot,
+  item: { id, what },
   name,
   asked,
   onOpened,
@@ -308,7 +311,9 @@ const Shown = memo(function Shown({
         </div>
       );
     case "cleared":
-      return <hr className="cleared" />;
+      return <p className="cleared">会話をクリアしました</p>;
+    case "compacted":
+      return <Compacted bot={bot} id={id} took={what.took} onOpened={onOpened} />;
     case "step":
     case "plan":
       return <Decided what={what} chosen={undefined} onOpened={onOpened} />;

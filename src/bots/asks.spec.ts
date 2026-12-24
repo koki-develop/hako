@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { decided, sentence } from "./asks";
+import { decided } from "./asks";
 import type { Tool, What } from "./backend";
 import { partsOf } from "./past";
 
@@ -13,11 +13,6 @@ const line = (what: What) =>
   decided(what)
     ?.words.map((part) => ("code" in part ? `[${part.code}]` : part.text))
     .join("");
-
-test("asks in one sentence", () => {
-  expect(sentence({ type: "run" })).toBe("このコマンドの実行を許可しますか？");
-  expect(sentence({ type: "use", value: "WebFetch" })).toBe("WebFetch の使用を許可しますか？");
-});
 
 test("says what the user refused, and what became of a plan", () => {
   expect(line(refused({ type: "run", command: " git push\nls " }))).toBe(

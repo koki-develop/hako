@@ -15,18 +15,25 @@ const step = (id: string, ended: string | null) =>
       : null,
   });
 
-function work(items: Item[], { writing = "", atWork = true, answered = 0 } = {}) {
+type Now = { writing: string; atWork: boolean; compacting: string | null; wentOn: number };
+
+function work(
+  items: Item[],
+  { writing = "", atWork = true, compacting = null, wentOn = 0 }: Partial<Now> = {},
+) {
   return workOf(
     {
       bot: "a",
       items,
       writing,
+      compacting,
       state: { type: "idle" },
       queue: [],
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
+      offers: 0,
       asking: [],
       whole: true,
-      answered,
+      wentOn,
     },
     atWork,
   );
@@ -49,10 +56,10 @@ test("says how long something took, the shorter the less it matters", () => {
 });
 
 test("does not count how long the user took to allow it", () => {
-  const answered = Date.parse(AT) + 60_000;
-  expect(work([said, step("a", null)], { answered })).toMatchObject({ since: answered });
+  const wentOn = Date.parse(AT) + 60_000;
+  expect(work([said, step("a", null)], { wentOn })).toMatchObject({ since: wentOn });
   const plan = item("plan", { type: "plan", text: "", reply: "approved" });
-  expect(work([said, plan], { answered })).toMatchObject({ since: answered });
+  expect(work([said, plan], { wentOn })).toMatchObject({ since: wentOn });
 });
 
 test("is the last thing that goes on, from when it began", () => {
@@ -63,6 +70,17 @@ test("is the last thing that goes on, from when it began", () => {
   expect(work([said, step("ls", null), step("cat", AT)])?.id).toBe("ls");
   const thinks = work([said, step("ls", "2026-12-24T00:00:09Z")]);
   expect(thinks).toMatchObject({ tool: null, asked: false, since: since + 9000 });
+});
+
+test("makes the conversation shorter before it goes on, which is not counted then", () => {
+  const compacts = work([said, step("ls", null)], { compacting: "2026-12-24T00:00:05Z" });
+  expect(compacts).toMatchObject({ asked: false, since: Date.parse(AT) + 5000 });
+  expect(saying(compacts!.tool!)).toEqual({ code: "", rest: "コンテキストを圧縮しています" });
+  expect(work([said], { compacting: AT, atWork: false })).toBeNull();
+
+  // It could not, and leaves no line of it.
+  const wentOn = Date.parse(AT) + 40_000;
+  expect(work([said], { wentOn })).toMatchObject({ tool: null, since: wentOn });
 });
 
 test("edits a file that is there already", () => {

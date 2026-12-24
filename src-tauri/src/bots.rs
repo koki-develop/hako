@@ -7,15 +7,19 @@
 
 pub mod bot;
 pub mod claude_code;
+mod commands;
 pub mod conversation;
 pub mod hako_bots;
 mod instructions;
 pub mod login_shell;
+mod markdown;
+mod news;
 pub mod screen;
 pub mod talks;
 mod trash;
 pub mod trouble;
 mod waiting;
+mod words;
 
 use std::fs::File;
 use std::io;

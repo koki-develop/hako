@@ -182,6 +182,10 @@ pub enum Says {
         session: String,
         folder: PathBuf,
     },
+    /// A piece of what it is writing, and then the whole of that. With each is the
+    /// tool that has an agent of its own, when that writes it.
+    Writes(Option<String>),
+    Wrote(Option<String>),
     /// How an answer ended.
     Answered(Answered),
     /// It got to what was said with this ID, or dropped it. It also says that it
@@ -292,6 +296,12 @@ struct Changed {
 struct Init {
     session_id: String,
     cwd: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    #[serde(rename = "parent_tool_use_id", default)]
+    by: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -477,6 +487,8 @@ impl Says {
                 session: is.session_id,
                 folder: is.cwd,
             }),
+            ("stream_event", _) => read::<Written>(line).map(|is| Says::Writes(is.by)),
+            ("assistant", _) => read::<Written>(line).map(|is| Says::Wrote(is.by)),
             ("result", _) => read::<Ending>(&mend(line))
                 .and_then(Ending::answered)
                 .map(Says::Answered),
@@ -604,6 +616,48 @@ pub fn models(line: &str) -> Vec<Model> {
         model.id.clone_from(&model.value);
     }
     models
+}
+
+/// A command or a skill that the user can start a text with, after a `/`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Command {
+    pub name: String,
+    pub aliases: Vec<String>,
+    /// Whether it comes with Claude Code, and is not one of the user.
+    pub builtin: bool,
+    /// What Claude reads of it.
+    pub description: String,
+    /// Shorter, for a person. Only some that come with Claude Code have one.
+    pub menu_description: Option<String>,
+    /// Where it is from, such as ` (project)`, which the description ends with.
+    pub description_ending: Option<String>,
+    /// What to write after it, such as `[name]`. Empty when there is nothing to say.
+    pub argument_hint: String,
+}
+
+/// All commands there are, when a line has them: the answer to [`initialize`] does,
+/// and Claude Code says so again when they change.
+pub fn commands(line: &str) -> Option<Vec<Command>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        response: Response,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        response: Commands,
+    }
+    #[derive(Deserialize)]
+    struct Commands {
+        commands: Vec<Command>,
+    }
+    let kind: Kind = read(line)?;
+    let commands = match (kind.r#type.as_str(), kind.subtype.as_deref()) {
+        ("control_response", _) => read::<Answer>(line)?.response.response,
+        ("system", Some("commands_changed")) => read(line)?,
+        _ => return None,
+    };
+    Some(commands.commands)
 }
 
 /// The question that a line answers, by its ID.

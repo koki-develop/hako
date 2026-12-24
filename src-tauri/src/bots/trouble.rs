@@ -113,6 +113,32 @@ impl Trouble {
         }
     }
 
+    /// Claude Code could not make the conversation shorter. It says why in one text, which
+    /// also says that it could not, and has no other sign of a plan that is used up.
+    pub fn not_compacted(why: &str) -> Trouble {
+        let why = why
+            .strip_prefix("Error during compaction: ")
+            .or_else(|| why.strip_prefix("Error: "))
+            .unwrap_or(why);
+        if why.starts_with("You've hit your ") || why.starts_with("You're out of ") {
+            return Trouble::used_up();
+        }
+        Trouble {
+            says: "コンテキストを圧縮できませんでした。",
+            short: "コンテキストを圧縮できませんでした。",
+            why: said(why.into()),
+            ..Trouble::default()
+        }
+    }
+
+    fn used_up() -> Trouble {
+        Trouble {
+            says: "Claude のプランの上限に達しました。",
+            short: "プランの上限に達しました。",
+            ..Trouble::default()
+        }
+    }
+
     /// Whether the Bot was at something, which it does not go on with by itself.
     pub fn is_in_the_middle(&self) -> bool {
         self.goes_on == GO_ON
@@ -126,6 +152,7 @@ impl Trouble {
                 short: "サインインが必要です。",
                 ..Trouble::default()
             },
+            "usage_limit_reached" => Trouble::used_up(),
             _ => Trouble {
                 says: "Claude からエラーが返りました。",
                 short: "エラーが返りました。",
