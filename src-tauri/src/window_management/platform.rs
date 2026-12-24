@@ -1,5 +1,5 @@
 //! What only macOS can do for moving a window: find the one the user works in, read
-//! and change it through accessibility, and tell how much of each display it can take.
+//! and change it through accessibility, and tell where the list of Stage Manager is.
 //!
 //! All of it is on the main thread, as in Rectangle: Apple is said to allow
 //! accessibility there alone (<https://developer.apple.com/forums/thread/94878>). The
@@ -10,32 +10,27 @@ mod imp {
     use std::ffi::c_void;
     use std::ptr::NonNull;
 
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSRunningApplication, NSScreen, NSWorkspace};
+    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
     use objc2_core_foundation::{
         CFBoolean, CFPreferencesCopyAppValue, CFPreferencesGetAppBooleanValue, CFRetained,
-        CFString, CFType, CGPoint, CGRect, CGSize,
+        CFString, CFType, CGPoint, CGSize,
     };
 
+    use crate::displays;
     use crate::placement::{Frame, Point};
+    use crate::system::accessibility::{self, FOCUSED_WINDOW, succeeded};
     use crate::window_management::moving::{Around, Stays, Window};
-    use crate::window_management::target::{Screen, Side};
+    use crate::window_management::target::Side;
 
-    /// How long an app has for each answer, in seconds. macOS keeps it for each element.
+    /// How long an app has for each answer, in seconds.
     const WAIT: f32 = 1.0;
 
-    const FOCUSED_WINDOW: &str = "AXFocusedWindow";
     const FULL_SCREEN: &str = "AXFullScreen";
     const POSITION: &str = "AXPosition";
-    const ROLE: &str = "AXRole";
     const SIZE: &str = "AXSize";
     /// What assistive technology turns on for an app to say more of itself.
     const TALKATIVE: &str = "AXEnhancedUserInterface";
-
-    /// The role of a window. A sheet has another, and so has the desktop, which the
-    /// Finder gives as its window when it has no other.
-    const WINDOW: &str = "AXWindow";
 
     /// The window the user works in, of the app in front.
     pub struct Front {
@@ -50,17 +45,14 @@ mod imp {
                 // Hako cannot reach its own windows this way.
                 .filter(|app| *app != NSRunningApplication::currentApplication())
                 .ok_or(Stays::NoWindow)?;
-            // SAFETY: it takes the number of a process, and one that is gone gives an
-            // element that answers nothing.
-            let app =
-                Element::new(unsafe { AXUIElement::new_application(app.processIdentifier()) });
+            let app = Element(accessibility::app(app.processIdentifier(), WAIT));
             let window = app
                 .read(FOCUSED_WINDOW)?
                 .and_then(|window| window.downcast::<AXUIElement>().ok())
                 .ok_or(Stays::NoWindow)?;
             Ok(Self {
                 app,
-                window: Element::new(window),
+                window: Element(accessibility::in_time(window, WAIT)),
             })
         }
     }
@@ -73,10 +65,8 @@ mod imp {
 
     impl Window for Front {
         fn is_a_window(&self) -> Result<bool, Stays> {
-            let role = self.window.read(ROLE)?;
-            Ok(role
-                .and_then(|role| role.downcast::<CFString>().ok())
-                .is_some_and(|role| role.to_string() == WINDOW))
+            let is_a_window = unless_refused(accessibility::is_a_window(&self.window.0))?;
+            Ok(is_a_window.unwrap_or(false))
         }
 
         fn is_full_screen(&self) -> Result<bool, Stays> {
@@ -134,34 +124,12 @@ mod imp {
     }
 
     /// Something of another app that accessibility tells of.
-    struct Element(CFRetained<AXUIElement>);
+    struct Element(accessibility::Element);
 
     impl Element {
-        fn new(element: CFRetained<AXUIElement>) -> Self {
-            // Of this element alone: set for the whole of macOS, it would be the limit
-            // of all that Hako ever asks. SAFETY: the time is not negative.
-            unsafe { element.set_messaging_timeout(WAIT) };
-            Self(element)
-        }
-
         /// What the attribute is, or nothing when the element has none.
         fn read(&self, attribute: &'static str) -> Result<Option<CFRetained<CFType>>, Stays> {
-            let mut found: *const CFType = std::ptr::null();
-            // SAFETY: it writes to where the pointer says what is to be let go of, or
-            // nothing when it fails.
-            let status = unsafe {
-                self.0.copy_attribute_value(
-                    &CFString::from_static_str(attribute),
-                    NonNull::from(&mut found),
-                )
-            };
-            match answered(status) {
-                Ok(()) => Ok(NonNull::new(found.cast_mut())
-                    // SAFETY: as above.
-                    .map(|found| unsafe { CFRetained::from_raw(found) })),
-                Err(Stays::Refused) => Ok(None),
-                Err(error) => Err(error),
-            }
+            Ok(unless_refused(accessibility::value(&self.0, attribute))?.flatten())
         }
 
         fn is_on(&self, attribute: &'static str) -> Result<bool, Stays> {
@@ -200,11 +168,7 @@ mod imp {
                     NonNull::from(&mut can),
                 )
             };
-            match answered(status) {
-                Ok(()) => Ok(can != 0),
-                Err(Stays::Refused) => Ok(false),
-                Err(error) => Err(error),
-            }
+            Ok(unless_refused(succeeded(status))?.is_some_and(|()| can != 0))
         }
 
         /// Writes what is of that type and at the pointer.
@@ -220,50 +184,33 @@ mod imp {
         }
 
         fn write(&self, attribute: &'static str, value: &CFType) -> Result<(), Stays> {
-            // SAFETY: each attribute gets a value of the type it has.
-            answered(unsafe {
-                self.0
-                    .set_attribute_value(&CFString::from_static_str(attribute), value)
-            })
+            accessibility::write(&self.0, attribute, value).map_err(why)
         }
     }
 
-    fn answered(status: AXError) -> Result<(), Stays> {
+    fn why(status: AXError) -> Stays {
         match status {
-            AXError::Success => Ok(()),
-            AXError::APIDisabled => Err(Stays::NotAllowed),
-            AXError::CannotComplete => Err(Stays::NoAnswer),
-            _ => Err(Stays::Refused),
+            AXError::APIDisabled => Stays::NotAllowed,
+            AXError::CannotComplete => Stays::NoAnswer,
+            _ => Stays::Refused,
+        }
+    }
+
+    /// Nothing when the app refused, as one does what it does not have.
+    fn unless_refused<T>(answer: Result<T, AXError>) -> Result<Option<T>, Stays> {
+        match answer.map_err(why) {
+            Ok(answer) => Ok(Some(answer)),
+            Err(Stays::Refused) => Ok(None),
+            Err(error) => Err(error),
         }
     }
 
     /// Asked each time, as the Dock comes and goes.
     pub fn around() -> Around {
         Around {
-            screens: MainThreadMarker::new().map_or_else(Vec::new, screens),
+            screens: displays::screens(),
             stage_list: stage_list(),
         }
-    }
-
-    fn screens(mtm: MainThreadMarker) -> Vec<Screen> {
-        let screens = NSScreen::screens(mtm);
-        // AppKit counts from the bottom of the primary display, which is the first.
-        let Some(bottom) = screens.firstObject().map(|first| first.frame().size.height) else {
-            return Vec::new();
-        };
-        let from_the_top = |frame: CGRect| Frame {
-            x: frame.origin.x,
-            y: bottom - frame.origin.y - frame.size.height,
-            width: frame.size.width,
-            height: frame.size.height,
-        };
-        screens
-            .iter()
-            .map(|screen| Screen {
-                frame: from_the_top(screen.frame()),
-                usable: from_the_top(screen.visibleFrame()),
-            })
-            .collect()
     }
 
     /// Where the list of Stage Manager shows, which is the side the Dock is not on.
@@ -300,6 +247,7 @@ mod imp {
 /// Linux builds are for checking and testing the code, and have no windows to move.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use crate::displays;
     use crate::placement::{Frame, Point};
     use crate::window_management::moving::{Around, Stays, Window};
 
@@ -352,7 +300,7 @@ mod imp {
 
     pub fn around() -> Around {
         Around {
-            screens: Vec::new(),
+            screens: displays::screens(),
             stage_list: None,
         }
     }
