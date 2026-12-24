@@ -13,7 +13,7 @@ use super::taking::{Taking, Ticket};
 use super::{Clipboard, NEEDED, files, platform, screen};
 use crate::permissions::Permission;
 use crate::system::on_main_thread;
-use crate::{keyboard, launcher, permissions, usage};
+use crate::{keyboard, launcher, permissions, toast, usage};
 
 /// How long a copy that was just made is waited for, before what Hako puts on the
 /// clipboard takes its place.
@@ -253,7 +253,11 @@ fn put_and_leave(
             Err(error) => log::error!("failed to paste {name}: {error}"),
         });
     } else {
+        // As the page of the notice says it, and before the launcher hides: VoiceOver leaves
+        // out most of what an app says that is no longer in front.
+        launcher::announce("コピーしました".to_owned());
         launcher::hide(app);
+        toast::copied(app);
         log::info!("copied {name}");
     }
     Ok(())

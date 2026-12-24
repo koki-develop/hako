@@ -39,6 +39,37 @@ impl Drop for Folder {
     }
 }
 
+/// Every order in which these can come.
+pub fn orders<T: Copy>(of: &[T]) -> Vec<Vec<T>> {
+    if of.is_empty() {
+        return vec![Vec::new()];
+    }
+    (0..of.len())
+        .flat_map(|first| {
+            let mut rest = of.to_vec();
+            let first = rest.remove(first);
+            orders(&rest)
+                .into_iter()
+                .map(move |rest| [&[first], &*rest].concat())
+        })
+        .collect()
+}
+
+/// Every order in which the two can come together, each in its own order.
+pub fn merged<T: Copy>(one: &[T], other: &[T]) -> Vec<Vec<T>> {
+    let (Some(first), Some(second)) = (one.first(), other.first()) else {
+        return vec![[one, other].concat()];
+    };
+    let start = |first: &T, rest: Vec<Vec<T>>| {
+        rest.into_iter()
+            .map(|rest| [&[*first], &*rest].concat())
+            .collect::<Vec<_>>()
+    };
+    let mut all = start(first, merged(&one[1..], other));
+    all.extend(start(second, merged(one, &other[1..])));
+    all
+}
+
 /// An app macOS can run, which names no icon and runs `script`. Its
 /// identifier is its own, so that macOS does not take it for another
 /// test's app.

@@ -25,6 +25,14 @@ shellcheck = "0.12.0"
 # versions, and downloads it from download.swift.org and www.swift.org.
 swift = { version = "6.3.3", os = ["linux"] }
 
+# mise gives these to what it runs, and to the later steps of a job in CI.
+[env]
+# A download of bun that gets no answer is asked for again after some 10 seconds,
+# up to five times. Without this bun waits for minutes each time. When no
+# connection opens at all, it still waits until the system gives up on that, and
+# asks again then.
+BUN_CONFIG_HTTP_IDLE_TIMEOUT = "10"
+
 [tasks.bootstrap]
 description = "Install the git hooks and the dependencies"
 run = ["lefthook install", "bun install"]
