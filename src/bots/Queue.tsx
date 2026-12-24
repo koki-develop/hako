@@ -109,7 +109,7 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
             <button
               type="button"
               tabIndex={-1}
-              aria-label="取り下げる"
+              aria-label="送信を取り消す"
               onClick={({ detail }) => detail < 2 && onDrop(id)}
             >
               <CrossMark />

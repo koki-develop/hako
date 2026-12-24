@@ -503,7 +503,7 @@ test("shows the queue, has it read, and takes one out", async () => {
   const rows = screen.getAllByRole("listitem", { name: /一|二/ });
   expect(rows.map((row) => row.firstChild?.textContent)).toEqual(["一", "二"]);
   fireEvent.click(screen.getAllByRole("button", { name: "入力欄に戻す" })[0]);
-  fireEvent.click(screen.getAllByRole("button", { name: "取り下げる" })[1]);
+  fireEvent.click(screen.getAllByRole("button", { name: "送信を取り消す" })[1]);
   await settle();
   expect(callsOf("take_out_of_queue")).toEqual([
     { id: "a", said: "id-一", back: true },
@@ -541,7 +541,7 @@ test("takes one out of the queue with a double click, and not the next one", asy
   await start();
   await now({ type: "working" }, true);
   await queued("一", "二");
-  for (const name of ["取り下げる", "入力欄に戻す"]) {
+  for (const name of ["送信を取り消す", "入力欄に戻す"]) {
     const [button, next] = screen.getAllByRole("button", { name });
     fireEvent.click(button, { detail: 1 });
     fireEvent.click(next, { detail: 2 });
@@ -676,7 +676,7 @@ test("the queue can be used with the keyboard alone", async () => {
 
   // VoiceOver can go to a button in a text, and presses that then.
   await queued("三");
-  const drop = screen.getByRole("button", { name: "取り下げる" });
+  const drop = screen.getByRole("button", { name: "送信を取り消す" });
   drop.focus();
   await settle();
   expect(document.activeElement).toBe(drop);
@@ -990,7 +990,7 @@ test("says in the list what each Bot does and whether there is something new", a
   expect(screen.queryByRole("img")).toBeNull();
   news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork: true }) });
   await settle();
-  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "実行中" })).toBeTruthy();
   const says = "見つけた a です";
   news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { unread: true, says }) });
   await settle();
@@ -1121,14 +1121,14 @@ test("sends what is written in the place of an answer", async () => {
   await settle();
   expect(callsOf("answer_bot")).toEqual([]);
   expect(document.activeElement).toBe(box());
-  expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
-  expect(box().getAttribute("aria-placeholder")).toBe("修正してほしいことを入力");
+  expect(screen.getByText("修正内容を入力")).toBeTruthy();
+  expect(box().getAttribute("aria-placeholder")).toBe("修正内容を入力");
   await write("1 はやめて");
   fireEvent.click(send());
   await now({ type: "working" }, true);
   expect(callsOf("say_to_bot")).toEqual([{ id: "a", parts: plain("1 はやめて"), answers: true }]);
   expect(screen.queryByRole("form")).toBeNull();
-  expect(screen.queryByText("修正してほしいことを入力")).toBeNull();
+  expect(screen.queryByText("修正内容を入力")).toBeNull();
 });
 
 test("does not ask while the user writes something else", async () => {
@@ -1215,7 +1215,7 @@ test("says why the conversation is not shorter, and that it was cleared", async 
   expect(said).toEqual([
     "コンテキストを圧縮できませんでした。API Error: 500",
     "/clear",
-    "会話をクリアしました",
+    "会話をリセットしました",
   ]);
 });
 
@@ -1483,7 +1483,7 @@ test("makes a Bot, and goes to it", async () => {
   expect(submit.textContent).toBe("Bot を作成");
   expect(submit.disabled).toBe(true);
   fireEvent.change(nameField(), { target: { value: "調べもの" } });
-  const task = screen.getByRole("textbox", { name: "この Bot の役割、ルール、返答のスタイルなど" });
+  const task = screen.getByRole("textbox", { name: "役割とルール" });
   fireEvent.change(task, { target: { value: "比べる。\n短く。" } });
   const shown = form.querySelector(".bot-mark")!.innerHTML;
   fireEvent.submit(form);
@@ -1606,7 +1606,7 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain(
-    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n動いているワーカーも止まります。",
+    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n実行中のワーカーも停止します。",
   );
   // Return is for no button, and Escape does not stop the Bot too.
   expect(document.activeElement).toBe(dialog());
@@ -2172,7 +2172,7 @@ test("shows the workers of a Bot below it, or what they do in its place", async 
   const fold = screen.getByRole("button", { name: "Hako のワーカーを表示", expanded: false });
   expect(screen.queryByRole("list", { name: "Hako のワーカー" })).toBeNull();
   // One of them is enough.
-  expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "実行中" })).toBeTruthy();
   await has([LOGIN], { expanded: false });
   expect(screen.getByRole("img", { name: "停止中" })).toBeTruthy();
   await has([LOGIN, TESTS], { expanded: false, unread: true });
@@ -2187,7 +2187,7 @@ test("shows the workers of a Bot below it, or what they do in its place", async 
   const items = [...document.querySelectorAll(".workers li")];
   expect(items.map(({ textContent }) => textContent)).toEqual([LOGIN.title, TESTS.title]);
   const signs = screen.getAllByRole("img").map((sign) => sign.getAttribute("aria-label"));
-  expect(signs).toEqual(["未読", "停止中", "動作中"]);
+  expect(signs).toEqual(["未読", "停止中", "実行中"]);
 });
 
 const NO_WORKERS = "ワーカーはありません";
@@ -2391,7 +2391,7 @@ test("goes to a worker from what it waits for", async () => {
   expect(callsOf("answer_bot")).toEqual([]);
   expect(document.activeElement).toBe(writesToWorker());
   // Also when the user wrote to the Bot just before.
-  expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
+  expect(screen.getByText("修正内容を入力")).toBeTruthy();
   await write("先に調べて", writesToWorker()!);
   fireEvent.keyDown(writesToWorker()!, { key: "Enter" });
   await settle();

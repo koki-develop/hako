@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
-use crate::{hotkey, launcher, windows};
+use crate::{extensions, hotkey, launcher, windows};
 use flow::{Flow, Hotkey, Press};
 
 /// The label `tauri.conf.json` gives the window.
@@ -88,6 +88,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             let finished = flow(app).closed();
             hotkey::listen(app);
+            if extensions::install::start(app) {
+                return;
+            }
             if finished {
                 launcher::show_after_a_window(app, launcher::Screen::Items);
             }

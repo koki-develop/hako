@@ -215,7 +215,7 @@ test.each([
   await start();
   await type("128*30");
   await pressCommandK();
-  expect(menuItems()).toEqual(["コピー ↵", "貼り付け ⌘↵"]);
+  expect(menuItems()).toEqual(["コピー ↵", "ペースト ⌘↵"]);
   expect(seen(document.activeElement)).toBe("コピー ↵");
   expect(callsOf("item_actions")).toEqual([]);
 

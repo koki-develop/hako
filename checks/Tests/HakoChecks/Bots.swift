@@ -363,7 +363,7 @@ func openBots(_ hako: Hako) async throws {
     try await showLauncher(hako)
     try await Keyboard.type("hako bots")
     try await waitView(hako, "the launcher finds the Bots") {
-        $0.input == "hako bots" && $0.selected == "Hako Bots Hako"
+        $0.input == "hako bots" && $0.selected == "Bots Hako"
     }
     try await Keyboard.press(.enter)
     try await BotsWindow.waitInFront(hako, "the window of the Bots shows, with the keyboard")

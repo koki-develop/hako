@@ -59,7 +59,7 @@ extension Checks {
                     ]
                     try await chooseLog(hako)
                     try await waitAlert(
-                        hako, "ログのファイルを作れませんでした", "~/Library/Logs/me.koki.hako")
+                        hako, "ログファイルを作成できませんでした", "~/Library/Logs/me.koki.hako")
                     try await Launcher.waitHidden(hako, "the dialog takes the launcher's place")
                     try await press("OK", hako)
                     try await typeInTextEdit("2", hako)
@@ -90,7 +90,7 @@ extension Checks {
                     ]
                     try await WayIn.menuBar.open(hako)
                     try await SettingsWindow.pressLog(in: hako)
-                    try await waitAlert(hako, "ログのファイルを作れませんでした")
+                    try await waitAlert(hako, "ログファイルを作成できませんでした")
                     try await press("OK", hako)
                     try await SettingsWindow.waitInFront(
                         hako, "the settings have the keyboard once the dialog is closed")
