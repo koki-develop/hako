@@ -225,6 +225,17 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
         trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
+        // What Claude Code keeps of someone who signed in, where there is no Keychain.
+        sign_in: Box::new({
+            let kept = folder.join("home/.claude/.credentials.json");
+            move |_| {
+                let scopes = ["user:inference", "user:profile"];
+                let is = json!({"claudeAiOauth": {"accessToken": "none", "refreshToken": "none",
+                    "expiresAt": 9_999_999_999_999_u64, "scopes": scopes, "subscriptionType": "max"}});
+                fs::write(&kept, is.to_string()).unwrap();
+                Ok((Box::new(()), Box::new(|| true)))
+            }
+        }),
         home: folder.join("home"),
         logs: folder.join("home/.claude/projects"),
         worktrees: folder.join("home/.hako/worktrees"),
@@ -601,6 +612,31 @@ fn the_queue_is_read_in_the_place_of_an_answer() {
     assert!(!file.exists());
     let last = questions.lock().unwrap().last().unwrap().clone();
     assert!(last.contains("Follow it.") && last.contains("next"));
+}
+
+/// The one that runs gets to know of it by itself.
+#[test]
+#[ignore = "needs Claude Code"]
+#[cfg(not(target_os = "macos"))]
+fn goes_on_by_itself_once_the_user_signed_in() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let script = fs::read_to_string(&claude_code).unwrap();
+    let signed_out = script.replace("CLAUDE_CODE_OAUTH_TOKEN=none", "");
+    fs::write(&claude_code, signed_out).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say("text-1");
+    assert_eq!(
+        hako.shown(),
+        ["text-1", "Claude へのサインインが必要です。"]
+    );
+    assert!(questions.lock().unwrap().is_empty());
+
+    hako.talks.go_on(&bot).unwrap();
+    hako.until(|hako| hako.state == State::Working);
+    hako.until_idle();
+    assert_eq!(hako.shown(), ["text-1", "fine"]);
+    let items = hako.quit();
+    assert_eq!(self::hako(&folder, &bot, &claude_code).items, items);
 }
 
 #[test]

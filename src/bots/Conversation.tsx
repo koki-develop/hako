@@ -187,9 +187,12 @@ export function Conversation({
   // Another page is not as high.
   const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
-  const work = workOf(talk, atWork);
-  const holdup = talk.state.type === "heldUp" ? talk.state.value : null;
-  const trouble = talk.state.type === "failed" ? talk.state.value : null;
+  const goOn = () => {
+    onGoOn();
+    onBack();
+  };
+  // What came last is what the user can do something about.
+  const last = talk.state.type === "idle" ? talk.items[talk.items.length - 1]?.id : undefined;
   return (
     <div
       className="conversation"
@@ -212,6 +215,7 @@ export function Conversation({
               mark={bot.mark}
               asked={choosings[part.id]}
               onOpened={stay}
+              onGoOn={part.id === last ? goOn : undefined}
             />
           ) : (
             <Steps
@@ -228,17 +232,7 @@ export function Conversation({
             <Markdown text={talk.writing} unfinished />
           </div>
         )}
-        {holdup ? <HeldUp holdup={holdup} /> : work && <Working work={work} />}
-        {trouble && (
-          <Trouble
-            trouble={trouble}
-            onOpenFile={onOpenFile}
-            onGoOn={() => {
-              onGoOn();
-              onBack();
-            }}
-          />
-        )}
+        <Now talk={talk} atWork={atWork} onOpenFile={onOpenFile} onGoOn={goOn} />
         {asking.length > 0 && (
           <div className="asked" ref={frames}>
             {question && (
@@ -307,6 +301,19 @@ function ReadOuts({ talk }: { talk: Talk }) {
   );
 }
 
+type NowProps = Pick<ConversationProps, "talk" | "atWork" | "onOpenFile" | "onGoOn">;
+
+// What the Bot does now, waits for, or cannot go on without.
+function Now({ talk, atWork, onOpenFile, onGoOn }: NowProps) {
+  const { state } = talk;
+  if (state.type === "heldUp") return <HeldUp holdup={state.value} />;
+  if (state.type === "failed") {
+    return <Trouble trouble={state.value} onOpenFile={onOpenFile} onGoOn={onGoOn} />;
+  }
+  const work = workOf(talk, atWork);
+  return work && <Working work={work} />;
+}
+
 type ShownProps = {
   // The ID of the conversation.
   talk: string;
@@ -317,6 +324,7 @@ type ShownProps = {
   mark: number;
   asked: Asked | undefined;
   onOpened: () => void;
+  onGoOn: (() => void) | undefined;
 };
 
 const Shown = memo(function Shown({
@@ -327,6 +335,7 @@ const Shown = memo(function Shown({
   mark,
   asked,
   onOpened,
+  onGoOn,
 }: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
@@ -377,7 +386,7 @@ const Shown = memo(function Shown({
         />
       );
     case "trouble":
-      return <Trouble trouble={what} />;
+      return <Trouble trouble={what} onGoOn={onGoOn} />;
   }
 });
 

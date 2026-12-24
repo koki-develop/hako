@@ -2128,3 +2128,25 @@ test("a Bot goes with the worker that is open, and keeps its workers under anoth
   await gone("a");
   expect(box("ghasec")).toBeTruthy();
 });
+
+test("has the user sign in from the line that says so, as long as that came last", async () => {
+  const what: Item["what"] = {
+    type: "trouble",
+    ...trouble("Claude へのサインインが必要です。", { goesOn: "サインイン" }),
+  };
+  kept.a = [{ id: "1", at: null, what }];
+  await start();
+  const signIn = () => screen.queryByRole("button", { name: "サインイン" });
+  fireEvent.click(signIn()!);
+  await settle();
+  // Nothing tells of a page in the browser that the user closed.
+  fireEvent.click(signIn()!);
+  await settle();
+  expect(callsOf("go_on_with_bot")).toEqual([{ id: "a" }, { id: "a" }]);
+  expect(document.activeElement).toBe(box());
+  await now({ type: "working" }, true);
+  expect(signIn()).toBeNull();
+  await now({ type: "idle" }, false);
+  await changes({ type: "add", value: { item: answer("2", "はい"), before: null } });
+  expect(signIn()).toBeNull();
+});

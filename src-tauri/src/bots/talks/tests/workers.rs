@@ -888,3 +888,29 @@ fn says_so_when_the_conversation_of_a_worker_cannot_be_read_and_tries_again() {
     hako.catches_up(&hear, vec![]);
     assert_eq!(hako.opened().0, ["前"]);
 }
+
+#[test]
+fn a_worker_goes_on_once_the_user_signed_in_for_it() {
+    // The user can go elsewhere meanwhile.
+    for leaves in [false, true] {
+        let (hako, hear) = running();
+        let said = r#"{"type":"user","uuid":"u1","origin":{"kind":"human"},"message":{"role":"user","content":"続けて"}}"#;
+        hako.log("s1", &format!("{said}\n{SIGNED_OUT}\n"));
+        hako.open_worker();
+        hako.catches_up(&hear, vec![]);
+        while !matches!(hako.told(), Told::Opened { .. }) {}
+        hako.talks.go_on(&hako.worker()).unwrap();
+        let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
+        if leaves {
+            hako.open();
+        }
+        hako.settle(&hear);
+        signs_in.send(true).unwrap();
+        let asked = hako.asked.recv_timeout(LIMIT).unwrap();
+        assert_eq!(asked.conversation, hako.worker());
+        assert!(matches!(asked.ask, Ask::Send { line } if line.contains("続けて")));
+        if !leaves {
+            assert_eq!(hako.shown(), ["> 続けて"]);
+        }
+    }
+}
