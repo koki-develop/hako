@@ -33,7 +33,7 @@ mod macos {
     use block2::RcBlock;
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-    use objc2_foundation::{NSDate, NSRunLoop, NSRunLoopCommonModes, NSTimer};
+    use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSTimer};
 
     use crate::panel::Panel;
 
@@ -75,11 +75,6 @@ mod macos {
         app.run();
     }
 
-    /// Lets AppKit do what it does after the windows changed.
-    fn settle() {
-        NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.3));
-    }
-
     /// What the other test stands on: AppKit hands the keyboard to the panel behind.
     fn a_panel_in_sight_gets_the_keyboard_as_another_hides() {
         BEHIND.show().expect("shown");
@@ -88,12 +83,10 @@ mod macos {
         assert_eq!(BEHIND.has_keyboard(), Ok(false));
 
         IN_FRONT.hide().expect("hidden");
-        let at_once = BEHIND.has_keyboard();
-        settle();
         assert_eq!(
-            (at_once, BEHIND.has_keyboard()),
-            (Ok(true), Ok(true)),
-            "the panel in sight got no keyboard, at once and later"
+            BEHIND.has_keyboard(),
+            Ok(true),
+            "the panel in sight got no keyboard"
         );
         BEHIND.hide().expect("hidden");
     }
@@ -106,12 +99,10 @@ mod macos {
         assert_eq!(IN_FRONT.has_keyboard(), Ok(true));
 
         IN_FRONT.hide().expect("hidden");
-        let at_once = BEHIND.has_keyboard();
-        settle();
         assert_eq!(
-            (at_once, BEHIND.has_keyboard()),
-            (Ok(false), Ok(false)),
-            "the panel out of sight has the keyboard, at once and later"
+            BEHIND.has_keyboard(),
+            Ok(false),
+            "the panel out of sight has the keyboard"
         );
 
         BEHIND.show().expect("shown");

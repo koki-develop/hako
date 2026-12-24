@@ -30,7 +30,7 @@ mod imp {
     };
     use tauri::WebviewWindow;
 
-    use crate::panel::{Left, Owner, Panel, keeps_from_the_menu, left_by_click};
+    use crate::panel::{Left, Owner, Panel, can_have_keyboard, keeps_from_the_menu, left_by_click};
     use crate::placement::Frame;
     use crate::system::listed;
 
@@ -51,7 +51,7 @@ mod imp {
             /// A window without a title bar takes no keyboard by itself.
             #[unsafe(method(canBecomeKeyWindow))]
             fn can_become_key_window(&self) -> bool {
-                self.ivars().takes_keyboard
+                can_have_keyboard(self.ivars().takes_keyboard, self.alphaValue())
             }
 
             /// The main window is the one the user works in, which a panel
@@ -288,6 +288,7 @@ mod imp {
         pub fn show(self) -> Result<(), String> {
             self.with(|made| {
                 made.panel.setIgnoresMouseEvents(false);
+                // In sight first: out of sight it can have no keyboard.
                 made.panel.setAlphaValue(1.0);
                 made.panel.makeKeyAndOrderFront(None);
                 let mut clicks = made.clicks.borrow_mut();
