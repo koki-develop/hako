@@ -297,9 +297,9 @@ extension Checks {
                 try await withHako(japanese, start: Self.start) { hako in
                     _ = try await showAgain(hako)
                     try await openActions(hako, of: "Obsidian") {
-                        $0.count == 2 && $0[1].hasPrefix(uninstall) && $0[1].hasSuffix("許可が必要")
+                        $0.count == 3 && $0[2].hasPrefix(uninstall) && $0[2].hasSuffix("許可が必要")
                     }
-                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.down, times: 2)
                     try await Keyboard.press(.enter)
                     try await Launcher.waitHidden(hako, "the launcher hides")
                     try await PermissionsWindow.waitInFront(hako, "the permission shows")
@@ -316,8 +316,10 @@ extension Checks {
                     try await PermissionsWindow.press("閉じる", in: hako)
                     try await PermissionsWindow.waitClosed(hako, "its button closes it")
 
-                    try await openActions(hako, of: "Obsidian") { $0 == [setHotkey, uninstall] }
-                    try await Keyboard.press(.down)
+                    try await openActions(hako, of: "Obsidian") {
+                        areActions($0, [setHotkey, uninstall])
+                    }
+                    try await Keyboard.press(.down, times: 2)
                     try await Keyboard.press(.enter)
                     try await wait(
                         for: "the launcher asks before it uninstalls", in: hako,
@@ -346,7 +348,7 @@ private func openFiles(_ hako: Hako) async throws {
     } else {
         try await openActions(hako, of: "Obsidian", ["終了", "強制終了", setHotkey, uninstall])
     }
-    for _ in 1...3 { try await Keyboard.press(.down) }
+    try await Keyboard.press(.down, times: 4)
     try await Keyboard.press(.enter)
     try await wait(
         for: "the launcher asks before it uninstalls", in: hako,
@@ -354,11 +356,18 @@ private func openFiles(_ hako: Hako) async throws {
     ) {
         Accessibility.words(in: hako).contains("Obsidian を終了してアンインストールしますか？")
     }
+    // The buttons are in the middle of the bottom, 52 high, which ends with the window.
+    let window = try Launcher.frame(of: hako)
+    let button = try #require(Accessibility.keys(in: hako).last)
+    try check(
+        abs(window.maxY - button.frame.midY - 26) <= 1,
+        "no room is left below it where the actions were (\(button), the window: \(window))")
 }
 
 /// Gives an Obsidian that does not run a hotkey from the launcher, and hides that.
 private func giveHotkey(_ hako: Hako) async throws {
     try await openActions(hako, of: "Obsidian", [setHotkey, uninstall])
+    try await Keyboard.press(.down)
     try await Keyboard.press(.enter)
     try await waitChoice("Obsidian のホットキー\(waiting)", hako)
     try await Pressed.controlOptionK.press()
@@ -372,7 +381,7 @@ private func openFilesOfOneThatRests(
     _ hako: Hako, others: Int = 0, hotkey: String = setHotkey
 ) async throws -> [String] {
     try await openActions(hako, of: "Obsidian", others: others, [hotkey, uninstall])
-    try await Keyboard.press(.down)
+    try await Keyboard.press(.down, times: 2)
     try await Keyboard.press(.enter)
     try await wait(
         for: "the launcher asks before it uninstalls", in: hako,

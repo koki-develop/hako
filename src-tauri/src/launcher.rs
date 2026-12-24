@@ -139,15 +139,16 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
     }
 }
 
-/// The page has what the screen shows, `height` points tall, and the window
-/// takes that height. The page has turned once it has drawn that too: shown any
-/// sooner, the window could have the screen before in its first frame.
+/// The page has what the screen shows, `height` points tall and `below` points
+/// under that, and the window takes that size. The page has turned once it has
+/// drawn that too: shown any sooner, the window could have the screen before in
+/// its first frame.
 #[tauri::command]
-pub fn launcher_turned(app: AppHandle, round: u64, height: f64) {
+pub fn launcher_turned(app: AppHandle, round: u64, height: f64, below: f64) {
     if !turns(&app).is_turning(round) {
         return;
     }
-    resize_launcher(height);
+    resize(&app, height, below);
     let handle = app.clone();
     let asked = windows::once_drawn(&window(&app), move || turned(&handle, round));
     if let Err(error) = asked {
@@ -422,11 +423,24 @@ pub fn hide_launcher(app: AppHandle) {
 
 /// Makes the launcher `height` points tall, which the webview asks for when
 /// the candidates under the input change, also while it is hidden. The top
-/// edge stays where it is.
+/// edge stays where it is. The window is `below` points taller than that, and
+/// clear there, for the actions that the page shows under the launcher.
 #[tauri::command]
-pub fn resize_launcher(height: f64) {
-    if let Err(error) = try_resize(height) {
+pub fn resize_launcher(app: AppHandle, height: f64, below: f64) {
+    resize(&app, height, below);
+}
+
+fn resize(app: &AppHandle, height: f64, below: f64) {
+    if let Err(error) = PANEL.set_height(height, below) {
         log::error!("failed to resize the launcher: {error}");
+        return;
+    }
+    redraw_shadow();
+    if below > 0.0 {
+        // The actions are part of the shape once the page has drawn them there.
+        if let Err(error) = windows::once_drawn(&window(app), redraw_shadow) {
+            log::error!("failed to wait for the page to draw: {error}");
+        }
     }
 }
 
@@ -540,12 +554,6 @@ fn try_hide_window(app: &AppHandle) -> Result<(), String> {
         ask_to_turn(app, turn);
     }
     uninstall::launcher_hidden(app);
-    Ok(())
-}
-
-fn try_resize(height: f64) -> Result<(), String> {
-    PANEL.set_height(height)?;
-    redraw_shadow();
     Ok(())
 }
 

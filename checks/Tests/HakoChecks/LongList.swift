@@ -3,7 +3,7 @@ import HakoDriver
 import Testing
 
 extension Checks {
-    /// A list longer than the window: the window stops growing at eight rows, the
+    /// A list longer than the window: the window stops growing at seven rows, the
     /// list scrolls, and the selected row stays in the window.
     @Suite struct LongList {
         @Test("the list follows the selection, after a click and the wheel too")
@@ -13,28 +13,28 @@ extension Checks {
                     _ = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
                     try await waitView(
-                        hako, "a long list starts at its first app, with eight apps in the window"
+                        hako, "a long list starts at its first app, with seven apps in the window"
                     ) {
-                        $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
+                        $0.whole == 7 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
                             && $0.selectedWhole && $0.pointsAtSelected && $0.expanded
                     }
                     let drawn = Accessibility.view(of: hako)?.drawn ?? 0
                     try check(
-                        drawn >= 8 && drawn < 30,
+                        drawn >= 7 && drawn < 30,
                         "only the apps near the window are drawn (drawn: \(drawn))")
                     say("ok: only the apps near the window are drawn")
 
                     try await Keyboard.press(.n, .maskControl, times: 29)
                     try await waitView(hako, "ctrl+n reaches the last app, and the list follows it")
                     {
-                        $0.whole == 8 && $0.selected == "HakoCheck30" && $0.selectedWhole
+                        $0.whole == 7 && $0.selected == "HakoCheck30" && $0.selectedWhole
                             && $0.pointsAtSelected
                     }
                     try await Keyboard.press(.p, .maskControl, times: 29)
                     try await waitView(
                         hako, "ctrl+p reaches the first app, and the list follows it"
                     ) {
-                        $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
+                        $0.whole == 7 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
                             && $0.selectedWhole
                     }
                     // Left to the input, the up arrow would move its cursor to the
@@ -44,13 +44,13 @@ extension Checks {
                     try await waitView(
                         hako, "the down arrow reaches the last app, and the list follows it"
                     ) {
-                        $0.whole == 8 && $0.selected == "HakoCheck30" && $0.selectedWhole
+                        $0.whole == 7 && $0.selected == "HakoCheck30" && $0.selectedWhole
                     }
                     try await Keyboard.press(.up, times: 29)
                     try await waitView(
                         hako, "the up arrow reaches the first app, and the list follows it"
                     ) {
-                        $0.whole == 8 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
+                        $0.whole == 7 && $0.first == "HakoCheck01" && $0.selected == "HakoCheck01"
                             && $0.selectedWhole
                     }
 
@@ -68,7 +68,7 @@ extension Checks {
                     try await waitView(
                         hako, "ctrl+n still moves the selection after a click on the list"
                     ) {
-                        $0.whole == 8 && $0.selected == "HakoCheck11" && $0.selectedWhole
+                        $0.whole == 7 && $0.selected == "HakoCheck11" && $0.selectedWhole
                     }
 
                     // Which way the wheel turns the list is a setting of the Mac, so it
@@ -78,9 +78,9 @@ extension Checks {
                     let row = try point(
                         Accessibility.middle(ofRow: "HakoCheck11", in: hako),
                         "the row of HakoCheck11")
-                    let ends = ["HakoCheck01", "HakoCheck23"]
+                    let ends = ["HakoCheck01", "HakoCheck24"]
                     func pointsOutside(_ view: LauncherView) -> Bool {
-                        view.whole == 8 && view.selected == "HakoCheck11" && !view.selectedWhole
+                        view.whole == 7 && view.selected == "HakoCheck11" && !view.selectedWhole
                             && view.pointsAtSelected
                     }
                     try await Pointer.wheel(at: row, pixels: -2000)
@@ -100,7 +100,7 @@ extension Checks {
                     }
                     try await Keyboard.press(.n, .maskControl)
                     try await waitView(hako, "ctrl+n brings the list back to the selected app") {
-                        $0.whole == 8 && $0.selected == "HakoCheck12" && $0.selectedWhole
+                        $0.whole == 7 && $0.selected == "HakoCheck12" && $0.selectedWhole
                     }
 
                     try await Keyboard.type("0")
@@ -109,7 +109,7 @@ extension Checks {
                         "more typing reaches the input after the click,"
                             + " and the list starts at the top again"
                     ) {
-                        $0.input == "hakocheck0" && $0.whole == 8 && $0.first == "HakoCheck01"
+                        $0.input == "hakocheck0" && $0.whole == 7 && $0.first == "HakoCheck01"
                             && $0.selected == "HakoCheck01" && $0.selectedWhole
                             && $0.pointsAtSelected
                     }
@@ -128,7 +128,7 @@ extension Checks {
             try await withHako(japanese) { hako in
                 _ = try await showAgain(hako)
                 try await waitView(hako, "every app is listed, from the first one") {
-                    $0.whole == 8 && $0.first == $0.selected && $0.selectedWhole
+                    $0.whole == 7 && $0.first == $0.selected && $0.selectedWhole
                 }
                 let top = Accessibility.view(of: hako)?.first ?? ""
                 let row = try point(
@@ -139,7 +139,7 @@ extension Checks {
                 try await Pointer.wheel(at: row, pixels: -400)
                 try await Pointer.wheel(at: row, pixels: 200)
                 try await waitView(hako, "the wheel scrolls the list away from its first app") {
-                    $0.whole >= 7 && $0.first != top && !$0.selectedWhole
+                    $0.whole >= 6 && $0.first != top && !$0.selectedWhole
                 }
                 try await pause(.milliseconds(500), while: "the list finishes scrolling")
                 let scrolled = Accessibility.view(of: hako)?.first ?? ""
@@ -161,7 +161,7 @@ extension Checks {
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher again")
                 try await waitView(hako, "the list starts at its first app again") {
-                    $0.whole == 8 && $0.first == top && $0.selected == top && $0.selectedWhole
+                    $0.whole == 7 && $0.first == top && $0.selected == top && $0.selectedWhole
                         && $0.pointsAtSelected
                 }
             }
@@ -174,7 +174,7 @@ extension Checks {
                     _ = try await showAgain(hako)
                     try await Keyboard.type("hakocheck")
                     try await waitView(hako, "the long list is there") {
-                        $0.whole == 8 && $0.selected == "HakoCheck01"
+                        $0.whole == 7 && $0.selected == "HakoCheck01"
                     }
                     try await Keyboard.press(.n, .maskControl, times: 29)
                     try await waitView(hako, "ctrl+n reaches the last app") {

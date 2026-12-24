@@ -19,18 +19,21 @@ mod imp {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, NSObjectProtocol};
+    use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
-        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor, NSGlassEffectView,
-        NSView,
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions,
+        NSColor, NSGlassEffectView, NSView, NSWindowOrderingMode,
     };
     use objc2_foundation::NSArray;
 
     use super::Material;
     use crate::panel::Panel;
 
-    /// Tells which material is behind the page. With Liquid Glass, it clips
-    /// the panel to its rounded corners, which the glass leaves square for
-    /// the shadow, and tints the glass by `tint` toward black in dark mode and
+    /// Tells which material is behind the page, and puts it in a view of its own,
+    /// the body of the panel, which clips it to rounded corners: the glass leaves
+    /// them square for the shadow. The page is not in it, and can draw where the
+    /// panel is taller than its body. With Liquid Glass, it tints the glass by
+    /// `tint` toward black in dark mode and
     /// toward white in light mode: on its own the glass takes the brightness of
     /// what is behind it, and the text on it would not read over a page of the
     /// other brightness. macOS has the glass follow what is behind it only
@@ -49,24 +52,37 @@ mod imp {
                 .find_map(|view| view.downcast::<NSGlassEffectView>().ok())
         });
         if let Some(glass) = glass {
-            clip(&content, radius)?;
             glass.setTintColor(Some(&self::tint(tint)));
-            panel.redraw_shadow()?;
+            panel.set_body(body(&content, &glass, radius)?)?;
             return Ok(Material::LiquidGlass);
         }
         let hud = AnyClass::get(c"NSVisualEffectView")
-            .is_some_and(|class| subviews.iter().any(|view| view.isKindOfClass(class)));
-        Ok(if hud { Material::Hud } else { Material::None })
+            .and_then(|class| subviews.iter().find(|view| view.isKindOfClass(class)));
+        if let Some(hud) = hud {
+            panel.set_body(body(&content, &hud, radius)?)?;
+            return Ok(Material::Hud);
+        }
+        Ok(Material::None)
     }
 
-    fn clip(content: &NSView, radius: f64) -> Result<(), String> {
-        content.setWantsLayer(true);
-        let layer = content
-            .layer()
-            .ok_or("the content of the panel has no layer")?;
+    /// Moves the material into a view that clips it, as large as the panel is now
+    /// and behind the page. The panel sizes the view from here on.
+    fn body(content: &NSView, material: &NSView, radius: f64) -> Result<Retained<NSView>, String> {
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        let body = NSView::initWithFrame(NSView::alloc(mtm), content.bounds());
+        body.setWantsLayer(true);
+        let layer = body.layer().ok_or("the body of the panel has no layer")?;
         layer.setCornerRadius(radius);
         layer.setMasksToBounds(true);
-        Ok(())
+        body.setAutoresizingMask(NSAutoresizingMaskOptions::ViewNotSizable);
+        content.addSubview_positioned_relativeTo(&body, NSWindowOrderingMode::Below, None);
+        material.setFrame(body.bounds());
+        material.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        body.addSubview(material);
+        Ok(body)
     }
 
     /// Black at `alpha` in dark mode and white at `alpha` in light mode, so

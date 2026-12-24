@@ -197,11 +197,15 @@ extension Checks {
                     _ = try await showAgain(hako)
                     let announcements = try await Announcements.start(hako)
                     try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
                     try await Keyboard.press(.escape)
                     try await wait(for: "Escape goes back to the actions", in: hako) {
-                        Accessibility.actions(in: hako) == [setHotkey, uninstall]
+                        Accessibility.actions(in: hako).map {
+                            areActions($0, [setHotkey, uninstall])
+                        }
+                            == true
                     }
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
@@ -211,6 +215,7 @@ extension Checks {
                     try await Launcher.waitHidden(hako, "Escape hides the launcher")
 
                     try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
                     try TextEdit.openEmptyDocument()
@@ -219,6 +224,7 @@ extension Checks {
                     try await pressed.press()
 
                     try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
                     try await pressed.press()
@@ -232,6 +238,7 @@ extension Checks {
                     try await Launcher.waitHidden(hako, "Escape twice hides the launcher")
 
                     try await openActions(hako, of: "HakoKey2", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
                     try await Keyboard.press(.enter)
                     try await waitChoice("HakoKey2 のホットキー\(waiting)", hako)
                     try await pressed.press()

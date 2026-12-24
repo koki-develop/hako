@@ -60,9 +60,16 @@ pub trait Source: Send + Sync {
     /// outcome goes to the page as it is.
     fn run(&self, app: &AppHandle, key: &str) -> Outcome;
 
+    /// Whether anything else can be done with its items, which the page shows
+    /// before it asks what. It is asked with each search, for the kind and not for
+    /// each item. A source whose items can only be run leaves this out.
+    fn has_actions(&self) -> bool {
+        false
+    }
+
     /// What else can be done with its item with `key` now, in the order the
-    /// page lists it. Called on the main thread. A source whose items can only
-    /// be run leaves this out.
+    /// page lists it. Called on the main thread, where [`Source::has_actions`] says
+    /// that there is anything.
     fn actions(&self, _key: &str) -> Vec<Action> {
         Vec::new()
     }
@@ -190,6 +197,8 @@ pub struct Item {
     icon: String,
     /// The permissions it cannot run without.
     needed: &'static [Permission],
+    /// Whether it opens as it is run, or something is done at once.
+    opens: bool,
 }
 
 impl Item {
@@ -214,6 +223,7 @@ impl Item {
             rank: Rank::First,
             icon,
             needed: &[],
+            opens: true,
         }
     }
 
@@ -247,6 +257,14 @@ impl Item {
     /// missing the list says so, and running it leads to where they are given.
     pub fn needing(self, needed: &'static [Permission]) -> Item {
         Item { needed, ..self }
+    }
+
+    /// The same item, which does something at once and does not open.
+    pub fn done_at_once(self) -> Item {
+        Item {
+            opens: false,
+            ..self
+        }
     }
 
     pub fn id(&self) -> &str {
@@ -308,10 +326,14 @@ pub struct Hit {
     icon: String,
     /// Whether it needs a permission that is missing.
     lacks_permission: bool,
+    /// Whether it opens as it is run, which is what the page says that Enter does.
+    opens: bool,
+    /// Whether anything else can be done with it.
+    has_actions: bool,
 }
 
 impl Hit {
-    fn of(item: &Item, lacks_permission: bool) -> Hit {
+    fn of(item: &Item, lacks_permission: bool, has_actions: bool) -> Hit {
         Hit {
             id: item.id.clone(),
             name: item.name.clone(),
@@ -319,6 +341,8 @@ impl Hit {
             inside: item.rank != Rank::First,
             icon: item.icon.clone(),
             lacks_permission,
+            opens: item.opens,
+            has_actions,
         }
     }
 }
@@ -433,7 +457,11 @@ impl Items {
                 if !item.needed.is_empty() {
                     answered.push((item.needed, allowed));
                 }
-                Hit::of(item, !allowed)
+                let has_actions = parse(&item.id)
+                    .ok()
+                    .and_then(|(kind, _)| self.source(kind))
+                    .is_some_and(Source::has_actions);
+                Hit::of(item, !allowed, has_actions)
             })
             .collect();
         let calculation = calculation::read(query);
@@ -784,7 +812,7 @@ mod tests {
             &["Notes".to_owned()],
             "icon://localhost/1".to_owned(),
         );
-        let json = serde_json::to_value(Hit::of(&item, false)).unwrap();
+        let json = serde_json::to_value(Hit::of(&item, false, true)).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
@@ -794,6 +822,8 @@ mod tests {
                 "inside": false,
                 "icon": "icon://localhost/1",
                 "lacksPermission": false,
+                "opens": true,
+                "hasActions": true,
             })
         );
     }
@@ -810,7 +840,7 @@ mod tests {
             (Rank::Inside, true),
             (Rank::FarInside, true),
         ] {
-            let json = serde_json::to_value(Hit::of(&item(rank), false)).unwrap();
+            let json = serde_json::to_value(Hit::of(&item(rank), false, false)).unwrap();
             assert_eq!(json["place"], "システム設定 › サウンド");
             assert_eq!(json["inside"], inside);
         }
@@ -990,6 +1020,49 @@ mod tests {
         assert_eq!(
             needing().need(),
             [Permission::ControlApps, Permission::ReadClipboard]
+        );
+    }
+
+    #[test]
+    fn says_what_running_an_item_does_and_whether_there_is_more_to_do_with_it() {
+        /// Apps, with which more can be done.
+        struct Apps;
+        impl Source for Apps {
+            fn kind(&self) -> &'static str {
+                "app"
+            }
+            fn listed(&self) -> Listed {
+                Listed::complete(named("app", &["Slack"]))
+            }
+            fn listed_when_empty(&self) -> bool {
+                true
+            }
+            fn has_actions(&self) -> bool {
+                true
+            }
+            fn run(&self, _app: &AppHandle, _key: &str) -> Outcome {
+                Outcome::now(Ok(()))
+            }
+        }
+        let log = named("command", &["log"])[0].clone().done_at_once();
+        let commands = Fixed {
+            kind: "command",
+            items: Arc::new([log]),
+            listed_when_empty: true,
+            starting: AtomicUsize::new(0),
+            waited_for: true,
+        };
+        let items = sources(vec![Box::new(Apps), Box::new(commands)]);
+
+        let hits = items.search("", NOW, true, |_| true).hits;
+        let mut said: Vec<_> = hits
+            .iter()
+            .map(|hit| (hit.id.as_str(), hit.opens, hit.has_actions))
+            .collect();
+        said.sort_unstable();
+        assert_eq!(
+            said,
+            [("app:Slack", true, true), ("command:log", false, false)]
         );
     }
 
