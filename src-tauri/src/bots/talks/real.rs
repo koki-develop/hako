@@ -136,9 +136,13 @@ struct Hako {
 }
 
 fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
-    let hako_bots = std::env::current_exe().unwrap();
-    let hako_bots = hako_bots.parent().unwrap().with_file_name("hako-bots");
-    assert!(hako_bots.is_file(), "{} is not built", hako_bots.display());
+    // Cargo has what it builds in `target/debug`, and its tests some folders below.
+    let test = std::env::current_exe().unwrap();
+    let mut near = test
+        .ancestors()
+        .map(|above| above.with_file_name("hako-bots"));
+    let hako_bots = near.find(|there| there.is_file());
+    let hako_bots = hako_bots.expect("hako-bots is not built");
     // As the one in the data folder of Hako.
     let copy = folder.join("Hako Bots.app/Contents/MacOS/hako-bots");
     if !copy.exists() {
