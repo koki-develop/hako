@@ -198,6 +198,7 @@ fn press((key, _): (Key, Instant)) -> Did {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::merged;
 
     const TAB: Key = Key::Tab { back: false };
     const BACK: Key = Key::Tab { back: true };
@@ -210,21 +211,6 @@ mod tests {
         let mut keys = Keys::new();
         assert_eq!(keys.on(Heard::Opened, opened), []);
         keys
-    }
-
-    /// Every order in which the two can come, each in its own order.
-    fn merged(one: &[Heard], other: &[Heard]) -> Vec<Vec<Heard>> {
-        let (Some(first), Some(second)) = (one.first(), other.first()) else {
-            return vec![[one, other].concat()];
-        };
-        let start = |first: &Heard, rest: Vec<Vec<Heard>>| {
-            rest.into_iter()
-                .map(|rest| [&[*first], &*rest].concat())
-                .collect::<Vec<_>>()
-        };
-        let mut all = start(first, merged(&one[1..], other));
-        all.extend(start(second, merged(one, &other[1..])));
-        all
     }
 
     /// What Hako takes the user to have done, when all of it comes at once.
@@ -246,7 +232,10 @@ mod tests {
     }
 
     fn ends(did: Did) -> bool {
-        did == Did::LetGo || matches!(did, Did::Press(key) if key.is_the_last())
+        matches!(
+            did,
+            Did::LetGo | Did::Press(Key::Return) | Did::Press(Key::Escape)
+        )
     }
 
     /// Where it ends: with which last thing, and how far along the windows. Tabs come
@@ -317,6 +306,25 @@ mod tests {
     }
 
     #[test]
+    fn a_key_is_looked_for_where_it_is_pressed() {
+        let hotkey = Hotkey::OPTION_TAB;
+        let arrows = [
+            Direction::Up,
+            Direction::Down,
+            Direction::Left,
+            Direction::Right,
+        ];
+        let keys = arrows.map(Key::Arrow);
+        for key in [TAB, Key::Return, Key::Escape].into_iter().chain(keys) {
+            let pressed = Hotkey {
+                key: key.code(hotkey),
+                ..hotkey
+            };
+            assert_eq!(Key::of(pressed, hotkey), Some(key));
+        }
+    }
+
+    #[test]
     fn letting_go_of_one_of_several_modifiers_is_letting_go() {
         let option = Hotkey::OPTION_SPACE;
         let both = Hotkey {
@@ -326,6 +334,26 @@ mod tests {
         assert!(are_held(option, both));
         assert!(!are_held(both, option));
         assert!(!are_held(option, Hotkey::default()));
+
+        let all = Hotkey {
+            control: true,
+            option: true,
+            shift: true,
+            command: true,
+            ..option
+        };
+        let let_go: [fn(&mut Hotkey); 4] = [
+            |held| held.control = false,
+            |held| held.option = false,
+            |held| held.shift = false,
+            |held| held.command = false,
+        ];
+        for let_go in let_go {
+            let mut now = all;
+            let_go(&mut now);
+            assert!(!are_held(all, now), "{now:?}");
+            assert!(are_held(now, now) && are_held(now, all), "{now:?}");
+        }
     }
 
     #[test]
@@ -380,6 +408,16 @@ mod tests {
         let at = keys.wakes_at().unwrap();
         assert_eq!(at, opened + APART);
         assert_eq!(keys.on(Heard::Time, at), [Did::Press(TAB), Did::LetGo]);
+    }
+
+    /// The next press of the hotkey, before this one is over.
+    #[test]
+    fn a_key_pressed_after_letting_go_counts_no_more() {
+        let opened = Instant::now();
+        let mut keys = opened_at(opened);
+        assert_eq!(keys.on(LET_GO, opened), []);
+        assert_eq!(keys.on(Heard::Tapped(TAB), opened), []);
+        assert_eq!(keys.on(Heard::Time, opened + APART), [Did::LetGo]);
     }
 
     #[test]

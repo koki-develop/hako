@@ -162,8 +162,7 @@ extension Checks {
             try await withHako(["--login"]) { hako in
                 // What follows each check looks for lines that come later in the
                 // start than this one.
-                try await Record.wait(
-                    for: "Hako has started", in: hako, lines: "the launcher's page has drawn")
+                try await Record.waitStarted(hako)
                 try await Record.wait(
                     for: "the record says that reading is always allowed", in: hako,
                     lines: "reading what other apps copied: AlwaysAllowed")

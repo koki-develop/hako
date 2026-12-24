@@ -67,6 +67,7 @@ const EVENT: &str = "switcher";
 const PANEL: Panel = Panel {
     label: WINDOW_LABEL,
     above_floating: 3,
+    takes_keyboard: true,
 };
 
 /// How often Hako looks which windows are still open while the list shows.
