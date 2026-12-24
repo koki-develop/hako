@@ -16,3 +16,32 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 - A page tells Rust once it has what to show, and Rust shows the window once the page has drawn that out of sight: WebKit says when for an ordinary window (`window_ready`), the notice of a copy (`toast_ready`) and the clipboard history over the launcher (`over_opened`), and the page itself for the launcher (`launcher_ready`, `launcher_drawn`) and the switcher (`switcher_ready`, `switcher_drawn`).
 
 Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Library in jsdom. jsdom lays nothing out: what depends on layout, focus between apps or the screen is checked in `checks/`.
+
+## The words Hako shows
+
+For the menu, the dialogs and the messages in `src-tauri/` too.
+
+- Use the words engineers see in their apps: 作成, 変更, 削除, and not the softer 作る, 変える, 消す, which read as if written for children. Buttons, menu items and descriptions of commands end on such a word: 「名前を変更」, 「スキルを再読み込み」.
+- What macOS itself says in a verb stays one: 開く, 閉じる, 隠す, 取り消す, やり直す, ゴミ箱に入れる. So does 押す, for buttons and keys.
+- One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for how Hako says it already.
+- Say what the screen does not show yet, or nothing: no sentence that explains, and a 「、」 only where the sentence needs it.
+- Someone who sees the screen for the first time can tell what it is about, and what a button will do.
+
+| Not                             | But                              |
+| ------------------------------- | -------------------------------- |
+| 選ぶ, 見る                      | 選択, 表示                       |
+| 動いている, 止まる              | 実行中, 停止                     |
+| 〜し直す                        | 再〜: 再起動, 再読み込み, 再追加 |
+| 貼り付け                        | ペースト                         |
+| 書き換え (of a file)            | 編集                             |
+| クリア (of a conversation)      | リセット                         |
+| なしにする (a hotkey)           | 解除                             |
+| 記憶 (of a Bot)                 | メモリー                         |
+| つながらない                    | 接続できない                     |
+| 〜がない (what should be there) | 〜が見つからない                 |
+| 〜が起きた                      | 〜が発生した                     |
+| 拡張機能を追加, 削除            | インストール, アンインストール   |
+
+権限 is what macOS grants Hako. 許可 is to allow: 「Hako を許可」, and the one yes a Bot asks for. Before something is deleted: 「〜を削除しますか？」, 「この操作は取り消せません。」
+
+For a word that is not here, look at how apps written in Japanese say it, and not at a translation: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).
