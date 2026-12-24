@@ -89,8 +89,13 @@ extension Checks {
                             try await shoot("\(name)-window", hako)
                             try await find("とても長い", hako)
                             try await shoot("\(name)-long", hako)
-                            try await find("ログイン項目", hako)
-                            try await shoot("\(name)-setting", hako)
+                            for (row, text) in [
+                                ("setting", "night shift"), ("settings", "キーボード"),
+                                ("access", "ポインタ"),
+                            ] {
+                                try await find(text, hako)
+                                try await shoot("\(name)-\(row)", hako)
+                            }
                             try await find("HakoKey1", hako)
                             try await Keyboard.press(.k, .maskCommand)
                             try await shoot("\(name)-actions", hako)
