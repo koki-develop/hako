@@ -35,9 +35,9 @@ fail() {
 source "$root/.github/scripts/swift-stand-ins.sh"
 # Answers `gh api` with the file of the request, through the --jq it was given.
 # The file has the name of the path in $WORKDIR/github, with .json after it, as a
-# path can go on from another one. As GitHub does, it gives the runs of the commit
-# asked for, those that passed when asked for them, and the jobs of the last
-# attempt unless asked for all.
+# path can go on from another one, and that of the runs of a commit has the name of
+# the commit. As GitHub does, it gives the runs that passed when asked for them, and
+# the jobs of the last attempt unless asked for all.
 cat >"$workdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -49,8 +49,7 @@ case "$path" in
 actions/runs\?*)
   head="${query#*head_sha=}"
   if [[ "$query" == *status=success* ]]; then conclusion=success; else conclusion=; fi
-  jq --arg head "${head%%&*}" --arg conclusion "$conclusion" \
-    '.workflow_runs |= map(select(.head_sha == $head and ($conclusion == "" or .conclusion == $conclusion)))' "$answer.json"
+  jq --arg conclusion "$conclusion" '.workflow_runs |= map(select($conclusion == "" or .conclusion == $conclusion))' "$answer/of-${head%%&*}.json"
   ;;
 */jobs*)
   if [[ "$query" == *filter=all* ]]; then all=true; else all=false; fi
@@ -184,25 +183,28 @@ rm "$workdir/bin/jq"
 hash -r
 
 github="$workdir/github"
-mkdir -p "$github"/{actions,git/commits}
+mkdir -p "$github"/{actions/runs,git/commits}
 
 # usage: commit <commit> <its files> [<the last commit of the pull request merged as it>]
 # Each is newer on main than those before it.
 commit() {
+  local head
   jq -n --arg sha "$1" --arg tree "$2" '{$sha, commit: {tree: {sha: $tree}}}' >>"$workdir/commits"
   jq -s reverse "$workdir/commits" >"$github/commits.json"
   mkdir -p "$github/commits/$1"
   jq -n --arg head "${3:-}" '[{head: {sha: $head}} | select($head != "")]' >"$github/commits/$1/pulls.json"
+  for head in "$1" ${3:+"$3"}; do jq -n '{workflow_runs: []}' >"$github/actions/runs/of-$head.json"; done
 }
 
 # usage: run <id> <commit it is of> <commit it checked> <the files of that> [<its conclusion>]
 # One with a higher number started later.
 run() {
-  jq -n --argjson id "$1" --arg head "$2" --arg checked "$3" --arg conclusion "${5:-success}" '{
-    $id, head_sha: $head, $conclusion, html_url: "https://github.com/run/\($id)",
+  local runs="$github/actions/runs/of-$2.json"
+  jq --argjson id "$1" --arg checked "$3" --arg conclusion "${5:-success}" '.workflow_runs = [{
+    $id, $conclusion, html_url: "https://github.com/run/\($id)",
     referenced_workflows: ["_app.yml", "_verify.yml"] | map({path: "koki-develop/hako/.github/workflows/\(.)@\($checked)", sha: $checked})
-  }' >>"$workdir/runs"
-  jq -s '{workflow_runs: sort_by(-.id)}' "$workdir/runs" >"$github/actions/runs.json"
+  }] + .workflow_runs' "$runs" >"$workdir/runs"
+  mv "$workdir/runs" "$runs"
   jq -n --arg tree "$4" '{tree: {sha: $tree}}' >"$github/git/commits/$3.json"
 }
 
@@ -266,10 +268,14 @@ run 43 c4 c4 files-4
 attempt 43 1 "skipped skipped" 900 Shared/a IconStyle/style Shared/gone
 run 60 c4 c4 files-4
 attempt 60 1 "success success" 50 Shared/a IconStyle/style Shared/gone
+# Two that were checked together, in the pull request on top of the other.
 commit c5 files-5 head-5
-run 50 head-5 merge-50 files-5
+run 44 head-5 merge-44 files-5
+attempt 44 1 "skipped skipped" 900 Shared/a IconStyle/style Shared/gone
+commit c6 files-6 head-6
+run 50 head-6 merge-50 files-6
 attempt 50 1 "success success" 30.4 Shared/a IconStyle/style Shared/new
-run 51 c5 c5 files-5
+run 51 c6 c6 files-6
 attempt 51 1 "success success" 10 Shared/a IconStyle/style Shared/new
 
 # Checks which runs the times are of, and the times.
@@ -309,7 +315,7 @@ mv "$github/commits.json" "$workdir/kept"
 mv "$workdir/fewer" "$github/commits.json"
 expect_kept "from four runs"
 mv "$workdir/kept" "$github/commits.json"
-for missing in commits.json commits/c4/pulls.json actions/runs.json git/commits/merge-40.json actions/runs/42/jobs.json actions/jobs/20-2-2/logs; do
+for missing in commits.json commits/c4/pulls.json actions/runs/of-head-4.json git/commits/merge-40.json actions/runs/42/jobs.json actions/jobs/20-2-2/logs; do
   mv "$github/$missing" "$workdir/kept"
   expect_kept "without $missing"
   mv "$workdir/kept" "$github/$missing"
