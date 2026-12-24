@@ -12,6 +12,8 @@ export type Row = {
   last: string | null;
   unread: boolean;
   atWork: boolean;
+  // What it waits for an answer to.
+  asks: About | null;
 };
 
 export type Tool =
@@ -51,6 +53,7 @@ export type What =
       questions: string[];
       reply: { type: "answers"; value: string[][] } | { type: "skipped" } | null;
     }
+  | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | "failed" | null }
   | { type: "printed"; text: string }
   | { type: "cleared" }
   | { type: "trouble"; error: string; text: string };
@@ -67,10 +70,31 @@ export type Change =
 
 export type Unread = { file: string; path: string; message: string };
 
+// What a Bot wants to do.
+export type About =
+  | { type: "run" }
+  | { type: "edit" }
+  | { type: "plan" }
+  // To use the tool with this name.
+  | { type: "use"; value: string };
+
+export type Question = {
+  id: string;
+  about: About;
+  // What Claude says that it is for.
+  description: string | null;
+  shown:
+    | { type: "code"; text: string }
+    // Each line starts with a plus, a minus or a space.
+    | { type: "change"; path: string; lines: string[] }
+    | { type: "plan"; text: string };
+};
+
 export type State =
   | { type: "idle" }
   | { type: "preparing" }
   | { type: "working" }
+  | { type: "asks"; value: Question }
   | {
       type: "failed";
       value:
@@ -145,9 +169,14 @@ export function botsInFront(inFront: boolean): Promise<void> {
   return inTurn("bots_in_front", { inFront });
 }
 
-// Answers with whether it was said. A Bot at work reads it later.
-export function sayToBot(id: string, text: string): Promise<boolean> {
-  return inTurn("say_to_bot", { id, text });
+// Answers with whether it was said. A Bot that is at work reads it when it gets to it, or
+// at once when it `answers` what the Bot waits for.
+export function sayToBot(id: string, text: string, answers: boolean): Promise<boolean> {
+  return inTurn("say_to_bot", { id, text, answers });
+}
+
+export function answerBot(id: string, question: string, answer: "yes" | "no"): Promise<void> {
+  return inTurn("answer_bot", { id, question, answer });
 }
 
 // The items before the one with the ID `before`, none when it is the first.

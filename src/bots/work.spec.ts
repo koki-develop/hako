@@ -15,7 +15,7 @@ const step = (id: string, ended: string | null) =>
       : null,
   });
 
-function work(items: Item[], { writing = "", atWork = true } = {}) {
+function work(items: Item[], { writing = "", atWork = true, answered = 0 } = {}) {
   return workOf(
     {
       bot: "a",
@@ -25,6 +25,7 @@ function work(items: Item[], { writing = "", atWork = true } = {}) {
       queue: [],
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       whole: true,
+      answered,
     },
     atWork,
   );
@@ -44,6 +45,13 @@ test("says how long something took, the shorter the less it matters", () => {
     "1時間",
     "1時間5分",
   ]);
+});
+
+test("does not count how long the user took to allow it", () => {
+  const answered = Date.parse(AT) + 60_000;
+  expect(work([said, step("a", null)], { answered })).toMatchObject({ since: answered });
+  const plan = item("plan", { type: "plan", text: "", reply: "approved" });
+  expect(work([said, plan], { answered })).toMatchObject({ since: answered });
 });
 
 test("is the last thing that goes on, from when it began", () => {

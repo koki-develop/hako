@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
+use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::talks::{Returned, Row, Talks, Told};
 use crate::{clipboard, preferences, system, windows};
@@ -189,12 +190,18 @@ pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String>
     Ok(())
 }
 
-/// Says something to a Bot, which reads it when it gets to it. False when it was not
-/// opened, and then it is not said.
+/// Says something to a Bot, which reads it when it gets to it, or at once when it
+/// `answers` what the Bot waits for. False when it was not opened, and then it is not
+/// said.
 #[tauri::command]
-pub async fn say_to_bot(app: AppHandle, id: String, text: String) -> Result<bool, String> {
+pub async fn say_to_bot(
+    app: AppHandle,
+    id: String,
+    text: String,
+    answers: bool,
+) -> Result<bool, String> {
     let said = talks(&app)?
-        .say(&id, &text)
+        .say(&id, &text, answers)
         .map_err(|error| record(format!("failed to say something to a Bot: {error}")))?;
     let state = app.state::<State>();
     let mut drafts = lock(&state.drafts);
@@ -213,6 +220,18 @@ pub async fn earlier_with_bot(
     before: String,
 ) -> Result<Vec<Item>, String> {
     Ok(talks(&app)?.earlier(&id, &before))
+}
+
+/// The user answers what the Bot waits for.
+#[tauri::command]
+pub async fn answer_bot(
+    app: AppHandle,
+    id: String,
+    question: String,
+    answer: Answer,
+) -> Result<(), String> {
+    talks(&app)?.answer(&id, &question, answer);
+    Ok(())
 }
 
 /// What came out of a step in the conversation, none when there is nothing to show.

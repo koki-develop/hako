@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { windowReady } from "../backend";
 import {
+  answerBot,
   botsInFront,
   chooseForBot,
   earlierWithBot,
@@ -121,8 +122,8 @@ export function useBots() {
 
   // Each one that was not sent has a number of its own, below those of Rust.
   const refused = useRef(0);
-  const say = useCallback(async (id: string, text: string) => {
-    const said = await sayToBot(id, text).catch(() => false);
+  const say = useCallback(async (id: string, text: string, answers: boolean) => {
+    const said = await sayToBot(id, text, answers).catch(() => false);
     // It goes back like what a Bot gives back, which Rust does not have.
     const back = { bot: id, type: "returned", value: { number: --refused.current, text } } as const;
     if (!said) setNow((now) => after(now, back));
@@ -134,6 +135,7 @@ export function useBots() {
     onMore: more,
     onDraft: draft,
     onSay: say,
+    onAnswer: answerBot,
     onStop: stopBot,
     onNow: readQueueNow,
     onTakeOut: takeOutOfQueue,

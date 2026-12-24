@@ -8,7 +8,12 @@ extension Checks {
         /// The window shows what was said before, and what is said now goes to Claude Code
         /// and its answer comes back, also to a window that is opened again.
         @Test func talks() async throws {
-            let server = try ModelServer(saying: "Fine, **thanks**.")
+            let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
+            defer { try? FileManager.default.removeItem(at: asked) }
+            let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
+            let server = try ModelServer(
+                saying: "Fine, **thanks**.",
+                uses: [.init(when: "make a file", tool: "Bash", input: input)])
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -49,6 +54,10 @@ extension Checks {
                     BotsWindow.texts(in: hako).contains("thanks")
                 }
 
+                try await Keyboard.type("make a file")
+                try await Keyboard.press(.enter)
+                try await asksFirst(hako, asked)
+
                 try BotsWindow.close(hako)
                 try await BotsWindow.waitClosed(hako, "the window closes")
                 try await openBots(hako)
@@ -58,28 +67,31 @@ extension Checks {
     }
 }
 
-/// The line of what was done opens to a list, and each row to what came out, while the
-/// row stays where it is.
+/// The line of what was done opens to a list, and each row to what came out, which shows
+/// above the box to write in.
 private func opensWhatWasDone(_ hako: Hako) async throws {
     let all = "notes.txtを編集し、1件のコマンドを実行しました"
     try await click(try BotsWindow.buttonFrame(starting: all, in: hako))
     let command = try await waitButton("seq200", hako)
     try await click(command)
     try await waitButton("出力をコピー", hako)
-    // The end of the output shows, and the row has not moved.
+    // The box to write in is over the end of the conversation.
+    let box = try BotsWindow.boxFrame(in: hako)
+    let copy = try BotsWindow.buttonFrame(starting: "出力をコピー", in: hako)
     let open = try BotsWindow.buttonFrame(starting: "seq200", in: hako)
-    try check(open.minY == command.minY, "it moved from \(command) to \(open)")
+    try check(copy.maxY + 150 < box.minY, "the output at \(copy) is behind the box at \(box)")
     NSPasteboard.general.clearContents()
     try await BotsWindow.press("出力をコピー", in: hako)
     try await wait(for: "the output is copied", in: hako) {
         NSPasteboard.general.string(forType: .string)?.hasSuffix("\n200") == true
     }
-    try await click(command)
+    try await click(open)
 
     try await click(try await waitButton("notes.txtを編集しました", hako))
     try await waitText("three", hako, "it shows what changed")
     let first = try BotsWindow.textFrame("one", in: hako)
     let last = try BotsWindow.textFrame("three", in: hako)
+    try check(last.maxY < box.minY, "what changed at \(last) is behind the box at \(box)")
     try await Pointer.drag(
         from: CGPoint(x: first.minX + 1, y: first.midY),
         to: CGPoint(x: last.maxX + 20, y: last.midY))
@@ -93,6 +105,39 @@ private func opensWhatWasDone(_ hako: Hako) async throws {
         let text = NSPasteboard.general.string(forType: .string)
         return text?.trimmingCharacters(in: .newlines) == "one\n\nthree"
     }
+}
+
+/// The user is asked before the Bot makes the file, and Return alone allows nothing.
+private func asksFirst(_ hako: Hako, _ file: URL) async throws {
+    let isThere = { FileManager.default.fileExists(atPath: file.path) }
+    try await waitText("このコマンドの実行を許可しますか？", hako, "it asks before it runs the command")
+    try await waitText("Make a file", hako, "it says what the command is for")
+    // It takes no press right after it came.
+    try await Task.sleep(for: .seconds(1))
+    try await Keyboard.press(.enter)
+    try await Task.sleep(for: .seconds(1))
+    try check(!isThere(), "the command ran with Return alone")
+    // With the keyboard: into the question, to the no and back, and out of it once.
+    try await Keyboard.press(.up)
+    try await Keyboard.press(.down)
+    try await Keyboard.press(.up)
+    try await Keyboard.press(.left)
+    try await waitFocused("拒否", hako)
+    try await Keyboard.press(.right)
+    try await waitFocused("許可", hako)
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the command runs", in: hako, seen: "\(BotsWindow.texts(in: hako).suffix(10))"
+    ) { isThere() }
+    try await wait(for: "the question is gone", in: hako) {
+        !BotsWindow.texts(in: hako).contains("Make a file")
+    }
+}
+
+private func waitFocused(_ name: String, _ hako: Hako) async throws {
+    try await wait(
+        for: "the keyboard is on \(name)", in: hako, seen: BotsWindow.focused(in: hako)
+    ) { BotsWindow.focused(in: hako) == name }
 }
 
 @discardableResult

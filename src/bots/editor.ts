@@ -46,6 +46,8 @@ export type Editor = {
   // Puts this text above what is there. It is not undone with what the user wrote.
   putAbove: (text: string) => void;
   focus: () => void;
+  // Says this besides its label while it is empty.
+  hint: (hint: string | null) => void;
   destroy: () => void;
 };
 
@@ -61,13 +63,20 @@ type EditorProps = {
   // to what is above.
   onEscape: () => boolean;
   onUp: () => boolean;
+  // On the up arrow in the empty box.
+  onAbove: () => void;
 };
 
 export function edit(place: HTMLElement, props: EditorProps): Editor {
-  const { label, onText, onComposing, onSend, onNow, onEscape, onUp } = props;
+  const { label, onText, onComposing, onSend, onNow, onEscape, onUp, onAbove } = props;
+  const attributes: Record<string, string> = {
+    role: "textbox",
+    "aria-multiline": "true",
+    "aria-label": label,
+  };
   const view = new EditorView(place, {
     state: stateOf(""),
-    attributes: { role: "textbox", "aria-multiline": "true", "aria-label": label },
+    attributes,
     // Every line stays, also an empty one, and nothing of how it looked.
     handlePaste(view, event) {
       const text = event.clipboardData?.getData("text/plain");
@@ -92,6 +101,11 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
     // A key held down may have closed something first.
     if (event.key === "Escape" && !event.repeat && onEscape()) event.preventDefault();
     if (event.key === "Tab" && event.shiftKey && onUp()) event.preventDefault();
+    const isUp = event.key === "ArrowUp" && !event.metaKey && !event.altKey && !event.shiftKey;
+    if (isUp && textOf(view.state.doc) === "") {
+      event.preventDefault();
+      onAbove();
+    }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.stopPropagation();
     event.preventDefault();
@@ -133,6 +147,11 @@ export function edit(place: HTMLElement, props: EditorProps): Editor {
       if (view.hasFocus()) return;
       view.focus();
       view.dispatch(view.state.tr.scrollIntoView());
+    },
+    hint(hint) {
+      const now = { ...attributes };
+      if (hint !== null) now["aria-placeholder"] = hint;
+      view.setProps({ attributes: now });
     },
     destroy() {
       clearTimeout(ending);

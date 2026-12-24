@@ -1,14 +1,17 @@
 import {
   type MouseEvent,
+  type Ref,
   useCallback,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 
 import { isComposing } from "../keys";
+import { named } from "./asks";
 import type { Choice, Returned, Runs, Waiting } from "./backend";
 import { ChoiceMenu } from "./ChoiceMenu";
 import { edit, type Editor } from "./editor";
@@ -17,11 +20,17 @@ import { SendMark, StopMark } from "./marks";
 import { Queue } from "./Queue";
 import { choicesOf } from "./runs";
 
+// Gives it the keyboard.
+export type Box = { focus: () => void };
+
 // How long the second press of a double click takes at most, in milliseconds.
 const TWICE = 500;
 
 type ComposerProps = {
+  ref: Ref<Box>;
   name: string;
+  // What the empty box says in the place of whom it is to.
+  hint: string | null;
   // What is written.
   draft: string;
   // What came back up to the number `took` is in it now.
@@ -31,29 +40,37 @@ type ComposerProps = {
   queue: Waiting[];
   runs: Runs;
   atWork: boolean;
+  // Whether there is something to answer above it, which has a button of its own.
+  asks: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
   onNow: () => void;
   onTakeOut: (id: string, back: boolean) => void;
   onChoose: (choice: Choice) => void;
   onHeight: (height: number) => void;
+  // The up arrow in the empty box.
+  onAbove: () => void;
 };
 
 // The box to write to a Bot in, one for each, with what the Bot did not read yet.
 export function Composer({
+  ref,
   name,
+  hint,
   draft,
   onDraft,
   returned,
   queue,
   runs,
   atWork,
+  asks,
   onSend,
   onStop,
   onNow,
   onTakeOut,
   onChoose,
   onHeight,
+  onAbove,
 }: ComposerProps) {
   const box = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLDivElement>(null);
@@ -65,8 +82,8 @@ export function Composer({
   const held = useRef<Element>(null);
   const [composing, setComposing] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  // A space goes only between Japanese and what is not.
-  const label = `${name}${/[!-~]$/.test(name) ? " " : ""}にメッセージ`;
+  const label = `${named(name)}にメッセージ`;
+  useImperativeHandle(ref, () => ({ focus: () => editor.current?.focus() }), []);
 
   const empty = draft.trim() === "";
   const stops = atWork && empty;
@@ -109,6 +126,7 @@ export function Composer({
     if (last) setSelected(last.id);
     return last !== undefined;
   });
+  const onArrowUp = useEffectEvent(() => onAbove());
   // From anywhere in the window, unless Escape was for something there.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -129,6 +147,7 @@ export function Composer({
       onNow: onReadNow,
       onEscape,
       onUp,
+      onAbove: onArrowUp,
     });
     editor.current = made;
     made.begin(draft);
@@ -140,6 +159,8 @@ export function Composer({
     // The draft is what it begins with, and comes from it after that.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [label]);
+
+  useEffect(() => editor.current?.hint(hint), [hint, label]);
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKeyDown(event);
@@ -209,7 +230,7 @@ export function Composer({
         <div className="written" ref={place}>
           {draft === "" && (
             <span className="placeholder" aria-hidden="true">
-              {label}
+              {hint ?? label}
             </span>
           )}
         </div>
@@ -223,6 +244,7 @@ export function Composer({
           <button
             type="button"
             className="send"
+            data-quiet={stops && asks}
             aria-label={stops ? "停止" : "送信"}
             disabled={empty && !stops}
             // A conversion ends as the box loses the keyboard, and is sent as it is then.

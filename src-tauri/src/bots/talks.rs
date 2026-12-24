@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::io;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
@@ -20,10 +21,10 @@ use hako_runner::messages::{
     Ask, Choice, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Request, Session, Start,
     Unread, What, Workers,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde::Serialize;
 
 use super::bot::{Bot, Bots};
+use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::waiting::{self, Back, Text, Waiting};
 use super::{claude_code, hako_bots, instructions, login_shell};
@@ -93,6 +94,8 @@ pub enum State {
     /// Hako gets Claude Code, which the first time is a download.
     Preparing,
     Working,
+    /// It waits for the answer to this.
+    Asks(Question),
     /// It is tried again with the next thing the user says.
     Failed(Failure),
 }
@@ -121,7 +124,10 @@ pub struct Row {
     pub last: Option<String>,
     /// Whether it said something that the user has not seen.
     pub unread: bool,
+    /// Not while it waits for an answer.
     pub at_work: bool,
+    /// What the answer that it waits for is about.
+    pub asks: Option<About>,
 }
 
 type Tell = Box<dyn Fn(&str, Told) + Send + Sync>;
@@ -188,6 +194,11 @@ struct Talk {
     background: bool,
     /// Whether one of its workers is at work, also while the Bot does not run.
     workers: bool,
+    /// What it waits for an answer to, the oldest first. Another agent that Claude
+    /// started can ask while Claude does.
+    asks: Vec<Question>,
+    /// What the ones before got no answer to, by the IDs of the items.
+    unanswered: Vec<String>,
     /// What the user said and Claude Code did not get to. It is said again to the
     /// next one, when this one ends before it does.
     waiting: Waiting,
@@ -281,6 +292,9 @@ impl Talks {
     pub fn open(&self, id: &str) -> io::Result<()> {
         self.read(id)?;
         let mut all = self.lock();
+        if all.view.open.as_deref() != Some(id) {
+            self.leave(&mut all);
+        }
         all.view.open = Some(id.into());
         let talk = &all.talks[id];
         let opened = Told::Opened {
@@ -306,7 +320,24 @@ impl Talks {
 
     /// The window closed. The Bots go on.
     pub fn close(&self) {
-        self.lock().view = View::default();
+        let mut all = self.lock();
+        self.leave(&mut all);
+        all.view = View::default();
+    }
+
+    /// The user goes elsewhere, and is to come back when the Bot whose conversation is
+    /// open waits for an answer.
+    fn leave(&self, all: &mut All) {
+        let All { talks, view, .. } = all;
+        let Some(id) = &view.open else {
+            return;
+        };
+        if let Some(talk) = talks.get_mut(id).filter(|talk| !talk.asks.is_empty()) {
+            self.change(view, id, talk, |talk| {
+                talk.row.unread = true;
+                Vec::new()
+            });
+        }
     }
 
     /// The user sees what the Bot said whose conversation is open.
@@ -323,17 +354,31 @@ impl Talks {
         }
     }
 
-    /// The user says something, which is in the queue while the Bot is at work.
-    /// False when it is not said, as the Bot was not opened.
-    pub fn say(&self, id: &str, text: &str) -> io::Result<bool> {
+    /// The user says something, which is in the queue while the Bot is at work. When it
+    /// `answers` what the Bot waits for, it is read at once. False when it is not said, as
+    /// the Bot was not opened.
+    pub fn say(&self, id: &str, text: &str, answers: bool) -> io::Result<bool> {
         let said = new_uuid()?;
+        // Claude Code reads a command only once the answer it works on is over.
+        let answers = answers && !text.starts_with('/');
         let is_said = self.act(id, |talk, ask| {
-            let changes = if talk.waiting.say(&said, text, talk.is_at_work()) {
+            let answered = if answers {
+                mem::take(&mut talk.asks)
+            } else {
+                Vec::new()
+            };
+            let waits = talk.is_at_work() && answered.is_empty();
+            let changes = if talk.waiting.say(&said, text, waits) {
                 talk.conversation.say(&said, text)
             } else {
                 Vec::new()
             };
             talk.give(ask);
+            // After it, as Claude goes on with what it has once these are answered.
+            for question in answered {
+                let line = question.answer(Answer::Reply);
+                ask(Ask::Send { line });
+            }
             changes
         });
         self.start(id);
@@ -346,7 +391,15 @@ impl Talks {
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
             talk.give(ask);
-            if talk.busy && talk.waiting.is_any_next() {
+            if !talk.waiting.is_any_next() {
+                return Vec::new();
+            }
+            // Before it, as a command would count as failed after it.
+            for question in mem::take(&mut talk.asks) {
+                let line = question.answer(Answer::Reply);
+                ask(Ask::Send { line });
+            }
+            if talk.busy {
                 let line = waiting::read_now(&asked);
                 ask(Ask::Send { line });
             }
@@ -361,9 +414,28 @@ impl Talks {
         let asked = new_uuid()?;
         self.act(id, |talk, ask| match talk.stage {
             Stage::On if talk.is_at_work() => {
+                // Claude Code could go on with the queue once it has an answer. The last
+                // one goes back first, as each comes above what is in the box.
+                let mut changes = Vec::new();
+                if !talk.asks.is_empty() {
+                    for (at, text) in talk.waiting.queue().to_vec().iter().enumerate().rev() {
+                        let request = format!("{asked}-{at}");
+                        let (line, back) = talk.waiting.take_one(&text.id, true, request);
+                        if let Some(line) = line {
+                            ask(Ask::Send { line });
+                        }
+                        changes.extend(talk.get_back(back));
+                    }
+                }
+                // Before it stops, as a command would not count as refused after that.
+                for question in mem::take(&mut talk.asks) {
+                    let line = question.answer(Answer::No);
+                    ask(Ask::Send { line });
+                }
                 let (line, back) = talk.waiting.stop(asked);
                 ask(Ask::Send { line });
-                talk.get_back(back)
+                changes.extend(talk.get_back(back));
+                changes
             }
             Stage::Preparing => {
                 let back = talk.waiting.take_all();
@@ -440,6 +512,32 @@ impl Talks {
         true
     }
 
+    /// The user answers the question with the ID `question`, unless it was taken back.
+    pub fn answer(&self, id: &str, question: &str, answer: Answer) {
+        let mut all = self.lock();
+        let All {
+            hako_bots: Some((_, ask)),
+            talks,
+            view,
+            ..
+        } = &mut *all
+        else {
+            return;
+        };
+        let Some(talk) = talks.get_mut(id) else {
+            return;
+        };
+        let Some(at) = talk.asks.iter().position(|asks| asks.id == question) else {
+            return;
+        };
+        let line = talk.asks[at].answer(answer);
+        ask(request(id, Ask::Send { line }));
+        self.change(view, id, talk, |talk| {
+            talk.asks.remove(at);
+            Vec::new()
+        });
+    }
+
     /// The items before the one with the ID `before`.
     pub fn earlier(&self, id: &str, before: &str) -> Vec<Item> {
         self.lock().talks.get(id).map_or(Vec::new(), |talk| {
@@ -481,7 +579,7 @@ impl Talks {
         let bot = self.bot(id)?;
         let files: io::Result<Vec<_>> = bot.sessions.iter().map(|id| self.log(id)).collect();
         let mut conversation = Conversation::kept(&files?)?;
-        conversation.end_all();
+        conversation.end_all(&bot.unanswered);
         let talk = Talk {
             row: row(&bot),
             sessions: bot.sessions,
@@ -491,6 +589,8 @@ impl Talks {
             busy: false,
             background: false,
             workers: false,
+            asks: Vec::new(),
+            unanswered: bot.unanswered,
             waiting: Waiting::default(),
             returned: Vec::new(),
             returns: 0,
@@ -530,6 +630,7 @@ impl Talks {
     ) {
         let (state, row, returns) = (talk.state(), talk.row.clone(), talk.returns);
         let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
+        let unanswered = talk.unanswered();
         let changes = change(talk);
         let only_writes = !changes.is_empty()
             && changes
@@ -541,6 +642,10 @@ impl Talks {
         // They come in a great many, and change nothing of the rest.
         if only_writes {
             return;
+        }
+        if talk.unanswered() != unanswered {
+            let unanswered = talk.unanswered();
+            self.write(id, |bot| bot.unanswered = unanswered);
         }
         let now = talk.state();
         if view.shows(id) {
@@ -561,7 +666,8 @@ impl Talks {
         }
 
         talk.row.last = talk.conversation.last_answer();
-        talk.row.at_work = talk.is_at_work();
+        talk.row.at_work = talk.is_at_work() && talk.asks.is_empty();
+        talk.row.asks = talk.asks.first().map(|asks| asks.about.clone());
         if row.at_work && !talk.row.at_work && !(view.in_front && view.shows(id)) {
             talk.row.unread = true;
         }
@@ -784,9 +890,11 @@ impl Talks {
                             changes = talk.conversation.say(&text.id, &text.text);
                         }
                     }
-                    Some(Says::Asks(id, _)) => ask(Ask::Send {
-                        line: refusal(&id, &line),
-                    }),
+                    Some(Says::Asks(id, _)) => match Question::read(id, &line) {
+                        Ok(question) => talk.asks.push(question),
+                        Err(line) => ask(Ask::Send { line }),
+                    },
+                    Some(Says::TakesBack(id)) => talk.asks.retain(|asks| asks.id != id),
                     None => match claude::answered(&line) {
                         Some(asked) if asked == INITIALIZED => {
                             talk.runs.models = claude::models(&line);
@@ -837,6 +945,7 @@ impl Talk {
         match (&self.failure, self.stage) {
             (Some(failure), _) => State::Failed(failure.clone()),
             (None, Stage::Preparing) => State::Preparing,
+            (None, _) if let Some(question) = self.asks.first() => State::Asks(question.clone()),
             (None, _) if self.is_at_work() => State::Working,
             (None, _) => State::Idle,
         }
@@ -872,8 +981,17 @@ impl Talk {
         self.failure = failure;
         self.busy = false;
         self.background = false;
+        self.unanswered = self.unanswered();
+        self.asks.clear();
         let back = self.waiting.ended();
-        [self.get_back(back), self.conversation.end_all()].concat()
+        let ended = self.conversation.end_all(&self.unanswered);
+        [self.get_back(back), ended].concat()
+    }
+
+    /// What there is no answer to, as Claude Code can end at any time.
+    fn unanswered(&self) -> Vec<String> {
+        let now = self.asks.iter().filter_map(|asks| asks.item.clone());
+        self.unanswered.iter().cloned().chain(now).collect()
     }
 }
 
@@ -914,6 +1032,7 @@ fn row(bot: &Bot) -> Row {
         last: None,
         unread: bot.unread,
         at_work: false,
+        asks: None,
     }
 }
 
@@ -922,9 +1041,12 @@ fn row(bot: &Bot) -> Row {
 fn hear_worker(happened: Numbered, ask: &dyn Fn(Ask)) {
     let is_done = match &happened.event {
         Event::Output { line } => match Says::read(line) {
+            // Nobody sees that it asks. It would wait for ever.
             Some(Says::Asks(id, _)) => {
-                let line = refusal(&id, line);
-                ask(Ask::Send { line });
+                let line = Question::read(id, line).map(|question| question.refusal());
+                ask(Ask::Send {
+                    line: line.unwrap_or_else(|line| line),
+                });
                 false
             }
             says => says == Some(Says::Is(Doing::Idle)),
@@ -955,31 +1077,6 @@ fn request(id: &str, ask: Ask) -> Request {
     }
 }
 
-/// The answer to the question of Claude Code with this ID, which there is no way
-/// to ask the user yet. It would wait for one for ever.
-fn refusal(id: &str, line: &str) -> String {
-    #[derive(Deserialize)]
-    struct Question {
-        request: Asked,
-    }
-    #[derive(Deserialize)]
-    struct Asked {
-        subtype: String,
-    }
-    let is_for_tool = serde_json::from_str::<Question>(line)
-        .is_ok_and(|question| question.request.subtype == "can_use_tool");
-    let response = if is_for_tool {
-        json!({
-            "subtype": "success",
-            "request_id": id,
-            "response": { "behavior": "deny", "message": "The user cannot be asked." },
-        })
-    } else {
-        json!({ "subtype": "error", "request_id": id, "error": "Hako does not know this." })
-    };
-    json!({ "type": "control_response", "response": response }).to_string()
-}
-
 /// A random UUID (version 4), which Claude Code takes for its conversations and
 /// for what is said.
 fn new_uuid() -> io::Result<String> {
@@ -1008,9 +1105,10 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use hako_runner::messages::{Ended, Worker};
+    use serde_json::json;
 
     use super::*;
-    use crate::bots::conversation::{Part, What as Shown};
+    use crate::bots::conversation::{Outcome, Part, What as Shown};
     use crate::testing::Folder;
 
     const LIMIT: Duration = Duration::from_secs(30);
@@ -1126,7 +1224,12 @@ mod tests {
         }
 
         fn say(&self, text: &str) -> bool {
-            self.talks.say(&self.bot.id, text).unwrap()
+            self.talks.say(&self.bot.id, text, false).unwrap()
+        }
+
+        /// In the place of an answer to what the Bot asks.
+        fn reply(&self, text: &str) -> bool {
+            self.talks.say(&self.bot.id, text, true).unwrap()
         }
 
         /// The next one besides [`Told::Row`].
@@ -1809,7 +1912,7 @@ mod tests {
         hako.open();
         hako.start();
         let hear = hako.hears.recv().unwrap();
-        for (subtype, expected) in [("can_use_tool", "deny"), ("new", "error")] {
+        for (subtype, expected) in [("elicitation", "cancel"), ("new", "error")] {
             // Cut inside an emoji.
             hako.line(
                 &hear,
@@ -1820,6 +1923,174 @@ mod tests {
             };
             assert!(line.contains("q1") && line.contains(expected), "{line}");
         }
+    }
+
+    #[test]
+    fn waits_for_what_the_user_answers() {
+        let hako = ready(&["a"]);
+        hako.log("a", &(answer("a", "a") + "\n"));
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        while hako.told() != Told::Now(State::Idle) {}
+        assert!(hako.say("やあ"));
+        hako.sent();
+        hako.state(&hear, "running", "a");
+        while hako.told() != Told::Now(State::Working) {}
+        let asks = |id: &str| {
+            hako.line(
+                &hear,
+                &format!(r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"can_use_tool","tool_name":"Bash","input":{{"command":"{id}"}}}}}}"#),
+            );
+        };
+        let asked = |expected: &str| matches!(hako.told(), Told::Now(State::Asks(question)) if question.id == expected);
+        let answered = || {
+            let Ask::Send { line } = hako.asked() else {
+                panic!();
+            };
+            line
+        };
+        let row = || hako.talks.rows().unwrap().remove(0);
+
+        // The oldest one first.
+        asks("1");
+        assert!(asked("1"));
+        asks("2");
+        assert_eq!((row().at_work, row().asks), (false, Some(About::Run)));
+        assert!(row().unread && hako.talks.is_any_at_work());
+        hako.talks.answer(&hako.bot.id, "1", Answer::Yes);
+        assert!(asked("2"));
+        assert!(answered().contains("allow"));
+        // It is answered already.
+        hako.talks.answer(&hako.bot.id, "1", Answer::No);
+        hako.line(
+            &hear,
+            r#"{"type":"control_cancel_request","request_id":"2"}"#,
+        );
+        assert_eq!(hako.told(), Told::Now(State::Working));
+        assert_eq!((row().at_work, row().asks), (true, None));
+
+        // Seen, it is not forgotten.
+        asks("2");
+        hako.talks.in_front(true);
+        assert!(!row().unread);
+        hako.talks.close();
+        assert!(row().unread);
+        hako.open();
+        hako.talks.answer(&hako.bot.id, "2", Answer::No);
+        assert!(answered().contains("interrupt"));
+        while hako.told() != Told::Now(State::Working) {}
+
+        // What is said before the user sees them answers none, and what is said after
+        // that all of them.
+        asks("3");
+        asks("4");
+        assert!(asked("3"));
+        assert!(hako.say("まだ") && hako.reply("/clear"));
+        assert_eq!([hako.sent().1, hako.sent().1], ["まだ", "/clear"]);
+        assert_eq!(row().asks, Some(About::Run));
+        assert!(hako.reply("やめて"));
+        assert_eq!(hako.sent().1, "やめて");
+        for id in ["3", "4"] {
+            let line = answered();
+            assert!(line.contains(id) && line.contains("deny") && !line.contains("interrupt"));
+        }
+
+        asks("5");
+        hako.happens(
+            &hear,
+            Event::Ended(Ended {
+                status: String::new(),
+                asked: false,
+                cut_off: true,
+                background: false,
+                error: String::new(),
+            }),
+        );
+        while hako.told() != Told::Now(State::Failed(Failure::Ended)) {}
+        assert_eq!(row().asks, None);
+    }
+
+    /// Claude Code notes it down as if it was cut off while it ran.
+    #[test]
+    fn what_was_never_answered_was_not_done() {
+        let ran = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"of {id}","message":{{"content":[{{"type":"tool_use","id":"{id}","name":"Bash","input":{{"command":"ls"}}}}]}}}}"#
+            )
+        };
+        let hako = ready(&["a"]);
+        let log = [ran("1"), ran("2"), ran("3")].join("\n");
+        hako.log("a", &(answer("a", "a") + "\n"));
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        for id in ["1", "2", "3"] {
+            hako.line(&hear, &ran(id));
+        }
+        for id in ["1", "2"] {
+            hako.line(
+                &hear,
+                &format!(r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"{id}","input":{{"command":"ls"}}}}}}"#),
+            );
+        }
+        let kept = || hako.bots.all().unwrap().unwrap().remove(0).unanswered;
+        assert_eq!(kept(), ["1", "2"]);
+        hako.talks.answer(&hako.bot.id, "1", Answer::Yes);
+        assert_eq!(kept(), ["2"]);
+
+        let outcomes = |items: &[Item]| -> Vec<Outcome> {
+            let ends = items.iter().filter_map(|item| match &item.what {
+                Shown::Step { end, .. } => Some(end.as_ref()?.outcome),
+                _ => None,
+            });
+            ends.collect()
+        };
+        let expected = [Outcome::Stopped, Outcome::Refused, Outcome::Stopped];
+        hako.happens(&hear, ENDED);
+        let all = |hako: &Outside| {
+            hako.talks.lock().talks[&hako.bot.id]
+                .conversation
+                .items(None, 9)
+                .to_vec()
+        };
+        assert_eq!(outcomes(&all(&hako)), expected);
+
+        // Hako can quit at any time.
+        hako.log("a", &(log + "\n"));
+        hako.talks.lock().talks.clear();
+        hako.open();
+        assert_eq!(outcomes(&all(&hako)), expected);
+        assert_eq!(kept(), ["2"]);
+    }
+
+    #[test]
+    fn stops_with_a_no_to_what_was_asked() {
+        let hako = ready(&[]);
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv().unwrap();
+        hako.state(&hear, "running", "a");
+        hako.line(
+            &hear,
+            r#"{"type":"control_request","request_id":"1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}"#,
+        );
+        assert!(hako.say("一") && hako.say("二"));
+        let ids = [hako.sent().0, hako.sent().0];
+        hako.talks.stop(&hako.bot.id).unwrap();
+        let expected = [
+            &ids[1],
+            &ids[0],
+            r#""behavior":"deny""#,
+            r#""subtype":"interrupt""#,
+        ];
+        for expected in expected {
+            let Ask::Send { line } = hako.asked() else {
+                panic!();
+            };
+            assert!(line.contains(expected), "{line}");
+        }
+        assert_eq!(hako.talks.rows().unwrap()[0].asks, None);
     }
 
     #[test]
@@ -1900,7 +2171,7 @@ mod tests {
         let folder = Folder::new();
         let talks = Talks::new(folder.path(), folder.path(), |_, told| panic!("{told:?}"));
         assert!(talks.open("none").is_err());
-        assert!(!talks.say("none", "やあ").unwrap());
+        assert!(!talks.say("none", "やあ", false).unwrap());
         assert_eq!(talks.output("none", "1"), None);
     }
 }

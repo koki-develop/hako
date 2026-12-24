@@ -218,6 +218,8 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::say_to_bot,
             #[cfg(feature = "bots")]
+            bots::screen::answer_bot,
+            #[cfg(feature = "bots")]
             bots::screen::earlier_with_bot,
             #[cfg(feature = "bots")]
             bots::screen::output_of_step,

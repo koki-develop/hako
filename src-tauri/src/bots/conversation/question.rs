@@ -1,0 +1,340 @@
+//! What Claude Code asks the user before it goes on, and the answers that it takes.
+//! It waits for one for as long as it takes. The answers are the ones of the Agent
+//! SDK, and `talks/real.rs` has the real Claude Code take them.
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use serde_json::value::RawValue;
+
+use super::line::Text;
+use super::tool::PLAN;
+
+/// It asks whether it may use a tool.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: String,
+    /// The ID of the item that it is about.
+    pub item: Option<String>,
+    pub about: About,
+    /// What Claude says that it is for, on one line.
+    pub description: Option<String>,
+    /// All that the user says yes or no to.
+    pub shown: Shown,
+    /// What Claude Code wants back with a yes.
+    #[serde(skip)]
+    input: Box<RawValue>,
+}
+
+impl PartialEq for Question {
+    fn eq(&self, other: &Question) -> bool {
+        self.id == other.id
+    }
+}
+
+/// What it wants to do.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum About {
+    Run,
+    Edit,
+    /// To go ahead with a plan.
+    Plan,
+    /// To use the tool with this name.
+    Use(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Shown {
+    Code {
+        text: String,
+    },
+    /// Lines of a file, each with a `-`, a `+` or a space before it.
+    Change {
+        path: String,
+        lines: Vec<String>,
+    },
+    /// In Markdown.
+    Plan {
+        text: String,
+    },
+}
+
+/// What the user does with a question.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Answer {
+    Yes,
+    /// Claude stops, and waits for what the user says next.
+    No,
+    /// The user says something in the place of an answer, which comes after it.
+    Reply,
+}
+
+#[derive(Deserialize)]
+struct Line {
+    request: Request,
+}
+
+#[derive(Default, Deserialize)]
+struct Request {
+    subtype: String,
+    tool_name: Option<String>,
+    tool_use_id: Option<String>,
+    input: Option<Box<RawValue>>,
+}
+
+#[derive(Default, Deserialize)]
+struct Input {
+    command: Option<Text>,
+    description: Option<Text>,
+    file_path: Option<Text>,
+    old_string: Option<Text>,
+    #[serde(alias = "content")]
+    new_string: Option<Text>,
+    plan: Option<Text>,
+}
+
+impl Question {
+    /// Reads the `control_request` with this ID. When it is none for the user, this is
+    /// the line to answer it with, as Claude Code waits for that one too.
+    pub fn read(id: String, line: &str) -> Result<Question, String> {
+        let Request {
+            subtype,
+            tool_name,
+            tool_use_id: item,
+            input,
+        } = serde_json::from_str::<Line>(line)
+            .map_or_else(|_| Request::default(), |line| line.request);
+        match (subtype.as_str(), tool_name, input) {
+            // There is no way to choose one of its answers yet.
+            ("can_use_tool", Some(tool), _) if tool == super::tool::QUESTION => Err(refusal(&id)),
+            ("can_use_tool", Some(tool), Some(input)) => Ok(Question::new(id, item, tool, input)),
+            // A form of an MCP server.
+            ("elicitation", ..) => Err(response(&id, json!({ "action": "cancel" }))),
+            _ => Err(json!({
+                "type": "control_response",
+                "response": {
+                    "subtype": "error",
+                    "request_id": id,
+                    "error": "Hako does not know this.",
+                },
+            })
+            .to_string()),
+        }
+    }
+
+    fn new(id: String, item: Option<String>, tool: String, input: Box<RawValue>) -> Question {
+        let known: Input = serde_json::from_str(input.get()).unwrap_or_default();
+        let (about, shown) = match (tool.as_str(), known.command, known.file_path, known.plan) {
+            ("Bash", Some(Text(text)), ..) => (About::Run, Shown::Code { text }),
+            ("Edit" | "Write", _, Some(Text(path)), _) => {
+                let text = |text: Option<Text>| text.unwrap_or_default().0;
+                let lines = change(&text(known.old_string), &text(known.new_string));
+                (About::Edit, Shown::Change { path, lines })
+            }
+            (PLAN, .., Some(Text(text))) => (About::Plan, Shown::Plan { text }),
+            // Its cells can also go, and move.
+            ("NotebookEdit", ..) => (About::Edit, whole(&input)),
+            _ => (About::Use(tool), whole(&input)),
+        };
+        // Another tool can have something else by this name.
+        let description = known.description.filter(|_| about == About::Run);
+        let description = description.map(|Text(text)| {
+            let words: Vec<_> = text.split_whitespace().collect();
+            words.join(" ")
+        });
+        Question {
+            id,
+            item,
+            about,
+            description: description.filter(|text| !text.is_empty()),
+            shown,
+            input,
+        }
+    }
+
+    /// The answer when there is nobody to ask.
+    pub fn refusal(&self) -> String {
+        refusal(&self.id)
+    }
+
+    /// The line that gives Claude Code this answer.
+    pub fn answer(&self, answer: Answer) -> String {
+        match answer {
+            Answer::Yes => format!(
+                r#"{{"type":"control_response","response":{{"subtype":"success","request_id":{},"response":{{"behavior":"allow","updatedInput":{}}}}}}}"#,
+                json!(self.id),
+                self.input
+            ),
+            // Claude Code has words of its own for Claude, and these are not used.
+            Answer::No => response(
+                &self.id,
+                json!({ "behavior": "deny", "message": "The user said no.", "interrupt": true }),
+            ),
+            Answer::Reply => {
+                let message = "This was not done. The user sent a message instead of answering. \
+                               Follow it.";
+                response(&self.id, json!({ "behavior": "deny", "message": message }))
+            }
+        }
+    }
+}
+
+/// All of what a tool gets.
+fn whole(input: &RawValue) -> Shown {
+    let text = serde_json::from_str::<serde_json::Value>(input.get())
+        .and_then(|input| serde_json::to_string_pretty(&input))
+        .unwrap_or_else(|_| input.get().into());
+    Shown::Code { text }
+}
+
+fn refusal(id: &str) -> String {
+    let message = "The user cannot be asked.";
+    response(id, json!({ "behavior": "deny", "message": message }))
+}
+
+fn response(id: &str, response: serde_json::Value) -> String {
+    json!({
+        "type": "control_response",
+        "response": { "subtype": "success", "request_id": id, "response": response },
+    })
+    .to_string()
+}
+
+/// The lines of `old` and `new`, with the ones that are the same at the start and at
+/// the end there once.
+fn change(old: &str, new: &str) -> Vec<String> {
+    let (old, new): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
+    let same = |pairs: &mut dyn Iterator<Item = (&&str, &&str)>| {
+        pairs.take_while(|(old, new)| old == new).count()
+    };
+    let start = same(&mut old.iter().zip(&new));
+    let end = same(&mut old[start..].iter().rev().zip(new[start..].iter().rev()));
+    let with = |sign: char, lines: &[&str]| -> Vec<String> {
+        lines.iter().map(|line| format!("{sign}{line}")).collect()
+    };
+    [
+        with(' ', &old[..start]),
+        with('-', &old[start..old.len() - end]),
+        with('+', &new[start..new.len() - end]),
+        with(' ', &old[old.len() - end..]),
+    ]
+    .concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+
+    fn asks(tool: &str, input: &str) -> Result<Question, String> {
+        read(&format!(
+            r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"tool_use_id":"item","description":"outside"}}}}"#
+        ))
+    }
+
+    fn read(line: &str) -> Result<Question, String> {
+        Question::read("1".into(), line)
+    }
+
+    fn json(line: &str) -> Value {
+        serde_json::from_str(line).unwrap()
+    }
+
+    #[test]
+    fn shows_what_it_is_about() {
+        let code = |text: &str| Shown::Code { text: text.into() };
+        for (tool, input, about, description, shown) in [
+            (
+                "Bash",
+                r#"{"command":"ls\npwd","description":"Look\n around"}"#,
+                About::Run,
+                Some("Look around"),
+                code("ls\npwd"),
+            ),
+            ("Bash", r#"{"command":"ls"}"#, About::Run, None, code("ls")),
+            (
+                "Edit",
+                r#"{"file_path":"/a","old_string":"a\nb\nc","new_string":"a\nd\ne\nc"}"#,
+                About::Edit,
+                None,
+                Shown::Change {
+                    path: "/a".into(),
+                    lines: [" a", "-b", "+d", "+e", " c"].map(String::from).into(),
+                },
+            ),
+            (
+                "Write",
+                r#"{"file_path":"/a","content":"a\nb\n"}"#,
+                About::Edit,
+                None,
+                Shown::Change {
+                    path: "/a".into(),
+                    lines: ["+a", "+b"].map(String::from).into(),
+                },
+            ),
+            (
+                "ExitPlanMode",
+                r##"{"plan":"# a","planFilePath":"/b"}"##,
+                About::Plan,
+                None,
+                Shown::Plan { text: "# a".into() },
+            ),
+            (
+                "NotebookEdit",
+                r#"{"notebook_path":"/a.ipynb","edit_mode":"delete"}"#,
+                About::Edit,
+                None,
+                code("{\n  \"edit_mode\": \"delete\",\n  \"notebook_path\": \"/a.ipynb\"\n}"),
+            ),
+            (
+                "mcp__a__b",
+                r#"{"description":"c"}"#,
+                About::Use("mcp__a__b".into()),
+                None,
+                code("{\n  \"description\": \"c\"\n}"),
+            ),
+        ] {
+            let question = asks(tool, input).unwrap();
+            assert_eq!(question.id, "1");
+            assert_eq!(question.item.as_deref(), Some("item"));
+            assert_eq!(question.about, about);
+            assert_eq!(question.description.as_deref(), description);
+            assert_eq!(question.shown, shown);
+        }
+    }
+
+    #[test]
+    fn says_what_the_user_answers() {
+        // Half an emoji, which is to go back as it came.
+        let input = r#"{"command":"ls \ud83d","z":1,"a":2}"#;
+        let question = asks("Bash", input).unwrap();
+        let yes = question.answer(Answer::Yes);
+        assert!(yes.contains(&format!(r#""updatedInput":{input}"#)), "{yes}");
+
+        let question = asks("Bash", r#"{"command":"ls"}"#).unwrap();
+        let answer = |answer| json(&question.answer(answer))["response"].clone();
+        assert_eq!(answer(Answer::Yes)["request_id"], "1");
+        assert_eq!(answer(Answer::Yes)["response"]["behavior"], "allow");
+        assert_eq!(answer(Answer::No)["response"]["behavior"], "deny");
+        assert_eq!(answer(Answer::No)["response"]["interrupt"], true);
+        assert_eq!(answer(Answer::Reply)["response"]["behavior"], "deny");
+        assert_eq!(answer(Answer::Reply)["response"]["interrupt"], Value::Null);
+    }
+
+    #[test]
+    fn answers_itself_what_it_cannot_ask() {
+        let of = |line: &str| json(&read(line).unwrap_err())["response"].clone();
+        let form = of(
+            r#"{"type":"control_request","request_id":"1","request":{"subtype":"elicitation","message":"x"}}"#,
+        );
+        assert_eq!(form["response"]["action"], "cancel");
+        let new = of(r#"{"type":"control_request","request_id":"1","request":{"subtype":"new"}}"#);
+        assert_eq!(new["subtype"], "error");
+        let choice = json(&asks("AskUserQuestion", "{}").unwrap_err());
+        assert_eq!(choice["response"]["response"]["behavior"], "deny");
+    }
+}

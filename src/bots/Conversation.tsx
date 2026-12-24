@@ -1,6 +1,20 @@
-import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  memo,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
-import { type Item, outputOfStep, type Part } from "./backend";
+import { Asking } from "./Asking";
+import { sentence } from "./asks";
+import { type Item, outputOfStep, type Part, type Question } from "./backend";
+import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
@@ -13,6 +27,8 @@ import { Working } from "./Working";
 const NEAR = 4;
 // How close to the top the user gets before the page asks for what is above it.
 const ABOVE = 600;
+// How much shows above a question that is taller than the window, in pixels.
+const OVER = 64;
 
 type ConversationProps = {
   talk: Talk;
@@ -23,14 +39,45 @@ type ConversationProps = {
   // How much of the bottom the box to write in covers.
   covered: number;
   onNearTop: () => void;
+  question: Question | null;
+  frame: RefObject<HTMLFormElement | null>;
+  onAnswer: (question: string, answer: "yes" | "no") => void;
+  onRevise: (question: string) => void;
+  // Gives the keyboard back to the box to write in.
+  onBack: () => void;
 };
 
-export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: ConversationProps) {
+export function Conversation({
+  talk,
+  name,
+  atWork,
+  sent,
+  covered,
+  onNearTop,
+  question,
+  frame,
+  onAnswer,
+  onRevise,
+  onBack,
+}: ConversationProps) {
   const view = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   // Whether it goes down with what comes. Not while the user reads what is above.
   const follows = useRef(true);
-  const seen = useRef({ first: "", height: 0, top: 0 });
+  // `rest` is how far there was to go down.
+  const seen = useRef({ first: "", height: 0, top: 0, rest: 0 });
+
+  // How far there is to go down: to the end, or to a question that would not show as it
+  // goes further. Less than nothing where the user reads on below that.
+  const restOf = useCallback(() => {
+    const { scrollTop, scrollHeight, clientHeight } = view.current!;
+    const top = frame.current ? frame.current.offsetTop - OVER : Infinity;
+    return Math.min(scrollHeight - clientHeight, top) - scrollTop;
+  }, [frame]);
+  const goDown = useCallback(() => {
+    const rest = restOf();
+    if (rest > 0) view.current!.scrollTop += rest;
+  }, [restOf]);
 
   useLayoutEffect(() => {
     follows.current = true;
@@ -38,19 +85,18 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
 
   // Opening something stops it, though the bottom may be in sight all the same.
   useLayoutEffect(() => {
-    const { height, top } = seen.current;
-    if (height - view.current!.clientHeight - top <= NEAR) follows.current = true;
+    if (seen.current.rest <= NEAR) follows.current = true;
   }, [talk]);
 
   // What was there stays where it is when something comes above it.
   const first = talk.items[0]?.id ?? "";
   useLayoutEffect(() => {
     const box = view.current!;
-    if (follows.current) box.scrollTop = box.scrollHeight;
+    if (follows.current) goDown();
     else if (first !== seen.current.first) {
       box.scrollTop += box.scrollHeight - seen.current.height;
     }
-    seen.current = { first, height: box.scrollHeight, top: box.scrollTop };
+    seen.current = { first, height: box.scrollHeight, top: box.scrollTop, rest: restOf() };
     // Also when there is too little to scroll, as not everything is shown.
     if (box.scrollTop < ABOVE) onNearTop();
   });
@@ -60,27 +106,31 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
   useEffect(() => {
     const box = view.current!;
     const observer = new ResizeObserver(() => {
-      if (follows.current) box.scrollTop = box.scrollHeight;
-      seen.current.height = box.scrollHeight;
+      if (follows.current) goDown();
+      Object.assign(seen.current, { height: box.scrollHeight, rest: restOf() });
     });
     observer.observe(box);
     observer.observe(column.current!);
     return () => observer.disconnect();
-  }, []);
+  }, [goDown, restOf]);
 
   const onScroll = () => {
-    const { scrollTop, scrollHeight, clientHeight } = view.current!;
+    const { scrollTop } = view.current!;
+    const rest = restOf();
     // More can have come below since it went to the bottom, which is not the user.
-    if (scrollHeight - clientHeight - scrollTop <= NEAR) follows.current = true;
+    if (rest <= NEAR) follows.current = true;
     else if (scrollTop < seen.current.top) follows.current = false;
-    seen.current.top = scrollTop;
+    Object.assign(seen.current, { top: scrollTop, rest });
     if (scrollTop < ABOVE) onNearTop();
   };
 
   // What is opened stays where it is, and goes on below.
   const [opened, setOpened] = useState(NOTHING_OPEN);
-  const onOpened = (opened: Opened | ((opened: Opened) => Opened)) => {
+  const stay = useCallback(() => {
     follows.current = false;
+  }, []);
+  const onOpened = (opened: Opened | ((opened: Opened) => Opened)) => {
+    stay();
     setOpened(opened);
   };
   const onOpen = async (step: string) => {
@@ -100,10 +150,10 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
       // For the keys that scroll.
       tabIndex={0}
     >
-      <div className="column" ref={column} style={{ paddingBottom: covered }}>
+      <div className="column" ref={column} style={{ "--covered": `${covered}px` } as CSSProperties}>
         {parts.map((part) =>
           part.type === "item" ? (
-            <Shown key={part.id} item={part.item} name={name} />
+            <Shown key={part.id} item={part.item} name={name} onOpened={stay} />
           ) : (
             <Steps
               key={part.id}
@@ -120,24 +170,35 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
           </div>
         )}
         {work && <Working work={work} />}
+        {question && (
+          <Asking
+            key={question.id}
+            question={question}
+            frame={frame}
+            onAnswer={(answer) => onAnswer(question.id, answer)}
+            onRevise={() => onRevise(question.id)}
+            onBack={onBack}
+          />
+        )}
       </div>
-      <ReadOut text={lastAnswer(talk.items)} />
+      <ReadOut text={plain(lastAnswer(talk.items))} />
+      <ReadOut text={question ? sentence(question.about) : ""} />
     </div>
   );
 }
 
-// VoiceOver reads each answer out once it is there whole.
+// VoiceOver reads each answer out once it is there whole, and what the Bot asks.
 const ReadOut = memo(function ReadOut({ text }: { text: string }) {
   return (
     <p className="read-out" role="status">
-      {plain(text)}
+      {text}
     </p>
   );
 });
 
-type ShownProps = { item: Item; name: string };
+type ShownProps = { item: Item; name: string; onOpened: () => void };
 
-const Shown = memo(function Shown({ item: { what }, name }: ShownProps): ReactNode {
+const Shown = memo(function Shown({ item: { what }, name, onOpened }: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
       return (
@@ -159,6 +220,9 @@ const Shown = memo(function Shown({ item: { what }, name }: ShownProps): ReactNo
       );
     case "cleared":
       return <hr className="cleared" />;
+    case "step":
+    case "plan":
+      return <Decided what={what} onOpened={onOpened} />;
     // The questions and what went wrong are yet to come.
     default:
       return null;

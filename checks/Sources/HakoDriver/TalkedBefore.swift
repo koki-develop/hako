@@ -39,7 +39,11 @@ public struct TalkedBefore {
             "ANTHROPIC_BASE_URL": server.address, "ANTHROPIC_API_KEY": "none",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         ]
-        try write(["env": environment], to: claude.appending(path: "settings.json"))
+        // The user is asked before this one alone.
+        let permissions = ["ask": ["Bash(touch *)"]]
+        try write(
+            ["env": environment, "permissions": permissions],
+            to: claude.appending(path: "settings.json"))
 
         let bots = try Remembered.folder().appending(path: "bots")
         let folder = bots.appending(path: Self.bot)
