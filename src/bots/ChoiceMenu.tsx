@@ -1,4 +1,12 @@
-import { type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { selectionStep } from "../keys";
 import { usePressElsewhere } from "../usePressElsewhere";
@@ -12,18 +20,21 @@ type ChoiceMenuProps = {
   label: string;
   choices: Choices;
   onChoose: (choice: Choice) => void;
+  // Gives the keyboard to the box to write in.
+  onLeave: () => void;
 };
 
 // A button that says what is on, with a menu above it to choose something else from.
-export function ChoiceMenu({ label, choices, onChoose }: ChoiceMenuProps) {
+export function ChoiceMenu({ label, choices, onChoose, onLeave }: ChoiceMenuProps) {
   // Whether the menu is open, and was opened with the keyboard.
   const [open, setOpen] = useState<{ byKey: boolean } | null>(null);
-  // What had the keyboard gets it back.
+  // What had the keyboard gets it back, if it is still there.
   const before = useRef<HTMLElement>(null);
   const close = useCallback(() => {
     setOpen(null);
-    before.current?.focus({ preventScroll: true });
-  }, []);
+    if (before.current?.isConnected) before.current.focus({ preventScroll: true });
+    else onLeave();
+  }, [onLeave]);
 
   return (
     <div className="choice">
@@ -53,7 +64,8 @@ export function ChoiceMenu({ label, choices, onChoose }: ChoiceMenuProps) {
           onClose={close}
           onChoose={(row) => {
             close();
-            if (!row.chosen) onChoose(row.choice);
+            // Also what is chosen already, as `/model` can have changed it since.
+            onChoose(row.choice);
           }}
         />
       )}
@@ -71,12 +83,11 @@ type MenuProps = {
 
 function Menu({ label, rows, byKey, onClose, onChoose }: MenuProps) {
   const menu = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState(() =>
-    Math.max(
-      rows.findIndex(({ chosen }) => chosen),
-      0,
-    ),
+  const chosen = Math.max(
+    rows.findIndex((row) => row.chosen),
+    0,
   );
+  const [at, setAt] = useState(chosen);
   // Not before the user goes to one, with the pointer or a key.
   const [shown, setShown] = useState(byKey);
 
@@ -85,6 +96,13 @@ function Menu({ label, rows, byKey, onClose, onChoose }: MenuProps) {
   }, [at]);
 
   usePressElsewhere(menu, onClose);
+
+  const onBlur = useEffectEvent(onClose);
+  useEffect(() => {
+    const listener = () => onBlur();
+    window.addEventListener("blur", listener);
+    return () => window.removeEventListener("blur", listener);
+  }, []);
 
   const goTo = (to: number) => {
     setAt(to);
@@ -99,7 +117,9 @@ function Menu({ label, rows, byKey, onClose, onChoose }: MenuProps) {
     else if (event.key === "Escape" || event.key === "Tab") onClose();
     else if (event.key === "Enter" || event.key === " ") {
       // The key can still be down that opened the menu.
-      if (!event.repeat) onChoose(rows[at]);
+      if (event.repeat) return;
+      if (shown) onChoose(rows[at]);
+      else onClose();
     } else return;
     event.preventDefault();
   };
@@ -112,7 +132,10 @@ function Menu({ label, rows, byKey, onClose, onChoose }: MenuProps) {
       aria-label={label}
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      onMouseLeave={() => setShown(false)}
+      onMouseLeave={() => {
+        setAt(chosen);
+        setShown(false);
+      }}
     >
       {rows.map((row, index) => (
         <div

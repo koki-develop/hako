@@ -697,8 +697,11 @@ fn changes_what_it_runs_with_and_goes_back_to_the_settings() {
     host.ask(Ask::Choose(choice(Some("haiku"), Some("max"))));
     host.ask(Ask::Choose(choice(Some("sonnet"), Some("high"))));
     assert_eq!(as_told(&runs(&host)), ("sonnet", Some("high")));
-    host.ask(Ask::Choose(Choice::default()));
-    assert_eq!(as_told(&runs(&host)), ("settled", Some("low")));
+    // Told also when it changes nothing, as the choice can have promised something else.
+    for _ in 0..2 {
+        host.ask(Ask::Choose(Choice::default()));
+        assert_eq!(as_told(&runs(&host)), ("settled", Some("low")));
+    }
 
     host.ask(Ask::Stop);
     host.end();

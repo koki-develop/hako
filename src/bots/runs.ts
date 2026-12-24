@@ -16,8 +16,10 @@ export function choicesOf({ chosen, now, models }: Runs): {
   if (now === null || models.length === 0) return { model: null, effort: null };
   // The row for the default stands for this one.
   const named = models.filter(({ value }) => value !== "default");
-  const model =
-    named.find(({ value }) => value === chosen.model) ?? named.find(({ id }) => id === now.model);
+  // The user can have changed it in the conversation (`/model`), and more than one can
+  // stand for the same.
+  const same = named.filter(({ id }) => id === now.model);
+  const model = same.find(({ value }) => value === chosen.model) ?? same[0];
   const efforts = (model ?? models.find(({ id }) => id === now.model))?.efforts ?? [];
   const row = (name: string, choice: Choice): Row => ({
     name,

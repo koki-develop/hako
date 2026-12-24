@@ -214,6 +214,8 @@ main::before {
 
 /* macOS before 15.2 shows a scroll bar of the usual width. */
 .conversation {
+  /* Holds `.read-out`, which would make what is around it scroll. */
+  position: relative;
   height: 100%;
   scrollbar-width: thin;
   overflow-y: auto;
@@ -986,6 +988,7 @@ button.line:hover {
 }
 
 .queue li {
+  position: relative;
   display: flex;
   align-items: center;
   height: 32px;
@@ -1018,8 +1021,12 @@ button.line:hover {
   color: color-mix(in srgb, var(--ink) 66%, transparent);
 }
 
+/* There for VoiceOver, and without a place of its own. */
 .queue li:not(:hover, :focus-within) button {
-  display: none;
+  position: absolute;
+  right: 4px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .queue li button:hover {
@@ -1212,7 +1219,9 @@ main[data-empty="true"] .composer::before {
   height: 16px;
 }
 
+/* A press on it is one on the box. */
 .send:disabled {
+  pointer-events: none;
   background: color-mix(in srgb, var(--ink) 13%, transparent);
   color: color-mix(in srgb, var(--ink) 50%, transparent);
 }
