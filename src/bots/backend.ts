@@ -87,6 +87,8 @@ export type News = { bot: string } & (
   | { type: "opened"; value: { items: Item[]; writing: string; state: State } }
   | { type: "changed"; value: Change[] }
   | { type: "now"; value: State }
+  // What the window does not show yet.
+  | { type: "queue" | "runs" | "returned" }
 );
 
 export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };

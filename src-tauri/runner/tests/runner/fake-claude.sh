@@ -10,6 +10,30 @@ background() { say "{\"type\":\"system\",\"subtype\":\"background_tasks_changed\
 
 reached() { say "{\"type\":\"user\",\"message\":{},\"uuid\":\"$1\",\"isReplay\":true}"; }
 
+# The next line that is not about what it runs with. That is answered on the way,
+# when there is a `model`. A resumed conversation has one, and `models` are there.
+read() {
+  while command read -r taken; do
+    # shellcheck disable=SC2154
+    case "$taken" in
+      *'"hako-runner-runs'*) runs ;;
+      *) eval "$2=\$taken" && return ;;
+    esac
+  done
+  return 1
+}
+
+# Says what it runs with, and does as it is told. The settings say `settled`.
+runs() {
+  id=${taken#*'"request_id":"'}
+  value() { printf '%s' "$taken" | sed -n "s/.*\"$1\":\"\{0,1\}\([^\"}]*\).*/\1/p"; }
+  case "$taken" in
+    *'"set_model"'*) model=$(value model) ;;
+    *'"apply_flag_settings"'*) effort=\"$(value effortLevel)\" ;;
+  esac
+  [ -z "$model" ] || say "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"${id%%'"'*}\",\"response\":{\"applied\":{\"model\":\"$model\",\"effort\":${effort:-null}},\"effective\":{${settled:-}}}}}"
+}
+
 # Answers the first line, which asks for the settings, with the errors in them.
 # With none, the next line is the one that begins, and is kept.
 settings() {
@@ -17,6 +41,7 @@ settings() {
   say "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"hako-runner-settings\",\"response\":{\"effective\":{\"env\":{\"KEY\":\"secret\"}},\"errors\":[$1]}}}"
   # shellcheck disable=SC2034
   if [ -z "$1" ]; then read -r initialize; fi
+  [ -z "$model" ] || say '{"type":"control_response","response":{"subtype":"success","request_id":"hako-runner-initialize","response":{"models":['"${models:-}"']}}}'
 }
 
 # Asks Hako for something of its MCP server, and reads the answer.
@@ -29,7 +54,8 @@ asks_hako() {
 # The conversation and the folder it works in, as it was told.
 for argument; do
   case "$last" in
-    --session-id | --resume) session=$argument ;;
+    --session-id) session=$argument ;;
+    --resume) session=$argument && model=before ;;
     --worktree) cwd=$(dirname "$PWD")/apart/$argument && mkdir -p "$cwd" ;;
   esac
   last=$argument

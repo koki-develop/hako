@@ -19,7 +19,8 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "opened") return { bot: news.bot, ...news.value, whole: false };
   if (talk?.bot !== news.bot) return talk;
   if (news.type === "now") return { ...talk, state: news.value };
-  return news.value.reduce(changed, talk);
+  if (news.type === "changed") return news.value.reduce(changed, talk);
+  return talk;
 }
 
 function changed(talk: Talk, change: Change): Talk {
