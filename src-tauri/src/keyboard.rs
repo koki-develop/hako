@@ -1,12 +1,31 @@
 //! The keyboard: what its keys type in the layout the user has, and pressing
 //! the keys that paste in the app that has it.
 
+use std::thread;
+use std::time::Duration;
+
 // `tests/layouts.rs` asks it of layouts the user does not have.
 pub mod platform;
 
 #[cfg(target_os = "macos")]
 pub use platform::modifiers;
-pub use platform::{is_enter_down, printed};
+pub use platform::printed;
+
+/// How often Hako looks whether Enter is still down.
+const KEY_WAIT: Duration = Duration::from_millis(5);
+
+/// Waits until Enter is up, as the app that gets the keyboard would take the rest of a
+/// long press for its own. Says no once `is_wanted` does, and stops waiting. Not on the
+/// main thread.
+pub fn wait_for_enter_to_be_up(is_wanted: impl Fn() -> bool) -> bool {
+    while platform::is_enter_down() {
+        if !is_wanted() {
+            return false;
+        }
+        thread::sleep(KEY_WAIT);
+    }
+    true
+}
 
 /// Where V is on a keyboard with the letters of an American one, and on any
 /// whose layout has no V.

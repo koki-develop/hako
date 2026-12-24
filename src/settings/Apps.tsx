@@ -1,10 +1,10 @@
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
-import type { AppId, Hotkeys } from "../backend";
+import { type AppId, type Hotkeys, removeHotkeyOf } from "../backend";
 import { isComposing, selectionStep } from "../keys";
 import { usePointAt } from "../usePointAt";
 import { AppHotkeyRow, type AppHotkeyRowHandle, GoneAppRow } from "./AppHotkeyRow";
-import { type AppRow, removeAppHotkey } from "./backend";
+import type { AppRow } from "./backend";
 import type { CategoryProps } from "./categories";
 import { Group, Page } from "./parts";
 import { SearchField } from "./SearchField";
@@ -86,7 +86,7 @@ export default function Apps({ name, hotkeysChosen }: CategoryProps) {
   }
 
   async function remove(id: AppId) {
-    await removeAppHotkey(id).catch(() => {});
+    await removeHotkeyOf(id).catch(() => {});
     await update();
     // The button pressed is gone with its row.
     search.current?.focus();

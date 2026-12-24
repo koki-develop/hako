@@ -14,6 +14,7 @@ export default defineConfig({
         "settings.html",
         "permissions.html",
         "steps.html",
+        "switcher.html",
         "welcome.html",
         "bots.html",
       ],

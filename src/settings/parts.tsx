@@ -4,6 +4,7 @@
 import { type ReactNode, useId, useRef } from "react";
 
 import { usedBy } from "../actions";
+import { AwaitedKeys } from "../AwaitedKeys";
 import type { Action, Hotkeys, InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
 import { useChoosing } from "../useChoosing";
@@ -34,14 +35,33 @@ export function Page({ name, beside, children }: PageProps) {
 // Only rows whose names leave open what they are have a heading. It names their
 // group for assistive technology too, as the group under them is not of it.
 export function Group({ heading, children }: { heading?: string; children: ReactNode }) {
-  const headingId = useId();
   if (!heading) return <div className="group">{children}</div>;
+  return (
+    <Headed heading={heading} className="group">
+      {children}
+    </Headed>
+  );
+}
+
+// More than one group under one heading.
+export function Groups({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <Headed heading={heading} className="groups">
+      {children}
+    </Headed>
+  );
+}
+
+type HeadedProps = { heading: string; className: string; children: ReactNode };
+
+function Headed({ heading, className, children }: HeadedProps) {
+  const headingId = useId();
   return (
     <>
       <h2 id={headingId} className="group-heading">
         {heading}
       </h2>
-      <div role="group" aria-labelledby={headingId} className="group">
+      <div role="group" aria-labelledby={headingId} className={className}>
         {children}
       </div>
     </>
@@ -148,6 +168,8 @@ export function ButtonRow({ name, button, onPress }: ButtonRowProps) {
 
 type HotkeyRowProps = {
   name: string;
+  // Shown before the name.
+  icon?: ReactNode;
   action: Action;
   // Nothing when they are not known: it cannot be pressed then.
   hotkeys: Hotkeys | undefined;
@@ -158,7 +180,7 @@ type HotkeyRowProps = {
 
 // Pressed, the hotkey waits for the keys to become, until it has them or
 // something else is pressed. Keys that another action has are said under it.
-export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyRowProps) {
+export function HotkeyRow({ name, icon, action, hotkeys, required, onChosen }: HotkeyRowProps) {
   const { choosing, inUse, start, stop, replace, remove } = useChoosing(action, onChosen);
   const hotkey = hotkeys?.[action];
   const row = useRef<HTMLDivElement>(null);
@@ -179,7 +201,10 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
 
   return (
     <div className="row" ref={row}>
-      <span id={nameId}>{name}</span>
+      <span id={nameId} className="hotkey-name">
+        {icon}
+        {name}
+      </span>
       <span className="hotkey-field">
         <button
           ref={field}
@@ -197,10 +222,14 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
         >
           <HotkeyText choosing={choosing} hotkey={hotkey} />
         </button>
-        {/* Tab ends the waiting, and what is only there meanwhile goes away with it. Delete and
-            Return do what the two buttons do. */}
-        {choosing && hotkey && !required && (
-          <CrossButton tabIndex={-1} aria-label="なしにする" onClick={focusAnd(remove)} />
+        {/* Tab ends the waiting, and goes on from the hotkey. Delete does what this does then. */}
+        {hotkey && !required && (
+          <CrossButton
+            tabIndex={choosing ? -1 : 0}
+            aria-label="なしにする"
+            aria-describedby={nameId}
+            onClick={focusAnd(remove)}
+          />
         )}
       </span>
       {inUse && <InUseLine inUse={inUse} onReplace={focusAnd(replace)} />}
@@ -210,7 +239,7 @@ export function HotkeyRow({ name, action, hotkeys, required, onChosen }: HotkeyR
 
 // What a hotkey says in its row.
 export function HotkeyText({ choosing, hotkey }: { choosing: boolean; hotkey?: string | null }) {
-  return choosing ? "キーを押してください" : (hotkey ?? "なし");
+  return choosing ? <AwaitedKeys /> : (hotkey ?? "なし");
 }
 
 // Says why the keys that were pressed did not become the hotkey, and offers to take
