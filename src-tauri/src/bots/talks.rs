@@ -1096,13 +1096,14 @@ impl Talks {
             return Ok(());
         };
 
-        // Claude Code cannot go on with one that it has no file of: it ended
-        // before it wrote it, or it deleted it.
+        // Claude Code cannot go on with one that nothing is said in: it ended before
+        // it wrote that, or it deleted the file.
         let sessions = &mut talk.sessions;
         while let Some(last) = sessions.last() {
             // Not when it cannot tell, or the conversation is lost to the user.
             let file = self.log(last).map_err(|error| error.to_string())?;
-            if file.is_some() {
+            let is_said = file.map_or(Ok(false), |file| keep::is_anything_said(&file));
+            if is_said.map_err(|error| error.to_string())? {
                 break;
             }
             sessions.pop();
@@ -2237,6 +2238,15 @@ mod tests {
         fs::rename(&away, &hako.logs).unwrap();
         hako.say("やあ");
         assert_eq!(hako.start().session, Session::Resume("a".into()));
+    }
+
+    /// Claude Code has a file for it a moment before it has what was said.
+    #[test]
+    fn starts_a_new_conversation_when_it_ended_before_anything_was_said_in_one() {
+        let hako = ready(&["a"]);
+        hako.log("a", "{\"type\":\"api-request-route\"}\n{\"type\":\"us");
+        hako.open();
+        assert!(matches!(hako.start().session, Session::New(_)));
     }
 
     #[test]
