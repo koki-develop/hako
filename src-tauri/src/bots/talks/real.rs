@@ -756,6 +756,41 @@ fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
     }
 }
 
+/// Claude Code deletes what is older than a month as it runs, in all of the home folder.
+#[test]
+#[ignore = "needs Claude Code"]
+fn deletes_nothing_old_that_the_user_has_in_claude_code() {
+    let (folder, _, _, bot, claude_code) = ready();
+    let home = folder.join("home/.claude");
+    let old = [
+        home.join("projects/-a/6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50.jsonl"),
+        home.join("plans/a.md"),
+    ];
+    for file in &old {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "{}").unwrap();
+        let time = SystemTime::now() - Duration::from_secs(60 * 86400);
+        fs::File::open(file).unwrap().set_modified(time).unwrap();
+    }
+    // It writes this once it is done, and does it once a day.
+    let done = home.join(".last-cleanup");
+    let looked = |by: &str| {
+        let since = Instant::now();
+        while !done.exists() {
+            assert!(since.elapsed() < LIMIT, "{by}");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(old.iter().all(|file| file.exists()), "{by}");
+    };
+    let mut hako = hako(&folder, &bot, &claude_code);
+    looked("the Bot");
+    fs::remove_file(&done).unwrap();
+    let task = json!({"title": "題名", "folder": folder.path(), "in_place": true,
+        "prompt": "use Bash {\"command\": \"sleep 20\"}"});
+    hako.say(&format!("use mcp__hako__start_worker {task}"));
+    looked("a worker");
+}
+
 /// All that Claude Code has of it, but nothing of the user and of another Bot. With the
 /// settings of the user in a git repository, Claude Code takes the Bots for a part of it.
 #[test]
