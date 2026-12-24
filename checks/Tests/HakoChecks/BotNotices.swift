@@ -43,7 +43,11 @@ extension Checks {
 
             let copy = "/Applications/Hako.app"
             try run("/usr/bin/ditto", [try HakoApp.path(), copy])
-            for app in [try HakoApp.path(), copy] {
+            tell(
+                "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+                    + "LaunchServices.framework/Support/lsregister", ["-f", copy])
+            try await Task.sleep(for: .seconds(3))
+            for app in [copy, copy, try HakoApp.path()] {
                 say("##### \(app)")
                 var asked = false
                 try? await HakoApp.$other.withValue(app) {
