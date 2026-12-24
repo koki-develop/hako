@@ -38,9 +38,9 @@ mod macos {
     use crate::platform::{imp::keep, let_go_script};
     use crate::testing::PATIENCE;
 
-    /// The priority macOS gives what is in the background is 4, and that of what the user
-    /// sees is above 30.
-    const BACKGROUND: i32 = 10;
+    /// The least priority macOS gives what the user sees. A page in the background has 4,
+    /// and 20 once macOS has stopped it.
+    const IN_SIGHT: i32 = 31;
 
     pub fn runs_a_page_nobody_has_seen_until_it_is_let_go() {
         let mtm = MainThreadMarker::new().expect("the main thread");
@@ -58,13 +58,13 @@ mod macos {
         assert_ne!(kept.process, other.process);
 
         wait("a page is in the background", || {
-            other.priority() < BACKGROUND
+            other.priority() < IN_SIGHT
         });
         let looked = Instant::now();
         while looked.elapsed() < Duration::from_secs(3) {
             let priority = kept.priority();
             assert!(
-                priority > BACKGROUND,
+                priority >= IN_SIGHT,
                 "a page kept running has the priority {priority}"
             );
             assert_eq!(*end.borrow(), None);
@@ -78,6 +78,9 @@ mod macos {
         }
         wait("a page is let go", || end.borrow().is_some());
         assert_eq!(*end.borrow(), Some(Ok(())));
+        wait("a page let go is in the background", || {
+            kept.priority() < IN_SIGHT
+        });
     }
 
     struct Page {
