@@ -1,5 +1,7 @@
 //! Stands in for Hako, and has Hako Bots in a process of its own as Hako has it.
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -45,8 +47,6 @@ impl Folder {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("../Info.plist"), "").unwrap();
         let copy = folder.join("hako-bots");
-        // Linux starts none that is still open for writing, and a process that
-        // starts meanwhile has it open for a moment.
         one_at_a_time(|| std::fs::copy(INSIDE, &copy)).unwrap();
         copy
     }
@@ -58,13 +58,23 @@ impl Drop for Folder {
     }
 }
 
-/// Starts processes one at a time. On macOS, Rust makes a pipe and then keeps it
-/// from other processes. One that starts in between has it open for as long as
-/// it runs, and what waits for the pipe to close waits for that one.
+/// For whatever starts a process or writes an executable. One that starts
+/// meanwhile has open what this one has:
+///
+/// - On macOS, Rust makes a pipe and then keeps it from other processes. One that
+///   starts in between has it open for as long as it runs, and what waits for the
+///   pipe to close waits for that one.
+/// - Linux starts no executable that is open for writing, and one that starts
+///   while it is written has it open for a moment longer.
 pub fn one_at_a_time<T>(start: impl FnOnce() -> T) -> T {
     static STARTING: Mutex<()> = Mutex::new(());
     let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     start()
+}
+
+pub fn write_executable(path: &Path, text: &str) {
+    one_at_a_time(|| std::fs::write(path, text)).unwrap();
+    std::fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Hako with one conversation.

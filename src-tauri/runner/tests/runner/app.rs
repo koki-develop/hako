@@ -1,8 +1,8 @@
 //! How Hako Bots starts and ends as a process, with a fake Claude Code.
 
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -12,7 +12,7 @@ use hako_runner::Over;
 use hako_runner::app::Why;
 use hako_runner::messages::{Ask, Request, What};
 
-use crate::host::{Folder, Host, INSIDE, LIMIT, one_at_a_time};
+use crate::host::{Folder, Host, INSIDE, LIMIT, one_at_a_time, write_executable};
 
 /// A Claude Code that does not stop when it is asked to.
 const STAYS: &str = "trap '' TERM; echo $$ >pid; settings; while :; do sleep 0.05; done";
@@ -26,12 +26,14 @@ fn runs(host: &Host) -> bool {
 }
 
 fn process_runs(id: &str) -> bool {
-    Command::new("/bin/kill")
-        .args(["-0", id])
-        .stderr(Stdio::null())
-        .status()
-        .unwrap()
-        .success()
+    kill("-0", id)
+}
+
+/// Sends a signal to the process with this ID, and gives whether there is one.
+fn kill(signal: &str, id: &str) -> bool {
+    let mut kill = Command::new("/bin/kill");
+    kill.args([signal, id]).stderr(Stdio::null());
+    one_at_a_time(|| kill.status()).unwrap().success()
 }
 
 /// Waits for it to end, and gives the code it ended with.
@@ -119,7 +121,7 @@ fn ends_in_time_with_a_claude_code_that_does_not() {
         assert!(!runs(&host), "{what}");
         let left = host.read("left");
         if !left.is_empty() {
-            Command::new("/bin/kill").arg(left.trim()).status().unwrap();
+            kill("-TERM", left.trim());
         }
     }
 }
@@ -209,11 +211,6 @@ fn ends_when_nobody_can_read_what_it_says() {
     assert!(id.is_empty() || !process_runs(id.trim()));
 }
 
-fn write_executable(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
-}
-
 /// Hako hears of it however it ends, and can start the next one.
 #[test]
 fn says_that_all_is_over_when_hako_bots_ended() {
@@ -260,10 +257,7 @@ fn says_that_all_is_over_when_someone_kills_it() {
     let host = Host::new();
     host.start("echo $PPID >bot; settings; stay");
     host.happens();
-    Command::new("/bin/kill")
-        .args(["-9", host.written("bot").trim()])
-        .status()
-        .unwrap();
+    assert!(kill("-KILL", host.written("bot").trim()));
     assert_eq!(host.over(), Over::Otherwise("signal: 9 (SIGKILL)".into()));
 }
 
