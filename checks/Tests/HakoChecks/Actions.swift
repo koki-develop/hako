@@ -178,6 +178,15 @@ extension Checks {
             ) {
                 Accessibility.actions(in: hako).map { areActions($0, Self.all) } == true
             }
+            let actions = { Accessibility.actionsFrame(in: hako) ?? .null }
+            let window = { Launcher.window(of: hako)?.frame ?? .null }
+            try await wait(
+                for: "the window has room for them", in: hako,
+                seen: "\(actions()), the window: \(window())"
+            ) {
+                let actions = actions()
+                return !actions.isNull && window().contains(actions)
+            }
         }
 
         private func clickKey(_ name: String, _ hako: Hako) async throws {

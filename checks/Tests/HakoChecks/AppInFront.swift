@@ -160,6 +160,12 @@ extension Checks {
                 }
                 try await showAndType(hako)
                 try check(try agent.isInFront(), "its app stays in front under the launcher")
+                try await wait(
+                    for: "the launcher leaves room to click the window", in: hako,
+                    seen: "\(Launcher.window(of: hako)?.frame ?? .null) and \(point)"
+                ) {
+                    Launcher.window(of: hako).map { !$0.frame.contains(point) } ?? false
+                }
                 try await Pointer.click(at: point)
                 try await Launcher.waitHidden(hako, "a click on the window hides the launcher")
             }
