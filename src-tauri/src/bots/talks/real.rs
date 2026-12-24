@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::bots::conversation::What as Shown;
+use crate::bots::conversation::question::About;
 use crate::testing::Folder;
 
 const LIMIT: Duration = Duration::from_secs(60);
@@ -182,6 +183,7 @@ struct Hako {
     is_writing: bool,
     is_compacting: bool,
     asking: Vec<WorkerAsks>,
+    finished: Vec<Finished>,
     queue: Vec<Text>,
     returned: Vec<String>,
     runs: Runs,
@@ -263,6 +265,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         is_writing: false,
         is_compacting: false,
         asking: Vec::new(),
+        finished: Vec::new(),
         queue: Vec::new(),
         returned: Vec::new(),
         runs: Runs::default(),
@@ -319,6 +322,7 @@ impl Hako {
         match self.told.recv_timeout(LIMIT).unwrap() {
             Told::Row(_) | Told::Gone => {}
             Told::Asking(asking) => self.asking = asking,
+            Told::Finished(finished) => self.finished = finished,
             Told::Opened {
                 items, compacting, ..
             } => (self.items, self.is_compacting) = (items, compacting.is_some()),
@@ -405,6 +409,7 @@ impl Hako {
                 "shorter".into()
             }
             Shown::Cleared => "---".into(),
+            Shown::Finished { worker } => format!("finished {worker}"),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -627,7 +632,6 @@ fn the_queue_is_read_in_the_place_of_an_answer() {
     assert!(last.contains("Follow it.") && last.contains("next"));
 }
 
-/// The one that runs gets to know of it by itself.
 #[test]
 #[ignore = "needs Claude Code"]
 #[cfg(not(target_os = "macos"))]
@@ -644,10 +648,13 @@ fn goes_on_by_itself_once_the_user_signed_in() {
     );
     assert!(questions.lock().unwrap().is_empty());
 
+    let runs = || fs::read_to_string(folder.join("pid")).unwrap();
+    let before = runs();
     hako.talks.go_on(&bot).unwrap();
     hako.until(|hako| hako.state == State::Working);
     hako.until_idle();
     assert_eq!(hako.shown(), ["text-1", "fine"]);
+    assert_ne!(runs(), before);
     let items = hako.quit();
     assert_eq!(self::hako(&folder, &bot, &claude_code).items, items);
 }
@@ -723,8 +730,8 @@ fn has_a_worker_work_and_is_told_what_it_said() {
     let (folder, questions, bots, bot, claude_code) = ready();
     fs::create_dir(folder.join("a")).unwrap();
     let task = json!({"title": "題名", "folder": folder.join("a"), "prompt": "work"});
-    let mut hako = hako(&folder, &bot, &claude_code);
-    hako.say(&format!("use mcp__hako__start_worker {task}"));
+    let mut first = hako(&folder, &bot, &claude_code);
+    first.say(&format!("use mcp__hako__start_worker {task}"));
 
     let since = Instant::now();
     let asked = |part: &str| {
@@ -747,6 +754,24 @@ fn has_a_worker_work_and_is_told_what_it_said() {
         assert!(since.elapsed() < LIMIT);
         thread::sleep(Duration::from_millis(20));
     }
+
+    // It says something to that too.
+    first.until(|hako| hako.shown().len() == 3 && hako.state == State::Idle);
+    first.say(r#"use mcp__hako__stop_worker {"worker":"w9"}"#);
+    first.send(r#"use mcp__hako__stop_worker {"worker":"w1 "}"#);
+    first.until(|hako| hako.shown().last().unwrap() == "finished 1");
+    let is_done = |it: &&String| it.starts_with("finished");
+    assert_eq!(first.shown().iter().filter(is_done).count(), 1);
+    let [finished] = &first.finished[..] else {
+        panic!("{:?}", first.finished);
+    };
+    assert_eq!((finished.number, finished.title.as_str()), (1, "題名"));
+    assert!(finished.worked > 0);
+    first.until(|hako| hako.shown().last().unwrap() == "fine" && hako.state == State::Idle);
+    let shown = first.shown();
+    first.quit();
+    // And reads the same again.
+    assert_eq!(hako(&folder, &bot, &claude_code).shown(), shown);
 }
 
 #[test]

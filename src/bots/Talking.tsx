@@ -34,11 +34,9 @@ type TalkingProps = {
 // The conversation with a Bot or a worker, and the box to write to it in.
 export function Talking({ bots, who, talk, asked, box, attaching, isOver }: TalkingProps) {
   const { came, drafts, choosings, returned } = bots;
-  const { asks, question, isMeant, onWrite } = asked;
+  const { asks, question, isMeant, isRevised, onRevise, onWrite } = asked;
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
-  // The plan that the user wants to be different.
-  const [revised, setRevised] = useState("");
   const frames = useRef<HTMLDivElement>(null);
 
   // Who is not there any more gets nothing, but what is written is still the user's.
@@ -60,6 +58,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
         atWork={who.atWork}
         toEnd={sent + came}
         covered={writes ? height + AROUND : BELOW}
+        isAlone={!writes}
         onNearTop={() => void bots.onMore(talk)}
         question={question}
         frames={frames}
@@ -69,10 +68,13 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           if (shown.type !== "choices") return;
           bots.onChoosing(item ?? asked, { questions: shown.questions, choosing });
         }}
-        onRevise={(question) => {
-          setRevised(question);
-          box.current?.focus();
+        onRevise={(id, question) => {
+          onRevise(question);
+          // What is said there gets to the one whose plan it is.
+          if (id === who.id) box.current?.focus();
+          else void bots.onOpen(id);
         }}
+        onOpenWorker={(id) => void bots.onOpen(id)}
         onOpenFile={() => void bots.onOpenFile(who.id)}
         onGoOn={() => void bots.onGoOn(who.id)}
         onBack={() => box.current?.focus()}
@@ -82,7 +84,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           key={`${who.id}-to`}
           ref={box}
           name={who.name}
-          hint={question && question.id === revised ? "修正してほしいことを入力" : null}
+          hint={isRevised ? "修正してほしいことを入力" : null}
           draft={drafts[who.id] ?? NOTHING}
           onDraft={(draft, took) => {
             // It also empties itself, once what was in it is sent.
