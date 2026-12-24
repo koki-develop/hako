@@ -30,7 +30,15 @@ export type End = {
   created: boolean;
   added: number;
   removed: number;
+  // Whether there is something to show of what came out.
+  output: boolean;
 };
+
+// What came out of a step. Each line of a hunk starts with a plus, a minus or a space.
+export type Output =
+  | { type: "text"; value: string }
+  | { type: "changes"; value: { created: boolean; hunks: Hunk[] } };
+export type Hunk = { oldStart: number; newStart: number; lines: string[] };
 
 export type Part = { type: "text"; value: string } | { type: "command"; value: string };
 
@@ -118,14 +126,18 @@ export function earlierWithBot(id: string, before: string): Promise<Item[]> {
   return invoke("earlier_with_bot", { id, before });
 }
 
+export function outputOfStep(id: string, step: string): Promise<Output | null> {
+  return invoke("output_of_step", { id, step });
+}
+
 // Keeps what is written and not sent, as the window can close at any time.
 export function keepDraft(id: string, draft: string): Promise<void> {
   return inTurn("keep_draft", { id, draft: draft === "" ? null : draft });
 }
 
 // Answers with whether it is copied.
-export function copyCode(code: string): Promise<boolean> {
-  return invoke("copy_code", { code });
+export function copyText(text: string): Promise<boolean> {
+  return invoke("copy_from_bot", { text });
 }
 
 // Opens the address in the browser of the user.

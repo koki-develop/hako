@@ -16,6 +16,9 @@
   --strong: light-dark(#1f1d1b, #ebe8e3);
   --on-strong: light-dark(#fff, #171615);
   --done: light-dark(#1c7339, #6cc083);
+  --failed: light-dark(#c4262c, #ff8f86);
+  --added: light-dark(rgb(46 184 92 / 17%), rgb(63 185 80 / 15%));
+  --removed: light-dark(rgb(240 72 72 / 11%), rgb(248 81 73 / 16%));
 }
 
 html,
@@ -185,7 +188,7 @@ aside {
 
 main {
   /* How wide a scroll bar is that always shows, which does not fade out. */
-  --scroller: 16px;
+  --scroller: 11px;
   position: relative;
   container-type: inline-size;
   flex: 1;
@@ -368,7 +371,7 @@ main::before {
   text-underline-offset: 4px;
 }
 
-:is(.answer :not(pre), .said, .working) > code {
+:where(.answer :not(pre), .said, .working, .did) > code {
   padding: 2px 6px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -483,6 +486,234 @@ th {
 
 .working :is(span, time) {
   flex: none;
+}
+
+/* What was done between two things that were said. */
+.steps {
+  margin-bottom: 14px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.answer + .steps {
+  margin-top: 2px;
+}
+
+.steps + .working {
+  margin-top: -4px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  height: 23px;
+  white-space: nowrap;
+}
+
+.line > * {
+  flex: none;
+}
+
+.line .mark {
+  width: 12px;
+}
+
+.line svg {
+  width: 12px;
+  height: 12px;
+  transform: rotate(-90deg);
+}
+
+.line[aria-expanded="true"] svg {
+  transform: none;
+}
+
+button.line:hover {
+  color: var(--ink);
+}
+
+.line .did {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.did > span {
+  flex: none;
+}
+
+/* The mark leaves some room of its own. */
+.did > code {
+  min-width: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.did > code:first-child {
+  margin-left: -2px;
+}
+
+.did > span + code {
+  margin-left: 2px;
+}
+
+.lines {
+  display: flex;
+  gap: 6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.lines :is(ins, del) {
+  text-decoration: none;
+}
+
+.lines ins {
+  color: var(--done);
+}
+
+.line em,
+.lines del {
+  color: var(--failed);
+  font-style: normal;
+}
+
+.steps ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line + ul {
+  margin: 6px 0 18px 5px;
+  padding-left: 17px;
+  border-left: 1px solid var(--line);
+}
+
+.line + ul .line {
+  height: 28px;
+}
+
+.line + ul .did > span {
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+
+.steps .code {
+  margin: 2px 0 10px 22px;
+  overflow: hidden;
+  color: var(--ink);
+}
+
+.output p {
+  margin: 0;
+  padding: 9px 14px;
+  color: var(--quiet);
+}
+
+.output .command {
+  max-height: 236px;
+  overflow: auto;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+.printed {
+  position: relative;
+}
+
+.scroller {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.scroller[data-from="end"] {
+  max-height: 236px;
+}
+
+.scroller[data-from="start"] {
+  max-height: 300px;
+}
+
+.scroller[data-from="end"][data-more="true"] {
+  mask-image: linear-gradient(transparent, #000 44px);
+}
+
+.scroller[data-from="start"][data-more="true"] {
+  mask-image: linear-gradient(#000 calc(100% - 44px), transparent);
+}
+
+/* It scrolls as one, so that each line is as wide as the widest. */
+.scroller > * {
+  width: max-content;
+  min-width: 100%;
+}
+
+.scroller > pre {
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+.changes .scroller > div {
+  padding: 7px 0;
+}
+
+.hunk + .hunk {
+  margin-top: 4px;
+}
+
+.hunk + .hunk::before {
+  content: "";
+  display: block;
+  height: 9px;
+  margin-bottom: 4px;
+  border-block: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.row {
+  display: flex;
+  height: 21px;
+  font: 450 12.5px/21px var(--mono);
+  font-variant-ligatures: none;
+  white-space: pre;
+}
+
+.row :is(i, b) {
+  flex: none;
+  width: 28px;
+  font: inherit;
+  text-align: center;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.row i {
+  width: 40px;
+  color: var(--quiet);
+  text-align: right;
+}
+
+.row[data-sign="+"] {
+  background: var(--added);
+}
+
+.row[data-sign="+"] b {
+  color: var(--done);
+}
+
+.row[data-sign="-"] {
+  background: var(--removed);
+}
+
+.row[data-sign="-"] b {
+  color: var(--failed);
 }
 
 /* The box to write in, which floats on the conversation */

@@ -65,3 +65,11 @@ export function DoneMark() {
     </svg>
   );
 }
+
+export function Chevron() {
+  return (
+    <svg viewBox="0 0 10 10" aria-hidden="true">
+      <path d="m2.4 3.8 2.6 2.6 2.6-2.6" strokeWidth="1.5" />
+    </svg>
+  );
+}

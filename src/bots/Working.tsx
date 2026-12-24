@@ -25,9 +25,11 @@ export function Working({ work }: { work: Work }) {
   }, []);
 
   if (shown === null) return null;
-  const { tool, since } = shown.work;
-  const time = duration(now - (since ?? shown.from));
-  const { code, rest } = tool ? saying(tool) : { code: "", rest: time ? "考え中" : "" };
+  const { id, tool, since } = shown.work;
+  // What is over is in the line above already.
+  const isOver = tool !== null && id !== work.id;
+  const time = isOver ? "" : duration(now - (since ?? shown.from));
+  const { code, rest } = tool && !isOver ? saying(tool) : { code: "", rest: time ? "考え中" : "" };
   return (
     <div className="working">
       <Spinner />
