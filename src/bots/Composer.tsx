@@ -94,22 +94,26 @@ export function Composer({
     onSend(written);
     editor.current!.begin("");
   };
-  const onClick = ({ detail, timeStamp }: MouseEvent) => {
-    // The button can be for something else by the second press.
-    if (detail > 1 || timeStamp - pressed.current < TWICE) return;
+  // What the button does can have changed by the second press.
+  const again = () => performance.now() - pressed.current < TWICE;
+  const onClick = ({ detail }: MouseEvent) => {
+    if (detail > 1 || again()) return;
     if (stops) onStop();
     else send();
-    pressed.current = timeStamp;
-    if (detail > 0) editor.current!.focus();
+    pressed.current = performance.now();
+    // The button can be dimmed now, and would keep the keyboard from everything.
+    editor.current!.focus();
   };
-  // The buttons and the menus see to it themselves.
+  // The buttons, the queue and the menus see to it themselves.
   const onPress = (event: MouseEvent) => {
     const target = event.target as Element;
-    if (place.current!.contains(target) || target.closest("button, [role=menu]")) return;
+    if (place.current!.contains(target) || target.closest("button, li, [role=menu]")) return;
     event.preventDefault();
     editor.current!.focus();
   };
-  const onEnter = useEffectEvent(send);
+  const onEnter = useEffectEvent(() => {
+    if (!again()) send();
+  });
   const onReadNow = useEffectEvent(() => {
     if (empty && queue.length > 0) onNow();
   });
@@ -126,7 +130,7 @@ export function Composer({
   // From anywhere in the window, unless Escape was for something there.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
-    if (!event.repeat && !isComposing(event)) onEscape();
+    if (!event.repeat && !isComposing(event) && onEscape()) event.preventDefault();
   });
   const onText = useEffectEvent((now: string) => {
     if (took.current === null) pressed.current = -TWICE;
@@ -200,7 +204,14 @@ export function Composer({
 
   const { model, effort } = choicesOf(runs);
   return (
-    <div className="composer" ref={box} onFocus={({ target }) => (held.current = target)}>
+    // For the pointer alone: what is written in it takes the keyboard by itself.
+    // react-doctor-disable-next-line react-doctor/no-static-element-interactions
+    <div
+      className="composer"
+      ref={box}
+      onMouseDown={onPress}
+      onFocus={({ target }) => (held.current = target)}
+    >
       {queue.length > 0 && (
         <Queue
           queue={queue}
@@ -215,9 +226,7 @@ export function Composer({
           onDrop={(id) => onTakeOut(id, false)}
         />
       )}
-      {/* For the pointer alone: what is written in it takes the keyboard by itself. */}
-      {/* react-doctor-disable-next-line react-doctor/no-static-element-interactions */}
-      <div className="box" onMouseDown={onPress}>
+      <div className="box">
         <div className="written" ref={place}>
           {draft === "" && (
             <span className="placeholder" aria-hidden="true">

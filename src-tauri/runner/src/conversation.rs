@@ -34,8 +34,8 @@ struct Run {
     phase: Phase,
     runs: Running,
     /// What was sent before it could go on: not before it is known to have read its
-    /// settings, so that no tool runs without what the user does not allow, nor
-    /// while its model or effort is to change.
+    /// settings, so that no tool runs without what the user does not allow. What the
+    /// user says waits also while its model or effort is to change.
     held: Vec<String>,
     at_work: AtWork,
     /// The questions that wait for an answer, by their IDs.
@@ -85,16 +85,28 @@ impl Run {
         matches!(self.phase, Phase::Started)
     }
 
-    /// Whether what is sent gets to it now.
+    /// Whether what the user says gets to it now.
     fn is_ready(&self) -> bool {
         self.is_started() && !self.runs.is_setting()
     }
 
+    /// Sends what can go now. Another model can take Claude Code long, as it asks
+    /// Anthropic about one that it does not know. Only what the user says waits for that:
+    /// a stop goes at once, with all that was said before, for it to give that back.
     fn send_held(&mut self) {
-        if self.is_ready() {
-            for line in mem::take(&mut self.held) {
-                self.process.send(line);
-            }
+        let count = if self.is_ready() {
+            self.held.len()
+        } else if self.is_started() {
+            let last = self
+                .held
+                .iter()
+                .rposition(|line| claude::said(line).is_none());
+            last.map_or(0, |at| at + 1)
+        } else {
+            0
+        };
+        for line in self.held.drain(..count) {
+            self.process.send(line);
         }
     }
 
@@ -190,11 +202,8 @@ impl Conversation {
             run.unanswered.remove(at);
         }
         run.at_work.unreached.extend(claude::said(&line));
-        if run.is_ready() {
-            run.process.send(line);
-        } else {
-            run.held.push(line);
-        }
+        run.held.push(line);
+        run.send_held();
         true
     }
 
