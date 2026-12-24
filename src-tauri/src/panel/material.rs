@@ -2,7 +2,7 @@
 //! is, and finishing the panel to it.
 
 /// The material behind the page, which `tauri.conf.json` asks for and Tauri
-/// puts there before `setup` runs. Linux has none.
+/// puts there as it makes the window. Linux has none.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Material {
     /// macOS 26 and later.
