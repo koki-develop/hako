@@ -10,7 +10,8 @@ public enum Remembered {
     }
 
     /// Removes it, and the settings macOS keeps for Hako, so that Hako starts
-    /// remembering nothing.
+    /// remembering nothing but that macOS asked about pictures of the screen. One started
+    /// by its executable may see the screen, and would have macOS ask over the check.
     public static func clear() throws {
         let folder = try folder()
         if FileManager.default.fileExists(atPath: folder.path) {
@@ -18,6 +19,15 @@ public enum Remembered {
         }
         // It fails when there are none.
         _ = try? run("/usr/bin/defaults", ["delete", try HakoApp.identifier()])
+        try run(
+            "/usr/bin/defaults",
+            ["write", try HakoApp.identifier(), askedAboutPictures, "-string", "true"])
+    }
+
+    private static let askedAboutPictures = "askedToTakePictures"
+
+    public static func forgetAskedAboutPictures() throws {
+        try run("/usr/bin/defaults", ["delete", try HakoApp.identifier(), askedAboutPictures])
     }
 
     /// Puts an empty database there, which holds nothing but tells Hako that it

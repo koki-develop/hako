@@ -16,14 +16,14 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::calculation::{self, Reading};
-use crate::launcher;
 use crate::permissions::{self, Permission};
 use crate::search::{self, Rank, Searchable};
 use crate::system::on_main_thread;
 use crate::usage::{self, Usage};
+use crate::{hotkey, keyboard, launcher};
 
-/// Tells the webview the items of a source have changed, so it searches again
-/// with what is typed.
+/// Tells the webview the items of a source have changed, or the hotkey of one, so it
+/// searches again with what is typed.
 const CHANGED_EVENT: &str = "items-changed";
 
 /// Where items of one kind come from, and what running one does.
@@ -142,10 +142,18 @@ impl Listed {
 
 /// How running an item ended: known at once, or reported by its source once
 /// the run is over, which for an app is when macOS says.
-pub struct Outcome(Receiver<Result<(), String>>);
+pub struct Outcome(Receiver<Result<Ran, String>>);
 
 /// Where a source reports how a run it started ended.
-pub struct Report(Sender<Result<(), String>>);
+pub struct Report(Sender<Result<Ran, String>>);
+
+/// What came of a run that did not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ran {
+    Done,
+    /// Nothing, which the user was told or saw. It is no use of the item.
+    Nothing,
+}
 
 impl Outcome {
     /// An outcome known at once.
@@ -164,7 +172,7 @@ impl Outcome {
     /// Waits for the outcome on a thread kept for waiting, so neither the
     /// main thread nor the async runtime's threads are held up. A run whose
     /// report is dropped unsent has failed.
-    async fn wait(self) -> Result<(), String> {
+    async fn wait(self) -> Result<Ran, String> {
         let Outcome(outcome) = self;
         tauri::async_runtime::spawn_blocking(move || outcome.recv())
             .await
@@ -175,8 +183,17 @@ impl Outcome {
 
 impl Report {
     pub fn send(self, result: Result<(), String>) {
+        self.end(result.map(|()| Ran::Done));
+    }
+
+    /// Nothing came of the run, though nothing failed.
+    pub fn send_nothing(self) {
+        self.end(Ok(Ran::Nothing));
+    }
+
+    fn end(self, ran: Result<Ran, String>) {
         // Nobody may be waiting any more, and nothing else needs it.
-        let _ = self.0.send(result);
+        let _ = self.0.send(ran);
     }
 }
 
@@ -330,19 +347,22 @@ pub struct Hit {
     opens: bool,
     /// Whether anything else can be done with it.
     has_actions: bool,
+    /// What the hotkey reads as that does the same, if one does.
+    hotkey: Option<String>,
 }
 
 impl Hit {
-    fn of(item: &Item, lacks_permission: bool, has_actions: bool) -> Hit {
+    fn of(item: &Item, lacks_permission: bool, has_actions: bool, hotkey: Option<String>) -> Hit {
         Hit {
             id: item.id.clone(),
             name: item.name.clone(),
             place: item.place.clone(),
-            inside: item.rank != Rank::First,
+            inside: item.rank.is_inside(),
             icon: item.icon.clone(),
             lacks_permission,
             opens: item.opens,
             has_actions,
+            hotkey,
         }
     }
 }
@@ -415,12 +435,14 @@ impl Items {
     /// best first, and whether they were looked for among all there are (see
     /// [`Answer`]). `seen` says whether the user sees the list, and `are_given`
     /// whether Hako has the permissions, which is asked only for items that need any.
+    /// `hotkey_of` gives what the hotkey of the item with an id reads as.
     fn search(
         &self,
         query: &str,
         now: i64,
         seen: bool,
         are_given: impl Fn(&[Permission]) -> bool,
+        hotkey_of: impl Fn(&str) -> Option<String>,
     ) -> Answer {
         let can_join = {
             let last = self.joined();
@@ -461,7 +483,7 @@ impl Items {
                     .ok()
                     .and_then(|(kind, _)| self.source(kind))
                     .is_some_and(Source::has_actions);
-                Hit::of(item, !allowed, has_actions)
+                Hit::of(item, !allowed, has_actions, hotkey_of(&item.id))
             })
             .collect();
         let calculation = calculation::read(query);
@@ -556,7 +578,7 @@ pub fn refresh_items(app: AppHandle) {
     refresh(&app);
 }
 
-/// Tells the webview the items of a source have changed.
+/// Tells the webview the items of a source have changed, or the hotkey of one.
 pub fn changed(app: &AppHandle) {
     if let Err(error) = app.emit(CHANGED_EVENT, ()) {
         log::error!("failed to tell the webview the items changed: {error}");
@@ -567,9 +589,14 @@ pub fn changed(app: &AppHandle) {
 /// there are, and what it comes to as a calculation.
 #[tauri::command]
 pub fn search_items(app: AppHandle, items: State<Items>, query: String) -> Answer {
-    items.search(&query, usage::now(), launcher::is_seen(&app), |needed| {
-        permissions::are_given(&app, needed)
-    })
+    let hotkeys = hotkey::names_by_item(&app);
+    items.search(
+        &query,
+        usage::now(),
+        launcher::is_seen(&app),
+        |needed| permissions::are_given(&app, needed),
+        |id| hotkeys.get(id).cloned(),
+    )
 }
 
 /// Runs the item with `id`, which has to be one a search returned, and
@@ -596,7 +623,7 @@ pub async fn run_item(app: AppHandle, items: State<'_, Items>, id: String) -> Re
     if matches!(recorded, Ok(true)) {
         changed(&app);
     }
-    outcome
+    outcome.map(drop)
 }
 
 /// What else can be done with the item with `id`, which has to be one a search
@@ -625,7 +652,7 @@ pub async fn act_on_item(
     let (source, key) = items.route(&id).inspect_err(|error| {
         log::error!("failed to act on an item: {error}");
     })?;
-    source.act(&app, key, action).wait().await
+    source.act(&app, key, action).wait().await.map(drop)
 }
 
 /// Whether Hako has the permissions something needs, which the user is asked for
@@ -635,23 +662,28 @@ async fn is_allowed(app: &AppHandle, needed: &'static [Permission]) -> bool {
     let asked = tauri::async_runtime::spawn_blocking(move || {
         permissions::look(needed);
         let handle = app.clone();
-        on_main_thread(&app, move || {
-            let given = permissions::are_given(&handle, needed);
-            // The user may have left the launcher meanwhile.
-            if !given && launcher::shows(&handle, launcher::Screen::Items) {
-                permissions::open(&handle, needed);
-            }
-            given
-        })
+        let given = on_main_thread(&app, move || permissions::are_given(&handle, needed))?;
+        if !given {
+            // The app before has the keyboard until the window with them shows.
+            keyboard::wait_for_enter_to_be_up(|| true);
+            let handle = app.clone();
+            on_main_thread(&app, move || {
+                // The user may have left the launcher meanwhile.
+                if launcher::shows(&handle, launcher::Screen::Items) {
+                    permissions::open(&handle, needed);
+                }
+            })?;
+        }
+        Some(given)
     });
     // Nothing runs any more when Hako is quitting.
     asked.await.ok().flatten().unwrap_or(false)
 }
 
-/// Records that the item with `id` was used, when its run went well, and says
+/// Records that the item with `id` was used, when its run did what it is for, and says
 /// whether it did. Its use is remembered even when it cannot be kept.
-fn record_use(usage: &Usage, id: &str, outcome: &Result<(), String>, now: i64) -> bool {
-    if outcome.is_err() {
+fn record_use(usage: &Usage, id: &str, outcome: &Result<Ran, String>, now: i64) -> bool {
+    if *outcome != Ok(Ran::Done) {
         return false;
     }
     if let Err(error) = usage.record(id, now) {
@@ -766,7 +798,7 @@ mod tests {
 
     fn ids(items: &Items, query: &str) -> Vec<String> {
         items
-            .search(query, NOW, true, |_| true)
+            .search(query, NOW, true, |_| true, |_| None)
             .hits
             .into_iter()
             .map(|hit| hit.id)
@@ -812,7 +844,7 @@ mod tests {
             &["Notes".to_owned()],
             "icon://localhost/1".to_owned(),
         );
-        let json = serde_json::to_value(Hit::of(&item, false, true)).unwrap();
+        let json = serde_json::to_value(Hit::of(&item, false, true, None)).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
@@ -824,7 +856,23 @@ mod tests {
                 "lacksPermission": false,
                 "opens": true,
                 "hasActions": true,
+                "hotkey": null,
             })
+        );
+    }
+
+    #[test]
+    fn gives_the_page_the_hotkey_of_an_item_that_has_one() {
+        let items = sources(vec![fixed("app", &["Slack"]), fixed("command", &["Slack"])]);
+        let hotkey_of = |id: &str| (id == "command:Slack").then(|| "⌥ S".to_owned());
+        let hits = items.search("slack", NOW, true, |_| true, hotkey_of).hits;
+        let hotkeys: Vec<_> = hits
+            .iter()
+            .map(|hit| (hit.id.as_str(), hit.hotkey.as_deref()))
+            .collect();
+        assert_eq!(
+            hotkeys,
+            [("app:Slack", None), ("command:Slack", Some("⌥ S"))]
         );
     }
 
@@ -837,10 +885,11 @@ mod tests {
         };
         for (rank, inside) in [
             (Rank::First, false),
+            (Rank::AsTyped, false),
             (Rank::Inside, true),
             (Rank::FarInside, true),
         ] {
-            let json = serde_json::to_value(Hit::of(&item(rank), false, false)).unwrap();
+            let json = serde_json::to_value(Hit::of(&item(rank), false, false, None)).unwrap();
             assert_eq!(json["place"], "システム設定 › サウンド");
             assert_eq!(json["inside"], inside);
         }
@@ -870,13 +919,13 @@ mod tests {
         );
     }
 
-    fn waited(outcome: Outcome) -> Result<(), String> {
+    fn waited(outcome: Outcome) -> Result<Ran, String> {
         tauri::async_runtime::block_on(outcome.wait())
     }
 
     #[test]
     fn hands_on_a_result_known_at_once() {
-        assert_eq!(waited(Outcome::now(Ok(()))), Ok(()));
+        assert_eq!(waited(Outcome::now(Ok(()))), Ok(Ran::Done));
         assert_eq!(
             waited(Outcome::now(Err("no".to_owned()))),
             Err("no".to_owned())
@@ -891,6 +940,13 @@ mod tests {
             report.send(Err("macOS could not open /a".to_owned()));
         });
         assert_eq!(waited(outcome), Err("macOS could not open /a".to_owned()));
+    }
+
+    #[test]
+    fn tells_a_run_that_came_to_nothing_from_one_that_failed() {
+        let (outcome, report) = Outcome::later();
+        report.send_nothing();
+        assert_eq!(waited(outcome), Ok(Ran::Nothing));
     }
 
     #[test]
@@ -979,11 +1035,11 @@ mod tests {
     #[test]
     fn answers_complete_once_every_source_has_listed_its_items() {
         let listed = sources(vec![fixed("app", &["Safari"]), fixed("clip", &[])]);
-        assert!(listed.search("", NOW, true, |_| true).complete);
-        assert!(listed.search("saf", NOW, true, |_| true).complete);
+        assert!(listed.search("", NOW, true, |_| true, |_| None).complete);
+        assert!(listed.search("saf", NOW, true, |_| true, |_| None).complete);
 
         let starting = sources(vec![fixed("app", &["Safari"]), not_listed_yet("clip")]);
-        let answer = starting.search("", NOW, true, |_| true);
+        let answer = starting.search("", NOW, true, |_| true, |_| None);
         assert!(!answer.complete);
         // What the others have listed is still found.
         assert_eq!(answer.hits.len(), 1);
@@ -1054,7 +1110,7 @@ mod tests {
         };
         let items = sources(vec![Box::new(Apps), Box::new(commands)]);
 
-        let hits = items.search("", NOW, true, |_| true).hits;
+        let hits = items.search("", NOW, true, |_| true, |_| None).hits;
         let mut said: Vec<_> = hits
             .iter()
             .map(|hit| (hit.id.as_str(), hit.opens, hit.has_actions))
@@ -1070,7 +1126,7 @@ mod tests {
     fn says_which_items_lack_a_permission() {
         let items = needing();
         let allowed = |are_given: &dyn Fn(&[Permission]) -> bool| -> Vec<bool> {
-            let hits = items.search("", NOW, true, are_given).hits;
+            let hits = items.search("", NOW, true, are_given, |_| None).hits;
             hits.iter().map(|hit| !hit.lacks_permission).collect()
         };
         assert_eq!(allowed(&|_| false), [false, false, true]);
@@ -1083,16 +1139,16 @@ mod tests {
         let items = needing();
         assert!(!items.is_outdated(|_| true));
 
-        items.search("", NOW, true, |_| false);
+        items.search("", NOW, true, |_| false, |_| None);
         assert!(!items.is_outdated(|_| false));
         assert!(items.is_outdated(only(Permission::ControlApps)));
 
-        items.search("history", NOW, true, |_| true);
+        items.search("history", NOW, true, |_| true, |_| None);
         assert!(!items.is_outdated(|_| true));
         assert!(items.is_outdated(only(Permission::ControlApps)));
 
         // Nothing in it needs any.
-        items.search("settings", NOW, true, |_| true);
+        items.search("settings", NOW, true, |_| true, |_| None);
         assert!(!items.is_outdated(|_| false));
     }
 
@@ -1109,8 +1165,9 @@ mod tests {
     #[test]
     fn answers_what_a_calculation_comes_to_beside_the_items_it_finds() {
         let items = sources(vec![fixed("app", &["2*3 Studio"])]);
-        let answer =
-            |query| serde_json::to_value(items.search(query, NOW, true, |_| true)).unwrap();
+        let answer = |query| {
+            serde_json::to_value(items.search(query, NOW, true, |_| true, |_| None)).unwrap()
+        };
 
         let calculated = answer("2*3");
         assert_eq!(calculated["hits"][0]["name"], "2*3 Studio");
@@ -1132,7 +1189,7 @@ mod tests {
             fixed("app", &["Safari"]),
             joins_later("setting", &["Sound"], 1),
         ]);
-        let answer = items.search("", NOW, true, |_| true);
+        let answer = items.search("", NOW, true, |_| true, |_| None);
         assert!(answer.complete);
         assert_eq!(answer.hits.len(), 1);
     }
@@ -1144,11 +1201,11 @@ mod tests {
             joins_later("setting", &["Sound"], 1),
         ]);
         // Nothing yet, which is not to say that there is nothing.
-        let answer = items.search("sound", NOW, true, |_| true);
+        let answer = items.search("sound", NOW, true, |_| true, |_| None);
         assert!(answer.hits.is_empty());
         assert!(!answer.complete);
 
-        let answer = items.search("sound", NOW, true, |_| true);
+        let answer = items.search("sound", NOW, true, |_| true, |_| None);
         assert_eq!(answer.hits.len(), 1);
         assert!(answer.complete);
     }
@@ -1176,16 +1233,25 @@ mod tests {
         ]);
         items.usage.record("setting:Sound", NOW).unwrap();
         // Nothing typed since Hako started.
-        assert_eq!(items.search("", NOW, false, |_| true).hits.len(), 1);
-        assert_eq!(items.search("", NOW, true, |_| true).hits.len(), 1);
-        assert_eq!(items.search("", NOW, false, |_| true).hits.len(), 2);
+        assert_eq!(
+            items.search("", NOW, false, |_| true, |_| None).hits.len(),
+            1
+        );
+        assert_eq!(
+            items.search("", NOW, true, |_| true, |_| None).hits.len(),
+            1
+        );
+        assert_eq!(
+            items.search("", NOW, false, |_| true, |_| None).hits.len(),
+            2
+        );
         assert_eq!(ids(&items, ""), ["setting:Sound", "app:Safari"]);
     }
 
     #[test]
     fn records_an_item_that_ran() {
         let usage = Usage::default();
-        assert!(record_use(&usage, "command:sleep", &Ok(()), NOW));
+        assert!(record_use(&usage, "command:sleep", &Ok(Ran::Done), NOW));
         assert!(usage.weights(NOW).of("command:sleep") > 0.0);
     }
 
@@ -1199,5 +1265,12 @@ mod tests {
             NOW
         ));
         assert_eq!(usage.weights(NOW).of("app:/Applications/Gone.app"), 0.0);
+    }
+
+    #[test]
+    fn records_nothing_for_an_item_whose_run_came_to_nothing() {
+        let usage = Usage::default();
+        assert!(!record_use(&usage, "window:left", &Ok(Ran::Nothing), NOW));
+        assert_eq!(usage.weights(NOW).of("window:left"), 0.0);
     }
 }
