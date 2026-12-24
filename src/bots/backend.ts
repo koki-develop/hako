@@ -10,14 +10,12 @@ export type Row = {
   id: string;
   name: string;
   mark: number;
-  // The start of the last thing it said, in Markdown.
-  last: string | null;
+  // What it asks, or else the last thing it said, in one line. Empty when there is nothing.
+  says: string;
   unread: boolean;
   atWork: boolean;
   // Whether one of its workers is at work.
   workers: boolean;
-  // What it waits for an answer to.
-  asks: About | null;
 };
 
 export type Tool =
@@ -78,16 +76,6 @@ export type Change =
 
 export type Unread = { file: string; path: string; message: string };
 
-// What a Bot wants to do.
-export type About =
-  | { type: "run" }
-  | { type: "edit" }
-  | { type: "plan" }
-  // To use the tool with this name.
-  | { type: "use"; value: string }
-  // To know this, and maybe more.
-  | { type: "ask"; value: string };
-
 export type ChoiceQuestion = {
   question: string;
   // Whether more than one can be chosen.
@@ -99,7 +87,8 @@ export type Question = {
   id: string;
   // The ID of the item that it is about.
   item: string | null;
-  about: About;
+  // All that it asks, in one sentence.
+  sentence: string;
   // What Claude says that it is for.
   description: string | null;
   shown:
@@ -110,8 +99,9 @@ export type Question = {
     | { type: "choices"; questions: ChoiceQuestion[] };
 };
 
-// What a worker waits for an answer to, which goes to its conversation.
-export type WorkerAsks = { worker: string; title: string; question: Question };
+// What a worker waits for an answer to, which goes to its conversation. The wish is what it
+// wants, after its title.
+export type WorkerAsks = { worker: string; title: string; wish: string; question: Question };
 
 export type Answer =
   | { type: "yes" }

@@ -13,7 +13,6 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { sentence, wish } from "./asks";
 import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Compacted } from "./Compacted";
@@ -224,11 +223,11 @@ export function Conversation({
                 onBack={onBack}
               />
             )}
-            {talk.asking.map(({ worker, title, question }) => (
+            {talk.asking.map(({ worker, title, wish, question }) => (
               <Asking
                 key={question.id}
                 question={question}
-                worker={title}
+                worker={{ title, wish }}
                 order={order}
                 onAnswer={(answer) => onAnswer(worker, question.id, answer)}
                 onBack={onBack}
@@ -238,10 +237,10 @@ export function Conversation({
         )}
       </div>
       <ReadOut text={plain(lastAnswer(talk.items))} />
-      <ReadOut text={question ? sentence(question.about) : ""} />
+      <ReadOut text={question?.sentence ?? ""} />
       <div className="read-out" role="log">
-        {[...talk.asking].reverse().map(({ title, question }) => (
-          <p key={question.id}>{`「${title}」${wish(question.about)}`}</p>
+        {[...talk.asking].reverse().map(({ title, wish, question }) => (
+          <p key={question.id}>{`「${title}」${wish}`}</p>
         ))}
       </div>
     </div>

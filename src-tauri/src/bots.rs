@@ -12,10 +12,13 @@ pub mod conversation;
 pub mod hako_bots;
 mod instructions;
 pub mod login_shell;
+mod markdown;
+mod news;
 pub mod screen;
 pub mod talks;
 mod trash;
 mod waiting;
+mod words;
 
 use std::fs::File;
 use std::io;

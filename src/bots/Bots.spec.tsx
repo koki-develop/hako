@@ -29,11 +29,10 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   id,
   name,
   mark: 0,
-  last: null,
+  says: "",
   unread: false,
   atWork: false,
   workers: false,
-  asks: null,
   ...more,
 });
 const answer = (id: string, text: string): Item => ({
@@ -888,8 +887,8 @@ test("says in the list what each Bot does and whether there is something new", a
   news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { atWork: true }) });
   await settle();
   expect(screen.getByRole("img", { name: "動作中" })).toBeTruthy();
-  const last = "# 見つけた\n`a` です";
-  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { unread: true, last }) });
+  const says = "見つけた a です";
+  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { unread: true, says }) });
   await settle();
   expect(screen.getByRole("img", { name: "未読" })).toBeTruthy();
   expect(screen.getByText("見つけた a です")).toBeTruthy();
@@ -901,7 +900,7 @@ test("does not lose what Rust tells before it answers with the list", async () =
   begin = new Promise((answer) => (resolve = answer)) as unknown as Begin;
   render(<Bots />);
   await settle();
-  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { last: "一言" }) });
+  news.onmessage({ bot: "b", type: "row", value: row("b", "ghasec", { says: "一言" }) });
   resolve(answered);
   await settle();
   expect(screen.getByText("一言")).toBeTruthy();
@@ -919,21 +918,21 @@ test("tells Rust whether the user looks at it", async () => {
 const command: Question = {
   id: "q1",
   item: null,
-  about: { type: "run" },
+  sentence: "このコマンドの実行を許可しますか？",
   description: "push する",
   shown: { type: "code", text: "git push\nls" },
 };
 const plan: Question = {
   id: "q2",
   item: null,
-  about: { type: "plan" },
+  sentence: "この計画で進めますか？",
   description: null,
   shown: { type: "plan", text: "# 計画\n\n1. 読む\n\n```sh\nls\n```" },
 };
 
 async function asks(value: Question) {
   news.onmessage({ bot: "a", type: "now", value: { type: "asks", value } });
-  news.onmessage({ bot: "a", type: "row", value: row("a", "Hako", { asks: value.about }) });
+  news.onmessage({ bot: "a", type: "row", value: row("a", "Hako", { says: value.sentence }) });
   await settle();
 }
 
@@ -1126,7 +1125,7 @@ test("says why the conversation is not shorter, and that it was cleared", async 
 const choices: Question = {
   id: "q3",
   item: "asked",
-  about: { type: "ask", value: "色は？" },
+  sentence: "色は？",
   description: null,
   shown: {
     type: "choices",
@@ -1210,6 +1209,7 @@ test("shows what the workers wait for below all else, each answered on its own",
   const waits = (number: number): WorkerAsks => ({
     worker: `a/w${number}`,
     title: `仕事${number}`,
+    wish: "のワーカーがコマンドの実行の許可を求めています",
     question: { ...command, id: `w${number}` },
   });
   await start();
@@ -1328,7 +1328,7 @@ test("the keys stay in what is written while a worker waits below it", async () 
   news.onmessage({
     bot: "a",
     type: "asking",
-    value: [{ worker: "a/w1", title: "仕事", question }],
+    value: [{ worker: "a/w1", title: "仕事", wish: "", question }],
   });
   await settle();
   free().focus();
