@@ -11,6 +11,8 @@ public final class TestApps {
     private var staying: [String] = []
     /// The app that each helper is inside.
     private var helped: [String: String] = [:]
+    /// Where in the home folder the apps are that are not in ~/Applications.
+    private var elsewhere: [String: String] = [:]
 
     public init() throws {
         markers = FileManager.default.temporaryDirectory
@@ -24,7 +26,7 @@ public final class TestApps {
             return place(of: helped).appending(path: "Contents/Library/LoginItems/\(name).app")
         }
         return FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Applications/\(name).app")
+            .appending(path: elsewhere[name] ?? "Applications/\(name).app")
     }
 
     /// The thirty apps of a list longer than the launcher shows at once. They
@@ -100,12 +102,15 @@ public final class TestApps {
 
     /// Makes an app that runs until it is asked to quit, as the apps of people do. One that
     /// `asks` has a question first, as an app with something unsaved has, and Enter
-    /// answers it. A helper goes inside an app that was made before.
+    /// answers it. A helper goes inside an app that was made before, and one with a `place`
+    /// there in the home folder.
     public func makeOneThatQuits(
-        _ name: String, identifier: String, asks: Bool = false, helping app: String? = nil
+        _ name: String, identifier: String, asks: Bool = false, helping app: String? = nil,
+        at place: String? = nil
     ) throws {
         helped[name] = app
-        let bundle = place(of: name)
+        elsewhere[name] = place
+        let bundle = self.place(of: name)
         bundles.append(bundle)
         staying.append(name)
         try FileManager.default.createDirectory(
@@ -128,7 +133,7 @@ public final class TestApps {
         for (key, value) in ["CFBundleIdentifier": identifier, "CFBundleName": name] {
             try run("/usr/bin/plutil", ["-replace", key, "-string", value, plist])
         }
-        for signed in [bundle] + (app.map { [place(of: $0)] } ?? []) {
+        for signed in [bundle] + (app.map { [self.place(of: $0)] } ?? []) {
             try run("/usr/bin/codesign", ["--force", "--sign", "-", signed.path])
         }
     }

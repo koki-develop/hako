@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::scan;
+use super::{running, scan};
 use crate::hotkey;
 use crate::items::{self, Action, Item};
 use crate::launcher::{self, Screen, WINDOW_LABEL};
@@ -420,15 +420,12 @@ impl Registry for Installed {
     }
 }
 
-/// The processes of the app and of the apps in it. Called on the main thread.
+/// The processes of the app, and then of its helpers. Called on the main thread.
 fn processes(app: &Path) -> Vec<i32> {
-    let mut processes = super::running_as(app);
-    let inside = super::platform::running().into_iter().filter(|process| {
-        let place = process.place.as_deref();
-        place.is_some_and(|place| place != app && place.starts_with(app))
-    });
-    processes.extend(inside.map(|process| process.id));
-    processes
+    let running = super::platform::running();
+    let mut processes = super::running_as(app, &running);
+    processes.extend(running::helpers(app, &processes, &running));
+    running::ids(&processes)
 }
 
 /// How often it is looked whether an app came to the front.

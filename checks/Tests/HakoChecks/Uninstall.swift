@@ -95,6 +95,41 @@ extension Checks {
             }
         }
 
+        /// As Discord is: the one people open starts another, which it keeps with its files.
+        @Test("an app that runs from its own folder quits, and goes with that folder")
+        func runsFromItsFolder() async throws {
+            let library = try TestLibrary()
+            defer { library.removeAll() }
+            try FinderPermission.give()
+
+            try await withTestApps(TestApps.init) { apps in
+                try library.make(Self.byName)
+                try apps.make("Obsidian", identifier: Self.identifier)
+                try apps.register("Obsidian")
+                try apps.makeOneThatQuits(
+                    "HakoKept", identifier: Self.identifier,
+                    at: "Library/\(Self.byName)/app-1.0/Obsidian.app")
+                try apps.makeOneThatQuits(
+                    "HakoHelper", identifier: "\(Self.identifier).helper", helping: "HakoKept")
+                try await apps.start("HakoHelper")
+                try await apps.start("HakoKept", inFront: true)
+                try await withHako(japanese, start: Self.start) { hako in
+                    _ = try await showAgain(hako)
+                    try await openFiles(hako)
+                    let words = Accessibility.words(in: hako)
+                    try check(words.contains("obsidian"), "its folder is listed (read: \(words))")
+                    try await pause(.seconds(1))
+                    try await Keyboard.press(.enter)
+                    try await wait(for: "the app and its folder go", in: hako) {
+                        !apps.isThere("Obsidian") && !library.has(Self.byName)
+                    }
+                    try check(
+                        !apps.isRunning("HakoKept") && !apps.isRunning("HakoHelper"),
+                        "the one in the folder and its helper were quit")
+                }
+            }
+        }
+
         /// The settings go on listing an app that is gone while it has a hotkey.
         @Test("the hotkey of an app goes with it")
         func takesTheHotkey() async throws {

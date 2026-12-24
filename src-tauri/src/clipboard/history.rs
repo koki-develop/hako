@@ -616,7 +616,8 @@ mod tests {
     use crate::clipboard::convert::Converted;
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
-    use crate::testing::Folder;
+    use crate::store;
+    use crate::testing::{Folder, initialize_sqlite_slowly};
 
     /// Some time in December 2026.
     const NOW: i64 = 1_797_000_000_000;
@@ -695,7 +696,9 @@ mod tests {
 
     #[test]
     fn the_migrations_are_valid() {
-        Migrations::from_slice(MIGRATIONS).validate().unwrap();
+        Migrations::from_slice(MIGRATIONS)
+            .to_latest(&mut store::connect(store::IN_MEMORY).unwrap())
+            .unwrap();
     }
 
     #[test]
@@ -1350,7 +1353,7 @@ mod tests {
 
     /// Another connection to the history of [`encrypted`].
     fn connect(folder: &Folder) -> Connection {
-        let connection = Connection::open(folder.join(FILE_NAME)).unwrap();
+        let connection = store::connect(folder.join(FILE_NAME)).unwrap();
         configure(&connection, Some(&key(1))).unwrap();
         connection
     }
@@ -1562,5 +1565,45 @@ mod tests {
         for _ in 0..80 {
             end_while_it_keeps(true, |status| status.signal() == Some(libc::SIGTERM));
         }
+    }
+
+    /// Has [`plays_a_hako_that_opens_its_databases_at_once`] do so, in this folder.
+    const OPENS_IN: &str = "HAKO_TEST_OPENS_IN";
+
+    /// Not a test: the test below starts this one again as another process.
+    #[test]
+    fn plays_a_hako_that_opens_its_databases_at_once() {
+        let Some(folder) = std::env::var_os(OPENS_IN).map(PathBuf::from) else {
+            return;
+        };
+        let (sender, begun) = channel();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                initialize_sqlite_slowly(sender);
+                Store::open(&folder.join(store::FILE_NAME), Ok).unwrap();
+            });
+            begun.recv().unwrap();
+            let history = History::open(&folder.join("clipboard"), &keychain_with(1), NOW).unwrap();
+            add(&history, NOW, "a cat");
+            assert_eq!(texts(&history, NOW), ["a cat"]);
+        });
+    }
+
+    /// SQLCipher refuses the key while another thread opens the first database of
+    /// the process.
+    #[test]
+    fn keeps_what_was_copied_while_another_database_is_opened() {
+        let folder = Folder::new();
+        let ended = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "clipboard::history::tests::plays_a_hako_that_opens_its_databases_at_once",
+            ])
+            .env(OPENS_IN, folder.path())
+            .output()
+            .unwrap();
+
+        assert!(ended.status.success(), "{ended:?}");
+        assert!(folder.join("clipboard").join(FILE_NAME).exists());
     }
 }
