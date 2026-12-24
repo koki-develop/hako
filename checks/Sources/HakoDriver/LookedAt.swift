@@ -2,7 +2,7 @@ import Foundation
 
 /// Only to look at the window: some Bots that were talked to.
 public struct LookedAt {
-    public struct Talk {
+    public struct Talk: Sendable {
         let name: String
         let said: [(String, String)]
         public init(_ name: String, _ said: [(String, String)]) {
