@@ -15,6 +15,7 @@ mod keeper;
 mod kind;
 mod message;
 mod on_the_way;
+pub mod period;
 mod pictures;
 mod platform;
 mod put;
@@ -203,8 +204,8 @@ fn lock(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
 
 /// Opens the history in Hako's data folder. It reads the whole file, which
 /// takes a second or two when much was copied, so not on the main thread.
-fn open(data_folder: &Path, now: i64) -> Result<History, String> {
-    History::open(&data_folder.join(FOLDER), &TeamKeychain::HISTORY, now)
+fn open(data_folder: &Path, since: i64) -> Result<History, String> {
+    History::open(&data_folder.join(FOLDER), &TeamKeychain::HISTORY, since)
 }
 
 /// Records whether macOS lets Hako read what is copied. Called on the main

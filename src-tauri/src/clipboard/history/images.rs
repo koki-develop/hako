@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::files::{Key, Sealed, unseal};
-use super::{Clip, Digest, History, KEPT, add_clip, begin, same_as, was_copied_again};
+use super::{Clip, Digest, History, add_clip, begin, same_as, was_copied_again};
 use crate::clipboard::convert::Converted;
 use crate::clipboard::image::{About, Image, PNG};
 use crate::store::Failure;
@@ -77,7 +77,7 @@ impl History {
 
     /// The images of all that [`list`](History::list) gives, by the number of the
     /// clip.
-    pub fn list_images(&self, now: i64) -> Result<HashMap<i64, Vec<Stored>>, Failure> {
+    pub fn list_images(&self, since: i64) -> Result<HashMap<i64, Vec<Stored>>, Failure> {
         let mut images: HashMap<i64, Vec<Stored>> = HashMap::new();
         for image in self
             .store
@@ -87,7 +87,7 @@ impl History {
                 FROM clip_images JOIN clips ON clips.id = clip
                 WHERE copied_at >= ?1 ORDER BY clip_images.id",
             )?
-            .query_map([now - KEPT], |row| Ok((row.get(5)?, stored(row)?)))?
+            .query_map([since], |row| Ok((row.get(5)?, stored(row)?)))?
         {
             let (clip, image) = image?;
             images.entry(clip).or_default().push(image);
@@ -296,13 +296,16 @@ mod tests {
     /// Some time in December 2026.
     const NOW: i64 = 1_797_000_000_000;
 
+    /// What was copied before is too old.
+    const SINCE: i64 = NOW - 2_592_000_000;
+
     fn open(folder: &Folder) -> History {
-        History::open(folder.path(), &Memory::default(), NOW).unwrap()
+        History::open(folder.path(), &Memory::default(), SINCE).unwrap()
     }
 
     /// Not encrypted, so that what is left in the file can be found.
     fn open_in_the_clear(folder: &Folder) -> History {
-        History::try_open(&folder.join(FILE_NAME), None, NOW).unwrap()
+        History::try_open(&folder.join(FILE_NAME), None, SINCE).unwrap()
     }
 
     fn clip(copied_at: i64) -> Clip {
@@ -379,7 +382,7 @@ mod tests {
     fn keeps_the_images_copied_at_once_as_they_are_for_the_next_run() {
         let folder = Folder::new();
         let keychain = Memory::default();
-        let open = || History::open(folder.path(), &keychain, NOW).unwrap();
+        let open = || History::open(folder.path(), &keychain, SINCE).unwrap();
         let images = [
             png("one"),
             image(TIFF, 5, 6, "two"),
@@ -393,7 +396,7 @@ mod tests {
 
         let history = open();
 
-        assert_eq!(history.list(NOW).unwrap(), [(id, clip(NOW))]);
+        assert_eq!(history.list(SINCE).unwrap(), [(id, clip(NOW))]);
         assert_eq!(read(&history, id), images);
         let about: Vec<_> = history
             .images(id)
@@ -408,11 +411,11 @@ mod tests {
     fn lists_the_images_of_each_clip_with_their_size() {
         let folder = Folder::new();
         let history = open(&folder);
-        keep(&history, NOW - KEPT - 1, &[&png("too old")]);
+        keep(&history, SINCE - 1, &[&png("too old")]);
         let two = keep(&history, NOW, &[&png("one"), &image(TIFF, 5, 6, "two")]);
         let one = keep(&history, NOW, &[&png("three")]);
 
-        let listed = history.list_images(NOW).unwrap();
+        let listed = history.list_images(SINCE).unwrap();
 
         let expected = [two, one].map(|clip| (clip, history.images(clip).unwrap()));
         assert_eq!(listed, HashMap::from(expected));
@@ -422,7 +425,7 @@ mod tests {
         history
             .converted(listed[&one][0].id, converted("small", None))
             .unwrap();
-        assert!(history.list_images(NOW).unwrap()[&one][0].has_small);
+        assert!(history.list_images(SINCE).unwrap()[&one][0].has_small);
         assert!(history.images(one).unwrap()[0].has_small);
     }
 
@@ -458,7 +461,7 @@ mod tests {
         assert!(holds(&path, &key) && holds(&path, &small_key.unwrap()));
 
         history.delete(deleted).unwrap();
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
 
         assert!(!holds(&path, &key) && !holds(&path, &small_key.unwrap()));
         assert_eq!(files(&folder), [""; 0]);
@@ -490,7 +493,7 @@ mod tests {
         }
         // Replacing alone leaves some: were it not so, this would show nothing.
         assert!(left() > 0);
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
 
         assert_eq!(left(), 0);
         let now = files(&folder);
@@ -517,7 +520,7 @@ mod tests {
         assert_eq!(keep(&history, NOW, &[&cat]), id);
 
         assert_eq!(
-            history.list(NOW).unwrap(),
+            history.list(SINCE).unwrap(),
             [(id, clip(NOW)), (other, clip(NOW - 1))]
         );
         assert_eq!(files(&folder), before);
@@ -530,7 +533,7 @@ mod tests {
     fn deletes_the_files_of_what_is_gone_and_no_other() {
         let folder = Folder::new();
         let history = open(&folder);
-        let old = keep(&history, NOW - KEPT, &[&png("old")]);
+        let old = keep(&history, SINCE, &[&png("old")]);
         let deleted = keep(&history, NOW - 1, &[&png("deleted"), &png("too")]);
         let kept = keep(&history, NOW, &[&png("kept")]);
         assert_eq!(files(&folder).len(), 4);
@@ -539,7 +542,7 @@ mod tests {
         assert_eq!(files(&folder).len(), 2);
         assert_eq!(read(&history, old), [png("old")]);
 
-        history.tidy(NOW + 1).unwrap();
+        history.tidy(SINCE + 1).unwrap();
         assert_eq!(files(&folder).len(), 1);
         assert_eq!(read(&history, kept), [png("kept")]);
     }
@@ -574,7 +577,7 @@ mod tests {
         let id = only(&history, clip);
         let deletes: [Box<dyn FnOnce() + Send>; 2] = [
             Box::new(move || running.clean()),
-            Box::new(move || drop(History::try_open(&path, None, NOW).unwrap())),
+            Box::new(move || drop(History::try_open(&path, None, SINCE).unwrap())),
         ];
         for deletes in deletes {
             let (written, wait_for_it) = channel();
@@ -639,11 +642,11 @@ mod tests {
             ..image(PNG, 6000, 4000, "")
         };
         let small = image(PNG, 1, 1, "a dot");
-        let history = History::open(folder.path(), &keys, NOW).unwrap();
+        let history = History::open(folder.path(), &keys, SINCE).unwrap();
         let clip = keep(&history, NOW, &[&large, &small]);
         drop(history);
 
-        let history = History::open(folder.path(), &keys, NOW).unwrap();
+        let history = History::open(folder.path(), &keys, SINCE).unwrap();
 
         assert!(read(&history, clip) == [large, small]);
     }
@@ -660,13 +663,13 @@ mod tests {
             .unwrap();
         drop(history);
 
-        assert!(History::try_open(&folder.join(FILE_NAME), None, NOW).is_err());
+        assert!(History::try_open(&folder.join(FILE_NAME), None, SINCE).is_err());
         assert_eq!(files(&folder), before);
         let refuses = Memory {
             refuses_to_read: true,
             ..Memory::default()
         };
-        assert!(History::open(folder.path(), &refuses, NOW).is_err());
+        assert!(History::open(folder.path(), &refuses, SINCE).is_err());
         assert_eq!(files(&folder), before);
     }
 
@@ -686,7 +689,7 @@ mod tests {
         assert!(history.keep_images(&clip(NOW), images).is_err());
 
         assert_eq!(files(&folder), [""; 0]);
-        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.list(SINCE).unwrap().is_empty());
         let next = keep(&history, NOW, &[&png("next")]);
         assert_eq!(read(&history, next), [png("next")]);
     }

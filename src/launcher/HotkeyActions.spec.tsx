@@ -37,6 +37,9 @@ beforeEach(() => {
           icon: `icon://localhost/${name}`,
           place: null,
           inside: false,
+          lacksPermission: false,
+          opens: true,
+          hasActions: true,
         }));
         return { hits, complete: true, calculation: { state: "other" } };
       }
@@ -82,8 +85,9 @@ async function openActions(steps = 0) {
   await press(COMMAND_K);
 }
 
-// Goes to the hotkey, which comes after the two that quit the app.
+// Goes to the hotkey, which comes after opening the app and the two that quit it.
 async function choose() {
+  await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
   await press({ key: "Enter" });
@@ -113,25 +117,26 @@ const isApart = () =>
 test("the hotkey of an app comes between quitting it and uninstalling it, by what there is to do", async () => {
   await start();
   await openActions();
-  expect(items()).toEqual(["終了", "強制終了", "ホットキーを設定…", "アンインストール…"]);
-  expect(isApart()).toEqual([false, false, true, true]);
+  expect(items()).toEqual(["開く↵", "終了", "強制終了", "ホットキーを設定…", "アンインストール…"]);
+  expect(isApart()).toEqual([false, false, false, true, true]);
   await press({ key: "Escape" });
   await openActions(1);
-  expect(items()).toEqual(["終了", "強制終了", "ホットキーを変更…", "アンインストール…"]);
+  expect(items()).toEqual(["開く↵", "終了", "強制終了", "ホットキーを変更…", "アンインストール…"]);
 });
 
-test("an app that does not run can have one too, with nothing before it", async () => {
+test("an app that does not run can have one too", async () => {
   actions = ["uninstall"];
   await start();
   await openActions();
-  expect(items()).toEqual(["ホットキーを設定…", "アンインストール…"]);
-  expect(isApart()).toEqual([false, true]);
+  expect(items()).toEqual(["開く↵", "ホットキーを設定…", "アンインストール…"]);
+  expect(isApart()).toEqual([false, true, true]);
 });
 
 test("no hotkey is chosen while the files of the app are looked for to uninstall it", async () => {
   actions = ["uninstall"];
   await start();
   await openActions();
+  await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
   await press({ key: "Enter" });
   await press({ key: "ArrowUp" });
@@ -250,7 +255,7 @@ test.each<How>(["stopped", "refused"])("%s, it goes back to the actions", async 
   await choose();
   await end(how);
   expect(dialog()).toBeNull();
-  expect(items()).toHaveLength(4);
+  expect(items()).toHaveLength(5);
   expect(document.activeElement?.textContent).toBe("ホットキーを設定…");
 });
 
@@ -290,7 +295,7 @@ test.each<How>(["left", "chosen"])(
     await openActions();
     await before(how);
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(items()).toHaveLength(4);
+    expect(items()).toHaveLength(5);
   },
 );
 
@@ -303,15 +308,16 @@ test("hidden while the hotkey is shown, the next actions stay open", async () =>
   await act(() => emit("launcher-shown"));
   await openActions();
   await act(() => vi.advanceTimersByTimeAsync(2000));
-  expect(items()).toHaveLength(4);
+  expect(items()).toHaveLength(5);
 });
 
-test("the window is sized to what is shown at each step", async () => {
+test("at each step the launcher stays as it is, with room below for what is shown", async () => {
   await start();
-  const heights = { menu: 248, dialog: 203, used: 275 };
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => {
-    const height = menu() ? heights.menu : used() ? heights.used : dialog() ? heights.dialog : 147;
-    return DOMRect.fromRect({ width: 720, height });
+  const heights = { menu: 204, dialog: 82, used: 154 };
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (!this.classList.contains("actions")) return DOMRect.fromRect({ width: 750, height: 185 });
+    const height = menu() ? heights.menu : used() ? heights.used : heights.dialog;
+    return DOMRect.fromRect({ y: 185 + 8, width: 268, height });
   });
   calls = [];
   await openActions();
@@ -319,6 +325,7 @@ test("the window is sized to what is shown at each step", async () => {
   refuse(usedBySafari);
   await end("chosen");
   await act(() => vi.advanceTimersByTimeAsync(1000));
-  expect(callsOf("resize_launcher").map(({ height }) => height)).toEqual([248, 203, 275, 203, 147]);
+  const room = (below: number) => ({ height: 185, below });
+  expect(callsOf("resize_launcher")).toEqual([213, 91, 163, 91, 0].map(room));
   vi.restoreAllMocks();
 });

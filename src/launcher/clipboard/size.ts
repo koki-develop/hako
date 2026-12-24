@@ -5,7 +5,7 @@ import type { Picture } from "../backend";
 export type Size = { width: number; height: number };
 
 // The room for it, which is what style.css leaves inside `.whole`.
-export const ROOM: Size = { width: 394, height: 262 };
+export const ROOM: Size = { width: 394, height: 252 };
 // An image whose shorter side would be shorter than this to fit, such as a
 // screenshot of a long page, says nothing that small.
 const THIN = 80;

@@ -1,6 +1,7 @@
-//! What was copied, kept for 30 days in a file of its own: `history.db`, in
-//! the folder `clipboard` of Hako's data folder. Passwords are copied too, so
-//! the file is encrypted (`key.rs`), and what was deleted is not left in it.
+//! What was copied, kept for as long as the user chose (`period.rs`) in a file of
+//! its own: `history.db`, in the folder `clipboard` of Hako's data folder.
+//! Passwords are copied too, so the file is encrypted (`key.rs`), and what was
+//! deleted is not left in it.
 //! The images are in files beside it (`images.rs`). No Tauri types.
 //!
 //! SQLite leaves what it deletes in the file, even where it writes zeros over
@@ -36,9 +37,6 @@ const FILE_NAME: &str = "history.db";
 
 /// The name of the folder of the images, beside it.
 const IMAGES: &str = "images";
-
-/// How long what was copied is kept, in milliseconds: 30 days.
-const KEPT: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Every change to the tables, oldest first, as in `store.rs`.
 const MIGRATIONS: &[M<'static>] = &[
@@ -209,22 +207,22 @@ pub struct History {
 
 impl History {
     /// Opens the history in `folder` with the key in `keychain`, making what
-    /// is not there. What is older than 30 days at `now`, and what was deleted
-    /// before, is no longer in the file then.
+    /// is not there. What was copied before `since`, and what was deleted before,
+    /// is no longer in the file then.
     ///
     /// A file that is damaged, or that the key does not open, is deleted with
     /// all that is in the folder, and a new one is made: nobody can read it,
     /// and what was copied is not to be left lying about. A file made by a
     /// newer Hako is left as it is, and so is one that cannot be opened for
     /// any other reason, such as a keychain that refuses to give the key.
-    pub fn open(folder: &Path, keychain: &impl Keychain, now: i64) -> Result<History, String> {
+    pub fn open(folder: &Path, keychain: &impl Keychain, since: i64) -> Result<History, String> {
         let key = key::read_or_make(keychain)?;
         let path = folder.join(FILE_NAME);
         open_or_start_again(
             &path,
             || {
                 make_folder(folder).map_err(Failure::Other)?;
-                History::try_open(&path, Some(&key), now)
+                History::try_open(&path, Some(&key), since)
             },
             || {
                 std::fs::remove_dir_all(folder)
@@ -235,7 +233,7 @@ impl History {
 
     /// Without a key the file is not encrypted, which only the tests that look
     /// for what is left in it want.
-    fn try_open(path: &Path, key: Option<&Key>, now: i64) -> Result<History, Failure> {
+    fn try_open(path: &Path, key: Option<&Key>, since: i64) -> Result<History, Failure> {
         let store = Store::try_open(path, &Migrations::from_slice(MIGRATIONS), |connection| {
             configure(connection, key)
         })?;
@@ -247,7 +245,7 @@ impl History {
         // First, as it reads the whole file, and says when a part is damaged.
         // Deleting what is in such a part fails as if memory had run out.
         history.make_file_again()?;
-        history.tidy(now)?;
+        history.tidy(since)?;
         // Hako may have stopped before it did.
         history.clean();
         Ok(history)
@@ -351,9 +349,8 @@ impl History {
         Ok(())
     }
 
-    /// What was copied in the 30 days before `now`, with its number, the
-    /// latest first.
-    pub fn list(&self, now: i64) -> Result<Vec<(i64, Clip)>, Failure> {
+    /// What was copied `since` then, with its number, the latest first.
+    pub fn list(&self, since: i64) -> Result<Vec<(i64, Clip)>, Failure> {
         Ok(self
             .store
             .connection()
@@ -361,7 +358,7 @@ impl History {
                 "SELECT id, kind, copied_at, source_app, text FROM clips
                 WHERE copied_at >= ?1 ORDER BY copied_at DESC, id DESC",
             )?
-            .query_map([now - KEPT], |row| {
+            .query_map([since], |row| {
                 Ok((
                     row.get(0)?,
                     Clip {
@@ -377,7 +374,7 @@ impl History {
 
     /// Where the files were when they were copied, of all that
     /// [`list`](History::list) gives, by the number of the clip.
-    pub fn list_places(&self, now: i64) -> Result<HashMap<i64, Vec<String>>, Failure> {
+    pub fn list_places(&self, since: i64) -> Result<HashMap<i64, Vec<String>>, Failure> {
         let mut places: HashMap<i64, Vec<String>> = HashMap::new();
         for place in self
             .store
@@ -389,7 +386,7 @@ impl History {
                 FROM clips CROSS JOIN clip_contents ON clip = clips.id
                 WHERE kind = 'files' AND copied_at >= ?1 AND type = ?2 ORDER BY item",
             )?
-            .query_map(params![now - KEPT, read::FILE], |row| {
+            .query_map(params![since, read::FILE], |row| {
                 Ok((row.get(0)?, row.get::<_, Vec<u8>>(1)?))
             })?
         {
@@ -433,10 +430,24 @@ impl History {
         self.left_over.load(Ordering::Relaxed)
     }
 
-    /// Deletes what is older than 30 days at `now`, and makes the file again
-    /// when something was deleted since the last time.
-    pub fn tidy(&self, now: i64) -> Result<(), Failure> {
-        self.delete_where("copied_at < ?1", [now - KEPT])?;
+    /// How many clips were copied from `since` on, but before `until`.
+    pub fn count(&self, since: i64, until: i64) -> Result<usize, Failure> {
+        Ok(self.store.connection().query_row(
+            "SELECT count(*) FROM clips WHERE copied_at >= ?1 AND copied_at < ?2",
+            [since, until],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Deletes what was copied before `since`, as [`delete`](History::delete) does.
+    pub fn delete_before(&self, since: i64) -> Result<(), Failure> {
+        self.delete_where("copied_at < ?1", [since])
+    }
+
+    /// Deletes what was copied before `since`, and makes the file again when
+    /// something was deleted since the last time.
+    pub fn tidy(&self, since: i64) -> Result<(), Failure> {
+        self.delete_before(since)?;
         if self.has_left_over() {
             self.make_file_again()?;
         }
@@ -605,24 +616,27 @@ fn configure(connection: &Connection, key: Option<&Key>) -> rusqlite::Result<()>
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::process::ExitStatusExt;
     use std::path::PathBuf;
-    use std::process::Command;
+    use std::process::{Command, ExitStatus};
     use std::sync::mpsc::channel;
     use std::thread;
+    use std::time::Duration;
 
     use super::key::testing::Memory;
     use super::*;
     use crate::clipboard::convert::Converted;
     use crate::clipboard::image::TIFF;
     use crate::clipboard::image::testing::image;
+    use crate::clipboard::period::Period;
     use crate::store;
     use crate::testing::{Folder, initialize_sqlite_slowly};
 
     /// Some time in December 2026.
     const NOW: i64 = 1_797_000_000_000;
 
-    /// 30 days in milliseconds.
-    const MONTH: i64 = 2_592_000_000;
+    /// What was copied before is too old.
+    const SINCE: i64 = NOW - 2_592_000_000;
 
     fn key(byte: u8) -> Key {
         Key::from_bytes(&[byte; 32]).ok().unwrap()
@@ -667,9 +681,9 @@ mod tests {
         keep(history, &clip, &contents)
     }
 
-    fn texts(history: &History, now: i64) -> Vec<String> {
+    fn texts(history: &History, since: i64) -> Vec<String> {
         history
-            .list(now)
+            .list(since)
             .unwrap()
             .into_iter()
             .map(|(_, clip)| clip.text)
@@ -705,8 +719,8 @@ mod tests {
         let folder = Folder::new();
         let path = folder.join("clipboard");
         let keychain = Memory::default();
-        let open = || History::open(&path, &keychain, NOW).unwrap();
-        assert!(open().list(NOW).unwrap().is_empty());
+        let open = || History::open(&path, &keychain, SINCE).unwrap();
+        assert!(open().list(SINCE).unwrap().is_empty());
         let history = open();
         add(&history, NOW - 1, "second");
         add(&history, NOW - 2, "first");
@@ -717,18 +731,18 @@ mod tests {
         let history = open();
 
         assert_eq!(
-            texts(&history, NOW),
+            texts(&history, SINCE),
             ["at the same time", "third", "second", "first"]
         );
         let (clip, contents) = text(NOW, "at the same time");
-        assert_eq!(history.list(NOW).unwrap()[0], (last, clip));
+        assert_eq!(history.list(SINCE).unwrap()[0], (last, clip));
         assert_eq!(history.contents(last).unwrap(), contents);
     }
 
     #[test]
     fn keeps_every_format_of_a_text_and_every_file_copied_at_once() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let styled = vec![
             content(0, "public.rtf", b"{\\rtf1 \\b Hako}"),
             content(0, "public.html", b"<b>Hako</b>"),
@@ -750,7 +764,7 @@ mod tests {
 
         assert_eq!(history.contents(styled_id).unwrap(), styled);
         assert_eq!(history.contents(files_id).unwrap(), files);
-        assert_eq!(history.list(NOW).unwrap()[0].1, files_clip);
+        assert_eq!(history.list(SINCE).unwrap()[0].1, files_clip);
     }
 
     fn copied(contents: Vec<Content>, copied_at: i64) -> (Clip, Vec<Content>) {
@@ -768,7 +782,7 @@ mod tests {
     #[test]
     fn what_is_copied_again_moves_to_the_top_and_keeps_where_it_is_from() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let (first, contents) = copied(vec![plain(), html("<b>Hako</b>")], NOW - 2);
         let id = keep(&history, &first, &contents);
         add(&history, NOW - 1, "another");
@@ -780,19 +794,19 @@ mod tests {
         };
         assert_eq!(keep(&history, &again, &contents), id);
 
-        assert_eq!(texts(&history, NOW), ["Hako", "another"]);
+        assert_eq!(texts(&history, SINCE), ["Hako", "another"]);
         let moved = Clip {
             copied_at: NOW,
             ..first
         };
-        assert_eq!(history.list(NOW).unwrap()[0], (id, moved));
+        assert_eq!(history.list(SINCE).unwrap()[0], (id, moved));
         assert_eq!(history.contents(id).unwrap(), contents);
     }
 
     #[test]
     fn the_same_text_with_other_styles_is_another_clip() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         for contents in [
             vec![plain()],
             vec![plain(), html("<a href='/a'>Hako</a>")],
@@ -801,13 +815,13 @@ mod tests {
             keep(&history, &text(NOW, "Hako").0, &contents);
         }
 
-        assert_eq!(texts(&history, NOW), ["Hako", "Hako", "Hako"]);
+        assert_eq!(texts(&history, SINCE), ["Hako", "Hako", "Hako"]);
     }
 
     #[test]
     fn tells_a_text_with_styles_from_one_without() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let clip = text(NOW, "Hako").0;
         let alone = keep(&history, &clip, &[plain()]);
         let styled = keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
@@ -826,7 +840,7 @@ mod tests {
     #[test]
     fn a_whole_clip_takes_the_place_of_the_part_of_it_that_came_before() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let keep = |contents: &[Content], copied_at, whole| {
             let digest = Digest::of(Kind::Text, contents);
             let clip = text(copied_at, "Hako").0;
@@ -841,7 +855,7 @@ mod tests {
 
         assert_eq!(history.contents(part).unwrap(), whole);
         let ids = |history: &History| -> Vec<i64> {
-            let list = history.list(NOW).unwrap();
+            let list = history.list(SINCE).unwrap();
             list.into_iter().map(|(id, _)| id).collect()
         };
         assert_eq!(ids(&history), [part, other]);
@@ -871,7 +885,7 @@ mod tests {
             vec![(&whole[..], true), (&whole[..1], false), (&whole[..], true)],
         ] {
             let folder = Folder::new();
-            let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+            let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
             for (time, (contents, whole)) in (NOW - 9..).zip(&copies) {
                 let clip = Clip {
                     source_app: Some(format!("app {}", time - (NOW - 9))),
@@ -881,7 +895,7 @@ mod tests {
                 history.keep(&clip, contents, digest, *whole).unwrap();
             }
 
-            let list = history.list(NOW).unwrap();
+            let list = history.list(SINCE).unwrap();
             assert_eq!(list.len(), 1, "{copies:?}");
             assert_eq!(list[0].1.source_app.as_deref(), Some("app 0"));
             assert_eq!(
@@ -895,11 +909,11 @@ mod tests {
     fn nothing_is_left_of_a_part_that_came_after_the_whole_clip() {
         let folder = Folder::new();
         let path = folder.join(FILE_NAME);
-        let history = History::try_open(&path, None, NOW).unwrap();
+        let history = History::try_open(&path, None, SINCE).unwrap();
         let clip = text(NOW, "Hako").0;
         let whole = [plain(), html("<b>Hako</b>")];
         keep(&history, &clip, &whole);
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
         let part = Clip {
             source_app: Some("the app of the part".to_owned()),
             ..text(NOW, "Hako").0
@@ -909,7 +923,7 @@ mod tests {
         assert!(holds(&path, "the app of the part"));
 
         keep(&history, &clip, &whole);
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
 
         assert!(!holds(&path, "the app of the part"));
     }
@@ -918,7 +932,7 @@ mod tests {
     #[test]
     fn what_a_web_app_copies_for_itself_does_not_keep_a_part() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let own = |data: &str| content(0, read::OF_WEB_APPS[0], data.as_bytes());
         let clip = text(NOW, "Hako").0;
         let part = [plain(), own("1")];
@@ -927,13 +941,13 @@ mod tests {
 
         keep(&history, &clip, &[plain(), html("<b>Hako</b>"), own("2")]);
 
-        assert_eq!(texts(&history, NOW), ["Hako"]);
+        assert_eq!(texts(&history, SINCE), ["Hako"]);
     }
 
     #[test]
     fn a_whole_clip_of_two_items_takes_the_place_of_the_first_alone() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let second = content(1, "public.utf8-plain-text", b"two");
         let part = [plain()];
         let digest = Digest::of(Kind::Text, &part);
@@ -943,13 +957,13 @@ mod tests {
 
         keep(&history, &text(NOW, "Hako\ntwo").0, &[plain(), second]);
 
-        assert_eq!(texts(&history, NOW), ["Hako\ntwo"]);
+        assert_eq!(texts(&history, SINCE), ["Hako\ntwo"]);
     }
 
     #[test]
     fn the_same_clip_read_in_another_order_is_the_same() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let clip = text(NOW, "Hako").0;
 
         let id = keep(&history, &clip, &[plain(), html("<b>Hako</b>")]);
@@ -963,7 +977,7 @@ mod tests {
     fn a_whole_clip_brings_all_of_its_own_and_leaves_nothing_of_the_part() {
         let folder = Folder::new();
         let path = folder.join(FILE_NAME);
-        let history = History::try_open(&path, None, NOW).unwrap();
+        let history = History::try_open(&path, None, SINCE).unwrap();
         let clip = text(NOW, "Hako").0;
         let digest = Digest::of(Kind::Text, &[plain()]);
         let with = |own: &str| [plain(), content(0, "of a web app", own.as_bytes())];
@@ -974,7 +988,7 @@ mod tests {
         history
             .keep(&clip, &with("the new blocks"), digest, true)
             .unwrap();
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
 
         assert_eq!(history.contents(id).unwrap(), with("the new blocks"));
         assert!(holds(&path, "the new blocks"));
@@ -984,7 +998,7 @@ mod tests {
     #[test]
     fn a_clip_that_comes_whole_the_second_time_is_whole() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let (clip, contents) = copied(vec![plain()], NOW);
         let digest = Digest::of(Kind::Text, &contents);
         let id = history.keep(&clip, &contents, digest, false).unwrap();
@@ -999,7 +1013,7 @@ mod tests {
     #[test]
     fn lists_where_the_files_of_each_clip_were() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let copy = |copied_at, places: &[&str]| {
             let of_each = |(item, place): (usize, &&str)| {
                 [
@@ -1015,7 +1029,7 @@ mod tests {
             keep(&history, &clip, &contents)
         };
         let two = copy(NOW, &["file:///a/b.txt", "file:///a/c/"]);
-        let old = copy(NOW - KEPT - 1, &["file:///old"]);
+        let old = copy(SINCE - 1, &["file:///old"]);
         // The place of a file that came with a text is not listed.
         let with_text = keep(
             &history,
@@ -1023,7 +1037,7 @@ mod tests {
             &[plain(), content(0, read::FILE, b"file:///hako")],
         );
 
-        let places = history.list_places(NOW).unwrap();
+        let places = history.list_places(SINCE).unwrap();
 
         assert_eq!(places[&two], ["file:///a/b.txt", "file:///a/c/"]);
         assert!(!places.contains_key(&old) && !places.contains_key(&with_text));
@@ -1032,7 +1046,7 @@ mod tests {
     #[test]
     fn a_clip_pasted_from_the_history_moves_to_the_top_unless_it_was_deleted() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let pasted = add(&history, NOW - 3, "pasted");
         add(&history, NOW - 2, "another");
         let deleted = add(&history, NOW - 1, "deleted");
@@ -1041,13 +1055,13 @@ mod tests {
         history.used(pasted, NOW).unwrap();
         history.used(deleted, NOW).unwrap();
 
-        assert_eq!(texts(&history, NOW), ["pasted", "another"]);
+        assert_eq!(texts(&history, SINCE), ["pasted", "another"]);
     }
 
     #[test]
     fn the_file_does_not_show_what_was_copied() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         add(&history, NOW, "a password in the clear");
         let path = folder.join(FILE_NAME);
 
@@ -1060,7 +1074,7 @@ mod tests {
     #[test]
     fn waits_until_the_disk_has_written_a_change() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         let connection = history.store.connection();
         let setting = |name: &str| {
             connection
@@ -1079,7 +1093,7 @@ mod tests {
         let folder = Folder::new();
         let path = folder.join("clipboard");
         for keychain in [keychain_with(1), keychain_with(2)] {
-            History::open(&path, &keychain, NOW).unwrap();
+            History::open(&path, &keychain, SINCE).unwrap();
 
             for excluded in [&path, &path.join(FILE_NAME)] {
                 let answer = std::process::Command::new("/usr/bin/tmutil")
@@ -1098,7 +1112,7 @@ mod tests {
     #[test]
     fn takes_its_ciphers_from_macos() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
 
         let provider: String = history
             .store
@@ -1132,7 +1146,7 @@ mod tests {
     /// A history that is not encrypted, as nothing would be found in one that
     /// is, with two of each three clips of 400 deleted.
     fn with_deleted(path: &Path) -> (History, Vec<i64>) {
-        let history = History::try_open(path, None, NOW).unwrap();
+        let history = History::try_open(path, None, SINCE).unwrap();
         for number in 0..400 {
             add(&history, NOW, &numbered(number));
             if number % 3 != 0 {
@@ -1150,7 +1164,7 @@ mod tests {
         // Deleting alone leaves some: were it not so, this would show nothing.
         assert!(numbers_in(&path).len() > kept.len());
 
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
 
         assert_eq!(numbers_in(&path), kept);
         assert_eq!(files(folder.path()), [FILE_NAME]);
@@ -1164,10 +1178,10 @@ mod tests {
 
         history.delete_all().unwrap();
 
-        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.list(SINCE).unwrap().is_empty());
         assert!(history.has_left_over());
         assert!(!numbers_in(&path).is_empty());
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
         assert!(!history.has_left_over());
         assert!(numbers_in(&path).is_empty());
     }
@@ -1176,7 +1190,7 @@ mod tests {
     fn deletes_what_is_not_there_any_more_without_a_word() {
         let folder = Folder::new();
         let (history, _) = with_deleted(&folder.join(FILE_NAME));
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
 
         history.delete(i64::MAX).unwrap();
 
@@ -1190,40 +1204,84 @@ mod tests {
         let (history, kept) = with_deleted(&path);
         drop(history);
 
-        let history = History::try_open(&path, None, NOW).unwrap();
+        let history = History::try_open(&path, None, SINCE).unwrap();
 
         assert_eq!(numbers_in(&path), kept);
-        assert_eq!(history.list(NOW).unwrap().len(), kept.len());
+        assert_eq!(history.list(SINCE).unwrap().len(), kept.len());
     }
 
     #[test]
-    fn deletes_what_is_more_than_30_days_old_with_its_contents() {
+    fn deletes_what_was_copied_before_then_with_its_contents() {
         let folder = Folder::new();
         let path = folder.join(FILE_NAME);
-        let history = History::try_open(&path, None, NOW).unwrap();
-        add(&history, NOW - MONTH - 1, "too old");
-        add(&history, NOW - MONTH, "just in time");
+        let history = History::try_open(&path, None, SINCE).unwrap();
+        add(&history, SINCE - 1, "too old");
+        add(&history, SINCE, "just in time");
 
         // Not in the list, even before it is deleted.
-        assert_eq!(texts(&history, NOW), ["just in time"]);
+        assert_eq!(texts(&history, SINCE), ["just in time"]);
         assert!(holds(&path, "too old"));
 
-        history.tidy(NOW).unwrap();
+        history.tidy(SINCE).unwrap();
 
         assert!(!holds(&path, "too old"));
         assert!(holds(&path, "just in time"));
         drop(history);
-        let history = History::try_open(&path, None, NOW + 1).unwrap();
-        assert!(texts(&history, NOW + 1).is_empty());
+        let history = History::try_open(&path, None, SINCE + 1).unwrap();
+        assert!(texts(&history, SINCE + 1).is_empty());
         assert!(!holds(&path, "just in time"));
+    }
+
+    #[test]
+    fn what_is_too_old_goes_by_the_period_it_is_opened_with() {
+        let periods = [
+            Period::ThreeMonths,
+            Period::Month,
+            Period::Week,
+            Period::Day,
+        ];
+        let folder = Folder::new();
+        let keychain = Memory::default();
+        let history = History::open(folder.path(), &keychain, 0).unwrap();
+        for period in periods {
+            add(&history, period.since(NOW), &format!("{period:?}"));
+            add(
+                &history,
+                period.since(NOW) - 1,
+                &format!("too old for a {period:?}"),
+            );
+        }
+        drop(history);
+
+        for (nth, period) in periods.into_iter().enumerate() {
+            let since = period.since(NOW);
+            drop(History::open(folder.path(), &keychain, since).unwrap());
+
+            let history = History::open(folder.path(), &keychain, 0).unwrap();
+            let kept = texts(&history, 0);
+            assert_eq!(kept.last(), Some(&format!("{period:?}")));
+            assert_eq!(kept.len(), 2 * (periods.len() - nth) - 1);
+        }
+    }
+
+    #[test]
+    fn counts_the_clips_from_one_time_until_before_another() {
+        let folder = Folder::new();
+        let history = History::open(folder.path(), &Memory::default(), 0).unwrap();
+        for (nth, copied_at) in [SINCE - 1, SINCE, NOW - 1, NOW].into_iter().enumerate() {
+            add(&history, copied_at, &nth.to_string());
+        }
+
+        assert_eq!(history.count(SINCE, NOW).unwrap(), 2);
+        assert_eq!(history.count(NOW, SINCE).unwrap(), 0);
     }
 
     /// The pages of a file with 200 clips in it, half of them too old at
     /// `NOW + 1`, and the folder it is in.
     fn encrypted(folder: &Folder) -> (PathBuf, Vec<u8>) {
-        let history = History::open(folder.path(), &keychain_with(1), NOW).unwrap();
+        let history = History::open(folder.path(), &keychain_with(1), SINCE).unwrap();
         for number in 0..200 {
-            let copied_at = if number % 2 == 0 { NOW } else { NOW - MONTH };
+            let copied_at = if number % 2 == 0 { NOW } else { SINCE };
             add(&history, copied_at, &numbered(number));
         }
         drop(history);
@@ -1237,14 +1295,14 @@ mod tests {
         std::fs::create_dir_all(folder.join(IMAGES)).unwrap();
         std::fs::write(folder.join(IMAGES).join("old"), b"old").unwrap();
 
-        let history = History::open(folder.path(), keychain, NOW + 1).unwrap();
+        let history = History::open(folder.path(), keychain, SINCE + 1).unwrap();
 
-        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.list(SINCE).unwrap().is_empty());
         assert_eq!(files(folder.path()), [FILE_NAME]);
         add(&history, NOW, "new");
         drop(history);
-        let history = History::open(folder.path(), keychain, NOW + 1).unwrap();
-        assert_eq!(texts(&history, NOW), ["new"]);
+        let history = History::open(folder.path(), keychain, SINCE + 1).unwrap();
+        assert_eq!(texts(&history, SINCE), ["new"]);
     }
 
     #[test]
@@ -1271,9 +1329,9 @@ mod tests {
             damaged[page * PAGE + 100] ^= 1;
             std::fs::write(&path, damaged).unwrap();
 
-            let history = History::open(folder.path(), &keychain_with(1), NOW + 1).unwrap();
+            let history = History::open(folder.path(), &keychain_with(1), SINCE + 1).unwrap();
 
-            assert!(history.list(NOW).unwrap().is_empty(), "page {page}");
+            assert!(history.list(SINCE).unwrap().is_empty(), "page {page}");
         }
         starts_again(&folder, &keychain_with(2));
     }
@@ -1293,7 +1351,7 @@ mod tests {
     fn refuses(folder: &Folder, keychain: &Memory) -> String {
         let before = std::fs::read(folder.join(FILE_NAME)).unwrap();
 
-        let error = History::open(folder.path(), keychain, NOW)
+        let error = History::open(folder.path(), keychain, SINCE)
             .err()
             .expect("it is not opened");
 
@@ -1387,7 +1445,7 @@ mod tests {
             connection.execute_batch("ROLLBACK").unwrap();
             assert_eq!(files(copy.path()).len(), 2, "there is a journal");
 
-            let history = History::open(copy.path(), &keychain_with(1), NOW).unwrap();
+            let history = History::open(copy.path(), &keychain_with(1), SINCE).unwrap();
 
             let expected: Vec<String> = (0..200)
                 .rev()
@@ -1395,7 +1453,7 @@ mod tests {
                 .chain((0..200).rev().filter(|number| number % 2 == 1))
                 .map(numbered)
                 .collect();
-            assert!(texts(&history, NOW) == expected);
+            assert!(texts(&history, SINCE) == expected);
         }
     }
 
@@ -1427,10 +1485,10 @@ mod tests {
         let folder = Folder::new();
         copy(FIXTURE.as_ref(), folder.path());
 
-        let history = History::open(folder.path(), &keychain_with(1), NOW).unwrap();
+        let history = History::open(folder.path(), &keychain_with(1), SINCE).unwrap();
 
         let (clip, contents) = text(NOW, "from before");
-        let list = history.list(NOW).unwrap();
+        let list = history.list(SINCE).unwrap();
         let (pictured, tiff) = picture(NOW - 1);
         assert_eq!(list, [(1, clip), (2, pictured)]);
         assert_eq!(history.contents(1).unwrap(), contents);
@@ -1445,7 +1503,7 @@ mod tests {
     #[ignore = "writes fixtures/history"]
     fn make_the_fixture() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &keychain_with(1), NOW).unwrap();
+        let history = History::open(folder.path(), &keychain_with(1), SINCE).unwrap();
         add(&history, NOW, "from before");
         let (clip, tiff) = picture(NOW - 1);
         let clip = history.keep_images(&clip, vec![tiff]).unwrap();
@@ -1463,7 +1521,7 @@ mod tests {
     #[test]
     fn keeps_a_clip_with_all_its_contents_or_not_at_all() {
         let folder = Folder::new();
-        let history = History::open(folder.path(), &Memory::default(), NOW).unwrap();
+        let history = History::open(folder.path(), &Memory::default(), SINCE).unwrap();
         history
             .store
             .connection()
@@ -1477,7 +1535,7 @@ mod tests {
 
         assert!(try_to_keep(&history, &clip, &contents).is_err());
 
-        assert!(history.list(NOW).unwrap().is_empty());
+        assert!(history.list(SINCE).unwrap().is_empty());
         let left: i64 = history
             .store
             .connection()
@@ -1495,14 +1553,17 @@ mod tests {
     /// What it ends with, which the tests do not end with on their own.
     const QUIT: i32 = 42;
 
-    /// Not a test: the test below starts this one again as another process.
+    /// Set to have another process end it, as Homebrew does with one that hangs.
+    const TERMINATED: &str = "HAKO_TEST_TERMINATED";
+
+    /// Not a test: the tests below start this one again as another process.
     #[test]
     fn plays_a_hako_that_quits_while_it_keeps() {
         let Some(folder) = std::env::var_os(QUITS_IN) else {
             return;
         };
         let path = PathBuf::from(folder).join(FILE_NAME);
-        let history = History::try_open(&path, Some(&key(1)), NOW).unwrap();
+        let history = History::try_open(&path, Some(&key(1)), SINCE).unwrap();
         let (sender, kept) = channel();
         thread::spawn(move || {
             for number in 0..u32::MAX {
@@ -1511,34 +1572,57 @@ mod tests {
             }
         });
         assert_eq!(kept.iter().take(KEPT_FIRST).count(), KEPT_FIRST);
+        if std::env::var_os(TERMINATED).is_some() {
+            // It goes on keeping for as long as `kill` takes to start.
+            let _ = Command::new("kill")
+                .arg(std::process::id().to_string())
+                .status();
+            // The signal may take a moment to end it.
+            thread::sleep(Duration::from_secs(10));
+        }
         crate::quit::end_at_once(QUIT);
+    }
+
+    /// Has a Hako end while it keeps clips, and checks how it ended and the history
+    /// it leaves.
+    fn end_while_it_keeps(terminated: bool, as_expected: impl Fn(ExitStatus) -> bool) {
+        let folder = Folder::new();
+        let mut hako = Command::new(std::env::current_exe().unwrap());
+        hako.args([
+            "--exact",
+            "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
+        ])
+        .env(QUITS_IN, folder.path());
+        if terminated {
+            hako.env(TERMINATED, "1");
+        }
+        let ended = hako.output().unwrap();
+
+        assert!(as_expected(ended.status), "{ended:?}");
+        // Unlike `open`, this does not start a broken one again.
+        let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), SINCE).unwrap();
+        let texts = texts(&history, SINCE);
+        let kept = texts.len();
+        assert!(kept >= KEPT_FIRST);
+        assert!(
+            texts
+                .into_iter()
+                .eq((0..kept).rev().map(|number| number.to_string()))
+        );
     }
 
     #[test]
     fn quitting_while_a_clip_is_kept_neither_crashes_nor_breaks_the_history() {
         // On a Mac, an exit that runs the handlers crashes only some of the times.
         for _ in 0..80 {
-            let folder = Folder::new();
-            let ended = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "clipboard::history::tests::plays_a_hako_that_quits_while_it_keeps",
-                ])
-                .env(QUITS_IN, folder.path())
-                .output()
-                .unwrap();
+            end_while_it_keeps(false, |status| status.code() == Some(QUIT));
+        }
+    }
 
-            assert_eq!(ended.status.code(), Some(QUIT), "{ended:?}");
-            // Unlike `open`, this does not start a broken one again.
-            let history = History::try_open(&folder.join(FILE_NAME), Some(&key(1)), NOW).unwrap();
-            let texts = texts(&history, NOW);
-            let kept = texts.len();
-            assert!(kept >= KEPT_FIRST);
-            assert!(
-                texts
-                    .into_iter()
-                    .eq((0..kept).rev().map(|number| number.to_string()))
-            );
+    #[test]
+    fn being_terminated_while_a_clip_is_kept_does_not_break_the_history() {
+        for _ in 0..80 {
+            end_while_it_keeps(true, |status| status.signal() == Some(libc::SIGTERM));
         }
     }
 
@@ -1558,9 +1642,10 @@ mod tests {
                 Store::open(&folder.join(store::FILE_NAME), Ok).unwrap();
             });
             begun.recv().unwrap();
-            let history = History::open(&folder.join("clipboard"), &keychain_with(1), NOW).unwrap();
+            let history =
+                History::open(&folder.join("clipboard"), &keychain_with(1), SINCE).unwrap();
             add(&history, NOW, "a cat");
-            assert_eq!(texts(&history, NOW), ["a cat"]);
+            assert_eq!(texts(&history, SINCE), ["a cat"]);
         });
     }
 
