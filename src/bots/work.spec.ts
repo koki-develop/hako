@@ -15,7 +15,15 @@ const step = (id: string, ended: string | null) =>
 
 function work(items: Item[], { writing = "", atWork = true } = {}) {
   return workOf(
-    { bot: "a", items, writing, state: { type: "idle" }, queue: [], whole: true },
+    {
+      bot: "a",
+      items,
+      writing,
+      state: { type: "idle" },
+      queue: [],
+      runs: { chosen: { model: null, effort: null }, now: null, models: [] },
+      whole: true,
+    },
     atWork,
   );
 }

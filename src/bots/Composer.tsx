@@ -8,11 +8,13 @@ import {
   useState,
 } from "react";
 
-import type { Returned, Waiting } from "./backend";
+import type { Choice, Returned, Runs, Waiting } from "./backend";
+import { ChoiceMenu } from "./ChoiceMenu";
 import { edit, type Editor } from "./editor";
 import { keepKeyboard } from "./keyboard";
 import { SendMark, StopMark } from "./marks";
 import { Queue } from "./Queue";
+import { choicesOf } from "./runs";
 
 type ComposerProps = {
   name: string;
@@ -23,11 +25,13 @@ type ComposerProps = {
   // What goes back into the draft, in the order it came.
   returned: Returned[];
   queue: Waiting[];
+  runs: Runs;
   atWork: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
   onNow: () => void;
   onTakeOut: (id: string, back: boolean) => void;
+  onChoose: (choice: Choice) => void;
   onHeight: (height: number) => void;
 };
 
@@ -38,11 +42,13 @@ export function Composer({
   onDraft,
   returned,
   queue,
+  runs,
   atWork,
   onSend,
   onStop,
   onNow,
   onTakeOut,
+  onChoose,
   onHeight,
 }: ComposerProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -136,6 +142,7 @@ export function Composer({
     onLeave();
   }, [gone, onLeave]);
 
+  const { model, effort } = choicesOf(runs);
   return (
     <div className="composer" ref={box}>
       {queue.length > 0 && (
@@ -161,6 +168,8 @@ export function Composer({
           )}
         </div>
         <div className="controls">
+          {model && <ChoiceMenu label="モデル" choices={model} onChoose={onChoose} />}
+          {effort && <ChoiceMenu label="effort" choices={effort} onChoose={onChoose} />}
           <button
             type="button"
             className="send"

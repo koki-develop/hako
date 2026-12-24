@@ -1,7 +1,7 @@
 // The conversation that is open, as it is after each thing Rust tells of it. Nothing
 // here draws or asks anything.
 
-import type { Change, Item, News, State, Waiting } from "./backend";
+import type { Change, Item, News, Runs, State, Waiting } from "./backend";
 
 export type Talk = {
   bot: string;
@@ -10,6 +10,7 @@ export type Talk = {
   writing: string;
   state: State;
   queue: Waiting[];
+  runs: Runs;
   // Whether there is nothing before the first item.
   whole: boolean;
 };
@@ -21,6 +22,7 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (talk?.bot !== news.bot) return talk;
   if (news.type === "now") return { ...talk, state: news.value };
   if (news.type === "queue") return { ...talk, queue: news.value };
+  if (news.type === "runs") return { ...talk, runs: news.value };
   if (news.type === "changed") return news.value.reduce(changed, talk);
   return talk;
 }

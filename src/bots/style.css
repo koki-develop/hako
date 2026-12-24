@@ -10,6 +10,7 @@
   --paper: light-dark(#f9f8f5, #1e1d1b);
   --box: light-dark(#fefdfb, #32302d);
   --bubble: light-dark(#eceae5, #292725);
+  --menu: light-dark(#fff, #3d3a36);
   --ink: light-dark(#1f1d1b, #ebe8e3);
   --quiet: light-dark(#5f5b56, #a09b94);
   --line: light-dark(#d6d2cb, #45413c);
@@ -701,10 +702,94 @@ main[data-empty="true"] .composer::before {
   bottom: 12px;
   left: 11px;
   display: flex;
-  justify-content: flex-end;
+  gap: 4px;
+  align-items: center;
+}
+
+.choice {
+  position: relative;
+}
+
+.choice > button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.choice > button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+  color: var(--ink);
+}
+
+.choice > button svg {
+  width: 10px;
+  height: 10px;
+  opacity: 0.6;
+}
+
+.menu {
+  position: absolute;
+  bottom: 38px;
+  left: -30px;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 150px;
+  padding: 6px;
+  border-radius: 14px;
+  outline: 0;
+  background: var(--menu);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
+    0 12px 32px -4px rgb(0 0 0 / 22%);
+}
+
+/* No further out than the box. */
+.choice:first-child .menu {
+  left: 0;
+}
+
+.menu > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: 9px;
+  outline: 0;
+  color: color-mix(in srgb, var(--ink) 77%, transparent);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.menu > div[aria-checked="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.menu > div[data-selected] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.menu span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu svg {
+  width: 12px;
+  height: 12px;
 }
 
 .send {
+  margin-left: auto;
   display: grid;
   place-items: center;
   width: 36px;

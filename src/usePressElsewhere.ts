@@ -6,7 +6,7 @@ export function usePressElsewhere(over: RefObject<HTMLElement | null>, onClose: 
   useEffect(() => {
     function closeFromElsewhere({ target }: MouseEvent) {
       if (!(target instanceof Element) || over.current?.contains(target)) return;
-      if (target.closest('[aria-haspopup="menu"]')) return;
+      if (target.closest('[aria-haspopup="menu"][aria-expanded="true"]')) return;
       dropClick();
       onClose();
     }

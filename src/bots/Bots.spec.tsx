@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Begin, Change, Item, News, Row, State, Waiting } from "./backend";
+import type { Begin, Change, Item, News, Row, Runs, State, Waiting } from "./backend";
 import { Bots } from "./Bots";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -22,6 +22,7 @@ const answer = (id: string, text: string): Item => ({
   at: null,
   what: { type: "answer", text, cut: false },
 });
+const UNKNOWN: Runs = { chosen: { model: null, effort: null }, now: null, models: [] };
 
 let calls: Call[];
 let begin: Begin;
@@ -64,7 +65,11 @@ beforeEach(() => {
 });
 
 function tell(bot: string, type: "opened", items: Item[]) {
-  news.onmessage({ bot, type, value: { items, writing: "", state: { type: "idle" }, queue: [] } });
+  news.onmessage({
+    bot,
+    type,
+    value: { items, writing: "", state: { type: "idle" }, queue: [], runs: UNKNOWN },
+  });
 }
 
 async function settle() {
@@ -84,6 +89,11 @@ async function changes(...value: Change[]) {
 async function queued(...texts: string[]) {
   const value: Waiting[] = texts.map((text) => ({ id: `id-${text}`, text }));
   news.onmessage({ bot: "a", type: "queue", value });
+  await settle();
+}
+
+async function runs(value: Runs) {
+  news.onmessage({ bot: "a", type: "runs", value });
   await settle();
 }
 
@@ -360,6 +370,104 @@ test("the queue can be used with the keyboard alone", async () => {
   await settle();
   await queued();
   expect(document.activeElement).toBe(box());
+});
+
+const KNOWN: Runs = {
+  chosen: { model: null, effort: null },
+  now: { model: "opus-5", effort: "high" },
+  models: [
+    { value: "default", id: "sonnet-5", name: "Default", efforts: ["low", "high"] },
+    { value: "opus", id: "opus-5", name: "Opus", efforts: ["low", "high"] },
+    { value: "haiku", id: "haiku-5", name: "Haiku", efforts: [] },
+  ],
+};
+
+test("shows what a Bot runs with once it is known, and chooses something else", async () => {
+  await start();
+  expect(screen.queryByRole("button", { name: /モデル|effort/ })).toBeNull();
+  await runs(KNOWN);
+  fireEvent.click(screen.getByRole("button", { name: "モデル Opus" }), { detail: 1 });
+  const rows = screen.getAllByRole("menuitemradio");
+  expect(rows.map(({ textContent }) => textContent)).toEqual(["デフォルト", "Opus", "Haiku"]);
+  expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+  fireEvent.click(rows[2]);
+  await settle();
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(box());
+  const chosen = { model: "haiku", effort: null };
+  expect(callsOf("choose_for_bot")).toEqual([{ id: "a", choice: chosen }]);
+
+  await runs({ ...KNOWN, chosen, now: { model: "haiku-5", effort: null } });
+  expect(screen.getByRole("button", { name: "モデル Haiku" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /effort/ })).toBeNull();
+});
+
+test("closes a menu without a choice, and Escape stops nothing then", async () => {
+  await start();
+  await now({ type: "working" }, true);
+  await runs(KNOWN);
+  const model = () => fireEvent.click(screen.getByRole("button", { name: "モデル Opus" }));
+  const menu = () => screen.queryByRole("menu")?.getAttribute("aria-label") ?? null;
+  model();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(box());
+  model();
+  expect(menu()).toBe("モデル");
+  model();
+  expect(menu()).toBeNull();
+  model();
+  fireEvent.mouseDown(document.body);
+  expect(menu()).toBeNull();
+  fireEvent.click(document.body);
+  model();
+  // What is on already.
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "デフォルト" }));
+  await settle();
+  expect(menu()).toBeNull();
+  expect(callsOf("choose_for_bot")).toEqual([]);
+  expect(callsOf("stop_bot")).toEqual([]);
+});
+
+test("a press on the other button only closes the menu", async () => {
+  await start();
+  await runs(KNOWN);
+  const press = (name: string) => {
+    const button = screen.getByRole("button", { name });
+    fireEvent.mouseDown(button);
+    fireEvent.click(button);
+    return screen.queryAllByRole("menu").map((menu) => menu.getAttribute("aria-label"));
+  };
+  expect(press("モデル Opus")).toEqual(["モデル"]);
+  expect(press("effort High")).toEqual([]);
+  expect(press("effort High")).toEqual(["effort"]);
+  expect(press("effort High")).toEqual([]);
+});
+
+test("a menu can be used with the keyboard alone", async () => {
+  await start();
+  await runs(KNOWN);
+  const button = screen.getByRole("button", { name: "effort High" });
+  button.focus();
+  fireEvent.click(button, { detail: 0 });
+  const press = (key: string, more = {}) =>
+    fireEvent.keyDown(document.activeElement!, { key, ...more });
+  const focused = () => document.activeElement?.textContent;
+  expect(focused()).toBe("デフォルト");
+  // The press that opened it.
+  press("Enter", { repeat: true });
+  press("ArrowUp");
+  expect(focused()).toBe("デフォルト");
+  press("End");
+  press("ArrowDown");
+  expect(focused()).toBe("High");
+  press("ArrowUp");
+  expect(focused()).toBe("Low");
+  press("Enter");
+  await settle();
+  const choice = { model: null, effort: "low" };
+  expect(callsOf("choose_for_bot")).toEqual([{ id: "a", choice }]);
+  expect(document.activeElement).toBe(button);
 });
 
 test("keeps what is written to each Bot", async () => {

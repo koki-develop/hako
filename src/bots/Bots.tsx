@@ -45,11 +45,13 @@ export function Bots() {
               onDraft={(text, took) => bots.onDraft(bot.id, text, took)}
               returned={returned[bot.id] ?? NONE}
               queue={talk.queue}
+              runs={talk.runs}
               atWork={bot.atWork}
               onSend={(text) => send(bot.id, text)}
               onStop={() => void bots.onStop(bot.id)}
               onNow={() => void bots.onNow(bot.id)}
               onTakeOut={(id, back) => void bots.onTakeOut(bot.id, id, back)}
+              onChoose={(choice) => void bots.onChoose(bot.id, choice)}
               onHeight={setHeight}
             />
           </>

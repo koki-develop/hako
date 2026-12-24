@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { windowReady } from "../backend";
 import {
   botsInFront,
+  chooseForBot,
   earlierWithBot,
   followBots,
   keepDraft,
@@ -131,6 +132,7 @@ export function useBots() {
     onStop: stopBot,
     onNow: readQueueNow,
     onTakeOut: takeOutOfQueue,
+    onChoose: chooseForBot,
   };
 }
 

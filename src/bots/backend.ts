@@ -75,6 +75,18 @@ export type State =
 // What the user said to a Bot at work, which it did not read yet.
 export type Waiting = { id: string; text: string };
 
+// What the user chose for a Bot, as Claude Code calls it. The settings of the user say
+// what was not chosen.
+export type Choice = { model: string | null; effort: string | null };
+
+export type Runs = {
+  chosen: Choice;
+  // What it runs with, once that is known. `model` is the `id` of one.
+  now: { model: string; effort: string | null } | null;
+  // What there is to choose, once Claude Code ran. One has the value `default`.
+  models: { value: string; id: string; name: string; efforts: string[] }[];
+};
+
 // What the user gets back in the box to write in: the Bot was stopped before it read it,
 // or it was taken out of the queue. The number is higher each time.
 export type Returned = { number: number; text: string };
@@ -85,14 +97,13 @@ export type News = { bot: string } & (
   | { type: "row"; value: Row }
   | {
       type: "opened";
-      value: { items: Item[]; writing: string; state: State; queue: Waiting[] };
+      value: { items: Item[]; writing: string; state: State; queue: Waiting[]; runs: Runs };
     }
   | { type: "changed"; value: Change[] }
   | { type: "now"; value: State }
   | { type: "queue"; value: Waiting[] }
   | { type: "returned"; value: Returned }
-  // What the window does not show yet.
-  | { type: "runs" }
+  | { type: "runs"; value: Runs }
 );
 
 export type Begin = {
@@ -149,6 +160,11 @@ export function readQueueNow(id: string): Promise<void> {
 // Takes one text out of the queue. The user gets it `back`, or drops it.
 export function takeOutOfQueue(id: string, said: string, back: boolean): Promise<void> {
   return inTurn("take_out_of_queue", { id, said, back });
+}
+
+// Has the Bot run with another model or effort from its next step on.
+export function chooseForBot(id: string, choice: Choice): Promise<void> {
+  return inTurn("choose_for_bot", { id, choice });
 }
 
 // Keeps what is written and not sent, as the window can close at any time. What came

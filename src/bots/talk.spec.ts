@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import type { Change, Item, News } from "./backend";
+import type { Change, Item, News, Runs } from "./backend";
 import { type Talk, told, withEarlier } from "./talk";
 
 const item = (id: string, text = id): Item => ({
@@ -8,12 +8,14 @@ const item = (id: string, text = id): Item => ({
   at: null,
   what: { type: "answer", text, cut: false },
 });
+const RUNS: Runs = { chosen: { model: null, effort: null }, now: null, models: [] };
 const talk: Talk = {
   bot: "a",
   items: [item("1"), item("2")],
   writing: "",
   state: { type: "idle" },
   queue: [],
+  runs: RUNS,
   whole: false,
 };
 
@@ -50,6 +52,7 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
     writing: "い",
     state: { type: "working" },
     queue: [{ id: "8", text: "う" }],
+    runs: RUNS,
   };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
