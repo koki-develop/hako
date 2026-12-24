@@ -216,8 +216,8 @@ public final class Hako {
 
     /// The errors any check may find in the record, which come from the Mac it
     /// runs on. Every Hako looks for updates at its start, and cannot from the
-    /// disk image the checks start it from, without a network, or before there
-    /// is a release to read. A busy Mac draws the launcher late.
+    /// folder the checks start it from, without a network, or before there is a
+    /// release to read. A busy Mac draws the launcher late.
     private static let errorsOfTheMac = [
         "failed to check for updates",
         "failed to look for a newer Hako",

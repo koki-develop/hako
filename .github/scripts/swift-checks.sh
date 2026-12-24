@@ -68,14 +68,25 @@ list_app_tests() {
   list_tests | grep -v /Update/
 }
 
-# Has the tests start the Hako in a disk image, which is there until the script
-# ends.
+# Has the tests start a copy of the Hako in a disk image, which macOS knows the
+# place of. An app that asks macOS whether it may control other apps, and may not,
+# is put on the list of System Settings, switched off. macOS does so once for an app
+# it finds by its identifier, and each time for one it does not find, such as one in
+# a disk image. Hako asks twice a second, and a permission a test gives between
+# macOS looking at the list and writing to it is gone again.
+#
+# Nothing can be written to the folder of the copy, or Hako would replace itself with
+# a newer one while the tests run.
 use_app() {
-  mountpoint="$workdir/mount"
-  mkdir "$mountpoint"
-  trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
+  local mountpoint="$workdir/mount" folder="$workdir/app"
+  mkdir "$mountpoint" "$folder"
   diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$1"
-  export HAKO_APP="$mountpoint/Hako.app"
+  ditto "$mountpoint/Hako.app" "$folder/Hako.app"
+  diskutil eject "$mountpoint"
+  chmod a-w "$folder"
+  export HAKO_APP="$folder/Hako.app"
+  PATH="$PATH:/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support" \
+    lsregister -f "$HAKO_APP"
 }
 
 changes_icon_style() {
