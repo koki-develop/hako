@@ -6,7 +6,7 @@
 mod imp {
     use std::path::PathBuf;
     use std::ptr::NonNull;
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::Mutex;
     use std::time::Duration;
 
     use block2::RcBlock;
@@ -25,6 +25,7 @@ mod imp {
     };
     use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeDirectory, UTTypeFolder};
 
+    use crate::clipboard::lock;
     use crate::clipboard::pictures::Icon;
     use crate::clipboard::put::Put;
     use crate::clipboard::read::Board;
@@ -175,7 +176,7 @@ mod imp {
         // The page asks for several at once, and only one thread at a time may draw
         // an image, which can be the same for each.
         static DRAWING: Mutex<()> = Mutex::new(());
-        let _drawing = DRAWING.lock().unwrap_or_else(PoisonError::into_inner);
+        let _drawing = lock(&DRAWING);
 
         // SAFETY: these are constants of the framework.
         let (any, conforms_to) = unsafe {
