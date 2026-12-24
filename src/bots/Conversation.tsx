@@ -37,8 +37,8 @@ type ConversationProps = {
   talk: Talk;
   name: string;
   atWork: boolean;
-  // Counts what the user sent from this window, which is always gone to.
-  sent: number;
+  // Changes when it is to go to its end, wherever the user reads.
+  toEnd: number;
   // How much of the bottom the box to write in covers.
   covered: number;
   onNearTop: () => void;
@@ -59,7 +59,7 @@ export function Conversation({
   talk,
   name,
   atWork,
-  sent,
+  toEnd,
   covered,
   onNearTop,
   question,
@@ -109,7 +109,7 @@ export function Conversation({
 
   useLayoutEffect(() => {
     follows.current = true;
-  }, [talk.bot, sent]);
+  }, [talk.bot, toEnd]);
 
   // Opening something stops it, though the bottom may be in sight all the same.
   useLayoutEffect(() => {

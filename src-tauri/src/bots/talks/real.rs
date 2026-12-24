@@ -226,7 +226,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         let _ = tell.lock().unwrap().send(what);
     });
     let mut hako = Hako {
-        talks: Talks::with(Bots::new(folder.path()), means, tell),
+        talks: Talks::with(Bots::new(folder.path()), means, tell, Box::new(|_| {})),
         told,
         bot: bot.into(),
         items: Vec::new(),
@@ -277,7 +277,7 @@ impl Hako {
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
             Told::Queue(queue) => self.queue = queue,
             Told::Runs(runs) => self.runs = runs,
-            Told::Commands => {}
+            Told::Commands | Told::GoTo => {}
             Told::Returned(back) => self.returned.push(back.text),
         }
     }

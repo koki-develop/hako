@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::io;
+use std::iter;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -27,7 +28,8 @@ use super::bot::{Bot, Bots};
 use super::commands::Commands;
 use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
-use super::news::{self, News};
+use super::news::{self, Came, News};
+use super::notices::{self, Notice};
 use super::waiting::{self, Back, Text, Waiting};
 use super::{claude_code, hako_bots, instructions, login_shell, words};
 
@@ -69,6 +71,8 @@ pub enum Told {
     Returned(Returned),
     /// What its workers wait for answers to is now this, the newest first.
     Asking(Vec<WorkerAsks>),
+    /// The page is to open this one ([`Talks::go_to`]).
+    GoTo,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -150,6 +154,7 @@ pub struct Row {
 }
 
 type Tell = Box<dyn Fn(&str, Told) + Send + Sync>;
+type Notify = Box<dyn Fn(notices::Told) + Send + Sync>;
 type Hear = Box<dyn Fn(Said) + Send>;
 type Asks = Box<dyn Fn(Request) + Send>;
 
@@ -173,6 +178,7 @@ struct Inner {
     bots: Bots,
     means: Means,
     tell: Tell,
+    notify: Notify,
     all: Mutex<All>,
 }
 
@@ -243,12 +249,13 @@ enum Stage {
 
 impl Talks {
     /// `data` is Hako's data folder, and `home` the one of the user. `tell` gets
-    /// what there is to tell of the Bot with an ID, and may not ask for anything
-    /// in here.
+    /// what there is to tell of the Bot with an ID, and `notify` what is new where the
+    /// user does not look. They may not ask for anything in here.
     pub fn new(
         data: &Path,
         home: &Path,
         tell: impl Fn(&str, Told) + Send + Sync + 'static,
+        notify: impl Fn(notices::Told) + Send + Sync + 'static,
     ) -> Talks {
         let (program_in, bots_in) = (data.to_path_buf(), data.to_path_buf());
         let means = Means {
@@ -261,14 +268,15 @@ impl Talks {
             logs: home.join(".claude/projects"),
             worktrees: home.join(".hako/worktrees"),
         };
-        Talks::with(Bots::new(data), means, Box::new(tell))
+        Talks::with(Bots::new(data), means, Box::new(tell), Box::new(notify))
     }
 
-    fn with(bots: Bots, means: Means, tell: Tell) -> Talks {
+    fn with(bots: Bots, means: Means, tell: Tell, notify: Notify) -> Talks {
         Talks(Arc::new(Inner {
             bots,
             means,
             tell,
+            notify,
             all: Mutex::default(),
         }))
     }
@@ -334,6 +342,14 @@ impl Talks {
         self.see(&mut all);
         drop(all);
         self.start(id);
+        Ok(())
+    }
+
+    /// The user goes to the conversation with a Bot, but not in the page. It is the one
+    /// they look at from here on, before the page shows it.
+    pub fn go_to(&self, id: &str) -> io::Result<()> {
+        self.open(id)?;
+        (self.0.tell)(id, Told::GoTo);
         Ok(())
     }
 
@@ -720,7 +736,11 @@ impl Talks {
         };
         talk.row.at_work = talk.is_at_work() && talk.asks.is_empty();
         let now = talk.now(view.in_front && view.shows(id));
-        talk.row.unread |= talk.news.is_any(now);
+        let came = talk.news.look(now);
+        talk.row.unread |= came.is_any();
+        for told in talk.notices(&came, row.unread) {
+            (self.0.notify)(told);
+        }
         if talk.row == row {
             return;
         }
@@ -1093,16 +1113,54 @@ impl Talk {
 
     /// What there is to see of it, by the user when it is `seen`.
     fn now(&self, seen: bool) -> news::Now {
-        let asks = self.asks.iter().map(|asks| asks.id.clone());
-        let workers = self.asking.iter();
-        let workers = workers.map(|asking| format!("{}/{}", asking.worker, asking.question.id));
         news::Now {
             seen,
             at_work: self.is_at_work(),
             failed: self.failure.is_some(),
             words: self.conversation.words(),
-            asks: asks.chain(workers).collect(),
+            asks: self.sentences().map(|(id, _)| id).collect(),
         }
+    }
+
+    /// What the notices say of what came, where something was new before or not.
+    fn notices(&self, came: &Came, was_unread: bool) -> Vec<notices::Told> {
+        let bot = &self.row.id;
+        let question = |id: &String| notices::of_question(bot, id);
+        let mut told = Vec::new();
+        if was_unread && !self.row.unread {
+            let asks = self.news.asks().iter().chain(&came.over).map(question);
+            let all = iter::once(notices::of_words(bot)).chain(asks);
+            told.push(notices::Told::Over(all.collect()));
+        } else if !came.over.is_empty() {
+            let over = came.over.iter().map(question);
+            told.push(notices::Told::Over(over.collect()));
+        }
+        let mut say = |id, body: String| {
+            if !body.is_empty() {
+                let title = self.row.name.clone();
+                told.push(notices::Told::New(Notice { id, title, body }));
+            }
+        };
+        if came.said {
+            say(notices::of_words(bot), self.conversation.last_line());
+        }
+        for (id, sentence) in self.sentences() {
+            if came.asks.contains(&id) {
+                say(question(&id), sentence);
+            }
+        }
+        told
+    }
+
+    /// What it, and its workers, wait for an answer to: an ID and what it asks.
+    fn sentences(&self) -> impl Iterator<Item = (String, String)> {
+        let own = self.asks.iter();
+        let own = own.map(|asks| (asks.id.clone(), asks.sentence.clone()));
+        let workers = self.asking.iter().map(|asking| {
+            let id = format!("{}/{}", asking.worker, asking.question.id);
+            (id, format!("「{}」{}", asking.title, asking.wish))
+        });
+        own.chain(workers)
     }
 
     /// Gives Claude Code what it does not have yet, when there is one.
@@ -1247,6 +1305,7 @@ mod tests {
         bots: Bots,
         bot: Bot,
         told: Receiver<Told>,
+        notified: Receiver<notices::Told>,
         asked: Receiver<Request>,
         /// Where each Hako Bots says something, the last one last.
         hears: Receiver<Hear>,
@@ -1288,11 +1347,16 @@ mod tests {
         };
         let (tell, told) = channel();
         let tell = Mutex::new(tell);
+        let (notify, notified) = channel();
+        let notify = Mutex::new(notify);
         let talks = Talks::with(
             Bots::new(folder.path()),
             means,
             Box::new(move |_, what| {
                 let _ = tell.lock().unwrap().send(what);
+            }),
+            Box::new(move |told| {
+                let _ = notify.lock().unwrap().send(told);
             }),
         );
         Outside {
@@ -1300,6 +1364,7 @@ mod tests {
             bots,
             bot,
             told,
+            notified,
             asked,
             hears,
             logs,
@@ -1353,6 +1418,24 @@ mod tests {
 
         fn say(&self, text: &str) -> bool {
             self.talks.say(&self.bot.id, text, false).unwrap()
+        }
+
+        /// The texts of the notices that are there after all of these.
+        fn notices(&self) -> Vec<String> {
+            let mut there: Vec<Notice> = Vec::new();
+            for told in self.notified.try_iter() {
+                let is_over = |id: &String| match &told {
+                    notices::Told::New(notice) => notice.id == *id,
+                    notices::Told::Over(ids) => ids.contains(id),
+                };
+                there.retain(|notice| !is_over(&notice.id));
+                if let notices::Told::New(notice) = told {
+                    assert_eq!(notice.title, self.bot.name);
+                    assert_eq!(notices::bot_of(&notice.id), Some(self.bot.id.as_str()));
+                    there.push(notice);
+                }
+            }
+            there.into_iter().map(|notice| notice.body).collect()
         }
 
         /// The names of all that there is to offer after a `/`.
@@ -2330,7 +2413,12 @@ mod tests {
     #[test]
     fn has_one_bot_at_first() {
         let folder = Folder::new();
-        let talks = Talks::new(folder.path(), folder.path(), |_, told| panic!("{told:?}"));
+        let talks = Talks::new(
+            folder.path(),
+            folder.path(),
+            |_, told| panic!("{told:?}"),
+            |told| panic!("{told:?}"),
+        );
         let rows = talks.rows().unwrap();
         assert_eq!((rows.len(), rows[0].name.as_str()), (1, "Hako"));
         assert_eq!(talks.rows().unwrap(), rows);
@@ -2576,7 +2664,96 @@ mod tests {
             }
             let is_new = hako.talks.rows().unwrap()[0].unread;
             assert_eq!(is_new, *expected, "{what}");
+            // There is no notice without the dot.
+            let notices = hako.notices();
+            assert!(is_new || notices.is_empty(), "{what}: {notices:?}");
         }
+    }
+
+    #[test]
+    fn says_what_is_new_in_a_notice() {
+        let hako = ready(&["a"]);
+        hako.log("a", &(answer("1", "前") + "\n"));
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+        while hako.told() != Told::Now(State::Idle) {}
+        let asks = |id: &str, command: &str| hako.line(&hear, &asks_to_run(id, command));
+        let worker = worker(&hako);
+        let worker_asks = |id: &str| {
+            let line = asks_to_run(id, "ls");
+            hako.happens_in(&worker, &hear, Event::Output { line });
+        };
+        let command = "このコマンドの実行を許可しますか？";
+        let of_worker = "「」のワーカーがコマンドの実行の許可を求めています";
+
+        hako.state(&hear, "running", "a");
+        hako.line(&hear, &answer("2", "調べます"));
+        assert!(hako.notices().is_empty());
+        asks("q", "ls");
+        worker_asks("q");
+        worker_asks("r");
+        assert_eq!(hako.notices(), [command, of_worker, of_worker]);
+
+        // One is answered, and the others are still there.
+        hako.talks.answer(&hako.bot.id, "q", &Answer::Yes);
+        hako.talks.answer(&worker, "q", &Answer::Yes);
+        for id in ["q", &format!("{worker}/q")] {
+            let over = notices::Told::Over(vec![notices::of_question(&hako.bot.id, id)]);
+            assert_eq!(hako.notified.try_recv(), Ok(over));
+        }
+
+        // Its notice has the last thing that it said, and the next one takes its place.
+        hako.line(&hear, &answer("3", "## 直した所\\n\\n1. **一覧**"));
+        hako.state(&hear, "idle", "a");
+        hako.state(&hear, "running", "a");
+        hako.line(&hear, &answer("4", "終わりました。"));
+        hako.state(&hear, "idle", "a");
+        let news: Vec<_> = hako.notified.try_iter().collect();
+        let said = |body: &str| {
+            notices::Told::New(Notice {
+                id: notices::of_words(&hako.bot.id),
+                title: "Hako".into(),
+                body: body.into(),
+            })
+        };
+        assert_eq!(news, [said("直した所"), said("終わりました。")]);
+
+        // The user looks, and all of them go.
+        hako.talks.in_front(true);
+        let ids = vec![
+            notices::of_words(&hako.bot.id),
+            notices::of_question(&hako.bot.id, &format!("{worker}/r")),
+        ];
+        assert_eq!(hako.notified.try_recv(), Ok(notices::Told::Over(ids)));
+        hako.talks.in_front(true);
+        assert!(hako.notified.try_recv().is_err());
+    }
+
+    #[test]
+    fn going_to_a_bot_is_not_seeing_the_one_that_was_open() {
+        let hako = ready(&["a"]);
+        hako.open();
+        hako.start();
+        let hear = hako.hears.recv_timeout(LIMIT).unwrap();
+        while hako.told() != Told::Now(State::Idle) {}
+        hako.state(&hear, "running", "a");
+        hako.line(&hear, &answer("1", "a"));
+        hako.state(&hear, "idle", "a");
+        let other = hako.bots.make("ghasec", 1).unwrap();
+
+        hako.talks.go_to(&other.id).unwrap();
+        while hako.told() != Told::GoTo {}
+        // The window comes to the front after it.
+        hako.talks.in_front(true);
+        let rows = hako.talks.rows().unwrap();
+        let unread = rows
+            .iter()
+            .find(|row| row.id == hako.bot.id)
+            .unwrap()
+            .unread;
+        assert!(unread);
+        assert_eq!(hako.notices(), ["a"]);
     }
 
     fn worker(hako: &Outside) -> String {
@@ -2608,7 +2785,12 @@ mod tests {
     #[test]
     fn there_has_to_be_such_a_bot() {
         let folder = Folder::new();
-        let talks = Talks::new(folder.path(), folder.path(), |_, told| panic!("{told:?}"));
+        let talks = Talks::new(
+            folder.path(),
+            folder.path(),
+            |_, told| panic!("{told:?}"),
+            |told| panic!("{told:?}"),
+        );
         assert!(talks.open("none").is_err());
         assert!(!talks.say("none", "やあ", false).unwrap());
         assert_eq!(talks.output("none", "1"), None);

@@ -14,6 +14,7 @@ mod instructions;
 pub mod login_shell;
 mod markdown;
 mod news;
+mod notices;
 pub mod screen;
 pub mod talks;
 mod waiting;

@@ -1,4 +1,4 @@
-//! What a Bot asks before it goes on, in words. No Tauri types.
+//! What a Bot asks before it goes on, and what went wrong, in words. No Tauri types.
 
 use super::conversation::question::About;
 
@@ -22,6 +22,16 @@ pub fn wish(about: &About) -> String {
         About::Ask(_) => "質問への回答".into(),
     };
     format!("のワーカーが{what}を求めています")
+}
+
+/// What went wrong, as Claude Code calls it (`src/bots/Trouble.tsx`). Empty for what is
+/// not shown.
+pub fn trouble(error: &str) -> &'static str {
+    match error {
+        "compaction_failed" => "コンテキストを圧縮できませんでした。",
+        "usage_limit_reached" => "Claude のプランの上限に達しました。",
+        _ => "",
+    }
 }
 
 /// A space goes only between Japanese and what is not.

@@ -296,7 +296,14 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+    #[cfg(feature = "bots")]
+    bots::screen::hear_of_notices(app.handle());
+
     app.run(|app, event| {
+        #[cfg(feature = "bots")]
+        if matches!(event, tauri::RunEvent::Exit) {
+            bots::screen::end(app);
+        }
         quit::on_event(app, &event);
         // Opening Hako while it is already running brings its windows forward,
         // which macOS does itself, or shows the launcher when none is open.

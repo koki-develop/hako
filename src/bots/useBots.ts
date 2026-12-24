@@ -30,6 +30,8 @@ export type BotsNow = {
   rows: Row[];
   open: string | null;
   talk: Talk | null;
+  // Counts how often the user came from outside the window, to see what is new.
+  came: number;
   // What is written to each Bot and not sent.
   drafts: Record<string, string>;
   // What is chosen of what they ask, by the IDs of the items.
@@ -44,6 +46,7 @@ const NOTHING: BotsNow = {
   rows: [],
   open: null,
   talk: null,
+  came: 0,
   drafts: {},
   choosings: {},
   returned: {},
@@ -64,7 +67,13 @@ export function useBots() {
     let waiting: News[] = [];
     // What comes before the rows are there is newer than they are.
     let begun = false;
+    // The one to go to, once they are.
+    let goesTo: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const goTo = async (bot: string) => {
+      setNow((now) => ({ ...now, came: now.came + 1 }));
+      await open(bot);
+    };
     const draw = () => {
       clearTimeout(timer);
       timer = undefined;
@@ -80,6 +89,11 @@ export function useBots() {
         choosings,
         returned,
       } = await followBots((news) => {
+        if (news.type === "goTo") {
+          if (begun) void goTo(news.bot);
+          else goesTo = news.bot;
+          return;
+        }
         waiting.push(news);
         if (!begun) return;
         if (!onlyWrites(news)) draw();
@@ -88,7 +102,8 @@ export function useBots() {
       setNow((now) => ({ ...now, rows, drafts, choosings, returned }));
       begun = true;
       draw();
-      if (first !== null) await open(first);
+      const to = goesTo ?? first;
+      if (to !== null) await open(to);
     };
     void begin();
     return () => clearTimeout(timer);

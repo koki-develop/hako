@@ -168,6 +168,8 @@ export type News = { bot: string } & (
   | { type: "commands" }
   // The newest first.
   | { type: "asking"; value: WorkerAsks[] }
+  // The user pressed something outside the window that is of it, as a notice.
+  | { type: "goTo" }
 );
 
 export type Begin = {

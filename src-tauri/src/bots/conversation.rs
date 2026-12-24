@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::markdown;
+use super::{markdown, words};
 use line::{Block, Boundary, Compaction, Content, Kind, Line, Message, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
 
@@ -218,6 +218,17 @@ impl Conversation {
             _ => None,
         });
         last.map(|text| markdown::line(text)).unwrap_or_default()
+    }
+
+    /// The first line of the last thing that was said to the user, also of what went
+    /// wrong. Empty when there is none.
+    pub fn last_line(&self) -> String {
+        let last = self.items.iter().rev().find(|item| item.what.is_words());
+        match last.map(|item| &item.what) {
+            Some(What::Answer { text, .. } | What::Printed { text }) => markdown::first_line(text),
+            Some(What::Trouble { error, .. }) => words::trouble(error).into(),
+            _ => String::new(),
+        }
     }
 
     /// What Claude wrote so far of the answer that is on its way.

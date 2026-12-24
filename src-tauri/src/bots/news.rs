@@ -1,5 +1,5 @@
-//! Whether there is something new to see of a Bot, which is what its dot in the list
-//! says. No Tauri types.
+//! What there is new to see of a Bot, which is what its dot in the list and the notices
+//! say. No Tauri types.
 
 /// What the user knows of a Bot.
 #[derive(Default)]
@@ -26,6 +26,26 @@ pub struct Now {
     pub asks: Vec<String>,
 }
 
+/// What came since the last look.
+#[derive(Debug, Default, PartialEq)]
+pub struct Came {
+    /// It is done, and said something that the user did not see.
+    pub said: bool,
+    /// It ended while it was at work.
+    pub broke_off: bool,
+    /// The IDs of what now waits for an answer and the user did not see.
+    pub asks: Vec<String>,
+    /// The ones of what does not any more.
+    pub over: Vec<String>,
+}
+
+impl Came {
+    /// Whether there is something new.
+    pub fn is_any(&self) -> bool {
+        self.said || self.broke_off || !self.asks.is_empty()
+    }
+}
+
 impl News {
     /// Of a Bot that said this much in the conversations before.
     pub fn new(words: usize) -> News {
@@ -45,21 +65,38 @@ impl News {
         self.stopped = false;
     }
 
-    /// Whether something came that the user did not see. While the Bot is at work there
-    /// is more to come, and what it says until then is not new yet.
-    pub fn is_any(&mut self, now: Now) -> bool {
-        let asks = now.asks.iter().any(|id| !self.asks.contains(id));
+    /// The IDs of what waits for an answer, as of the last look.
+    pub fn asks(&self) -> &[String] {
+        &self.asks
+    }
+
+    /// Looks what came. While the Bot is at work there is more to come, and what it says
+    /// until then is not new yet.
+    pub fn look(&mut self, now: Now) -> Came {
+        let not_in = |ids: &[String], others: &[String]| {
+            let ids = ids.iter().filter(|id| !others.contains(id));
+            ids.cloned().collect::<Vec<_>>()
+        };
+        let mut came = Came {
+            asks: not_in(&now.asks, &self.asks),
+            over: not_in(&self.asks, &now.asks),
+            ..Came::default()
+        };
         self.asks = now.asks;
         let was_at_work = std::mem::replace(&mut self.at_work, now.at_work);
         if now.seen {
             self.known = now.words;
+            came.asks.clear();
         }
         if now.at_work {
-            return asks && !now.seen;
+            return came;
         }
         let said = now.words > std::mem::replace(&mut self.known, now.words);
-        let broke_off = was_at_work && now.failed;
         let stopped = std::mem::take(&mut self.stopped);
-        !now.seen && (asks || !stopped && (said || broke_off))
+        if !now.seen && !stopped {
+            came.said = said;
+            came.broke_off = was_at_work && now.failed;
+        }
+        came
     }
 }

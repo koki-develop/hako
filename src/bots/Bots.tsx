@@ -15,7 +15,7 @@ const NONE: Returned[] = [];
 
 export function Bots() {
   const bots = useBots();
-  const { rows, open, talk, drafts, choosings, returned } = bots;
+  const { rows, open, talk, came, drafts, choosings, returned } = bots;
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
   const bot = rows.find(({ id }) => id === open);
@@ -42,7 +42,7 @@ export function Bots() {
               talk={talk}
               name={bot.name}
               atWork={bot.atWork}
-              sent={sent}
+              toEnd={sent + came}
               covered={height + AROUND}
               onNearTop={() => void bots.onMore(talk)}
               question={question}

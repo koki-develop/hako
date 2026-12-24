@@ -197,6 +197,49 @@ test("opens the Bot that was open last, and shows the window with it", async () 
   expect(current.textContent).toContain("ghasec");
 });
 
+test("goes to the Bot of a notice, and to the end of what it said", async () => {
+  await start();
+  const opened = () =>
+    calls.filter(({ command }) => command === "open_bot").map(({ args }) => args.id);
+  await act(async () => news.onmessage({ bot: "b", type: "goTo" }));
+  await settle();
+  expect(opened()).toEqual(["a", "b"]);
+  expect(screen.getByRole("main").textContent).toContain("二つ目です");
+
+  const view = document.querySelector(".conversation")!;
+  Object.defineProperties(view, { scrollHeight: { value: 1000 }, clientHeight: { value: 100 } });
+  const says = async (id: string) => {
+    const add: Change = { type: "add", value: { item: answer(id, id), before: null } };
+    news.onmessage({ bot: "b", type: "changed", value: [add] });
+    await settle();
+  };
+  await says("b2");
+  expect(view.scrollTop).toBe(900);
+  // The user reads what is above.
+  view.scrollTop = 200;
+  fireEvent.scroll(view);
+  await says("b3");
+  expect(view.scrollTop).toBe(200);
+  await act(async () => news.onmessage({ bot: "b", type: "goTo" }));
+  await settle();
+  expect(view.scrollTop).toBe(900);
+});
+
+test("goes to the Bot of a notice that was pressed before the page was there", async () => {
+  const begins = begin;
+  let answers = () => {};
+  begin = new Promise<Begin>((resolve) => {
+    answers = () => resolve(begins);
+  }) as unknown as Begin;
+  render(<Bots />);
+  await settle();
+  news.onmessage({ bot: "b", type: "goTo" });
+  answers();
+  await settle();
+  const opened = calls.filter(({ command }) => command === "open_bot");
+  expect(opened.map(({ args }) => args.id)).toEqual(["b"]);
+});
+
 test("sends what is written with Return, and is empty then", async () => {
   await start();
   await write("やあ\n\n元気？");
