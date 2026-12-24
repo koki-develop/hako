@@ -42,11 +42,15 @@ export type Hotkeys = Record<Exclude<Action, "switcher">, string | null> & {
   switcher?: string | null;
 };
 
-// Everything the user can choose, as Rust gives it.
-export type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
+// How long the clipboard history keeps what was copied.
+export type Period = "day" | "week" | "month" | "threeMonths";
 
-// What can be changed by naming it: a hotkey is chosen by pressing it.
-export type Change = Partial<Omit<Values, "hotkeys">>;
+// Everything the user can choose, as Rust gives it.
+export type Values = { hotkeys: Hotkeys; launchAtLogin: boolean; keepClipsFor: Period };
+
+// What can be changed by naming it: a hotkey is chosen by pressing it, and what a
+// shorter period deletes is asked about first.
+export type Change = Partial<Omit<Values, "hotkeys" | "keepClipsFor">>;
 
 export function readSettings(): Promise<Values> {
   return invoke<Values>("read_settings");

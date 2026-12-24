@@ -12,7 +12,7 @@ import Windows from "./Windows";
 // What the page of a category gets: its name, the settings, and how to change them.
 export type CategoryProps = { name: string } & Pick<
   Settings,
-  "values" | "change" | "hotkeysChosen"
+  "values" | "change" | "hotkeysChosen" | "readAgain"
 >;
 
 export type Category = {

@@ -5,25 +5,25 @@ extension Checks {
     /// Every app is listed while nothing is typed, and the apps opened from Hako
     /// come first, also after Hako starts again.
     @Suite struct UsedFirst {
-        @Test("every app is listed before anything is typed, eight rows tall from the start")
+        @Test("every app is listed before anything is typed, seven rows tall from the start")
         func everyApp() async throws {
             try await withTestApps(TestApps.thirty) { _ in
                 try await withHako(japanese) { hako in
                     // The apps are found in the background after the start.
                     try await Launcher.waitShown(hako, "starting Hako shows the launcher")
                     try await waitView(hako, "every app is listed once the apps are found") {
-                        $0.input == "" && $0.whole == 8
+                        $0.input == "" && $0.whole == 7
                     }
                     let placement = try await showAgain(hako)
                     // At once: the page got the list ready while the launcher was hidden.
                     let frame = Launcher.window(of: hako)?.frame
                     try check(
-                        Launcher.isHeight(.eightRows, placement, hako),
-                        "the launcher shown again is eight rows tall at once (its frame:"
+                        Launcher.isHeight(.sevenRows, placement, hako),
+                        "the launcher shown again is seven rows tall at once (its frame:"
                             + " \(frame.map { "\($0)" } ?? "none"))")
-                    say("ok: the launcher shown again is eight rows tall at once")
+                    say("ok: the launcher shown again is seven rows tall at once")
                     try await waitView(hako, "every app is listed while nothing is typed") {
-                        $0.input == "" && $0.whole == 8 && $0.first == $0.selected
+                        $0.input == "" && $0.whole == 7 && $0.first == $0.selected
                             && !$0.first.isEmpty
                     }
                 }

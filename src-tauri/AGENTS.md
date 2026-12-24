@@ -4,7 +4,7 @@
 
 ## Rules
 
-- **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, and each use says why it is sound.
+- **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, `system.rs` and `testing.rs`, and each use says why it is sound.
 - **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests, as `placement.rs`, `search.rs` and `updates/status.rs` do.
 - **A class or method macOS may not have** is looked up before it is used, or Hako stops there. Some are not public, as nothing public does it: `once_drawn` in `windows/platform.rs`, and `switcher/platform/private.rs`.
 - **The launcher and the switcher are panels** (`panel.rs`). Tauri's window for one never shows, so its position, size, visibility and focus say nothing.
@@ -30,8 +30,6 @@
 ## The databases
 
 `hako.db` and the clipboard history, `clipboard/history.db`, in `~/Library/Application Support/me.koki.hako/`. Both are opened by `src/store.rs`. A migration that has shipped is never edited: a change is a new one at the end of the list. What a part of Hako needs when it starts is read as the file is opened, so that damage found there makes a new file.
-
-The images of the history are files in `clipboard/images/`, each encrypted with a key that only its row has. A file there without a row is deleted.
 
 `fixtures/` has what an earlier Hako made of each. When a new version of SQLCipher cannot read one, do not make it again: that version would delete the history of everyone who updates.
 

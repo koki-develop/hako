@@ -211,17 +211,31 @@ extension Checks {
                 try await Pressed.controlOptionK.press()
                 try await waitHotkey(Pressed.controlOptionK.name, hako)
 
-                for name in ["ログイン時に起動", "GitHub", "ウィンドウ", "クリップボード履歴"] {
+                try await Keyboard.press(.tab)
+                try await waitFocused("ログ Finder に表示", hako, "Tab is pressed")
+                for name in [
+                    "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub", "ウィンドウ",
+                    "クリップボード履歴",
+                ] {
                     try await Keyboard.press(.tab, .maskShift)
                     try await waitFocused(name, hako, "Shift+Tab is pressed")
                 }
                 try await Keyboard.press(.space)
                 try await SettingsWindow.waitShown(
                     .clipboardHistory, hako, "Space is pressed on it")
-                for name in ["ウィンドウ", "GitHub", "履歴を開く ⇧ ⌘ V"] {
+                for name in ["ウィンドウ", "GitHub"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
+                try await Keyboard.press(.tab)
+                try await wait(
+                    for: "Tab goes on to how long the history is kept", in: hako,
+                    seen: "it is on \(SettingsWindow.focused(in: hako))"
+                ) {
+                    SettingsWindow.isOnPeriod(in: hako)
+                }
+                try await Keyboard.press(.tab)
+                try await waitFocused("履歴を開く ⇧ ⌘ V", hako, "Tab is pressed")
                 try await Keyboard.press(.space)
                 try await waitChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.press(.delete)
@@ -433,7 +447,7 @@ private func checkTexts(
     let picture = try await settledPicture(hako, of: SettingsWindow.frame)
     let selected = try SettingsWindow.buttonFrame(category.rawValue, in: hako)
     let (setting, hotkey) = try firstSetting(of: category, hako)
-    let texts: [(String, CGRect)] = [
+    var texts: [(String, CGRect)] = [
         // The name of the category, right of its icon and inside the round
         // corners of what marks it.
         (
@@ -447,6 +461,21 @@ private func checkTexts(
         ("the setting", setting),
         ("the hotkey", hotkey),
     ]
+    if category == .clipboardHistory {
+        let period = try SettingsWindow.periodFrame(in: hako)
+        texts += [
+            ("the name of the period", try SettingsWindow.textFrame("保存期間", in: hako)),
+            // Left of its arrows.
+            (
+                "the period",
+                CGRect(x: period.minX + 8, y: period.minY + 5, width: 36, height: 14)
+            ),
+            (
+                "what the period does",
+                try SettingsWindow.textFrame("期間を過ぎた履歴は自動で削除されます", in: hako)
+            ),
+        ]
+    }
     // Each is measured before any fails the check, for the log to say how all of
     // them read.
     var unread: [String] = []

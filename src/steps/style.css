@@ -6,10 +6,11 @@
   --paper: light-dark(#fff, #1e1e1e);
   --quiet: light-dark(rgb(23 24 26 / 74%), rgb(244 244 245 / 76%));
   --rule: light-dark(rgb(23 24 26 / 10%), rgb(255 255 255 / 12%));
-  --press: light-dark(#e3e3e7, #55555a);
+  --warning: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 6%));
+  --press: light-dark(#e3e3e7, #3f3f42);
   --press-ink: light-dark(#1d1d1f, #fff);
-  --alarming: #d92d2a;
-  --square: light-dark(#ff3b1f, #ff4a2e);
+  --on: light-dark(#08f, #0a84ff);
+  --alarming: light-dark(#c81e1a, #ff6b64);
 }
 
 html,
@@ -43,10 +44,6 @@ main:has(ol) {
   padding-bottom: 16px;
 }
 
-main[data-given="true"] {
-  visibility: hidden;
-}
-
 h1 {
   margin: 0;
   font-size: 20px;
@@ -70,20 +67,58 @@ ol {
 li {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 44px;
-  border-top: 1px solid var(--rule);
-  counter-increment: step;
   white-space: nowrap;
 }
 
-li::before {
+ol > li {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 9px 6px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+  counter-increment: step;
+}
+
+ol > li::before {
   flex: none;
   width: 10px;
-  margin-right: 5px;
+  margin-right: 8px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   content: counter(step);
+}
+
+/* One step alone has no number. */
+ol > li:only-child::before {
+  display: none;
+}
+
+/* The warnings under their step, as wide as what is beside its number. */
+ul {
+  display: grid;
+  flex: none;
+  gap: 3px;
+  width: calc(100% - 24px);
+  margin: 0 0 2px 24px;
+  padding: 0;
+}
+
+ul > li {
+  justify-content: space-between;
+  height: 24px;
+  padding: 0 4px 0 9px;
+  border-radius: 5px;
+  background: var(--warning);
+  font-size: 11px;
+}
+
+ul .press {
+  height: 17px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 10.5px;
 }
 
 .press {
@@ -98,17 +133,13 @@ li::before {
 }
 
 .press.alarming {
-  background: var(--alarming);
-  color: #fff;
+  color: var(--alarming);
+  font-weight: 500;
 }
 
 .sign {
   width: 22px;
   padding: 0;
-}
-
-.sign,
-.then {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
@@ -116,10 +147,14 @@ li::before {
   stroke-linejoin: round;
 }
 
-.then {
-  width: 14px;
-  height: 14px;
-  opacity: 0.55;
+.switch {
+  width: 30px;
+  height: 18px;
+  fill: var(--on);
+}
+
+.switch .knob {
+  fill: #fff;
 }
 
 .hako {
@@ -134,23 +169,4 @@ li::before {
 
 .hako .square {
   fill: #ff3b1f;
-}
-
-.given {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-}
-
-.given svg {
-  width: 96px;
-  height: 96px;
-  border-radius: 12px;
-  background: var(--square);
-  fill: none;
-  stroke: #fff;
-  stroke-width: 5.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }

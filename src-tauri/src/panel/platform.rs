@@ -23,8 +23,8 @@ mod imp {
         CGEvent, CGEventField, CGRectContainsPoint, CGWindowID, CGWindowListOption, kCGNullWindowID,
     };
     use objc2_foundation::{
-        NSNotification, NSNotificationCenter, NSObjectNSDelayedPerforming, NSPoint, NSString,
-        ns_string,
+        NSNotification, NSNotificationCenter, NSObjectNSDelayedPerforming, NSPoint, NSRect, NSSize,
+        NSString, ns_string,
     };
     use tauri::WebviewWindow;
 
@@ -84,8 +84,29 @@ mod imp {
     struct Made {
         panel: Retained<KeyPanel>,
         left: Rc<dyn Fn(Left)>,
+        /// What holds the material behind the page.
+        body: RefCell<Option<Retained<NSView>>>,
         /// What hears the clicks on other apps, while the panel shows.
         clicks: RefCell<Option<Retained<AnyObject>>>,
+    }
+
+    impl Made {
+        /// Makes the body that large, in points, with `below` points under it, and
+        /// the panel around both. Its top left corner stays where it is.
+        fn resize(&self, width: f64, height: f64, below: f64) {
+            // Before the panel, which is then drawn with it. It is counted from the
+            // bottom, and stays there as the panel changes.
+            if let Some(body) = &*self.body.borrow() {
+                body.setFrame(NSRect::new(
+                    NSPoint::new(0.0, below),
+                    NSSize::new(width, height),
+                ));
+            }
+            let mut frame = self.panel.frame();
+            frame.origin.y += frame.size.height - (height + below);
+            frame.size = NSSize::new(width, height + below);
+            self.panel.setFrame_display(frame, true);
+        }
     }
 
     thread_local! {
@@ -175,6 +196,7 @@ mod imp {
             let made = Made {
                 panel,
                 left,
+                body: RefCell::new(None),
                 clicks: RefCell::new(None),
             };
             MADE.with_borrow_mut(|all| all.insert(self.label, Rc::new(made)));
@@ -192,6 +214,14 @@ mod imp {
         pub fn content(self) -> Result<Retained<NSView>, String> {
             self.with(|made| made.panel.contentView())?
                 .ok_or_else(|| format!("the panel of the {} has no content view", self.label))
+        }
+
+        /// Has the material end with the body of the panel from here on.
+        pub fn set_body(self, body: Retained<NSView>) -> Result<(), String> {
+            self.with(|made| {
+                *made.body.borrow_mut() = Some(body);
+                made.panel.invalidateShadow();
+            })
         }
 
         /// The panel itself, which macOS tells of losing the keyboard.
@@ -267,19 +297,14 @@ mod imp {
         /// Makes the panel that large, in points, keeping its top left corner where it
         /// is.
         pub fn set_size(self, width: f64, height: f64) -> Result<(), String> {
-            self.with(|made| {
-                let mut frame = made.panel.frame();
-                frame.origin.y += frame.size.height - height;
-                frame.size.width = width;
-                frame.size.height = height;
-                made.panel.setFrame_display(frame, true);
-            })
+            self.with(|made| made.resize(width, height, 0.0))
         }
 
-        /// Makes the panel as tall as `height`, in points, keeping its top edge
-        /// where it is.
-        pub fn set_height(self, height: f64) -> Result<(), String> {
-            self.set_size(self.width()?, height)
+        /// Makes the body of the panel as tall as `height`, in points, keeping its
+        /// top edge where it is, with `below` points under it where the panel is
+        /// clear.
+        pub fn set_height(self, height: f64, below: f64) -> Result<(), String> {
+            self.with(|made| made.resize(made.panel.frame().size.width, height, below))
         }
 
         /// Has macOS draw the panel's shadow again in the panel's shape, now and
@@ -432,7 +457,7 @@ mod imp {
             Ok(())
         }
 
-        pub fn set_height(self, _height: f64) -> Result<(), String> {
+        pub fn set_height(self, _height: f64, _below: f64) -> Result<(), String> {
             Ok(())
         }
 

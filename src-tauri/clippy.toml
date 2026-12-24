@@ -3,7 +3,16 @@
 # NSWorkspace::openApplicationAtURL_configuration_completionHandler instead
 # (opening/platform.rs). Opening something that is not an app this way is fine:
 # allow it where it is called, saying why.
+#
+# Every database is opened with store::connect, which says why.
 disallowed-methods = [
   { path = "objc2_app_kit::NSWorkspace::openURL", reason = "opens an app as a location, which App Management stops: launch apps with openApplicationAtURL_configuration_completionHandler" },
   { path = "objc2_app_kit::NSWorkspace::openURL_configuration_completionHandler", reason = "opens an app as a location, which App Management stops: launch apps with openApplicationAtURL_configuration_completionHandler" },
+  { path = "rusqlite::Connection::open", reason = "open it with store::connect" },
+  { path = "rusqlite::Connection::open_with_flags", reason = "open it with store::connect" },
+  { path = "rusqlite::Connection::open_with_flags_and_vfs", reason = "open it with store::connect" },
+  { path = "rusqlite::Connection::open_in_memory", reason = "open it with store::connect" },
+  { path = "rusqlite::Connection::open_in_memory_with_flags", reason = "open it with store::connect" },
+  { path = "rusqlite::Connection::open_in_memory_with_flags_and_vfs", reason = "open it with store::connect" },
+  { path = "rusqlite_migration::Migrations::validate", reason = "it opens a database of its own: use to_latest on one of store::connect" },
 ]

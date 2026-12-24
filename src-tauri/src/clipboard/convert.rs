@@ -208,6 +208,9 @@ mod tests {
     /// Some time in December 2026.
     const NOW: i64 = 1_797_000_000_000;
 
+    /// Nothing is too old for the history.
+    const SINCE: i64 = 0;
+
     /// The folder in which a process that plays the one that converts says what
     /// it does.
     const PLAYS: &str = "HAKO_TEST_PLAYS_CONVERTING";
@@ -283,7 +286,7 @@ mod tests {
     }
 
     fn open(folder: &Folder) -> Arc<History> {
-        let history = History::open(&folder.join("clipboard"), &Memory::default(), NOW);
+        let history = History::open(&folder.join("clipboard"), &Memory::default(), SINCE);
         Arc::new(history.unwrap())
     }
 
@@ -323,7 +326,7 @@ mod tests {
         });
 
         // Of each, once it is there.
-        for (clip, _) in history.list(NOW).unwrap() {
+        for (clip, _) in history.list(SINCE).unwrap() {
             assert_eq!(told.recv_timeout(PATIENCE), Ok(clip));
             assert!(small(&history, history.images(clip).unwrap()[0].id).is_some());
         }
@@ -428,7 +431,7 @@ mod tests {
     fn goes_on_with_what_was_left_when_hako_ended() {
         let folder = Folder::new();
         let keychain = Memory::default();
-        let open = || Arc::new(History::open(&folder.join("clipboard"), &keychain, NOW).unwrap());
+        let open = || Arc::new(History::open(&folder.join("clipboard"), &keychain, SINCE).unwrap());
         let id = keep(&open(), NOW, &image(TIFF, 3, 2, "a cat"));
 
         let history = open();
@@ -446,13 +449,13 @@ mod tests {
         let _more = convert_all(Arc::clone(&history), plays(&folder), |_| {});
         wait("it begins", || !log(&folder).is_empty());
 
-        let (clip, _) = history.list(NOW).unwrap()[0];
+        let (clip, _) = history.list(SINCE).unwrap()[0];
         history.delete(clip).unwrap();
         fs::write(folder.join("go on"), "").unwrap();
         wait_for_small(&history, next);
 
         assert_eq!(history.image(id).unwrap(), None);
-        assert_eq!(history.list(NOW).unwrap().len(), 1);
+        assert_eq!(history.list(SINCE).unwrap().len(), 1);
         let files = fs::read_dir(folder.join("clipboard/images")).unwrap();
         assert_eq!(files.count(), 2, "only those of the next one");
     }

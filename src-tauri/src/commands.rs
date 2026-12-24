@@ -29,6 +29,8 @@ struct Command {
     icon: &'static str,
     /// The permissions it cannot do without.
     needed: &'static [Permission],
+    /// Whether it opens a window or a screen, or does something at once.
+    opens: bool,
     /// Whether this macOS has what it takes.
     is_there: fn() -> bool,
     run: fn(&AppHandle) -> Outcome,
@@ -43,6 +45,7 @@ const COMMANDS: &[Command] = &[
         icon: "/clipboard-history.svg",
         needed: &clipboard::NEEDED,
         is_there: || true,
+        opens: true,
         // The launcher, which the user is in, turns to it.
         run: |app| on_main_thread(app, clipboard::screen::open_from_launcher),
     },
@@ -54,6 +57,7 @@ const COMMANDS: &[Command] = &[
         icon: "/switch-windows.svg",
         needed: &switcher::NEEDED,
         is_there: switcher::is_there,
+        opens: true,
         run: |app| on_main_thread(app, switcher::open_from_launcher),
     },
     Command {
@@ -67,6 +71,7 @@ const COMMANDS: &[Command] = &[
         icon: "/settings.svg",
         needed: &[],
         is_there: || true,
+        opens: true,
         run: |app| {
             settings::open(app);
             Outcome::now(Ok(()))
@@ -82,7 +87,8 @@ const COMMANDS: &[Command] = &[
         icon: "/log.svg",
         needed: &[],
         is_there: || true,
-        run: logging::show_file,
+        opens: false,
+        run: logging::export::show_file,
     },
 ];
 
@@ -112,7 +118,7 @@ impl Commands {
                 .iter()
                 .map(ToString::to_string)
                 .collect();
-            Item::new(
+            let item = Item::new(
                 KIND,
                 command.key,
                 command.full_name.to_owned(),
@@ -121,7 +127,12 @@ impl Commands {
             )
             .shown_as(command.name.to_owned())
             .at(PLACE.to_owned())
-            .needing(command.needed)
+            .needing(command.needed);
+            if command.opens {
+                item
+            } else {
+                item.done_at_once()
+            }
         });
         Commands {
             items: items.collect(),
@@ -203,6 +214,16 @@ mod tests {
                 ("ログの書き出し", Some("Hako")),
             ]
         );
+    }
+
+    #[test]
+    fn only_writing_out_the_record_opens_nothing_of_hako() {
+        let done_at_once: Vec<_> = COMMANDS
+            .iter()
+            .filter(|command| !command.opens)
+            .map(|command| command.key)
+            .collect();
+        assert_eq!(done_at_once, ["log"]);
     }
 
     #[test]

@@ -32,8 +32,8 @@ export function useReady(
     if (saidReady.current || !results.complete || results.query !== "") return;
     saidReady.current = true;
     const icons = Array.from(list.current?.querySelectorAll("img") ?? []);
-    void Promise.all([sized.current, loaded(icons, ICON_WAIT_MS)]).then(() => {
-      if (!unmounted.current) void launcherReady();
+    void Promise.all([sized.current, loaded(icons, ICON_WAIT_MS)]).then(([, all]) => {
+      if (!unmounted.current) void launcherReady(all ? null : ICON_WAIT_MS);
     });
   }, [results, list, sized]);
 }

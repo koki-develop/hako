@@ -1,15 +1,14 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Hotkeys, How, InUse } from "../backend";
+import type { Hotkeys, How, InUse, Values } from "../backend";
 import { firstHotkeys } from "../testing";
 import Settings from "./Settings";
 
 import "./style.css";
 
-type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -50,7 +49,7 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { hotkeys: firstHotkeys, launchAtLogin };
+  return { hotkeys: firstHotkeys, launchAtLogin, keepClipsFor: "month" };
 }
 
 async function settle() {
@@ -75,7 +74,9 @@ function launchAtLogin(): HTMLButtonElement {
 
 // The names of the settings, from the top.
 function settingsShown(): (string | null)[] {
-  return [...document.querySelectorAll(".row > :first-child")].map((name) => name.textContent);
+  return [...document.querySelectorAll(".row > :first-child")].map(
+    (name) => (name.querySelector("label") ?? name).textContent,
+  );
 }
 
 function isOn(): boolean {
@@ -127,11 +128,17 @@ test("says which category is shown, in the list and over its settings", async ()
 
 test("opens with the general settings, and shows those of the category that is pressed", async () => {
   await start();
-  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
   await show("クリップボード履歴");
-  expect(settingsShown()).toEqual(["履歴を開く"]);
+  expect(settingsShown()).toEqual(["保存期間", "履歴を開く"]);
   await show("一般");
-  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く"]);
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
+});
+
+test("a heading is of the rows under it, and not of the group after them", async () => {
+  await start();
+  const hotkeys = within(screen.getByRole("group", { name: "ホットキー" }));
+  expect(hotkeys.getAllByRole("button").map((button) => button.textContent)).toEqual(["⌥ Space"]);
 });
 
 test("a setting keeps what was chosen while another category was shown", async () => {
@@ -259,7 +266,9 @@ test("a press that brings the window to the front is not undone by what was read
 
 test("the keyboard reaches everything there is to press, in the order it is read", async () => {
   await start();
-  const pressed = [...document.querySelectorAll<HTMLElement>("button, a, input, [role]")];
+  const pressed = [
+    ...document.querySelectorAll<HTMLElement>("button, a, input, [role]:not([role=group])"),
+  ];
   expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
     "一般",
     "アプリ",
@@ -268,6 +277,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
     "GitHub",
     "switch",
     "⌥ Space",
+    "Finder に表示",
   ]);
   for (const button of pressed) {
     expect(button.tagName).toBe("BUTTON");
@@ -283,6 +293,18 @@ test("GitHub is opened by Rust, and the page goes nowhere", async () => {
   expect(callsOf("open_repository")).toHaveLength(1);
   expect(location.href).toBe(before);
   expect(document.querySelector("a")).toBeNull();
+});
+
+test("each press on the button of the log has Rust make a file of it", async () => {
+  await start();
+  const button = screen.getByRole("button", { name: "ログ Finder に表示" });
+  expect(callsOf("show_log_file")).toHaveLength(0);
+  fireEvent.click(button);
+  await settle();
+  expect(callsOf("show_log_file")).toHaveLength(1);
+  fireEvent.click(button);
+  await settle();
+  expect(callsOf("show_log_file")).toHaveLength(2);
 });
 
 test("the pointer turns into a hand over a link that leaves Hako, and over nothing else", async () => {
@@ -477,6 +499,8 @@ test("the hotkey to switch between windows is there only where macOS lets Hako d
     "下半分",
     "最大化",
   ]);
+  const hotkeys = within(screen.getByRole("group", { name: "ホットキー" }));
+  expect(hotkeys.getAllByRole("button")).toHaveLength(6);
   fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える ⌥ ⇥" }));
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
 });

@@ -1,6 +1,6 @@
 import type { Action } from "../backend";
 import type { CategoryProps } from "./categories";
-import { Group, Heading, HotkeyRow, Page } from "./parts";
+import { Group, Groups, HotkeyRow, Page } from "./parts";
 
 type Row = {
   action: Action;
@@ -40,31 +40,32 @@ const rows: Row[] = [
 export default function Windows({ name, values, hotkeysChosen }: CategoryProps) {
   return (
     <Page name={name}>
-      <Heading>ホットキー</Heading>
-      {/* Not there on a macOS that has no way to switch. */}
-      {values?.hotkeys.switcher !== undefined && (
+      <Groups heading="ホットキー">
+        {/* Not there on a macOS that has no way to switch. */}
+        {values?.hotkeys.switcher !== undefined && (
+          <Group>
+            <HotkeyRow
+              name="ウィンドウを切り替える"
+              icon={<SwitcherIcon />}
+              action="switcher"
+              hotkeys={values.hotkeys}
+              onChosen={hotkeysChosen}
+            />
+          </Group>
+        )}
         <Group>
-          <HotkeyRow
-            name="ウィンドウを切り替える"
-            icon={<SwitcherIcon />}
-            action="switcher"
-            hotkeys={values.hotkeys}
-            onChosen={hotkeysChosen}
-          />
+          {rows.map((row) => (
+            <HotkeyRow
+              key={row.action}
+              name={row.name}
+              icon={<PlaceIcon taken={row.icon} />}
+              action={row.action}
+              hotkeys={values?.hotkeys}
+              onChosen={hotkeysChosen}
+            />
+          ))}
         </Group>
-      )}
-      <Group>
-        {rows.map((row) => (
-          <HotkeyRow
-            key={row.action}
-            name={row.name}
-            icon={<PlaceIcon taken={row.icon} />}
-            action={row.action}
-            hotkeys={values?.hotkeys}
-            onChosen={hotkeysChosen}
-          />
-        ))}
-      </Group>
+      </Groups>
     </Page>
   );
 }

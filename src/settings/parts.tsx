@@ -31,20 +31,40 @@ export function Page({ name, beside, children }: PageProps) {
   );
 }
 
-// Only rows whose names leave open what they are have a heading, and their group
-// comes after the ones without.
+// Only rows whose names leave open what they are have a heading. It names their
+// group for assistive technology too, as the group under them is not of it.
 export function Group({ heading, children }: { heading?: string; children: ReactNode }) {
+  if (!heading) return <div className="group">{children}</div>;
   return (
-    <>
-      {heading && <Heading>{heading}</Heading>}
-      <div className="group">{children}</div>
-    </>
+    <Headed heading={heading} className="group">
+      {children}
+    </Headed>
   );
 }
 
-// Over more than one group.
-export function Heading({ children }: { children: string }) {
-  return <h2 className="group-heading">{children}</h2>;
+// More than one group under one heading.
+export function Groups({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <Headed heading={heading} className="groups">
+      {children}
+    </Headed>
+  );
+}
+
+type HeadedProps = { heading: string; className: string; children: ReactNode };
+
+function Headed({ heading, className, children }: HeadedProps) {
+  const headingId = useId();
+  return (
+    <>
+      <h2 id={headingId} className="group-heading">
+        {heading}
+      </h2>
+      <div role="group" aria-labelledby={headingId} className={className}>
+        {children}
+      </div>
+    </>
+  );
 }
 
 type SwitchRowProps = {
@@ -69,6 +89,77 @@ export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
         onClick={() => onChange(!on)}
       >
         <span className="knob" />
+      </button>
+    </div>
+  );
+}
+
+type SelectRowProps<Value extends string> = {
+  name: string;
+  description: string;
+  // The name of each.
+  options: Record<Value, string>;
+  // Nothing when it is not known: none can be chosen then.
+  value: Value | undefined;
+  onChange: (value: Value) => void;
+};
+
+// The menu it opens is the one of macOS.
+export function SelectRow<Value extends string>(props: SelectRowProps<Value>) {
+  const { name, description, options, value, onChange } = props;
+  const id = useId();
+  const descriptionId = useId();
+  return (
+    <div className="row">
+      <span>
+        <label htmlFor={id}>{name}</label>
+        <small id={descriptionId} className="description">
+          {description}
+        </small>
+      </span>
+      <span className="select">
+        <select
+          id={id}
+          aria-describedby={descriptionId}
+          value={value}
+          disabled={value === undefined}
+          onChange={({ currentTarget }) => onChange(currentTarget.value as Value)}
+        >
+          {Object.entries<string>(options).map(([option, called]) => (
+            <option key={option} value={option}>
+              {called}
+            </option>
+          ))}
+        </select>
+        <svg viewBox="0 0 10 14" aria-hidden="true">
+          <path d="M2.5 5L5 2.5L7.5 5M2.5 9L5 11.5L7.5 9" />
+        </svg>
+      </span>
+    </div>
+  );
+}
+
+type ButtonRowProps = {
+  name: string;
+  // What the button says it does with it.
+  button: string;
+  onPress: () => void;
+};
+
+export function ButtonRow({ name, button, onPress }: ButtonRowProps) {
+  const nameId = useId();
+  const buttonId = useId();
+  return (
+    <div className="row">
+      <span id={nameId}>{name}</span>
+      <button
+        type="button"
+        id={buttonId}
+        className="push"
+        aria-labelledby={`${nameId} ${buttonId}`}
+        onClick={onPress}
+      >
+        {button}
       </button>
     </div>
   );

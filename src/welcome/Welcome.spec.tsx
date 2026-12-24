@@ -4,12 +4,11 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { Hotkeys, InUse, PermissionState } from "../backend";
+import type { InUse, PermissionState, Values } from "../backend";
 import { Mark } from "../Mark";
 import { firstHotkeys } from "../testing";
 import Welcome from "./Welcome";
 
-type Values = { hotkeys: Hotkeys; launchAtLogin: boolean };
 type Call = { command: string; args: Record<string, unknown> };
 
 let calls: Call[];
@@ -29,6 +28,7 @@ beforeEach(() => {
   kept = {
     hotkeys: firstHotkeys,
     launchAtLogin: false,
+    keepClipsFor: "month",
   };
   read = () => kept;
   change = (wanted) => {

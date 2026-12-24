@@ -132,24 +132,11 @@ impl Searchable for Row {
 }
 
 /// The rows `query` finds among the `apps`, all there are, and those that are gone
-/// and have a hotkey. They come in the order of the launcher, given how much the
-/// item with an id was used lately (`weight`). With nothing typed, those with a
-/// hotkey come first, and the apps that are gone last among them.
-pub fn found(
-    apps: &[Item],
-    hotkeys: &AppHotkeys,
-    query: &str,
-    weight: impl Fn(&str) -> f64,
-) -> Vec<Row> {
+/// and have a hotkey: the one with the closest name first, however much each was
+/// used. The page selects that one, and lists them by name (`rows.ts`).
+pub fn found(apps: &[Item], hotkeys: &AppHotkeys, query: &str) -> Vec<Row> {
     let rows = rows(apps, hotkeys);
-    let mut found = search::search([&rows], query, |row| weight(&row.app.id()));
-    if search::is_blank(query) {
-        found.sort_by_key(|row| match (&row.icon, row.hotkey) {
-            (Some(_), Some(_)) => 0,
-            (None, _) => 1,
-            (Some(_), None) => 2,
-        });
-    }
+    let found = search::search([&rows], query, |_| 0.0);
     found.into_iter().cloned().collect()
 }
 
@@ -228,15 +215,8 @@ mod tests {
     }
 
     /// The names of the rows, with a mark on those of apps that are gone.
-    /// `used` are the apps used lately, the most used first.
-    fn named(apps: &[Item], hotkeys: &AppHotkeys, query: &str, used: &[&str]) -> Vec<String> {
-        let weight = |id: &str| {
-            used.iter()
-                .rev()
-                .position(|name| at(name).id() == id)
-                .map_or(0.0, |place| place as f64 + 1.0)
-        };
-        found(apps, hotkeys, query, weight)
+    fn named(apps: &[Item], hotkeys: &AppHotkeys, query: &str) -> Vec<String> {
+        found(apps, hotkeys, query)
             .into_iter()
             .map(|row| match row.icon {
                 Some(_) => row.name,
@@ -318,48 +298,34 @@ mod tests {
     }
 
     #[test]
-    fn apps_with_a_hotkey_come_first_and_each_group_as_in_the_launcher() {
-        let apps = apps(&["Finder", "Mail", "Safari", "Slack", "Zoom"]);
-        let hotkeys = given(&[("Zoom", Z), ("Slack", S)]);
-        assert_eq!(
-            named(&apps, &hotkeys, "", &["Safari", "Slack"]),
-            ["Slack", "Zoom", "Safari", "Finder", "Mail"]
-        );
-    }
-
-    #[test]
-    fn an_app_that_is_gone_comes_after_the_others_with_a_hotkey() {
+    fn every_app_is_there_with_nothing_typed_and_one_that_is_gone_while_it_has_a_hotkey() {
         let apps = apps(&["Finder", "Slack"]);
-        let hotkeys = given(&[("Atom", Z), ("Slack", S)]);
-        assert_eq!(
-            named(&apps, &hotkeys, "", &["Atom"]),
-            ["Slack", "Atom?", "Finder"]
-        );
+        let mut hotkeys = given(&[("Atom", Z), ("Slack", S)]);
+        assert_eq!(named(&apps, &hotkeys, ""), ["Atom?", "Finder", "Slack"]);
+        hotkeys.remove(&at("Atom"));
+        assert_eq!(named(&apps, &hotkeys, ""), ["Finder", "Slack"]);
     }
 
     #[test]
     fn an_app_put_back_has_its_hotkey_again() {
         let hotkeys = given(&[("Zoom", Z)]);
-        assert_eq!(named(&apps(&[]), &hotkeys, "", &[]), ["Zoom?"]);
-        let back = found(&apps(&["Zoom"]), &hotkeys, "", |_| 0.0);
+        assert_eq!(named(&apps(&[]), &hotkeys, ""), ["Zoom?"]);
+        let back = found(&apps(&["Zoom"]), &hotkeys, "");
         assert_eq!(back[0].icon.as_deref(), Some("icon://Zoom"));
         assert_eq!(back[0].hotkey, Some(Z));
     }
 
-    /// Return takes the first row, which is to be the one the launcher opens.
+    /// The page selects it, for Return to choose its hotkey.
     #[test]
-    fn a_search_lists_what_the_launcher_would_whichever_has_a_hotkey() {
+    fn the_app_with_the_closest_name_comes_first_whichever_has_a_hotkey() {
         let apps = apps(&["Photo Booth", "Photos", "Slack"]);
         let hotkeys = given(&[("Photo Booth", S)]);
-        assert_eq!(
-            named(&apps, &hotkeys, "photo", &[]),
-            ["Photos", "Photo Booth"]
-        );
+        assert_eq!(named(&apps, &hotkeys, "photo"), ["Photos", "Photo Booth"]);
     }
 
     #[test]
     fn a_search_finds_an_app_that_is_gone() {
         let hotkeys = given(&[("メモ", T), ("Zoom", Z)]);
-        assert_eq!(named(&apps(&["Slack"]), &hotkeys, "めも", &[]), ["メモ?"]);
+        assert_eq!(named(&apps(&["Slack"]), &hotkeys, "めも"), ["メモ?"]);
     }
 }

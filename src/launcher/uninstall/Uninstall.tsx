@@ -12,6 +12,7 @@ import {
   type Uninstalling,
 } from "../backend";
 import { useKeepFocus } from "../useKeepFocus";
+import { sizeOf } from "../windowSize";
 import { bytes } from "./bytes";
 
 import "./uninstall.css";
@@ -75,7 +76,7 @@ export function Uninstall({ first, changes }: Props) {
   useLayoutEffect(() => {
     if (!rootRef.current || sizedFor.current === files.length) return;
     sizedFor.current = files.length;
-    void resizeLauncher(Math.ceil(rootRef.current.getBoundingClientRect().height));
+    void resizeLauncher(sizeOf(rootRef.current));
   }, [files.length]);
 
   // Whether there are files under the edge of the list.

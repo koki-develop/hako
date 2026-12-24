@@ -400,8 +400,7 @@ fn forget(app: &AppHandle, id: App) {
     }
 }
 
-/// The apps `query` finds, those with a hotkey first when nothing is typed. On the
-/// main thread.
+/// The apps `query` finds, the one with the closest name first. On the main thread.
 #[tauri::command]
 pub fn search_app_hotkeys(app: AppHandle, items: tauri::State<Items>, query: String) -> AppRows {
     let listed = items.of_kind(crate::apps::KIND);
@@ -411,10 +410,7 @@ pub fn search_app_hotkeys(app: AppHandle, items: tauri::State<Items>, query: Str
             complete: false,
         };
     }
-    let weights = items.weights();
-    let found = apps::found(&listed.items, &app_hotkeys(&app), &query, |id| {
-        weights.of(id)
-    });
+    let found = apps::found(&listed.items, &app_hotkeys(&app), &query);
     AppRows {
         rows: found
             .into_iter()

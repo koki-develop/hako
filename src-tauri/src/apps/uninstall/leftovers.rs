@@ -13,6 +13,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use super::super::copies;
+
 /// An app as its bundle tells of it, read before it is moved.
 #[derive(Debug, Clone, Default)]
 pub struct Known {
@@ -98,7 +100,7 @@ pub fn of(app: &Known, home: &Path, registry: &impl Registry, gone: bool) -> Lef
                 !registry
                     .places(helper)
                     .iter()
-                    .any(|place| counts(place, app, home, registry))
+                    .any(|place| is_another(place, app, identifier, home, registry))
             })
             .cloned(),
     );
@@ -146,11 +148,23 @@ pub fn is_alone(
     for place in registry.places(identifier) {
         if is_same(&place, &app.path) {
             is_known = true;
-        } else if counts(&place, app, home, registry) {
+        } else if is_another(&place, app, identifier, home, registry) {
             return false;
         }
     }
     is_known
+}
+
+/// Whether the app at `place`, which has the `identifier` of `app` or that of a helper, is
+/// one a person has besides it.
+fn is_another(
+    place: &Path,
+    app: &Known,
+    identifier: &str,
+    home: &Path,
+    registry: &impl Registry,
+) -> bool {
+    counts(place, app, home, registry) && !copies::is_kept_by(identifier, &app.names, place)
 }
 
 /// Whether an identifier is of one app alone, and the name of one file.
@@ -179,16 +193,17 @@ fn is_within(identifier: &str, outer: &str) -> bool {
 /// Xcode, nor one macOS made to run it from. Others in ~/Library count, as Steam has the
 /// apps there that people open.
 pub fn counts(place: &Path, app: &Known, home: &Path, registry: &impl Registry) -> bool {
-    let is_kept_away = place.components().any(|part| {
-        [".Trash", ".Trashes", "AppTranslocation"]
+    let is_in_trash = place.components().any(|part| {
+        [".Trash", ".Trashes"]
             .iter()
-            .any(|away| part.as_os_str() == *away)
+            .any(|trash| part.as_os_str() == *trash)
     });
     !(place.starts_with(&app.path)
         || ["Library/Caches", "Library/Developer"]
             .iter()
             .any(|kept| place.starts_with(home.join(kept)))
-        || is_kept_away
+        || is_in_trash
+        || copies::is_translocated(place)
         || place.starts_with("/Volumes") && registry.is_read_only(place))
 }
 
@@ -600,6 +615,36 @@ pub mod tests {
             mac.knows(ID, used);
             assert!(mac.of(&app).is_empty(), "{}", used.display());
         }
+    }
+
+    #[test]
+    fn takes_an_app_that_the_app_keeps_for_itself_for_no_other_one() {
+        let mut mac = Mac::new();
+        let app = mac.install("Applications/App.app", ID);
+        let app = Known {
+            helpers: vec!["com.a.app.helper".to_owned()],
+            ..app
+        };
+        let kept = "Library/Application Support/app/app-0.0.429";
+        mac.install(&format!("{kept}/App.app"), ID);
+        mac.install(&format!("{kept}/launcher/App.app"), ID);
+        mac.install(
+            &format!("{kept}/App.app/Contents/Frameworks/App Helper.app"),
+            "com.a.app.helper",
+        );
+        mac.has(&["Caches/com.a.app/x", "Caches/com.a.app.helper/x"]);
+        let all = ["Caches/com.a.app", "Caches/com.a.app.helper"];
+        assert_eq!(mac.of(&app), all);
+        // They are looked at again once the app is in the Trash.
+        mac.apps.get_mut(ID).unwrap().remove(0);
+        let after = of(&app, mac.home.path(), &mac, true);
+        assert_eq!(mac.names(&after.others), all);
+        let folder = mac.home.join("Library/Application Support/app");
+        assert!(measured(&folder, ID).is_ok());
+
+        // One that is another app stays another.
+        mac.install("Applications/App beta.app", ID);
+        assert!(mac.of(&app).is_empty());
     }
 
     #[test]
