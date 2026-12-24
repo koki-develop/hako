@@ -67,6 +67,16 @@ extension Checks {
                 try await Launcher.waitHidden(hako, "a script with nothing to show hides it")
                 try check(made.written() == "wordtwo", "the script ran with what the row says")
 
+                try await search("wordlater", hako)
+                try await chooseAction("あとで書く", hako)
+                try await Keyboard.press(.escape)
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher meanwhile")
+                try check(made.written() == "wordtwo", "the script still runs")
+                try await wait(for: "the script goes on to its end", in: hako) {
+                    made.written() == "wordlater"
+                }
+
                 try await search("wordthree", hako)
                 try await Keyboard.press(.enter)
                 try await Launcher.waitHidden(hako, "opening a page hides the launcher")
@@ -77,7 +87,7 @@ extension Checks {
 
                 let record = try Record.text() ?? ""
                 try check(
-                    !record.contains(/word(one|two|three)|127\.0\.0\.1/),
+                    !record.contains(/word(one|two|later|three)|127\.0\.0\.1/),
                     "the record has neither what was typed nor the address")
             }
         }

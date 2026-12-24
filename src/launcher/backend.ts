@@ -342,9 +342,14 @@ export function stopExtensionSearch(round: ExtensionRound): Promise<void> {
   return invoke("stop_extension_search", { round });
 }
 
-// Runs what an action says, to its end. The launcher hides when that has nothing to show.
-export function runExtensionAction(name: string, run: string[], turn: number): Promise<Came> {
-  return invoke<Came>("run_extension_action", { name, run, turn });
+// Runs what an action says, to its end.
+export function runExtensionAction(name: string, run: string[]): Promise<Came> {
+  return invoke<Came>("run_extension_action", { name, run });
+}
+
+// Hides the launcher once Enter is up, unless it left the screen of this turn first.
+export function hideAfterExtension(turn: number): Promise<void> {
+  return invoke("hide_after_extension", { turn });
 }
 
 // Opens an address in the browser, which hides the launcher.

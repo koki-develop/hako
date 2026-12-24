@@ -1,5 +1,5 @@
 /* What an extension lists: the title of a row, what is beside it, and what stands at its end. */
-.extension .hit-name {
+.extension .hit-name:not(:last-child) {
   flex: none;
   max-width: 60%;
 }
@@ -11,7 +11,7 @@
 /* As dark as what is beside the title, and never cut before that. */
 .hit-detail {
   flex: none;
-  max-width: 40%;
+  max-width: 30%;
   margin-left: auto;
   overflow: hidden;
   color: color-mix(in srgb, CanvasText 68%, transparent);
@@ -49,6 +49,12 @@
 @keyframes turn {
   to {
     transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy {
+    animation-duration: 3s;
   }
 }
 

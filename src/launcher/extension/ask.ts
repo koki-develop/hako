@@ -7,10 +7,10 @@ import {
 } from "../backend";
 
 // How long the page waits for the first answer before it turns to the screen of an
-// extension, which shows without it then. An answer within this time seems to be there at
-// once, and the window would only get smaller and larger again:
-// https://www.nngroup.com/articles/response-times-3-important-limits/
-const FIRST_WAIT_MS = 100;
+// extension, which shows without it then. A script that asks no server answers within this, and
+// the window would only get smaller and larger again. It is shorter than the time between two keys
+// of someone who types fast, as what is typed until the page turns goes into the items.
+const FIRST_WAIT_MS = 50;
 
 // An extension, the turn to its screen, and what its script answers with nothing typed: that
 // `came` already, or is still `coming`.

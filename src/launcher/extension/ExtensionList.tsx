@@ -31,59 +31,77 @@ import { useRowActions } from "./useRowActions";
 import { useSized } from "./useSized";
 import { useSlow } from "./useSlow";
 
+// A list of an extension: the one it starts with, or one that an action `run` opened. What it
+// shows first `came`, or is still `coming`. `onLeft` is
+// called as the user goes back from it.
+export type Level = {
+  run: string[] | null;
+  came: Came | undefined;
+  coming?: Promise<Came>;
+  onLeft?: () => void;
+};
+
 type Props = {
   // Tells the list and its rows apart from those of the others in the page.
   id: string;
   extension: OpenedExtension;
-  // What it shows first, or the promise of that.
-  came: Came | undefined;
-  coming: Promise<Came> | undefined;
+  level: Level;
   // Whether no other list is over it.
   showing: boolean;
   // Whether the launcher is on the screen.
   visible: boolean;
   // The size the window has.
   size: RefObject<WindowSize | undefined>;
-  search: (text: string) => Promise<Came>;
+  search: (run: string[] | null, text: string) => Promise<Came>;
   // Has Rust stop the search that is on its way.
   stop: () => void;
-  run: (script: string[]) => Promise<Came>;
+  // Runs what an action says, unless another does, and whether one does.
+  run: (script: string[]) => Promise<Came> | undefined;
+  isActing: boolean;
+  // What an action ran has nothing to show.
+  onDone: () => void;
   // What an action ran has a list to show.
-  onOpened: (script: string[], came: Came) => void;
+  onOpened: (level: Level) => void;
   onBack: () => void;
 };
 
 // A list of an extension: what its script answers to what is typed. The list before stays until
 // the answer comes. When a script fails, what it says stands in the place of the list. The input
 // is a combobox, as the launcher's is.
-export function ExtensionList({ id, extension, came, coming, showing, visible, ...props }: Props) {
-  const { size, search, stop, run, onOpened, onBack } = props;
+export function ExtensionList({ id, extension, level, showing, visible, ...props }: Props) {
+  const { size, search, stop, run, isActing, onDone, onOpened, onBack } = props;
   const [query, setQuery] = useState("");
   // Whether an input method is composing what is typed.
   const [composing, setComposing] = useState(false);
-  const [listed, setListed] = useState(() => fresh(came));
+  const [listed, setListed] = useState(() => fresh(level.came));
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(listed, setListed, showing);
   const { pointerMoved, settle } = usePointerMoved();
 
   const show = useCallback((next: Came) => setListed((current) => answered(current, next)), []);
-  const { askFor, drop, isAsking } = useAsking({ coming, search, stop, onCame: show });
+  const searchHere = useCallback((text: string) => search(level.run, text), [search, level]);
+  const { askFor, hold, drop, isAsking } = useAsking({
+    coming: level.coming,
+    search: searchHere,
+    stop,
+    onCame: show,
+  });
   const selected = selectedRow(listed);
-  const { actions, open, isActing, act, enter, toggle, close } = useRowActions({
+  const { actions, open, act, enter, toggle, close, leave } = useRowActions({
     name: extension.name,
     selected,
     run,
     onCame: (script, next) => {
-      if (next.came === "screen") {
-        onOpened(script, next);
-        return;
+      if (next.came === "nothing") onDone();
+      else if (next.came === "screen") onOpened({ run: script, came: next, onLeft: hold() });
+      else {
+        drop();
+        show(next);
       }
-      drop();
-      show(next);
     },
   });
-  const { covered, read: uncovered } = useCovered(visible, close);
+  const { covered, read: uncovered } = useCovered(visible, leave);
   const isSlow = useSlow(isAsking || isActing);
 
   const rows = rowsOf(listed.came);
@@ -105,6 +123,7 @@ export function ExtensionList({ id, extension, came, coming, showing, visible, .
   }
 
   function type(text: string) {
+    leave();
     setQuery(text);
     askFor(text);
   }
@@ -169,7 +188,10 @@ export function ExtensionList({ id, extension, came, coming, showing, visible, .
           onScroll={() => see()}
           row={(index) => ({
             id: rowId(index),
-            onClick: () => rows[index].actions.slice(0, 1).forEach(act),
+            onClick: () => {
+              see(index - listed.view.selected);
+              rows[index].actions.slice(0, 1).forEach(act);
+            },
             content: <Row row={rows[index]} />,
           })}
         />

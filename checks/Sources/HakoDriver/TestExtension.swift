@@ -39,7 +39,8 @@ public final class TestExtension {
               { "title": "$1 one", "subtitle": "first", "detail": "1", "actions": [
                 { "name": "開く", "open": "http://127.0.0.1:9/$1" },
                 { "name": "コピー", "copy": "$1 copied" },
-                { "name": "書く", "run": ["./write.sh", "$1"] }
+                { "name": "書く", "run": ["./write.sh", "$1"] },
+                { "name": "あとで書く", "run": ["./write.sh", "$1", "5"] }
               ] },
               { "title": "$1 two", "actions": [{ "name": "次へ", "run": ["./next.sh", "$1"] }] }
             ] }
@@ -55,6 +56,7 @@ public final class TestExtension {
             "write.sh",
             """
             #!/bin/sh
+            sleep "${2:-0}"
             printf %s "$1" > '\(marker.path)'
             """)
     }

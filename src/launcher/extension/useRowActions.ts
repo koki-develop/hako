@@ -15,49 +15,57 @@ type Props = {
   // What the extension is called.
   name: string;
   selected: ExtensionRow | undefined;
-  run: (script: string[]) => Promise<Came>;
-  // The script an action ran came to something the user is to see.
+  // Runs a script, unless another runs.
+  run: (script: string[]) => Promise<Came> | undefined;
+  // The script an action ran is done, and the user is still where they chose it.
   onCame: (script: string[], came: Came) => void;
 };
 
 // What can be done with the selected row: Enter does the first, and the list of them, which is
-// `open` for a row, does each. It is one at a time: while the script of one runs, `isActing`, and
-// however often Enter is pressed, no other is done.
+// `open` for a row, does each.
 export function useRowActions({ name, selected, run, onCame }: Props) {
   const actions = selected?.actions ?? NONE;
   // The row whose actions are listed, which stays the one they are of.
   const [open, setOpen] = useState<ExtensionRow>();
-  const [isActing, setIsActing] = useState(false);
-  // Whether the user has not gone back from the list: what comes then is for nobody.
-  const isHere = useRef(true);
+  // The script whose end the user waits for.
+  const awaited = useRef<string[]>(undefined);
   const { take } = useTaking();
 
   const close = useCallback(() => setOpen(undefined), []);
 
-  useEffect(() => {
-    isHere.current = true;
-    return () => {
-      isHere.current = false;
-    };
-  }, []);
+  // The user goes on with something else: what a script comes to is for nobody then, and must not
+  // take away what they do.
+  const leave = useCallback(() => {
+    awaited.current = undefined;
+    close();
+  }, [close]);
+
+  useEffect(
+    () => () => {
+      awaited.current = undefined;
+    },
+    [],
+  );
 
   // The launcher hides as something opens or is copied, and the actions stay until then: the
   // window would get smaller before the eyes of the user.
   function act({ does }: ExtensionAction) {
-    if (isActing) return;
     if ("open" in does) void openFromExtension(name, does.open);
     else if ("copy" in does)
       void take(() => takeAnswer(does.copy, "copy"), { surely: true }).then(close);
     else void runScript(does.run);
   }
 
-  // One with nothing to show is done, and Rust hides the launcher.
   async function runScript(script: string[]) {
+    const coming = run(script);
+    if (!coming) return;
     close();
-    setIsActing(true);
-    const came = await run(script);
-    if (!isHere.current || came.came === "nothing") return;
-    setIsActing(false);
+    awaited.current = script;
+    const came = await coming;
+    if (awaited.current !== script) return;
+    awaited.current = undefined;
+    // They can be open again by now, over a list that something else takes the place of.
+    close();
     onCame(script, came);
   }
 
@@ -70,5 +78,5 @@ export function useRowActions({ name, selected, run, onCame }: Props) {
     if (actions.length > 1) setOpen(open ? undefined : selected);
   }
 
-  return { actions, open, isActing, act, enter, toggle, close };
+  return { actions, open, act, enter, toggle, close, leave };
 }

@@ -17,13 +17,15 @@ type Props = {
 };
 
 // Asks the script for what was typed, one thing at a time: what is asked next takes the place
-// of what was asked before, whose answer nobody gets.
+// of what was asked before, whose answer nobody gets. `isAsking` while the script runs.
 export function useAsking({ coming, search, stop, onCame }: Props) {
   const [isAsking, setIsAsking] = useState(coming !== undefined);
   // What is asked now.
   const asked = useRef<object>(undefined);
   // Whether its script runs.
   const isRunning = useRef(false);
+  // What was typed and has no answer yet.
+  const unanswered = useRef<string>(undefined);
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Waits for no answer any more.
@@ -44,6 +46,7 @@ export function useAsking({ coming, search, stop, onCame }: Props) {
       const came = await answer;
       if (asked.current !== mine) return;
       isRunning.current = false;
+      unanswered.current = undefined;
       setIsAsking(false);
       onCame(came);
     },
@@ -53,8 +56,18 @@ export function useAsking({ coming, search, stop, onCame }: Props) {
   // Asks once nothing more was typed for a moment.
   function askFor(text: string) {
     drop();
-    setIsAsking(true);
+    unanswered.current = text;
     pause.current = setTimeout(() => void waitFor(search(text)), PAUSE_MS);
+  }
+
+  // Another list comes over this one, with a search of its own. Gives what asks for what had no
+  // answer yet, once the user is back.
+  function hold(): () => void {
+    const text = unanswered.current;
+    drop();
+    return () => {
+      if (text !== undefined) void waitFor(search(text));
+    };
   }
 
   useEffect(() => {
@@ -65,5 +78,5 @@ export function useAsking({ coming, search, stop, onCame }: Props) {
     };
   }, [coming, waitFor]);
 
-  return { askFor, drop, isAsking };
+  return { askFor, hold, drop, isAsking };
 }

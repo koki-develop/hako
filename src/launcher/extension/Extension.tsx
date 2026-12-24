@@ -1,15 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 
-import { type Came, leaveExtension, runExtensionAction, stopExtensionSearch } from "../backend";
+import { leaveExtension, stopExtensionSearch } from "../backend";
 import type { WindowSize } from "../windowSize";
-import { ask, type FirstExtension, orFailed } from "./ask";
-import { ExtensionList } from "./ExtensionList";
+import { ask, type FirstExtension } from "./ask";
+import { ExtensionList, type Level } from "./ExtensionList";
+import { useActing } from "./useActing";
 
 import "./style.css";
-
-// A list of the extension: the one it starts with, or one that an action `run` opened. What it
-// shows first `came`, or is still `coming`.
-type Level = { run: string[] | null; came: Came | undefined; coming?: Promise<Came> };
 
 type Props = {
   first: FirstExtension;
@@ -36,17 +33,18 @@ export function Extension({ first, visible }: Props) {
     [name, turn],
   );
   const stop = useCallback(() => void stopExtensionSearch([turn, ++count.current]), [turn]);
-  const runScript = useCallback(
-    (script: string[]) => orFailed(runExtensionAction(name, script, turn)),
-    [name, turn],
-  );
+  const { run, isActing, finish } = useActing(name, turn);
 
   function goBack() {
-    if (levels.length > 1) setLevels(levels.slice(0, -1));
-    else void leaveExtension();
+    if (levels.length === 1) {
+      void leaveExtension();
+      return;
+    }
+    setLevels(levels.slice(0, -1));
+    levels[levels.length - 1].onLeft?.();
   }
 
-  return levels.map(({ run, came, coming }, index) => (
+  return levels.map((level, index) => (
     <ExtensionList
       // Lists come and go at the end alone.
       // oxlint-disable-next-line react/no-array-index-key
@@ -54,17 +52,16 @@ export function Extension({ first, visible }: Props) {
       key={index}
       id={`extension-${index}`}
       extension={extension}
-      came={came}
-      coming={coming}
+      level={level}
       showing={index === levels.length - 1}
       visible={visible}
       size={size}
-      search={(text) => search(run, text)}
+      search={search}
       stop={stop}
-      run={runScript}
-      onOpened={(script, shows) =>
-        setLevels((current) => [...current, { run: script, came: shows }])
-      }
+      run={run}
+      isActing={isActing}
+      onDone={finish}
+      onOpened={(next) => setLevels((current) => [...current, next])}
       onBack={goBack}
     />
   ));

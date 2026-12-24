@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { heard } from "../../testing";
@@ -215,11 +215,16 @@ test("keeps the list before while an answer is waited for, and drops one that co
   expect(new Set(numbers).size).toBe(numbers.length);
 });
 
-test("says that it is busy only once that takes long", async () => {
+test("says that it is busy only once a script takes long, however long the user types", async () => {
   await opened();
   const slow = later(list(row("a")));
   answers = () => slow.answer;
-  fireEvent.change(input(), { target: { value: "a" } });
+  for (let typed = "a"; typed.length < 9; typed += "a") {
+    fireEvent.change(input(), { target: { value: typed } });
+    await pass(200);
+    expect(isBusy()).toBe(false);
+  }
+  await pass(100);
   await pass(999);
   expect(isBusy()).toBe(false);
   await pass(1);
@@ -237,10 +242,14 @@ test("shows what a script says as it fails in the place of the list, and searche
   expect(said()).toBe("npm につながりません");
   expect(footer()).toEqual([]);
 
-  answers = (text) => list(row(text));
+  answers = () => ({ came: "timedOut" });
   await type("c");
+  expect(said()).toBe("タイムアウトしました");
+
+  answers = (text) => list(row(text));
+  await type("d");
   expect(said()).toBeUndefined();
-  expect(rows()).toEqual(["c"]);
+  expect(rows()).toEqual(["d"]);
 });
 
 test("says that nothing is found, but not of a kana that is being typed", async () => {
@@ -320,9 +329,8 @@ test("runs what an action says once, however often Enter is pressed", async () =
   expect(isBusy()).toBe(true);
   await versions.come();
   await press("Enter");
-  expect(argsOf("run_extension_action")).toEqual([
-    { name: "npm", run: ["./versions.sh", "a"], turn: 1 },
-  ]);
+  expect(argsOf("run_extension_action")).toEqual([{ name: "npm", run: ["./versions.sh", "a"] }]);
+  expect(argsOf("hide_after_extension")).toEqual([{ turn: 1 }]);
 });
 
 test("goes back from the list an action opened to the one before, as it was", async () => {
@@ -388,6 +396,83 @@ test("shows nothing of an action the user went back from", async () => {
   expect(rows()).toEqual(["a"]);
 });
 
+test("lists what was typed and had no answer once the user is back from another list", async () => {
+  answers = () => list(row("a", run("./more.sh")));
+  acts = () => list(row("b"));
+  await opened();
+  const slow = later(list(row("late")));
+  answers = (_, script) => (script ? list(row("c")) : slow.answer);
+  await type("ab");
+  await press("Enter");
+  expect(rows()).toEqual(["b"]);
+  expect(argsOf("stop_extension_search")).toHaveLength(1);
+  await type("x");
+  expect(rows()).toEqual(["c"]);
+
+  answers = (text) => list(row(text));
+  await press("Escape");
+  expect(input().value).toBe("ab");
+  expect(rows()).toEqual(["ab"]);
+});
+
+test.each([
+  ["goes back", () => press("Escape")],
+  ["types on", () => type("x")],
+  ["opens the clipboard history", () => tell("launcher-covered")],
+])("neither hides nor shows what an action came to once the user %s", async (_, goOn) => {
+  for (const came of [{ came: "nothing" }, { came: "failed", said: "x" }, list(row("late"))]) {
+    const slow = later(came as Came);
+    answers = () => list(row("a", run("./more.sh")));
+    acts = (script) => (script[0] === "./more.sh" ? list(row("b", run("./slow.sh"))) : slow.answer);
+    await opened();
+    await press("Enter");
+    answers = () => list(row("c"));
+    await press("Enter");
+    await goOn();
+    const before = document.body.textContent;
+    await slow.come();
+    expect(document.body.textContent).toBe(before);
+    expect(argsOf("hide_after_extension")).toEqual([]);
+    cleanup();
+  }
+});
+
+test("runs one script at a time, whichever list the user is in, and still opens a page", async () => {
+  const slow = later(list(row("late")));
+  answers = () => list(row("a", run("./more.sh")), row("b", open("https://b.example/")));
+  acts = (script) => (script[0] === "./more.sh" ? list(row("c", run("./slow.sh"))) : slow.answer);
+  await opened();
+  await press("Enter");
+  await press("Enter");
+  await press("Escape");
+  await press("Enter");
+  expect(argsOf("run_extension_action")).toHaveLength(2);
+  await press("ArrowDown");
+  await press("Enter");
+  expect(argsOf("open_from_extension")).toHaveLength(1);
+
+  await slow.come();
+  await press("ArrowUp");
+  await press("Enter");
+  expect(rows()).toEqual(["c"]);
+});
+
+test("closes the actions as another list opens, and selects the row that was clicked", async () => {
+  const slow = later(list(row("late")));
+  const actions = [run("./more.sh"), copy("a")];
+  answers = () => list(row("a", ...actions), row("b", ...actions));
+  acts = () => slow.answer;
+  await opened();
+  fireEvent.click(screen.getAllByRole("option")[1]);
+  await press("k", { metaKey: true });
+  expect(screen.queryByRole("menu")).not.toBeNull();
+  await slow.come();
+  await press("Escape");
+  expect(selected()).toBe("b");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(input());
+});
+
 test("says that an action failed where a search does", async () => {
   answers = () => list(row("a", run("./more.sh")));
   acts = () => ({ came: "failed", said: null });
@@ -417,8 +502,10 @@ test("is under the clipboard history as the items are, and searches for what is 
 });
 
 test("goes back to the text typed in the launcher, and leaves nothing of it in the page", async () => {
-  answers = () => list(row("secret"));
+  answers = () => list(row("secret", run("./more.sh")));
+  acts = () => list(row("secret of an action"));
   await opened();
+  await press("Enter");
   await turnTo("items", 2);
   expect(input().value).toBe("np");
   expect(document.body.textContent).not.toContain("secret");

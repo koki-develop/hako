@@ -214,6 +214,7 @@ pub fn run() {
             clipboard::take::stop_taking,
             extensions::search_extension,
             extensions::run_extension_action,
+            extensions::hide_after_extension,
             extensions::read_extension,
             extensions::stop_extension_search,
             extensions::open_from_extension,

@@ -28,6 +28,6 @@
 }
 
 /* What is typed starts after it. */
-.back + .search {
+.back ~ .search {
   padding-left: 46px;
 }

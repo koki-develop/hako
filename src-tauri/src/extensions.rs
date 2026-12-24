@@ -186,29 +186,35 @@ pub async fn search_extension(
     .await
 }
 
-/// Runs what an action of the extension says, to its end. When that has nothing to show, it
-/// is done, and the launcher hides if it still shows the screen of the turn `turn`.
+/// Runs what an action of the extension says, to its end, also once the launcher hides.
 #[tauri::command]
 pub async fn run_extension_action(
     app: AppHandle,
     name: String,
     run: Vec<String>,
-    turn: u64,
 ) -> Result<Came, String> {
-    let handle = app.clone();
     in_the_background(app, move |folder| {
         let (script, arguments) = run.split_first().ok_or("an action without a script")?;
         let stop = Stop::default();
-        let came = run_as_hako(&folder, &name, Some(script), arguments, None, &stop);
-        if came == Came::Nothing {
-            hide_after(&handle, turn);
-        }
-        Ok(came)
+        Ok(run_as_hako(
+            &folder,
+            &name,
+            Some(script),
+            arguments,
+            None,
+            &stop,
+        ))
     })
     .await?
 }
 
-/// Hides the launcher once Enter is up, unless the user left the screen first.
+/// An action was done with nothing to show: hides the launcher once Enter is up, unless it
+/// left the screen of the turn `turn` first.
+#[tauri::command]
+pub fn hide_after_extension(app: AppHandle, turn: u64) {
+    tauri::async_runtime::spawn_blocking(move || hide_after(&app, turn));
+}
+
 fn hide_after(app: &AppHandle, turn: u64) {
     let is_there = move |app: &AppHandle| searching(app).newest.0 == turn;
     if !keyboard::wait_for_enter_to_be_up(|| is_there(app)) {
