@@ -16,7 +16,14 @@ const step = (id: string, ended: string | null) =>
   });
 
 function work(items: Item[], { writing = "", atWork = true, answered = 0 } = {}) {
-  const talk = { bot: "a", items, writing, state: { type: "idle" as const }, whole: true };
+  const talk = {
+    bot: "a",
+    items,
+    writing,
+    state: { type: "idle" as const },
+    whole: true,
+    waiting: [],
+  };
   return workOf({ ...talk, answered }, atWork);
 }
 

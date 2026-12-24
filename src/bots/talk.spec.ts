@@ -14,6 +14,7 @@ const talk: Talk = {
   writing: "",
   state: { type: "idle" },
   whole: false,
+  waiting: [],
   answered: 0,
 };
 
@@ -49,6 +50,7 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
     items: [item("9")],
     writing: "い",
     state: { type: "working" },
+    waiting: [],
   };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);

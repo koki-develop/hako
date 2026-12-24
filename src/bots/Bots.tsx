@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import { type Box, Composer } from "./Composer";
 import { type Asked, Conversation } from "./Conversation";
+import { enter } from "./frames";
 import { Sidebar } from "./Sidebar";
 import { useBots } from "./useBots";
 import { useQuestion } from "./useQuestion";
@@ -20,7 +21,7 @@ export function Bots() {
   const [revised, setRevised] = useState("");
   const [choosings, setChoosings] = useState<Record<string, Asked>>({});
   const box = useRef<Box>(null);
-  const frame = useRef<HTMLFormElement>(null);
+  const frames = useRef<HTMLDivElement>(null);
 
   const send = async (id: string, text: string) => {
     const said = await onSay(id, text);
@@ -43,8 +44,8 @@ export function Bots() {
               covered={height + AROUND}
               onNearTop={() => void onMore(talk)}
               question={question}
-              frame={frame}
-              onAnswer={(question, answer) => void onAnswer(bot.id, question, answer)}
+              frames={frames}
+              onAnswer={(id, question, answer) => void onAnswer(id, question, answer)}
               choosings={choosings}
               onChoosing={({ id, item, shown }, choosing) => {
                 if (shown.type !== "choices") return;
@@ -71,12 +72,7 @@ export function Bots() {
               busy={bot.atWork || (asks && question === null)}
               onSend={(text) => send(bot.id, text)}
               onHeight={setHeight}
-              onUp={() => {
-                // The one that is the closest: the answers, or what can be written.
-                const { current } = frame;
-                const yes = current?.querySelector<HTMLElement>(".yes:enabled");
-                (yes ?? current?.querySelector("textarea"))?.focus();
-              }}
+              onUp={() => enter(frames.current?.lastElementChild)}
             />
           </>
         )}

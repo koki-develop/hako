@@ -19,6 +19,17 @@ export function sentence(about: About): string {
   }
 }
 
+// What a worker wants, after its name.
+export function wish(about: About): string {
+  const what = {
+    run: "コマンドの実行の許可",
+    edit: "ファイルの書き換えの許可",
+    plan: "計画の確認",
+  };
+  const of = "value" in about ? `${named(about.value)}の使用の許可` : what[about.type];
+  return `のワーカーが${of}を求めています`;
+}
+
 // A space goes only between Japanese and what is not.
 export function named(name: string): string {
   return /[!-~]$/.test(name) ? `${name} ` : name;

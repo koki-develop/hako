@@ -102,6 +102,9 @@ export type Question = {
     | { type: "choices"; questions: Choice[] };
 };
 
+// What a worker waits for an answer to, which goes to its conversation.
+export type Waiting = { worker: string; title: string; question: Question };
+
 export type Answer =
   | { type: "yes" }
   | { type: "no" }
@@ -126,9 +129,11 @@ export type State =
 // opened last, and starts with `opened`.
 export type News = { bot: string } & (
   | { type: "row"; value: Row }
-  | { type: "opened"; value: { items: Item[]; writing: string; state: State } }
+  | { type: "opened"; value: { items: Item[]; writing: string; state: State; waiting: Waiting[] } }
   | { type: "changed"; value: Change[] }
   | { type: "now"; value: State }
+  // The newest first.
+  | { type: "waiting"; value: Waiting[] }
 );
 
 export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
@@ -162,6 +167,7 @@ export function sayToBot(id: string, text: string): Promise<boolean> {
   return inTurn("say_to_bot", { id, text });
 }
 
+// `id` is of the Bot or of its worker that asks.
 export function answerBot(id: string, question: string, answer: Answer): Promise<void> {
   return inTurn("answer_bot", { id, question, answer });
 }

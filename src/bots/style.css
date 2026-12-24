@@ -721,6 +721,12 @@ button.line:hover {
 
 /* What the Bot waits for an answer to. It is as wide as the box to write in. */
 
+.asked {
+  display: grid;
+  gap: 12px;
+  margin: 20px -20px 0;
+}
+
 .asking {
   --edge: light-dark(
     color-mix(in srgb, var(--ink) 12%, transparent),
@@ -728,7 +734,7 @@ button.line:hover {
   );
   --face: light-dark(var(--box), var(--paper));
   position: relative;
-  margin: 20px -20px 0;
+  min-width: 0;
   padding: 16px 11px 11px;
   border: 1px solid var(--edge);
   border-radius: 20px;
@@ -741,6 +747,24 @@ button.line:hover {
   font-size: 15px;
   font-weight: 600;
   line-height: 28px;
+}
+
+/* What a plan covers below its answers is above this one, and not this. */
+.asking + .asking {
+  z-index: 2;
+}
+
+.who {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 14.5px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  text-indent: -6px;
+}
+
+.who strong {
+  font-weight: 600;
 }
 
 .asking .for {

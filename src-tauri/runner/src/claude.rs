@@ -421,6 +421,23 @@ impl Says {
     }
 }
 
+/// Whether a line answers a question with a no.
+pub fn refuses(line: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Answer {
+        response: Response,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        response: Behavior,
+    }
+    #[derive(Deserialize)]
+    struct Behavior {
+        behavior: String,
+    }
+    read::<Answer>(line).is_some_and(|answer| answer.response.response.behavior == "deny")
+}
+
 /// The question that a line answers, by its ID.
 pub fn answered(line: &str) -> Option<String> {
     #[derive(Deserialize)]

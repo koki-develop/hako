@@ -3,7 +3,18 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Begin, Change, Item, News, Output, Question, Row, State, Tool } from "./backend";
+import type {
+  Begin,
+  Change,
+  Item,
+  News,
+  Output,
+  Question,
+  Row,
+  State,
+  Tool,
+  Waiting,
+} from "./backend";
 import { Bots } from "./Bots";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -74,7 +85,11 @@ beforeEach(() => {
 });
 
 function tell(bot: string, type: "opened", items: Item[]) {
-  news.onmessage({ bot, type, value: { items, writing: "", state: { type: "idle" } } });
+  news.onmessage({
+    bot,
+    type,
+    value: { items, writing: "", state: { type: "idle" }, waiting: [] },
+  });
 }
 
 async function settle() {
@@ -557,4 +572,40 @@ test("shows what was answered, and what was not with what was chosen by then", a
   const value = [["青"], ["丸", "三角"]];
   await changes({ type: "replace", value: asked({ type: "answers", value }) });
   expect(screen.getByRole("group", { name: "自分" }).textContent).toBe("色は？青形は？丸、三角");
+});
+
+test("shows what the workers wait for below all else, each answered on its own", async () => {
+  const waits = (number: number): Waiting => ({
+    worker: `a/w${number}`,
+    title: `仕事${number}`,
+    question: { ...command, id: `w${number}` },
+  });
+  await start();
+  await asks(command);
+  news.onmessage({ bot: "a", type: "waiting", value: [waits(2), waits(1)] });
+  await settle();
+  const names = () => screen.getAllByRole("form").map((form) => form.getAttribute("aria-label"));
+  expect(names()).toEqual([
+    "このコマンドの実行を許可しますか？",
+    "「仕事2」のワーカーがコマンドの実行の許可を求めています",
+    "「仕事1」のワーカーがコマンドの実行の許可を求めています",
+  ]);
+  await later();
+  const yes = () => screen.getAllByRole("button", { name: "許可" });
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  expect(document.activeElement).toBe(yes()[2]);
+  fireEvent.keyDown(yes()[2], { key: "ArrowUp" });
+  expect(document.activeElement).toBe(yes()[1]);
+  fireEvent.keyDown(yes()[1], { key: "ArrowDown" });
+  fireEvent.keyDown(yes()[2], { key: "ArrowDown" });
+  expect(document.activeElement).toBe(box());
+
+  fireEvent.click(yes()[2]);
+  news.onmessage({ bot: "a", type: "waiting", value: [waits(2)] });
+  await settle();
+  // The next one is in its place, and was not meant.
+  fireEvent.click(yes()[1]);
+  await settle();
+  const answer = { type: "yes" };
+  expect(callsOf("answer_bot")).toEqual([{ id: "a/w1", question: "w1", answer }]);
 });

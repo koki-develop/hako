@@ -187,7 +187,7 @@ impl Hako {
     fn until_idle_or_asks(&mut self) -> Option<Question> {
         loop {
             match self.told.recv_timeout(LIMIT).unwrap() {
-                Told::Row(_) => {}
+                Told::Row(_) | Told::Waiting(_) => {}
                 Told::Opened { items, .. } => self.items = items,
                 Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
                 Told::Now(State::Idle) => return None,

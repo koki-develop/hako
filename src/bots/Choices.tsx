@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type RefObject, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { isComposing } from "../keys";
 import type { Choice } from "./backend";
@@ -9,13 +9,12 @@ type ChoicesProps = {
   questions: Choice[];
   choosing: Choosing;
   onChoosing: (choosing: Choosing) => void;
-  frame: RefObject<HTMLFormElement | null>;
   onSend: () => void;
-  onBack: () => void;
 };
 
 // The questions of a Bot, one at a time, each with its options and a line for other words.
-export function Choices({ questions, choosing, onChoosing, frame, onSend, onBack }: ChoicesProps) {
+export function Choices({ questions, choosing, onChoosing, onSend }: ChoicesProps) {
+  const all = useRef<HTMLDivElement>(null);
   const { page, chosen } = choosing;
   const question = questions[page];
   const now = chosen[page];
@@ -28,14 +27,13 @@ export function Choices({ questions, choosing, onChoosing, frame, onSend, onBack
   const goOn = useEffectEvent(() => {
     if (!goesOn.current) return;
     goesOn.current = false;
-    const rows = rowsOf(frame.current!);
+    const rows = rowsOf(all.current!);
     (done ? rows[rows.length - 1] : rows[0]).focus();
   });
   useLayoutEffect(() => goOn(), [choosing]);
   const change = (to: Choosing) => {
     const isOver = isDone(to) && !(question.several && to.page === page);
-    goesOn.current =
-      (to.page !== page || isOver) && frame.current!.contains(document.activeElement);
+    goesOn.current = (to.page !== page || isOver) && all.current!.contains(document.activeElement);
     onChoosing(to);
   };
 
@@ -47,19 +45,20 @@ export function Choices({ questions, choosing, onChoosing, frame, onSend, onBack
     if (step === undefined || (at instanceof HTMLTextAreaElement && at.value.includes("\n"))) {
       return;
     }
+    const rows = rowsOf(all.current!);
+    const to = rows[rows.indexOf(at as HTMLElement) + step];
+    // Else it goes out of the frame.
+    if (!to) return;
     event.preventDefault();
     event.stopPropagation();
-    const rows = rowsOf(frame.current!);
-    const to = rows.indexOf(at as HTMLElement) + step;
-    if (to >= rows.length) onBack();
-    else rows[Math.max(to, 0)].focus();
+    to.focus();
   };
 
   const canGoOn = page < questions.length - 1;
   // Choosing one goes on by itself. This does not.
   const waits = canGoOn && isAnswered(now) && !done && (question.several || now.writes);
   return (
-    <div onKeyDown={onKeyDown}>
+    <div ref={all} onKeyDown={onKeyDown}>
       <div className="options" role={question.several ? "group" : "radiogroup"}>
         {question.options.map(({ label, description }, option) => (
           <button
