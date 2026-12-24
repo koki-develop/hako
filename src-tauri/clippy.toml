@@ -4,10 +4,14 @@
 # (opening/platform.rs). Opening something that is not an app this way is fine:
 # allow it where it is called, saying why.
 #
+# An Apple event with the place of an app in it does the same, unless it is sent
+# with DontAnnotate (apps/uninstall/platform.rs).
+#
 # Every database is opened with store::connect, which says why.
 disallowed-methods = [
   { path = "objc2_app_kit::NSWorkspace::openURL", reason = "opens an app as a location, which App Management stops: launch apps with openApplicationAtURL_configuration_completionHandler" },
   { path = "objc2_app_kit::NSWorkspace::openURL_configuration_completionHandler", reason = "opens an app as a location, which App Management stops: launch apps with openApplicationAtURL_configuration_completionHandler" },
+  { path = "objc2_foundation::NSAppleEventDescriptor::sendEventWithOptions_timeout_error", reason = "gives access to the files in the event, which App Management stops for an app: send it with DontAnnotate, and allow it there" },
   { path = "rusqlite::Connection::open", reason = "open it with store::connect" },
   { path = "rusqlite::Connection::open_with_flags", reason = "open it with store::connect" },
   { path = "rusqlite::Connection::open_with_flags_and_vfs", reason = "open it with store::connect" },

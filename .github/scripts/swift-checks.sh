@@ -115,17 +115,18 @@ icon_style_last() {
 
 # Runs the tests named, each picked by its identifier, with what a regular
 # expression reads as special escaped. Swift Testing matches a filter against
-# the identifier followed by "/" and where the test is in its file. swift test
-# prints what the checks say only when it ends, so they also write it to
-# progress.txt as they go, which is kept when a check fails or the step runs
-# out of time.
+# the identifier followed by "/" and where the test is in its file.
+#
+# Into a pipe, swift test prints what the tests print only once it ends, unless
+# NSUnbufferedIO is set: without it, a test that hangs until the step is out of
+# time leaves nothing in the log, not even its name.
 run_tests() {
   local filters=() id output ran
   for id in "$@"; do
     filters+=(--filter "^$(sed -E 's/[][\\.^$|?*+(){}]/\\&/g' <<<"$id")/")
   done
   output="$workdir/output.txt"
-  HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
+  NSUnbufferedIO=YES \
     swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" --xunit-output "$workdir/results.xml" "${filters[@]}" |
     tee "$output" || fail "the tests did not pass"
   # A filter that matched nothing would pass without checking anything.
