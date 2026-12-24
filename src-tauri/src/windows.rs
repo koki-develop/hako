@@ -24,7 +24,7 @@ use tauri::{
 use crate::permissions::steps;
 use crate::{clipboard, displays, launcher, placement, switcher, toast};
 use opening::{Ask, Opening, Openings};
-pub use platform::once_drawn;
+pub use platform::{keep_running, let_go, once_drawn};
 
 /// How long a window waits for its page to draw what it has to show, before it
 /// shows as it is. The first page of a Hako just installed is the slowest there
