@@ -98,6 +98,17 @@ extension Checks {
                 try await SettingsWindow.waitInFront(hako, "the settings are gone back to")
                 try await goBack(with: .k, [.maskControl, .maskAlternate])
                 try await app.type("2", into: .green, holding: "12", in: hako)
+
+                // The settings stay behind, and are not used as the launcher hides.
+                try await app.activate(.red)
+                try await app.activate(.green)
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
+                try await app.waitKeyboard(on: .green, in: hako)
+                try await goBack(with: .k, [.maskControl, .maskAlternate])
+                try await app.type("3", into: .red, in: hako)
             }
         }
 
