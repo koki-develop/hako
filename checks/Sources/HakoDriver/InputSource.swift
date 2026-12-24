@@ -59,23 +59,25 @@ public enum InputSource {
     private static func isOn(_ name: String) async -> Bool {
         await MainActor.run {
             let filter = [kTISPropertyInputSourceID as String: name] as CFDictionary
-            let on = TISCreateInputSourceList(filter, false).takeRetainedValue() as NSArray
-            return on.count > 0
+            // macOS gives no list when nothing is on by that name.
+            let on = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as NSArray?
+            return (on?.count ?? 0) > 0
         }
     }
 
     /// What macOS has by that name, turned on or not.
     @MainActor private static func source(_ name: String) -> TISInputSource? {
         let filter = [kTISPropertyInputSourceID as String: name] as CFDictionary
-        let all = TISCreateInputSourceList(filter, true).takeRetainedValue() as NSArray
+        let all = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as NSArray?
         return (all as? [TISInputSource])?.first
     }
 
     /// The name of what the keyboard types with now.
     public static func current() async throws -> String {
         try await MainActor.run {
-            let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
-            guard let name = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
+            guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+                let name = TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
+            else {
                 throw CheckFailure("what the keyboard types with has no name")
             }
             return Unmanaged<CFString>.fromOpaque(name).takeUnretainedValue() as String
