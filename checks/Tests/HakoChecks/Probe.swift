@@ -7,90 +7,86 @@ private func note(_ words: String) { say("PROBE \(words)") }
 
 extension Checks {
     @Suite(.serialized) struct Probe {
-        @Test("a1 the copy, not registered")
-        func a1() async throws {
+        @Test("c0 where macOS finds a copy")
+        func c0() async throws {
             let path = try HakoApp.path()
-            let folder = URL(filePath: path).deletingLastPathComponent().path
-            note(
-                "at \(path), found at \(found()), the folder can be written:"
-                    + " \(FileManager.default.isWritableFile(atPath: folder))")
-            forget(path)
-            try await race("not registered")
-        }
-
-        @Test("a2 the copy, registered")
-        func a2() async throws {
-            register(try HakoApp.path())
-            try await race("registered")
-        }
-
-        @Test("a3 in the home folder")
-        func a3() async throws {
-            forget(try HakoApp.path())
-            defer { register((try? HakoApp.path()) ?? "") }
-            let folder = NSHomeDirectory() + "/probe-place"
-            try run("/bin/mkdir", ["-p", folder])
-            let copy = "\(folder)/Hako.app"
-            try run("/usr/bin/ditto", [try HakoApp.path(), copy])
-            register(copy)
-            defer {
+            note("given \(path), found at \(found())")
+            for line in ((try? run(lsregister, ["-dump"])) ?? "").split(separator: "\n")
+            where line.contains("Hako.app") { note("dump: \(line)") }
+            note("again: \((try? run(lsregister, ["-f", "-v", path])) ?? "failed")")
+            try await pause(.seconds(1))
+            note("found at \(found())")
+            let real = try run("/bin/realpath", [path])
+            note("real: \((try? run(lsregister, ["-f", "-v", real])) ?? "failed")")
+            try await pause(.seconds(1))
+            note("\(real) found at \(found())")
+            let temporary = FileManager.default.temporaryDirectory.path
+            for folder in [
+                temporary, temporary + "/place", temporary + "/tmp.place/app",
+                NSHomeDirectory() + "/place",
+            ] {
+                forget(path)
+                try run("/bin/mkdir", ["-p", folder])
+                let copy = "\(folder)/Hako.app"
+                try run("/usr/bin/ditto", [path, copy])
+                register(copy)
+                try await pause(.seconds(1))
+                note("\(copy) found at \(found())")
                 forget(copy)
-                _ = try? run("/bin/rm", ["-r", folder])
+                try run("/bin/rm", ["-r", copy])
             }
-            try await HakoApp.$other.withValue(copy) { try await race("home") }
         }
 
-        @Test("b1 it is taken back by macOS")
-        func b1() async throws {
-            forget(try HakoApp.path())
-            defer { register((try? HakoApp.path()) ?? "") }
-            try await asked { hako in
-                // Until one is lost while the check waits.
-                for round in 0..<60 {
-                    do {
-                        try await PermissionsWindow.giveControl(hako)
-                        try Permission.turnOff()
-                        try await pause(.milliseconds(900 + round * 37 % 500))
-                    } catch {
-                        note("b1 round \(round): \(error)")
-                        return
-                    }
-                }
-                note("b1 none was lost")
-            }
+        @Test("c1 in the home folder")
+        func c1() async throws { try await at(home) { try await race("home") } }
+
+        @Test("c2 in the applications")
+        func c2() async throws {
+            try await at("/Applications") { try await race("applications") }
         }
 
         @Test("b2 macOS says no though it is on")
         func b2() async throws {
-            try await asked { hako in
-                let requirement = NSTemporaryDirectory() + "/probe.csreq"
-                try run(
-                    "/usr/bin/csreq",
-                    ["-r=identifier \"com.apple.Safari\" and anchor apple", "-b", requirement])
-                let hex = try Data(contentsOf: URL(filePath: requirement))
-                    .map { String(format: "%02x", $0) }.joined()
-                // Whatever row a check writes is for another Hako.
-                try sql(
-                    "create trigger probe after insert on access"
-                        + " when new.client = 'me.koki.hako' and new.auth_value = 2 begin"
-                        + " update access set csreq = X'\(hex)' where client = new.client"
-                        + " and service = new.service; end;")
-                defer { _ = try? sql("drop trigger probe;") }
-                await fails("b2") { try await PermissionsWindow.giveControl(hako) }
+            try await at(home) {
+                try await asked { hako in
+                    let requirement = NSTemporaryDirectory() + "/probe.csreq"
+                    try run(
+                        "/usr/bin/csreq",
+                        ["-r=identifier \"com.apple.Safari\" and anchor apple", "-b", requirement])
+                    let hex = try Data(contentsOf: URL(filePath: requirement))
+                        .map { String(format: "%02x", $0) }.joined()
+                    // Whatever row a check writes is for another Hako.
+                    try sql(
+                        "create trigger probe after insert on access"
+                            + " when new.client = 'me.koki.hako' and new.auth_value = 2 begin"
+                            + " update access set csreq = X'\(hex)' where client = new.client"
+                            + " and service = new.service; end;")
+                    defer { _ = try? sql("drop trigger probe;") }
+                    await fails("b2") { try await PermissionsWindow.giveControl(hako) }
+                }
             }
         }
 
         @Test("b3 the page no longer asks")
         func b3() async throws {
-            try await asked { hako in
-                try run("/usr/bin/pkill", ["-STOP", "-f", "com.apple.WebKit.WebContent"])
-                defer {
-                    _ = try? run("/usr/bin/pkill", ["-CONT", "-f", "com.apple.WebKit.WebContent"])
+            try await at(home) {
+                try await asked { hako in
+                    try run("/usr/bin/pkill", ["-STOP", "-f", "com.apple.WebKit.WebContent"])
+                    defer {
+                        _ = try? run(
+                            "/usr/bin/pkill", ["-CONT", "-f", "com.apple.WebKit.WebContent"])
+                    }
+                    try await pause(.seconds(2))
+                    await fails("b3") { try await PermissionsWindow.giveControl(hako) }
                 }
-                try await pause(.seconds(2))
-                await fails("b3") { try await PermissionsWindow.giveControl(hako) }
             }
         }
+
+        @Test("b4 it is taken back by macOS")
+        func b4() async throws { try await takenBack() }
+
+        @Test("b5 the same, when it was not")
+        func b5() async throws { if !lost { try await takenBack() } }
     }
 }
 
@@ -119,6 +115,48 @@ private func found() -> String {
         ])) ?? "?"
 }
 
+nonisolated(unsafe) private var lost = false
+
+/// Where macOS does not find Hako, until a permission is lost while a check waits.
+private func takenBack() async throws {
+    forget(try HakoApp.path())
+    try await asked { hako in
+        let end = Date.now + 115
+        var rounds = 0
+        while Date.now < end {
+            rounds += 1
+            do {
+                try await PermissionsWindow.giveControl(hako)
+            } catch {
+                note("taken back in round \(rounds): \(error)")
+                lost = true
+                return
+            }
+            try Permission.turnOff()
+            try await pause(.milliseconds(520 + rounds * 37 % 200))
+        }
+        note("not taken back in \(rounds) rounds")
+    }
+}
+
+private let home = NSHomeDirectory() + "/hako-place"
+
+/// Runs the body with a copy in the folder, which macOS alone knows.
+private func at(_ folder: String, _ body: () async throws -> Void) async throws {
+    let path = try HakoApp.path()
+    forget(path)
+    try run("/bin/mkdir", ["-p", folder])
+    let copy = "\(folder)/Hako.app"
+    try run("/usr/bin/ditto", [path, copy])
+    register(copy)
+    defer {
+        forget(copy)
+        _ = try? run("/bin/rm", ["-r", copy])
+    }
+    try await pause(.seconds(1))
+    try await HakoApp.$other.withValue(copy) { try await body() }
+}
+
 /// Runs the body while the window with the permission shows, which is not given.
 private func asked(_ body: (Hako) async throws -> Void) async throws {
     try Permission.forget()
@@ -126,11 +164,20 @@ private func asked(_ body: (Hako) async throws -> Void) async throws {
     try await withHako(japanese + ["--login"], start: .opened) { hako in
         try await Record.wait(
             for: "the history is open", in: hako, lines: "opened the clipboard history")
-        try await TextEdit.typeInEmptyDocument("1")
+        note("windows before:\n\(Evidence.onScreenWindows())")
+        do {
+            try await TextEdit.typeInEmptyDocument("1")
+        } catch {
+            note("\(error)\nwindows then:\n\(Evidence.onScreenWindows())")
+            note((try? run("/bin/ps", ["-axo", "pid,comm"])) ?? "")
+        }
         try await Keyboard.press(.v, [.maskShift, .maskCommand])
-        try await PermissionsWindow.waitInFront(hako, "the permissions show")
+        try await wait(for: "the permissions show", in: hako) {
+            PermissionsWindow.switches(of: hako) == [false]
+        }
         try await pause(.seconds(1))
         try await body(hako)
+        note("windows after:\n\(Evidence.onScreenWindows())")
     }
 }
 
@@ -139,15 +186,15 @@ private func asked(_ body: (Hako) async throws -> Void) async throws {
 private func race(_ name: String) async throws {
     try await asked { hako in
         note("\(name): found at \(found())")
-        var lost = 0
+        var gone = 0
         for round in 0..<36 {
             try Permission.turnOff()
             try await pause(.milliseconds(700 + round * 37 % 500))
             try Permission.give()
             try await pause(.milliseconds(700))
-            if !row().hasPrefix("2") { lost += 1 }
+            if !row().hasPrefix("2") { gone += 1 }
         }
-        note("\(name): lost \(lost) of 36")
+        note("\(name): lost \(gone) of 36")
         for words in [
             "Update Access Record: kTCCServiceAccessibility for me.koki.hako",
             "failed to find an Application URL for bundle ID: me.koki.hako",
