@@ -12,8 +12,9 @@ export function usePressElsewhere(over: RefObject<HTMLElement | null>, onClose: 
       onClose();
     }
 
-    document.addEventListener("mousedown", closeFromElsewhere);
-    return () => document.removeEventListener("mousedown", closeFromElsewhere);
+    // Before Tauri, which keeps a press from the page where it moves the window.
+    document.addEventListener("mousedown", closeFromElsewhere, true);
+    return () => document.removeEventListener("mousedown", closeFromElsewhere, true);
   }, [over, onClose]);
 }
 

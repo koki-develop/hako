@@ -28,10 +28,20 @@ public struct TalkedBefore {
     private let before = FileManager.default.temporaryDirectory
         .appending(path: "claude-\(UUID().uuidString)")
 
+    /// What there is of the Bot: what Hako keeps, its folder and its conversations.
+    private let all: [URL]
+
     /// `answers` are what Claude said, each to a "question", in Markdown, and `did` what it
     /// did before the last one. Called before Hako starts.
     public init(_ answers: [String], did: [Did], server: ModelServer) throws {
         let files = FileManager.default
+        let bots = try Remembered.folder().appending(path: "bots")
+        let folder = bots.appending(path: Self.bot)
+        // Claude Code names the folder of the conversations by the one it works in.
+        let named = String(
+            folder.path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+        let conversations = claude.appending(path: "projects/\(named)")
+        all = [bots.appending(path: "\(Self.bot).json"), folder, conversations]
         if files.fileExists(atPath: claude.path) {
             try files.moveItem(at: claude, to: before)
         }
@@ -45,8 +55,6 @@ public struct TalkedBefore {
             ["env": environment, "permissions": permissions],
             to: claude.appending(path: "settings.json"))
 
-        let bots = try Remembered.folder().appending(path: "bots")
-        let folder = bots.appending(path: Self.bot)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         try write(
             ["name": "Hako", "mark": 0, "sessions": [Self.session]],
@@ -77,16 +85,18 @@ public struct TalkedBefore {
             }
             add("assistant", [["type": "text", "text": answer]], [:])
         }
-        // Claude Code names the folder of the conversations by the one it works in.
-        let named = String(
-            folder.path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
-        let kept = claude.appending(path: "projects/\(named)/\(Self.session).jsonl")
+        let kept = conversations.appending(path: "\(Self.session).jsonl")
         try files.createDirectory(
             at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
         let text = try lines.map {
             String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) + "\n"
         }
         try Data(text.joined().utf8).write(to: kept)
+    }
+
+    /// What there still is of the Bot, by the names.
+    public func left() -> [String] {
+        all.filter { FileManager.default.fileExists(atPath: $0.path) }.map(\.lastPathComponent)
     }
 
     /// Puts back what the user has of Claude Code.

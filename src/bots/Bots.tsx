@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Returned } from "./backend";
 import { type Box, Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { enter } from "./frames";
+import { Make } from "./Make";
 import { Sidebar } from "./Sidebar";
 import { useBots } from "./useBots";
 import { useQuestion } from "./useQuestion";
@@ -15,7 +16,7 @@ const NONE: Returned[] = [];
 
 export function Bots() {
   const bots = useBots();
-  const { rows, open, talk, came, drafts, choosings, returned } = bots;
+  const { rows, open, making, talk, came, drafts, choosings, returned } = bots;
   const [sent, setSent] = useState(0);
   const [height, setHeight] = useState(0);
   const bot = rows.find(({ id }) => id === open);
@@ -26,6 +27,11 @@ export function Bots() {
   const box = useRef<Box>(null);
   const frames = useRef<HTMLDivElement>(null);
 
+  // They came to see and answer, whatever had the keyboard before.
+  useEffect(() => {
+    if (came > 0) box.current?.focus();
+  }, [came]);
+
   const send = (id: string, text: string) => {
     setSent((sent) => sent + 1);
     void bots.onSay(id, text, isMeant());
@@ -33,9 +39,28 @@ export function Bots() {
 
   return (
     <>
-      <Sidebar rows={rows} open={open} onOpen={(id) => void bots.onOpen(id)} />
-      <main data-empty={talk?.items.length === 0}>
-        {bot && talk && (
+      <Sidebar
+        // What was open in it is of no use to them.
+        key={came}
+        rows={rows}
+        open={making ? null : open}
+        making={making}
+        onOpen={(id) => void bots.onOpen(id)}
+        onMake={() => bots.onAsk(true)}
+        onRename={bots.onRename}
+        onDelete={bots.onDelete}
+        onLeave={() => box.current?.focus()}
+      />
+      <main data-empty={making || talk?.items.length === 0}>
+        {making && (
+          <Make
+            ref={box}
+            mark={bots.nextMark}
+            onMake={(name, task) => void bots.onMake(name, task)}
+            onCancel={open !== null ? () => bots.onAsk(false) : undefined}
+          />
+        )}
+        {!making && bot && talk && (
           <>
             <Conversation
               key={bot.id}

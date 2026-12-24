@@ -26,7 +26,7 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await checkReads(.login, hako)
                 try await Keyboard.press(.enter)
-                try await waitStep(.permissions, hako)
+                try await checkReads(.permissions, hako)
                 try await WelcomeWindow.press("あとで", in: hako)
                 try await checkReads(.hotkey, hako)
                 try await waitStartsAtLogin(true, hako)
@@ -51,9 +51,9 @@ extension Checks {
         @Test("the window shows with all of it from the first frame")
         func firstShown() async throws {
             let look = MacLook(.dark, .white, reduceMotion: false)
-            // The film has the desktop as it was before and after Hako runs too.
-            var (from, to) = (0.0, 0.0)
-            let looks = try await ShowLook.film {
+            // The film begins before Hako runs, with the desktop as it was.
+            var from = 0.0
+            let looks = try await ShowLook.film { film in
                 var frame = CGRect.zero
                 try await withHako(
                     japanese, first: true, look: look, start: .opened,
@@ -62,10 +62,10 @@ extension Checks {
                     try await WelcomeWindow.waitInFront(hako, "the window shows")
                     try await pause(.seconds(2), while: "the window settles")
                     frame = try WelcomeWindow.frame(of: hako)
-                    to = Frame.now()
+                    film.end()
                 }
                 return frame
-            }.filter { (from..<to).contains($0.time) }
+            }.filter { $0.time >= from }
             try await judge(FirstShowVerdict(looks), of: "the welcome")
         }
 
@@ -118,6 +118,14 @@ extension Checks {
                 try await waitStartsAtLogin(false, hako)
                 try checkLine("⌃ ⌥ K を押してください。", hako)
 
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.permissions, hako)
+                try await checkOpens(.controlOptionK, hako)
+                try await clickBeside(hako)
+                try await WelcomeWindow.waitInFront(hako, "a click brings the window forward")
+                try await WelcomeWindow.press("あとで", in: hako)
+                try await waitStep(.hotkey, hako)
+
                 try await Pressed.controlOptionK.press()
                 try await checkEnds(hako)
                 try check(
@@ -125,13 +133,33 @@ extension Checks {
                 try await Pressed.shiftCommandV.press()
                 try await PermissionsWindow.waitInFront(
                     hako, "Shift+Command+V asks for the permissions once the window is gone")
-                defer { try? Permission.forget() }
-                try Permission.give()
-                try await wait(for: "the switch turns on", in: hako) {
-                    PermissionsWindow.switches(of: hako) == [true]
-                }
+                defer { try? Permission.control.forget() }
+                try await PermissionsWindow.giveControl(hako)
                 try await Pressed.shiftCommandV.press()
                 try await waitListed(hako) { $0.names.isEmpty }
+            }
+        }
+
+        @Test("back from the screen that asks for it, the hotkey does nothing until it asks again")
+        func goesBack() async throws {
+            try await withFirstStart { hako in
+                try await goToHotkey(hako)
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.permissions, hako)
+                try await Pressed.optionSpace.press()
+                try await holds("Option+Space opens nothing", in: hako, for: .seconds(2)) {
+                    Launcher.windows(of: hako).isEmpty
+                        && WelcomeWindow.step(of: hako) == .permissions
+                }
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.login, hako)
+                try await Keyboard.press(.enter)
+                try await waitStep(.permissions, hako)
+                try await waitStartsAtLogin(true, hako)
+                try await WelcomeWindow.press("あとで", in: hako)
+                try await waitStep(.hotkey, hako)
+                try await Pressed.optionSpace.press()
+                try await checkEnds(hako)
             }
         }
 
@@ -143,6 +171,10 @@ extension Checks {
                 try hako.openAgain()
                 try await WelcomeWindow.waitInFront(hako, "Hako opened again shows the window")
 
+                // The hotkey works again once the window is gone.
+                try await goToHotkey(hako)
+                try await WelcomeWindow.press("戻る", in: hako)
+                try await waitStep(.permissions, hako)
                 try await Keyboard.press(.w, .maskCommand)
                 try await WelcomeWindow.waitClosed(hako, "Command+W closes the window")
                 try await holds("the launcher does not open", in: hako, for: .seconds(1)) {
@@ -265,6 +297,15 @@ private func checkReads(_ step: WelcomeWindow.Step, _ hako: Hako) async throws {
     }
     let window = try WelcomeWindow.frame(of: hako)
     let picture = try await settledPicture(hako, of: WelcomeWindow.frame)
+    let progress = WelcomeWindow.progress(in: hako)
+    try check(
+        progress?.says == step.progress,
+        "the bar says \"\(progress?.says ?? "nothing")\" and not \"\(step.progress ?? "nothing")\"")
+    if let bar = progress?.frame {
+        try check(
+            bar.width > 100 && window.contains(bar),
+            "the bar, at \(bar), is not in the window, \(window)")
+    }
     let line = WelcomeWindow.line(in: hako)
     // Each with a place beside the letters, which are most of a short text.
     let texts = try [step.heading, line].map { words in

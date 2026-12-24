@@ -16,6 +16,7 @@ function items(count: number): Answer {
       lacksPermission: false,
       opens: true,
       hasActions: true,
+      hotkey: null,
     };
   });
   return { hits, complete: true, calculation: { state: "other" } };

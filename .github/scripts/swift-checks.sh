@@ -68,14 +68,30 @@ list_app_tests() {
   list_tests | grep -v /Update/
 }
 
-# Has the tests start the Hako in a disk image, which is there until the script
-# ends.
+# Has the tests start a copy of the Hako in a disk image, which macOS knows the
+# place of. An app that asks macOS whether it may control other apps, and may not,
+# is put on the list of System Settings, switched off. macOS does so once for an app
+# it finds by its identifier, and each time for one it does not find, such as one in
+# a disk image. Hako asks twice a second, and a permission a test gives between
+# macOS looking at the list and writing to it is gone again.
+#
+# macOS finds no app in its own folder for temporary files either, so the copy is in
+# that of the runner, which is in the home folder.
+#
+# Nothing can be written to the folder of the copy, or Hako would replace itself with
+# a newer one while the tests run.
 use_app() {
+  local folder
   mountpoint="$workdir/mount"
   mkdir "$mountpoint"
   trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
   diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$1"
-  export HAKO_APP="$mountpoint/Hako.app"
+  folder="$(mktemp -d "${RUNNER_TEMP:-$HOME}/hako-under-check.XXXXXX")"
+  ditto "$mountpoint/Hako.app" "$folder/Hako.app"
+  chmod a-w "$folder"
+  export HAKO_APP="$folder/Hako.app"
+  PATH="$PATH:/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support" \
+    lsregister -f "$HAKO_APP"
 }
 
 changes_icon_style() {
@@ -99,17 +115,18 @@ icon_style_last() {
 
 # Runs the tests named, each picked by its identifier, with what a regular
 # expression reads as special escaped. Swift Testing matches a filter against
-# the identifier followed by "/" and where the test is in its file. swift test
-# prints what the checks say only when it ends, so they also write it to
-# progress.txt as they go, which is kept when a check fails or the step runs
-# out of time.
+# the identifier followed by "/" and where the test is in its file.
+#
+# Into a pipe, swift test prints what the tests print only once it ends, unless
+# NSUnbufferedIO is set: without it, a test that hangs until the step is out of
+# time leaves nothing in the log, not even its name.
 run_tests() {
   local filters=() id output ran
   for id in "$@"; do
     filters+=(--filter "^$(sed -E 's/[][\\.^$|?*+(){}]/\\&/g' <<<"$id")/")
   done
   output="$workdir/output.txt"
-  HAKO_CHECKS_PROGRESS="$evidence/progress.txt" \
+  NSUnbufferedIO=YES \
     swift test --package-path "$checks" -c release --skip-build --no-parallel --attachments-path "$evidence" --xunit-output "$workdir/results.xml" "${filters[@]}" |
     tee "$output" || fail "the tests did not pass"
   # A filter that matched nothing would pass without checking anything.

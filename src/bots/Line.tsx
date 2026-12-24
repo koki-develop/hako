@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 
 import { Chevron } from "./marks";
 import type { Words } from "./past";
@@ -10,6 +10,14 @@ type LineProps = {
   onToggle?: () => void;
   children?: ReactNode;
 };
+
+// Has what is opened show, also where the box to write in covers it, with the line that
+// opens it still in sight. Again when there is `more` of it.
+export function useInSight(place: RefObject<Element | null>, isOpen: boolean, more = false) {
+  useLayoutEffect(() => {
+    if (isOpen) place.current!.scrollIntoView({ block: "nearest" });
+  }, [place, isOpen, more]);
+}
 
 // The quiet line that says what was done, and opens what is below it.
 export function Line({ words, isOpen, onToggle, children }: LineProps) {

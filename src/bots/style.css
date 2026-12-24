@@ -17,6 +17,7 @@
   --strong: light-dark(#1f1d1b, #ebe8e3);
   --on-strong: light-dark(#fff, #171615);
   --done: light-dark(#1c7339, #6cc083);
+  --delete: #c4262c;
   --failed: light-dark(#c4262c, #ff8f86);
   --added: light-dark(rgb(46 184 92 / 17%), rgb(63 185 80 / 15%));
   --removed: light-dark(rgb(240 72 72 / 11%), rgb(248 81 73 / 16%));
@@ -53,6 +54,22 @@ button {
   text-align: inherit;
 }
 
+input[type="text"],
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+input[type="text"] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent);
@@ -77,17 +94,46 @@ pre {
 /* The Bots */
 
 aside {
-  box-sizing: border-box;
+  position: relative;
+  display: flex;
   flex: none;
   width: 288px;
-  padding: 58px 10px 10px;
-  overflow-y: auto;
+  padding-top: 54px;
 }
 
+/* No higher than its rows are, as the window is moved with what is below them. */
 .bots {
+  box-sizing: border-box;
+  align-self: flex-start;
+  width: 100%;
+  max-height: 100%;
   margin: 0;
-  padding: 0;
+  /* With room for the ring around the first one. */
+  padding: 4px 10px 10px;
+  overflow-y: auto;
   list-style: none;
+}
+
+/* Makes another one. */
+.new {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--ink) 74%, transparent);
+}
+
+.new[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.new svg {
+  width: 16px;
+  height: 16px;
 }
 
 .bot {
@@ -102,7 +148,12 @@ aside {
   border-radius: 12px;
 }
 
-.bot[aria-current="true"] {
+.bot[data-menu="true"] {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.bot[aria-current="true"],
+.bot[data-current="true"] {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
@@ -146,6 +197,24 @@ aside {
   color: var(--ink);
 }
 
+/* What is written in it is where the name was. */
+.rename {
+  flex: 1;
+  min-width: 0;
+  margin-left: -6px;
+}
+
+.rename input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: var(--box);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent);
+  font-weight: 600;
+}
+
 /* Its room is kept when there is nothing in it, so that no text moves as it comes. */
 .sign {
   display: grid;
@@ -183,6 +252,66 @@ aside {
   .spinner {
     animation-duration: 3s;
   }
+}
+
+/* The question before a Bot is deleted */
+
+.over {
+  position: fixed;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: light-dark(rgb(30 28 25 / 26%), rgb(0 0 0 / 50%));
+}
+
+.question {
+  box-sizing: border-box;
+  width: 420px;
+  padding: 28px 24px 20px;
+  border-radius: 20px;
+  outline: 0;
+  background: var(--box);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent),
+    0 24px 60px -10px rgb(0 0 0 / 38%);
+  text-align: center;
+}
+
+.question h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.question p {
+  margin: 6px 0 20px;
+  color: var(--quiet);
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-line;
+}
+
+.question .answers {
+  display: flex;
+  gap: 10px;
+}
+
+.question .answers button {
+  flex: 1;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.question .answers .danger {
+  background: var(--delete);
+  color: #fff;
 }
 
 /* The conversation */
@@ -564,6 +693,12 @@ th {
   margin-bottom: 14px;
   color: var(--quiet);
   font-size: 13px;
+}
+
+/* What is opened shows above the box to write in. */
+.steps,
+.steps li {
+  scroll-margin: 64px 0 var(--covered);
 }
 
 .answer + .steps {
@@ -1339,6 +1474,61 @@ main[data-empty="true"] .composer::before {
   content: none;
 }
 
+/* Where a Bot is made, in the place of the box to write in. */
+.make {
+  position: absolute;
+  top: calc(50% - 35px);
+  left: 50%;
+  width: min(720px, 100% - 40px);
+  padding: 20px 20px 70px;
+  transform: translate(-50%, -50%);
+}
+
+.named {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.named input {
+  flex: 1;
+  min-width: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.named ::placeholder {
+  color: var(--quiet);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.task {
+  min-height: 81px;
+  max-height: calc(100vh - 280px);
+  margin-top: 14px;
+  overflow-y: auto;
+  cursor: text;
+}
+
+.do {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 11px;
+  background: var(--strong);
+  color: var(--on-strong);
+  font-size: 14px;
+}
+
+.do:disabled {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+  color: color-mix(in srgb, var(--ink) 50%, transparent);
+}
+
 .written {
   position: relative;
 }
@@ -1396,7 +1586,7 @@ main[data-empty="true"] .composer::before {
   left: 0;
   z-index: 1;
   box-sizing: border-box;
-  max-height: min(262px, var(--room));
+  max-height: min(262px, var(--room, 262px));
   margin: 0;
   padding: 6px;
   border-radius: 16px;
@@ -1412,14 +1602,14 @@ main[data-empty="true"] .composer::before {
 }
 
 .offers li {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  height: 34px;
   padding: 0 14px;
   border-radius: 10px;
   color: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
   font-size: 13px;
+  line-height: 34px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .offers li[aria-selected="true"] {
@@ -1427,16 +1617,11 @@ main[data-empty="true"] .composer::before {
 }
 
 .offers code {
-  flex: none;
+  display: inline-block;
   min-width: 146px;
+  margin-right: 12px;
   color: var(--ink);
   font: 500 13px/1 var(--mono);
-}
-
-.offers span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .controls {
@@ -1518,6 +1703,27 @@ main[data-empty="true"] .composer::before {
 
 .menu > div[data-selected] {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.menu > div[data-danger] {
+  position: relative;
+  margin-top: 13px;
+  color: light-dark(var(--delete), #ffa49d);
+}
+
+.menu > div[data-danger]::before {
+  position: absolute;
+  inset: -7px 11px auto;
+  height: 1px;
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+  content: "";
+}
+
+.menu > div[data-danger][data-selected] {
+  background: light-dark(
+    color-mix(in srgb, var(--delete) 10%, transparent),
+    color-mix(in srgb, #ffa49d 13%, transparent)
+  );
 }
 
 .menu span {
