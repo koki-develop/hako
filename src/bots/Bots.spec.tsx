@@ -461,6 +461,18 @@ test("a press beside the text gives the box the keyboard", async () => {
   expect(document.activeElement).toBe(box());
 });
 
+test("a press on who is open already gives the box the keyboard back", async () => {
+  await start();
+  await has([LOGIN]);
+  for (const name of [/^Hako$/, new RegExp(LOGIN.title), new RegExp(LOGIN.title)]) {
+    // WebKit takes it from the box, and gives it to no button.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(screen.getByRole("button", { name }));
+    await settle();
+    expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+  }
+});
+
 test("the box has the keyboard after the button was pressed with it", async () => {
   await start();
   await write("一");
@@ -1665,6 +1677,15 @@ test("gives a Bot another name", async () => {
 test("opens the menu of a Bot with the keyboard too", async () => {
   await start();
   fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await settle();
+  expect(document.activeElement).toBe(nameField());
+});
+
+test("the first arrow in a menu goes to its first row, where the pointer opened it", async () => {
+  await start();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }), { button: 2 });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
   fireEvent.keyDown(document.activeElement!, { key: "Enter" });
   await settle();
   expect(document.activeElement).toBe(nameField());

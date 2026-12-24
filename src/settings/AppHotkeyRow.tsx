@@ -2,9 +2,10 @@ import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef } from "r
 
 import type { Hotkeys, How } from "../backend";
 import { CrossButton } from "../CrossButton";
+import { HotkeyText } from "../HotkeyText";
 import { useChoosing } from "../useChoosing";
 import type { AppRow } from "./backend";
-import { HotkeyText, InUseLine } from "./parts";
+import { InUseLine } from "./parts";
 import { useStopElsewhere } from "./useStopElsewhere";
 
 export type AppHotkeyRowHandle = { choose: () => Promise<How | undefined> };
@@ -105,7 +106,9 @@ export function GoneAppRow({ app, id, selected, onRemove }: GoneAppRowProps) {
           {app.name}
         </span>
         <span className="app-gone">見つかりません</span>
-        <span className="hotkey">{app.hotkey}</span>
+        <span className="hotkey">
+          <HotkeyText hotkey={app.hotkey} />
+        </span>
       </div>
       <CrossButton aria-label="なしにする" aria-describedby={nameId} onClick={onRemove} />
     </div>
