@@ -15,7 +15,7 @@ use std::thread;
 
 use hako_runner::Said;
 use hako_runner::claude::{Says, State as Doing, session};
-use hako_runner::keep;
+use hako_runner::keep::{self, Keeper};
 use hako_runner::messages::{
     Ask, Event, Keep, Message, NotStarted, Numbered, Request, Session, Start, Unread, What, Workers,
 };
@@ -212,6 +212,17 @@ impl Talks {
             None => row(&bot),
         };
         Ok(bots.into_iter().map(row).collect())
+    }
+
+    /// Has Claude Code not delete the conversations of the Bots that nobody talked to
+    /// for long, as those are kept only after an answer besides ([`keep`]).
+    pub fn keep_all(&self) -> io::Result<()> {
+        for bot in self.0.bots.all()?.unwrap_or_default() {
+            for session in &bot.sessions {
+                Keeper::default().keep(&self.0.means.logs, session);
+            }
+        }
+        Ok(())
     }
 
     /// Reads the conversations that are not read yet, for what each Bot said last.
@@ -782,7 +793,7 @@ mod real;
 mod tests {
     use std::fs;
     use std::sync::mpsc::{Receiver, Sender, channel};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use hako_runner::messages::{Ended, Worker};
 
@@ -849,6 +860,23 @@ mod tests {
             logs,
             folder,
         }
+    }
+
+    #[test]
+    fn keeps_the_conversations_that_nobody_went_on_with() {
+        let bot = ready(&["old", "new", "none"]);
+        let file = |session: &str| bot.logs.join(format!("-a/{session}.jsonl"));
+        let before = SystemTime::now() - Duration::from_secs(29 * 86400);
+        for session in ["old", "new", "of the user"] {
+            let file = fs::File::create(file(session)).unwrap();
+            file.set_modified(before).unwrap();
+        }
+        bot.talks.keep_all().unwrap();
+
+        let time = |session| file(session).metadata().unwrap().modified().unwrap();
+        let later = SystemTime::now() + Duration::from_secs(360 * 86400);
+        assert!(time("old") > later && time("new") > later);
+        assert_eq!(time("of the user"), before);
     }
 
     fn ready(sessions: &[&str]) -> Outside {

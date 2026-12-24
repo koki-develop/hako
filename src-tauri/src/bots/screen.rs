@@ -66,6 +66,17 @@ pub fn open(app: &AppHandle) {
     }
 }
 
+/// Hako started. The conversations are to last while it does so once a year.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let kept = talks(&app).map(Talks::keep_all);
+        if let Ok(Err(error)) = kept {
+            log::error!("failed to read the Bots to keep their conversations: {error}");
+        }
+    });
+}
+
 /// Whether quitting would cut a Bot off.
 pub fn is_any_at_work(app: &AppHandle) -> bool {
     let state = app.state::<State>();
