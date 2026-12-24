@@ -13,10 +13,9 @@ public final class Film<Shot: Sendable>: @unchecked Sendable {
     /// What was kept of each frame so far.
     public var shots: [Shot] { lock.withLock { taken } }
 
-    /// Keeps none of the frames that come from now on, for a `body` that goes on
-    /// to change what was filmed. Their times do not tell them apart: after some
-    /// seconds without a change, macOS may say of the next frame that the screen
-    /// showed it seconds before it did.
+    /// Keeps no more frames, for a `body` that goes on to change what was filmed.
+    /// The time of a frame does not tell it from those before the change (see
+    /// `ScreenFrame`).
     public func end() {
         lock.withLock { ended = true }
     }
