@@ -1152,6 +1152,14 @@ test("the keys stay in what is written while a worker waits below it", async () 
   expect(document.activeElement).toBe(free());
   fireEvent.keyDown(free(), { key: "ArrowDown" });
   expect(active()).toBe("許可");
+  // The pointer answers it, and the user goes on writing.
+  free().focus();
+  await later();
+  fireEvent.click(pressed("許可"));
+  await settle();
+  expect(callsOf("answer_bot")).toMatchObject([{ id: "a/w1" }]);
+  expect(document.activeElement).toBe(free());
+  pressed("許可").focus();
   // It ends, and nothing is left to answer there.
   news.onmessage({ bot: "a", type: "asking", value: [] });
   await settle();

@@ -207,6 +207,7 @@ pub fn run() {
             bots::screen::output_of_step,
             #[cfg(feature = "bots")]
             bots::screen::keep_draft,
+            #[cfg(feature = "bots")]
             bots::screen::keep_choosing,
             #[cfg(feature = "bots")]
             bots::screen::stop_bot,

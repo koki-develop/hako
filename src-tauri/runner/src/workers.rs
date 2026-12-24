@@ -89,7 +89,7 @@ struct Hand {
     /// What it waits for the user with, by the ID of the question.
     asks: Vec<(String, String)>,
     /// What the user did not allow since the Bot heard of it.
-    not_allowed: Option<String>,
+    not_allowed: Vec<String>,
     /// What the user said to it since the Bot heard of it, and what the Bot said
     /// and it has not got to.
     said: Vec<Words>,
@@ -234,7 +234,9 @@ impl Team {
                 // Answered once, as it is by the conversation too.
                 if let Some(asked) = asks.iter().position(|(id, _)| *id == question) {
                     let (_, what) = asks.remove(asked);
-                    self.workers[at].not_allowed = claude::refuses(&line).then_some(what);
+                    if claude::refuses(&line) {
+                        self.workers[at].not_allowed.push(what);
+                    }
                 }
             }
             return conversations.send(&name, line);
@@ -839,8 +841,8 @@ impl Team {
             Some(Answered::Done(_)) => ("done", true),
             Some(Answered::Failed(_)) => ("failed", true),
             Some(Answered::Refused(_)) => (REFUSED, false),
-            Some(Answered::Stopped) if let Some(what) = hand.not_allowed.take() => {
-                text = what;
+            Some(Answered::Stopped) if !hand.not_allowed.is_empty() => {
+                text = mem::take(&mut hand.not_allowed).join("\n");
                 (NOT_ALLOWED, true)
             }
             Some(Answered::Stopped) => (STOPPED, false),
@@ -864,7 +866,7 @@ impl Team {
         let answers = mem::take(&mut hand.answers);
         let calls = mem::take(&mut hand.calls);
         hand.asks.clear();
-        hand.not_allowed = None;
+        hand.not_allowed.clear();
         let number = hand.is.number;
         self.forget_question(number, None);
         let hand = &mut self.workers[at];
@@ -921,7 +923,7 @@ impl Team {
             notes.push("Ask the user before it goes on.".to_string());
         }
         // It went on with something else that was said to it.
-        if let Some(what) = hand.not_allowed.take() {
+        for what in hand.not_allowed.drain(..) {
             notes.push(format!("The user did not allow this: {what}"));
         }
         if background {
@@ -1038,7 +1040,7 @@ impl Hand {
             owes: false,
             answers: Vec::new(),
             asks: Vec::new(),
-            not_allowed: None,
+            not_allowed: Vec::new(),
             said: Vec::new(),
             waiting: Vec::new(),
             calls: Vec::new(),

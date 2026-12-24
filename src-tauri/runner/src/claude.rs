@@ -538,7 +538,8 @@ impl Says {
     }
 }
 
-/// Whether a line answers a question with a no.
+/// Whether a line answers a question with the no of the user, which also stops it.
+/// Hako says no by itself to what it cannot ask, and that does not.
 pub fn refuses(line: &str) -> bool {
     #[derive(Deserialize)]
     struct Answer {
@@ -550,9 +551,10 @@ pub fn refuses(line: &str) -> bool {
     }
     #[derive(Deserialize)]
     struct Behavior {
-        behavior: String,
+        #[serde(default)]
+        interrupt: bool,
     }
-    read::<Answer>(line).is_some_and(|answer| answer.response.response.behavior == "deny")
+    read::<Answer>(line).is_some_and(|answer| answer.response.response.interrupt)
 }
 
 fn runs(line: &str) -> Option<Runs> {

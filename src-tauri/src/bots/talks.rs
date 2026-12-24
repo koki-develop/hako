@@ -405,6 +405,11 @@ impl Talks {
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
             talk.give(ask);
+            // Before it, as a command would count as failed after it.
+            for question in mem::take(&mut talk.asks) {
+                let line = question.answer(&Answer::Reply);
+                ask(Ask::Send { line });
+            }
             if talk.busy {
                 let line = waiting::read_now(&asked);
                 ask(Ask::Send { line });
