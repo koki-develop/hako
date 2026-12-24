@@ -5,6 +5,7 @@ import {
   answerBot,
   botsInFront,
   chooseForBot,
+  commandsOfBot,
   earlierWithBot,
   followBots,
   keepChoosing,
@@ -159,6 +160,7 @@ export function useBots() {
     onNow: readQueueNow,
     onTakeOut: takeOutOfQueue,
     onChoose: chooseForBot,
+    onFind: commandsOfBot,
   };
 }
 

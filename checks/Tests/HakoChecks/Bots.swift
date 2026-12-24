@@ -54,6 +54,8 @@ extension Checks {
                     BotsWindow.texts(in: hako).contains("thanks")
                 }
 
+                try await offersAfterASlash(hako)
+
                 try await Keyboard.type("make a file")
                 try await Keyboard.press(.enter)
                 try await asksFirst(hako, asked)
@@ -101,6 +103,29 @@ private func opensWhatWasDone(_ hako: Hako) async throws {
     ) {
         let text = NSPasteboard.general.string(forType: .string)
         return text?.trimmingCharacters(in: .newlines) == "one\n\nthree"
+    }
+}
+
+/// What there is after a slash shows right above the box, VoiceOver is told of the
+/// selected row, and Return only puts it into the box.
+private func offersAfterASlash(_ hako: Hako) async throws {
+    try await Keyboard.type("/compact")
+    try await wait(
+        for: "the row of the command is selected", in: hako, seen: BotsWindow.focused(in: hako)
+    ) { BotsWindow.focused(in: hako).hasPrefix("/compact") }
+    let row = try BotsWindow.focusedFrame(in: hako)
+    let box = try BotsWindow.boxFrame(in: hako)
+    try check(
+        row.maxY < box.minY && box.minY - row.maxY < 80,
+        "the row is at \(row), and the box at \(box)")
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the command is in the box", in: hako, seen: BotsWindow.written(in: hako) ?? "nothing"
+    ) { BotsWindow.written(in: hako)?.trimmingCharacters(in: .whitespaces) == "/compact" }
+    try await Keyboard.press(.a, .maskCommand)
+    try await Keyboard.press(.delete)
+    try await wait(for: "the box is empty again", in: hako) {
+        BotsWindow.written(in: hako)?.isEmpty == true
     }
 }
 

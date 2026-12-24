@@ -1307,6 +1307,73 @@ main[data-empty="true"] .composer::before {
   white-space: nowrap;
 }
 
+/* What to write after the command that was picked, once it is past what is written. */
+.wants {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--quiet) 75%, transparent);
+  font-variant-ligatures: none;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  white-space: pre;
+}
+
+.wants span {
+  visibility: hidden;
+}
+
+/* The commands and skills after a slash. A row is cut where there are more of them. */
+.offers {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  max-height: min(262px, var(--room));
+  margin: 0;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--menu);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
+    0 12px 32px -4px rgb(0 0 0 / 22%);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+  scrollbar-width: thin;
+}
+
+.offers li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  color: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
+  font-size: 13px;
+}
+
+.offers li[aria-selected="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.offers code {
+  flex: none;
+  min-width: 146px;
+  color: var(--ink);
+  font: 500 13px/1 var(--mono);
+}
+
+.offers span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .controls {
   position: absolute;
   right: 12px;

@@ -142,6 +142,9 @@ export type Runs = {
   models: { value: string; id: string; name: string; efforts: string[] }[];
 };
 
+// A command or a skill. The hint says what to write after it.
+export type Command = { name: string; description: string; hint: string | null };
+
 // What the user gets back in the box to write in: the Bot was stopped before it read it,
 // or it was taken out of the queue. The number is higher each time.
 export type Returned = { number: number; text: string };
@@ -166,6 +169,8 @@ export type News = { bot: string } & (
   | { type: "queue"; value: Waiting[] }
   | { type: "returned"; value: Returned }
   | { type: "runs"; value: Runs }
+  // There may be something else to offer after a slash.
+  | { type: "commands" }
   // The newest first.
   | { type: "asking"; value: WorkerAsks[] }
 );
@@ -216,6 +221,11 @@ export function answerBot(id: string, question: string, answer: Answer): Promise
 // The items before the one with the ID `before`, none when it is the first.
 export function earlierWithBot(id: string, before: string): Promise<Item[]> {
   return invoke("earlier_with_bot", { id, before });
+}
+
+// The commands and skills to offer for what is `typed` after a slash, the best first.
+export function commandsOfBot(id: string, typed: string, first: boolean): Promise<Command[]> {
+  return invoke("commands_of_bot", { id, typed, first });
 }
 
 export function outputOfStep(id: string, step: string): Promise<Output | null> {

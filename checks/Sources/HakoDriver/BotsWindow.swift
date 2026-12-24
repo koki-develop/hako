@@ -41,7 +41,10 @@ public enum BotsWindow: OrdinaryWindow {
         return Accessibility.frame(box)
     }
 
+    /// It is a combo box while there is a list above it.
     private static func box(in hako: Hako) -> AXUIElement? {
-        window(of: hako).flatMap { all("AXTextArea", in: $0).first }
+        window(of: hako).flatMap {
+            all("AXTextArea", in: $0).first ?? all("AXComboBox", in: $0).first
+        }
     }
 }

@@ -7,6 +7,7 @@
 
 pub mod bot;
 pub mod claude_code;
+mod commands;
 pub mod conversation;
 pub mod hako_bots;
 mod instructions;

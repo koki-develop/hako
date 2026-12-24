@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
+use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::talks::{Returned, Row, Talks, Told};
@@ -248,6 +249,18 @@ pub async fn output_of_step(
     Ok(talks(&app)?.output(&id, &step))
 }
 
+/// What to offer for what was typed after a `/`, at the start of the text or not.
+#[tauri::command]
+pub async fn commands_of_bot(
+    app: AppHandle,
+    id: String,
+    typed: String,
+    first: bool,
+) -> Result<Vec<Offer>, String> {
+    let commands = talks(&app)?.commands(&id);
+    Ok(commands.find(&typed, first).into_iter().cloned().collect())
+}
+
 /// Keeps what the user has written and not sent, until Hako quits. What came back up
 /// to the number `took` is in it now.
 #[tauri::command]
@@ -421,6 +434,10 @@ mod tests {
                     { "type": "written" },
                 ],
             })
+        );
+        assert_eq!(
+            news(Told::Commands),
+            serde_json::json!({ "bot": "b", "type": "commands" })
         );
         assert_eq!(
             news(Told::Now(super::super::talks::State::Working)),

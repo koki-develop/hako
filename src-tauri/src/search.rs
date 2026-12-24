@@ -222,10 +222,7 @@ impl Words {
         Some(Words {
             typed: query.trim().to_lowercase(),
             letters,
-            whole: query
-                .split_whitespace()
-                .map(|word| word.chars().map(to_lower_case).collect())
-                .collect(),
+            whole: query.split_whitespace().map(letters_of).collect(),
             matcher: Matcher::new(Config::DEFAULT),
             buf: Vec::new(),
         })
@@ -270,15 +267,20 @@ impl Words {
     }
 }
 
+/// The letters of `word`, a key, as [`contains`] and [`starts_with`] take them.
+pub fn letters_of(word: &str) -> Vec<char> {
+    word.chars().map(to_lower_case).collect()
+}
+
 /// Whether `word` is somewhere in `text`, a key, letter by letter.
-fn contains(text: &str, word: &[char]) -> bool {
+pub fn contains(text: &str, word: &[char]) -> bool {
     text.char_indices()
         .any(|(start, _)| starts_with(&text[start..], word))
 }
 
 /// Whether `text`, a key, starts with `word`. Case does not matter, and an accent
 /// matters only when it was typed, as for the matcher.
-fn starts_with(text: &str, word: &[char]) -> bool {
+pub fn starts_with(text: &str, word: &[char]) -> bool {
     let mut letters = text.chars().map(to_lower_case);
     word.iter().all(|&typed| {
         letters
