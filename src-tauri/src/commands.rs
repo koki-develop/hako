@@ -7,11 +7,15 @@ use std::sync::Arc;
 use tauri::AppHandle;
 
 use crate::clipboard;
-use crate::items::{Item, Listed, Outcome, Source};
+use crate::items::{self, Item, Listed, Outcome, Source};
 use crate::permissions::Permission;
 use crate::{logging, settings, switcher};
 
 const KIND: &str = "command";
+
+/// The keys of those that have a hotkey.
+pub const CLIPBOARD_HISTORY: &str = "clipboard-history";
+pub const SWITCH_WINDOWS: &str = "switch-windows";
 
 /// Where each of them is, which the launcher shows after its name.
 const PLACE: &str = "Hako";
@@ -38,7 +42,7 @@ struct Command {
 
 const COMMANDS: &[Command] = &[
     Command {
-        key: "clipboard-history",
+        key: CLIPBOARD_HISTORY,
         name: "クリップボード履歴",
         full_name: "クリップボード履歴",
         other_names: &["Clipboard History"],
@@ -50,7 +54,7 @@ const COMMANDS: &[Command] = &[
         run: |app| on_main_thread(app, clipboard::screen::open_from_launcher),
     },
     Command {
-        key: "switch-windows",
+        key: SWITCH_WINDOWS,
         name: "ウィンドウを切り替える",
         full_name: "ウィンドウを切り替える",
         other_names: &["Switch Windows"],
@@ -92,6 +96,11 @@ const COMMANDS: &[Command] = &[
     },
 ];
 
+/// The id of the item of the command with `key`.
+pub fn id(key: &str) -> String {
+    items::id(KIND, key)
+}
+
 fn on_main_thread(app: &AppHandle, open: fn(&AppHandle)) -> Outcome {
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || open(&handle));
@@ -109,6 +118,12 @@ pub struct Commands {
 impl Commands {
     pub fn new() -> Commands {
         Commands::of(COMMANDS.iter().filter(|command| (command.is_there)()))
+    }
+
+    /// Those of the newest macOS too.
+    #[cfg(test)]
+    pub fn all() -> Commands {
+        Commands::of(COMMANDS.iter())
     }
 
     fn of(commands: impl Iterator<Item = &'static Command>) -> Commands {
@@ -190,7 +205,7 @@ mod tests {
             "ログイン項目と機能拡張",
             "Login Items & Extensions",
         );
-        let commands = Commands::of(COMMANDS.iter());
+        let commands = Commands::all();
         search::search([&apps[..], &panes, &commands.items], query, |_| 0.0)
             .into_iter()
             .map(|item| item.name().to_owned())
@@ -199,7 +214,7 @@ mod tests {
 
     #[test]
     fn shows_each_command_with_the_name_of_hako_beside_it() {
-        let commands = Commands::of(COMMANDS.iter());
+        let commands = Commands::all();
         let shown: Vec<_> = commands
             .items
             .iter()
