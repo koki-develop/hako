@@ -155,7 +155,7 @@ extension Checks {
                 try await startChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.optionSpace()
                 try await wait(for: "the settings say what has the keys", in: hako) {
-                    (try? SettingsWindow.textFrame("⌥ Space はランチャーで使用中", in: hako)) != nil
+                    (try? SettingsWindow.textFrame("オプション スペースはランチャーで使用中", in: hako)) != nil
                 }
                 try await pressed.press()
                 try await waitHotkey(pressed.name, hako, of: .clipboardHistory)
@@ -285,7 +285,9 @@ extension Checks {
                 try await Keyboard.press(.down)
                 try await Keyboard.chord(.enter, .maskCommand)
                 try await Launcher.waitHidden(hako, "Command+Enter hides the launcher")
+                try await Notice.waitShown(hako, "a notice says that it was copied")
                 try check(onClipboard() == "one-copied", "it is on the clipboard")
+                try await Notice.waitGone(hako, "the notice goes away")
                 try await Keyboard.type("2")
                 try await TextEdit.wait(toHold: "12", in: hako, "nothing is pasted")
 
@@ -293,7 +295,26 @@ extension Checks {
                 try await Keyboard.press(.down)
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "12two-copied", in: hako, "the second is pasted")
+                try await holds("no notice shows for it", in: hako, for: .seconds(1)) {
+                    Notice.onScreen(of: hako) == nil
+                }
                 try await openHistory(hako, listing: ["two-copied", "one-copied"])
+            }
+        }
+
+        @Test("a file that is gone is not copied, and no notice says it was")
+        func fileGone() async throws {
+            try await withHistory { hako in
+                let file = try folder().appending(path: "gone.txt")
+                try Data("a".utf8).write(to: file)
+                try await copy { [file as NSURL] }
+                try FileManager.default.removeItem(at: file)
+                // The row says that the file is gone once Hako has looked for it.
+                try await openHistory(hako) { $0.names.first?.hasPrefix("gone.txt") == true }
+                try await Keyboard.chord(.enter, .maskCommand)
+                try await holds("the launcher stays, with no notice", in: hako, for: .seconds(2)) {
+                    Launcher.windows(of: hako).count == 1 && Notice.onScreen(of: hako) == nil
+                }
             }
         }
 
@@ -515,9 +536,14 @@ private func chooseHistory(_ hako: Hako, in row: String = row) async throws {
 }
 
 /// Has the launcher convert 10 inches, which selects the answer.
-private func calculate(_ hako: Hako) async throws {
+func calculate(_ hako: Hako) async throws {
     try await Keyboard.optionSpace()
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+    try await typeCalculation(hako)
+}
+
+/// Types it in the launcher that shows.
+func typeCalculation(_ hako: Hako) async throws {
     try await Keyboard.type("10 inch to cm")
     try await waitView(hako, "the answer is in the first row, and selected") {
         $0.input == "10 inch to cm" && $0.selected == "25.4 cm"

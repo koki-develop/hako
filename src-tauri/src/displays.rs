@@ -1,9 +1,12 @@
 //! What macOS says of the displays and the cursor, for `placement.rs` to put a
 //! window where the user is.
 
+mod platform;
+
 use tauri::{AppHandle, Monitor};
 
 use crate::placement::{Display, Point};
+pub use platform::screens;
 
 /// Works out something, such as a place, from the cursor, the primary display and every display,
 /// in the units Tauri gives them, or `None` when no display is connected.

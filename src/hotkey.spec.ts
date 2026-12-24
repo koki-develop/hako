@@ -19,13 +19,16 @@ test.each([
   ["⌃ ⌥ ←", "コントロール オプション 左矢印"],
   ["⌥ Space", "オプション スペース"],
   ["⌘ テンキー 5", "コマンド テンキー 5"],
+  ["⌘ テンキー +", "コマンド テンキー プラス"],
+  ["⌘ ,", "コマンド カンマ"],
   ["F5", "F5"],
 ])("says %s as %s", (hotkey, said) => {
   expect(inWords(hotkey)).toBe(said);
 });
 
-// Every name of Rust but those that are words or letters.
+// Every name of Rust but those that are words or letters, and the signs on the keys of
+// American and Japanese keyboards and of the number pad.
 test("has a word for each sign", () => {
-  const signs = [..."⌃⌥⇧⌘←→↓↑↖↘⇞⇟⌦↩⇥⌫⎋⌤⌧"];
+  const signs = [..."⌃⌥⇧⌘←→↓↑↖↘⇞⇟⌦↩⇥⌫⎋⌤⌧", ..."`-=[]\\;',./^@:_¥+*"];
   for (const sign of signs) expect(inWords(sign)).not.toBe(sign);
 });
