@@ -159,6 +159,7 @@ private func withBrewed(_ body: (Hako) async throws -> Void) async throws {
     if FileManager.default.fileExists(atPath: place) {
         try FileManager.default.removeItem(atPath: place)
     }
+    try brew("brew uninstall --cask --force koki-develop/tap/hako; true")
     try brewInstall()
     try StartAtLogin.remove()
     try Permission.give()
@@ -318,7 +319,7 @@ private func png() throws -> Data {
     return try #require(bitmap?.representation(using: .png, properties: [:]))
 }
 
-/// Copies a text 29 days ago, and a text, an image and a file now, in this order.
+/// Copies two texts, an image and a file, in this order.
 private func copyAll() async throws {
     try await copy(oldText)
     try await copy(copiedText)
