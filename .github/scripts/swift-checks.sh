@@ -81,12 +81,13 @@ list_app_tests() {
 # Nothing can be written to the folder of the copy, or Hako would replace itself with
 # a newer one while the tests run.
 use_app() {
-  local mountpoint="$workdir/mount" folder
-  folder="$(mktemp -d "${RUNNER_TEMP:-$HOME}/hako-under-check.XXXXXX")"
+  local folder
+  mountpoint="$workdir/mount"
   mkdir "$mountpoint"
+  trap 'diskutil eject "$mountpoint" >/dev/null 2>&1 || true' EXIT
   diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$1"
+  folder="$(mktemp -d "${RUNNER_TEMP:-$HOME}/hako-under-check.XXXXXX")"
   ditto "$mountpoint/Hako.app" "$folder/Hako.app"
-  diskutil eject "$mountpoint"
   chmod a-w "$folder"
   export HAKO_APP="$folder/Hako.app"
   PATH="$PATH:/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support" \
