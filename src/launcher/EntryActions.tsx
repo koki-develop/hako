@@ -1,9 +1,15 @@
 import { type Action, Actions } from "./Actions";
 import type { Hit, ItemAction, Offer, TakeAnswer } from "./backend";
 import { HotkeyActions } from "./HotkeyActions";
-import { ENTER } from "./keys";
+import { ENTER, type Shortcut, WITH_COMMAND } from "./keys";
 import { enterOn } from "./results";
-import { ANSWER_ACTIONS, type OpenActions } from "./useEntryActions";
+import type { OpenActions } from "./useEntryActions";
+
+// What can be done with an answer, in the order the actions list it.
+const ANSWER_ACTIONS: { how: TakeAnswer; name: string; shortcut: Shortcut }[] = [
+  { how: "copy", name: "コピー", shortcut: ENTER },
+  { how: "paste", name: "貼り付け", shortcut: WITH_COMMAND },
+];
 
 const ITEM_ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger" | "apart">> = {
   quit: { name: "終了" },

@@ -80,4 +80,7 @@ test("marks both sides of where a very long line is taken apart", () => {
   const parts = partsOf(text, [{ start: 0, end: text.length }]);
 
   expect(marked(parts)).toEqual(parts.map((part) => [part.text]));
+  expect(parts.map(({ marks }) => marks)).toEqual(
+    parts.map((part) => [{ start: 0, end: part.text.length }]),
+  );
 });
