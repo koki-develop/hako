@@ -67,6 +67,8 @@ export function Talking({ bots, who, talk, asked, box }: TalkingProps) {
           setRevised(question);
           box.current?.focus();
         }}
+        onOpenFile={() => void bots.onOpenFile(who.id)}
+        onGoOn={() => void bots.onGoOn(who.id)}
         onBack={() => box.current?.focus()}
       />
       {writes && (

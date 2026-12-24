@@ -11,7 +11,7 @@ pub struct News {
     /// The IDs of what it, or a worker of it, waited for an answer to, and whether the
     /// user saw it.
     asks: Vec<(String, bool)>,
-    at_work: bool,
+    failed: bool,
 }
 
 /// What there is of the Bot now.
@@ -55,16 +55,13 @@ impl News {
         for (id, seen) in &mut self.asks {
             *seen |= before.contains(&(id.clone(), true));
         }
-        let was_at_work = std::mem::replace(&mut self.at_work, now.at_work);
+        let broke_off = now.failed && !std::mem::replace(&mut self.failed, now.failed);
         if now.seen {
             self.known = now.words;
             self.unread = false;
         }
         if !now.at_work {
             let said = now.words > std::mem::replace(&mut self.known, now.words);
-            let is_gone = |id: &String| self.asks.iter().all(|(asks, _)| asks != id);
-            let was_to_answer = before.iter().any(|(id, seen)| !seen && is_gone(id));
-            let broke_off = now.failed && (was_at_work || was_to_answer);
             self.unread |= !now.seen && !now.stopped && (said || broke_off);
         }
         self.unread || self.asks.iter().any(|(_, seen)| !seen)

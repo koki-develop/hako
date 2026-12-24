@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use super::markdown;
+use super::trouble::Trouble;
 use line::{Block, Boundary, Compaction, Content, Kind, Line, Message, Origin, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
 
@@ -65,7 +66,7 @@ pub enum What {
     /// Claude knows nothing of what is above it.
     Cleared,
     /// Claude Code could not go on, for the reason it gives.
-    Trouble { error: String, text: String },
+    Trouble(Trouble),
 }
 
 impl What {
@@ -73,7 +74,7 @@ impl What {
     fn is_words(&self) -> bool {
         matches!(
             self,
-            What::Answer { .. } | What::Printed { .. } | What::Trouble { .. }
+            What::Answer { .. } | What::Printed { .. } | What::Trouble(_)
         )
     }
 }
@@ -226,6 +227,14 @@ impl Conversation {
             _ => None,
         });
         last.map(|text| markdown::line(text)).unwrap_or_default()
+    }
+
+    /// What came in the place of an answer, when that is the last thing there is.
+    pub fn trouble(&self) -> Option<&Trouble> {
+        match &self.items.last()?.what {
+            What::Trouble(trouble) => Some(trouble),
+            _ => None,
+        }
     }
 
     /// What Claude wrote so far of the answer that is on its way.
@@ -607,13 +616,11 @@ impl Conversation {
             if line.is_api_error_message {
                 self.give_up_writing(changes);
                 let why = line.error_params.and_then(|params| params.compaction_error);
-                let what = match why {
-                    Some(why) => not_compacted(&why),
-                    None => What::Trouble {
-                        error: line.api_error.or(line.error).unwrap_or_default(),
-                        text,
-                    },
-                };
+                let error = line.api_error.or(line.error).unwrap_or_default();
+                let what = What::Trouble(match why {
+                    Some(why) => Trouble::not_compacted(&why),
+                    None => Trouble::answer(&error, text),
+                });
                 self.add(line.uuid, line.timestamp, what, changes);
             } else if line.is_of_command() {
                 let is_new = self.printed(&line, &text, changes);
@@ -709,7 +716,7 @@ impl Conversation {
             let command = line.command.as_ref().and_then(|run| run.command.as_deref());
             // It prints nothing when it went well, as there is a summary then.
             let what = if command == Some("compact") {
-                not_compacted(text)
+                What::Trouble(Trouble::not_compacted(text))
             } else {
                 What::Printed { text: text.into() }
             };
@@ -829,24 +836,6 @@ fn summary(text: &str) -> &str {
     let text = text.strip_prefix("Summary:\n").unwrap_or(text);
     text.rsplit_once("\n\nIf you need specific details from before compaction")
         .map_or(text, |(text, _)| text)
-}
-
-/// Claude Code could not make the conversation shorter. It says why in one text, which
-/// also says that it could not, and has no other sign of a plan that is used up.
-fn not_compacted(why: &str) -> What {
-    let why = why
-        .strip_prefix("Error during compaction: ")
-        .or_else(|| why.strip_prefix("Error: "))
-        .unwrap_or(why);
-    let is_used_up = why.starts_with("You've hit your ") || why.starts_with("You're out of ");
-    What::Trouble {
-        error: if is_used_up {
-            "usage_limit_reached".into()
-        } else {
-            "compaction_failed".into()
-        },
-        text: why.into(),
-    }
 }
 
 /// What Claude Code says as the user when the user stops it.
@@ -1025,7 +1014,9 @@ mod tests {
                 }
                 What::Compacted { took } => format!("compacted {took:?}"),
                 What::Cleared => "---".into(),
-                What::Trouble { error, text } => format!("! {error}: {text}"),
+                What::Trouble(trouble) => {
+                    format!("! {} {:?}", trouble.says, trouble.why.as_deref())
+                }
             })
             .collect()
     }
@@ -1091,7 +1082,7 @@ mod tests {
                 "> [/context]",
                 "printed ## Context Usage",
                 "> FAIL 400",
-                "! unknown: API Error: 400 だめ",
+                r#"! Claude からエラーが返りました。 Some("API Error: 400 だめ")"#,
             ]
         );
 
@@ -1396,20 +1387,20 @@ mod tests {
             shown,
             [
                 "> [/compact]",
-                "! compaction_failed: No messages to compact",
+                r#"! コンテキストを圧縮できませんでした。 Some("No messages to compact")"#,
                 "> まえ",
                 "> [/compact] 名前を残して",
                 "compacted Some(4219)",
                 "> [/compact]",
-                "! compaction_failed: Not enough messages to compact.",
+                r#"! コンテキストを圧縮できませんでした。 Some("Not enough messages to compact.")"#,
                 "> つづき",
                 "> [/compact]",
-                "! compaction_failed: API Error: 400 bad thing",
+                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
                 // The plan is used up, and then what was paid for besides.
                 "> [/compact]",
-                "! usage_limit_reached: You've hit your 5-hour limit · resets 8:43am (UTC)",
+                "! Claude のプランの上限に達しました。 None",
                 "> [/compact]",
-                "! usage_limit_reached: You're out of usage credits · resets 8:43am (UTC)",
+                "! Claude のプランの上限に達しました。 None",
                 // It was stopped.
                 "> [/compact]",
                 "> MID 1",
@@ -1425,12 +1416,12 @@ mod tests {
                 "> 続く",
                 "> BIG 1",
                 "> 止まる",
-                "! compaction_failed: API Error: 400 bad thing",
+                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
                 "> 上限",
-                "! usage_limit_reached: You've hit your 5-hour limit · resets 8:43am (UTC)",
+                "! Claude のプランの上限に達しました。 None",
                 "> 長すぎる",
                 "compacted Some(4212)",
-                "! prompt_too_long: Prompt is too long",
+                r#"! Claude からエラーが返りました。 Some("Prompt is too long")"#,
                 "> おわり",
             ]
         );

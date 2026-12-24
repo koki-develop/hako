@@ -1038,7 +1038,7 @@ fn goes_on_with_a_worker_that_does_not_run() {
     assert!(text.contains("The user wrote to it: from me"), "{text}");
     host.say_to("bot/w2", "u3", "from me");
     let why = host.event("bot/w2", "bot/w2", |event| match event {
-        Event::NotStarted(NotStarted::Other(why)) => Some(why.clone()),
+        Event::NotStarted(NotStarted::NoFolder(why)) => Some(why.clone()),
         _ => None,
     });
     assert!(why.contains("gone"), "{why}");
@@ -1507,23 +1507,29 @@ fn keeps_what_a_bot_got_that_ended_at_once() {
     }
 }
 
+/// It answers to that once it was started again, or to what the user says then.
 #[test]
 fn keeps_what_a_bot_that_ended_did_not_hear() {
-    let host = Hako::with(
-        &[("a", "settings; hears; awaits ../go; answers done; stay")],
-        "exit 1",
-    );
-    host.ended("bot");
-    host.write("go", "");
-    host.workers(|all| all[0].unread);
+    for says in [false, true] {
+        let host = Hako::with(
+            &[("a", "settings; hears; awaits ../go; answers done; stay")],
+            "exit 1",
+        );
+        host.ended("bot");
+        host.write("go", "");
+        host.workers(|all| all[0].unread);
 
-    host.ask(Ask::Start(bot(
-        &host,
-        &format!("settings; {LISTENS}"),
-        Vec::new(),
-    )));
-    let (text, wakes) = host.letter();
-    assert!(text.contains("\ndone\n") && !wakes, "{text}");
+        host.ask(Ask::Start(bot(
+            &host,
+            &format!("settings; {LISTENS}"),
+            Vec::new(),
+        )));
+        if says {
+            host.say("u2", "more");
+        }
+        let (text, wakes) = host.letter();
+        assert!(text.contains("\ndone\n") && wakes != says, "{text}");
+    }
 }
 
 #[test]

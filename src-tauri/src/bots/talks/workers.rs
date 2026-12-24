@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::mem;
 
 use hako_runner::claude::{Says, State as Doing};
 use hako_runner::messages::{Ask, Choice, Event, Numbered, Worker};
@@ -128,10 +129,10 @@ pub fn rows_before(bot: &str, workers: &[Worker]) -> Vec<WorkerRow> {
 }
 
 impl Hand {
-    /// Hako Bots is gone, and all workers with it.
-    pub fn over(&mut self) {
-        self.is.working = false;
+    /// Hako Bots is gone, and all workers with it. Whether this one was at work.
+    pub fn over(&mut self) -> bool {
         self.forget();
+        mem::replace(&mut self.is.working, false)
     }
 
     /// Claude Code has kept all that the worker began to read.

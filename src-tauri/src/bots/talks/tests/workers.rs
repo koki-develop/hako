@@ -339,11 +339,11 @@ fn opens_a_worker_of_a_bot_that_does_not_run_and_gives_it_what_was_said() {
     // Another one waits its turn, and all of it comes back.
     hako.talks.say(&hako.worker(), "あと", false).unwrap();
     assert!(matches!(hako.told(), Told::Queue(queue) if queue.len() == 1));
-    let why = NotStarted::Other("no folder".into());
+    let why = NotStarted::NoFolder("no folder".into());
     hako.of_worker(&hear, 1, Event::NotStarted(why.clone()));
     assert!(matches!(hako.told(), Told::Changed(_)));
     assert_eq!(hako.told(), Told::Queue(vec![]));
-    let failed = State::Failed(Failure::NotStarted("no folder".into()));
+    let failed = State::Failed(Trouble::no_folder());
     assert_eq!(hako.told(), Told::Now(failed));
     assert!(matches!(hako.told(), Told::Returned(back) if back.text == "続けて\nあと"));
     assert!(!hako.the_row().workers[0].runs && !hako.talks.is_any_at_work());
@@ -493,6 +493,14 @@ fn what_a_worker_asks_is_new_until_the_user_saw_it_in_either_conversation() {
     type Step = fn(&Outside, &Hear);
     let asks: Step = |hako, hear| hako.says(hear, 1, &asks_to_run("q", "ls"));
     let bot_asks: Step = |hako, hear| hako.line(hear, &asks_to_run("b", "ls"));
+    let works: Step = |hako, hear| {
+        let worker = Worker {
+            working: true,
+            ..first()
+        };
+        hako.happens(hear, Event::Workers(vec![worker]));
+    };
+    let over: Step = |_, hear| hear(OVER);
     let to_worker: Step = |hako, _| hako.open_worker();
     let to_bot: Step = |hako, _| hako.open();
     let in_front: Step = |hako, _| hako.talks.in_front(true);
@@ -544,12 +552,7 @@ fn what_a_worker_asks_is_new_until_the_user_saw_it_in_either_conversation() {
             &[in_front, bot_asks, to_worker],
         ),
         ("seen, and then behind", false, &[in_front, asks, behind]),
-        ("Hako Bots ended", true, &[asks, |_, hear| hear(OVER)]),
-        (
-            "seen before Hako Bots ended",
-            false,
-            &[in_front, asks, behind, |_, hear| hear(OVER)],
-        ),
+        ("Hako Bots ended", true, &[works, asks, over]),
     ];
     for (what, expected, steps) in cases {
         let (hako, hear) = running();
@@ -715,7 +718,11 @@ fn a_worker_that_goes_on_for_its_bot_gets_what_the_one_before_did_not_read() {
     assert_eq!(hako.asked_of_worker().len(), 1);
     hako.of_worker(&hear, 1, Event::Started);
     assert_eq!(hako.asked_of_worker(), []);
+    // It was said as that one ended, which was not at work any more.
     hako.of_worker(&hear, 2, ENDED);
+    let asked = hako.asked_of_worker();
+    assert!(matches!(&asked[..], [Ask::Send { line }, ..] if line.contains("続けて")));
+    hako.of_worker(&hear, 2, cut_off());
     hako.settle(&hear);
 
     hako.of_worker(&hear, 3, Event::Started);
@@ -787,4 +794,97 @@ fn shows_a_worker_that_was_cleared_with_what_was_before() {
     hako.open_worker();
     assert_eq!(hako.opened().0, ["前", "あと"]);
     hako.start();
+}
+
+#[test]
+fn a_worker_that_broke_off_goes_on_once_the_user_wants_that() {
+    let (hako, hear) = running();
+    hako.open_worker();
+    hako.catches_up(&hear, vec![]);
+    hako.is(&hear, 1, RUNNING);
+    hako.of_worker(&hear, 2, cut_off());
+    while hako.told() != Told::Now(broke_off()) {}
+    assert!(!hako.the_row().unread);
+    hako.settle(&hear);
+    hako.open_worker();
+    assert_eq!(hako.opened().1, broke_off());
+    assert_eq!(hako.asked_of_worker(), []);
+
+    hako.talks.go_on(&hako.worker()).unwrap();
+    assert_eq!(hako.added(), ["> 続けて"]);
+    assert_eq!(hako.told(), Told::Now(State::Working));
+    let asked = hako.asked_of_worker();
+    assert!(matches!(&asked[..], [Ask::Send { line }] if line.contains("続けて")));
+}
+
+#[test]
+fn a_worker_that_cannot_start_is_tried_again_only_when_that_can_help() {
+    let failed = |hako: &Outside| loop {
+        if let Told::Now(State::Failed(trouble)) = hako.told() {
+            break trouble;
+        }
+    };
+    let why = || Event::NotStarted(NotStarted::Other("why".into()));
+    let (hako, hear) = running();
+    hako.log("s1", &(answer("a1", "前") + "\n"));
+    hako.open_worker();
+    hako.catches_up(&hear, vec![]);
+    hako.talks.say(&hako.worker(), "続けて", false).unwrap();
+    hako.settle(&hear);
+    hako.of_worker(&hear, 1, why());
+    assert_eq!(failed(&hako), Trouble::not_started("why".into()));
+    assert!(hako.talks.returned().is_empty());
+    hako.settle(&hear);
+    hako.talks.go_on(&hako.worker()).unwrap();
+    let asked = hako.asked_of_worker();
+    assert!(matches!(&asked[..], [Ask::Send { line }] if line.contains("続けて")));
+    assert_eq!(hako.shown(), ["前", "> 続けて"]);
+
+    // It was to go on for its Bot, which hears of it.
+    let (hako, hear) = running();
+    hako.log("s1", &(answer("a1", "前") + "\n"));
+    hako.open_worker();
+    hako.catches_up(&hear, vec![]);
+    hako.of_worker(&hear, 1, why());
+    assert_eq!(failed(&hako).goes_on, None);
+}
+
+#[test]
+fn says_so_when_there_is_nothing_that_a_worker_can_go_on_with() {
+    let (hako, hear) = running();
+    hako.open_worker();
+    hako.catches_up(&hear, vec![]);
+    let cases = [
+        (NotStarted::NoFolder("gone".into()), Trouble::no_folder()),
+        (
+            NotStarted::Other("No conversation found".into()),
+            Trouble::no_log(),
+        ),
+    ];
+    for (number, (why, trouble)) in (1..).zip(cases) {
+        hako.talks.say(&hako.worker(), "続けて", false).unwrap();
+        hako.of_worker(&hear, number, Event::NotStarted(why));
+        while hako.told() != Told::Now(State::Failed(trouble.clone())) {}
+        let returned = hako.talks.returned().remove(&hako.worker()).unwrap();
+        assert_eq!(returned.last().unwrap().text, "続けて");
+        assert_eq!(trouble.goes_on, None);
+        assert!(!hako.talks.is_any_at_work());
+    }
+}
+
+#[test]
+fn says_so_when_the_conversation_of_a_worker_cannot_be_read_and_tries_again() {
+    let (hako, hear) = running();
+    hako.log("s1", &(answer("a1", "前") + "\n"));
+    let away = hako.folder.join("away");
+    fs::rename(&hako.logs, &away).unwrap();
+    fs::write(&hako.logs, "").unwrap();
+    hako.open_worker();
+    assert!(matches!(hako.opened().1, State::Failed(why) if why.goes_on.is_some()));
+
+    fs::remove_file(&hako.logs).unwrap();
+    fs::rename(&away, &hako.logs).unwrap();
+    hako.talks.go_on(&hako.worker()).unwrap();
+    hako.catches_up(&hear, vec![]);
+    assert_eq!(hako.opened().0, ["前"]);
 }

@@ -190,8 +190,10 @@ impl Team {
         team
     }
 
-    /// The Bot was started, and is to know what it missed before anything else.
-    /// It is not to answer to that: opening Hako would use the plan of the user.
+    /// The Bot was started, and is to know what it missed before anything else. It is
+    /// not to answer to what was there before Hako Bots, as opening Hako would use the
+    /// plan of the user. What it is to answer to waits for what the user says, if
+    /// anything, which comes with the start.
     pub fn started(&mut self, conversations: &mut Conversations, start: Start) {
         let (Session::New(session) | Session::Resume(session)) = &start.session;
         self.session.clone_from(session);
@@ -203,8 +205,9 @@ impl Team {
             self.worktrees.clone_from(&workers.worktrees);
         }
         self.start = start;
-        self.refused = false;
-        self.write(conversations, false);
+        if !self.wakes() {
+            self.write(conversations, false);
+        }
     }
 
     /// Says something to the Bot, or to a worker, for the user. Whether it can get
@@ -347,7 +350,7 @@ impl Team {
         // A question alone can wait, as it may be answered by then.
         let any = self.cleared || self.replies.iter().any(|reply| reply.question.is_none());
         if any && self.is_free(conversations) {
-            let wakes = !self.refused && self.replies.iter().any(|reply| reply.wakes);
+            let wakes = self.wakes();
             self.write(conversations, wakes);
         }
 
@@ -367,6 +370,11 @@ impl Team {
             self.told = self.workers.iter().map(|hand| hand.is.clone()).collect();
             conversations.happened(&self.bot, Event::Workers(self.told.clone()));
         }
+    }
+
+    /// Whether the Bot is to answer to what waits for it.
+    fn wakes(&self) -> bool {
+        !self.refused && self.replies.iter().any(|reply| reply.wakes)
     }
 
     fn is_free(&self, conversations: &Conversations) -> bool {
@@ -733,11 +741,9 @@ impl Team {
             return;
         }
         let refused = if is.stopped {
-            Some(format!("w{} was stopped.", is.number))
+            Some(NotStarted::Other(format!("w{} was stopped.", is.number)))
         } else if let Err(why) = found {
-            Some(format!(
-                "It cannot go on, as its folder is gone. {why}\nStart another one instead."
-            ))
+            Some(NotStarted::NoFolder(why))
         } else {
             None
         };
@@ -748,7 +754,6 @@ impl Team {
         };
         let started = match refused {
             Some(why) => {
-                let why = NotStarted::Other(why);
                 conversations.happened(&name, Event::NotStarted(why.clone()));
                 Err(reason(why))
             }
@@ -1180,6 +1185,9 @@ fn why_over(event: Event) -> String {
 fn reason(why: NotStarted) -> String {
     match why {
         NotStarted::Other(why) => why,
+        NotStarted::NoFolder(why) => {
+            format!("It cannot go on, as its folder is gone. {why}\nStart another one instead.")
+        }
         NotStarted::Settings(unread) => {
             let mut text = String::from("Claude Code cannot read its settings:");
             for setting in unread {

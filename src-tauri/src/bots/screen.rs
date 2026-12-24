@@ -363,6 +363,22 @@ pub async fn stop_bot(app: AppHandle, id: String) -> Result<(), String> {
     stopped.map_err(|error| record(format!("failed to stop a Bot: {error}")))
 }
 
+/// Has a Bot go on that something kept from it.
+#[tauri::command]
+pub async fn go_on_with_bot(app: AppHandle, id: String) -> Result<(), String> {
+    let asked = talks(&app)?.go_on(&id);
+    asked.map_err(|error| record(format!("failed to have a Bot go on: {error}")))
+}
+
+/// Opens the settings that keep a Bot from going on.
+#[tauri::command]
+pub async fn open_settings_of_bot(app: AppHandle, id: String) -> Result<(), String> {
+    match talks(&app)?.unread_settings(&id) {
+        Some(file) => system::open_file(&file).map_err(record),
+        None => Ok(()),
+    }
+}
+
 /// Has a Bot read all of its queue at once.
 #[tauri::command]
 pub async fn read_queue_now(app: AppHandle, id: String) -> Result<(), String> {

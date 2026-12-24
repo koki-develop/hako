@@ -78,7 +78,7 @@ export type What =
   // Claude knows a summary of what is above it. `took` is in milliseconds.
   | { type: "compacted"; took: number | null }
   | { type: "cleared" }
-  | { type: "trouble"; error: string; text: string };
+  | ({ type: "trouble" } & Trouble);
 
 // `at` is when it was said or began.
 export type Item = { id: string; at: string | null; what: What };
@@ -92,7 +92,16 @@ export type Change =
   // Since when Claude Code makes the conversation shorter, if it does.
   | { type: "compacts"; value: string | null };
 
-export type Unread = { file: string; path: string; message: string };
+// What keeps a Bot from going on.
+export type Trouble = {
+  says: string;
+  // In the words of Claude Code or of macOS.
+  why: string | null;
+  // The settings that Claude Code cannot read. `setting` is empty for the file as a whole.
+  files: { name: string; errors: { setting: string; message: string }[] }[];
+  // The words of the button that has the Bot go on.
+  goesOn: string | null;
+};
 
 export type ChoiceQuestion = {
   question: string;
@@ -132,14 +141,7 @@ export type State =
   | { type: "preparing" }
   | { type: "working" }
   | { type: "asks"; value: Question }
-  | {
-      type: "failed";
-      value:
-        | { type: "notReady" }
-        | { type: "settings"; value: Unread[] }
-        | { type: "notStarted"; value: string }
-        | { type: "ended" };
-    }
+  | { type: "failed"; value: Trouble }
   // Its Bot is done with it, and it can only be read.
   | { type: "stopped" };
 
@@ -282,6 +284,15 @@ export function keepChoosing(item: string, asked: Asked): Promise<void> {
 // Stops what the Bot does, and gives back what it did not read.
 export function stopBot(id: string): Promise<void> {
   return inTurn("stop_bot", { id });
+}
+
+// Has a Bot go on that something kept from it.
+export function goOnWithBot(id: string): Promise<void> {
+  return inTurn("go_on_with_bot", { id });
+}
+
+export function openSettingsOfBot(id: string): Promise<void> {
+  return invoke("open_settings_of_bot", { id });
 }
 
 // Has the Bot read all of its queue at once, and leave what it does for that.
