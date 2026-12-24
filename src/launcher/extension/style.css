@@ -1,5 +1,5 @@
 /* What an extension lists: the title of a row, what is beside it, and what stands at its end. */
-.extension .hit-name:not(:last-child) {
+.extension .hit-name:has(~ .hit-place) {
   flex: none;
   max-width: 60%;
 }

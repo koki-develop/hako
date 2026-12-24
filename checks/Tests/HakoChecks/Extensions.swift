@@ -70,6 +70,7 @@ extension Checks {
                 try await search("wordlater", hako)
                 try await chooseAction("あとで書く", hako)
                 try await Keyboard.press(.escape)
+                try await waitView(hako, "Escape goes back to the text typed", isAtItems)
                 try await Keyboard.press(.escape)
                 try await Launcher.waitHidden(hako, "Escape hides the launcher meanwhile")
                 try check(made.written() == "wordtwo", "the script still runs")

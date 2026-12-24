@@ -2,8 +2,9 @@ import { useCallback, useRef, useState } from "react";
 
 import { leaveExtension, stopExtensionSearch } from "../backend";
 import type { WindowSize } from "../windowSize";
+import type { Level } from "./answers";
 import { ask, type FirstExtension } from "./ask";
-import { ExtensionList, type Level } from "./ExtensionList";
+import { ExtensionList } from "./ExtensionList";
 import { useActing } from "./useActing";
 
 import "./style.css";

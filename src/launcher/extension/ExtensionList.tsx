@@ -1,11 +1,4 @@
-import {
-  type KeyboardEvent,
-  type RefObject,
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { isComposing, selectionStep } from "../../keys";
 import { usePointAt } from "../../usePointAt";
@@ -22,24 +15,14 @@ import { useKeepFocus } from "../useKeepFocus";
 import { usePointerMoved } from "../usePointerMoved";
 import { useScrolled } from "../useScrolled";
 import type { WindowSize } from "../windowSize";
-import { answered, fresh, rowsOf, saidOf, selectedRow } from "./answers";
+import { type Level, rowsOf, saidOf, selectedRow } from "./answers";
 import { Field } from "./Field";
 import { Row } from "./Row";
 import { Spinner } from "./Spinner";
-import { useAsking } from "./useAsking";
+import { useListed } from "./useListed";
 import { useRowActions } from "./useRowActions";
 import { useSized } from "./useSized";
 import { useSlow } from "./useSlow";
-
-// A list of an extension: the one it starts with, or one that an action `run` opened. What it
-// shows first `came`, or is still `coming`. `onLeft` is
-// called as the user goes back from it.
-export type Level = {
-  run: string[] | null;
-  came: Came | undefined;
-  coming?: Promise<Came>;
-  onLeft?: () => void;
-};
 
 type Props = {
   // Tells the list and its rows apart from those of the others in the page.
@@ -71,22 +54,16 @@ type Props = {
 export function ExtensionList({ id, extension, level, showing, visible, ...props }: Props) {
   const { size, search, stop, run, isActing, onDone, onOpened, onBack } = props;
   const [query, setQuery] = useState("");
-  // Whether an input method is composing what is typed.
-  const [composing, setComposing] = useState(false);
-  const [listed, setListed] = useState(() => fresh(level.came));
+  const { listed, setListed, askFor, hold, drop, showInstead, compose, isAsking } = useListed(
+    level,
+    search,
+    stop,
+  );
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(listed, setListed, showing);
   const { pointerMoved, settle } = usePointerMoved();
 
-  const show = useCallback((next: Came) => setListed((current) => answered(current, next)), []);
-  const searchHere = useCallback((text: string) => search(level.run, text), [search, level]);
-  const { askFor, hold, drop, isAsking } = useAsking({
-    coming: level.coming,
-    search: searchHere,
-    stop,
-    onCame: show,
-  });
   const selected = selectedRow(listed);
   const { actions, open, act, enter, toggle, close, leave } = useRowActions({
     name: extension.name,
@@ -95,10 +72,7 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
     onCame: (script, next) => {
       if (next.came === "nothing") onDone();
       else if (next.came === "screen") onOpened({ run: script, came: next, onLeft: hold() });
-      else {
-        drop();
-        show(next);
-      }
+      else showInstead(next);
     },
   });
   const { covered, read: uncovered } = useCovered(visible, leave);
@@ -106,7 +80,7 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
 
   const rows = rowsOf(listed.came);
   const count = rows.length;
-  const said = saidOf(listed.came, composing);
+  const said = saidOf(listed);
   // Whether assistive technology is told of what it shows.
   const read = uncovered && showing;
   useSized(rootRef, size, showing, { count, open, said });
@@ -174,7 +148,7 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
         covered={covered}
         text={query}
         onType={type}
-        onCompose={setComposing}
+        onCompose={compose}
         onKeyDown={handleKeyDown}
       />
       {isSlow && <Spinner />}
@@ -196,22 +170,23 @@ export function ExtensionList({ id, extension, level, showing, visible, ...props
           })}
         />
       )}
-      <NothingFound shown={read && said !== undefined} typed={query} text={said} />
-      {(count > 0 || said !== undefined) && (
-        <Keys
-          actions={actions}
-          visible={read}
-          open={open !== undefined}
-          onEnter={enter}
-          onToggle={toggle}
-        />
-      )}
+      <NothingFound shown={visible && showing && said !== undefined} typed={query} text={said} />
+      <Keys
+        shown={count > 0 || said !== undefined}
+        actions={actions}
+        visible={read}
+        open={open !== undefined}
+        onEnter={enter}
+        onToggle={toggle}
+      />
       {open && <Actions actions={open.actions.map(menuItem)} onBack={close} onClose={close} />}
     </div>
   );
 }
 
 type KeysProps = {
+  // Whether there is something above them.
+  shown: boolean;
   // What can be done with the selected row.
   actions: ExtensionAction[];
   visible: boolean;
@@ -222,7 +197,8 @@ type KeysProps = {
 };
 
 // The keys at the bottom. A row with one action has nothing more to list, and one can have none.
-function Keys({ actions, visible, open, onEnter, onToggle }: KeysProps) {
+function Keys({ shown, actions, visible, open, onEnter, onToggle }: KeysProps) {
+  if (!shown) return null;
   return (
     <Footer
       visible={visible}

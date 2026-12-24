@@ -13,14 +13,14 @@ test("starts over with each answer", () => {
   const moved = { ...before, view: { ...before.view, selected: 1 } };
   expect(selectedRow(moved)?.title).toBe("b");
 
-  const after = answered(moved, list("c", "d"));
+  const after = answered(moved, list("c", "d"), false);
   expect(selectedRow(after)?.title).toBe("c");
   expect(after.number).toBe(before.number + 1);
 });
 
 test("has no row before an answer comes, and without a list", () => {
   expect(selectedRow(fresh(undefined))).toBeUndefined();
-  expect(selectedRow(answered(fresh(list("a")), { came: "nothing" }))).toBeUndefined();
+  expect(selectedRow(answered(fresh(list("a")), { came: "nothing" }, false))).toBeUndefined();
 });
 
 test.each<[Came | undefined, string | undefined]>([
@@ -32,10 +32,12 @@ test.each<[Came | undefined, string | undefined]>([
   [{ came: "failed", said: null }, "エラーが起きました"],
   [{ came: "timedOut" }, "タイムアウトしました"],
 ])("says of %j: %s", (came, said) => {
-  expect(saidOf(came, false)).toBe(said);
+  expect(saidOf(fresh(came))).toBe(said);
 });
 
 test("does not say that a text being composed finds nothing", () => {
-  expect(saidOf(list(), true)).toBeUndefined();
-  expect(saidOf({ came: "timedOut" }, true)).toBe("タイムアウトしました");
+  expect(saidOf(answered(fresh(undefined), list(), true))).toBeUndefined();
+  expect(saidOf(answered(fresh(undefined), { came: "timedOut" }, true))).toBe(
+    "タイムアウトしました",
+  );
 });

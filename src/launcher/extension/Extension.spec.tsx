@@ -261,6 +261,16 @@ test("says that nothing is found, but not of a kana that is being typed", async 
   fireEvent.compositionEnd(input());
   await pass(0);
   expect(said()).toBe("見つかりません");
+
+  // That of before stays while the next is typed, and says nothing more once it is done.
+  const sizes = argsOf("resize_launcher").length;
+  fireEvent.compositionStart(input());
+  fireEvent.change(input(), { target: { value: "めもm" } });
+  await pass(0);
+  expect(said()).toBe("見つかりません");
+  fireEvent.compositionEnd(input());
+  await pass(0);
+  expect(argsOf("resize_launcher")).toHaveLength(sizes);
 });
 
 test("leaves the keys to an input method that composes", async () => {
@@ -494,6 +504,13 @@ test("is under the clipboard history as the items are, and searches for what is 
   expect(document.querySelector(".extension .caret-line")).not.toBeNull();
   expect(input().hasAttribute("aria-activedescendant")).toBe(false);
 
+  // What an answer says is there, and the window as large, before the history closes.
+  answers = () => list();
+  await type("none");
+  expect(said()).toBe("見つかりません");
+  expect(lastOf("resize_launcher")).toEqual({ height: 138, below: 0 });
+
+  answers = (text) => list(row(text));
   await type("zod");
   await tell("launcher-uncovered");
   expect(covered()).toBe(false);

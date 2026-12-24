@@ -60,6 +60,9 @@ export function useAsking({ coming, search, stop, onCame }: Props) {
     pause.current = setTimeout(() => void waitFor(search(text)), PAUSE_MS);
   }
 
+  // Whether what was typed last has its answer.
+  const isAnswered = () => unanswered.current === undefined;
+
   // Another list comes over this one, with a search of its own. Gives what asks for what had no
   // answer yet, once the user is back.
   function hold(): () => void {
@@ -78,5 +81,5 @@ export function useAsking({ coming, search, stop, onCame }: Props) {
     };
   }, [coming, waitFor]);
 
-  return { askFor, hold, drop, isAsking };
+  return { askFor, hold, drop, isAnswered, isAsking };
 }

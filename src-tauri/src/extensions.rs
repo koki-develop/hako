@@ -16,9 +16,10 @@ mod manifest;
 mod platform;
 mod running;
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -46,6 +47,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 pub struct State {
     opened: Mutex<Option<Extension>>,
     searching: Mutex<Searching>,
+    acting: Acting,
 }
 
 /// Which search it is: the number of the turn to its screen, and the number the page gives
@@ -73,8 +75,34 @@ impl Searching {
     }
 }
 
+/// What an action runs: the extension, and its script with what that is started with.
+type Action = (String, Vec<String>);
+
+/// The scripts of actions that run. The user can leave the screen and choose the same again
+/// while it does, and it can be what must not be done twice.
+#[derive(Default)]
+struct Acting(Mutex<HashMap<Action, Arc<Mutex<Option<Came>>>>>);
+
+impl Acting {
+    /// Runs the action, or while it runs already waits for what comes of that.
+    fn run(&self, action: Action, run: impl FnOnce() -> Came) -> Came {
+        let shared = Arc::clone(lock(&self.0).entry(action.clone()).or_default());
+        let mut came = lock(&shared);
+        if let Some(came) = came.as_ref() {
+            return came.clone();
+        }
+        let ended = came.insert(run()).clone();
+        lock(&self.0).remove(&action);
+        ended
+    }
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What came of a script, as the page gets it.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "came", rename_all = "camelCase")]
 pub enum Came {
     Screen {
@@ -120,8 +148,7 @@ fn open(app: &AppHandle, extension: Extension) -> Outcome {
 }
 
 fn opened(app: &AppHandle) -> MutexGuard<'_, Option<Extension>> {
-    let state = app.state::<State>().inner();
-    state.opened.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&app.state::<State>().inner().opened)
 }
 
 /// The page is to turn to a screen, as the turn `round`: that of the extension that was
@@ -158,7 +185,8 @@ pub fn leave_extension(app: AppHandle) {
 }
 
 /// Runs the script of the extension with what was typed, in the place of the search before.
-/// On a screen that an action opened it is what the action ran, with what was typed last.
+/// On a screen that an action opened it is what the action ran, with what was typed last, and
+/// as the action ran it while nothing is.
 #[tauri::command]
 pub async fn search_extension(
     app: AppHandle,
@@ -170,9 +198,7 @@ pub async fn search_extension(
     let Some(stop) = next_search(&app, round) else {
         return Ok(Came::Stopped);
     };
-    let mut arguments = run.unwrap_or_default();
-    let script = (!arguments.is_empty()).then(|| arguments.remove(0));
-    arguments.push(text);
+    let (script, arguments) = searched(run, text);
     in_the_background(app, move |folder| {
         run_as_hako(
             &folder,
@@ -186,6 +212,19 @@ pub async fn search_extension(
     .await
 }
 
+/// The script that a search runs, unless it is the one the extension starts with, and what it
+/// is started with.
+fn searched(run: Option<Vec<String>>, text: String) -> (Option<String>, Vec<String>) {
+    let Some(mut arguments) = run.filter(|run| !run.is_empty()) else {
+        return (None, vec![text]);
+    };
+    let script = arguments.remove(0);
+    if !text.is_empty() {
+        arguments.push(text);
+    }
+    (Some(script), arguments)
+}
+
 /// Runs what an action of the extension says, to its end, also once the launcher hides.
 #[tauri::command]
 pub async fn run_extension_action(
@@ -193,17 +232,14 @@ pub async fn run_extension_action(
     name: String,
     run: Vec<String>,
 ) -> Result<Came, String> {
+    let handle = app.clone();
     in_the_background(app, move |folder| {
         let (script, arguments) = run.split_first().ok_or("an action without a script")?;
-        let stop = Stop::default();
-        Ok(run_as_hako(
-            &folder,
-            &name,
-            Some(script),
-            arguments,
-            None,
-            &stop,
-        ))
+        let acting = &handle.state::<State>().inner().acting;
+        Ok(acting.run((name.clone(), run.clone()), || {
+            let stop = Stop::default();
+            run_as_hako(&folder, &name, Some(script), arguments, None, &stop)
+        }))
     })
     .await?
 }
@@ -256,9 +292,7 @@ fn next_search(app: &AppHandle, round: Round) -> Option<Stop> {
 }
 
 fn searching(app: &AppHandle) -> MutexGuard<'_, Searching> {
-    let state = app.state::<State>().inner();
-    let searching = state.searching.lock();
-    searching.unwrap_or_else(PoisonError::into_inner)
+    lock(&app.state::<State>().inner().searching)
 }
 
 /// Where the extensions are.
@@ -372,6 +406,8 @@ fn told(name: &str, written: Result<Vec<u8>, Failure>) -> Came {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::mpsc;
+    use std::thread;
 
     use super::running::testing::{hako, write_script};
     use super::*;
@@ -442,6 +478,53 @@ mod tests {
         searching.next((u64::MAX, u64::MAX));
         assert!(second.is_stopped());
         assert!(searching.next((3, 1)).is_none());
+    }
+
+    #[test]
+    fn an_action_chosen_again_while_it_runs_is_run_once() {
+        let acting = Acting::default();
+        let action = |to: &str| ("npm".to_owned(), vec!["./add.sh".to_owned(), to.to_owned()]);
+        thread::scope(|scope| {
+            let (started, wait_for_start) = mpsc::channel();
+            let (end, ended) = mpsc::channel();
+            let first = scope.spawn(|| {
+                acting.run(action("zod"), move || {
+                    started.send(()).unwrap();
+                    ended.recv().unwrap();
+                    failed(Some("once"))
+                })
+            });
+            wait_for_start.recv().unwrap();
+            let again = scope.spawn(|| acting.run(action("zod"), || panic!("it runs again")));
+            // Another goes on meanwhile.
+            assert_eq!(acting.run(action("ky"), || Came::Nothing), Came::Nothing);
+            // The one that waits is told apart by nothing before it waits.
+            while Arc::strong_count(&lock(&acting.0)[&action("zod")]) < 3 {
+                thread::yield_now();
+            }
+            end.send(()).unwrap();
+            assert_eq!(first.join().unwrap(), failed(Some("once")));
+            assert_eq!(again.join().unwrap(), failed(Some("once")));
+        });
+        // Once it is done, it can be done again.
+        assert_eq!(acting.run(action("zod"), || Came::Nothing), Came::Nothing);
+    }
+
+    #[test]
+    fn what_was_typed_is_the_last_thing_a_script_is_started_with() {
+        let run = |run: &[&str]| Some(run.iter().copied().map(str::to_owned).collect());
+        let strings = |all: &[&str]| all.iter().copied().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(searched(None, String::new()), (None, strings(&[""])));
+        assert_eq!(searched(None, "zod".to_owned()), (None, strings(&["zod"])));
+        let next = Some("./next.sh".to_owned());
+        assert_eq!(
+            searched(run(&["./next.sh", "zod"]), "4".to_owned()),
+            (next.clone(), strings(&["zod", "4"]))
+        );
+        assert_eq!(
+            searched(run(&["./next.sh", "zod"]), String::new()),
+            (next, strings(&["zod"]))
+        );
     }
 
     fn failed(said: Option<&str>) -> Came {
