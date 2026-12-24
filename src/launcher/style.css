@@ -148,6 +148,7 @@ body,
    is a block, which what lacks a permission is not, so this one is, and its keys are laid out in
    it. What it says to VoiceOver is out of sight in it too. */
 .hit-hotkey {
+  position: relative;
   flex: none;
 }
 
