@@ -112,14 +112,19 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
   "CFData",
   "CFDate",
   "CFDictionary",
+  "CFMachPort",
   "CFNumber",
   "CFPreferences",
+  "CFRunLoop",
   "CFString",
   "CFURL",
   "CFUserNotification",
+  "block2",
 ] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
   "std",
+  "CGColorSpace",
+  "CGDataProvider",
   "CGDirectDisplay",
   "CGDisplayConfiguration",
   "CGEvent",
@@ -132,6 +137,40 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGWindow",
   "libc",
   "objc2",
+] }
+objc2-application-services = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "AXActionConstants",
+  "AXAttributeConstants",
+  "AXError",
+  "AXNotificationConstants",
+  "AXUIElement",
+  "HIServices",
+  "libc",
+] }
+objc2-core-media = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CMSampleBuffer",
+  "objc2-core-video",
+] }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CVBase",
+  "CVBuffer",
+  "CVImageBuffer",
+  "CVPixelBuffer",
+  "CVReturn",
+] }
+objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "SCError",
+  "SCScreenshotManager",
+  "SCShareableContent",
+  "SCStream",
+  "block2",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+  "objc2-core-media",
 ] }
 objc2-core-services = { version = "=0.3.2", default-features = false, features = [
   "std",
@@ -173,11 +212,14 @@ objc2-security = { version = "=0.3.2", default-features = false, features = [
   "SecItem",
 ] }
 
-# What only the tests on macOS draw with.
+# What only the tests on macOS draw and press keys with.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSColor",
   "NSColorSpace",
+] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+  "CGRemoteOperation",
 ] }
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to

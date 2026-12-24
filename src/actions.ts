@@ -4,6 +4,7 @@ import type { Action, InUse } from "./backend";
 const names: Record<Action, string> = {
   launcher: "ランチャー",
   clipboardHistory: "クリップボード履歴",
+  switcher: "ウィンドウの切り替え",
 };
 
 // Says why the keys that were pressed did not become the hotkey, with the name of

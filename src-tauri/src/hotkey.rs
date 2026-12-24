@@ -2,7 +2,7 @@
 //! by pressing it, which any page can ask for.
 
 mod apps;
-mod key;
+pub mod key;
 mod listener;
 mod platform;
 
@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 use crate::beep::beep;
 use crate::items::Items;
 use crate::search::Searchable;
-use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, welcome};
+use crate::{clipboard, keyboard, launcher, opening, permissions, preferences, switcher, welcome};
 use apps::{App, AppHotkeys};
 use key::{Hotkey, Keys};
 use listener::{End, Heard, Kept, Listener, Purpose};
@@ -33,6 +33,8 @@ pub enum Action {
     Launcher,
     /// The same, with the clipboard history.
     ClipboardHistory,
+    /// Lists the windows to go to one, for as long as its modifiers are held.
+    Switcher,
     /// Brings an app to the front, which it stays in when it is there. The page
     /// passes the id of its item in the place of a name.
     #[serde(untagged)]
@@ -41,13 +43,20 @@ pub enum Action {
 
 impl Action {
     /// All but the apps, which are as many as the user gave a hotkey.
-    const ALL: [Action; 2] = [Action::Launcher, Action::ClipboardHistory];
+    const ALL: [Action; 3] = [Action::Launcher, Action::ClipboardHistory, Action::Switcher];
+
+    /// Those that this macOS has what they need for.
+    fn all_there() -> impl Iterator<Item = Action> {
+        let is_there = |action: &Action| *action != Action::Switcher || switcher::is_there();
+        Action::ALL.into_iter().filter(is_there)
+    }
 
     /// The name its hotkey is kept under.
     fn setting(&self) -> &'static str {
         match self {
             Action::Launcher => "launcherHotkey",
             Action::ClipboardHistory => "clipboardHistoryHotkey",
+            Action::Switcher => "switcherHotkey",
             Action::App(_) => apps::SETTING,
         }
     }
@@ -56,6 +65,7 @@ impl Action {
         match self {
             Action::Launcher => Some(Hotkey::OPTION_SPACE),
             Action::ClipboardHistory => Some(Hotkey::SHIFT_COMMAND_V),
+            Action::Switcher => Some(Hotkey::OPTION_TAB),
             Action::App(_) => None,
         }
     }
@@ -72,6 +82,12 @@ impl Action {
                 log::info!("the hotkey of the clipboard history was pressed");
                 clipboard::screen::toggle(app);
             }
+            Action::Switcher => {
+                let hotkey = listener(app).hotkey(self);
+                if let Some(hotkey) = hotkey {
+                    switcher::press(app, hotkey);
+                }
+            }
             Action::App(opened) => {
                 log::info!("the hotkey of an app was pressed");
                 opening::open_by_hotkey(app, PathBuf::from(opened.path()));
@@ -85,8 +101,7 @@ impl Purpose for Action {
     fn always_has_one(&self) -> bool {
         match self {
             Action::Launcher => true,
-            Action::ClipboardHistory => false,
-            Action::App(_) => false,
+            Action::ClipboardHistory | Action::Switcher | Action::App(_) => false,
         }
     }
 }
@@ -192,7 +207,7 @@ impl State {
 /// Gets the hotkeys ready, for the user to see and choose. They do nothing until
 /// [`listen`], or until the user has chosen one.
 pub fn start(app: &AppHandle) -> Result<(), String> {
-    let kept = Action::ALL.map(|action| {
+    let kept = Action::all_there().map(|action| {
         let kept = match (preferences::read(action.setting()), action.default_hotkey()) {
             (None, Some(first)) => Kept::First(first),
             (chosen, _) => Kept::Chosen(chosen.flatten()),
@@ -234,15 +249,26 @@ fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
     }
 }
 
+/// Leaves the keys to the list of the switcher, which has some that can be the hotkey of
+/// something else, until [`give_back`]. `extra` is one that is its own alone.
+pub fn give_to_switcher(app: &AppHandle, extra: Option<Hotkey>) {
+    let stay = |action: &Action| matches!(action, Action::Launcher | Action::Switcher);
+    listener(app).pause(stay, extra);
+}
+
+pub fn give_back(app: &AppHandle) {
+    listener(app).resume();
+}
+
 /// On the main thread.
 pub fn names(app: &AppHandle) -> Names {
     let listener = listener(app);
-    Action::ALL
+    Action::all_there()
         .map(|action| {
             let hotkey = listener.hotkey(&action);
             (action, hotkey.map(name))
         })
-        .into()
+        .collect()
 }
 
 /// On the main thread.
@@ -421,6 +447,11 @@ fn hear(app: &AppHandle, told: Told) -> bool {
     let heard = {
         let mut listener = listener(app);
         match told {
+            Told::HotkeyPressed(id) if listener.is_extra(id) => {
+                drop(listener);
+                switcher::press_back(app);
+                return true;
+            }
             Told::HotkeyPressed(id) => listener.hotkey_pressed(id),
             Told::KeyPressed {
                 keys,
@@ -552,7 +583,7 @@ mod tests {
     fn a_hotkey_is_kept_under_the_name_it_always_was() {
         assert_eq!(
             Action::ALL.map(|action| action.setting()),
-            ["launcherHotkey", "clipboardHistoryHotkey"]
+            ["launcherHotkey", "clipboardHistoryHotkey", "switcherHotkey"]
         );
         assert_eq!(slack().setting(), "appHotkeys");
     }
@@ -591,6 +622,7 @@ mod tests {
                         "app": null,
                         "replaceable": true,
                     },
+                    { "hotkey": "⌥ Space", "by": "switcher", "app": null, "replaceable": true },
                 ],
                 {
                     "hotkey": "⌥ S",

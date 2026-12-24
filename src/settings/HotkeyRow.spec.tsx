@@ -35,6 +35,7 @@ beforeEach(() => {
 const names: Record<Action, string> = {
   launcher: "ランチャーを開く",
   clipboardHistory: "履歴を開く",
+  switcher: "ウィンドウを切り替える",
 };
 
 function show(action: Action, hotkey: string | null, required = false) {

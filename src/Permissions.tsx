@@ -19,6 +19,10 @@ const looks: Record<Permission, Looks> = {
     name: "Finder の操作",
     icon: "M3.500 8V6.500A1.500 1.500 0 0 1 5 5H9L11.200 7.500H19A1.500 1.500 0 0 1 20.500 9V17.500A1.500 1.500 0 0 1 19 19H5A1.500 1.500 0 0 1 3.500 17.500ZM3.500 10.800H20.500",
   },
+  seeScreen: {
+    name: "画面の読み取り",
+    icon: "M3.500 5.500h17v11.500h-17zM9 20.500h6M12 17v3.500",
+  },
 };
 
 type Props = Pick<PermissionsNow, "shown" | "press"> & {
