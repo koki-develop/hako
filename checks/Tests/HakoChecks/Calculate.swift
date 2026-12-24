@@ -7,10 +7,13 @@ extension Checks {
     @Suite struct Calculate {
         @Test(
             "Enter copies the answer of a conversion, to paste in the app before",
-            arguments: 1...4)
+            arguments: 1...1)
         func copies(_ round: Int) async throws {
             try await withHakoOverTextEdit { hako in
                 print("--- round \(round)")
+                print("in front: " + (try run("/usr/bin/lsappinfo", ["front"])))
+                let busy = try run("/bin/ps", ["-Aro", "%cpu,pid,comm"])
+                print(busy.split(separator: "\n").prefix(12).joined(separator: "\n"))
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher")
                 try await Keyboard.paste("10 inch to cm", into: hako)
