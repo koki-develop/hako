@@ -1,5 +1,8 @@
 #[cfg(target_os = "macos")]
 mod imp {
+    #[cfg(feature = "bots")]
+    use std::path::Path;
+
     use objc2_app_kit::NSWorkspace;
     use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGRect};
     use objc2_core_graphics::{
@@ -31,6 +34,18 @@ mod imp {
             Ok(())
         } else {
             Err(format!("macOS could not open {address}"))
+        }
+    }
+
+    #[cfg(feature = "bots")]
+    /// Opens a file that is not an app, in the app that the user has for its kind.
+    #[expect(clippy::disallowed_methods, reason = "the file is not an app")]
+    pub fn open_file(path: &Path) -> Result<(), String> {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        if NSWorkspace::sharedWorkspace().openURL(&url) {
+            Ok(())
+        } else {
+            Err(format!("macOS could not open {}", path.display()))
         }
     }
 
@@ -85,6 +100,8 @@ mod imp {
 /// macOS, and have nothing to open an address with.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use std::path::Path;
+
     use crate::system::Version;
 
     pub fn version() -> Version {
@@ -94,8 +111,14 @@ mod imp {
     pub fn open_address(_address: &str) -> Result<(), String> {
         Ok(())
     }
+
+    pub fn open_file(_path: &Path) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "macos")]
 pub use imp::listed;
+#[cfg(feature = "bots")]
+pub use imp::open_file;
 pub use imp::{open_address, version};

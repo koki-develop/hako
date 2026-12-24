@@ -15,6 +15,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use super::trouble::Trouble;
 use line::{Block, Content, Kind, Line, Message};
 pub use tool::{Outcome, Output, PlanReply, Tool};
 
@@ -59,7 +60,7 @@ pub enum What {
     /// Claude knows nothing of what is above it.
     Cleared,
     /// Claude Code could not go on, for the reason it gives.
-    Trouble { error: String, text: String },
+    Trouble(Trouble),
 }
 
 /// What the user says is in parts, as not all of it is text.
@@ -190,6 +191,14 @@ impl Conversation {
             What::Answer { text, .. } => Some(text.chars().take(LAST_ANSWER).collect()),
             _ => None,
         })
+    }
+
+    /// What came in the place of an answer, when that is the last thing there is.
+    pub fn trouble(&self) -> Option<&Trouble> {
+        match &self.items.last()?.what {
+            What::Trouble(trouble) => Some(trouble),
+            _ => None,
+        }
     }
 
     /// What Claude wrote so far of the answer that is on its way.
@@ -478,7 +487,7 @@ impl Conversation {
             if line.is_api_error_message {
                 self.give_up_writing(changes);
                 let error = line.api_error.or(line.error).unwrap_or_default();
-                let what = What::Trouble { error, text };
+                let what = What::Trouble(Trouble::answer(&error, text));
                 self.add(line.uuid, line.timestamp, what, changes);
             } else if line.command.is_some() || line.no_command.is_some() {
                 let id = line.uuid.clone();
@@ -851,7 +860,9 @@ mod tests {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }
                 What::Cleared => "---".into(),
-                What::Trouble { error, text } => format!("! {error}: {text}"),
+                What::Trouble(trouble) => {
+                    format!("! {} {:?}", trouble.says, trouble.why.as_deref())
+                }
             })
             .collect()
     }
@@ -916,7 +927,7 @@ mod tests {
                 "> [/context]",
                 "printed ## Context Usage",
                 "> FAIL 400",
-                "! unknown: API Error: 400 だめ",
+                r#"! Claude からエラーが返りました。 Some("API Error: 400 だめ")"#,
             ]
         );
 
