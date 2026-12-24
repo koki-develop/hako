@@ -949,6 +949,7 @@ fn a_worker_goes_on_once_the_user_signed_in_for_it() {
         hako.open_worker();
         hako.catches_up(&hear, vec![]);
         while !matches!(hako.told(), Told::Opened { .. }) {}
+        hako.of_worker(&hear, 10, Event::Started);
         hako.talks.go_on(&hako.worker()).unwrap();
         let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
         if leaves {
@@ -956,9 +957,10 @@ fn a_worker_goes_on_once_the_user_signed_in_for_it() {
         }
         hako.settle(&hear);
         signs_in.send(true).unwrap();
-        let asked = hako.asked.recv_timeout(LIMIT).unwrap();
-        assert_eq!(asked.conversation, hako.worker());
-        assert!(matches!(asked.ask, Ask::Send { line } if line.contains("続けて")));
+        hako.make_way(&hear, &hako.worker());
+        let asked = hako.asked_of_worker();
+        let says = |ask: &Ask| matches!(ask, Ask::Send { line } if line.contains("続けて"));
+        assert_eq!(asked.iter().filter(|ask| says(ask)).count(), 1);
         if !leaves {
             assert_eq!(hako.shown(), ["> 続けて"]);
         }
@@ -1102,6 +1104,8 @@ fn needs_one_sign_in_for_the_bot_and_its_workers() {
     hako.talks.go_on(&hako.bot.id).unwrap();
     let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
     signs_in.send(true).unwrap();
+    hako.make_way(&hear, &hako.bot.id);
+    hako.start();
     assert_eq!(hako.sent().1, "続けて");
     hako.open_worker();
     hako.catches_up(&hear, vec![]);

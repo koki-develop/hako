@@ -78,6 +78,8 @@ pub enum Ask {
     Forget { through: u64 },
     /// With a Bot, its workers stop too, whether the Bot itself runs or not.
     Stop,
+    /// The workers of a Bot go on.
+    StopOne,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -268,7 +270,7 @@ pub struct Unread {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ended {
-    /// By [`Ask::Stop`].
+    /// By [`Ask::Stop`] or [`Ask::StopOne`].
     pub asked: bool,
     /// It was cut off: Claude Code was at work on an answer, waited for one, or
     /// had not begun with something that was said.

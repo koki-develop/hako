@@ -288,6 +288,8 @@ struct Talk {
     is_needed: bool,
     /// Whether the user signed in to Claude since it was last at work.
     is_signed_in: bool,
+    /// Whether its Claude Code was asked to stop, so that the next one gets what waits.
+    makes_way: bool,
     /// What it waits for an answer to, the oldest first. Another agent that Claude
     /// started can ask while Claude does.
     asks: Vec<Question>,
@@ -658,6 +660,12 @@ impl Talks {
             } else {
                 Vec::new()
             };
+            // On macOS, one that runs goes on for half a minute with what it read of the
+            // Keychain last. A command that it left running would stop with it.
+            if talk.is_running() && !talk.background {
+                ask(Ask::StopOne);
+                talk.makes_way = true;
+            }
             talk.give(&self.0.pictures, ask);
             changes
         });
@@ -1649,6 +1657,7 @@ impl Talk {
             unheard: Vec::new(),
             is_needed: false,
             is_signed_in: false,
+            makes_way: false,
             stopped: false,
             waiting: Waiting::default(),
             returned: Vec::new(),
@@ -1711,7 +1720,7 @@ impl Talk {
 
     /// Gives Claude Code what it does not have yet, when there is one.
     fn give(&mut self, pictures: &Pictures, ask: &dyn Fn(Ask)) {
-        if self.stage == Stage::On {
+        if self.stage == Stage::On && !self.makes_way {
             let content = |parts: &[Part]| said::content(parts, |id| pictures.in_base64(id));
             for line in self.waiting.give(content) {
                 ask(Ask::Send { line });
@@ -1745,6 +1754,7 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
+        self.makes_way = false;
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
@@ -2324,6 +2334,19 @@ mod tests {
             while let Ok(request) = self.asked.recv_timeout(Duration::from_millis(50)) {
                 assert!(matches!(request.ask, Ask::Forget { .. }), "{request:?}");
             }
+        }
+
+        /// It is to run again, as the user signed in, and has ended for that.
+        fn make_way(&self, hear: &Hear, conversation: &str) {
+            loop {
+                let asked = self.asked.recv_timeout(LIMIT).unwrap();
+                if !matches!(asked.ask, Ask::Forget { .. }) {
+                    assert_eq!(asked, request(conversation, Ask::StopOne));
+                    break;
+                }
+            }
+            self.asks_nothing();
+            self.happens_in(conversation, hear, ENDED);
         }
 
         /// What was said, by its ID, with the text.
@@ -3126,9 +3149,15 @@ mod tests {
         second.send(false).unwrap();
         hako.asks_nothing();
 
+        // The one that runs may not know of it for a while.
         go_on().send(true).unwrap();
+        while !hako.row().at_work {}
+        hako.say("b");
+        hako.make_way(&hear, &hako.bot.id);
+        hako.start();
         let (again, text) = hako.sent();
         assert_eq!((text.as_str(), again != said), ("a", true));
+        assert_eq!(hako.sent().1, "b");
         let shown = hako.talks.lock().talks[&hako.bot.id]
             .conversation
             .as_ref()
@@ -3137,6 +3166,24 @@ mod tests {
             .to_vec();
         let ids: Vec<_> = shown.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(ids, [again.as_str()]);
+    }
+
+    #[test]
+    fn leaves_a_command_that_still_runs_alone_once_the_user_signed_in() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        hako.start();
+        hako.say("a");
+        let (said, _) = hako.sent();
+        hako.line(&hear, &began(&said));
+        hako.line(&hear, r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_type":"local_bash"}]}"#);
+        hako.line(&hear, SIGNED_OUT);
+        while hako.row().says != "サインインが必要です。" {}
+        hako.talks.go_on(&hako.bot.id).unwrap();
+        let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
+        signs_in.send(true).unwrap();
+        assert_eq!(hako.sent().1, "a");
     }
 
     #[test]
