@@ -9,7 +9,8 @@ extension Permission {
     /// - Hako no longer asking: it is on, and the last answer is old, or there is none,
     /// - a page that does not show it: it is on, and the last answer is yes.
     ///
-    /// Reading the log of macOS takes some seconds, so this is for a check that failed.
+    /// An answer of 0 is no and 2 is yes. Reading the log of macOS takes some seconds, so
+    /// this is for a check that failed.
     func story(since given: Date) -> String {
         "given at \(Entry.time(given)), read at \(Entry.time(.now))\n"
             + "macOS has it as: \(kept())\n" + told(since: given)
@@ -28,17 +29,28 @@ extension Permission {
         }
     }
 
-    /// What the part of macOS that keeps the permissions wrote to its log.
+    /// What the part of macOS that keeps the permissions wrote to its log. It names a
+    /// request by an identifier, in a line with the permission, in one with the app, and in
+    /// the one with the answer.
     private func told(since given: Date) -> String {
         do {
             let hako = try HakoApp.identifier()
+            var ofPermission: Set<String> = []
+            var ofHako: Set<String> = []
             var answers: [String] = []
             var changes: [String] = []
             var writers: Set<String> = []
             for entry in try Entry.read(since: given) {
-                if entry.says("Handling access request to \(rawValue), from Sub:{\(hako)}") {
+                let request = entry.text(after: "msgID=", until: ",")
+                if entry.says("service=\(rawValue)") {
+                    ofPermission.insert(request)
+                } else if entry.says("AUTHREQ_SUBJECT"), entry.says("subject=\(hako),") {
+                    ofHako.insert(request)
+                } else if entry.says("AUTHREQ_RESULT"), ofPermission.contains(request),
+                    ofHako.contains(request)
+                {
                     answers.append(
-                        "\(entry.text(after: "Auth Right: ", until: ",")) at \(entry.time)")
+                        "\(entry.text(after: "authValue=", until: ",")) at \(entry.time)")
                 } else if entry.says("Update Access Record: \(rawValue) for \(hako) ") {
                     changes.append(entry.time)
                 } else if entry.says("REQUEST:"), entry.says("function=TCCAccessSetInternal") {
@@ -80,7 +92,7 @@ private struct Entry {
             [
                 "/usr/bin/log", "show", "--start", String(from.prefix(19)), "--info", "--debug",
                 "--style", "ndjson", "--predicate",
-                "process == \"tccd\" AND (eventMessage CONTAINS \"Handling access request\""
+                "process == \"tccd\" AND (eventMessage CONTAINS \"AUTHREQ_\""
                     + " OR eventMessage CONTAINS \"Update Access Record\""
                     + " OR eventMessage CONTAINS \"function=TCCAccessSetInternal\")",
             ])
