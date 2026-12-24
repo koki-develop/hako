@@ -55,7 +55,7 @@ extension Checks {
                 try await both("log-output", hako)
                 try await bot(1)
                 try await both("mix", hako)
-                try await press("CHANGELOG.mdを")
+                try await press("2件のコマンドを")
                 try await press("cargobuild")
                 try await both("mix-open", hako)
                 try await bot(2)
