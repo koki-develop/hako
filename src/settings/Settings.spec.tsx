@@ -470,7 +470,8 @@ test("offers the hotkey to switch between windows only where macOS lets Hako do 
 
   kept = { ...kept, hotkeys: { ...kept.hotkeys, switcher: "⌥ ⇥" } };
   await start();
-  show("ウィンドウ");
+  await show("ウィンドウ");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("ウィンドウ");
   fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える ⌥ ⇥" }));
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
 });

@@ -1,15 +1,17 @@
 import type { CategoryProps } from "./categories";
-import { Group, HotkeyRow } from "./parts";
+import { Group, HotkeyRow, Page } from "./parts";
 
-export default function Windows({ values, hotkeysChosen }: CategoryProps) {
+export default function Windows({ name, values, hotkeysChosen }: CategoryProps) {
   return (
-    <Group heading="ホットキー">
-      <HotkeyRow
-        name="ウィンドウを切り替える"
-        action="switcher"
-        hotkeys={values?.hotkeys}
-        onChosen={hotkeysChosen}
-      />
-    </Group>
+    <Page name={name}>
+      <Group heading="ホットキー">
+        <HotkeyRow
+          name="ウィンドウを切り替える"
+          action="switcher"
+          hotkeys={values?.hotkeys}
+          onChosen={hotkeysChosen}
+        />
+      </Group>
+    </Page>
   );
 }
