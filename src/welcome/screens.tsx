@@ -4,11 +4,13 @@
 
 import { type ComponentType, useRef } from "react";
 
-import { usedBy } from "../actions";
+import { pressInWords } from "../actions";
 import { keysOf } from "../hotkey";
 import { Button, Buttons, Words } from "../parts";
 import { Permissions } from "../Permissions";
+import { Spoken } from "../Spoken";
 import { type Choosing, useChoosing } from "../useChoosing";
+import { UsedBy } from "../UsedBy";
 import { useHeld } from "../useHeld";
 import type { PermissionsNow } from "../usePermissions";
 import type { Settings } from "../useSettings";
@@ -132,12 +134,12 @@ function Hotkey({ values, hotkeysChosen, back }: ScreenProps) {
   const choosing = useChoosing("launcher", hotkeysChosen);
   if (choosing.choosing) return <ChooseHotkey {...choosing} />;
   const hotkey = values?.hotkeys.launcher;
-  // In one piece, as assistive technology reads each text apart.
-  const line = `${hotkey} を押してください。`;
   return (
     <>
       <Back onPress={back} />
-      <Words heading="ホットキーで Hako を開く">{line}</Words>
+      <Words heading="ホットキーで Hako を開く">
+        {hotkey && <Spoken words={pressInWords(hotkey)}>{hotkey} を押してください。</Spoken>}
+      </Words>
       {hotkey && <Caps {...keysOf(hotkey)} />}
       <Buttons>
         <Button onPress={choosing.start}>ホットキーを変更</Button>
@@ -154,7 +156,7 @@ function ChooseHotkey({ inUse, stop, replace }: Choosing) {
         新しいキーの組み合わせを押してください。
         {inUse && (
           <span className="in-use" role="alert">
-            {usedBy(inUse).join("")}
+            <UsedBy inUse={inUse} />
           </span>
         )}
       </Words>
