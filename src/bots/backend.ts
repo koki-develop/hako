@@ -1,0 +1,196 @@
+// What the page of the Bots asks of Rust and hears from it. The names of these
+// commands are written here and nowhere else in the page.
+
+import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
+
+// What the list shows of a Bot.
+export type Row = {
+  id: string;
+  name: string;
+  mark: number;
+  // The start of the last thing it said, in Markdown.
+  last: string | null;
+  unread: boolean;
+  atWork: boolean;
+};
+
+export type Tool =
+  | { type: "run"; command: string }
+  | { type: "edit"; path: string }
+  | { type: "write"; path: string }
+  | { type: "read"; path: string }
+  | { type: "search"; pattern: string }
+  | { type: "searchWeb"; query: string }
+  | { type: "fetch"; url: string }
+  | { type: "other"; name: string };
+
+export type End = {
+  at: string | null;
+  outcome: "done" | "failed" | "refused" | "stopped" | "notRun";
+  created: boolean;
+  added: number;
+  removed: number;
+  // Whether there is something to show of what came out.
+  output: boolean;
+};
+
+// What came out of a step. Each line of a hunk starts with a plus, a minus or a space.
+export type Output =
+  | { type: "text"; value: string }
+  | { type: "changes"; value: { created: boolean; hunks: Hunk[] } };
+export type Hunk = { oldStart: number; newStart: number; lines: string[] };
+
+export type Part = { type: "text"; value: string } | { type: "command"; value: string };
+
+export type What =
+  | { type: "said"; parts: Part[] }
+  | { type: "answer"; text: string; cut: boolean }
+  | { type: "step"; tool: Tool; end: End | null }
+  | {
+      type: "asked";
+      questions: string[];
+      reply: { type: "answers"; value: string[][] } | { type: "skipped" } | null;
+    }
+  | { type: "printed"; text: string }
+  | { type: "cleared" }
+  | { type: "trouble"; error: string; text: string };
+
+// `at` is when it was said or began.
+export type Item = { id: string; at: string | null; what: What };
+
+export type Change =
+  | { type: "add"; value: { item: Item; before: string | null } }
+  | { type: "replace"; value: Item }
+  | { type: "remove"; value: string }
+  | { type: "writes"; value: string }
+  | { type: "written" };
+
+export type Unread = { file: string; path: string; message: string };
+
+export type State =
+  | { type: "idle" }
+  | { type: "preparing" }
+  | { type: "working" }
+  | {
+      type: "failed";
+      value:
+        | { type: "notReady" }
+        | { type: "settings"; value: Unread[] }
+        | { type: "notStarted"; value: string }
+        | { type: "ended" };
+    };
+
+// What the user said to a Bot at work, which it did not read yet.
+export type Waiting = { id: string; text: string };
+
+// What the user chose for a Bot, as Claude Code calls it. The settings of the user say
+// what was not chosen.
+export type Choice = { model: string | null; effort: string | null };
+
+export type Runs = {
+  chosen: Choice;
+  // What it runs with, once that is known. `model` is the `id` of one.
+  now: { model: string; effort: string | null } | null;
+  // What there is to choose, once Claude Code ran. One has the value `default`.
+  models: { value: string; id: string; name: string; efforts: string[] }[];
+};
+
+// What the user gets back in the box to write in: the Bot was stopped before it read it,
+// or it was taken out of the queue. The number is higher each time.
+export type Returned = { number: number; text: string };
+
+// Something about the Bot with the ID `bot`. All but `row` and `returned` is only of the
+// one that was opened last, and starts with `opened`.
+export type News = { bot: string } & (
+  | { type: "row"; value: Row }
+  | {
+      type: "opened";
+      value: { items: Item[]; writing: string; state: State; queue: Waiting[]; runs: Runs };
+    }
+  | { type: "changed"; value: Change[] }
+  | { type: "now"; value: State }
+  | { type: "queue"; value: Waiting[] }
+  | { type: "returned"; value: Returned }
+  | { type: "runs"; value: Runs }
+);
+
+export type Begin = {
+  rows: Row[];
+  open: string | null;
+  drafts: Record<string, string>;
+  // What is not in the drafts yet.
+  returned: Record<string, Returned[]>;
+};
+
+// These run side by side in Rust, and what the user did last has to come last.
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<Answer>(command: string, args: InvokeArgs): Promise<Answer> {
+  const ask = () => invoke<Answer>(command, args);
+  const asked = last.then(ask, ask);
+  last = asked;
+  return asked;
+}
+
+// Has Rust tell of the Bots from now on, in order.
+export function followBots(onNews: (news: News) => void): Promise<Begin> {
+  return invoke("follow_bots", { news: new Channel(onNews) });
+}
+
+export function openBot(id: string): Promise<void> {
+  return inTurn("open_bot", { id });
+}
+
+// Whether the window has the keyboard, and the user sees what comes.
+export function botsInFront(inFront: boolean): Promise<void> {
+  return inTurn("bots_in_front", { inFront });
+}
+
+// Answers with whether it was said. A Bot at work reads it later.
+export function sayToBot(id: string, text: string): Promise<boolean> {
+  return inTurn("say_to_bot", { id, text });
+}
+
+// The items before the one with the ID `before`, none when it is the first.
+export function earlierWithBot(id: string, before: string): Promise<Item[]> {
+  return invoke("earlier_with_bot", { id, before });
+}
+
+export function outputOfStep(id: string, step: string): Promise<Output | null> {
+  return invoke("output_of_step", { id, step });
+}
+
+// Stops what the Bot does, and gives back what it did not read.
+export function stopBot(id: string): Promise<void> {
+  return inTurn("stop_bot", { id });
+}
+
+// Has the Bot read all of its queue at once, and leave what it does for that.
+export function readQueueNow(id: string): Promise<void> {
+  return inTurn("read_queue_now", { id });
+}
+
+// Takes one text out of the queue. The user gets it `back`, or drops it.
+export function takeOutOfQueue(id: string, said: string, back: boolean): Promise<void> {
+  return inTurn("take_out_of_queue", { id, said, back });
+}
+
+// Has the Bot run with another model or effort from its next step on.
+export function chooseForBot(id: string, choice: Choice): Promise<void> {
+  return inTurn("choose_for_bot", { id, choice });
+}
+
+// Keeps what is written and not sent, as the window can close at any time. What came
+// back up to the number `took` is in it now, and Rust does not keep that any more.
+export function keepDraft(id: string, draft: string, took: number | null = null): Promise<void> {
+  return inTurn("keep_draft", { id, draft: draft === "" ? null : draft, took });
+}
+
+// Answers with whether it is copied.
+export function copyText(text: string): Promise<boolean> {
+  return invoke("copy_from_bot", { text });
+}
+
+// Opens the address in the browser of the user.
+export function openLink(address: string): Promise<void> {
+  return invoke("open_link", { address });
+}

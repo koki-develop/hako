@@ -1,0 +1,70 @@
+// The conversation that is open, as it is after each thing Rust tells of it. Nothing
+// here draws or asks anything.
+
+import type { Change, Item, News, Runs, State, Waiting } from "./backend";
+
+export type Talk = {
+  bot: string;
+  items: Item[];
+  // What came so far of the answer that is on its way, which is below all items.
+  writing: string;
+  state: State;
+  queue: Waiting[];
+  runs: Runs;
+  // Whether there is nothing before the first item.
+  whole: boolean;
+};
+
+// None until Rust told all of the one that was opened.
+export function told(talk: Talk | null, open: string | null, news: News): Talk | null {
+  if (news.bot !== open || news.type === "row") return talk;
+  if (news.type === "opened") return { bot: news.bot, ...news.value, whole: false };
+  if (talk?.bot !== news.bot) return talk;
+  if (news.type === "now") return { ...talk, state: news.value };
+  if (news.type === "queue") return { ...talk, queue: news.value };
+  if (news.type === "runs") return { ...talk, runs: news.value };
+  if (news.type === "changed") return news.value.reduce(changed, talk);
+  return talk;
+}
+
+function changed(talk: Talk, change: Change): Talk {
+  const { items } = talk;
+  switch (change.type) {
+    case "add": {
+      const { item, before } = change.value;
+      const at = before === null ? -1 : items.findIndex(({ id }) => id === before);
+      if (at < 0) return { ...talk, items: [...items, item] };
+      return { ...talk, items: [...items.slice(0, at), item, ...items.slice(at)] };
+    }
+    case "replace": {
+      const now = change.value;
+      return { ...talk, items: items.map((item) => (item.id === now.id ? now : item)) };
+    }
+    case "remove":
+      return { ...talk, items: items.filter(({ id }) => id !== change.value) };
+    case "writes":
+      return { ...talk, writing: talk.writing + change.value };
+    case "written":
+      return { ...talk, writing: "" };
+  }
+}
+
+// With the items that come before the one with the ID `before`, if that is still the
+// first one: the conversation can have been opened anew since they were asked for.
+export function withEarlier(
+  talk: Talk | null,
+  bot: string,
+  before: string,
+  earlier: Item[],
+): Talk | null {
+  if (talk?.bot !== bot || talk.items[0]?.id !== before) return talk;
+  return { ...talk, items: [...earlier, ...talk.items], whole: earlier.length === 0 };
+}
+
+export function lastAnswer(items: Item[]): string {
+  for (let at = items.length - 1; at >= 0; at--) {
+    const { what } = items[at];
+    if (what.type === "answer") return what.text;
+  }
+  return "";
+}

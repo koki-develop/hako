@@ -7,7 +7,7 @@
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "bun run build",
-    "beforeBundleCommand": "bun run licenses",
+    "beforeBundleCommand": "bun run licenses && bun run hako-bots",
     "frontendDist": "../dist"
   },
   "app": {
@@ -120,6 +120,21 @@
         "maximizable": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
+      },
+      {
+        "label": "bots",
+        "create": false,
+        "url": "bots.html",
+        "title": "Hako Bots",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 760,
+        "minHeight": 480,
+        "visible": false,
+        "focus": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 26 }
       }
     ],
     "security": {
@@ -127,6 +142,7 @@
         "default-src": "'none'",
         "script-src": "'self'",
         "style-src": "'self'",
+        "font-src": "'self'",
         "img-src": "'self' icon: clipboard: window:",
         "connect-src": "ipc:",
         "base-uri": "'none'",
@@ -149,6 +165,7 @@
       "minimumSystemVersion": "13.0",
       "signingIdentity": "-",
       "files": {
+        "Helpers/Hako Bots.app": "target/bots/Hako Bots.app",
         "Resources/casks/LICENSE": "casks/LICENSE",
         "Resources/casks/casks.json": "casks/casks.json",
         "Resources/licenses": "target/licenses"

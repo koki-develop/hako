@@ -1,0 +1,168 @@
+import AppKit
+import HakoDriver
+import Testing
+
+extension Checks {
+    /// Talking to a Bot, with the real Claude Code and a server in the place of the model.
+    @Suite struct Bots {
+        /// The window shows what was said before, and what is said now goes to Claude Code
+        /// and its answer comes back, also to a window that is opened again.
+        @Test func talks() async throws {
+            let server = try ModelServer(saying: "Fine, **thanks**.")
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore(answersBefore, did: didBefore, server: server)
+            }
+            try await withHako(japanese + ["--login"], before: start) { hako in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
+                try await openBots(hako)
+                try await waitText("The last line.", hako, "it shows what was said before")
+                // The end of it, above the box to write in.
+                let last = try BotsWindow.textFrame("The last line.", in: hako)
+                let box = try BotsWindow.boxFrame(in: hako)
+                try check(
+                    last.maxY < box.minY && box.minY - last.maxY < 80,
+                    "the end of the conversation is at \(last), and the box at \(box)")
+
+                NSPasteboard.general.clearContents()
+                try await BotsWindow.press("コードをコピー", in: hako)
+                try await wait(for: "the code is copied", in: hako) {
+                    NSPasteboard.general.string(forType: .string) == "let one = 1\nlet two = 2"
+                }
+
+                try await opensWhatWasDone(hako)
+
+                try await click(box)
+                try await Keyboard.type("how are you")
+                try await Keyboard.press(.enter)
+                try await waitText("how are you", hako, "what is said shows at once")
+                // Hako gets Claude Code first, which is a download.
+                try await wait(
+                    for: "Claude answers", in: hako, timeout: .seconds(120),
+                    seen: "\(BotsWindow.texts(in: hako).suffix(5))"
+                ) {
+                    BotsWindow.texts(in: hako).contains("thanks")
+                }
+
+                try BotsWindow.close(hako)
+                try await BotsWindow.waitClosed(hako, "the window closes")
+                try await openBots(hako)
+                try await waitText("thanks", hako, "the window that is opened again has the answer")
+            }
+        }
+    }
+}
+
+/// The line of what was done opens to a list, and each row to what came out, while the
+/// row stays where it is.
+private func opensWhatWasDone(_ hako: Hako) async throws {
+    let all = "notes.txtを編集し、1件のコマンドを実行しました"
+    try await click(try BotsWindow.buttonFrame(starting: all, in: hako))
+    let command = try await waitButton("seq200", hako)
+    try await click(command)
+    try await waitButton("出力をコピー", hako)
+    // The end of the output shows, and the row has not moved.
+    let open = try BotsWindow.buttonFrame(starting: "seq200", in: hako)
+    try check(open.minY == command.minY, "it moved from \(command) to \(open)")
+    NSPasteboard.general.clearContents()
+    try await BotsWindow.press("出力をコピー", in: hako)
+    try await wait(for: "the output is copied", in: hako) {
+        NSPasteboard.general.string(forType: .string)?.hasSuffix("\n200") == true
+    }
+    try await click(command)
+
+    try await click(try await waitButton("notes.txtを編集しました", hako))
+    try await waitText("three", hako, "it shows what changed")
+    let first = try BotsWindow.textFrame("one", in: hako)
+    let last = try BotsWindow.textFrame("three", in: hako)
+    try await Pointer.drag(
+        from: CGPoint(x: first.minX + 1, y: first.midY),
+        to: CGPoint(x: last.maxX + 20, y: last.midY))
+    NSPasteboard.general.clearContents()
+    try await Keyboard.press(.c, .maskCommand)
+    // Without the numbers and the signs of the lines.
+    try await wait(
+        for: "the lines are copied", in: hako,
+        seen: "\(NSPasteboard.general.string(forType: .string) ?? "nothing")"
+    ) {
+        let text = NSPasteboard.general.string(forType: .string)
+        return text?.trimmingCharacters(in: .newlines) == "one\n\nthree"
+    }
+}
+
+@discardableResult
+private func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
+    try await wait(for: "there is \(words)", in: hako) {
+        (try? BotsWindow.buttonFrame(starting: words, in: hako)) != nil
+    }
+    return try BotsWindow.buttonFrame(starting: words, in: hako)
+}
+
+private var didBefore: [TalkedBefore.Did] {
+    let printed = (1...200).map(String.init).joined(separator: "\n")
+    return [
+        TalkedBefore.Did(
+            "Bash", ["command": "seq 200"], told: printed,
+            kept: ["stdout": printed, "stderr": ""]),
+        TalkedBefore.Did(
+            "Edit", ["file_path": "/tmp/notes.txt", "old_string": "two", "new_string": "\nthree"],
+            told: "The file /tmp/notes.txt has been updated successfully.",
+            kept: [
+                "filePath": "/tmp/notes.txt",
+                "structuredPatch": [
+                    [
+                        "oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 3,
+                        "lines": [" one", "+", "+three"],
+                    ] as [String: Any]
+                ],
+            ]),
+    ]
+}
+
+/// Longer than the window, with one of each thing that there is in Markdown.
+private let answersBefore =
+    (1...12).map { "Answer \($0) is short." } + [
+        """
+        ## 直した所
+
+        1. 隠す前に**「一覧」**を空にする
+        2. `launcher.rs` の *終わり* を待つ
+
+        ```swift
+        let one = 1
+        let two = 2
+        ```
+
+        | 日 | 回数 |
+        | - | - |
+        | 24 | 50 |
+
+        - https://a.example/x です
+        """, "The last line.",
+    ]
+
+private func openBots(_ hako: Hako) async throws {
+    try await showLauncher(hako)
+    try await Keyboard.type("hako bots")
+    try await waitView(hako, "the launcher finds the Bots") {
+        $0.input == "hako bots" && $0.selected == "Hako Bots Hako"
+    }
+    try await Keyboard.press(.enter)
+    try await BotsWindow.waitInFront(hako, "the window of the Bots shows, with the keyboard")
+}
+
+private func waitText(_ text: String, _ hako: Hako, _ what: String) async throws {
+    try await wait(for: what, in: hako, seen: "\(BotsWindow.texts(in: hako).suffix(20))") {
+        BotsWindow.texts(in: hako).contains(text)
+    }
+}
+
+private func click(_ frame: CGRect) async throws {
+    try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+    try await Pointer.park()
+}

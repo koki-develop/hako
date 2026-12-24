@@ -1,6 +1,9 @@
 mod apps;
 mod autostart;
+mod backup;
 mod beep;
+#[cfg(feature = "bots")]
+mod bots;
 mod bundle;
 mod calculation;
 mod clipboard;
@@ -105,7 +108,10 @@ pub fn run() {
     // database is open, in setup.
     let usage = Arc::new(usage::Usage::default());
     let remembered = Arc::clone(&usage);
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "bots")]
+    let builder = builder.manage(bots::screen::State::default());
+    let builder = builder
         .plugin(updates::plugin())
         .menu(menu::build)
         .manage(items::Items::new(
@@ -203,6 +209,32 @@ pub fn run() {
             permissions::permissions_finished,
             permissions::steps::read_steps,
             permissions::steps::steps_drawn,
+            #[cfg(feature = "bots")]
+            bots::screen::follow_bots,
+            #[cfg(feature = "bots")]
+            bots::screen::open_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::bots_in_front,
+            #[cfg(feature = "bots")]
+            bots::screen::say_to_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::earlier_with_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::output_of_step,
+            #[cfg(feature = "bots")]
+            bots::screen::keep_draft,
+            #[cfg(feature = "bots")]
+            bots::screen::stop_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::read_queue_now,
+            #[cfg(feature = "bots")]
+            bots::screen::take_out_of_queue,
+            #[cfg(feature = "bots")]
+            bots::screen::choose_for_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::copy_from_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::open_link,
         ])
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
@@ -212,6 +244,8 @@ pub fn run() {
             welcome::on_window_event(window, event);
             permissions::on_window_event(window, event);
             switcher::on_window_event(window, event);
+            #[cfg(feature = "bots")]
+            bots::screen::on_window_event(window, event);
         })
         .setup(move |app| {
             let app = app.handle();
@@ -247,6 +281,8 @@ pub fn run() {
             icons::watch_style(app, icons);
             remember(app, &remembered);
             clipboard::screen::start(app);
+            #[cfg(feature = "bots")]
+            bots::screen::start(app);
             items::refresh(app);
             launcher::finish(app);
             switcher::start(app);

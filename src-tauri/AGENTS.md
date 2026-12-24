@@ -4,7 +4,7 @@
 
 ## Rules
 
-- **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, `system.rs` and `testing.rs`, and each use says why it is sound.
+- **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, `system.rs`, `testing.rs`, and `process.rs` and `permissions.rs` in `runner/`, and each use says why it is sound.
 - **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests, as `placement.rs`, `search.rs` and `updates/status.rs` do.
 - **A class or method macOS may not have** is looked up before it is used, or Hako stops there. Some are not public, as nothing public does it: `once_drawn` in `windows/platform.rs`, and `switcher/platform/private.rs`.
 - **The launcher, the switcher and the notice of a copy** (`toast.rs`) are panels (`panel.rs`). Tauri's window for one never shows, so its position, size, visibility and focus say nothing.

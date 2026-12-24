@@ -893,6 +893,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4"
 dependencies = [
  "futures-core",
+ "futures-sink",
 ]
 
 [[package]]
@@ -1240,6 +1241,7 @@ dependencies = [
  "block2",
  "fend-core",
  "getrandom 0.4.4",
+ "hako-runner",
  "libc",
  "log",
  "nucleo-matcher",
@@ -1261,9 +1263,11 @@ dependencies = [
  "objc2-uniform-type-identifiers",
  "percent-encoding",
  "plist",
+ "reqwest",
  "ring",
  "rusqlite",
  "rusqlite_migration",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
@@ -1271,6 +1275,16 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-updater",
  "unicode-normalization",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "hako-runner"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2676,6 +2690,7 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",

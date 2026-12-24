@@ -1,0 +1,418 @@
+//! The window of the Bots: opens it, and has its page show what goes on in
+//! `talks.rs` and do what the user does in it.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread;
+
+use hako_runner::messages::Choice;
+use serde::Serialize;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, Window, WindowEvent};
+
+use super::conversation::{Item, Output};
+use super::talks::{Returned, Row, Talks, Told};
+use crate::{clipboard, preferences, system, windows};
+
+/// The label `tauri.conf.json` gives the window.
+const LABEL: &str = "bots";
+
+/// Whether this Mac has the Bots, which Hako says nothing of until they are done:
+/// `defaults write me.koki.hako bots true`.
+const SHOWN: &str = "bots";
+
+/// The Bot whose conversation was open last.
+const LAST_OPEN: &str = "lastBot";
+
+#[derive(Default)]
+pub struct State {
+    talks: OnceLock<Talks>,
+    /// Where the page hears of the Bots, while there is one.
+    page: Mutex<Option<Channel<News>>>,
+    /// What the user has written to each Bot and not sent, as the page gives it.
+    drafts: Mutex<HashMap<String, serde_json::Value>>,
+}
+
+/// Something about the Bot with the ID `bot`.
+#[derive(Clone, Serialize)]
+pub struct News {
+    bot: String,
+    #[serde(flatten)]
+    told: Told,
+}
+
+/// What the page begins with.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Begin {
+    rows: Vec<Row>,
+    /// The Bot to open first.
+    open: Option<String>,
+    drafts: HashMap<String, serde_json::Value>,
+    /// What goes back into the drafts, above what is there. The page can get one as
+    /// news too, with the same number.
+    returned: HashMap<String, Vec<Returned>>,
+}
+
+pub fn is_on_this_mac() -> bool {
+    preferences::read(SHOWN).unwrap_or(false)
+}
+
+/// Opens the window, or brings it forward when it is open.
+pub fn open(app: &AppHandle) {
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        windows::open(&handle, LABEL);
+    });
+    if let Err(error) = asked {
+        log::error!("failed to open the window of the Bots: {error}");
+    }
+}
+
+/// Hako started. The conversations are to last while it does so once a year.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let kept = talks(&app).map(Talks::keep_all);
+        if let Ok(Err(error)) = kept {
+            log::error!("failed to read the Bots to keep their conversations: {error}");
+        }
+    });
+}
+
+/// Whether quitting would cut a Bot off.
+pub fn is_any_at_work(app: &AppHandle) -> bool {
+    let state = app.state::<State>();
+    state.talks.get().is_some_and(Talks::is_any_at_work)
+}
+
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() != LABEL || !matches!(event, WindowEvent::Destroyed) {
+        return;
+    }
+    let state = window.state::<State>();
+    *lock(&state.page) = None;
+    if let Some(talks) = state.talks.get().cloned() {
+        let app = window.app_handle().clone();
+        // It waits for its turn, and this is the main thread. By then the window can
+        // be there again.
+        thread::spawn(move || {
+            if lock(&app.state::<State>().page).is_none() {
+                talks.close();
+            }
+        });
+    }
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn talks(app: &AppHandle) -> Result<&Talks, String> {
+    let talks = &app.state::<State>().inner().talks;
+    if let Some(talks) = talks.get() {
+        return Ok(talks);
+    }
+    let folder = |found: tauri::Result<PathBuf>| {
+        found.map_err(|error| record(format!("could not find a folder for the Bots: {error}")))
+    };
+    let (data, home) = (
+        folder(app.path().app_data_dir())?,
+        folder(app.path().home_dir())?,
+    );
+    let handle = app.clone();
+    Ok(talks.get_or_init(|| {
+        Talks::new(&data, &home, move |bot, told| {
+            if let Some(page) = &*lock(&handle.state::<State>().page) {
+                let bot = bot.into();
+                // The page is gone when it fails.
+                let _ = page.send(News { bot, told });
+            }
+        })
+    }))
+}
+
+fn record(error: String) -> String {
+    log::error!("{error}");
+    error
+}
+
+/// The page is there, and hears of the Bots from now on.
+#[tauri::command]
+pub async fn follow_bots(app: AppHandle, news: Channel<News>) -> Result<Begin, String> {
+    let talks = talks(&app)?;
+    let state = app.state::<State>();
+    // Before the rows are read, so that no change of them is missed in between.
+    *lock(&state.page) = Some(news);
+    let rows = talks
+        .rows()
+        .map_err(|error| record(format!("failed to read the Bots: {error}")))?;
+    let reader = talks.clone();
+    thread::spawn(move || {
+        if let Err(error) = reader.read_all() {
+            log::error!("failed to read what the Bots said: {error}");
+        }
+    });
+    let last = preferences::read::<String>(LAST_OPEN);
+    let open = rows
+        .iter()
+        .find(|row| Some(&row.id) == last.as_ref())
+        .or(rows.first())
+        .map(|row| row.id.clone());
+    // Both at once, as `keep_draft` changes them.
+    let drafts = lock(&state.drafts);
+    Ok(Begin {
+        rows,
+        open,
+        returned: talks.returned(),
+        drafts: drafts.clone(),
+    })
+}
+
+/// The user goes to the conversation with a Bot.
+#[tauri::command]
+pub async fn open_bot(app: AppHandle, id: String) -> Result<(), String> {
+    talks(&app)?.open(&id).map_err(|error| {
+        record(format!(
+            "failed to open the conversation with a Bot: {error}"
+        ))
+    })?;
+    preferences::write(LAST_OPEN, &id)
+        .inspect_err(|error| log::error!("failed to keep which Bot was open: {error}"))
+}
+
+/// Whether the window of the Bots has the keyboard.
+#[tauri::command]
+pub async fn bots_in_front(app: AppHandle, in_front: bool) -> Result<(), String> {
+    talks(&app)?.in_front(in_front);
+    Ok(())
+}
+
+/// Says something to a Bot, which reads it when it gets to it. False when it was not
+/// opened, and then it is not said.
+#[tauri::command]
+pub async fn say_to_bot(app: AppHandle, id: String, text: String) -> Result<bool, String> {
+    let said = talks(&app)?
+        .say(&id, &text)
+        .map_err(|error| record(format!("failed to say something to a Bot: {error}")))?;
+    let state = app.state::<State>();
+    let mut drafts = lock(&state.drafts);
+    // The page can be gone by now, and not take it back itself.
+    if said && drafts.get(&id).is_some_and(|draft| *draft == *text) {
+        drafts.remove(&id);
+    }
+    Ok(said)
+}
+
+/// The items of the conversation before the one with the ID `before`.
+#[tauri::command]
+pub async fn earlier_with_bot(
+    app: AppHandle,
+    id: String,
+    before: String,
+) -> Result<Vec<Item>, String> {
+    Ok(talks(&app)?.earlier(&id, &before))
+}
+
+/// What came out of a step in the conversation, none when there is nothing to show.
+#[tauri::command]
+pub async fn output_of_step(
+    app: AppHandle,
+    id: String,
+    step: String,
+) -> Result<Option<Output>, String> {
+    Ok(talks(&app)?.output(&id, &step))
+}
+
+/// Keeps what the user has written and not sent, until Hako quits. What came back up
+/// to the number `took` is in it now.
+#[tauri::command]
+pub async fn keep_draft(
+    app: AppHandle,
+    id: String,
+    draft: Option<serde_json::Value>,
+    took: Option<u64>,
+) -> Result<(), String> {
+    let talks = talks(&app)?;
+    let state = app.state::<State>();
+    let mut drafts = lock(&state.drafts);
+    if let Some(number) = took {
+        talks.took_back(&id, number);
+    }
+    match draft {
+        Some(draft) => drafts.insert(id, draft),
+        None => drafts.remove(&id),
+    };
+    Ok(())
+}
+
+/// Stops the answer of a Bot, and gives back what it did not read.
+#[tauri::command]
+pub async fn stop_bot(app: AppHandle, id: String) -> Result<(), String> {
+    let stopped = talks(&app)?.stop(&id);
+    stopped.map_err(|error| record(format!("failed to stop a Bot: {error}")))
+}
+
+/// Has a Bot read all of its queue at once.
+#[tauri::command]
+pub async fn read_queue_now(app: AppHandle, id: String) -> Result<(), String> {
+    let asked = talks(&app)?.read_now(&id);
+    asked.map_err(|error| record(format!("failed to have a Bot read its queue: {error}")))
+}
+
+/// Takes one text out of the queue of a Bot. The user gets it `back`, or drops it.
+#[tauri::command]
+pub async fn take_out_of_queue(
+    app: AppHandle,
+    id: String,
+    said: String,
+    back: bool,
+) -> Result<(), String> {
+    let asked = talks(&app)?.take_out(&id, &said, back);
+    asked.map_err(|error| record(format!("failed to take something out of a queue: {error}")))
+}
+
+/// Chooses the model of a Bot and how much effort it makes.
+#[tauri::command]
+pub async fn choose_for_bot(app: AppHandle, id: String, choice: Choice) -> Result<(), String> {
+    talks(&app)?.choose(&id, choice);
+    Ok(())
+}
+
+/// Copies code or an output in the conversation with a Bot, and says whether it did.
+#[tauri::command]
+pub fn copy_from_bot(app: AppHandle, text: String) -> bool {
+    let copied = clipboard::take::copy(&app, &text);
+    if !copied {
+        log::error!("macOS did not take what was copied from a Bot");
+    }
+    copied
+}
+
+/// Opens a link in what a Bot said in the browser of the user.
+#[tauri::command]
+pub fn open_link(address: String) {
+    if !is_for_a_browser(&address) {
+        log::error!("a link of a Bot is not for a browser");
+        return;
+    }
+    // The error has the address in it, which is not for the record.
+    if system::open_address(&address).is_err() {
+        log::error!("macOS could not open a link of a Bot");
+    }
+}
+
+/// Any other address could have an app do something, as `x-apple.systempreferences:`
+/// does, or open a file.
+fn is_for_a_browser(address: &str) -> bool {
+    let start = address.split_once("://").map(|(scheme, _)| scheme);
+    start.is_some_and(|scheme| {
+        ["http", "https"]
+            .iter()
+            .any(|web| scheme.eq_ignore_ascii_case(web))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bots::conversation::{Change, Outcome, What};
+    use crate::bots::talks::{Now, Runs};
+
+    #[test]
+    fn opens_only_what_is_for_a_browser() {
+        for address in ["https://a.example/b?c=d", "HTTP://a.example"] {
+            assert!(is_for_a_browser(address), "{address}");
+        }
+        for address in [
+            "file:///Applications/Calculator.app",
+            "x-apple.systempreferences:com.apple.preference",
+            "javascript:alert(1)",
+            "vscode://a",
+            "httpsx://a",
+            "/etc",
+            "",
+        ] {
+            assert!(!is_for_a_browser(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn gives_the_page_what_it_knows() {
+        let item = |what| Item {
+            id: "1".into(),
+            at: None,
+            what,
+        };
+        let end = crate::bots::conversation::End {
+            at: Some("2026-12-24T00:00:00Z".into()),
+            outcome: Outcome::NotRun,
+            created: false,
+            added: 1,
+            removed: 0,
+            output: false,
+        };
+        let step = What::Step {
+            tool: crate::bots::conversation::Tool::SearchWeb { query: "a".into() },
+            end: Some(end),
+        };
+        let news = |told| {
+            let bot = "b".into();
+            serde_json::to_value(News { bot, told }).unwrap()
+        };
+        assert_eq!(
+            news(Told::Changed(vec![
+                Change::Add {
+                    item: item(step),
+                    before: None
+                },
+                Change::Written,
+            ])),
+            serde_json::json!({
+                "bot": "b",
+                "type": "changed",
+                "value": [
+                    { "type": "add", "value": { "before": null, "item": {
+                        "id": "1", "at": null, "what": {
+                            "type": "step",
+                            "tool": { "type": "searchWeb", "query": "a" },
+                            "end": {
+                                "at": "2026-12-24T00:00:00Z", "outcome": "notRun",
+                                "created": false, "added": 1, "removed": 0, "output": false,
+                            },
+                        },
+                    } } },
+                    { "type": "written" },
+                ],
+            })
+        );
+        assert_eq!(
+            news(Told::Now(super::super::talks::State::Working)),
+            serde_json::json!({ "bot": "b", "type": "now", "value": { "type": "working" } })
+        );
+        let back = Returned {
+            number: 1,
+            text: "a".into(),
+        };
+        assert_eq!(
+            news(Told::Returned(back)),
+            serde_json::json!({ "bot": "b", "type": "returned", "value": { "number": 1, "text": "a" } })
+        );
+        let runs = Runs {
+            now: Some(Now {
+                model: "m".into(),
+                effort: None,
+            }),
+            ..Runs::default()
+        };
+        assert_eq!(
+            news(Told::Runs(runs))["value"],
+            serde_json::json!({
+                "chosen": { "model": null, "effort": null },
+                "now": { "model": "m", "effort": null },
+                "models": [],
+            })
+        );
+    }
+}
