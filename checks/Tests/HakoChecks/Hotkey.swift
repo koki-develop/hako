@@ -9,7 +9,7 @@ let waiting = "キーを入力"
 /// What the record says each time the hotkey is pressed.
 let hotkeyPressed = "the hotkey of the launcher was pressed"
 
-/// Keys a person presses to choose the hotkey, and what they read as.
+/// Keys a person presses to choose the hotkey, and what Hako has VoiceOver say of them.
 struct Pressed: CustomTestStringConvertible {
     let key: Key
     let held: CGEventFlags
@@ -18,17 +18,17 @@ struct Pressed: CustomTestStringConvertible {
     var testDescription: String { name }
 
     static let controlOptionK = Pressed(
-        key: .k, held: [.maskControl, .maskAlternate], name: "⌃ ⌥ K")
-    static let optionSpace = Pressed(key: .space, held: .maskAlternate, name: "⌥ Space")
-    static let commandSpace = Pressed(key: .space, held: .maskCommand, name: "⌘ Space")
+        key: .k, held: [.maskControl, .maskAlternate], name: "コントロール オプション K")
+    static let optionSpace = Pressed(key: .space, held: .maskAlternate, name: "オプション スペース")
+    static let commandSpace = Pressed(key: .space, held: .maskCommand, name: "コマンド スペース")
     /// A shortcut of macOS: brings the next window of the app to the front, so
     /// with one nothing.
-    static let nextWindow = Pressed(key: .backtick, held: .maskCommand, name: "⌘ `")
+    static let nextWindow = Pressed(key: .backtick, held: .maskCommand, name: "コマンド バッククォート")
     /// The first hotkey of the clipboard history.
     static let shiftCommandV = Pressed(
-        key: .v, held: [.maskShift, .maskCommand], name: "⇧ ⌘ V")
-    static let commandW = Pressed(key: .w, held: .maskCommand, name: "⌘ W")
-    static let commandQ = Pressed(key: .q, held: .maskCommand, name: "⌘ Q")
+        key: .v, held: [.maskShift, .maskCommand], name: "シフト コマンド V")
+    static let commandW = Pressed(key: .w, held: .maskCommand, name: "コマンド W")
+    static let commandQ = Pressed(key: .q, held: .maskCommand, name: "コマンド Q")
     static let f5 = Pressed(key: .f5, held: [], name: "F5")
 
     func press() async throws {
@@ -247,7 +247,7 @@ extension Checks {
                 try await startChoosing(hako)
                 try await pressed.press()
                 try await wait(for: "the settings say what has the keys", in: hako) {
-                    (try? SettingsWindow.textFrame("⇧ ⌘ V はクリップボード履歴で使用中", in: hako)) != nil
+                    (try? SettingsWindow.textFrame("シフト コマンド V はクリップボード履歴で使用中", in: hako)) != nil
                 }
                 try check(
                     SettingsWindow.hotkey(in: hako) == waiting, "the hotkey still waits for keys")

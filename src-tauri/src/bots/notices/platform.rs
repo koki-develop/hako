@@ -115,7 +115,7 @@ mod imp {
             autoreleasepool(|_| {
                 let content = UNMutableNotificationContent::new();
                 content.setTitle(&NSString::from_str(&notice.title));
-                // A percent sign stays one: macOS 26 shows both of the two that the
+                // A percent sign stays one: macOS shows both of the two that the
                 // documentation wants.
                 content.setBody(&NSString::from_str(&notice.body));
                 content.setSound(Some(&UNNotificationSound::defaultSound()));

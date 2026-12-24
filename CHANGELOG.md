@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/koki-develop/hako/compare/v0.11.0...v0.12.0) (2026-12-24)
+
+
+### Features
+
+* show that something was copied ([#181](https://github.com/koki-develop/hako/issues/181)) ([9344e28](https://github.com/koki-develop/hako/commit/9344e2868654e84ce773d01e5e3f1fa6b39adbc6))
+* show the hotkey of the selected item in the launcher ([#180](https://github.com/koki-develop/hako/issues/180)) ([4056c6a](https://github.com/koki-develop/hako/commit/4056c6ad31e3b1a79ccfead14993c57cfcc9ecd9))
+
 ## [0.11.0](https://github.com/koki-develop/hako/compare/v0.10.0...v0.11.0) (2026-12-24)
 
 
