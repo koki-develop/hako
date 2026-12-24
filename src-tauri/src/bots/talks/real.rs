@@ -368,7 +368,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
     fs::set_permissions(&claude_code, Permissions::from_mode(0o755)).unwrap();
     fs::create_dir(folder.join("home")).unwrap();
     let bots = Bots::new(folder.path());
-    let bot = bots.make("Hako", 0).unwrap().id;
+    let bot = bots.make("Hako", 0, "").unwrap().id;
     (folder, questions, bots, bot, claude_code)
 }
 

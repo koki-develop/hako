@@ -53,6 +53,22 @@ button {
   text-align: inherit;
 }
 
+input[type="text"],
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+input[type="text"] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent);
@@ -77,17 +93,46 @@ pre {
 /* The Bots */
 
 aside {
-  box-sizing: border-box;
+  position: relative;
+  display: flex;
   flex: none;
   width: 288px;
-  padding: 58px 10px 10px;
-  overflow-y: auto;
+  padding-top: 54px;
 }
 
+/* No higher than its rows are, as the window is moved with what is below them. */
 .bots {
+  box-sizing: border-box;
+  align-self: flex-start;
+  width: 100%;
+  max-height: 100%;
   margin: 0;
-  padding: 0;
+  /* With room for the ring around the first one. */
+  padding: 4px 10px 10px;
+  overflow-y: auto;
   list-style: none;
+}
+
+/* Makes another one. */
+.new {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--ink) 74%, transparent);
+}
+
+.new[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.new svg {
+  width: 16px;
+  height: 16px;
 }
 
 .bot {
@@ -102,7 +147,12 @@ aside {
   border-radius: 12px;
 }
 
-.bot[aria-current="true"] {
+.bot[data-menu="true"] {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.bot[aria-current="true"],
+.bot[data-current="true"] {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
@@ -144,6 +194,24 @@ aside {
 
 .bot[data-unread="true"] small {
   color: var(--ink);
+}
+
+/* What is written in it is where the name was. */
+.rename {
+  flex: 1;
+  min-width: 0;
+  margin-left: -6px;
+}
+
+.rename input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: var(--box);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent);
+  font-weight: 600;
 }
 
 /* Its room is kept when there is nothing in it, so that no text moves as it comes. */
@@ -1278,6 +1346,61 @@ main[data-empty="true"] .composer {
 
 main[data-empty="true"] .composer::before {
   content: none;
+}
+
+/* Where a Bot is made, in the place of the box to write in. */
+.make {
+  position: absolute;
+  top: calc(50% - 35px);
+  left: 50%;
+  width: min(720px, 100% - 40px);
+  padding: 20px 20px 70px;
+  transform: translate(-50%, -50%);
+}
+
+.named {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.named input {
+  flex: 1;
+  min-width: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.named ::placeholder {
+  color: var(--quiet);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.task {
+  min-height: 81px;
+  max-height: calc(100vh - 280px);
+  margin-top: 14px;
+  overflow-y: auto;
+  cursor: text;
+}
+
+.do {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 11px;
+  background: var(--strong);
+  color: var(--on-strong);
+  font-size: 14px;
+}
+
+.do:disabled {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+  color: color-mix(in srgb, var(--ink) 50%, transparent);
 }
 
 .written {

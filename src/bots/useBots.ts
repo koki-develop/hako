@@ -9,9 +9,11 @@ import {
   followBots,
   keepChoosing,
   keepDraft,
+  makeBot,
   type News,
   openBot,
   readQueueNow,
+  renameBot,
   type Returned,
   type Row,
   sayToBot,
@@ -26,8 +28,11 @@ import { type Talk, told, withEarlier } from "./talk";
 const GATHERED = 16;
 
 export type BotsNow = {
+  // Whether the rows are there. There can be none.
+  begun: boolean;
   rows: Row[];
   open: string | null;
+  nextMark: number;
   talk: Talk | null;
   // What is written to each Bot and not sent.
   drafts: Record<string, string>;
@@ -40,8 +45,10 @@ export type BotsNow = {
 };
 
 const NOTHING: BotsNow = {
+  begun: false,
   rows: [],
   open: null,
+  nextMark: 0,
   talk: null,
   drafts: {},
   choosings: {},
@@ -53,7 +60,12 @@ const NOTHING: BotsNow = {
 export function useBots() {
   const [now, setNow] = useState(NOTHING);
 
+  // Whether the user asked for the place to make a Bot.
+  const [asks, setAsks] = useState(false);
+  const making = asks || (now.begun && now.rows.length === 0);
+
   const open = useCallback(async (id: string) => {
+    setAsks(false);
     // What comes of the one before is of no use from here on.
     setNow((now) => ({ ...now, open: id, talk: now.talk?.bot === id ? now.talk : null }));
     await openBot(id);
@@ -72,19 +84,13 @@ export function useBots() {
       setNow((now) => news.reduce(after, now));
     };
     const begin = async () => {
-      const {
-        rows,
-        open: first,
-        drafts,
-        choosings,
-        returned,
-      } = await followBots((news) => {
+      const { open: first, ...known } = await followBots((news) => {
         waiting.push(news);
         if (!begun) return;
         if (!onlyWrites(news)) draw();
         else timer ??= setTimeout(draw, GATHERED);
       });
-      setNow((now) => ({ ...now, rows, drafts, choosings, returned }));
+      setNow((now) => ({ ...now, ...known, begun: true }));
       begun = true;
       draw();
       if (first !== null) await open(first);
@@ -94,13 +100,14 @@ export function useBots() {
   }, [open]);
 
   // The conversation comes after the answer to what opened it.
-  const drawn = now.talk !== null;
+  const drawn = now.talk !== null || making;
   useEffect(() => {
     if (drawn) void document.fonts.ready.then(windowReady);
   }, [drawn]);
 
   useEffect(() => {
-    const onFocus = () => void botsInFront(true);
+    // No conversation is in sight while the user makes a Bot.
+    const onFocus = () => void botsInFront(!making);
     const onBlur = () => void botsInFront(false);
     if (document.hasFocus()) onFocus();
     window.addEventListener("focus", onFocus);
@@ -109,6 +116,27 @@ export function useBots() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
+  }, [making]);
+
+  const { nextMark } = now;
+  // A second Return would make another one.
+  const makes = useRef(false);
+  const make = useCallback(
+    async (name: string, task: string) => {
+      if (makes.current) return;
+      makes.current = true;
+      const row = await makeBot(name, nextMark, task).finally(() => (makes.current = false));
+      if (row === null) return;
+      setNow((now) => ({ ...now, rows: [...now.rows, row], nextMark: row.mark + 1 }));
+      await open(row.id);
+    },
+    [nextMark, open],
+  );
+
+  const rename = useCallback((id: string, name: string) => {
+    const named = (row: Row) => (row.id === id && name.trim() !== "" ? { ...row, name } : row);
+    setNow((now) => ({ ...now, rows: now.rows.map(named) }));
+    void renameBot(id, name);
   }, []);
 
   // The first item that something earlier is on its way for.
@@ -149,7 +177,11 @@ export function useBots() {
 
   return {
     ...now,
+    making,
     onOpen: open,
+    onAsk: setAsks,
+    onMake: make,
+    onRename: rename,
     onMore: more,
     onDraft: draft,
     onSay: say,

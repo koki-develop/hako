@@ -23,7 +23,7 @@ use hako_runner::messages::{
 };
 use serde::Serialize;
 
-use super::bot::{Bot, Bots};
+use super::bot::{self, Bot, Bots};
 use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::waiting::{self, Back, Text, Waiting};
@@ -269,7 +269,7 @@ impl Talks {
     pub fn rows(&self) -> io::Result<Vec<Row>> {
         let bots = match self.0.bots.all()? {
             Some(bots) => bots,
-            None => vec![self.0.bots.make(FIRST, 0)?],
+            None => vec![self.0.bots.make(FIRST, 0, "")?],
         };
         let all = self.lock();
         let row = |bot: Bot| match all.talks.get(&bot.id) {
@@ -277,6 +277,38 @@ impl Talks {
             None => row(&bot),
         };
         Ok(bots.into_iter().map(row).collect())
+    }
+
+    /// Makes a Bot with this name, which is to do the `task`. None when there is
+    /// nothing to see in the name.
+    pub fn make(&self, name: &str, mark: usize, task: &str) -> io::Result<Option<Row>> {
+        if bot::name(name).is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(row(&self.0.bots.make(name, mark, task)?)))
+    }
+
+    /// Gives a Bot another name, unless there is nothing to see in it. Its Claude Code
+    /// hears of it when it starts the next time. The row is told either way, as the
+    /// name can be another one than the user wrote.
+    pub fn rename(&self, id: &str, name: &str) -> io::Result<()> {
+        let name = bot::name(name);
+        let changed = if name.is_empty() {
+            Ok(())
+        } else {
+            self.0.bots.change(id, |bot| bot.name = name)
+        };
+        let bot = self.bot(id)?;
+        let mut all = self.lock();
+        let row = match all.talks.get_mut(id) {
+            Some(talk) => {
+                talk.row.name = bot.name;
+                talk.row.clone()
+            }
+            None => row(&bot),
+        };
+        (self.0.tell)(id, Told::Row(row));
+        changed
     }
 
     /// Has Claude Code not delete the conversations of the Bots that nobody talked to
@@ -611,7 +643,7 @@ impl Talks {
         let files: io::Result<Vec<_>> = bot.sessions.iter().map(|id| self.log(id)).collect();
         let mut conversation = Conversation::kept(&files?)?;
         conversation.end_all(&bot.unanswered);
-        let talk = Talk {
+        let mut talk = Talk {
             row: row(&bot),
             sessions: bot.sessions,
             conversation,
@@ -634,6 +666,8 @@ impl Talks {
         };
         // It can have been read here and there at once, and be at work already.
         let mut all = self.lock();
+        // The user can have given it another name since.
+        talk.row.name = self.bot(id)?.name;
         let All { talks, view, .. } = &mut *all;
         if let Entry::Vacant(place) = talks.entry(id.into()) {
             let talk = place.insert(talk);
@@ -1234,7 +1268,7 @@ mod tests {
     ) -> Outside {
         let folder = Folder::new();
         let bots = Bots::new(folder.path());
-        let bot = bots.make("Hako", 0).unwrap();
+        let bot = bots.make("Hako", 0, "").unwrap();
         let sessions = sessions.iter().copied().map(String::from).collect();
         bots.change(&bot.id, |bot| bot.sessions = sessions).unwrap();
         let logs = folder.join("logs");
@@ -1280,7 +1314,7 @@ mod tests {
     #[test]
     fn keeps_the_conversations_that_nobody_went_on_with() {
         let bot = ready(&["old", "new", "none"]);
-        let other = bot.bots.make("ghasec", 1).unwrap();
+        let other = bot.bots.make("ghasec", 1, "").unwrap();
         let sessions = vec!["other".into()];
         let change = |bot: &mut Bot| bot.sessions = sessions;
         bot.bots.change(&other.id, change).unwrap();
@@ -1301,6 +1335,24 @@ mod tests {
                 .all(|time| *time > later)
         );
         assert_eq!(time("of the user"), before);
+    }
+
+    #[test]
+    fn makes_a_bot_and_gives_it_another_name() {
+        let hako = ready(&[]);
+        assert_eq!(hako.talks.make(" \n", 1, "a").unwrap(), None);
+        let made = hako.talks.make("ghasec ", 1, "調べる").unwrap().unwrap();
+        assert_eq!((made.name.as_str(), made.mark), ("ghasec", 1));
+        assert_eq!(hako.talks.rows().unwrap()[1], made);
+
+        hako.talks.rename(&made.id, "調べもの").unwrap();
+        assert_eq!(hako.row().name, "調べもの");
+        hako.talks.open(&made.id).unwrap();
+        for (name, is) in [("a\nb", "a b"), (" ", "a b")] {
+            hako.talks.rename(&made.id, name).unwrap();
+            while hako.row().name != is {}
+            assert_eq!(hako.talks.rows().unwrap()[1].name, is);
+        }
     }
 
     #[test]

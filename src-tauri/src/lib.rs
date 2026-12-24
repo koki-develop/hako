@@ -214,6 +214,10 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::open_bot,
             #[cfg(feature = "bots")]
+            bots::screen::make_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::rename_bot,
+            #[cfg(feature = "bots")]
             bots::screen::bots_in_front,
             #[cfg(feature = "bots")]
             bots::screen::say_to_bot,
