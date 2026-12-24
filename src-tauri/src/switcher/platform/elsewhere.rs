@@ -65,6 +65,8 @@ pub fn is_down(_key: u16) -> bool {
 
 pub fn takeable(_then: impl FnOnce(Result<Takeable, Failed>) + Send + 'static) {}
 
+pub fn try_taking(_then: impl FnOnce(Result<(), Failed>) + Send + 'static) {}
+
 pub fn are_being_taken() -> bool {
     false
 }

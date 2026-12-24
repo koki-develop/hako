@@ -123,7 +123,7 @@ extension Checks {
             }
         }
 
-        @Test("without a permission it asks for it, and works once it is given")
+        @Test("without a permission it asks for it, macOS asks the rest at once, and it works")
         func permissions() async throws {
             try await withWindows([.red, .green], allowed: false) { hako, app in
                 try await goBack()
@@ -131,10 +131,16 @@ extension Checks {
                 try await wait(for: "neither is given", in: hako) {
                     PermissionsWindow.switches(of: hako) == [false, false]
                 }
+                try Permission.seeScreen.give(asked: false)
+                try await Permission.waitAskingAboutPictures(
+                    hako, "macOS asks about pictures while the permissions show")
+                try await wait(for: "the switch of the screen turns on", in: hako) {
+                    PermissionsWindow.switches(of: hako) == [false, true]
+                }
+                try Permission.allowPictures()
                 try PermissionsWindow.close(hako)
                 try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
 
-                try Permission.seeScreen.give()
                 try await app.activate(.green)
                 try await goBack()
                 try await PermissionsWindow.waitInFront(
@@ -156,6 +162,22 @@ extension Checks {
                     try await Switcher.wait(
                         for: [.green, .red], chosen: .red, in: hako, "the windows are listed")
                     try await waitPictures(of: [.red, .green], in: hako)
+                    try await checkStays(hako)
+                }
+                try await app.type("1", into: .red, in: hako)
+            }
+        }
+
+        @Test("with the permissions given before, macOS asks the rest as Hako starts")
+        func givenBefore() async throws {
+            try await withWindows([.red, .green], asked: false) { hako, app in
+                try await app.activate(.red)
+                try await app.activate(.green)
+                try await Keyboard.hold(.maskAlternate) {
+                    try await Keyboard.press(.tab, .maskAlternate)
+                    try await Switcher.wait(
+                        for: [.green, .red], chosen: .red, in: hako, "the windows are listed")
+                    try await checkStays(hako)
                 }
                 try await app.type("1", into: .red, in: hako)
             }
@@ -163,19 +185,34 @@ extension Checks {
     }
 }
 
+/// Checks that macOS asks nothing over the list, which would take its keyboard.
+private func checkStays(_ hako: Hako) async throws {
+    try await Task.sleep(for: .seconds(1))
+    try check(!Permission.isAskingAboutPictures(), "macOS asks nothing over the list")
+    try check(Switcher.window(of: hako) != nil, "the list stays")
+}
+
 /// Starts Hako in the background, and an app with the windows once Hako listens for its
-/// hotkeys. Checks that the record has none of their titles.
+/// hotkeys. Checks that the record has none of their titles. Unless `asked`, macOS asks
+/// about pictures of the screen as Hako starts.
 private func withWindows(
-    _ colours: [WindowsApp.Colour], allowed: Bool = true,
+    _ colours: [WindowsApp.Colour], allowed: Bool = true, asked: Bool = true,
     _ body: (Hako, WindowsApp) async throws -> Void
 ) async throws {
     for permission in Permission.allCases {
-        if allowed { try permission.give() } else { try permission.forget() }
+        if allowed { try permission.give(asked: asked) } else { try permission.forget() }
     }
     defer { for permission in Permission.allCases { try? permission.forget() } }
-    try await withHako(japanese + ["--login"], start: .opened) { hako in
+    func before() throws {
+        if !asked { try Remembered.forgetAskedAboutPictures() }
+    }
+    try await withHako(japanese + ["--login"], start: .opened, before: before) { hako in
         try await Record.wait(
             for: "Hako listens for its hotkeys", in: hako, lines: "registered the global hotkeys")
+        if !asked {
+            try await Permission.waitAskingAboutPictures(hako, "macOS asks as Hako starts")
+            try Permission.allowPictures()
+        }
         let app = try WindowsApp(colours)
         defer { app.quit() }
         // One after another, so that all of them were used.
