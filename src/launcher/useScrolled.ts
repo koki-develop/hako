@@ -1,7 +1,6 @@
 import { type Dispatch, type SetStateAction, useCallback, useLayoutEffect, useRef } from "react";
 
-import type { View } from "./list";
-import { seen } from "./results";
+import { seen, type View } from "./list";
 
 // Scrolls the list on the screen to where the view in the state places it, and
 // follows what the user scrolls: `see` follows how far the page has scrolled the

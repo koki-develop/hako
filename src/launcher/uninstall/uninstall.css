@@ -146,9 +146,8 @@
   opacity: 0.6;
 }
 
-.uninstall-foot kbd {
+.uninstall-foot .action-key {
   color: color-mix(in srgb, currentColor 72%, transparent);
-  font: inherit;
   font-size: 13px;
 }
 
@@ -157,6 +156,6 @@
 }
 
 .uninstall-foot button[data-danger],
-.uninstall-foot button[data-danger] kbd {
+.uninstall-foot button[data-danger] .action-key {
   color: #fff;
 }

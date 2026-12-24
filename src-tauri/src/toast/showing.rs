@@ -4,7 +4,7 @@
 
 #[derive(Debug, Default)]
 pub struct Showing {
-    /// Whether the page has what to show. It has soon after Hako starts.
+    /// Whether the page has what to show. It has soon after the launcher's page has drawn.
     page_ready: bool,
     /// The number of the last notice.
     last: u64,
