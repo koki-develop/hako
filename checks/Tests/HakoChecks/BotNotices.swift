@@ -10,7 +10,8 @@ extension Checks {
             let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
             let server = try ModelServer(
                 saying: "カバレッジは**100%**になりました。\n\n残りは明日見ます。",
-                uses: [.init(when: "make a file", tool: "Bash", input: input)])
+                uses: [.init(when: "make a file", tool: "Bash", input: input)],
+                after: 4)
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -131,7 +132,7 @@ extension Checks {
                 await step("a question, seen in the window") {
                     try await waitDone(hako)
                     try await sendAndLeave("make a file", hako)
-                    try await Task.sleep(for: .seconds(4))
+                    try await Task.sleep(for: .seconds(8))
                     await look("the question")
                     try await openIt(hako)
                     try await Task.sleep(for: .seconds(2))
@@ -216,14 +217,22 @@ private func look(_ what: String) async {
 }
 
 private func waitNotice() async throws {
-    try await wait(for: "there is a notice", timeout: .seconds(20)) { NoticeCenter.says("カバレッジは") }
+    do {
+        try await wait(for: "there is a notice", timeout: .seconds(20)) {
+            NoticeCenter.says("カバレッジは")
+        }
+    } catch {
+        await look("no notice \(Int(Date.now.timeIntervalSince1970) % 10000)")
+        throw error
+    }
 }
 
 private func waitDone(_ hako: Hako) async throws {
     try await wait(for: "the Bot is done", in: hako, timeout: .seconds(30)) {
         BotsWindow.texts(in: hako).contains { $0.contains("カバレッジは") }
     }
-    try await Task.sleep(for: .seconds(1))
+    // The answer to the one before can still be on its way.
+    try await Task.sleep(for: .seconds(7))
 }
 
 private func send(_ text: String, _ hako: Hako) async throws {

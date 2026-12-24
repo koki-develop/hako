@@ -112,6 +112,7 @@ impl Notices {
     }
 
     pub fn tell(&self, told: Told) {
+        log::info!("TRY told {told:?}");
         // Also while it is told on, which keeps the order.
         let mut new = self.new.lock().unwrap_or_else(PoisonError::into_inner);
         self.have_done(match told {
@@ -163,6 +164,7 @@ fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex
                     new.numbers.remove(&notice.id);
                 }
                 drop(new);
+                log::info!("TRY may show {may_show}, is wanted {is_wanted}");
                 if may_show && is_wanted {
                     center.show(&notice);
                 }

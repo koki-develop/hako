@@ -23,9 +23,11 @@ public final class ModelServer: Sendable {
     private let queue = DispatchQueue(label: "model-server")
     private let answer: String
     private let uses: [Use]
+    private let delay: Double
     private let failure = Mutex<String?>(nil)
 
-    public init(saying answer: String, uses: [Use] = []) throws {
+    public init(saying answer: String, uses: [Use] = [], after delay: Double = 0) throws {
+        self.delay = delay
         self.answer = answer
         self.uses = uses
         let parameters = NWParameters.tcp
@@ -103,8 +105,11 @@ public final class ModelServer: Sendable {
             ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
                 + events(for: request.body)
             : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-        connection.send(
-            content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        queue.asyncAfter(deadline: .now() + (isQuestion ? delay : 0)) {
+            connection.send(
+                content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() }
+            )
+        }
     }
 
     private func events(for body: String) -> String {
