@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { InUse, PermissionState, Values } from "../backend";
 import { Mark } from "../Mark";
+import { firstHotkeys } from "../testing";
 import Welcome from "./Welcome";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -25,7 +26,7 @@ let reducesMotion: boolean;
 beforeEach(() => {
   calls = [];
   kept = {
-    hotkeys: { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" },
+    hotkeys: firstHotkeys,
     launchAtLogin: false,
     keepClipsFor: "month",
   };

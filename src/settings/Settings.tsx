@@ -31,15 +31,12 @@ function Settings() {
   }, [ready]);
 
   const { Page } = category;
-  const there = categories.filter(
-    ({ isThere }) => !isThere || (settings.values && isThere(settings.values)),
-  );
   return (
     <div className="settings" data-in-front={inFront} data-uses-pointer={usesPointer}>
       <div className="sidebar">
         <div className="title-bar" data-tauri-drag-region />
         <nav className="categories" aria-label="設定の分類">
-          {there.map((listed) => (
+          {categories.map((listed) => (
             <button
               key={listed.key}
               type="button"

@@ -194,9 +194,8 @@ extension Checks {
             try await withHakoOverTextEdit(japanese) { hako in
                 try await WayIn.launcherShortcut.open(hako)
                 try await waitFocused("Hako の設定", hako, "the settings show")
-                for name in [
-                    "一般", "アプリ", "クリップボード履歴", "ウィンドウ", "GitHub", "ログイン時に起動",
-                ] {
+                let categories = ["一般", "アプリ", "クリップボード履歴", "ウィンドウ"]
+                for name in categories + ["GitHub", "ログイン時に起動"] {
                     try await Keyboard.press(.tab)
                     try await waitFocused(name, hako, "Tab is pressed")
                 }
@@ -508,8 +507,8 @@ private func firstSetting(
         )
     case .windows:
         return (
-            try SettingsWindow.textFrame("ウィンドウを切り替える", in: hako),
-            try SettingsWindow.hotkeyFrame(.switcher, in: hako).insetBy(dx: 8, dy: 5)
+            try SettingsWindow.textFrame("左半分", in: hako),
+            try SettingsWindow.hotkeyFrame(.leftHalf, in: hako).insetBy(dx: 8, dy: 5)
         )
     case .apps:
         // In the first row the name is right of the icon, and the hotkey, which no app

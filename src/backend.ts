@@ -23,7 +23,15 @@ export function onItemsChanged(handler: () => void): Promise<UnlistenFn> {
 }
 
 // What a hotkey does, besides bringing an app to the front.
-export type Action = "launcher" | "clipboardHistory" | "switcher";
+export type Action =
+  | "launcher"
+  | "clipboardHistory"
+  | "switcher"
+  | "leftHalf"
+  | "rightHalf"
+  | "topHalf"
+  | "bottomHalf"
+  | "maximized";
 
 // An app a hotkey brings to the front, by the id of its item in the launcher.
 export type AppId = `app:${string}`;

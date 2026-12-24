@@ -34,6 +34,7 @@ mod tray;
 mod updates;
 mod usage;
 mod welcome;
+mod window_management;
 mod windows;
 
 use std::sync::Arc;

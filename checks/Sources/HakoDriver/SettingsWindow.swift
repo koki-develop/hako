@@ -20,6 +20,8 @@ public enum SettingsWindow: OrdinaryWindow {
         case launcher = "ランチャーを開く"
         case clipboardHistory = "履歴を開く"
         case switcher = "ウィンドウを切り替える"
+        case leftHalf = "左半分"
+        case rightHalf = "右半分"
     }
 
     public static func isWhole(_ hako: Hako) -> Bool {
@@ -44,7 +46,7 @@ public enum SettingsWindow: OrdinaryWindow {
         case .general: launchAtLogin(in: hako) != nil
         case .apps: !apps(in: hako).isEmpty
         case .clipboardHistory: hotkey(.clipboardHistory, in: hako) != nil
-        case .windows: hotkey(.switcher, in: hako) != nil
+        case .windows: hotkey(.leftHalf, in: hako) != nil
         }
     }
 

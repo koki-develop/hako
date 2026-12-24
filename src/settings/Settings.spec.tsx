@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Hotkeys, How, InUse, Values } from "../backend";
+import { firstHotkeys } from "../testing";
 import Settings from "./Settings";
 
 import "./style.css";
@@ -48,11 +49,7 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return {
-    hotkeys: { launcher: "⌥ Space", clipboardHistory: "⇧ ⌘ V" },
-    launchAtLogin,
-    keepClipsFor: "month",
-  };
+  return { hotkeys: firstHotkeys, launchAtLogin, keepClipsFor: "month" };
 }
 
 async function settle() {
@@ -122,7 +119,7 @@ test("asks to be shown with the name of Hako alone when the version cannot be re
 
 test("says which category is shown, in the list and over its settings", async () => {
   await start();
-  for (const category of ["一般", "アプリ", "クリップボード履歴", "一般"]) {
+  for (const category of ["一般", "アプリ", "クリップボード履歴", "ウィンドウ", "一般"]) {
     await show(category);
     expect(screen.getByRole("button", { current: "page" }).textContent).toBe(category);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(category);
@@ -276,6 +273,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
     "一般",
     "アプリ",
     "クリップボード履歴",
+    "ウィンドウ",
     "GitHub",
     "switch",
     "⌥ Space",
@@ -351,7 +349,10 @@ function startChoosing() {
 }
 
 test("shows the hotkey of the launcher, and says what it is for", async () => {
-  kept = { ...values(false), hotkeys: { launcher: "⌃ ⌥ K", clipboardHistory: null } };
+  kept = {
+    ...values(false),
+    hotkeys: { ...firstHotkeys, launcher: "⌃ ⌥ K", clipboardHistory: null },
+  };
   await start();
   expect(hotkey().textContent).toBe("⌃ ⌥ K");
   expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());
@@ -427,7 +428,7 @@ test("keys of the clipboard history can be taken for the launcher, and its page 
   fireEvent.click(screen.getByRole("button", { name: "置き換える" }));
   expect(callsOf("replace_hotkey")).toHaveLength(1);
 
-  kept = { ...kept, hotkeys: { launcher: "⇧ ⌘ V", clipboardHistory: null } };
+  kept = { ...kept, hotkeys: { ...firstHotkeys, launcher: "⇧ ⌘ V", clipboardHistory: null } };
   await answer("⇧ ⌘ V");
   expect(hotkey().textContent).toBe("⇧ ⌘ V");
   await show("クリップボード履歴");
@@ -463,15 +464,43 @@ test("a page that goes away while it waits for keys stops it", async () => {
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
 });
 
-test("offers the hotkey to switch between windows only where macOS lets Hako do so", async () => {
+test("the hotkeys that move a window are on a page of their own, and each can be chosen", async () => {
   await start();
-  expect(screen.queryByRole("button", { name: "ウィンドウ" })).toBeNull();
-  cleanup();
+  await show("ウィンドウ");
+  expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("ホットキー");
+  expect(settingsShown()).toEqual(["左半分", "右半分", "上半分", "下半分", "最大化"]);
+  for (const row of [
+    "左半分 ⌃ ⌥ ←",
+    "右半分 ⌃ ⌥ →",
+    "上半分 ⌃ ⌥ ↑",
+    "下半分 ⌃ ⌥ ↓",
+    "最大化 ⌃ ⌥ ↩",
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: row }));
+  }
+  expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual([
+    "leftHalf",
+    "rightHalf",
+    "topHalf",
+    "bottomHalf",
+    "maximized",
+  ]);
+});
 
+test("the hotkey to switch between windows is there only where macOS lets Hako do so", async () => {
   kept = { ...kept, hotkeys: { ...kept.hotkeys, switcher: "⌥ ⇥" } };
   await start();
   await show("ウィンドウ");
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("ウィンドウ");
+  expect(settingsShown()).toEqual([
+    "ウィンドウを切り替える",
+    "左半分",
+    "右半分",
+    "上半分",
+    "下半分",
+    "最大化",
+  ]);
+  const hotkeys = within(screen.getByRole("group", { name: "ホットキー" }));
+  expect(hotkeys.getAllByRole("button")).toHaveLength(6);
   fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える ⌥ ⇥" }));
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
 });

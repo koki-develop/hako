@@ -3,7 +3,6 @@
 
 import type { ComponentType } from "react";
 
-import type { Values } from "../backend";
 import type { Settings } from "../useSettings";
 import Apps from "./Apps";
 import ClipboardHistory from "./ClipboardHistory";
@@ -22,8 +21,6 @@ export type Category = {
   // The strokes of its icon, 16 by 16.
   icon: string;
   Page: ComponentType<CategoryProps>;
-  // Whether there is anything in it on this Mac. Without it, there is.
-  isThere?: (values: Values) => boolean;
 };
 
 export const categories: readonly [Category, ...Category[]] = [
@@ -48,8 +45,7 @@ export const categories: readonly [Category, ...Category[]] = [
   {
     key: "windows",
     name: "ウィンドウ",
-    icon: "M3.4 2.8h9.2A1.4 1.4 0 0 1 14 4.2v7.6a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 11.8V4.2a1.4 1.4 0 0 1 1.4-1.4M2 6h12",
+    icon: "M3.2 3h9.6a1.7 1.7 0 0 1 1.7 1.7v6.6a1.7 1.7 0 0 1-1.7 1.7H3.2a1.7 1.7 0 0 1-1.7-1.7V4.7A1.7 1.7 0 0 1 3.2 3M1.5 6.2h13",
     Page: Windows,
-    isThere: ({ hotkeys }) => hotkeys.switcher !== undefined,
   },
 ];

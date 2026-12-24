@@ -18,8 +18,8 @@ pub const ASK: &str = "--ask-for-control";
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Control {
     None,
-    /// Some alone, which macOS allows from 27.3 on. Hako pastes into any, so it
-    /// does with that as with none.
+    /// Some alone, which macOS allows from 27.3 on. Hako pastes into any and
+    /// moves the windows of any, so it does with that as with none.
     Some,
     All,
 }

@@ -5,6 +5,11 @@ const names: Record<Action, string> = {
   launcher: "ランチャー",
   clipboardHistory: "クリップボード履歴",
   switcher: "ウィンドウの切り替え",
+  leftHalf: "左半分",
+  rightHalf: "右半分",
+  topHalf: "上半分",
+  bottomHalf: "下半分",
+  maximized: "最大化",
 };
 
 // Says why the keys that were pressed did not become the hotkey, with the name of

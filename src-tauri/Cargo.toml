@@ -138,6 +138,7 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "libc",
   "objc2",
 ] }
+# The windows of other apps.
 objc2-application-services = { version = "=0.3.2", default-features = false, features = [
   "std",
   "AXActionConstants",
@@ -145,6 +146,7 @@ objc2-application-services = { version = "=0.3.2", default-features = false, fea
   "AXError",
   "AXNotificationConstants",
   "AXUIElement",
+  "AXValue",
   "HIServices",
   "libc",
 ] }

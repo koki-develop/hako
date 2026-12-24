@@ -101,6 +101,15 @@ impl Hotkey {
         key: TAB,
         ..Hotkey::OPTION_SPACE
     };
+    pub const fn control_option(key: u16) -> Hotkey {
+        Hotkey {
+            key,
+            control: true,
+            option: true,
+            shift: false,
+            command: false,
+        }
+    }
 
     pub fn has_modifiers(&self) -> bool {
         self.control || self.option || self.shift || self.command
