@@ -1241,6 +1241,7 @@ dependencies = [
  "block2",
  "fend-core",
  "getrandom 0.4.4",
+ "hako-runner",
  "libc",
  "log",
  "nucleo-matcher",

@@ -9,6 +9,7 @@
     "typecheck": "tsc",
     "tauri": "tauri",
     "licenses": "src-tauri/licenses/generate.sh",
+    "hako-bot": "src-tauri/bot/make.sh",
     "lint": "oxlint --deny-warnings",
     "doctor": "react-doctor --no-telemetry",
     "fmt": "oxfmt",

@@ -10,6 +10,7 @@
 # macOS does not start an app whose profile has expired or does not name its
 # certificate, so the profile is checked first. Nor does it start one whose
 # profile does not allow its entitlements, which the checks that start it see.
+# Hako Bot, the app inside it, needs no profile for its own.
 #
 # Beside the disk image it leaves the signed app as an archive, <name of the
 # .dmg>.app.tar.gz, which an installed Hako updates itself from.
@@ -29,6 +30,7 @@ notarizing="${NOTARIZE:-}"
 signing="$(cd "$(dirname "$0")/../.." && pwd)/src-tauri/signing"
 profile="$signing/Hako.provisionprofile"
 entitlements="$signing/Hako.entitlements"
+bot_entitlements="$signing/HakoBot.entitlements"
 
 if [[ -z "${APPLE_CERTIFICATE:-}" || -z "${APPLE_CERTIFICATE_PASSWORD:-}" ]]; then
   echo "FAILED: APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD are not set. Secrets are not passed to a pull request from a fork or from Dependabot." >&2
@@ -175,6 +177,9 @@ fi
 diskutil image create from --format RAW "$dmg" "$readwrite" >/dev/null
 diskutil image attach --nobrowse --mountPoint "$mountpoint" "$readwrite" >/dev/null
 cp "$profile" "$mountpoint/Hako.app/Contents/embedded.provisionprofile"
+# From the inside out, as the signature of the app covers the one of Hako Bot.
+codesign --force --options runtime --timestamp --entitlements "$bot_entitlements" \
+  --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app/Contents/Helpers/Hako Bot.app"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" \
   --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app"
 # The app gets a ticket of its own, so that it opens without a network once it

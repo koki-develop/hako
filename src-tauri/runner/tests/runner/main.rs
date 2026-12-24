@@ -1,12 +1,13 @@
-//! The runner, asked as Hako asks it: with messages alone, each written as JSON
-//! and read again on its way, as if the two were in processes of their own.
+//! Hako Bot, asked as Hako asks it: the one in Hako.app is started, becomes its
+//! copy, and gets and says messages alone.
 
+mod app;
 mod fake;
 mod host;
 mod real;
 
-/// The runner is to move to a process of its own as it is, and so has only what
-/// it cannot do without. Tauri is not among it.
+/// Hako Bot is to go on while Hako updates, later, and so has only what it cannot
+/// do without. Tauri is not among it.
 #[test]
 fn depends_on_nothing_of_hako_and_three_libraries() {
     let manifest = include_str!("../../Cargo.toml");

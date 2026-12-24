@@ -2,8 +2,9 @@
 //! feature `bots` (`Cargo.toml`), so all that is for them alone is in here. No
 //! Tauri types.
 //!
-//! What runs Claude Code is a package of its own, `runner/`, which Hako does not
-//! use yet.
+//! They run in an app of their own, Hako Bot, which is a package of its own,
+//! `runner/`.
 
 pub mod claude_code;
+pub mod hako_bot;
 pub mod login_shell;

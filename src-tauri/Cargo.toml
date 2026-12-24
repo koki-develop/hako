@@ -15,6 +15,8 @@ description = "Everyday tools in one box for macOS"
 authors = ["Koki Sato"]
 edition = "2024"
 publish = false
+# Not hako-bot, which the workspace has too.
+default-run = "hako"
 
 [lib]
 name = "hako_lib"
@@ -25,11 +27,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "layouts"
 harness = false
 
-# Whether Hako has the Bots, which run on Claude Code. Without this, nothing of
-# them is compiled: when Hako may not have them, take it out of the default.
+# Whether Hako has the Bots, which run on Claude Code. Without this, Hako has
+# nothing of them. When it may not have them, take it out of the default, and
+# with it the app Hako Bot, which it comes with:
+#
+# - runner in the workspace, above
+# - bot/, and what has to do with it in tauri.conf.json and package.json
+# - Hako Bot in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
 [features]
 default = ["bots"]
-bots = ["dep:reqwest", "dep:rustls"]
+bots = ["dep:hako-runner", "dep:reqwest", "dep:rustls"]
 
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
@@ -59,6 +66,8 @@ rusqlite_migration = "=2.9.0"
 # The limit of the process that reads the clipboard (clipboard/platform.rs), and
 # the end of Hako (quit/platform.rs).
 libc = { workspace = true }
+# The app the Bots work in.
+hako-runner = { path = "runner", optional = true }
 # Getting Claude Code. The updater brings both, and has its ciphers from ring:
 # from another library, that would come along too.
 reqwest = { version = "=0.13.5", default-features = false, features = [

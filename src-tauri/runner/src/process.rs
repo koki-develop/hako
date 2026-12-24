@@ -1,12 +1,12 @@
-//! One process of Claude Code, and the threads that read and write its pipes.
+//! The processes of Claude Code, and the threads that read and write its pipes.
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::claude;
 use crate::messages::Start;
@@ -15,29 +15,70 @@ use crate::messages::Start;
 /// waits for as long.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// How long to wait before looking again whether one has ended.
+const GLANCE: Duration = Duration::from_millis(10);
+
 /// How much of what it wrote to standard error is told, from the end.
 const ERROR_LINES: usize = 20;
 
+/// Every Claude Code there is, to end them all without the thread that has the
+/// conversations: that one can have much to do first.
+#[derive(Clone, Default)]
+pub struct Processes(Arc<Mutex<All>>);
+
+#[derive(Default)]
+struct All {
+    /// No other one starts any more.
+    ending: bool,
+    children: Vec<Arc<Mutex<Child>>>,
+}
+
 pub struct Process {
-    child: Child,
+    child: Arc<Mutex<Child>>,
     lines: Sender<String>,
-    tell: Arc<dyn Fn(Output) + Send + Sync>,
 }
 
 pub enum Output {
     Line(String),
-    /// It had the time to stop. This comes after `Closed` when it did.
-    Late,
     /// It is at its end, with the last of its standard error.
     Closed(String),
 }
 
-impl Process {
+impl Processes {
     /// `tell` gets what comes from it, on another thread.
     pub fn start(
+        &self,
         start: &Start,
-        tell: impl Fn(Output) + Send + Sync + 'static,
+        tell: impl Fn(Output) + Send + 'static,
     ) -> Result<Process, io::Error> {
+        let mut all = lock(&self.0);
+        if all.ending {
+            return Err(io::Error::other("Hako Bot is about to end"));
+        }
+        let process = Process::start(start, tell)?;
+        all.children.retain(runs);
+        all.children.push(process.child.clone());
+        Ok(process)
+    }
+
+    /// Stops all of them, and waits until they have ended. That takes no longer
+    /// than [`PATIENCE`] and a moment, whatever they do.
+    pub fn end(&self) {
+        let children = {
+            let mut all = lock(&self.0);
+            all.ending = true;
+            all.children.clone()
+        };
+        children.iter().for_each(ask_to_stop);
+        let limit = Instant::now() + PATIENCE + Duration::from_secs(1);
+        while children.iter().any(runs) && Instant::now() < limit {
+            thread::sleep(GLANCE);
+        }
+    }
+}
+
+impl Process {
+    fn start(start: &Start, tell: impl Fn(Output) + Send + 'static) -> Result<Process, io::Error> {
         let mut child = Command::new(&start.program)
             .args(claude::arguments(start))
             .envs(claude::environment(start))
@@ -70,14 +111,15 @@ impl Process {
         // are at their end once it has ended: Claude Code gives neither to the
         // commands and the servers that it starts.
         let error = thread::spawn(move || last_lines(stderr));
-        let tell: Arc<dyn Fn(Output) + Send + Sync> = Arc::new(tell);
-        let read = tell.clone();
         thread::spawn(move || {
-            read_lines(stdout, |line| read(Output::Line(line)));
-            read(Output::Closed(error.join().unwrap_or_default()));
+            read_lines(stdout, |line| tell(Output::Line(line)));
+            tell(Output::Closed(error.join().unwrap_or_default()));
         });
 
-        Ok(Process { child, lines, tell })
+        Ok(Process {
+            child: Arc::new(Mutex::new(child)),
+            lines,
+        })
     }
 
     pub fn send(&self, line: String) {
@@ -86,31 +128,50 @@ impl Process {
     }
 
     /// Asks it to stop. It stops what it runs first, and does not finish its
-    /// answer, as it would if only its input was closed. [`Output::Late`] comes
-    /// when it is to be killed.
+    /// answer, as it would if only its input was closed. When it does not stop,
+    /// it is killed, and a command that it runs may go on after that.
     pub fn ask_to_stop(&self) {
-        // SAFETY: kill reads no memory of this process. The ID is still of this
-        // child, as `end` alone lets macOS give it to another one.
-        unsafe { libc::kill(self.child.id().cast_signed(), libc::SIGTERM) };
-        let tell = self.tell.clone();
-        thread::spawn(move || {
-            thread::sleep(PATIENCE);
-            tell(Output::Late);
-        });
-    }
-
-    /// A command that it runs may go on after this.
-    pub fn kill(&mut self) {
-        let _ = self.child.kill();
+        ask_to_stop(&self.child);
     }
 
     /// Waits until it has ended, which it has when it is `Closed`, and says how.
-    pub fn end(mut self) -> String {
-        match self.child.wait() {
-            Ok(status) => status.to_string(),
-            Err(error) => error.to_string(),
+    pub fn end(self) -> String {
+        loop {
+            // The lock is free in between, for whoever is to kill it.
+            match lock(&self.child).try_wait() {
+                Ok(Some(status)) => return status.to_string(),
+                Ok(None) => {}
+                Err(error) => return error.to_string(),
+            }
+            thread::sleep(GLANCE);
         }
     }
+}
+
+fn ask_to_stop(child: &Arc<Mutex<Child>>) {
+    {
+        let mut child = lock(child);
+        if matches!(child.try_wait(), Ok(None)) {
+            // SAFETY: kill reads no memory of this process. The ID is still of
+            // this child: macOS can give it to another one only once someone
+            // has waited for it, which takes the lock.
+            unsafe { libc::kill(child.id().cast_signed(), libc::SIGTERM) };
+        }
+    }
+    let child = child.clone();
+    thread::spawn(move || {
+        thread::sleep(PATIENCE);
+        // Does nothing to one that has ended and was waited for.
+        let _ = lock(&child).kill();
+    });
+}
+
+fn runs(child: &Arc<Mutex<Child>>) -> bool {
+    matches!(lock(child).try_wait(), Ok(None))
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn read_lines(from: impl Read, mut each: impl FnMut(String)) {
@@ -134,4 +195,26 @@ fn last_lines(from: impl Read) -> String {
         last.push_back(line);
     });
     Vec::from(last).join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::messages::Session;
+
+    /// One that was asked for before the end can come to its turn after it.
+    #[test]
+    fn starts_none_once_all_are_to_end() {
+        let start = Start {
+            program: "/bin/cat".into(),
+            folder: "/".into(),
+            path: String::new(),
+            session: Session::New(String::new()),
+            arguments: Vec::new(),
+        };
+        let processes = Processes::default();
+        assert!(processes.start(&start, |_| {}).is_ok());
+        processes.end();
+        assert!(processes.start(&start, |_| {}).is_err());
+    }
 }

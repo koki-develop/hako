@@ -1,22 +1,25 @@
-//! Runs the Claude Code of the Bots: starts it, hands it lines of JSON, hands
-//! on its own, and stops it.
+//! Hako Bot, which runs the Claude Code of the Bots: it starts it, hands it
+//! lines of JSON, hands on its own, and stops it.
 //!
-//! This is to go on in a process of its own while Hako updates, later and as it
-//! is. So two things stay true:
+//! It is an app of its own, so that macOS gives the Bots permissions of their
+//! own and none of Hako's. The app is made in `src-tauri/bot/`. In here is what
+//! runs in it (`app.rs`), and how Hako starts it and talks to it (`outside.rs`).
+//!
+//! Hako Bot is to go on while Hako updates, later. So two things stay true:
 //!
 //! - It says and hears nothing but the messages in [`messages`]. It cannot call
 //!   Hako or Tauri, being a package of its own, and has no other way in or out.
 //! - What happens has a number, and stays here until whoever asks says that it
 //!   can go. After it was away, it asks for what came after the last number it
 //!   had.
-//!
-//! It stops Claude Code when it is asked to and not when nobody listens. To
-//! stop it as Hako quits is for Hako to ask.
 
+pub mod app;
 mod claude;
 mod conversation;
 mod kept;
 pub mod messages;
+mod outside;
+mod permissions;
 mod process;
 
 use std::collections::HashMap;
@@ -25,32 +28,41 @@ use std::thread;
 
 use conversation::Conversation;
 use messages::{Ask, Message, Request, Start, What};
-use process::{Output, Process};
+pub use outside::{HakoBot, Over, Said};
+use process::{Output, Processes};
 
 /// Takes requests, from any thread.
 #[derive(Clone)]
-pub struct Runner {
+struct Runner {
     inputs: Sender<Input>,
+    processes: Processes,
 }
 
 impl Runner {
     /// `messages` gets all that the runner says, in order.
-    pub fn new(messages: Sender<Message>) -> Runner {
+    fn new(messages: Sender<Message>) -> Runner {
         let (inputs, received) = channel();
+        let processes = Processes::default();
         let all = All {
             conversations: HashMap::new(),
-            processes: 0,
+            started: 0,
+            processes: processes.clone(),
             inputs: inputs.clone(),
             messages,
         };
         thread::spawn(move || all.run(received));
-        Runner { inputs }
+        Runner { inputs, processes }
     }
 
     /// Does not wait for it to be done.
-    pub fn ask(&self, request: Request) {
+    fn ask(&self, request: Request) {
         // The thread ends only with this process.
         let _ = self.inputs.send(Input::Asked(request));
+    }
+
+    /// Stops every Claude Code, and starts none after that.
+    fn end(&self) {
+        self.processes.end();
     }
 }
 
@@ -70,7 +82,8 @@ enum Input {
 struct All {
     conversations: HashMap<String, (u64, Conversation)>,
     /// How many were started, which is the number of the last one.
-    processes: u64,
+    started: u64,
+    processes: Processes,
     inputs: Sender<Input>,
     messages: Sender<Message>,
 }
@@ -130,12 +143,12 @@ impl All {
         if at.is_running() {
             return None;
         }
-        self.processes += 1;
-        *process = self.processes;
-        let number = self.processes;
+        self.started += 1;
+        *process = self.started;
+        let number = self.started;
         let inputs = self.inputs.clone();
         let conversation = name.to_string();
-        match Process::start(start, move |output| {
+        match self.processes.start(start, move |output| {
             let _ = inputs.send(Input::Came {
                 conversation: conversation.clone(),
                 process: number,

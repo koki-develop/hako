@@ -1,11 +1,47 @@
-//! All that goes between the runner and whoever asks it. Every one can be
-//! written as JSON, so that the two can be in processes of their own.
+//! All that goes between Hako Bot and Hako, each as a line of JSON.
 
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// Something the runner is asked to do.
+/// How a reading of messages ended.
+#[derive(Debug, PartialEq)]
+pub enum Rest {
+    Closed,
+    /// In the middle of a line.
+    CutOff,
+    /// One is not known. What it says stays out of it, as it can be what the
+    /// user works with, which no record is to have.
+    Unknown,
+}
+
+pub fn read_each<T: DeserializeOwned>(from: impl Read, mut each: impl FnMut(T)) -> Rest {
+    let mut from = BufReader::new(from);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match from.read_until(b'\n', &mut line) {
+            Ok(0) => return Rest::Closed,
+            Ok(_) if line.ends_with(b"\n") => {}
+            _ => return Rest::CutOff,
+        }
+        match serde_json::from_slice(&line) {
+            Ok(message) => each(message),
+            Err(_) => return Rest::Unknown,
+        }
+    }
+}
+
+pub fn write(mut to: impl Write, message: &impl Serialize) -> io::Result<()> {
+    let mut line = serde_json::to_vec(message)?;
+    line.push(b'\n');
+    to.write_all(&line)?;
+    to.flush()
+}
+
+/// Something Hako Bot is asked to do.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     /// The name of the conversation. Whoever asks chooses it, and it stays the
@@ -58,7 +94,7 @@ pub enum Session {
     Resume(String),
 }
 
-/// Something the runner says.
+/// Something Hako Bot says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub conversation: String,

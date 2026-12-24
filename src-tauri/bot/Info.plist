@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ja</string>
+	<key>CFBundleExecutable</key>
+	<string>hako-bot</string>
+	<key>CFBundleIconFile</key>
+	<string>icon.icns</string>
+	<!-- macOS keeps the permissions of the Bots under it. -->
+	<key>CFBundleIdentifier</key>
+	<string>me.koki.hako.bot</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ja</string>
+	</array>
+	<key>CFBundleName</key>
+	<string>Hako Bot</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<!-- make.sh fills in this and the next two. -->
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MINIMUM_SYSTEM_VERSION@</string>
+	<key>LSUIElement</key>
+	<true/>
+	<!-- What macOS says as it asks the user. Without one of these, it refuses and
+	     asks nothing. A Bot has no other permissions, such as for the camera:
+	     each needs its text here, and most a key in the entitlements too
+	     (signing/HakoBot.entitlements). -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Bot の作業に使います。</string>
+</dict>
+</plist>

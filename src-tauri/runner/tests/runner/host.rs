@@ -1,29 +1,29 @@
-//! Stands in for Hako.
+//! Stands in for Hako, and has Hako Bot in a process of its own as Hako has it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use hako_runner::Runner;
 use hako_runner::messages::{
     Ask, Ended, Event, Message, NotStarted, Numbered, Request, Session, Start, What,
 };
+use hako_runner::{HakoBot, Over, Said};
 
 /// Longer than anything here takes, on a slow Mac too.
-const LIMIT: Duration = Duration::from_secs(30);
+pub const LIMIT: Duration = Duration::from_secs(30);
 
 pub const ID: &str = "6f0c3a0e-3f57-4d2f-8f0e-0f1f3f0c9a11";
 
-/// Hako with one conversation, in a folder of its own.
-pub struct Host {
-    runner: Runner,
-    messages: Receiver<Message>,
-    folder: PathBuf,
-}
+/// The one that is in Hako.app.
+pub const INSIDE: &str = env!("CARGO_BIN_EXE_hako-bot");
 
-impl Host {
-    pub fn new() -> Host {
+/// A folder for one test, which goes with it.
+pub struct Folder(PathBuf);
+
+impl Folder {
+    pub fn new() -> Folder {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let folder = std::env::temp_dir().join(format!(
             "hako-runner-test-{}-{}",
@@ -32,26 +32,81 @@ impl Host {
         ));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
-        let (sender, messages) = channel();
+        Folder(folder.canonicalize().unwrap())
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// Puts Hako Bot in the app `app` in here, and gives its executable.
+    pub fn copy(&self, app: &str) -> PathBuf {
+        let folder = self.0.join(app).join("Contents/MacOS");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("../Info.plist"), "").unwrap();
+        let copy = folder.join("hako-bot");
+        std::fs::copy(INSIDE, &copy).unwrap();
+        copy
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Starts processes one at a time. On macOS, Rust makes a pipe and then keeps it
+/// from other processes. One that starts in between has it open for as long as
+/// it runs, and what waits for the pipe to close waits for that one.
+pub fn one_at_a_time<T>(start: impl FnOnce() -> T) -> T {
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    start()
+}
+
+/// Hako with one conversation.
+pub struct Host {
+    bot: Option<HakoBot>,
+    said: Receiver<Said>,
+    folder: Folder,
+}
+
+impl Host {
+    pub fn new() -> Host {
+        let folder = Folder::new();
+        let copy = folder.copy("Hako Bot.app");
+        Host::of(folder, &copy)
+    }
+
+    /// With the Hako Bot that becomes `copy`.
+    pub fn of(folder: Folder, copy: &Path) -> Host {
+        let (tell, said) = channel();
+        let bot = one_at_a_time(|| {
+            HakoBot::start(Path::new(INSIDE), copy, move |what| {
+                let _ = tell.send(what);
+            })
+        })
+        .unwrap();
         Host {
-            runner: Runner::new(sender),
-            messages,
-            folder: folder.canonicalize().unwrap(),
+            bot: Some(bot),
+            said,
+            folder,
         }
     }
 
     pub fn folder(&self) -> &Path {
-        &self.folder
+        self.folder.path()
     }
 
     pub fn write(&self, name: &str, text: &str) {
-        let path = self.folder.join(name);
+        let path = self.folder().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
     pub fn read(&self, name: &str) -> String {
-        std::fs::read_to_string(self.folder.join(name)).unwrap_or_default()
+        std::fs::read_to_string(self.folder().join(name)).unwrap_or_default()
     }
 
     pub fn ask(&self, ask: Ask) {
@@ -59,12 +114,43 @@ impl Host {
     }
 
     pub fn ask_in(&self, conversation: &str, ask: Ask) {
-        let request = Request {
+        self.bot.as_ref().unwrap().ask(Request {
             conversation: conversation.into(),
             ask,
-        };
-        let json = serde_json::to_string(&request).unwrap();
-        self.runner.ask(serde_json::from_str(&json).unwrap());
+        });
+    }
+
+    /// Lets go of Hako Bot, as Hako does when it quits.
+    pub fn close(&mut self) {
+        self.bot = None;
+    }
+
+    /// How Hako Bot ends, after whatever else it says.
+    pub fn over(&self) -> Over {
+        loop {
+            if let Said::Over(over) = self.said() {
+                return over;
+            }
+        }
+    }
+
+    pub fn said(&self) -> Said {
+        self.said
+            .recv_timeout(LIMIT)
+            .expect("Hako Bot says something")
+    }
+
+    /// What the file `name` has in it, once it is there.
+    pub fn written(&self, name: &str) -> String {
+        let since = std::time::Instant::now();
+        loop {
+            let text = self.read(name);
+            if text.ends_with('\n') {
+                return text;
+            }
+            assert!(since.elapsed() < LIMIT, "{name} was not written");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// The fake one, which does what `script` says (`fake-claude.sh`).
@@ -72,7 +158,7 @@ impl Host {
         self.write("claude.sh", script);
         Start {
             program: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/runner/fake-claude.sh"),
-            folder: self.folder.clone(),
+            folder: self.folder().to_path_buf(),
             path: "/usr/bin:/bin".into(),
             session: Session::New(ID.into()),
             arguments: Vec::new(),
@@ -95,14 +181,12 @@ impl Host {
         });
     }
 
-    /// What the runner says next, of whichever conversation.
+    /// What Hako Bot says next, of whichever conversation.
     pub fn message(&self) -> Message {
-        let message = self
-            .messages
-            .recv_timeout(LIMIT)
-            .expect("the runner says something");
-        let json = serde_json::to_string(&message).unwrap();
-        serde_json::from_str(&json).unwrap()
+        match self.said() {
+            Said::Message(message) => message,
+            Said::Over(over) => panic!("{over}"),
+        }
     }
 
     pub fn next(&self) -> What {
@@ -187,18 +271,12 @@ pub struct CaughtUp {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        self.ask(Ask::Stop);
-        // Until it says that it has ended, or that it had already.
-        while let Ok(message) = self.messages.recv_timeout(LIMIT) {
-            match message.what {
-                What::NotRunning => break,
-                What::Happened(Numbered {
-                    event: Event::Ended(_) | Event::NotStarted(_),
-                    ..
-                }) => break,
-                _ => {}
+        self.close();
+        // Its Claude Code uses the folder until then.
+        while let Ok(said) = self.said.recv_timeout(LIMIT) {
+            if matches!(said, Said::Over(_)) {
+                break;
             }
         }
-        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }

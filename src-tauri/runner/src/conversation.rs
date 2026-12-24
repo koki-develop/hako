@@ -114,10 +114,6 @@ impl Conversation {
     pub fn came(&mut self, output: Output) -> Option<What> {
         match output {
             Output::Line(line) => self.line(line),
-            Output::Late => {
-                self.run.as_mut()?.process.kill();
-                None
-            }
             Output::Closed(error) => self.closed(error),
         }
     }
