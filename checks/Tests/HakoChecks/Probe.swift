@@ -27,7 +27,7 @@ extension Checks {
                     await fails("b2") { try await PermissionsWindow.giveControl(hako) }
                     let last = ((try? log("AUTHREQ_SUBJECT")) ?? []).filter {
                         $0.contains("me.koki.hako")
-                    }.suffix(2).compactMap { $0.firstMatch(of: /msgID=[0-9.]+/)?.output }
+                    }.suffix(4).compactMap { $0.firstMatch(of: /msgID=[0-9.]+/)?.output }
                     for line in last.flatMap({ (try? log(String($0) + ",")) ?? [] }) {
                         note("raw \(line.prefix(420))")
                     }
