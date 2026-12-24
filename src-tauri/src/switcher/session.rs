@@ -184,6 +184,7 @@ mod tests {
     use super::super::layout::Size;
     use super::super::order::{Known, Order};
     use super::*;
+    use crate::testing::merged;
 
     const TAB: Input = Input::Tab {
         back: false,
@@ -328,6 +329,11 @@ mod tests {
     }
 
     #[test]
+    fn tab_does_nothing_with_one_window() {
+        assert_eq!(run(&mut session(1, true), &[TAB, BACK]), []);
+    }
+
+    #[test]
     fn arrows_lead_to_the_neighbours_in_the_layout() {
         let arrow = |direction, held_down| Input::Arrow {
             direction,
@@ -429,7 +435,7 @@ mod tests {
                 .chain(keys.into_iter().map(Event::Key))
                 .collect();
             let told = [[Event::InFront, Event::Used], [Event::Used, Event::InFront]];
-            for events in told.iter().flat_map(|told| merges(&user, told)) {
+            for events in told.iter().flat_map(|told| merged(&user, told)) {
                 let start = Instant::now();
                 let mut order = Order::default();
                 order.began(vec![1, 2, 3, 4]);
@@ -470,23 +476,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// Every way in which two rows of events can come together.
-    fn merges<T: Copy>(a: &[T], b: &[T]) -> Vec<Vec<T>> {
-        let (Some((first_a, rest_a)), Some((first_b, rest_b))) = (a.split_first(), b.split_first())
-        else {
-            return vec![[a, b].concat()];
-        };
-        let with = |first: &T, rest: Vec<Vec<T>>| {
-            rest.into_iter()
-                .map(|row| [&[*first][..], &row].concat())
-                .collect::<Vec<_>>()
-        };
-        [
-            with(first_a, merges(rest_a, b)),
-            with(first_b, merges(a, rest_b)),
-        ]
-        .concat()
     }
 }
