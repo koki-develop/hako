@@ -396,16 +396,8 @@ select:focus-visible {
   line-height: 20px;
 }
 
-/* A long name gives way to the text around it. */
-.used-by {
-  display: flex;
+.in-use-why {
   min-width: 0;
-  white-space: pre;
-}
-
-.used-by-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .replace {

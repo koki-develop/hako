@@ -5,6 +5,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import config from "../../src-tauri/tauri.conf.json";
+import { heard } from "../testing";
 import type { Calculation } from "./backend";
 import Launcher from "./Launcher";
 import { PADDING_TOP, ROW_HEIGHT } from "./list";
@@ -690,12 +691,8 @@ function keysInRows(): string[][] {
 }
 
 // The rows as assistive technology reads them.
-function read(): string[] {
-  return screen.getAllByRole("option").map((option) => {
-    const row = option.cloneNode(true) as HTMLElement;
-    for (const unread of row.querySelectorAll("[aria-hidden]")) unread.remove();
-    return row.textContent;
-  });
+function read(): (string | undefined)[] {
+  return screen.getAllByRole("option").map(heard);
 }
 
 test("shows the hotkey of the selected row alone, wherever the selection goes", async () => {
