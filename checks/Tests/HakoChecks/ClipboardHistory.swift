@@ -63,6 +63,67 @@ extension Checks {
             }
         }
 
+        @Test("chosen in the launcher, Escape and its button go back to the text typed there")
+        func back() async throws {
+            try await withHistory { hako in
+                try await copy("text-copied")
+                try await TextEdit.typeInEmptyDocument("1")
+                let typed = { (view: LauncherView) in
+                    view.input == "clipboard" && view.selected == row
+                }
+                let chooseAgain = {
+                    try await Keyboard.press(.enter)
+                    try await waitListed(hako) { $0.names == ["text-copied"] }
+                }
+
+                try await findHistory(hako)
+                try await pause(.milliseconds(500), while: "the window takes the size of the list")
+                let frame = try Launcher.frame(of: hako)
+                try await chooseAgain()
+                // Held down, it goes back once, and hides nothing after that.
+                try await Keyboard.chord(.escape, [], repeats: 30)
+                try await waitView(hako, "Escape goes back to the text typed", typed)
+                try await wait(
+                    for: "the launcher is where it was, and as large", in: hako,
+                    seen: "\(String(describing: try? Launcher.frame(of: hako))), was \(frame)"
+                ) { (try? Launcher.frame(of: hako)) == frame }
+
+                try await chooseAgain()
+                guard let button = backButton(hako), let input = Accessibility.inputFrame(in: hako)
+                else { throw CheckFailure("the history has no button to go back") }
+                try check(
+                    abs(button.width - 28) <= 1 && abs(button.height - 28) <= 1
+                        && abs(button.midY - input.midY) <= 1
+                        && abs(button.minX - input.minX - 10) <= 1,
+                    "it is as high as the middle of the input, at its start (\(button) in \(input))"
+                )
+                try await Pointer.click(at: CGPoint(x: button.midX, y: button.midY))
+                try await Pointer.park()
+                try await waitView(hako, "the button goes back to it too", typed)
+
+                try await chooseAgain()
+                try await Keyboard.optionSpace()
+                try await waitView(hako, "Option+Space shows the launcher with it", typed)
+
+                try await chooseAgain()
+                try hako.openAgain()
+                try await waitView(hako, "opening Hako again shows the launcher with it", typed)
+                try await holds("the launcher stays", in: hako, for: .seconds(1)) {
+                    Accessibility.view(of: hako).map(typed) ?? false
+                }
+
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides the launcher then")
+                try await Keyboard.type("2")
+                try await TextEdit.wait(toHold: "12", in: hako, "TextEdit has the keyboard back")
+
+                try await openHistory(hako, listing: ["text-copied"])
+                try check(backButton(hako) == nil, "opened by its hotkey, it has no way back")
+                try await Keyboard.press(.escape)
+                try await Launcher.waitHidden(hako, "Escape hides it")
+            }
+        }
+
         @Test("the latest copy is the first, and what is typed finds one, which Command+X deletes")
         func findsAndDeletes() async throws {
             try await withHistory { hako in
@@ -514,6 +575,11 @@ private func openPeriod(_ hako: Hako) async throws {
     try await MenuBar.choose("設定…", in: hako)
     try await SettingsWindow.waitInFront(hako, "the settings open")
     try await SettingsWindow.show(.clipboardHistory, in: hako)
+}
+
+/// Where the button that goes back from the history is, when it has one.
+private func backButton(_ hako: Hako) -> CGRect? {
+    Accessibility.keys(in: hako).first { $0.name == "戻る" }?.frame
 }
 
 /// Shift+Command+V, which shows the history and hides it.

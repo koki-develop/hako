@@ -1,0 +1,33 @@
+/* In the middle of the input's height, with its sign over the start of the rows' text. */
+.back {
+  position: absolute;
+  top: 16px;
+  left: 10px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--quiet);
+}
+
+.back svg {
+  display: block;
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.launcher[data-pointer] .back:hover {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
+}
+
+/* What is typed starts after it. */
+.back + .search {
+  padding-left: 46px;
+}

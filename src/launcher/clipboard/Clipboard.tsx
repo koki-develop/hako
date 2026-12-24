@@ -3,14 +3,13 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "re
 import { isComposing, selectionStep } from "../../keys";
 import { usePointAt } from "../../usePointAt";
 import { type Action, Actions } from "../Actions";
+import { Back } from "../Back";
 import {
   type Clip,
   type Clips,
   deleteAllClips,
   deleteClip,
-  hideLauncher,
   type How,
-  onLauncherShown,
   searchClips,
   takeClip,
 } from "../backend";
@@ -51,13 +50,25 @@ const PAGE = 0.9;
 // however much that was then.
 type Open = { clip: Clip; styled: boolean } & ({ of: "clip" } | { of: "all"; total: number });
 
-type Props = { first: First; changes: number; visible: boolean };
+type Props = {
+  first: First;
+  // How often the history has changed.
+  changes: number;
+  // Whether its window is on the screen.
+  visible: boolean;
+  // How often a window that stays on the screen has shown: each time gives the input
+  // the keyboard.
+  shows?: number;
+  // What Escape does, which is up to where the history shows.
+  onEscape: () => void;
+  // Whether Escape goes back to where the user came from, which a button does then too.
+  back?: boolean;
+};
 
 // The clipboard history: what was copied on the left, the whole of the selected
 // one on the right. Nothing of it stays in the page once the page turns away, as
 // this is then taken out of it. The input is a combobox, as the launcher's is.
-// `changes` counts how often the history has changed.
-export function Clipboard({ first, changes, visible }: Props) {
+export function Clipboard({ first, changes, visible, shows, onEscape, back = false }: Props) {
   const [query, setQuery] = useState("");
   // Whether an input method is composing what is typed.
   const [composing, setComposing] = useState(false);
@@ -95,9 +106,8 @@ export function Clipboard({ first, changes, visible }: Props) {
   );
 
   useEffect(() => {
-    const listening = onLauncherShown(() => inputRef.current?.focus());
-    return () => void listening.then((stop) => stop());
-  }, []);
+    if (visible) inputRef.current?.focus();
+  }, [visible, shows]);
 
   useEffect(() => {
     if (changes !== first.changes) void search(queryRef.current);
@@ -199,7 +209,8 @@ export function Clipboard({ first, changes, visible }: Props) {
 
     if (event.key === "Escape") {
       event.preventDefault();
-      void hideLauncher();
+      // Held down, it is not for the screen that takes the place of this one.
+      if (!event.repeat) onEscape();
       return;
     }
 
@@ -241,6 +252,7 @@ export function Clipboard({ first, changes, visible }: Props) {
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open && "over"}
     >
+      {back && <Back visible={visible} onClick={onEscape} />}
       <input
         ref={inputRef}
         className="search"

@@ -131,7 +131,7 @@ pub fn open(handle: &AppHandle, path: &Path, item: &Item) {
                 desk.is_at(number) && desk.is_asked(number)
             };
             if is_wanted && launcher::is_at(handle, Screen::Items) == Some(true) {
-                launcher::show(handle, Screen::Uninstall);
+                launcher::show_from_items(handle, Screen::Uninstall);
             }
         });
     });

@@ -138,14 +138,14 @@ public enum Accessibility {
             .flatMap { children($0).first { name($0).hasPrefix(named) } }.map { frame($0) }
     }
 
-    /// Where the keys at the bottom are, by what they say, from the left.
+    /// Where the buttons are, by what they say: the one that goes back, where there is
+    /// one, and the keys at the bottom from the left.
     public static func keys(in hako: Hako) -> [(name: String, frame: CGRect)] {
         guard let window = window(of: hako) else { return [] }
         return keys(window).map { (name: name($0), frame: frame($0)) }
     }
 
-    /// The buttons at the bottom of the launcher. The one that opens the actions says that
-    /// it does.
+    /// The buttons of the launcher. The one that opens the actions says that it does.
     private static func keys(_ element: AXUIElement) -> [AXUIElement] {
         switch attribute(element, "AXRole") as? String {
         case "AXButton", "AXPopUpButton", "AXMenuButton": [element]
@@ -157,9 +157,12 @@ public enum Accessibility {
         }
     }
 
-    /// The bottom of the launcher, by its buttons, which are in the middle of it.
+    /// The bottom of the launcher, by a button under the input, which is in the middle of
+    /// it. The one that goes back is beside the input, and can be the only one.
     private static func footer(in window: AXUIElement) -> CGRect? {
-        guard let key = keys(window).first.map({ frame($0) }) else { return nil }
+        let input = find("AXComboBox", in: window).map { frame($0).maxY } ?? -.infinity
+        guard let key = keys(window).map({ frame($0) }).last(where: { $0.minY >= input })
+        else { return nil }
         return CGRect(
             x: key.minX, y: key.midY - Launcher.footerHeight / 2, width: key.width,
             height: Launcher.footerHeight)
