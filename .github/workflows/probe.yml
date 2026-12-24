@@ -1,0 +1,28 @@
+# A probe, not for merge: whether System Settings lists Hako Bot.
+name: Probe
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [claude/hako-bot-app]
+
+concurrency:
+  group: probe-hako-bot
+  cancel-in-progress: false
+
+jobs:
+  try:
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: probe/run.sh
