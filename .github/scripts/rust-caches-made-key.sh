@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Prints the key of the mark that says that <job> has saved its Rust cache for
 # what is checked out. A job of main leaves the mark once it has succeeded
-# (rust-cache/action.yml), and main has the jobs run that have left none
-# (rust-caches-made/action.yml). What made a run stop or fail does not matter
-# then: the next one makes the cache.
+# (rust-cache/action.yml). When test or build-old has left none, the next push of
+# code to main has both run (rust-caches-made/action.yml), whatever became of the
+# run before.
 #
 # The cache itself does not tell, as its key holds what only the Mac knows. It
 # is made from the files below: the crates, the versions of Rust and how it is

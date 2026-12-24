@@ -23,8 +23,9 @@ mkdir bin repository
 cat >bin/gh <<'GH'
 #!/usr/bin/env bash
 # Answers `gh api` as GitHub does. runs has a line for each run: its id, its
-# status, the event and the branch it is of, and its commit. What is cancelled
-# goes to stopped.
+# status, the event and the branch it is of, and its commit. saving has the step
+# that a job of every run is in, one line for each time it is asked. What is
+# cancelled goes to stopped, unless a cache is being saved.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 while (($# > 0)); do
@@ -49,15 +50,24 @@ actions/workflows/ci.yml/runs)
     | {id: .[0], status: .[1], event: .[2], head_branch: .[3], head_sha: .[4]}
     | select(.event == $event and .head_branch == $branch)]}' <runs | jq -r "$filter"
   ;;
+actions/runs/*/jobs*)
+  if [[ -e no-jobs ]]; then echo "gh: HTTP 502" >&2 && exit 1; fi
+  jq -n --arg step "$(head -n 1 saving)" '{jobs: [{steps: []}, {steps: [
+    {name: "Post Run actions/checkout@v7.0.1", status: "completed"}, {name: $step, status: "in_progress"}]}]}' | jq -r "$filter"
+  sed -i.bak 1d saving
+  ;;
 actions/runs/*/cancel)
   run="$(cut -d/ -f3 <<<"$path")"
+  if [[ "$(head -n 1 saving)" == Post* ]]; then echo "$run is saving" >>stopped && exit 0; fi
   if [[ -e no-cancel ]]; then echo "gh: HTTP 409" >&2 && exit 1; fi
   echo "$run" >>stopped
   ;;
 *) echo "gh: no answer for $path" >&2 && exit 1 ;;
 esac
 GH
-chmod +x bin/gh
+printf '#!/bin/sh\n' >bin/sleep
+chmod +x bin/gh bin/sleep
+: >saving
 
 # The settings of whoever runs this, such as signing, are left out.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -139,6 +149,13 @@ runs "$newer"
 touch ../no-cancel
 stops older "$newer" - "GitHub does not stop the run"
 rm ../no-cancel
+save="Post Run koki-develop/hako/.github/actions/rust-cache@$checked"
+printf '%s\n' "$save" "$save" "Run cargo test" >../saving
+stops older "$newer" 2 "the run is saving a cache"
+: >../saving
+touch ../no-jobs
+stops older "$newer" 2 "GitHub does not say what the jobs do"
+rm ../no-jobs
 touch ../no-list
 stops older "$newer" - "GitHub does not say what runs"
 rm ../no-list
@@ -229,5 +246,16 @@ git revert --no-edit HEAD^ >/dev/null
 actions="$scripts/../actions"
 paths="$(sed -n 's/^ *path: //p' "$actions/rust-cache/action.yml" "$actions/rust-caches-made/action.yml" | sort | uniq -c)"
 [[ "$paths" =~ ^\ *3\ [^$'\n']+$ ]] || fail "the mark is not saved and looked for at one path: $paths"
+# The step that comes first saves last: a mark saved before the cache would say
+# too early that it is there.
+order="$(sed -n 's/^.*uses: \(.*\)@.*$/\1/p' "$actions/rust-cache/action.yml" | paste -sd ' ')"
+[[ "$order" == "actions/cache Swatinem/rust-cache" ]] || fail "the mark is not saved after the Rust cache, by: $order"
+# A mark goes by the id of its job. One that no job leaves is never found, and
+# main would have the jobs run each time.
+looked_for="$(sed -n 's/^.*rust-caches-made-key.sh \([a-z-]*\))".*$/\1/p' "$actions/rust-caches-made/action.yml")"
+[[ -n "$looked_for" ]] || fail "no mark is looked for"
+for job in $looked_for; do
+  grep -qx "  $job:" "$scripts/../workflows/_verify.yml" "$scripts/../workflows/_app.yml" || fail "the mark of $job is looked for, and there is no such job"
+done
 
 echo "ok: only what is checked elsewhere is stopped on main, and the mark of a Rust cache counts until what it is made from changes"

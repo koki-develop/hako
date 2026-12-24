@@ -16,6 +16,10 @@
 # same: the run of <commit> itself, for release.yml to call once it has a
 # release to make, as it then runs the same checks on the same commit.
 #
+# A run that is saving a cache is stopped only once it has. Stopped halfway, it
+# leaves the key of the cache taken with nothing under it, and the runs after it
+# cannot save theirs.
+#
 # A run that cannot be stopped goes on, which only costs its Macs.
 #
 # usage, at the root of the repository with <commit> checked out, and for older
@@ -41,6 +45,15 @@ is_done_with() {
   esac
 }
 
+# usage: is_saving <run>
+# An action saves its cache in a step that GitHub adds at the end of the job.
+is_saving() {
+  local saving
+  saving="$(gh api "$repo/actions/runs/$1/jobs?per_page=100" \
+    --jq 'any(.jobs[].steps[]?; .status == "in_progress" and (.name | startswith("Post ")))')" || return 1
+  [[ "$saving" == true ]]
+}
+
 if [[ "$which" == older ]] && "$scripts/only-docs.sh" "$3"; then
   echo "Nothing is stopped: $commit changes only documents."
   exit 0
@@ -54,6 +67,7 @@ fi
 
 while IFS=$'\t' read -r run status sha; do
   if [[ -z "$run" || "$status" == completed ]] || ! is_done_with "$sha"; then continue; fi
+  while is_saving "$run"; do sleep 5; done
   if gh api -X POST "$repo/actions/runs/$run/cancel" --silent; then
     echo "Stopped the run $run of $sha."
   else
