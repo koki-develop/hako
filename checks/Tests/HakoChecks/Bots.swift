@@ -275,7 +275,8 @@ private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
     let point = CGPoint(x: row.minX + 80, y: row.midY)
     try await Pointer.rightClick(at: point)
     try await waitFocused("名前を変える", hako)
-    try await Keyboard.press(.down)
+    // The first one lights the row that has the keyboard.
+    try await Keyboard.press(.down, times: 2)
     try await waitFocused("削除…", hako)
     try await Keyboard.press(.enter)
     try await waitText("「Hako」を削除しますか？", hako, "it asks before it deletes the Bot")
