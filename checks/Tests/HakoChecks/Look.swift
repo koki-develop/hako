@@ -20,9 +20,8 @@ extension Checks {
                 number += 1
                 let url = folder.appending(path: "\(look)-\(number)-\(name).png")
                 if let window { try Screen.shoot(window: window, to: url) }
-                print(
-                    "SHOT \(look.dark ? "dark" : "light")-\(number)-\(name) \(try Data(contentsOf: url).base64EncodedString())"
-                )
+                let picture = try Data(contentsOf: url).base64EncodedString()
+                print("SHOT \(look.mode.rawValue)-\(number)-\(name) \(picture)")
             }
             try await withHako(["--login"] + japanese, look: look) { hako in
                 try await WayIn.menuBar.open(hako)
