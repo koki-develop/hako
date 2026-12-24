@@ -60,12 +60,7 @@ pub fn look() {
     // One at a time, so that an answer from before does not come last.
     static LOOKING: Mutex<()> = Mutex::new(());
     let _looking = LOOKING.lock().unwrap_or_else(PoisonError::into_inner);
-    let tell = if std::env::args().any(|argument| argument == "--probe-safe") {
-        "--tell-control-2"
-    } else {
-        TELL
-    };
-    match asking::run(tell) {
+    match asking::run(TELL) {
         Ok(status) => match Control::of(status) {
             Some(control) if control != known() => {
                 log::info!("the apps Hako may control are others now: {control:?}");
@@ -76,28 +71,6 @@ pub fn look() {
         },
         Err(error) => log::error!("could not ask which apps Hako may control: {error}"),
     }
-}
-
-/// Asks in each way, and says when, for the log of macOS to be read beside it.
-pub fn probe() {
-    if !std::env::args().any(|argument| argument == "--probe-apis") {
-        return;
-    }
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        for way in ["trusted", "options", "cg", "tcc", "both"] {
-            let begin = super::now_ms();
-            let mut codes = Vec::new();
-            for _ in 0..5 {
-                let code = asking::run(&format!("--probe-{way}")).map(|status| status.code());
-                codes.push(code.ok().flatten());
-                std::thread::sleep(std::time::Duration::from_millis(300));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            log::info!("probe-way {way} {begin} {} {codes:?}", super::now_ms());
-        }
-        log::info!("probe-ways done");
-    });
 }
 
 /// Has macOS ask the user, which leads them to System Settings.

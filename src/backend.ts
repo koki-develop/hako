@@ -98,9 +98,7 @@ export type PermissionState = {
 };
 
 export function readPermissions(): Promise<PermissionState[]> {
-  return invoke<PermissionState[]>("read_permissions", {
-    page: `${document.visibilityState} focus ${document.hasFocus()}`,
-  });
+  return invoke<PermissionState[]>("read_permissions");
 }
 
 // The user pressed the switch of the permission: Rust leads them to where they

@@ -32,18 +32,6 @@ pub fn answer_if_asked(arguments: impl Iterator<Item = String>) -> Option<i32> {
                     platform::ask_to_control_apps();
                     0
                 }),
-                "--tell-control-2" => Some(|| {
-                    if platform::probe("cg") == 1 {
-                        platform::control().code()
-                    } else {
-                        control::Control::None.code()
-                    }
-                }),
-                "--probe-trusted" => Some(|| platform::probe("trusted")),
-                "--probe-options" => Some(|| platform::probe("options")),
-                "--probe-cg" => Some(|| platform::probe("cg")),
-                "--probe-tcc" => Some(|| platform::probe("tcc")),
-                "--probe-both" => Some(|| platform::control().code()),
                 finder::TELL => {
                     Some(|| platform::control_finder(false).map_or(1, |told| told.code()))
                 }

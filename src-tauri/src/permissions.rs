@@ -270,14 +270,7 @@ impl Mac for Here {
 /// The permissions the window asks for as they are: what is needed where one is
 /// missing, and all of them on the first start.
 #[tauri::command]
-pub async fn read_permissions(
-    app: AppHandle,
-    window: WebviewWindow,
-    page: Option<String>,
-) -> Result<Vec<State>, String> {
-    static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let number = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    log::info!("probe {number} asked {} {page:?}", now_ms());
+pub async fn read_permissions(app: AppHandle, window: WebviewWindow) -> Result<Vec<State>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let here = Here::new(&app, window.label());
         let needed = if window.label() == LABEL {
@@ -286,11 +279,6 @@ pub async fn read_permissions(
             &Permission::ALL
         };
         look(needed);
-        log::info!(
-            "probe {number} answered {} {:?}",
-            now_ms(),
-            control::known()
-        );
         // The clipboard has to be asked there.
         on_main_thread(&app, move || {
             items::permissions_read(&here.app);
@@ -300,12 +288,6 @@ pub async fn read_permissions(
     .await
     .map_err(|error| error.to_string())?
     .ok_or_else(|| "Hako is quitting".to_owned())
-}
-
-pub(crate) fn now_ms() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis())
 }
 
 /// The user pressed the switch of the permission in the window.
@@ -435,7 +417,6 @@ pub fn record() {
         macos.minor,
         control::start()
     );
-    control::probe();
     finder::start();
     if macos >= ADDED_BY_HAND && !platform::tells_all_apps_from_some() {
         log::error!("macOS cannot tell whether Hako may control all apps or some alone");
