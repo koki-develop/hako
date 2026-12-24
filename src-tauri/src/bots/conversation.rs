@@ -221,14 +221,15 @@ impl Conversation {
     }
 
     /// The first line of the last thing that was said to the user, also of what went
-    /// wrong. Empty when there is none.
-    pub fn last_line(&self) -> String {
-        let last = self.items.iter().rev().find(|item| item.what.is_words());
-        match last.map(|item| &item.what) {
-            Some(What::Answer { text, .. } | What::Printed { text }) => markdown::first_line(text),
-            Some(What::Trouble { error, .. }) => words::trouble(error).into(),
+    /// wrong, among the last ones, `among` in number. Empty when nothing of them is text.
+    pub fn last_line(&self, among: usize) -> String {
+        let last = self.items.iter().rev().filter(|item| item.what.is_words());
+        let mut lines = last.take(among).map(|item| match &item.what {
+            What::Answer { text, .. } | What::Printed { text } => markdown::first_line(text),
+            What::Trouble { error, .. } => words::trouble(error).into(),
             _ => String::new(),
-        }
+        });
+        lines.find(|line| !line.is_empty()).unwrap_or_default()
     }
 
     /// What Claude wrote so far of the answer that is on its way.

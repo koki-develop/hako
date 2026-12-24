@@ -17,7 +17,7 @@ use std::time::Duration;
 use hako_runner::keep;
 use hako_runner::messages::{Ask, Event, Numbered, What, Worker};
 
-use super::{Talks, Told, request, row};
+use super::{Talks, Told, notices, request, row};
 
 /// How long to wait for all to stop. Hako Bots kills what does not within some seconds.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -69,9 +69,10 @@ impl Talks {
                 ..Going::default()
             };
             all.deleting.insert(id.into(), going);
-            if let Some(talk) = all.talks.remove(id) {
-                (self.0.notify)(talk.all_seen(&[]));
-            }
+            // The Hako before can have left one of what it said.
+            let none = || notices::Told::Over(vec![notices::of_words(id)]);
+            let talk = all.talks.remove(id);
+            (self.0.notify)(talk.map_or_else(none, |talk| talk.all_seen(&[])));
             if all.view.shows(id) {
                 all.view.open = None;
             }

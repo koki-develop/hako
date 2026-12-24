@@ -66,18 +66,24 @@ trait Center {
 
 enum Task {
     Ask,
-    /// Shows the one with this ID, if it is still in `new`.
-    Show(String),
+    /// Shows it, if this is still its number in `new`.
+    Show(Notice, u64),
     Remove(Vec<String>),
     RemoveQuestions,
     End(Sender<()>),
 }
 
+/// The numbers of the ones to show, by their IDs, until they are.
+#[derive(Default)]
+struct New {
+    numbers: HashMap<String, u64>,
+    last: u64,
+}
+
 /// Shows and removes notices, one after the other in the order they were told of.
 pub struct Notices {
     tasks: Sender<Task>,
-    /// The ones to show, by their IDs, until they are.
-    new: Arc<Mutex<HashMap<String, Notice>>>,
+    new: Arc<Mutex<New>>,
 }
 
 impl Notices {
@@ -106,22 +112,22 @@ impl Notices {
     }
 
     pub fn tell(&self, told: Told) {
+        // Also while it is told on, which keeps the order.
         let mut new = self.new.lock().unwrap_or_else(PoisonError::into_inner);
-        let task = match told {
+        self.have_done(match told {
             Told::New(notice) => {
-                let id = notice.id.clone();
-                new.insert(id.clone(), notice);
-                Task::Show(id)
+                new.last += 1;
+                let number = new.last;
+                new.numbers.insert(notice.id.clone(), number);
+                Task::Show(notice, number)
             }
             Told::Over(ids) => {
                 for id in &ids {
-                    new.remove(id);
+                    new.numbers.remove(id);
                 }
                 Task::Remove(ids)
             }
-        };
-        drop(new);
-        self.have_done(task);
+        });
     }
 
     /// Hako quits, and nobody can answer a question any more. What was said stays.
@@ -139,11 +145,7 @@ impl Notices {
     }
 }
 
-fn work(
-    center: &impl Center,
-    tasks: impl IntoIterator<Item = Task>,
-    new: &Mutex<HashMap<String, Notice>>,
-) {
+fn work(center: &impl Center, tasks: impl IntoIterator<Item = Task>, new: &Mutex<New>) {
     let remove_questions = || {
         let mut ids = center.all();
         ids.retain(|id| id.starts_with(&format!("{ASKS}/")));
@@ -152,14 +154,16 @@ fn work(
     for task in tasks {
         match task {
             Task::Ask => center.ask(),
-            Task::Show(id) => {
+            Task::Show(notice, number) => {
                 let may_show = center.may_show();
                 // After it, as that takes a moment.
-                let notice = new
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(&id);
-                if let Some(notice) = notice.filter(|_| may_show) {
+                let mut new = new.lock().unwrap_or_else(PoisonError::into_inner);
+                let is_wanted = new.numbers.get(&notice.id) == Some(&number);
+                if is_wanted {
+                    new.numbers.remove(&notice.id);
+                }
+                drop(new);
+                if may_show && is_wanted {
                     center.show(&notice);
                 }
             }
@@ -257,6 +261,19 @@ mod tests {
         }
         assert_eq!(mac.there(), ["4", "5"]);
         assert_eq!(*mac.shown.borrow(), ["1", "2", "3", "4", "5"]);
+    }
+
+    #[test]
+    fn shows_what_came_after_the_user_saw_the_one_before() {
+        let mac = Fake::new(true);
+        let (notices, tasks) = Notices::new();
+        // It gets to all of them only then.
+        notices.tell(new(of_words("a"), "1"));
+        notices.tell(Told::Over(vec![of_words("a")]));
+        notices.tell(new(of_words("a"), "2"));
+        work(&mac, tasks.try_iter(), &notices.new);
+        assert_eq!(mac.there(), ["2"]);
+        assert_eq!(*mac.shown.borrow(), ["2"]);
     }
 
     #[test]
