@@ -104,6 +104,59 @@ pub fn beside(
     }
 }
 
+/// How far a notice is from the bottom of its display, which leaves the text field at
+/// the bottom of a chat free.
+const NOTICE_ABOVE_THE_BOTTOM: f64 = 96.0;
+
+/// How far a notice is from the Dock at least.
+const NOTICE_ABOVE_THE_DOCK: f64 = 24.0;
+
+/// The top-left corner for a notice of that size in points: at the bottom of the display,
+/// in the middle.
+pub fn at_the_bottom(screen: Screen, width: f64, height: f64) -> Point {
+    let Screen { frame, usable } = screen;
+    let bottom = frame.y + frame.height;
+    // A Dock that hides itself still takes a few points, which come to less than the first.
+    let dock = bottom - (usable.y + usable.height);
+    let above = NOTICE_ABOVE_THE_BOTTOM.max(dock + NOTICE_ABOVE_THE_DOCK);
+    Point {
+        x: (frame.x + (frame.width - width) / 2.0).round(),
+        y: (bottom - above - height).round(),
+    }
+}
+
+/// A display as macOS has it, in points from the top left of the primary one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screen {
+    pub frame: Frame,
+    /// What the menu bar and the Dock leave of it.
+    pub usable: Frame,
+}
+
+impl Screen {
+    /// The display a window at `window` is on: the one it covers the most of, and the
+    /// first, which macOS has the primary one be, when it is on none.
+    pub fn of(window: Frame, screens: &[Screen]) -> Option<Screen> {
+        let mut found = screens.first()?;
+        let mut most = 0.0;
+        for screen in screens {
+            let covered = shared(window, screen.frame);
+            if covered > most {
+                (found, most) = (screen, covered);
+            }
+        }
+        Some(*found)
+    }
+}
+
+/// How much two frames have in common, in square points.
+fn shared(one: Frame, other: Frame) -> f64 {
+    let along = |start: f64, length: f64, other_start: f64, other_length: f64| {
+        ((start + length).min(other_start + other_length) - start.max(other_start)).max(0.0)
+    };
+    along(one.x, one.width, other.x, other.width) * along(one.y, one.height, other.y, other.height)
+}
+
 /// The frame of a window or a display, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -496,5 +549,79 @@ mod tests {
     fn does_not_leave_the_display_when_the_other_window_is_low() {
         let position = beside_at(settings_at(100.0, 600.0), &[DISPLAY]);
         assert_eq!(position, Point { x: 836.0, y: 544.0 });
+    }
+
+    /// A display with the menu bar at the top, and a Dock that takes as much of each side.
+    fn screen(frame: Frame, [left, right, bottom]: [f64; 3]) -> Screen {
+        const MENU_BAR: f64 = 33.0;
+        let usable = Frame {
+            x: frame.x + left,
+            y: frame.y + MENU_BAR,
+            width: frame.width - left - right,
+            height: frame.height - MENU_BAR - bottom,
+        };
+        Screen { frame, usable }
+    }
+
+    const PRIMARY: Frame = Frame {
+        x: 0.0,
+        y: 0.0,
+        width: 1470.0,
+        height: 956.0,
+    };
+
+    fn notice(screen: Screen) -> (f64, f64) {
+        let at = at_the_bottom(screen, 150.0, 40.0);
+        // What is left under it.
+        let below = screen.frame.y + screen.frame.height - (at.y + 40.0);
+        (at.x - screen.frame.x, below)
+    }
+
+    #[test]
+    fn a_notice_is_in_the_middle_at_the_bottom_wherever_the_dock_is() {
+        for dock in [
+            [0.0; 3],
+            // It hides itself.
+            [0.0, 0.0, 4.0],
+            [80.0, 0.0, 0.0],
+            [0.0, 80.0, 0.0],
+        ] {
+            assert_eq!(notice(screen(PRIMARY, dock)), (660.0, 96.0), "{dock:?}");
+        }
+    }
+
+    #[test]
+    fn a_notice_is_above_a_tall_dock_and_no_lower_over_a_short_one() {
+        assert_eq!(notice(screen(PRIMARY, [0.0, 0.0, 100.0])), (660.0, 124.0));
+        assert_eq!(notice(screen(PRIMARY, [0.0, 0.0, 72.0])), (660.0, 96.0));
+        assert_eq!(notice(screen(PRIMARY, [0.0, 0.0, 40.0])), (660.0, 96.0));
+    }
+
+    #[test]
+    fn a_notice_is_on_the_display_of_the_launcher() {
+        let primary = screen(PRIMARY, [0.0, 0.0, 80.0]);
+        for (x, y) in [
+            (1470.0, 0.0),
+            (-2560.0, -200.0),
+            (-500.0, -1440.0),
+            (0.0, 956.0),
+        ] {
+            let other = Frame {
+                x,
+                y,
+                width: 2560.0,
+                height: 1440.0,
+            };
+            let other = screen(other, [0.0; 3]);
+            let launcher = Frame {
+                x: x + 905.0,
+                y: y + 360.0,
+                width: 750.0,
+                height: 385.0,
+            };
+            let found = Screen::of(launcher, &[primary, other]);
+            assert_eq!(found, Some(other), "{x} {y}");
+            assert_eq!(notice(other), (1205.0, 96.0), "{x} {y}");
+        }
     }
 }

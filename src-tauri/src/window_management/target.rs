@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::placement::{Frame, Point};
+use crate::placement::{Frame, Point, Screen};
 
 /// Where on its display a window goes. The names are kept and shown by the pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -28,14 +28,6 @@ impl Place {
     ];
 }
 
-/// A display as macOS has it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Screen {
-    pub frame: Frame,
-    /// What the menu bar and the Dock leave of it.
-    pub usable: Frame,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Side {
@@ -48,18 +40,9 @@ pub enum Side {
 const STAGE_LIST: f64 = 150.0;
 
 /// What a window at `window` can take of its display, beside the list of Stage Manager
-/// when that is on a side. Its display is the one it covers the most of, and the first,
-/// which macOS has the primary one be, when it is on none.
+/// when that is on a side.
 pub fn area_for(window: Frame, screens: &[Screen], stage_list: Option<Side>) -> Option<Frame> {
-    let mut found = screens.first()?;
-    let mut most = 0.0;
-    for screen in screens {
-        let covered = shared(window, screen.frame);
-        if covered > most {
-            (found, most) = (screen, covered);
-        }
-    }
-    let mut area = found.usable;
+    let mut area = Screen::of(window, screens)?.usable;
     if let Some(side) = stage_list {
         area.width -= STAGE_LIST;
         if side == Side::Left {
@@ -67,14 +50,6 @@ pub fn area_for(window: Frame, screens: &[Screen], stage_list: Option<Side>) -> 
         }
     }
     Some(area)
-}
-
-/// How much two frames have in common, in square points.
-fn shared(one: Frame, other: Frame) -> f64 {
-    let along = |start: f64, length: f64, other_start: f64, other_length: f64| {
-        ((start + length).min(other_start + other_length) - start.max(other_start)).max(0.0)
-    };
-    along(one.x, one.width, other.x, other.width) * along(one.y, one.height, other.y, other.height)
 }
 
 /// Where the window goes in the area. Of an odd length, the right and the bottom half
@@ -226,6 +201,13 @@ mod tests {
         assert_eq!(area_for(mostly_on_second, &BOTH, None), Some(SECOND.usable));
         assert_eq!(area_for(mostly_on_first, &BOTH, None), Some(FIRST.usable));
         assert_eq!(area_for(as_much_on_both, &BOTH, None), Some(FIRST.usable));
+    }
+
+    /// Far more across the second, but only at the bottom edge of that.
+    #[test]
+    fn what_a_window_covers_is_counted_across_and_down() {
+        let window = frame(1720.0, 600.0, 800.0, 400.0);
+        assert_eq!(area_for(window, &BOTH, None), Some(FIRST.usable));
     }
 
     #[test]
