@@ -335,6 +335,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
       <NothingFound shown={nothing} typed={query} />
+      <p>{`visible=${visible} count=${count} nothing=${nothing} for=${results.query}`}</p>
       {open && (
         <EntryActions
           open={open}

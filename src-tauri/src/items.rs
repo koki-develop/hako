@@ -436,7 +436,47 @@ impl Items {
                 Hit::of(item, !allowed)
             })
             .collect();
+        let state = |reading: &calculation::Reading| match reading {
+            calculation::Reading::Other => "other",
+            calculation::Reading::Unfinished => "unfinished",
+            calculation::Reading::Answer(_) => "answer",
+        };
+        let started = std::time::Instant::now();
         let calculation = calculation::read(query);
+        if !query.is_empty() {
+            log::info!(
+                "calculated {} letters: {} in {} us",
+                query.chars().count(),
+                state(&calculation),
+                started.elapsed().as_micros()
+            );
+            for heavy in [
+                "3.14^3.333",
+                "365991.00011^3.333",
+                "(1+0.0105/365)^1825",
+                "√(√((1+0.0105/365)^1825))",
+                "1000*(1.02^365)^0.5",
+                "√(1.02^365)*√(1.02^365)^(30/365)",
+                "1.05^(1/9973)",
+                "√((1.02^365)^(34/97))+√((1.0105^(-3/366))^(32/4*2))",
+                "((1+0.0105/365)^24)^(1+2/365)/(1+1/3)^-2.575",
+                "√((1.0105^(.75))^(1+7/999))/√((√2^99)^3)",
+                "(1.02^365)^(-22/365)",
+                "√(1+1.0001^3000)",
+                "√√√√√√√√√√√√2",
+                "√√√√√√√√√√√2^0.1234567",
+                "((2^0.123)^0.123)^0.1234",
+                "(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+2^0.1234567890123",
+            ] {
+                let started = std::time::Instant::now();
+                let reading = calculation::read(heavy);
+                log::info!(
+                    "calculated {heavy}: {} in {} us",
+                    state(&reading),
+                    started.elapsed().as_micros()
+                );
+            }
+        }
         let mut last = self.joined();
         query.clone_into(&mut last.query);
         last.found_nothing = hits.is_empty();
