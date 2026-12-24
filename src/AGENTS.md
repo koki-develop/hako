@@ -19,29 +19,30 @@ Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Libra
 
 ## The words Hako shows
 
-For the menu, the dialogs and the messages in `src-tauri/` too.
+For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri/` too. These rules win over the apps named at the end, and over older text of Hako.
 
-- Use the words engineers see in their apps: 作成, 変更, 削除, and not the softer 作る, 変える, 消す, which read as if written for children. Buttons, menu items and descriptions of commands end on such a word: 「名前を変更」, 「スキルを再読み込み」.
-- What macOS itself says in a verb stays one: 開く, 閉じる, 隠す, 取り消す, やり直す, ゴミ箱に入れる. So does 押す, for buttons and keys.
-- One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for how Hako says it already.
-- Say what the screen does not show yet, or nothing: no sentence that explains, and a 「、」 only where the sentence needs it.
-- Someone who sees the screen for the first time can tell what it is about, and what a button will do.
+- Use the words engineers see in their apps: 作成, 変更, 削除, and not the softer 作る, 変える, 消す, which read as if written for children. What names an action ends on such a word: 「名前を変更」, 「スキルを再読み込み」.
+- Verbs macOS itself uses in its menus stay verbs, such as 開く, 閉じる, 隠す, 取り消す, やり直す, 切り替える, 置き換える, 戻す, 書き出す, 読み込む and ゴミ箱に入れる. So does 押す, for buttons and keys.
+- One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for the one Hako has.
+- Someone who sees the screen for the first time can tell what it is about, and what a button will do. Add a sentence only where they could not without it, and a 「、」 only where the sentence needs it.
 
-| Not                             | But                              |
-| ------------------------------- | -------------------------------- |
-| 選ぶ, 見る                      | 選択, 表示                       |
-| 動いている, 止まる              | 実行中, 停止                     |
-| 〜し直す                        | 再〜: 再起動, 再読み込み, 再追加 |
-| 貼り付け                        | ペースト                         |
-| 書き換え (of a file)            | 編集                             |
-| クリア (of a conversation)      | リセット                         |
-| なしにする (a hotkey)           | 解除                             |
-| 記憶 (of a Bot)                 | メモリー                         |
-| つながらない                    | 接続できない                     |
-| 〜がない (what should be there) | 〜が見つからない                 |
-| 〜が起きた                      | 〜が発生した                     |
-| 拡張機能を追加, 削除            | インストール, アンインストール   |
+| Not                        | But                              |
+| -------------------------- | -------------------------------- |
+| 選ぶ, 見る                 | 選択, 表示                       |
+| 動いている, 止まる         | 実行中, 停止                     |
+| 〜し直す                   | 再〜: 再起動, 再読み込み, 再追加 |
+| 貼り付け                   | ペースト                         |
+| 書き換え (of a file)       | 編集                             |
+| クリア (of a conversation) | リセット                         |
+| なしにする (a hotkey)      | 解除                             |
+| 記憶 (of a Bot)            | メモリー                         |
+| つながらない               | 接続できない                     |
+| 更新 (of an app)           | アップデート                     |
+| 拡張機能を追加, 削除       | インストール, アンインストール   |
 
-権限 is what macOS grants Hako. 許可 is to allow: 「Hako を許可」, and the one yes a Bot asks for. Before something is deleted: 「〜を削除しますか？」, 「この操作は取り消せません。」
+- 権限 is what macOS grants Hako. 許可 is to allow: 「Hako を許可」, or a command a Bot asks to run.
+- キャンセル closes a question, 取り消す takes back what was done.
+- What failed: 「〜できませんでした」, 「エラーが発生しました」. What should be there and is not: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
+- Before something is deleted: 「〜を削除しますか？」.
 
-For a word that is not here, look at how apps written in Japanese say it, and not at a translation: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).
+For another word, see how apps written in Japanese, not translated, say it: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).
