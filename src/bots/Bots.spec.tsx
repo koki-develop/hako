@@ -1570,9 +1570,8 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
   expect(dialog()!.textContent).toContain(
-    "会話とメモリーが削除されます。この操作は取り消せません。",
+    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n動いているワーカーも止まります。",
   );
-  expect(dialog()!.textContent).toContain("動いているワーカーも止まります。");
   // Return is for no button, and Escape does not stop the Bot too.
   expect(document.activeElement).toBe(dialog());
   fireEvent.keyDown(dialog()!, { key: "Escape" });
