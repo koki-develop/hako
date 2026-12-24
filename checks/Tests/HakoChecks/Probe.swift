@@ -250,8 +250,21 @@ private func withFirst(
     try StartAtLogin.remove()
     try Permission.control.give()
     defer { for permission in Permission.allCases { try? permission.forget() } }
-    if seesScreen { try Permission.seeScreen.give() } else { try Permission.seeScreen.forget() }
-    try await withHako(["--login"], start: .opened, body)
+    if seesScreen {
+        try Permission.seeScreen.give(asked: false)
+    } else {
+        try Permission.seeScreen.forget()
+    }
+    func before() throws {
+        if seesScreen { try Remembered.forgetAskedAboutPictures() }
+    }
+    try await withHako(["--login"], start: .opened, before: before) { hako in
+        if seesScreen {
+            try await Permission.waitAskingAboutPictures(hako, "macOS asks as Hako starts")
+            try Permission.allowPictures()
+        }
+        try await body(hako)
+    }
 }
 
 private func start(count: Int) async throws -> Hako {
