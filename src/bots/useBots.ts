@@ -27,6 +27,7 @@ import {
   takeOutOfQueue,
 } from "./backend";
 import type { Asked } from "./choosing";
+import { typed, wordsOf } from "./parts";
 import { type Talk, told, withEarlier } from "./talk";
 
 // How long what Claude writes is gathered before it is drawn, in milliseconds: about as
@@ -116,7 +117,13 @@ export function useBots() {
         if (!onlyWrites(news)) draw();
         else timer ??= setTimeout(draw, GATHERED);
       });
-      setNow((now) => ({ ...now, ...known, begun: true }));
+      const written = Object.entries(known.drafts).map(([id, parts]) => [id, wordsOf(parts)]);
+      setNow((now) => ({
+        ...now,
+        ...known,
+        drafts: Object.fromEntries(written),
+        begun: true,
+      }));
       begun = true;
       draw();
       const to = goesTo ?? first;
@@ -205,7 +212,7 @@ export function useBots() {
       const all = { ...now.took, [id]: Math.max(took, now.took[id] ?? 0) };
       return { ...now, drafts, returned: { ...now.returned, [id]: returned }, took: all };
     });
-    void keepDraft(id, text, took !== null && took > 0 ? took : null);
+    void keepDraft(id, typed(text), took !== null && took > 0 ? took : null);
   }, []);
 
   const choose = useCallback((item: string, asked: Asked) => {
@@ -216,9 +223,14 @@ export function useBots() {
   // Each one that was not sent has a number of its own, below those of Rust.
   const refused = useRef(0);
   const say = useCallback(async (id: string, text: string, answers: boolean) => {
-    const said = await sayToBot(id, text, answers).catch(() => false);
+    const parts = typed(text);
+    const said = await sayToBot(id, parts, answers).catch(() => false);
     // It goes back like what a Bot gives back, which Rust does not have.
-    const back = { bot: id, type: "returned", value: { number: --refused.current, text } } as const;
+    const back = {
+      bot: id,
+      type: "returned",
+      value: { number: --refused.current, parts },
+    } as const;
     if (!said) setNow((now) => after(now, back));
   }, []);
 

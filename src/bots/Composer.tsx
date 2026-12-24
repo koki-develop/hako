@@ -19,6 +19,7 @@ import { edit, type Editor } from "./editor";
 import { keepKeyboard } from "./keyboard";
 import { SendMark, StopMark } from "./marks";
 import { Offers } from "./Offers";
+import { wordsOf } from "./parts";
 import { Queue } from "./Queue";
 import { choicesOf } from "./runs";
 import type { Slash } from "./slash";
@@ -198,9 +199,9 @@ export function Composer({
   // Not in the middle of a conversion, which it would break off.
   useEffect(() => {
     if (composing) return;
-    for (const { number, text } of returned) {
+    for (const { number, parts } of returned) {
       took.current = number;
-      editor.current!.putAbove(text);
+      editor.current!.putAbove(wordsOf(parts));
     }
   }, [returned, composing]);
 

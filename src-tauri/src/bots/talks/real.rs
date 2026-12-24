@@ -18,12 +18,14 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use hako_runner::HakoBots;
 use hako_runner::messages::Worker;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::bots::conversation::{Part, What as Shown};
+use crate::bots::conversation::What as Shown;
 use crate::testing::Folder;
 
 const LIMIT: Duration = Duration::from_secs(60);
@@ -245,8 +247,15 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     let tell: Tell = Box::new(move |_, what| {
         let _ = tell.lock().unwrap().send(what);
     });
+    let pictures = Pictures::new(folder.join("attached"));
     let mut hako = Hako {
-        talks: Talks::with(Bots::new(folder.path()), means, tell, Box::new(|_| {})),
+        talks: Talks::with(
+            Bots::new(folder.path()),
+            means,
+            pictures,
+            tell,
+            Box::new(|_| {}),
+        ),
         told,
         bot: bot.into(),
         items: Vec::new(),
@@ -318,7 +327,7 @@ impl Hako {
             Told::Queue(queue) => self.queue = queue,
             Told::Runs(runs) => self.runs = runs,
             Told::Commands | Told::GoTo => {}
-            Told::Returned(back) => self.returned.push(back.text),
+            Told::Returned(back) => self.returned.push(said::text(&back.parts)),
         }
     }
 
@@ -345,13 +354,17 @@ impl Hako {
 
     /// In the place of an answer to what it asks.
     fn reply(&mut self, text: &str) {
-        assert!(self.talks.say(&self.bot, text, true).unwrap());
+        assert!(self.talks.say(&self.bot, &[text.into()], true).unwrap());
         self.state = State::Working;
         self.until_idle();
     }
 
     fn send(&mut self, text: &str) {
-        assert!(self.talks.say(&self.bot, text, false).unwrap());
+        self.send_parts(&[text.into()]);
+    }
+
+    fn send_parts(&mut self, parts: &[Part]) {
+        assert!(self.talks.say(&self.bot, parts, false).unwrap());
         // It is told so too, a moment later.
         self.state = State::Working;
     }
@@ -378,7 +391,7 @@ impl Hako {
         let words = |item: &Item| match &item.what {
             Shown::Said { parts } => match &parts[..] {
                 [Part::Text(text) | Part::Command(text), ..] => text.clone(),
-                other => panic!("{other:?}"),
+                _ => "an image".into(),
             },
             Shown::Told { text } => format!(">> {text}"),
             Shown::Answer { cut: true, .. } => "…".into(),
@@ -1341,4 +1354,127 @@ fn offers_the_commands_and_skills_there_are_also_new_ones() {
     hako.say("/another 0.6.0");
     let question = questions.lock().unwrap().last().unwrap().clone();
     assert!(question.contains("This is another."), "{question}");
+}
+
+/// An image of 30x20 and one of 40x20.
+const IMAGES: [&str; 2] = [
+    "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIUlEQVR4nGP8z0ArwEQzk0eNHjV61OhRo0eNHjWahkYDAKmaASfq+1XNAAAAAElFTkSuQmCC",
+    "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJUlEQVR4nO3NMQEAAAgDoGn/zhpjDxRgkkvDVlaxWCwWi8XiigcuqQEnnWbPLQAAAABJRU5ErkJggg==",
+];
+
+/// What the user said, with the size of each image in the place of its ID, which is
+/// another one after Hako was opened again.
+fn said_in(items: &[Item]) -> Vec<Vec<Part>> {
+    let said = items.iter().filter_map(|item| match &item.what {
+        Shown::Said { parts } => Some(parts.clone()),
+        _ => None,
+    });
+    let mut said: Vec<_> = said.collect();
+    for part in said.iter_mut().flatten() {
+        if let Part::Image(image) = part {
+            image.id = image.width.to_string();
+        }
+    }
+    said
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn images_and_files_are_where_the_user_put_them_for_claude_and_after_hako_quit() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let skill = folder.join("home/.claude/skills/look/SKILL.md");
+    fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    fs::write(skill, "---\ndescription: a\n---\nThis is a skill.").unwrap();
+    let inside = folder.join("日本 語 [1]");
+    fs::create_dir(&inside).unwrap();
+    for name in ["a.log", "b.log", "C#.log"] {
+        fs::write(inside.join(name), format!("this is in {name}")).unwrap();
+    }
+    let file = |path: PathBuf| {
+        Part::File(said::File {
+            path: path.to_str().unwrap().into(),
+        })
+    };
+
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let talks = hako.talks.clone();
+    let image = |which: usize, path: Option<&str>| {
+        let data = BASE64_STANDARD.decode(IMAGES[which]).unwrap();
+        let image = talks.attach(&data, path.map(String::from)).unwrap();
+        Part::Image(image.unwrap())
+    };
+    let last = || questions.lock().unwrap().last().unwrap().clone();
+
+    let mixed = [
+        "一覧、".into(),
+        image(0, None),
+        " は ".into(),
+        image(1, Some("/x/ui [1].png")),
+        " と違う。ログは".into(),
+        file(inside.join("a.log")),
+        file(inside.join("b.log")),
+        "と".into(),
+        file(inside.join("")),
+    ];
+    hako.send_parts(&mixed);
+    hako.until_idle();
+    let question = last();
+    for name in ["a.log", "b.log"] {
+        assert!(question.contains(&format!("this is in {name}")), "{name}");
+    }
+    let order = [
+        "一覧、[画像1]",
+        IMAGES[0],
+        " は [画像: ",
+        IMAGES[1],
+        " と違う。",
+    ];
+    let places: Vec<_> = order.iter().map(|part| question.find(part)).collect();
+    assert!(places.is_sorted() && places[0].is_some(), "{places:?}");
+
+    // Claude Code does not read this one by itself, and Claude is told where it is.
+    hako.send_parts(&["これ ".into(), file(inside.join("C#.log"))]);
+    hako.until_idle();
+    assert!(last().contains("これ [ファイル: ") && last().contains("C#.log"));
+
+    // Of a skill, also right after its name.
+    hako.send_parts(&["/look".into(), image(0, None)]);
+    hako.until_idle();
+    assert!(last().contains("This is a skill."));
+    hako.send_parts(&["/look 0.6.0 ".into(), image(0, None), " を見て".into()]);
+    hako.until_idle();
+    let question = last();
+    assert!(question.contains("This is a skill.") && question.contains("0.6.0 [画像1] を見て"));
+    assert!(matches!(&hako.items.iter().rev().nth(1).unwrap().what,
+        Shown::Said { parts } if matches!(parts[..], [Part::Command(_), _, Part::Image(_), _])));
+
+    // Neither is a command.
+    hako.send_parts(&[image(0, None), "/look".into()]);
+    hako.until_idle();
+    hako.send_parts(&["/x/y は ".into(), image(1, None)]);
+    hako.until_idle();
+    assert_eq!(hako.shown().last().unwrap(), "fine");
+
+    // Read together.
+    hako.busy(&[]);
+    hako.send_parts(&[image(0, None), " ひとつ".into()]);
+    hako.send("ふたつ");
+    hako.send_parts(&["みっつ ".into(), image(1, None)]);
+    hako.until(|hako| hako.queue.len() == 3);
+    hako.talks.read_now(&bot).unwrap();
+    hako.until_idle();
+
+    // Read once the command is done, and Claude Code moves the image behind the text.
+    hako.send(&format!("use Bash {}", json!({"command": "sleep 3"})));
+    hako.until(|hako| hako.shown().last().unwrap() == "step");
+    hako.send_parts(&["途中 ".into(), image(0, None), " 後".into()]);
+    hako.until_idle();
+    assert!(last().contains("途中 [画像1]"));
+
+    let said = said_in(&hako.items);
+    assert_eq!(said.len(), 12);
+    drop(talks);
+    hako.quit();
+    let next = self::hako(&folder, &bot, &claude_code);
+    assert_eq!(said_in(&next.items), said);
 }
