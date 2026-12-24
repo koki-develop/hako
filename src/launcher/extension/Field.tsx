@@ -1,6 +1,7 @@
 import type { KeyboardEvent, RefObject } from "react";
 
 import { Caret } from "../Caret";
+import { SearchInput } from "../SearchInput";
 
 type Props = {
   ref: RefObject<HTMLInputElement | null>;
@@ -19,32 +20,20 @@ type Props = {
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
 };
 
-// The input of an extension, which is all there is to type into on its screen.
+// The input of an extension with its cursor, which is all there is to type into on its screen.
 export function Field({ ref, title, listId, visible, covered, text, ...on }: Props) {
   return (
     <>
-      <input
+      <SearchInput
         ref={ref}
-        className="search"
-        type="text"
-        role="combobox"
-        aria-label={title}
-        aria-autocomplete="list"
-        aria-expanded={visible && listId !== undefined}
-        aria-controls={listId}
-        placeholder={title}
+        label={title}
+        expanded={visible && listId !== undefined}
+        list={listId}
         value={text}
-        onChange={(event) => on.onType(event.target.value)}
+        onType={on.onType}
         onCompositionStart={() => on.onCompose(true)}
         onCompositionEnd={() => on.onCompose(false)}
         onKeyDown={on.onKeyDown}
-        // What the extension lists is searched by typing into this input.
-        // react-doctor-disable-next-line react-doctor/no-autofocus
-        autoFocus
-        spellCheck={false}
-        autoCorrect="off"
-        autoComplete="off"
-        autoCapitalize="off"
       />
       <Caret of={ref} text={text} shown={covered} />
     </>
