@@ -740,9 +740,11 @@ fn runs_with_what_the_settings_say_unless_something_was_chosen() {
             effort: Some("max".into()),
         };
         host.ask(Ask::Choose(chosen));
+        let told = runs(&host);
         host.say(B, "two");
         host.line_with(r#""state":"idle""#);
-        let (model, effort) = asked_as(&asked, "two");
+        assert_eq!(asked_as(&asked, "two"), told, "{settings}");
+        let (model, effort) = told;
         assert!(model.contains("sonnet"), "{model}");
         let fixed = settings["env"]["CLAUDE_CODE_EFFORT_LEVEL"].as_str();
         assert_eq!(effort.as_deref(), Some(fixed.unwrap_or("max")));
@@ -768,6 +770,41 @@ fn runs_with_what_the_settings_say_unless_something_was_chosen() {
         assert_eq!(asked_as(&asked, "five"), expected, "{settings}");
         let all = format!("{:?}", host.catch_up(0).kept);
         assert!(!all.contains("hako-runner-runs"), "{all}");
+    }
+}
+
+/// Claude Code answers out of order, so a choice waits for the one before to be set.
+#[test]
+#[ignore = "needs Claude Code"]
+fn runs_with_the_last_of_many_choices() {
+    let host = Host::new();
+    host.write("home/.claude/settings.json", r#"{"model":"sonnet"}"#);
+    let (start, asked) = real(&host, Session::New(ID.into()));
+    host.ask(Ask::Start(start));
+    let settled = runs(&host);
+    for number in 0..10 {
+        for model in ["opus", "haiku"] {
+            host.ask(Ask::Choose(Choice {
+                model: Some(model.into()),
+                effort: Some("max".into()),
+            }));
+        }
+        host.ask(Ask::Choose(Choice::default()));
+        let said = format!("say {number}");
+        host.say(
+            &format!("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7b0{number}"),
+            &said,
+        );
+        let mut told = None;
+        loop {
+            match host.happens().event {
+                Event::Runs { model, effort } => told = Some((model, effort)),
+                Event::Output { line } if line.contains(r#""state":"idle""#) => break,
+                _ => {}
+            }
+        }
+        assert_eq!(told.as_ref(), Some(&settled));
+        assert_eq!(asked_as(&asked, &said), settled);
     }
 }
 

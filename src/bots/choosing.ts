@@ -1,6 +1,6 @@
 // What the user chose so far of what a Bot asks. Nothing here draws or asks anything.
 
-import type { Choice } from "./backend";
+import type { ChoiceQuestion } from "./backend";
 
 export type Chosen = {
   // The numbers of the options.
@@ -17,9 +17,9 @@ export type Choosing = {
 };
 
 // What the user chose and what from, by which the line of what was not answered goes.
-export type Asked = { questions: Choice[]; choosing: Choosing };
+export type Asked = { questions: ChoiceQuestion[]; choosing: Choosing };
 
-export function begin(questions: Choice[]): Choosing {
+export function begin(questions: ChoiceQuestion[]): Choosing {
   const chosen = questions.map(() => ({ options: [], written: "", writes: false }));
   return { page: 0, chosen };
 }
@@ -38,7 +38,7 @@ function withChosen(choosing: Choosing, now: Chosen): Choosing {
 }
 
 // One that is the only answer leads to the next question. Of several, there may be more.
-export function choose(choosing: Choosing, { several }: Choice, option: number): Choosing {
+export function choose(choosing: Choosing, { several }: ChoiceQuestion, option: number): Choosing {
   const now = choosing.chosen[choosing.page];
   if (!several) return next(withChosen(choosing, { ...now, options: [option], writes: false }));
   const options = now.options.includes(option)
@@ -47,7 +47,7 @@ export function choose(choosing: Choosing, { several }: Choice, option: number):
   return withChosen(choosing, { ...now, options });
 }
 
-export function write(choosing: Choosing, { several }: Choice, written: string): Choosing {
+export function write(choosing: Choosing, { several }: ChoiceQuestion, written: string): Choosing {
   const now = choosing.chosen[choosing.page];
   const writes = written.trim() !== "";
   const options = several || !writes ? now.options : [];
@@ -64,7 +64,7 @@ export function next(choosing: Choosing): Choosing {
   return choosing;
 }
 
-export function answersOf(questions: Choice[], { chosen }: Choosing): string[][] {
+export function answersOf(questions: ChoiceQuestion[], { chosen }: Choosing): string[][] {
   return chosen.map(({ options, written, writes }, at) => [
     ...options.map((option) => questions[at].options[option].label),
     ...(writes ? [written.trim()] : []),

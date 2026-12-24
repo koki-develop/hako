@@ -746,6 +746,45 @@ fn gives_back_what_a_hook_held_back_when_it_is_stopped() {
     assert_eq!(hako.returned, ["one"]);
 }
 
+/// By itself, before the answer goes on.
+#[test]
+#[ignore = "needs Claude Code"]
+fn reads_what_is_left_of_the_queue_once_a_command_is_done() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    settings(
+        &folder,
+        &json!({"permissions": {"allow": ["Bash(sleep 2)"]}}),
+    );
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.send(r#"use Bash {"command":"sleep 2","description":"x"}"#);
+    hako.until(|hako| hako.items.len() == 2);
+    for text in ["text-1", "text-2", "text-3"] {
+        hako.send(text);
+    }
+    hako.until(|hako| hako.queue.len() == 3);
+    hako.talks.take_out(&bot, &hako.queue[1].id, false).unwrap();
+    hako.until_idle();
+    assert_eq!(hako.shown()[1..], ["Done", "text-1", "text-3", "fine"]);
+    assert!(hako.queue.is_empty() && hako.returned.is_empty());
+    assert!(!questions.lock().unwrap().last().unwrap().contains("text-2"));
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn the_queue_waits_while_the_conversation_is_made_shorter() {
+    let (folder, _, _, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say("one");
+    hako.send("/compact");
+    hako.send("two");
+    hako.send("three");
+    hako.until(|hako| hako.queue.len() == 2);
+    hako.until_idle();
+    assert!(hako.queue.is_empty() && hako.returned.is_empty());
+    let shown = hako.shown();
+    assert_eq!(shown[shown.len() - 3..], ["two", "three", "fine"]);
+}
+
 /// Claude Code leaves a command running for it, and says so once that is done.
 #[test]
 #[ignore = "needs Claude Code"]
