@@ -70,9 +70,9 @@ pub mod imp {
     /// WebKit takes a page that nobody has seen yet for one in the background: within
     /// seconds its process comes after every other one, so that on a busy Mac it does
     /// not run at all, and then macOS stops it. A page that shows once it is ready would
-    /// never show. While WebKit waits for the answer of a script, it runs the page as one
-    /// in sight, and the script here answers when it is let go. WebKit does so from
-    /// macOS 13.3 on.
+    /// never show. While WebKit waits for the answer of a script, the process of the page
+    /// has the priority of one in sight and is not stopped, and the script here answers
+    /// when it is let go. WebKit does so from macOS 13.3 on.
     ///
     /// It has to be let go: until then macOS never stops the page, also when nobody
     /// sees it.

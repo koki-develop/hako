@@ -317,7 +317,7 @@ objc2-user-notifications = { version = "=0.3.2", default-features = false, featu
   "block2",
 ], optional = true }
 
-# What only the tests on macOS draw and press keys with.
+# What only the tests on macOS draw, press keys and load pages with.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSColor",
@@ -325,6 +325,10 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
 ] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
   "CGRemoteOperation",
+] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = [
+  "WKNavigation",
+  "WKWebViewConfiguration",
 ] }
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to
