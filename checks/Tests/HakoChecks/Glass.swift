@@ -324,7 +324,7 @@ private func checkKeys(_ picture: Picture, _ hako: Hako, _ look: MacLook) throws
     let body = try body(of: hako)
     let keys = Accessibility.keys(in: hako)
     try check(
-        keys.count == 2 && keys[0].name.hasPrefix("開く") && keys[1].name.hasPrefix("アクション"),
+        keys.map(\.name) == ["開く リターン", "アクション コマンド K"],
         "the bottom says what Enter and Command+K do (it says: \(keys.map(\.name)))")
     // The left of the bottom has no letters.
     let background = CGRect(x: body.minX + 40, y: body.maxY - 26, width: 100, height: 14)
