@@ -346,7 +346,7 @@ impl Talks {
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
             talk.give(ask);
-            if talk.busy {
+            if talk.busy && talk.waiting.is_any_next() {
                 let line = waiting::read_now(&asked);
                 ask(Ask::Send { line });
             }

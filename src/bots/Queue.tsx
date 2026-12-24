@@ -55,7 +55,11 @@ export function Queue({ queue, selected, onSelect, onLeave, onNow, onBack, onDro
     } else if (event.key === "Enter") {
       if (!event.repeat) onBack(id);
     } else if (event.key === "Backspace" || event.key === "Delete") {
-      if (!event.repeat) onDrop(id);
+      if (event.repeat) return;
+      // It is there until Claude Code gave it back, and the next press is for another one.
+      const next = queue[at + 1] ?? queue[at - 1];
+      if (next) onSelect(next.id);
+      onDrop(id);
     } else {
       return;
     }
