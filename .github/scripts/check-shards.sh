@@ -9,7 +9,7 @@
 # (swift-stand-ins.sh), so it runs anywhere.
 #
 # Then it checks that record-times.sh reads the times of the tests from what
-# check-app.sh wrote.
+# check-app.sh wrote, in the runs that checked what is on main.
 #
 # usage: check-shards.sh
 set -euo pipefail
@@ -33,13 +33,31 @@ fail() {
 
 # shellcheck source=.github/scripts/swift-stand-ins.sh
 source "$root/.github/scripts/swift-stand-ins.sh"
-# What GitHub answers is in a file for each path, with its query left out. It ends
-# in .answer, as a path can go on from another one.
+# Answers `gh api` with the file of the request, through the --jq it was given.
+# The file has the name of the path in $WORKDIR/github, with .json after it, as a
+# path can go on from another one. As GitHub does, it gives the runs of the commit
+# asked for, those that passed when asked for them, and the jobs of the last
+# attempt unless asked for all.
 cat >"$workdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-answer="$WORKDIR/github/${2%%\?*}.answer"
-if [[ "${3:-}" == --jq ]]; then jq -r "$4" "$answer"; else cat "$answer"; fi
+path="${2#'repos/{owner}/{repo}/'}"
+query="${path#"${path%%\?*}"}&"
+answer="$WORKDIR/github/${path%%\?*}"
+if [[ "$path" == */logs ]]; then exec cat "$answer"; fi
+case "$path" in
+actions/runs\?*)
+  head="${query#*head_sha=}"
+  if [[ "$query" == *status=success* ]]; then conclusion=success; else conclusion=; fi
+  jq --arg head "${head%%&*}" --arg conclusion "$conclusion" \
+    '.workflow_runs |= map(select(.head_sha == $head and ($conclusion == "" or .conclusion == $conclusion)))' "$answer.json"
+  ;;
+*/jobs*)
+  if [[ "$query" == *filter=all* ]]; then all=true; else all=false; fi
+  jq --argjson all "$all" '(.jobs | map(.run_attempt) | max) as $last | .jobs |= map(select($all or .run_attempt == $last))' "$answer.json"
+  ;;
+*) cat "$answer.json" ;;
+esac | jq -r "$4"
 GH
 chmod +x "$workdir/bin/gh"
 
@@ -165,85 +183,136 @@ if check_app 1 1; then fail "a Mac passes when no Mac takes one of the tests"; f
 rm "$workdir/bin/jq"
 hash -r
 
-# Six runs of main, the newest first, each checked by two Macs, and between them
-# one that skipped the checks of the app, and one from before the times
-# were written. "gone" ran in all but the newest, and "new" in the newest two.
-github="$workdir/github/repos/{owner}/{repo}/actions"
-mkdir -p "$github/runs" "$github/jobs" "$github"/workflows/{ci,daily,release}.yml
-add_run() {
-  local run="$1" conclusion="$2" shard
-  mkdir -p "$github/runs/$run"
-  jq -n --argjson run "$run" --arg conclusion "$conclusion" '{jobs: [
-    {id: ($run * 10), name: "verify / check-update", conclusion: "success"},
-    ({id: ($run * 10 + 1), name: "verify / check (1/2)"}, {id: ($run * 10 + 2), name: "verify / check (2/2)"} | .conclusion = $conclusion)
-  ]}' >"$github/runs/$run/jobs.answer"
-  for shard in 0 1 2; do
-    mkdir -p "$github/jobs/$run$shard"
-    echo "2026-12-23T01:45:16.1162150Z took 999.0 HakoChecks.Checks/Update/byItself()" >"$github/jobs/$run$shard/logs.answer"
-  done
-}
-write_logs() {
-  local run="$1" shard
-  shift
-  printf 'HakoChecks.Checks/%s()\n' "$@" >"$workdir/tests"
-  for shard in 1 2; do
-    check_app "$shard" 2 || fail "shard $shard of 2 fails"
-    sed 's/^/2026-12-23T01:45:16.1162150Z /' "$workdir/output" >"$github/jobs/$run$shard/logs.answer"
-  done
-}
-add_run 8 success
-TOOK=30.4 write_logs 8 Shared/a IconStyle/style Shared/new
-add_run 7 skipped
-add_run 6 success
-TOOK=10 write_logs 6 Shared/a IconStyle/style Shared/gone Shared/new
-add_run 5 success
-TOOK=0.000118 write_logs 5 Shared/a IconStyle/style Shared/gone
-add_run 4 success
-echo "2026-12-23T01:45:16.1162150Z ok: the log of a run before the times" | tee "$github/jobs/41/logs.answer" >"$github/jobs/42/logs.answer"
-add_run 3 success
-TOOK=50 write_logs 3 Shared/a IconStyle/style Shared/gone
-add_run 2 success
-TOOK=40 write_logs 2 Shared/a IconStyle/style Shared/gone
-add_run 1 success
-TOOK=900 write_logs 1 Shared/a IconStyle/style Shared/gone
+github="$workdir/github"
+mkdir -p "$github"/{actions,git/commits}
 
-# The runs are of the three workflows in turn, so the newest five are found only
-# by when each started.
-list_runs() {
-  local workflows=(ci daily release) turn
-  for turn in 0 1 2; do
-    printf '%s\n' "$@" | jq -n --argjson turn "$turn" '{workflow_runs: [
-      inputs | select(. % 3 == $turn) | {id: ., created_at: "2026-12-23T0\(.):00:00Z"}
-    ]}' >"$github/workflows/${workflows[turn]}.yml/runs.answer"
-  done
+# usage: commit <commit> <its files> [<the last commit of the pull request merged as it>]
+# Each is newer on main than those before it.
+commit() {
+  jq -n --arg sha "$1" --arg tree "$2" '{$sha, commit: {tree: {sha: $tree}}}' >>"$workdir/commits"
+  jq -s reverse "$workdir/commits" >"$github/commits.json"
+  mkdir -p "$github/commits/$1"
+  jq -n --arg head "${3:-}" '[{head: {sha: $head}} | select($head != "")]' >"$github/commits/$1/pulls.json"
 }
+
+# usage: run <id> <commit it is of> <commit it checked> <the files of that> [<its conclusion>]
+# One with a higher number started later.
+run() {
+  jq -n --argjson id "$1" --arg head "$2" --arg checked "$3" --arg conclusion "${5:-success}" '{
+    $id, head_sha: $head, $conclusion, html_url: "https://github.com/run/\($id)",
+    referenced_workflows: ["_app.yml", "_verify.yml"] | map({path: "koki-develop/hako/.github/workflows/\(.)@\($checked)", sha: $checked})
+  }' >>"$workdir/runs"
+  jq -s '{workflow_runs: sort_by(-.id)}' "$workdir/runs" >"$github/actions/runs.json"
+  jq -n --arg tree "$4" '{tree: {sha: $tree}}' >"$github/git/commits/$3.json"
+}
+
+# Has two Macs check the app in an attempt of a run, and write that each of the
+# tests took the seconds given.
+#
+# usage: attempt <run> <attempt> <conclusion on each Mac> <seconds> <tests>...
+attempt() {
+  local run="$1" number="$2" conclusion="$3" seconds="$4" shard log
+  shift 4
+  mkdir -p "$github/actions/runs/$run"
+  for shard in 0 1 2; do
+    jq -n --arg id "$run-$number-$shard" --argjson attempt "$number" --arg shard "$shard" --arg conclusion "$conclusion" '{
+      $id, run_attempt: $attempt,
+      name: (if $shard == "0" then "verify / check-update" else "verify / check (\($shard)/2)" end),
+      conclusion: ("success \($conclusion)" / " ")[$shard | tonumber]
+    }' >>"$workdir/jobs-$run"
+    log="$github/actions/jobs/$run-$number-$shard/logs"
+    mkdir -p "$(dirname "$log")"
+    if ((shard == 0)); then
+      echo "took 999.0 HakoChecks.Checks/Update/byItself()"
+    else
+      printf 'HakoChecks.Checks/%s()\n' "$@" >"$workdir/tests"
+      TOOK="$seconds" check_app "$shard" 2 || fail "shard $shard of 2 fails"
+      cat "$workdir/output"
+    fi | sed 's/^/2026-12-23T01:45:16.1162150Z /' >"$log"
+  done
+  jq -s '{jobs: .}' "$workdir/jobs-$run" >"$github/actions/runs/$run/jobs.json"
+}
+
 record_times() {
   "$scripts/record-times.sh" >"$workdir/output" 2>&1
 }
 
-list_runs 8 7 6 5 4 3 2 1
-record_times || fail "the times are not recorded"
-diff - "$times" >"$workdir/output" <<'JSON' || fail "the times recorded are not those of the runs (< is to be, > is)"
+# Main, from its oldest commit here to its newest, which adds "new" and has
+# "gone" no more.
+commit c1 files-1
+run 10 c1 c1 files-1
+attempt 10 1 "success success" 900 Shared/a IconStyle/style Shared/gone
+# A pull request in which a Mac failed at the icon style, after its other tests,
+# and passed when it was run again.
+commit c2 files-2 head-2
+run 20 head-2 merge-20 files-2
+attempt 20 1 "success failure" 900 Shared/a IconStyle/style Shared/gone
+attempt 20 2 "success success" 0.000118 Shared/a IconStyle/style Shared/gone
+# Its times are not written, as in the runs before there were any.
+commit c3 files-3
+run 30 c3 c3 files-3
+attempt 30 1 "success success" 900 Shared/a IconStyle/style Shared/gone
+echo "2026-12-23T01:45:16.1162150Z ok: a log without times" | tee "$github"/actions/jobs/30-1-{1,2}/logs >/dev/null
+# A pull request that was checked before main moved on too, and failed once. Main
+# checked it again only the next morning, when the run of the next one was over.
+commit c4 files-4 head-4
+run 40 head-4 merge-40 files-other
+attempt 40 1 "success success" 900 Shared/a IconStyle/style Shared/gone
+run 41 head-4 merge-41 files-4 failure
+attempt 41 1 "success failure" 900 Shared/a IconStyle/style Shared/gone
+run 42 head-4 merge-42 files-4
+attempt 42 1 "success success" 40 Shared/a IconStyle/style Shared/gone
+run 43 c4 c4 files-4
+attempt 43 1 "skipped skipped" 900 Shared/a IconStyle/style Shared/gone
+run 60 c4 c4 files-4
+attempt 60 1 "success success" 50 Shared/a IconStyle/style Shared/gone
+commit c5 files-5 head-5
+run 50 head-5 merge-50 files-5
+attempt 50 1 "success success" 30.4 Shared/a IconStyle/style Shared/new
+run 51 c5 c5 files-5
+attempt 51 1 "success success" 10 Shared/a IconStyle/style Shared/new
+
+# Checks which runs the times are of, and the times.
+expect_times() {
+  record_times || fail "the times are not recorded $1"
+  grep -o 'https://.*' "$workdir/output" >"$workdir/used"
+  printf 'https://github.com/run/%s\n' 51 50 60 42 20 | diff - "$workdir/used" >"$workdir/output" ||
+    fail "the times are not those of the runs they are to be of $1 (< is to be, > is)"
+  diff - "$times" >"$workdir/output" <<'JSON' || fail "the times recorded are not those of the runs $1 (< is to be, > is)"
 {
   "HakoChecks.Checks/IconStyle/style()": 30,
   "HakoChecks.Checks/Shared/a()": 30,
   "HakoChecks.Checks/Shared/new()": 20
 }
 JSON
+}
+expect_times "from what check-app.sh writes"
 
-# Without five runs that have times, or a log, the times stay as they are.
+# What the tests say can be around the times and between them, and the times in
+# another order.
+for log in "$github"/actions/jobs/*-[12]/logs; do
+  sed '1!G;h;$!d' "$log" | sed 'p;s/ .*/ ok: Hako took over from an older one/;p;s/ .*/ ✔ Test start() passed after 14.120 seconds./' >"$workdir/streamed"
+  mv "$workdir/streamed" "$log"
+done
+rm "$times"
+expect_times "from a log with more in it"
+
+# Without five runs that have times, or without an answer of GitHub, the times
+# stay as they are.
 cp "$times" "$workdir/good.json"
-list_runs 8 7 6 5 4 3
-if record_times; then fail "the times are recorded from four runs"; fi
-cmp -s "$times" "$workdir/good.json" || fail "the times changed without enough runs"
-list_runs 8 7 6 5 4 3 2 1
-mv "$github/jobs/32/logs.answer" "$workdir/kept"
-if record_times; then fail "the times are recorded without one of the logs"; fi
-cmp -s "$times" "$workdir/good.json" || fail "the times changed without one of the logs"
-mv "$workdir/kept" "$github/jobs/32/logs.answer"
-# The other two have five runs with times without it.
-rm "$github/workflows/daily.yml/runs.answer"
-if record_times; then fail "the times are recorded without the runs of a workflow"; fi
-cmp -s "$times" "$workdir/good.json" || fail "the times changed without the runs of a workflow"
+expect_kept() {
+  if record_times; then fail "the times are recorded $1"; fi
+  cmp -s "$times" "$workdir/good.json" || fail "the times changed $1"
+}
+jq '.[:-2]' "$github/commits.json" >"$workdir/fewer"
+mv "$github/commits.json" "$workdir/kept"
+mv "$workdir/fewer" "$github/commits.json"
+expect_kept "from four runs"
+mv "$workdir/kept" "$github/commits.json"
+for missing in commits.json commits/c4/pulls.json actions/runs.json git/commits/merge-40.json actions/runs/42/jobs.json actions/jobs/20-2-2/logs; do
+  mv "$github/$missing" "$workdir/kept"
+  expect_kept "without $missing"
+  mv "$workdir/kept" "$github/$missing"
+done
 
 echo "ok: the Macs that share the checks of the app run each test once, and their times are recorded"
