@@ -1059,6 +1059,19 @@ test("pastes an answer no more once the user does something else before", async 
   }
 });
 
+test("goes on pasting an answer while the keys that asked for it are held", async () => {
+  calculate("128*30");
+  taking = () => new Promise(() => {});
+  await start();
+  await type("128*30");
+
+  press({ key: "Enter", metaKey: true });
+  press({ key: "Enter", metaKey: true, repeat: true });
+
+  expect(taken()).toHaveLength(1);
+  expect(callsOf("stop_taking")).toEqual([]);
+});
+
 test("copies an answer whatever is pressed before Enter is up, as Command+V can be", async () => {
   calculate("128*30");
   taking = () => new Promise(() => {});
@@ -1191,6 +1204,19 @@ test("hides the launcher on Escape while apps are listed", async () => {
 
   expect(callsOf("hide_launcher")).toHaveLength(1);
   expect(callsOf("run_item")).toEqual([]);
+});
+
+test("keeps the keys it does something with from the input", async () => {
+  await start();
+
+  for (const key of [
+    { key: "Escape" },
+    { key: "Enter" },
+    { key: "Enter", repeat: true },
+    { key: "k", metaKey: true },
+  ]) {
+    expect(press(key)).toBe(false);
+  }
 });
 
 test.each([
@@ -2000,6 +2026,19 @@ test("does not say it is ready while a kind of item is not listed yet", async ()
   expect(callsOf("launcher_ready")).toHaveLength(1);
 });
 
+test("does not say it is ready with the list of what is typed already", async () => {
+  complete = false;
+  await start();
+  complete = true;
+  await type("n");
+  await loadIcons();
+  expect(callsOf("launcher_ready")).toEqual([]);
+
+  await type("");
+  await loadIcons();
+  expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
 test("says it is ready with nothing to list", async () => {
   answer = () => [];
   await start();
@@ -2303,6 +2342,17 @@ test("opens no app and moves nothing by the keys pressed before the actions are 
   await act(async () => list(["quit"]));
   expect(callsOf("item_actions").map((call) => call.args)).toEqual([{ id: numbers.id }]);
   expect(menuItems()).toEqual(["開く ↵", "終了"]);
+});
+
+test("keeps the keys pressed before the actions are there from the input", async () => {
+  actions = () => new Promise(() => {});
+  await start();
+  await pressCommandK();
+
+  for (const key of [{ key: "ArrowDown" }, { key: "Enter" }, COMMAND_K]) {
+    expect(press(key)).toBe(false);
+  }
+  expect(press({ key: "a" })).toBe(true);
 });
 
 test("does an action by the keys that come with them", async () => {
