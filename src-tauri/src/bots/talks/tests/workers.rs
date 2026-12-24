@@ -971,6 +971,43 @@ fn a_worker_goes_on_once_the_user_signed_in_for_it() {
     }
 }
 
+/// What was said to it, or waited in its queue, also when the user does not press the button.
+#[test]
+fn a_worker_that_waits_for_the_user_to_sign_in_gets_all_that_waits_once() {
+    for types in [false, true] {
+        let (hako, hear) = running();
+        hako.open_worker();
+        hako.catches_up(&hear, vec![]);
+        hako.of_worker(&hear, 10, Event::Started);
+        hako.is(&hear, 11, RUNNING);
+        let say = |text: &str| hako.talks.say(&hako.worker(), &[text.into()], false);
+        assert!(say("待つ").unwrap());
+        hako.of_worker(&hear, 12, cut_off());
+        // Its Bot told it something.
+        hako.of_worker(&hear, 13, Event::Started);
+        hako.is(&hear, 14, RUNNING);
+        hako.says(&hear, 15, SIGNED_OUT);
+        hako.is(&hear, 16, IDLE);
+        hako.settle(&hear);
+        if types {
+            assert!(say("打つ").unwrap());
+        } else {
+            hako.talks.go_on(&hako.worker()).unwrap();
+            let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
+            signs_in.send(true).unwrap();
+        }
+        hako.make_way(&hear, &hako.worker());
+        let next = if types { "打つ" } else { "続けて" };
+        let asked = hako.asked_of_worker();
+        let is_of =
+            |ask: &Ask, text: &str| matches!(ask, Ask::Send { line } if line.contains(text));
+        for text in ["待つ", next] {
+            let times = asked.iter().filter(|ask| is_of(ask, text)).count();
+            assert_eq!(times, 1, "{text}: {asked:?}");
+        }
+    }
+}
+
 #[test]
 fn one_that_broke_off_goes_on_only_when_the_user_wants_that_one_to() {
     let is_broken = |hako: &Outside, id: &str| {

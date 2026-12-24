@@ -660,12 +660,7 @@ impl Talks {
             } else {
                 Vec::new()
             };
-            // On macOS, one that runs goes on for half a minute with what it read of the
-            // Keychain last. A command that it left running would stop with it.
-            if talk.is_running() && !talk.background {
-                ask(Ask::StopOne);
-                talk.makes_way = true;
-            }
+            talk.make_way(ask);
             talk.give(&self.0.pictures, ask);
             changes
         });
@@ -740,6 +735,9 @@ impl Talks {
             } else {
                 Vec::new()
             };
+            if talk.is_signed_out(talk.conversation.as_ref()) {
+                talk.make_way(ask);
+            }
             let waits = talk.is_at_work() && answered.is_empty();
             let changes = if talk.waiting.say(&said, parts.to_vec(), waits) {
                 talk.says(&said, parts)
@@ -1718,6 +1716,16 @@ impl Talk {
         !self.is_at_work() && trouble.is_some_and(Trouble::is_signed_out)
     }
 
+    /// Has the Claude Code of one that waits for the user to sign in stop, for the next one
+    /// to get what waits. On macOS, one that runs goes on for half a minute with what it
+    /// read of the Keychain last. A command that it left running would stop with it.
+    fn make_way(&mut self, ask: &dyn Fn(Ask)) {
+        if self.is_running() && !self.background {
+            ask(Ask::StopOne);
+            self.makes_way = true;
+        }
+    }
+
     /// Gives Claude Code what it does not have yet, when there is one.
     fn give(&mut self, pictures: &Pictures, ask: &dyn Fn(Ask)) {
         if self.stage == Stage::On && !self.makes_way {
@@ -1754,10 +1762,12 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
-        self.makes_way = false;
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
+        if mem::take(&mut self.makes_way) {
+            self.waiting.go_on();
+        }
         let mut unread = self.never_began(None);
         if self.is_over() {
             unread.extend(self.end());

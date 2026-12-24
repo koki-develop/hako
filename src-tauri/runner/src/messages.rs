@@ -78,7 +78,7 @@ pub enum Ask {
     Forget { through: u64 },
     /// With a Bot, its workers stop too, whether the Bot itself runs or not.
     Stop,
-    /// The workers of a Bot go on.
+    /// Only this one: the workers of a Bot go on.
     StopOne,
 }
 
