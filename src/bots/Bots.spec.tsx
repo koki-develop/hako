@@ -813,6 +813,8 @@ test("takes an answer from the keyboard, but not with Return alone", async () =>
   expect(document.activeElement).toBe(pressed("拒否"));
   fireEvent.keyDown(pressed("拒否"), { key: "Escape" });
   expect(document.activeElement).toBe(box());
+  // Only back to the box, where Escape stops the Bot.
+  expect(callsOf("stop_bot")).toEqual([]);
   fireEvent.keyDown(box(), { key: "ArrowUp" });
   fireEvent.keyDown(pressed("許可"), { key: "ArrowLeft" });
   fireEvent.click(pressed("拒否"));
