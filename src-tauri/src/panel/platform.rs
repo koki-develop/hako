@@ -29,7 +29,7 @@ mod imp {
     };
     use tauri::WebviewWindow;
 
-    use crate::panel::{Left, Owner, Panel, keeps_from_the_menu, left_by_click};
+    use crate::panel::{Left, Owner, Panel, can_have_keyboard, keeps_from_the_menu, left_by_click};
     use crate::placement::Frame;
     use crate::system::listed;
 
@@ -50,7 +50,7 @@ mod imp {
             /// A window without a title bar takes no keyboard by itself.
             #[unsafe(method(canBecomeKeyWindow))]
             fn can_become_key_window(&self) -> bool {
-                self.ivars().takes_keyboard
+                can_have_keyboard(self.ivars().takes_keyboard, self.alphaValue())
             }
 
             /// The main window is the one the user works in, which a panel
@@ -123,29 +123,16 @@ mod imp {
     }
 
     impl Panel {
-        /// Makes the panel and moves what the window shows into it. `left` is
-        /// called on the main thread each time the user leaves the panel, and
-        /// with how: when it loses the keyboard, and when they click away from it.
-        /// A click on the app in front does not take the keyboard, as that app is
-        /// in front already, so it is heard of on its own.
-        pub fn move_in(
-            self,
-            window: &WebviewWindow,
-            left: impl Fn(Left) + 'static,
-        ) -> Result<(), String> {
+        /// Makes the panel with nothing in it. `left` is called on the main thread
+        /// each time the user leaves the panel, and with how: when it loses the
+        /// keyboard, and when they click away from it. A click on the app in front
+        /// does not take the keyboard, as that app is in front already, so it is
+        /// heard of on its own.
+        pub fn make_empty(self, left: impl Fn(Left) + 'static) -> Result<(), String> {
             let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
             if MADE.with_borrow(|all| all.contains_key(self.label)) {
                 return Err(format!("the {} has its panel already", self.label));
             }
-            let pointer = window.ns_window().map_err(|error| error.to_string())?;
-            // SAFETY: Tauri hands out the NSWindow it made, which stays
-            // until Hako quits; retaining it keeps it for as long as it is used here.
-            let tauris = unsafe { Retained::retain(pointer.cast::<NSWindow>()) }
-                .ok_or_else(|| format!("the {} has no NSWindow", self.label))?;
-            let content = tauris
-                .contentView()
-                .ok_or_else(|| format!("the window of the {} has no content view", self.label))?;
-
             let panel = KeyPanel::alloc(mtm).set_ivars(Ivars {
                 takes_keyboard: self.takes_keyboard,
             });
@@ -154,7 +141,7 @@ mod imp {
             let panel: Retained<KeyPanel> = unsafe {
                 msg_send![
                     super(panel),
-                    initWithContentRect: tauris.frame(),
+                    initWithContentRect: NSRect::ZERO,
                     styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
                     backing: NSBackingStoreType::Buffered,
                     defer: false,
@@ -176,14 +163,7 @@ mod imp {
             panel.setBackgroundColor(Some(&NSColor::clearColor()));
             panel.setHasShadow(true);
             panel.setAcceptsMouseMovedEvents(true);
-            panel.setTitle(&tauris.title());
             panel.setIdentifier(Some(&NSString::from_str(self.label)));
-
-            let responder = tauris.firstResponder();
-            // Tauri counts on its window having a content view.
-            tauris.setContentView(Some(&NSView::new(mtm)));
-            panel.setContentView(Some(&content));
-            panel.makeFirstResponder(responder.as_deref());
 
             let left: Rc<dyn Fn(Left)> = Rc::new(left);
             let lost = Rc::clone(&left);
@@ -210,6 +190,35 @@ mod imp {
             };
             MADE.with_borrow_mut(|all| all.insert(self.label, Rc::new(made)));
             Ok(())
+        }
+
+        /// Makes the panel, where the window is and as large, and moves what the
+        /// window shows into it. `left` is called as [`Panel::make_empty`] says.
+        pub fn move_in(
+            self,
+            window: &WebviewWindow,
+            left: impl Fn(Left) + 'static,
+        ) -> Result<(), String> {
+            let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+            let pointer = window.ns_window().map_err(|error| error.to_string())?;
+            // SAFETY: Tauri hands out the NSWindow it made, which stays
+            // until Hako quits; retaining it keeps it for as long as it is used here.
+            let tauris = unsafe { Retained::retain(pointer.cast::<NSWindow>()) }
+                .ok_or_else(|| format!("the {} has no NSWindow", self.label))?;
+            let content = tauris
+                .contentView()
+                .ok_or_else(|| format!("the window of the {} has no content view", self.label))?;
+            self.make_empty(left)?;
+            self.with(|made| {
+                let panel = &made.panel;
+                panel.setFrame_display(tauris.frame(), false);
+                panel.setTitle(&tauris.title());
+                let responder = tauris.firstResponder();
+                // Tauri counts on its window having a content view.
+                tauris.setContentView(Some(&NSView::new(mtm)));
+                panel.setContentView(Some(&content));
+                panel.makeFirstResponder(responder.as_deref());
+            })
         }
 
         /// What `f` calls may come back here, as hiding the panel does.
@@ -295,6 +304,7 @@ mod imp {
         pub fn show(self) -> Result<(), String> {
             self.with(|made| {
                 made.panel.setIgnoresMouseEvents(false);
+                // In sight first: out of sight it can have no keyboard.
                 made.panel.setAlphaValue(1.0);
                 made.panel.makeKeyAndOrderFront(None);
                 let mut clicks = made.clicks.borrow_mut();

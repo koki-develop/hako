@@ -52,8 +52,9 @@ pub struct Pressed {
     pub over: bool,
     /// Whether the window with the permissions is open.
     pub asking: bool,
-    /// Whether the user sees the launcher with its items, and the page is not turning.
-    pub at_the_items: bool,
+    /// Whether the user sees the launcher with an input to paste into, and the page is not
+    /// turning.
+    pub at_an_input: bool,
 }
 
 pub fn way(pressed: Pressed) -> Way {
@@ -64,7 +65,7 @@ pub fn way(pressed: Pressed) -> Way {
         Pressed { over: true, .. } => Way::Close,
         Pressed { asking: true, .. } => Way::AfterPermissions,
         Pressed {
-            at_the_items: true, ..
+            at_an_input: true, ..
         } => Way::Over,
         Pressed { .. } => Way::InTheLauncher,
     }
@@ -146,19 +147,19 @@ mod tests {
         permitted: true,
         over: false,
         asking: false,
-        at_the_items: true,
+        at_an_input: true,
     };
 
     #[test]
-    fn opens_over_the_items_the_user_sees() {
+    fn opens_over_the_input_the_user_sees() {
         assert_eq!(way(SEEN), Way::Over);
     }
 
     #[test]
-    fn shows_in_the_launcher_when_its_items_are_not_what_the_user_sees() {
-        // Hidden, starting, turning, or with another screen.
+    fn shows_in_the_launcher_when_the_user_sees_no_input_there() {
+        // Hidden, starting, turning, or uninstalling an app.
         let pressed = Pressed {
-            at_the_items: false,
+            at_an_input: false,
             ..SEEN
         };
         assert_eq!(way(pressed), Way::InTheLauncher);
@@ -172,7 +173,7 @@ mod tests {
 
     #[test]
     fn asks_for_the_permissions_before_anything_else() {
-        for (over, asking, at_the_items) in [
+        for (over, asking, at_an_input) in [
             (true, false, true),
             (false, true, true),
             (false, false, false),
@@ -181,7 +182,7 @@ mod tests {
                 permitted: false,
                 over,
                 asking,
-                at_the_items,
+                at_an_input,
             };
             assert_eq!(way(pressed), Way::Ask);
         }
