@@ -574,7 +574,8 @@ fn runs(line: &str) -> Option<Runs> {
 pub struct Model {
     /// What it is called in the settings, such as `opus`. One is `default`.
     pub value: String,
-    #[serde(rename(deserialize = "resolvedModel"))]
+    /// The same as `value` when Claude Code does not say.
+    #[serde(rename(deserialize = "resolvedModel"), default)]
     pub id: String,
     #[serde(rename(deserialize = "displayName"))]
     pub name: String,
@@ -598,7 +599,11 @@ pub fn models(line: &str) -> Vec<Model> {
         models: Vec<Model>,
     }
     let models = read::<Line>(line).map(|line| line.response.response.models);
-    models.unwrap_or_default()
+    let mut models = models.unwrap_or_default();
+    for model in models.iter_mut().filter(|model| model.id.is_empty()) {
+        model.id.clone_from(&model.value);
+    }
+    models
 }
 
 /// The question that a line answers, by its ID.

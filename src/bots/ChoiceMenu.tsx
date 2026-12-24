@@ -58,6 +58,8 @@ export function ChoiceMenu({ label, choices, onChoose, onLeave }: ChoiceMenuProp
       </button>
       {open && (
         <Menu
+          // What there is to choose can change meanwhile.
+          key={choices.rows.map(({ name }) => name).join()}
           label={label}
           rows={choices.rows}
           byKey={open.byKey}
@@ -139,7 +141,7 @@ function Menu({ label, rows, byKey, onClose, onChoose }: MenuProps) {
     >
       {rows.map((row, index) => (
         <div
-          key={row.name}
+          key={`${row.choice.model} ${row.choice.effort}`}
           role="menuitemradio"
           aria-checked={row.chosen}
           tabIndex={-1}
@@ -147,7 +149,7 @@ function Menu({ label, rows, byKey, onClose, onChoose }: MenuProps) {
           onMouseMove={() => goTo(index)}
           onClick={() => onChoose(row)}
         >
-          <span>{row.name}</span>
+          <span title={row.name}>{row.name}</span>
           {row.chosen && <DoneMark />}
         </div>
       ))}
