@@ -610,6 +610,7 @@ mod tests {
     use std::process::{Command, ExitStatus};
     use std::sync::mpsc::channel;
     use std::thread;
+    use std::time::Duration;
 
     use super::key::testing::Memory;
     use super::*;
@@ -1520,6 +1521,8 @@ mod tests {
             let _ = Command::new("kill")
                 .arg(std::process::id().to_string())
                 .status();
+            // The signal may take a moment to end it.
+            thread::sleep(Duration::from_secs(10));
         }
         crate::quit::end_at_once(QUIT);
     }
