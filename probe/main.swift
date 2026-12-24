@@ -37,7 +37,7 @@ if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "resolve" {
 }
 func fresh(_ data: Data) -> String { run([CommandLine.arguments[0], "resolve", data.base64EncodedString()]).1 }
 
-let base = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath().path
+let base = String(cString: realpath(CommandLine.arguments[1], nil))
 final class Disk {
     let name: String, folder: String
     var path: String { folder + "/usb" }
@@ -132,25 +132,18 @@ func alone(_ label: String, times: Int, freshTimes: Int, _ fs: String = "ExFAT")
     disk.pullOut()
 }
 
-say("--- alone: is what is gone ever found?")
-alone("quiet", times: 1000, freshTimes: 100)
+alone("quiet", times: 300, freshTimes: 30)
 say("--- a disk and its copy: the same uuid for sure")
-do {
-    let one = Disk("copied")
-    let two = Disk("copy", copyOf: one)
-    one.plugIn(); two.plugIn()
-    say(one.about(true)); say(two.about(true))
-    say("copy, first renamed: " + cross(two, one))
-    run(["sh", "-c", "rm -f '\(one.path)'/*.txt '\(two.path)'/*.txt"])
-    say("copy, second renamed: " + cross(one, two))
+for i in 0..<4 {
+    let one = Disk("copied\(i)")
+    let two = Disk("copy\(i)", copyOf: one)
+    let (first, second) = i % 2 == 0 ? (one, two) : (two, one)
+    first.plugIn(); second.plugIn()
+    if i == 0 { say(one.about(true)); say(two.about(true)) }
+    func clean() { for d in [one, two] { unlink(d.path + "/a.txt"); unlink(d.path + "/b.txt") } }
+    say("renamed on the one plugged in first (\(first.name)): " + cross(second, first))
+    clean()
+    say("renamed on the one plugged in second (\(second.name)): " + cross(first, second))
     one.pullOut(); two.pullOut()
 }
-say("--- two disks made at once, as two tests do")
-for i in 0..<14 { pair("at-once", i, apart: false) }
-say("--- two disks made one after the other")
-for i in 0..<5 { pair("apart", i, apart: true) }
-say("--- alone while the Mac is busy")
-let busy = (0..<8).map { _ in let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/yes"); p.standardOutput = FileHandle.nullDevice; try! p.run(); return p }
-alone("busy", times: 1000, freshTimes: 60)
-busy.forEach { $0.terminate() }
 say("--- end")
