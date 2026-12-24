@@ -10,7 +10,7 @@ export function UsedBy({ inUse }: { inUse: InUse }) {
   return (
     <Spoken className="used-by" words={usedByInWords(inUse)}>
       <span>{before}</span>
-      <span className="used-by-name">{by}</span>
+      <span className={inUse.app === null ? undefined : "used-by-name"}>{by}</span>
       <span>{after}</span>
     </Spoken>
   );

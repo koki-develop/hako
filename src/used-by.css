@@ -8,7 +8,7 @@
   white-space: pre;
 }
 
-/* A long name gives way to the text around it. */
+/* The name of an app can be long, and gives way to the text around it. */
 .used-by-name {
   overflow: hidden;
   text-overflow: ellipsis;
