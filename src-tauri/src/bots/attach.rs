@@ -183,8 +183,9 @@ pub fn is_of_image(path: &Path) -> bool {
         })
 }
 
-/// The image as it is, or another one that shows the same when Claude would not take it
-/// or would see it turned. None when nothing of it can be shown.
+/// The image as it is, or one that is made of what macOS shows of it: when Claude would
+/// not take it or would see it turned, and when it broke off. None when macOS shows
+/// nothing of it.
 fn for_claude(images: &impl Images, data: Vec<u8>) -> Option<Vec<u8>> {
     images.about(&data)?;
     if About::of(&data).is_some() && images.is_whole_and_upright(&data) {
@@ -195,19 +196,19 @@ fn for_claude(images: &impl Images, data: Vec<u8>) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::OpenOptions;
-    use std::os::unix::fs::OpenOptionsExt;
-
     use super::*;
     use crate::bots::picture::testing::png;
     use crate::clipboard::image;
     use crate::testing::Folder;
 
-    /// Knows images that Claude takes, unless they are turned, and "heic".
+    /// Knows images that Claude takes, and "heic". Those that end in one of the words
+    /// are not to be given as they are.
     struct Fake;
 
     const SMALL: &[u8] = b"small";
     const TURNED: &[u8] = b"turned";
+    /// So early that nothing of it can be shown.
+    const BROKEN: &[u8] = b"broken";
 
     impl Images for Fake {
         fn about(&self, data: &[u8]) -> Option<image::About> {
@@ -219,8 +220,8 @@ mod tests {
             })
         }
 
-        fn small(&self, _: &[u8], side: u32) -> Option<Vec<u8>> {
-            (side == SIDE).then(|| SMALL.to_owned())
+        fn small(&self, data: &[u8], side: u32) -> Option<Vec<u8>> {
+            (side == SIDE && !data.ends_with(BROKEN)).then(|| SMALL.to_owned())
         }
 
         fn png(&self, _: &[u8]) -> Option<Vec<u8>> {
@@ -228,12 +229,12 @@ mod tests {
         }
 
         fn is_whole_and_upright(&self, data: &[u8]) -> bool {
-            !data.ends_with(TURNED)
+            !data.ends_with(TURNED) && !data.ends_with(BROKEN)
         }
     }
 
-    fn turned() -> Vec<u8> {
-        [&png(3, 2)[..], TURNED].concat()
+    fn ending_in(word: &[u8]) -> Vec<u8> {
+        [&png(3, 2)[..], word].concat()
     }
 
     fn found(source: &Source) -> Found {
@@ -258,7 +259,8 @@ mod tests {
     fn an_image_is_given_as_it_is_or_as_one_that_claude_takes() {
         for (data, image) in [
             (png(3, 2), Some(png(3, 2))),
-            (turned(), Some(SMALL.to_owned())),
+            (ending_in(TURNED), Some(SMALL.to_owned())),
+            (ending_in(BROKEN), None),
             (b"heic".to_vec(), Some(SMALL.to_owned())),
             (b"text".to_vec(), None),
         ] {
@@ -272,7 +274,8 @@ mod tests {
         let folder = Folder::new();
         for (name, data, image) in [
             ("a b.png", png(3, 2), Some(png(3, 2))),
-            ("a.WEBP", turned(), Some(SMALL.to_owned())),
+            ("a.WEBP", ending_in(TURNED), Some(SMALL.to_owned())),
+            ("b.webp", ending_in(BROKEN), None),
             // It is none after all.
             ("b.png", b"text".to_vec(), None),
             ("a.txt", png(3, 2), None),
@@ -299,19 +302,11 @@ mod tests {
 
     #[test]
     fn a_disk_that_does_not_answer_leaves_where_the_file_is() {
-        let folder = Folder::new();
-        let program = folder.join("hangs");
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o700)
-            .open(&program)
-            .unwrap();
-        file.write_all(b"#!/bin/sh\nexec sleep 20\n").unwrap();
-        drop(file);
         let look = |url: &str| {
+            let mut command = Command::new("sleep");
+            command.arg("20");
             let source = Source::Url(url.into());
-            look_with(Command::new(&program), source, Duration::from_millis(50)).unwrap()
+            look_with(command, source, Duration::from_millis(50)).unwrap()
         };
         assert_eq!(look("file:///a%20b.png").path, Some("/a b.png".into()));
         assert_eq!(look("file:///.file/id=1.2"), Found::default());
