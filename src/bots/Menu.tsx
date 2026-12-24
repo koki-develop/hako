@@ -55,7 +55,7 @@ export function Menu({ label, rows, byKey, place, onClose, onChoose }: MenuProps
   const onKeyDown = (event: KeyboardEvent) => {
     const step = selectionStep(event);
     const last = rows.length - 1;
-    if (step !== 0) goTo(Math.max(Math.min(at + step, last), 0));
+    if (step !== 0) goTo(shown ? Math.max(Math.min(at + step, last), 0) : at);
     else if (event.key === "Home") goTo(0);
     else if (event.key === "End") goTo(last);
     else if (event.key === "Escape" || event.key === "Tab") onClose();

@@ -1013,7 +1013,7 @@ button.line:hover {
   background: var(--face);
 }
 
-.asking h2 {
+.asking > h2 {
   margin: 0;
   padding: 0 8px;
   font-size: 15px;
@@ -1095,7 +1095,8 @@ button.line:hover {
 
 .asking .plan {
   margin-top: 12px;
-  padding: 14px 8px 0;
+  /* What fades out right above the answers is empty at the end of the plan. */
+  padding: 14px 8px 25px;
   border-top: 1px solid var(--line);
 }
 
@@ -1343,12 +1344,12 @@ button.line:hover {
   content: "";
 }
 
-/* It is behind the answers at the end of the plan, and comes out from there. */
+/* What goes on behind the answers fades out right above them. */
 .fade {
   position: sticky;
   bottom: calc(var(--covered) + 58px);
-  height: 56px;
-  margin: -56px -11px 0;
+  height: 28px;
+  margin: -28px -11px 0;
   background: linear-gradient(transparent, var(--face));
   pointer-events: none;
 }
