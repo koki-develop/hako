@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use serde::de::{DeserializeOwned, Visitor};
+use serde::de::{DeserializeOwned, IgnoredAny, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -45,8 +45,17 @@ pub struct Line {
     pub content: Option<Content>,
     /// The command of Claude Code that this came of, as it is said.
     #[serde(rename = "local_command_run")]
-    pub command: Option<serde::de::IgnoredAny>,
+    pub command: Option<IgnoredAny>,
+    /// In its place when there is no such command here.
+    #[serde(rename = "local_command_outcome")]
+    pub no_command: Option<IgnoredAny>,
+    /// The ID of what the user said, when it was such a command.
+    #[serde(rename = "submitUuid")]
+    pub submitted: Option<String>,
     pub event: Option<Event>,
+    /// Whether the answer was stopped before its end.
+    #[serde(alias = "isAbortedMidStream", default)]
+    pub aborted: bool,
 
     #[serde(alias = "isApiErrorMessage", default)]
     pub is_api_error_message: bool,
@@ -63,6 +72,9 @@ pub struct Line {
     pub ended: Option<String>,
     #[serde(rename = "permissionDecision")]
     pub decision: Option<Decision>,
+    /// The parts of the result that are there for Claude alone.
+    #[serde(rename = "toolResultForClaude")]
+    pub for_claude: Option<Vec<Text>>,
     pub tool_result_meta: Option<Vec<ResultMeta>>,
 
     /// The ones said just before that are in this one too.
@@ -105,6 +117,7 @@ pub struct ResultMeta {
     pub non_execution_kind: Option<String>,
     pub call_ended: Option<String>,
     pub permission_decision: Option<Decision>,
+    pub for_claude: Option<Vec<Text>>,
 }
 
 /// A piece of what Claude is writing.
@@ -154,17 +167,39 @@ impl Content {
     }
 }
 
-// One that tries either would take in all of it first, half an emoji too.
 impl<'de> Deserialize<'de> for Content {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Content, D::Error> {
-        let raw = Box::<RawValue>::deserialize(from)?;
-        if raw.get().starts_with('"') {
-            serde_json::from_str(raw.get()).map(|Text(text)| Content::Text(text))
-        } else {
-            serde_json::from_str(raw.get()).map(Content::Blocks)
-        }
-        .map_err(serde::de::Error::custom)
+        one_or_list(from, |Text(text)| Content::Text(text), Content::Blocks)
     }
+}
+
+/// A text, or a list of them.
+#[derive(Debug)]
+pub struct Texts(pub Vec<String>);
+
+impl<'de> Deserialize<'de> for Texts {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Texts, D::Error> {
+        one_or_list(
+            from,
+            |Text(text)| Texts(vec![text]),
+            |texts: Vec<Text>| Texts(texts.into_iter().map(|text| text.0).collect()),
+        )
+    }
+}
+
+// serde's own way to try either takes in all of it first, half an emoji too.
+fn one_or_list<'de, D: Deserializer<'de>, L: DeserializeOwned, T>(
+    from: D,
+    one: impl FnOnce(Text) -> T,
+    list: impl FnOnce(L) -> T,
+) -> Result<T, D::Error> {
+    let raw = Box::<RawValue>::deserialize(from)?;
+    if raw.get().starts_with('"') {
+        serde_json::from_str(raw.get()).map(one)
+    } else {
+        serde_json::from_str(raw.get()).map(list)
+    }
+    .map_err(serde::de::Error::custom)
 }
 
 /// A text that may have half an emoji.

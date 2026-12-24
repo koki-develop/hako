@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use super::line::{self, Block, Content, Line, Text};
+use super::between;
+use super::line::{self, Block, Content, Decision, Line, Text, Texts};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tool {
@@ -36,10 +37,12 @@ pub enum Tool {
 pub enum Outcome {
     Done,
     Failed,
-    /// It never ran, as the user said no to it, or said something else.
+    /// The user said no to it, or said something else.
     Refused,
     /// The user stopped it, or Claude Code ended in the middle of it.
     Stopped,
+    /// It was next when Claude was stopped, and never ran.
+    NotRun,
 }
 
 /// What came out of a tool.
@@ -122,32 +125,60 @@ pub fn tool(name: &str, call: &Block) -> Tool {
     known.unwrap_or_else(|| Tool::Other { name: name.into() })
 }
 
+/// What a line says of how a tool ended, which is in another place while Claude
+/// Code works than in what it keeps.
+struct Ending<'a> {
+    kind: Option<&'a str>,
+    ended: Option<&'a str>,
+    decision: Option<&'a Decision>,
+    for_claude: &'a [Text],
+}
+
+impl<'a> Ending<'a> {
+    fn new(line: &'a Line, result: &Block) -> Ending<'a> {
+        let id = result.tool_use_id.as_ref();
+        let mut metas = line.tool_result_meta.iter().flatten();
+        match metas.find(|meta| Some(&meta.id) == id) {
+            Some(meta) => Ending {
+                kind: meta.non_execution_kind.as_deref(),
+                ended: meta.call_ended.as_deref(),
+                decision: meta.permission_decision.as_ref(),
+                for_claude: meta.for_claude.as_deref().unwrap_or_default(),
+            },
+            None => Ending {
+                kind: line.denial.as_deref(),
+                ended: line.ended.as_deref(),
+                decision: line.decision.as_ref(),
+                for_claude: line.for_claude.as_deref().unwrap_or_default(),
+            },
+        }
+    }
+}
+
+/// What Claude is told of a command that Claude Code ended with itself. Nothing
+/// else says that it did not fail.
+const CUT_OFF: &str = "This command was cut off: it was killed while Claude Code was shutting down";
+
 /// How the tool of a `tool_result` in `line` went.
 pub fn outcome(line: &Line, result: &Block) -> Outcome {
-    // Said while it works, or kept.
-    let meta = line.tool_result_meta.iter().flatten();
-    let meta = meta
-        .into_iter()
-        .find(|meta| Some(&meta.id) == result.tool_use_id.as_ref());
-    let kind = meta
-        .and_then(|meta| meta.non_execution_kind.as_deref())
-        .or(line.denial.as_deref());
-    let ended = meta
-        .and_then(|meta| meta.call_ended.as_deref())
-        .or(line.ended.as_deref());
-    let decision = meta
-        .and_then(|meta| meta.permission_decision.as_ref())
-        .or(line.decision.as_ref())
-        .and_then(|decision| decision.source.as_deref());
-
-    if kind == Some("interrupted") || ended == Some("stopped_during_run") {
-        Outcome::Stopped
-    } else if kind == Some("user-rejected") || decision == Some("user_reject") {
-        Outcome::Refused
-    } else if result.is_error {
-        Outcome::Failed
-    } else {
-        Outcome::Done
+    let ending = Ending::new(line, result);
+    let refused = ending
+        .decision
+        .is_some_and(|decision| decision.source.as_deref() == Some("user_reject"));
+    match (ending.ended, ending.kind) {
+        (Some("stopped_before_run"), _) => Outcome::NotRun,
+        (Some("stopped_during_run"), _) | (_, Some("interrupted")) => Outcome::Stopped,
+        (_, Some("user-rejected")) => Outcome::Refused,
+        _ if refused => Outcome::Refused,
+        _ if !result.is_error => Outcome::Done,
+        _ if ending
+            .for_claude
+            .iter()
+            .any(|text| text.0.contains(CUT_OFF)) =>
+        {
+            Outcome::Stopped
+        }
+        _ => Outcome::Failed,
     }
 }
 
@@ -170,8 +201,8 @@ struct Edited {
 
 /// What came out of `tool`, unless there is nothing to show of it.
 pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Option<Output> {
-    // What Claude is told then says nothing to the user.
-    if matches!(outcome, Outcome::Refused | Outcome::Stopped) || matches!(tool, Tool::Read { .. }) {
+    // What Claude is told of these says nothing to the user.
+    if !matches!(outcome, Outcome::Done | Outcome::Failed) || matches!(tool, Tool::Read { .. }) {
         return None;
     }
     if matches!(tool, Tool::Edit { .. })
@@ -186,13 +217,32 @@ pub fn output(tool: &Tool, outcome: Outcome, line: &Line, result: &Block) -> Opt
         if ran.stdout.0.is_empty() && ran.stderr.0.is_empty() && ran.background_task_id.is_none() {
             return Some(Output::Text(String::new()));
         }
-        // Claude gets the start of a long one alone, and where the rest is.
+        // There is more of a long one here than Claude gets.
         if ran.persisted_output_path.is_some() {
             return Some(Output::Text(plain(&ran.stdout.0)));
         }
     }
-    let text = result.content.as_ref().map(Content::text);
-    Some(Output::Text(plain(&text.unwrap_or_default())))
+    let mut text = result
+        .content
+        .as_ref()
+        .map_or_else(String::new, Content::text);
+    for part in Ending::new(line, result).for_claude {
+        text = text.replace(&part.0, "");
+    }
+    Some(Output::Text(plain(bare(&text))))
+}
+
+/// `text` without what Claude Code puts around it for Claude.
+fn bare(text: &str) -> &str {
+    if let Some(error) = between(text, "tool_use_error") {
+        return error;
+    }
+    // Of a long one Claude gets the start, and is told where the rest is.
+    let start = between(text, "persisted-output").and_then(|long| long.split_once("Preview ("));
+    match start.and_then(|(_, start)| start.split_once(":\n")) {
+        Some((_, start)) => start.trim_end().trim_end_matches("\n..."),
+        None => text,
+    }
 }
 
 fn changes(edited: Edited) -> Output {
@@ -261,18 +311,19 @@ pub fn questions(call: &Block) -> Vec<String> {
         .collect()
 }
 
-/// The answer to each of `questions`, or nothing when they were not answered.
-pub fn answers(questions: &[String], line: &Line, result: &Block) -> Option<Vec<String>> {
+/// The answers to each of `questions`, which are several where more than one
+/// option can be chosen. Nothing when they were not answered.
+pub fn answers(questions: &[String], line: &Line, result: &Block) -> Option<Vec<Vec<String>>> {
     #[derive(Deserialize)]
     struct Answered {
-        answers: HashMap<Text, Text>,
+        answers: HashMap<Text, Texts>,
     }
     let Answered { answers } = line::read(&line.tool_use_result).filter(|_| !result.is_error)?;
     (!answers.is_empty()).then(|| {
         questions
             .iter()
             .map(|question| answers.get(&Text(question.clone())))
-            .map(|answer| answer.map(|text| text.0.clone()).unwrap_or_default())
+            .map(|answer| answer.map(|texts| texts.0.clone()).unwrap_or_default())
             .collect()
     })
 }
@@ -295,6 +346,19 @@ mod tests {
             ("[31m", "[31m"),
         ] {
             assert_eq!(plain(text), shown);
+        }
+    }
+
+    #[test]
+    fn leaves_out_what_claude_code_puts_around_an_output() {
+        let long = "<persisted-output>\nOutput too large (426.3KB). Full output saved to: \
+                    /a.txt\n\nPreview (first 2KB):\n1: a\n2: b\n...\n</persisted-output>";
+        for (text, shown) in [
+            (long, "1: a\n2: b"),
+            ("<tool_use_error>a</tool_use_error>", "a"),
+            ("a", "a"),
+        ] {
+            assert_eq!(bare(text), shown);
         }
     }
 }
