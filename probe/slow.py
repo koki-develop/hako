@@ -70,7 +70,8 @@ def start(label, wait="", throttle="", samples=(), limit=60, poke=True):
     if os.path.exists(log):
         os.remove(log)
     hako = subprocess.Popen(
-        [binary], env=os.environ | {"HAKO_PROBE_WAIT": wait, "HAKO_PROBE_THROTTLE": throttle},
+        [binary], env=os.environ | {"HAKO_PROBE_WAIT": wait if not wait.startswith("icons") else "", "HAKO_PROBE_THROTTLE": throttle,
+                         "HAKO_PROBE_ICONS": wait.split(" ")[1] if wait.startswith("icons") else ""},
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     at = time.strftime("%H:%M:%S")
     began = time.monotonic()
@@ -126,7 +127,7 @@ def summary(label, starts):
 print(f"macOS {platform.mac_ver()[0]}", flush=True)
 start("first", samples=(3, 6, 10, 20))
 cold = []
-for _ in range(20):
+for _ in range(15):
     subprocess.run(["sudo", "purge"])
     cold.append(start("purged", samples=(5, 8, 20)))
 summary("purged", cold)
@@ -135,7 +136,7 @@ summary("warm", warm)
 
 random.seed(587)
 ways = [(wait, throttle) for throttle in ["", "disabled"]
-        for wait in ["idle 3000", "idle 10000", "busy 10000", "busy 25000"]]
+        for wait in ["icons 2000", "icons 6000", "idle 3000", "idle 10000", "busy 10000", "busy 25000"]]
 waited = {way: [] for way in ways}
 for _ in range(3):
     for wait, throttle in random.sample(ways, len(ways)):

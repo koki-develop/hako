@@ -22,9 +22,9 @@
   ],
   "packageRules": [
     {
-      "description": "Only the versions that Anthropic calls stable",
+      "description": "New versions come fast, and Hako runs only what Anthropic signed. Two days are for a broken one to become known",
       "matchPackageNames": ["@anthropic-ai/claude-code"],
-      "followTag": "stable",
+      "minimumReleaseAge": "2 days",
       "prBodyNotes": [
         "Before merging, read what the comment on `VERSION` in `src-tauri/src/bots/claude_code.rs` names."
       ]

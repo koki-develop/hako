@@ -157,22 +157,16 @@ aside {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
+/* Its shapes say their own colours. */
 .bot-mark {
-  flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  stroke: none;
 }
 
 .bot-mark[data-small="true"] {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
-}
-
-.bot-mark svg {
-  fill: #fff8ec;
-  stroke: none;
 }
 
 .bot .words {
@@ -1017,6 +1011,16 @@ button.line:hover {
   color: var(--ink);
 }
 
+.finished .line svg {
+  transform: none;
+}
+
+.finished .title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .line .did {
   display: flex;
   flex: 0 1 auto;
@@ -1257,8 +1261,17 @@ button.line:hover {
   text-indent: -6px;
 }
 
-.who strong {
+.who a {
+  color: inherit;
   font-weight: 600;
+  text-decoration: none;
+}
+
+.who a:hover {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 .asking .for {

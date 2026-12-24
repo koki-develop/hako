@@ -80,9 +80,15 @@ pub fn serve(
 ) {
     let wanted = subject_in(request.uri().path()).and_then(|subject| find(&subject));
     icons.answer(wanted, move |response| {
-        // The answer may go out from the thread that makes the icons.
-        with_pool(|| responder.respond(response));
-        given();
+        // PROBE: an icon that macOS takes long to make.
+        let wait = std::env::var("HAKO_PROBE_ICONS")
+            .ok()
+            .and_then(|ms| ms.parse().ok());
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(wait.unwrap_or(0)));
+            with_pool(|| responder.respond(response));
+            given();
+        });
     });
 }
 

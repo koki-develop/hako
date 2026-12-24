@@ -187,11 +187,6 @@ impl Question {
         }
     }
 
-    /// The answer when there is nobody to ask.
-    pub fn refusal(&self) -> String {
-        refusal(&self.id)
-    }
-
     /// The line that gives Claude Code this answer.
     pub fn answer(&self, answer: &Answer) -> String {
         match answer {

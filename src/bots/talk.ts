@@ -1,7 +1,17 @@
 // The conversation that is open, as it is after each thing Rust tells of it. Nothing
 // here draws or asks anything.
 
-import type { Change, Item, News, Runs, State, Trouble, Waiting, WorkerAsks } from "./backend";
+import type {
+  Change,
+  Finished,
+  Item,
+  News,
+  Runs,
+  State,
+  Trouble,
+  Waiting,
+  WorkerAsks,
+} from "./backend";
 
 export type Talk = {
   bot: string;
@@ -17,6 +27,8 @@ export type Talk = {
   offers: number;
   // What its workers wait for, the newest first.
   asking: WorkerAsks[];
+  // Its workers that it is done with.
+  finished: Finished[];
   // Whether there is nothing before the first item.
   whole: boolean;
   // When it last went on, in milliseconds, after it waited for an answer or the
@@ -39,6 +51,7 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "runs") return { ...talk, runs: news.value };
   if (news.type === "commands") return { ...talk, offers: talk.offers + 1 };
   if (news.type === "asking") return { ...talk, asking: news.value };
+  if (news.type === "finished") return { ...talk, finished: news.value };
   if (news.type === "changed") return news.value.reduce(changed, talk);
   return talk;
 }

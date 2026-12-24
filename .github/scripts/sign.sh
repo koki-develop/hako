@@ -46,6 +46,7 @@ workdir="$(mktemp -d)"
 keychain="$workdir/signing.keychain-db"
 readwrite="$workdir/readwrite.dmg"
 mountpoint="$workdir/mount"
+app="$workdir/Hako.app"
 mkdir "$mountpoint"
 
 # The keychain is made for this run and thrown away with it.
@@ -172,27 +173,33 @@ if [[ "$notarizing" == true ]]; then
   (umask 077 && printf '%s\n' "$APPLE_API_KEY" >"$workdir/api-key.p8")
 fi
 
-# A compressed disk image cannot be written to, so the app is signed in a copy
-# that can, which then becomes the disk image again.
+# A compressed disk image cannot be written to, so the app is signed outside it
+# and put in a copy that can, which then becomes the disk image again. Not signed
+# in that copy: codesign writes the executable a second time beside the first, and
+# the copy has little more room than Tauri left, about 20 MB.
 diskutil image create from --format RAW "$dmg" "$readwrite" >/dev/null
 diskutil image attach --nobrowse --mountPoint "$mountpoint" "$readwrite" >/dev/null
-cp "$profile" "$mountpoint/Hako.app/Contents/embedded.provisionprofile"
+ditto "$mountpoint/Hako.app" "$app"
+cp "$profile" "$app/Contents/embedded.provisionprofile"
 # From the inside out, as the signature of the app covers the one of Hako Bots.
 codesign --force --options runtime --timestamp --entitlements "$bot_entitlements" \
-  --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app/Contents/Helpers/Hako Bots.app"
+  --keychain "$keychain" --sign "$identity" "$app/Contents/Helpers/Hako Bots.app"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" \
-  --keychain "$keychain" --sign "$identity" "$mountpoint/Hako.app"
+  --keychain "$keychain" --sign "$identity" "$app"
 # The app gets a ticket of its own, so that it opens without a network once it
 # is out of the disk image. Apple takes an app in a ZIP archive.
 if [[ "$notarizing" == true ]]; then
-  ditto -c -k --keepParent "$mountpoint/Hako.app" "$workdir/Hako.zip"
+  ditto -c -k --keepParent "$app" "$workdir/Hako.zip"
   notarize "$workdir/Hako.zip"
-  xcrun stapler staple "$mountpoint/Hako.app"
+  xcrun stapler staple "$app"
 fi
 # After the ticket is on the app, so that the app an update puts in place has
 # it. The files macOS would add for what an archive cannot hold are left out:
 # they would be put in the app.
-COPYFILE_DISABLE=1 tar -czf "${dmg%.dmg}.app.tar.gz" -C "$mountpoint" Hako.app
+COPYFILE_DISABLE=1 tar -czf "${dmg%.dmg}.app.tar.gz" -C "$workdir" Hako.app
+# First gone, as both do not fit.
+rm -rf "$mountpoint/Hako.app"
+ditto "$app" "$mountpoint/Hako.app"
 diskutil eject "$mountpoint" >/dev/null || diskutil eject force "$mountpoint" >/dev/null
 rm "$dmg"
 diskutil image create from --format UDZO "$readwrite" "$dmg" >/dev/null

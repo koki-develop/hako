@@ -28,6 +28,7 @@ import {
   takeOutOfQueue,
 } from "./backend";
 import type { Asked } from "./choosing";
+import { freeMark } from "./freeMark";
 import { type Draft, withoutLoading } from "./parts";
 import { type Talk, told, withEarlier } from "./talk";
 
@@ -40,7 +41,6 @@ export type BotsNow = {
   begun: boolean;
   rows: Row[];
   open: string | null;
-  nextMark: number;
   talk: Talk | null;
   // Counts how often the user came from outside the window, to see what is new.
   came: number;
@@ -58,7 +58,6 @@ const NOTHING: BotsNow = {
   begun: false,
   rows: [],
   open: null,
-  nextMark: 0,
   talk: null,
   came: 0,
   drafts: {},
@@ -147,7 +146,8 @@ export function useBots() {
     };
   }, [making]);
 
-  const { nextMark } = now;
+  // The mark that the next Bot gets.
+  const nextMark = freeMark(now.rows.map(({ mark }) => mark));
   // A second Return would make another one.
   const makes = useRef(false);
   const make = useCallback(
@@ -156,7 +156,7 @@ export function useBots() {
       makes.current = true;
       const row = await makeBot(name, nextMark, task).finally(() => (makes.current = false));
       if (row === null) return;
-      setNow((now) => ({ ...now, rows: withRow(now.rows, row), nextMark: row.mark + 1 }));
+      setNow((now) => ({ ...now, rows: withRow(now.rows, row) }));
       await open(row.id);
     },
     [nextMark, open],
@@ -230,6 +230,7 @@ export function useBots() {
 
   return {
     ...now,
+    nextMark,
     making,
     onOpen: open,
     onExpand: expand,
