@@ -66,7 +66,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["ログ", "Log", "Logs", "Hako Logs"],
         icon: "/log.svg",
         needed: &[],
-        run: logging::show_file,
+        run: logging::export::show_file,
     },
 ];
 
