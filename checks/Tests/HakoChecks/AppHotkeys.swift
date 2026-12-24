@@ -83,9 +83,21 @@ extension Checks {
 
                 try await WayIn.menuBar.open(hako)
                 try await SettingsWindow.show(.apps, in: hako)
-                try check(
-                    SettingsWindow.apps(in: hako).first == "\(textEdit) \(pressed.name)",
-                    "the app with a hotkey is listed first")
+                try await waitHotkey(pressed.name, of: textEdit, hako)
+                let listed = {
+                    SettingsWindow.apps(in: hako).map {
+                        name(of: $0, hotkeys: ["なし", pressed.name])
+                    }
+                }
+                try await wait(
+                    for: "the apps are in the order of the Finder", in: hako,
+                    seen: "\(listed()), not \(sortedAsInFinder(listed()))"
+                ) {
+                    let names = listed()
+                    return names == sortedAsInFinder(names)
+                }
+                // The row is out of sight among them all.
+                try await find("textedit", textEdit, hako)
                 try await SettingsWindow.pressApp(textEdit, in: hako)
                 try await waitHotkey(waiting, of: textEdit, hako)
                 try await Keyboard.press(.delete)
@@ -103,7 +115,7 @@ extension Checks {
             let twins = {
                 let apps = try TestApps()
                 for name in ["HakoTwin1", "HakoTwin2"] {
-                    try apps.make(name, running: "com.example.HakoTwin")
+                    try apps.make(name, identifier: "com.example.HakoTwin", stays: true)
                 }
                 return apps
             }
@@ -171,6 +183,112 @@ extension Checks {
                 }
             }
         }
+
+        @Test("from the launcher, Command+K gives an app its hotkey, also from another app")
+        func fromTheLauncher() async throws {
+            let two = {
+                let apps = try TestApps()
+                for name in ["HakoKey1", "HakoKey2"] { try apps.make(name) }
+                return apps
+            }
+            let pressed = Pressed.controlOptionK
+            try await withTestApps(two) { apps in
+                try await withHako(japanese) { hako in
+                    _ = try await showAgain(hako)
+                    let announcements = try await Announcements.start(hako)
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try await Keyboard.press(.escape)
+                    try await wait(for: "Escape goes back to the actions", in: hako) {
+                        Accessibility.actions(in: hako).map {
+                            areActions($0, [setHotkey, uninstall])
+                        }
+                            == true
+                    }
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try await Keyboard.press(.k, .maskCommand)
+                    try await waitChoice(nil, hako)
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides the launcher")
+
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try TextEdit.openEmptyDocument()
+                    try await Launcher.waitHidden(hako, "another app in front hides the launcher")
+                    try await TextEdit.waitInFront(in: hako)
+                    try await pressed.press()
+
+                    try await openActions(hako, of: "HakoKey1", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey1 のホットキー\(waiting)", hako)
+                    try await pressed.press()
+                    // It is shown for a second, which is too short to look for.
+                    try await waitChoice(nil, hako)
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides the launcher after it")
+                    try await openActions(hako, of: "HakoKey1", [changeHotkey, uninstall])
+                    try await Keyboard.press(.escape)
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape twice hides the launcher")
+
+                    try await openActions(hako, of: "HakoKey2", [setHotkey, uninstall])
+                    try await Keyboard.press(.down)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice("HakoKey2 のホットキー\(waiting)", hako)
+                    try await pressed.press()
+                    try await waitChoice(
+                        "HakoKey2 のホットキー\(waiting)\(pressed.name) は HakoKey1 で使用中", hako)
+                    try await Keyboard.press(.enter)
+                    try await waitChoice(nil, hako)
+                    try check(apps.opened().isEmpty, "choosing the hotkeys opens no app")
+                    try check(
+                        announcements.texts == [
+                            "HakoKey1 のホットキー \(pressed.name)",
+                            "\(pressed.name) は HakoKey1 で使用中",
+                            "HakoKey2 のホットキー \(pressed.name)",
+                        ], "macOS is told of each (heard: \(announcements.texts))")
+
+                    try await pressed.press()
+                    try await apps.waitOpened("HakoKey2", "the keys open the app they are of now")
+                    try await Launcher.waitHidden(hako, "the launcher makes way for it")
+                }
+            }
+        }
+    }
+}
+
+/// Waits until the launcher says this of the hotkey being chosen, or nothing once it
+/// is not chosen any more.
+func waitChoice(_ says: String?, _ hako: Hako) async throws {
+    try await wait(
+        for: "choosing the hotkey says \(says ?? "nothing")", in: hako,
+        seen: "\(Accessibility.hotkeyChoice(in: hako) as Any)"
+    ) {
+        Accessibility.hotkeyChoice(in: hako) == says?.filter { $0 != " " }
+    }
+}
+
+/// The name of the app in a row, which ends with one of the hotkeys.
+private func name(of row: String, hotkeys: [String]) -> String {
+    let hotkey = hotkeys.first { row.hasSuffix(" \($0)") }
+    return String(row.dropLast(hotkey.map { $0.count + 1 } ?? 0))
+}
+
+/// In the order the Finder has names in on a Mac in Japanese, as Apple's guide to
+/// sorting strings has it.
+private func sortedAsInFinder(_ names: [String]) -> [String] {
+    let options: String.CompareOptions = [
+        .caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering,
+    ]
+    let japanese = Locale(identifier: "ja_JP")
+    return names.sorted {
+        $0.compare($1, options: options, locale: japanese) == .orderedAscending
     }
 }
 

@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { onItemsChanged } from "../backend";
+import { type AppId, onItemsChanged } from "../backend";
 import { type AppRow, refreshItems, searchAppHotkeys } from "./backend";
-import { inPlace } from "./rows";
+import { byName } from "./rows";
 
 export type AppRows = {
   // What was typed that the rows are for.
   query: string;
+  // By name.
   rows: readonly AppRow[];
+  // The one with the name closest to what was typed, if any was found. It stays so
+  // while it is there, though an app with a closer name comes.
+  closest: AppId | undefined;
   // Whether the apps have been looked for at all yet.
   complete: boolean;
 };
 
-// The apps the settings list. They are put in order as `find` looks for what was
-// typed. Until it does again, `update` and an app that comes or goes leave the rows
-// where they are.
+// The apps the settings list. `find` looks for what was typed, and `update` for the
+// same again.
 export function useAppRows() {
   const [shown, setShown] = useState<AppRows>();
   // What was typed last, and how many times Rust was asked, to tell its last answer.
@@ -25,11 +28,13 @@ export function useAppRows() {
     latest.current = query;
     const turn = ++asked.current;
     // Rust records its failures.
-    const fresh = await searchAppHotkeys(query).catch(() => null);
-    if (!fresh || turn !== asked.current) return;
+    const found = await searchAppHotkeys(query).catch(() => null);
+    if (!found || turn !== asked.current) return;
+    const { rows, complete } = found;
     setShown((before) => {
-      const rows = before?.query === query ? inPlace(before.rows, fresh.rows) : fresh.rows;
-      return { query, rows, complete: fresh.complete };
+      const stays = before?.query === query && rows.some(({ id }) => id === before.closest);
+      const closest = stays ? before.closest : rows[0]?.id;
+      return { query, rows: byName(rows), closest, complete };
     });
   }, []);
   const update = useCallback(() => find(latest.current), [find]);

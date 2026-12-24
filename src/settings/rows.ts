@@ -1,17 +1,10 @@
-// How the rows of a list change while it is on the screen. Nothing here draws or
-// asks anything.
+// The order of the rows of a list. Nothing here draws or asks anything.
 
-// The rows of `fresh` in the order they are `shown`, so that none moves away from
-// under the pointer, and new ones after them. A row that `fresh` has no more goes.
-export function inPlace<Row extends { id: string }>(
-  shown: readonly Row[],
-  fresh: readonly Row[],
-): Row[] {
-  const left = new Map(fresh.map((row) => [row.id, row]));
-  const staying = shown.flatMap(({ id }) => {
-    const row = left.get(id);
-    left.delete(id);
-    return row ? [row] : [];
-  });
-  return [...staying, ...left.values()];
+// As the Finder orders names in Japanese: numbers and Latin letters, then kana, then
+// kanji by how they are read. A 9 comes before a 10. The order Rust breaks ties with
+// is no order to look for a name in, as it has kanji by their code.
+const names = new Intl.Collator("ja", { numeric: true });
+
+export function byName<Row extends { name: string }>(rows: readonly Row[]): Row[] {
+  return [...rows].sort((a, b) => names.compare(a.name, b.name));
 }
