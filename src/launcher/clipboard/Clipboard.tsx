@@ -56,6 +56,9 @@ type Props = {
   changes: number;
   // Whether its window is on the screen.
   visible: boolean;
+  // How often a window that stays on the screen has shown: each time gives the input
+  // the keyboard.
+  shows?: number;
   // What Escape does, which is up to where the history shows.
   onEscape: () => void;
   // Whether Escape goes back to where the user came from, which a button does then too.
@@ -65,7 +68,7 @@ type Props = {
 // The clipboard history: what was copied on the left, the whole of the selected
 // one on the right. Nothing of it stays in the page once the page turns away, as
 // this is then taken out of it. The input is a combobox, as the launcher's is.
-export function Clipboard({ first, changes, visible, onEscape, back = false }: Props) {
+export function Clipboard({ first, changes, visible, shows, onEscape, back = false }: Props) {
   const [query, setQuery] = useState("");
   // Whether an input method is composing what is typed.
   const [composing, setComposing] = useState(false);
@@ -104,7 +107,7 @@ export function Clipboard({ first, changes, visible, onEscape, back = false }: P
 
   useEffect(() => {
     if (visible) inputRef.current?.focus();
-  }, [visible]);
+  }, [visible, shows]);
 
   useEffect(() => {
     if (changes !== first.changes) void search(queryRef.current);

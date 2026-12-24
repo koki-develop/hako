@@ -39,6 +39,7 @@ type Screen =
 export function Screens() {
   const [screen, setScreen] = useState<Screen>({ of: "items", round: 0 });
   const [visible, setVisible] = useState(false);
+  const [shows, setShows] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<LauncherHandle>(null);
   // The latest turn asked for. An earlier one that comes to its end is dropped.
@@ -73,7 +74,10 @@ export function Screens() {
 
     const listening = Promise.all([
       onLauncherTurn((asked) => void turn(asked)),
-      onLauncherShown(() => setVisible(true)),
+      onLauncherShown(() => {
+        setVisible(true);
+        setShows((count) => count + 1);
+      }),
       onLauncherHidden(() => setVisible(false)),
       onClipsChanged(() => setChanges(++changed.current)),
       onUninstallChanged(() => setUninstallChanges(++uninstallChanged.current)),
@@ -101,6 +105,7 @@ export function Screens() {
           first={screen.first}
           changes={changes}
           visible={visible}
+          shows={shows}
           onEscape={() => void (screen.back ? leaveClipboard() : hideLauncher())}
           back={screen.back}
         />
