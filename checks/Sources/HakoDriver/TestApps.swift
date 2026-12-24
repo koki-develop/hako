@@ -146,15 +146,13 @@ public final class TestApps {
     }
 
     /// Puts a copy of the Hako under check among the apps, as if it were
-    /// installed there. macOS finds it by its identifier from then on, which it does
-    /// not with the one in the disk image.
+    /// installed there.
     public func installHako() throws {
         let bundle = place(of: "Hako")
         try FileManager.default.createDirectory(
             at: bundle.deletingLastPathComponent(), withIntermediateDirectories: true)
         bundles.append(bundle)
         try FileManager.default.copyItem(at: try HakoApp.bundle().bundleURL, to: bundle)
-        try register("Hako")
     }
 
     /// Opens an app without Hako, behind the app in front or as that, and waits until it

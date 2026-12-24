@@ -82,16 +82,6 @@ public enum Accessibility {
         return CGPoint(x: launcher.bounds.minX + 4, y: frame(row).midY)
     }
 
-    /// Whether the words are anywhere in the launcher, on their own or with others.
-    public static func launcher(of hako: Hako, says words: String) -> Bool {
-        func says(_ element: AXUIElement) -> Bool {
-            ["AXTitle", "AXValue", "AXDescription"].contains {
-                (attribute(element, $0) as? String)?.contains(words) == true
-            } || children(element).contains(where: says)
-        }
-        return window(of: hako).map(says) ?? false
-    }
-
     /// The texts the launcher draws, each by itself. The title of its page is none.
     public static func texts(in hako: Hako) -> [String] {
         func texts(_ element: AXUIElement) -> [String] {
@@ -188,9 +178,10 @@ public enum Accessibility {
         }
     }
 
-    private static func window(of hako: Hako) -> AXUIElement? {
+    /// The window of the launcher, or of another panel of Hako.
+    static func window(of hako: Hako, _ label: String = "launcher") -> AXUIElement? {
         children(AXUIElementCreateApplication(hako.pid)).first {
-            attribute($0, "AXIdentifier") as? String == "launcher"
+            attribute($0, "AXIdentifier") as? String == label
         }
     }
 
@@ -242,14 +233,14 @@ public enum Accessibility {
 
     /// A row holds the icon and the name, and the name may be read on the row or
     /// only on the text inside it.
-    private static func name(_ row: AXUIElement) -> String {
+    static func name(_ row: AXUIElement) -> String {
         for key in ["AXTitle", "AXValue", "AXDescription"] {
             if let words = attribute(row, key) as? String, !words.isEmpty { return words }
         }
         return children(row).lazy.map(name).first { !$0.isEmpty } ?? ""
     }
 
-    private static func isSelected(_ row: AXUIElement) -> Bool {
+    static func isSelected(_ row: AXUIElement) -> Bool {
         attribute(row, "AXSelected") as? Bool == true
     }
 }

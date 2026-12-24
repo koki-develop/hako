@@ -5,10 +5,14 @@ import ScreenCaptureKit
 /// One frame of the main display that changed, for as long as the function it
 /// is handed to runs.
 struct ScreenFrame {
-    /// When the screen showed it, in the seconds of `ScreenStream.now()`.
-    /// Frames can wait in the queue while the ones before them are measured, so
-    /// this is not when the frame arrived.
+    /// When macOS says the screen showed it, in the seconds of
+    /// `ScreenStream.now()`. Frames can wait in the queue while the ones before
+    /// them are measured, so this is not when the frame arrived. The first one
+    /// after some seconds without a change can say a time up to 3.6 seconds too
+    /// early, though not one before that of the frame before it.
     let time: Double
+    /// When it was handed over to be measured, by the same clock.
+    let cameAt: Double
     /// Its pixels, in BGRA.
     let pixels: UnsafePointer<UInt8>
     let rowBytes: Int
@@ -106,7 +110,8 @@ final class ScreenStream: NSObject, SCStreamOutput, @unchecked Sendable {
         guard let address = CVPixelBufferGetBaseAddress(buffer) else { return }
         take(
             ScreenFrame(
-                time: Self.seconds(ticks), pixels: address.assumingMemoryBound(to: UInt8.self),
+                time: Self.seconds(ticks), cameAt: Self.now(),
+                pixels: address.assumingMemoryBound(to: UInt8.self),
                 rowBytes: CVPixelBufferGetBytesPerRow(buffer),
                 width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer)))
     }
