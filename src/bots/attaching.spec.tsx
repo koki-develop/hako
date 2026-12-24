@@ -63,7 +63,6 @@ beforeEach(() => {
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec")],
     open: "a",
-    nextMark: 2,
     drafts: {},
     choosings: {},
     returned: {},
@@ -107,6 +106,7 @@ function tellOfTalk(bot: string) {
       queue: [],
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
+      finished: [],
     },
   });
 }

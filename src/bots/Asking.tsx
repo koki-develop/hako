@@ -1,4 +1,11 @@
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import { NEW } from "./asks";
 import type { Answer, Question, WorkerAsks } from "./backend";
@@ -11,7 +18,7 @@ import { Whole } from "./Whole";
 type AskingProps = {
   question: Question;
   // The worker that asks, and not the Bot.
-  worker?: Pick<WorkerAsks, "title" | "wish">;
+  worker?: Pick<WorkerAsks, "worker" | "title" | "wish"> & { onOpen: () => void };
   // Is another one as soon as the frames move.
   order: string;
   onAnswer: (answer: Answer) => void;
@@ -55,6 +62,10 @@ export function Asking({
   const press = (act: () => void) => () => {
     if (isMeant()) act();
   };
+  const onTitle = (event: MouseEvent) => {
+    event.preventDefault();
+    if (worker) press(worker.onOpen)();
+  };
   const answer = (answer: Answer) => {
     onAnswer(answer);
     leave();
@@ -76,7 +87,11 @@ export function Asking({
         <h2>{title}</h2>
       ) : (
         <p className="who">
-          「<strong>{worker.title}</strong>」{worker.wish}
+          「
+          <a href={`#${worker.worker}`} draggable={false} onClick={onTitle}>
+            {worker.title}
+          </a>
+          」{worker.wish}
         </p>
       )}
       {description && <p className="for">{description}</p>}
