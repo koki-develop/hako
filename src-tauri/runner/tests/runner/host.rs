@@ -73,6 +73,7 @@ pub fn one_at_a_time<T>(start: impl FnOnce() -> T) -> T {
 }
 
 pub fn write_executable(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     one_at_a_time(|| std::fs::write(path, text)).unwrap();
     std::fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
 }

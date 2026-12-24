@@ -26,14 +26,13 @@ fn runs(host: &Host) -> bool {
 }
 
 fn process_runs(id: &str) -> bool {
-    kill("-0", id)
+    kill(id, 0)
 }
 
 /// Sends a signal to the process with this ID, and gives whether there is one.
-fn kill(signal: &str, id: &str) -> bool {
-    let mut kill = Command::new("/bin/kill");
-    kill.args([signal, id]).stderr(Stdio::null());
-    one_at_a_time(|| kill.status()).unwrap().success()
+fn kill(id: &str, signal: i32) -> bool {
+    // SAFETY: kill reads no memory of this process.
+    unsafe { libc::kill(id.parse().unwrap(), signal) == 0 }
 }
 
 /// Waits for it to end, and gives the code it ended with.
@@ -121,7 +120,7 @@ fn ends_in_time_with_a_claude_code_that_does_not() {
         assert!(!runs(&host), "{what}");
         let left = host.read("left");
         if !left.is_empty() {
-            kill("-TERM", left.trim());
+            kill(left.trim(), libc::SIGTERM);
         }
     }
 }
@@ -257,7 +256,7 @@ fn says_that_all_is_over_when_someone_kills_it() {
     let host = Host::new();
     host.start("echo $PPID >bot; settings; stay");
     host.happens();
-    assert!(kill("-KILL", host.written("bot").trim()));
+    assert!(kill(host.written("bot").trim(), libc::SIGKILL));
     assert_eq!(host.over(), Over::Otherwise("signal: 9 (SIGKILL)".into()));
 }
 
