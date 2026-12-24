@@ -11,6 +11,8 @@ struct ScreenFrame {
     /// after some seconds without a change can say a time up to 3.6 seconds too
     /// early, though not one before that of the frame before it.
     let time: Double
+    /// When it was handed over to be measured, by the same clock.
+    let cameAt: Double
     /// Its pixels, in BGRA.
     let pixels: UnsafePointer<UInt8>
     let rowBytes: Int
@@ -108,7 +110,8 @@ final class ScreenStream: NSObject, SCStreamOutput, @unchecked Sendable {
         guard let address = CVPixelBufferGetBaseAddress(buffer) else { return }
         take(
             ScreenFrame(
-                time: Self.seconds(ticks), pixels: address.assumingMemoryBound(to: UInt8.self),
+                time: Self.seconds(ticks), cameAt: Self.now(),
+                pixels: address.assumingMemoryBound(to: UInt8.self),
                 rowBytes: CVPixelBufferGetBytesPerRow(buffer),
                 width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer)))
     }

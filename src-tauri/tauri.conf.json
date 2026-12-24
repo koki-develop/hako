@@ -7,7 +7,7 @@
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "bun run build",
-    "beforeBundleCommand": "bun run licenses && bun run casks",
+    "beforeBundleCommand": "bun run licenses",
     "frontendDist": "../dist"
   },
   "app": {
@@ -38,6 +38,20 @@
         "windowEffects": {
           "effects": ["liquidGlassRegular"],
           "radius": 22
+        }
+      },
+      {
+        "label": "toast",
+        "url": "toast.html",
+        "title": "Hako",
+        "width": 150,
+        "height": 40,
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "windowEffects": {
+          "effects": ["liquidGlassRegular", "hudWindow"],
+          "radius": 20
         }
       },
       {
@@ -135,7 +149,8 @@
       "minimumSystemVersion": "13.0",
       "signingIdentity": "-",
       "files": {
-        "Resources/casks": "target/casks",
+        "Resources/casks/LICENSE": "casks/LICENSE",
+        "Resources/casks/casks.json": "casks/casks.json",
         "Resources/licenses": "target/licenses"
       }
     }
