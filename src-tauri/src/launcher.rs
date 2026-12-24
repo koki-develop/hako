@@ -448,8 +448,10 @@ pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
         log::error!("failed to ask the webview to draw: {error}");
     }
     let handle = app.clone();
+    let hold = crate::probe::flag("hold-launcher").map(Duration::from_millis);
+    crate::probe::note(&format!("the launcher is out of sight, held {hold:?}"));
     std::thread::spawn(move || {
-        std::thread::sleep(DRAW_WAIT);
+        std::thread::sleep(hold.unwrap_or(DRAW_WAIT));
         let waited = handle.clone();
         let asked = handle.run_on_main_thread(move || drawn(&waited, false));
         if let Err(error) = asked {
@@ -461,6 +463,10 @@ pub fn launcher_ready(app: AppHandle, gave_up_after: Option<u32>) {
 /// The page has drawn out of sight, which it says after two frames.
 #[tauri::command]
 pub fn launcher_drawn(app: AppHandle) {
+    if crate::probe::flag("hold-launcher").is_some() {
+        crate::probe::note("the launcher's page has drawn, and is held out of sight");
+        return;
+    }
     drawn(&app, true);
 }
 
@@ -482,6 +488,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
             DRAW_WAIT.as_millis()
         );
     }
+    crate::probe::note("the launcher leaves the screen after its first draw");
     if let Err(error) = PANEL.hide() {
         log::error!("failed to put the launcher out of sight: {error}");
     }

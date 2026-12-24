@@ -17,7 +17,8 @@ mod imp {
         NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
         NSFloatingWindowLevel, NSPanel, NSResponder, NSRunningApplication, NSScreen,
         NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowAnimationBehavior,
-        NSWindowCollectionBehavior, NSWindowDidResignKeyNotification, NSWindowStyleMask,
+        NSWindowCollectionBehavior, NSWindowDidBecomeKeyNotification,
+        NSWindowDidResignKeyNotification, NSWindowStyleMask,
     };
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{
@@ -201,6 +202,37 @@ mod imp {
                         None,
                         &lost,
                     );
+            }
+            for (name, what) in [
+                // SAFETY: the names are constants of AppKit.
+                (
+                    unsafe { NSWindowDidBecomeKeyNotification },
+                    "got the keyboard",
+                ),
+                (
+                    unsafe { NSWindowDidResignKeyNotification },
+                    "lost the keyboard",
+                ),
+            ] {
+                let label = self.label;
+                let of = panel.clone();
+                let told = RcBlock::new(move |_: NonNull<NSNotification>| {
+                    crate::probe::note(&format!(
+                        "panel: the {label} {what}, alpha {}, visible {}",
+                        of.alphaValue(),
+                        of.isVisible()
+                    ));
+                });
+                // SAFETY: as above.
+                unsafe {
+                    let _ = NSNotificationCenter::defaultCenter()
+                        .addObserverForName_object_queue_usingBlock(
+                            Some(name),
+                            Some(&panel),
+                            None,
+                            &told,
+                        );
+                }
             }
             let made = Made {
                 panel,

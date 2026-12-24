@@ -76,12 +76,15 @@ impl Flow {
     /// tap, in place of the one before, and has the page draw [`Flow::list`].
     pub fn press(&mut self, key: Key, begin: impl FnOnce() -> Begin, now: Instant) -> Pressed {
         if self.going.is_some() {
-            return Pressed::Came(self.heard(Heard::Given(key), now));
+            let came = self.heard(Heard::Given(key), now);
+            crate::probe::note(&format!("flow: given {key:?} -> {came:?}"));
+            return Pressed::Came(came);
         }
         self.past
             .retain(|(_, at)| now.saturating_duration_since(*at) < GIVEN_WITHIN);
         if let Some(past) = self.past.iter().position(|(past, _)| *past == key) {
             self.past.remove(past);
+            crate::probe::note("flow: a press of before, dropped");
             return Pressed::Came(Vec::new());
         }
         let Begin {
@@ -117,6 +120,11 @@ impl Flow {
             return Pressed::Came(Vec::new());
         };
         let repeats = held.then_some((key, now + repeat.after));
+        crate::probe::note(&format!(
+            "flow: begins with {} windows, chosen {:?}, in none {in_none}, repeat {repeat:?}",
+            windows.len(),
+            session.chosen()
+        ));
         self.going = Some(Going {
             session,
             keys: Keys::new(),
@@ -204,6 +212,9 @@ impl Flow {
     /// held down.
     pub fn time(&mut self, now: Instant, is_down: impl Fn(Key) -> bool) -> Vec<Do> {
         let mut came = self.heard(Heard::Time, now);
+        if !came.is_empty() {
+            crate::probe::note(&format!("flow: time -> {came:?}"));
+        }
         let Some(going) = &mut self.going else {
             return came;
         };
@@ -216,6 +227,7 @@ impl Flow {
         {
             going.down = is_down(key).then_some((key, now + going.repeat.every));
             if going.down.is_some() {
+                crate::probe::note(&format!("flow: repeats {key:?}"));
                 inputs.push(input(key, true));
             }
         }
