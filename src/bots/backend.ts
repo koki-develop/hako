@@ -224,8 +224,6 @@ export type News = { bot: string } &
 export type Begin = {
   rows: Row[];
   open: string | null;
-  // The mark that the next Bot gets.
-  nextMark: number;
   drafts: Record<string, Part[]>;
   choosings: Record<string, Asked>;
   // What is not in the drafts yet.

@@ -63,7 +63,6 @@ beforeEach(() => {
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec")],
     open: "a",
-    nextMark: 2,
     drafts: {},
     choosings: {},
     returned: {},
