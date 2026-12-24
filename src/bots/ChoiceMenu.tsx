@@ -1,10 +1,8 @@
-import { useCallback, useRef, useState } from "react";
-
 import type { Choice } from "./backend";
-import { keepKeyboard } from "./keyboard";
 import { FoldMark } from "./marks";
 import { Menu } from "./Menu";
 import type { Choices } from "./runs";
+import { useMenuButton } from "./useMenuButton";
 
 type ChoiceMenuProps = {
   // What is chosen here.
@@ -17,33 +15,11 @@ type ChoiceMenuProps = {
 
 // A button that says what is on, with a menu above it to choose something else from.
 export function ChoiceMenu({ label, choices, onChoose, onLeave }: ChoiceMenuProps) {
-  // Whether the menu is open, and was opened with the keyboard.
-  const [open, setOpen] = useState<{ byKey: boolean } | null>(null);
-  // What had the keyboard gets it back, if it is still there.
-  const before = useRef<HTMLElement>(null);
-  const close = useCallback(() => {
-    setOpen(null);
-    if (before.current?.isConnected) before.current.focus({ preventScroll: true });
-    else onLeave();
-  }, [onLeave]);
+  const { open, close, button } = useMenuButton(onLeave);
 
   return (
     <div className="choice">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open !== null}
-        aria-label={`${label} ${choices.now}`}
-        onMouseDown={keepKeyboard}
-        onClick={({ detail }) => {
-          if (open) {
-            close();
-            return;
-          }
-          before.current = document.activeElement as HTMLElement;
-          setOpen({ byKey: detail === 0 });
-        }}
-      >
+      <button {...button} aria-label={`${label} ${choices.now}`}>
         <span>{choices.now}</span>
         <FoldMark />
       </button>

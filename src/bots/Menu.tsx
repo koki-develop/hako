@@ -1,5 +1,7 @@
 import {
+  type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -13,8 +15,11 @@ import { DoneMark } from "./marks";
 
 type MenuProps = {
   label: string;
-  // Each does something, or can be `chosen` where one of them is what is on.
-  rows: { name: string; chosen?: boolean; danger?: boolean }[];
+  // Each does something, or can be `chosen` where one of them is what is on. One with a
+  // `picture` shows that in the place of its name, which VoiceOver still reads.
+  rows: { name: string; chosen?: boolean; danger?: boolean; picture?: ReactNode }[];
+  // How many are in a row, where they are not one below the other.
+  columns?: number;
   // Whether it was opened with the keyboard.
   byKey: boolean;
   // Where its corner is in the window, for one that is at the pointer.
@@ -25,7 +30,7 @@ type MenuProps = {
 };
 
 // A menu like those of macOS. It has the keyboard while it is open.
-export function Menu({ label, rows, byKey, place, onClose, onChoose }: MenuProps) {
+export function Menu({ label, rows, columns, byKey, place, onClose, onChoose }: MenuProps) {
   const menu = useRef<HTMLDivElement>(null);
   const chosen = Math.max(
     rows.findIndex((row) => row.chosen),
@@ -53,9 +58,10 @@ export function Menu({ label, rows, byKey, place, onClose, onChoose }: MenuProps
     setShown(true);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    const step = selectionStep(event);
+    const step = selectionStep(event) * (columns ?? 1) + (columns ? sideStep(event) : 0);
     const last = rows.length - 1;
-    if (step !== 0) goTo(shown ? Math.max(Math.min(at + step, last), 0) : at);
+    // It stays where there is none that way.
+    if (step !== 0) goTo(shown && at + step >= 0 && at + step <= last ? at + step : at);
     else if (event.key === "Home") goTo(0);
     else if (event.key === "End") goTo(last);
     else if (event.key === "Escape" || event.key === "Tab") onClose();
@@ -72,7 +78,11 @@ export function Menu({ label, rows, byKey, place, onClose, onChoose }: MenuProps
     <div
       ref={menu}
       className="menu"
-      style={place && { position: "fixed", bottom: "auto", zIndex: 3, ...place }}
+      data-columns={columns}
+      style={{
+        ...(columns && ({ "--columns": columns } as CSSProperties)),
+        ...(place && { position: "fixed", bottom: "auto", zIndex: 3, ...place }),
+      }}
       role="menu"
       aria-label={label}
       tabIndex={-1}
@@ -91,6 +101,7 @@ export function Menu({ label, rows, byKey, place, onClose, onChoose }: MenuProps
           // react-doctor-disable-next-line react-doctor/no-array-index-as-key
           key={index}
           role={row.chosen === undefined ? "menuitem" : "menuitemradio"}
+          aria-label={row.picture ? row.name : undefined}
           aria-checked={row.chosen}
           tabIndex={-1}
           data-danger={row.danger}
@@ -98,10 +109,23 @@ export function Menu({ label, rows, byKey, place, onClose, onChoose }: MenuProps
           onMouseMove={() => goTo(index)}
           onClick={() => onChoose(index)}
         >
-          <span title={row.name}>{row.name}</span>
-          {row.chosen && <DoneMark />}
+          {row.picture ?? (
+            <>
+              <span title={row.name}>{row.name}</span>
+              {row.chosen && <DoneMark />}
+            </>
+          )}
         </div>
       ))}
     </div>
   );
+}
+
+// One to the right or to the left, in a menu that has columns: the row goes on in the one
+// below, and in the one above. Any modifier makes it a different shortcut.
+function sideStep(event: KeyboardEvent): number {
+  if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return 0;
+  if (event.key === "ArrowRight") return 1;
+  if (event.key === "ArrowLeft") return -1;
+  return 0;
 }

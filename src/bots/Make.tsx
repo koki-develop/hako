@@ -2,13 +2,14 @@ import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useSt
 
 import { isComposing } from "../keys";
 import type { Box } from "./Composer";
-import { BotMark } from "./marks";
+import { MarkPicker } from "./MarkPicker";
 import { NameField } from "./NameField";
 
 type MakeProps = {
   ref: Ref<Box>;
+  // The mark it gets when the user chooses no other.
   mark: number;
-  onMake: (name: string, task: string) => void;
+  onMake: (name: string, mark: number, task: string) => void;
   // Nothing when there is no Bot to go back to.
   onCancel?: () => void;
 };
@@ -17,6 +18,8 @@ type MakeProps = {
 export function Make({ ref, mark, onMake, onCancel }: MakeProps) {
   const [name, setName] = useState("");
   const [task, setTask] = useState("");
+  const [chosen, setChosen] = useState<number | null>(null);
+  const shown = chosen ?? mark;
   const field = useRef<HTMLFormElement>(null);
   const focus = () => field.current!.querySelector("input")!.focus();
   useImperativeHandle(ref, () => ({ focus }), []);
@@ -40,13 +43,13 @@ export function Make({ ref, mark, onMake, onCancel }: MakeProps) {
       className="make box"
       onSubmit={(event) => {
         event.preventDefault();
-        if (isNamed) onMake(name, task);
+        if (isNamed) onMake(name, shown, task);
       }}
     >
       <div className="named">
-        <BotMark mark={mark} />
+        <MarkPicker mark={shown} onMark={setChosen} onLeave={focus} />
         <NameField
-          placeholder="名前"
+          placeholder="Bot の名前"
           value={name}
           onValue={setName}
           onKeyDown={(event) => {
@@ -64,7 +67,7 @@ export function Make({ ref, mark, onMake, onCancel }: MakeProps) {
         />
       </label>
       <button type="submit" className="do" disabled={!isNamed}>
-        Bot を作る
+        Bot を作成
       </button>
     </form>
   );
