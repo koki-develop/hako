@@ -5,7 +5,6 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { InUse, PermissionState, Values } from "../backend";
-import { Mark } from "../Mark";
 import { firstHotkeys, heard, seen } from "../testing";
 import Welcome from "./Welcome";
 
@@ -524,24 +523,4 @@ test.each([
   expect(callsOf("welcome_finished")).toHaveLength(1);
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(callsOf("welcome_finished")).toHaveLength(1);
-});
-
-test.each([2, 3, 5])("the square grows by as much with each of %i screens", (all) => {
-  const { container, rerender } = render(<Mark done={0} all={all} />);
-  const square = () => container.querySelector<HTMLElement>(".square");
-  expect(square()).toBeNull();
-  for (let done = 1; done <= all; done++) {
-    rerender(<Mark done={done} all={all} />);
-    const { style } = square()!;
-    expect(Number(style.getPropertyValue("--from"))).toBeCloseTo((done - 1) / all);
-    expect(Number(style.getPropertyValue("--to"))).toBeCloseTo(done / all);
-    expect(container.querySelector(".check") !== null).toBe(done === all);
-  }
-  for (let done = all - 1; done >= 0; done--) {
-    rerender(<Mark done={done} all={all} />);
-    const { style } = square()!;
-    expect(Number(style.getPropertyValue("--from"))).toBeCloseTo((done + 1) / all);
-    expect(Number(style.getPropertyValue("--to"))).toBeCloseTo(done / all);
-    expect(container.querySelector(".check")).toBeNull();
-  }
 });

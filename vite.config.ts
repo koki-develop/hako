@@ -11,6 +11,7 @@ export default defineConfig({
     rolldownOptions: {
       input: [
         "launcher.html",
+        "over.html",
         "settings.html",
         "permissions.html",
         "steps.html",

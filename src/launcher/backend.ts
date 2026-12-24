@@ -1,8 +1,9 @@
 // What the launcher's page asks of Rust and hears from it, besides what every
 // page does. The names of these commands and events are written here and nowhere
 // else in the page. Rust sends launcher-draw, launcher-shown, launcher-hidden,
-// launcher-turn, clips-changed and uninstall-changed to this window, but Tauri also gives them to a
-// listen without a target in any other page: do not listen for these names there.
+// launcher-turn, launcher-covered, launcher-uncovered, clips-changed and uninstall-changed to this
+// window, but Tauri also gives them to a listen without a target in any other page: do not listen
+// for these names there.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -115,8 +116,13 @@ export function launcherDrawn(): Promise<void> {
   return invoke("launcher_drawn");
 }
 
-// The screen the page is to show, and the number to say back once it does.
-export type Turn = { to: "items" | "clipboard" | "uninstall"; round: number };
+// The screen the page is to show, and the number to say back once it does. The user goes
+// `back` from it to the items when they chose it there.
+export type Turn = {
+  to: "items" | "clipboard" | "uninstall" | "extension";
+  round: number;
+  back: boolean;
+};
 
 // Rust asks the page to turn to a screen.
 export function onLauncherTurn(handler: (turn: Turn) => void): Promise<UnlistenFn> {
@@ -142,6 +148,17 @@ export function onLauncherShown(handler: () => void): Promise<UnlistenFn> {
 // Rust says so each time it hides the launcher, however it was hidden.
 export function onLauncherHidden(handler: () => void): Promise<UnlistenFn> {
   return listen("launcher-hidden", handler);
+}
+
+// Rust says so when the clipboard history shows over the launcher, which has lost the
+// keyboard to it.
+export function onLauncherCovered(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-covered", handler);
+}
+
+// Rust says so when that history closed alone: the launcher has the keyboard again.
+export function onLauncherUncovered(handler: () => void): Promise<UnlistenFn> {
+  return listen("launcher-uncovered", handler);
 }
 
 // An image that was copied: where the page gets it, once there is one it can show,
@@ -205,8 +222,9 @@ export function findFiles(id: number): Promise<Found[]> {
 // only leave it on the clipboard.
 export type How = "paste" | "pasteTextAlone" | "copy";
 
-// Takes a clip out of the history, which hides the launcher. It answers once that is
-// done, or once nothing comes of it: reading it can take a few seconds.
+// Takes a clip out of the history, which hides the launcher, or the history alone when
+// it is over the launcher. It answers once that is done, or once nothing comes of it:
+// reading it can take a few seconds.
 export function takeClip(id: number, how: How): Promise<void> {
   return invoke("take_clip", { id, how });
 }
@@ -214,6 +232,11 @@ export function takeClip(id: number, how: How): Promise<void> {
 // The user did something else before what they chose was taken: it is not any more.
 export function stopTaking(): Promise<void> {
   return invoke("stop_taking");
+}
+
+// Goes back from the history to the items it was chosen in.
+export function leaveClipboard(): Promise<void> {
+  return invoke("leave_clipboard");
 }
 
 export function deleteClip(id: number): Promise<void> {
@@ -266,4 +289,75 @@ export function leaveUninstall(): Promise<void> {
 // Rust says so when what it gives has changed.
 export function onUninstallChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("uninstall-changed", handler);
+}
+
+// The extension whose screen the page shows.
+export type OpenedExtension = { name: string; title: string };
+
+// What Enter or the actions do with a row of an extension: open an address in the browser, copy a
+// text, or run another script of it, with what that is started with.
+export type ExtensionAction = {
+  name: string;
+  does: { open: string } | { copy: string } | { run: string[] };
+};
+
+// A row a script lists. The first of its actions is what Enter does.
+export type ExtensionRow = {
+  title: string;
+  subtitle: string | null;
+  detail: string | null;
+  actions: ExtensionAction[];
+};
+
+// What came of a script: a screen, nothing to show, or that it failed, with what it says about
+// that. It is stopped when something else was asked for.
+export type Came =
+  | { came: "screen"; screen: { type: "list"; rows: ExtensionRow[] } }
+  | { came: "nothing" }
+  | { came: "failed"; said: string | null }
+  | { came: "timedOut" }
+  | { came: "stopped" };
+
+// The number of the turn to the screen of an extension, and of the search there, which is higher
+// with each.
+export type ExtensionRound = [turn: number, search: number];
+
+// Gives null when the page is not to show one any more.
+export function readExtension(): Promise<OpenedExtension | null> {
+  return invoke<OpenedExtension | null>("read_extension");
+}
+
+// Runs the script the extension starts with, or the one that an action ran, with what was typed.
+// It stops the search before.
+export function searchExtension(
+  name: string,
+  run: string[] | null,
+  text: string,
+  round: ExtensionRound,
+): Promise<Came> {
+  return invoke<Came>("search_extension", { name, run, text, round });
+}
+
+export function stopExtensionSearch(round: ExtensionRound): Promise<void> {
+  return invoke("stop_extension_search", { round });
+}
+
+// Runs what an action says, to its end.
+export function runExtensionAction(name: string, run: string[]): Promise<Came> {
+  return invoke<Came>("run_extension_action", { name, run });
+}
+
+// Hides the launcher once Enter is up, unless it left the screen of this turn first.
+export function hideAfterExtension(turn: number): Promise<void> {
+  return invoke("hide_after_extension", { turn });
+}
+
+// Opens an address in the browser, which hides the launcher.
+export function openFromExtension(name: string, address: string): Promise<void> {
+  return invoke("open_from_extension", { name, address });
+}
+
+// Goes back from the extension to the items it was chosen in.
+export function leaveExtension(): Promise<void> {
+  return invoke("leave_extension");
 }

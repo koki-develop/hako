@@ -21,6 +21,9 @@ export type Action = {
   run: () => void;
 };
 
+// The space around the actions (actions.css).
+const PADDING = 6;
+
 type Props = {
   actions: Action[];
   // What the actions are asked about, shown above them.
@@ -47,7 +50,9 @@ export function Actions({ actions, question, first = 0, onBack, onClose }: Props
   useLayoutEffect(() => {
     const menu = menuRef.current;
     const items = menu?.querySelectorAll<HTMLElement>('[role="menuitem"]');
-    (items?.[selected] ?? menu)?.focus({ preventScroll: true });
+    const item = items?.[selected];
+    (item ?? menu)?.focus({ preventScroll: true });
+    if (menu && item) keepInSight(menu, item);
   }, [selected]);
 
   usePressElsewhere(menuRef, onClose);
@@ -115,4 +120,11 @@ export function Actions({ actions, question, first = 0, onBack, onClose }: Props
       ))}
     </div>
   );
+}
+
+// Scrolls the list alone, as little as shows the action, with the padding at the ends.
+function keepInSight(menu: HTMLElement, item: HTMLElement) {
+  const above = item.offsetTop - PADDING;
+  const below = item.offsetTop + item.offsetHeight + PADDING - menu.clientHeight;
+  menu.scrollTop = Math.max(Math.min(menu.scrollTop, above), below);
 }

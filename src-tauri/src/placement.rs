@@ -125,6 +125,19 @@ pub fn at_the_bottom(screen: Screen, width: f64, height: f64) -> Point {
     }
 }
 
+/// How far the clipboard history over the launcher is from the top left corner of the
+/// launcher: to the right, and down past the input, so that what is typed there shows.
+const OVER_RIGHT: f64 = 20.0;
+const OVER_DOWN: f64 = 72.0;
+
+/// The top-left corner for the clipboard history over a launcher that is there.
+pub fn over(launcher: Frame) -> Point {
+    Point {
+        x: launcher.x + OVER_RIGHT,
+        y: launcher.y + OVER_DOWN,
+    }
+}
+
 /// A display as macOS has it, in points from the top left of the primary one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Screen {
@@ -595,6 +608,26 @@ mod tests {
         assert_eq!(notice(screen(PRIMARY, [0.0, 0.0, 100.0])), (660.0, 124.0));
         assert_eq!(notice(screen(PRIMARY, [0.0, 0.0, 72.0])), (660.0, 96.0));
         assert_eq!(notice(screen(PRIMARY, [0.0, 0.0, 40.0])), (660.0, 96.0));
+    }
+
+    #[test]
+    fn the_history_over_the_launcher_leaves_what_is_typed_in_sight() {
+        // On the primary display, and on one to the left of it and above.
+        for (x, y) in [(377.0, 245.0), (-1305.5, -830.0)] {
+            let launcher = Frame {
+                x,
+                y,
+                width: 750.0,
+                height: 60.0,
+            };
+            assert_eq!(
+                over(launcher),
+                Point {
+                    x: x + 20.0,
+                    y: y + 72.0
+                }
+            );
+        }
     }
 
     #[test]

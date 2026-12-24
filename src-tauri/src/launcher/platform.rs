@@ -1,7 +1,7 @@
 //! What only macOS can do for the launcher, besides its panel (`panel.rs`):
-//! tell whether Hako is in front and when it no longer is, tell when another app
-//! has the keyboard after it, take it out of hiding, and announce something
-//! through assistive technology.
+//! tell whether Hako is in front, when it comes there and when it no longer is, tell
+//! when another app has the keyboard after it, take it out of hiding, and announce
+//! something through assistive technology.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -81,25 +81,59 @@ mod imp {
 
     /// Calls `then` once Hako is not the app in front, which may be now.
     pub fn once_not_in_front(then: impl FnOnce() + 'static) {
-        if !is_in_front() {
+        // SAFETY: the name is a constant of AppKit.
+        let left = unsafe { NSApplicationDidResignActiveNotification };
+        let own = NSNotificationCenter::defaultCenter();
+        once(vec![(own, left)], || !is_in_front(), then);
+    }
+
+    /// Calls `then` once macOS has brought Hako to the front, which may be now. Both
+    /// have to say so: Hako counts itself as active under the launcher too, and what
+    /// macOS says comes at another time.
+    #[cfg(feature = "bots")]
+    pub fn once_brought_forward(then: impl FnOnce() + 'static) {
+        // SAFETY: the names are constants of AppKit.
+        let (active, came) = unsafe {
+            (
+                objc2_app_kit::NSApplicationDidBecomeActiveNotification,
+                NSWorkspaceDidActivateApplicationNotification,
+            )
+        };
+        let own = NSNotificationCenter::defaultCenter();
+        let of_apps = NSWorkspace::sharedWorkspace().notificationCenter();
+        let is_so = || is_in_front() && is_frontmost();
+        once(vec![(own, active), (of_apps, came)], is_so, then);
+    }
+
+    /// Calls `then` once `is_so`, which may be now, or change with one of the
+    /// notifications.
+    fn once(
+        changes: Vec<(Retained<NSNotificationCenter>, &NSNotificationName)>,
+        is_so: fn() -> bool,
+        then: impl FnOnce() + 'static,
+    ) {
+        if is_so() {
             then();
             return;
         }
-        let then = Cell::new(Some(then));
-        let hearing: Rc<RefCell<Option<Hearing>>> = Rc::default();
-        let heard = Rc::clone(&hearing);
-        // SAFETY: the name is a constant of AppKit.
-        let name = unsafe { NSApplicationDidResignActiveNotification };
-        let center = NSNotificationCenter::defaultCenter();
-        let started = Hearing::start(center, name, None, move || {
-            // First, as the block goes with it.
-            let then = then.take();
-            drop(heard.take());
-            if let Some(then) = then {
-                then();
-            }
+        let then = Rc::new(Cell::new(Some(then)));
+        let hearing: Rc<RefCell<Vec<Hearing>>> = Rc::default();
+        let started = changes.into_iter().map(|(center, name)| {
+            let (heard, then) = (Rc::clone(&hearing), Rc::clone(&then));
+            Hearing::start(center, name, None, move || {
+                if !is_so() {
+                    return;
+                }
+                // First, as the block goes with it.
+                let then = then.take();
+                drop(heard.take());
+                if let Some(then) = then {
+                    then();
+                }
+            })
         });
-        hearing.replace(Some(started));
+        let started = started.collect();
+        hearing.replace(started);
     }
 
     /// Calls `then` once another app has the keyboard after the launcher hid, which
@@ -211,6 +245,11 @@ mod imp {
         then();
     }
 
+    #[cfg(feature = "bots")]
+    pub fn once_brought_forward(then: impl FnOnce() + 'static) {
+        then();
+    }
+
     pub fn once_left(_then: impl FnOnce() + 'static) -> Result<u64, String> {
         Ok(0)
     }
@@ -228,6 +267,8 @@ mod imp {
     pub fn unhide() {}
 }
 
+#[cfg(feature = "bots")]
+pub use imp::once_brought_forward;
 pub use imp::{
     announce, is_frontmost, is_in_front, once_left, once_not_in_front, stay, stop_leaving, unhide,
 };

@@ -4,8 +4,6 @@
   --panel: rgb(255 255 255 / 50%);
   --found: rgb(255 204 0 / 50%);
   --edge: rgb(0 0 0 / 25%);
-
-  position: relative;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -16,11 +14,20 @@
   }
 }
 
+/* Over the launcher it is a little lighter than what is under it in the dark, where two
+   windows of the same glass run into each other. */
+@media (prefers-color-scheme: dark) {
+  .clipboard[data-into="launcher"] {
+    border-radius: 16px;
+    background: rgb(255 255 255 / 7%);
+  }
+}
+
 .clipboard-body {
   position: relative;
   display: flex;
   height: 324px;
-  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  border-top: 1px solid var(--line);
 }
 
 .clipboard .hits {
@@ -263,10 +270,6 @@
 }
 
 @media (prefers-contrast: more) {
-  .clipboard-body {
-    border-top-color: color-mix(in srgb, CanvasText 55%, transparent);
-  }
-
   .whole {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, CanvasText 55%, transparent);
   }

@@ -3,20 +3,20 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "re
 import { isComposing, selectionStep } from "../../keys";
 import { usePointAt } from "../../usePointAt";
 import { type Action, Actions } from "../Actions";
+import { Back } from "../Back";
 import {
   type Clip,
   type Clips,
   deleteAllClips,
   deleteClip,
-  hideLauncher,
   type How,
-  onLauncherShown,
   searchClips,
   takeClip,
 } from "../backend";
 import { Footer } from "../Footer";
 import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "../keys";
 import { Listbox } from "../Listbox";
+import { SearchInput } from "../SearchInput";
 import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
 import { usePointerMoved } from "../usePointerMoved";
@@ -43,6 +43,13 @@ const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
   },
   { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
 ];
+// Where what is pasted goes: the app the user came from, or the input of the launcher
+// under the history, which takes a text without its styles anyway.
+export type Into = "app" | "launcher";
+const TAKES_INTO = {
+  app: TAKES,
+  launcher: TAKES.filter(({ how }) => how !== "pasteTextAlone"),
+};
 // How much of the text in sight stays there when it is scrolled by a page.
 const PAGE = 0.9;
 
@@ -51,13 +58,34 @@ const PAGE = 0.9;
 // however much that was then.
 type Open = { clip: Clip; styled: boolean } & ({ of: "clip" } | { of: "all"; total: number });
 
-type Props = { first: First; changes: number; visible: boolean };
+type Props = {
+  first: First;
+  // How often the history has changed.
+  changes: number;
+  // Whether its window is on the screen.
+  visible: boolean;
+  // How often a window that stays on the screen has shown: each time gives the input
+  // the keyboard.
+  shows?: number;
+  // What Escape does, which is up to where the history shows.
+  onEscape: () => void;
+  // Whether Escape goes back to where the user came from, which a button does then too.
+  back?: boolean;
+  into?: Into;
+};
 
 // The clipboard history: what was copied on the left, the whole of the selected
 // one on the right. Nothing of it stays in the page once the page turns away, as
-// this is then taken out of it. The input is a combobox, as the launcher's is.
-// `changes` counts how often the history has changed.
-export function Clipboard({ first, changes, visible }: Props) {
+// this is then taken out of it.
+export function Clipboard({
+  first,
+  changes,
+  visible,
+  shows,
+  onEscape,
+  back = false,
+  into = "app",
+}: Props) {
   const [query, setQuery] = useState("");
   // Whether an input method is composing what is typed.
   const [composing, setComposing] = useState(false);
@@ -95,9 +123,8 @@ export function Clipboard({ first, changes, visible }: Props) {
   );
 
   useEffect(() => {
-    const listening = onLauncherShown(() => inputRef.current?.focus());
-    return () => void listening.then((stop) => stop());
-  }, []);
+    if (visible) inputRef.current?.focus();
+  }, [visible, shows]);
 
   useEffect(() => {
     if (changes !== first.changes) void search(queryRef.current);
@@ -154,7 +181,7 @@ export function Clipboard({ first, changes, visible }: Props) {
       ];
     }
     const { clip, styled } = open;
-    const takes = TAKES.filter(({ how }) => how !== "pasteTextAlone" || styled);
+    const takes = TAKES_INTO[into].filter(({ how }) => how !== "pasteTextAlone" || styled);
     return [
       ...takes.map(({ how, name, shortcut }) => ({
         name,
@@ -178,7 +205,7 @@ export function Clipboard({ first, changes, visible }: Props) {
   }
 
   function toggleActions() {
-    touched.current = true;
+    touch();
     stop();
     if (open) close();
     else if (selected) setOpen({ of: "clip", clip: selected, styled: whole?.styled ?? false });
@@ -186,10 +213,10 @@ export function Clipboard({ first, changes, visible }: Props) {
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     settle();
-    touched.current = true;
+    touch();
     if (isComposing(event.nativeEvent)) return;
 
-    const pressed = TAKES.find(({ shortcut }) => isPressed(event, shortcut));
+    const pressed = TAKES_INTO[into].find(({ shortcut }) => isPressed(event, shortcut));
     if (pressed) {
       event.preventDefault();
       if (!event.repeat) takeSelected(pressed.how);
@@ -199,7 +226,8 @@ export function Clipboard({ first, changes, visible }: Props) {
 
     if (event.key === "Escape") {
       event.preventDefault();
-      void hideLauncher();
+      // Held down, it is not for the screen that takes the place of this one.
+      if (!event.repeat) onEscape();
       return;
     }
 
@@ -238,36 +266,26 @@ export function Clipboard({ first, changes, visible }: Props) {
   return (
     <div
       className="launcher clipboard"
+      data-into={into}
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open && "over"}
     >
-      <input
+      {back && <Back visible={visible} onClick={onEscape} />}
+      <SearchInput
         ref={inputRef}
-        className="search"
-        type="text"
-        role="combobox"
-        aria-label="クリップボード履歴"
-        aria-autocomplete="list"
-        aria-expanded={visible && clips.length > 0}
-        aria-controls={clips.length > 0 ? LIST_ID : undefined}
-        placeholder="クリップボード履歴"
+        label="クリップボード履歴"
+        expanded={visible && clips.length > 0}
+        list={clips.length > 0 ? LIST_ID : undefined}
         value={query}
-        onChange={(event) => {
-          touched.current = true;
+        onType={(text) => {
+          touch();
           stop();
-          setQuery(event.target.value);
-          void search(event.target.value);
+          setQuery(text);
+          void search(text);
         }}
         onCompositionStart={() => setComposing(true)}
         onCompositionEnd={() => setComposing(false)}
         onKeyDown={handleKeyDown}
-        // The history is searched by typing into this input.
-        // react-doctor-disable-next-line react-doctor/no-autofocus
-        autoFocus
-        spellCheck={false}
-        autoCorrect="off"
-        autoComplete="off"
-        autoCapitalize="off"
       />
       <div className="clipboard-body" aria-hidden={!visible}>
         {nothing && <p className="nothing">{nothing}</p>}
@@ -280,13 +298,13 @@ export function Clipboard({ first, changes, visible }: Props) {
               view={listed.view}
               listRef={listRef}
               onScroll={() => {
-                touched.current = true;
+                touch();
                 see();
               }}
               row={(index) => ({
                 id: rowId(clips[index]),
                 onClick: () => {
-                  touched.current = true;
+                  touch();
                   stop();
                   see(index - listed.view.selected);
                 },
