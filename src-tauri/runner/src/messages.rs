@@ -206,7 +206,7 @@ pub enum What {
 }
 
 /// What happens in a conversation is numbered from 1, with no number left out. Only
-/// the pieces of an answer (`stream_event`) are not told again once the whole is there.
+/// the pieces of an answer (`stream_event`) before its whole are not told again.
 /// The numbers go on when the conversation is started again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Numbered {

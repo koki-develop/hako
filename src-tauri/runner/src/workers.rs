@@ -107,6 +107,7 @@ enum Waits {
 }
 
 /// What was said to a worker.
+#[derive(Clone)]
 struct Words {
     id: String,
     text: String,
@@ -118,17 +119,6 @@ struct Words {
     call: Option<Call>,
     /// Whether the worker got to it.
     read: bool,
-}
-
-impl Words {
-    /// What the Bot is to know of it.
-    fn note(&self) -> String {
-        if self.of_bot {
-            format!("It did not read this of yours: {}", self.text)
-        } else {
-            format!("The user wrote to it: {}", self.text)
-        }
-    }
 }
 
 struct Reply {
@@ -600,15 +590,17 @@ impl Team {
         for log in self.logs_of(&is) {
             let _ = write!(text, "\nAll it did is in {}.", log.display());
         }
-        // The Bot hears no more of it.
+        // It hears no more of the worker, and what the user said to that goes with the
+        // answer of the tool. What the Bot said itself is of no use now.
         let hand = &mut self.workers[at];
-        let mut notes = hand.notes();
-        notes.extend(hand.waiting.iter().filter_map(|waits| match waits {
-            Waits::Words(words) if !words.of_bot => Some(words.note()),
-            _ => None,
-        }));
-        for note in notes {
-            let _ = write!(text, "\n{note}");
+        hand.said
+            .extend(hand.waiting.iter().filter_map(|waits| match waits {
+                Waits::Words(words) => Some(words.clone()),
+                Waits::Line(_) => None,
+            }));
+        hand.said.retain(|words| !words.of_bot);
+        if !hand.said.is_empty() || !hand.not_allowed.is_empty() {
+            self.reply(is.number, "stopped", "", false, false);
         }
         text
     }
@@ -989,10 +981,20 @@ impl Team {
         if [CUT_OFF, REFUSED].contains(&state) {
             notes.push("Ask the user before it goes on.".to_string());
         }
+        // It went on with something else that was said to it.
+        for what in hand.not_allowed.drain(..) {
+            notes.push(format!("The user did not allow this: {what}"));
+        }
         if background {
             notes.push("A command it started still runs.".to_string());
         }
-        notes.extend(hand.notes());
+        for Words { of_bot, text, .. } in hand.said.drain(..) {
+            notes.push(if of_bot {
+                format!("It did not read this of yours: {text}")
+            } else {
+                format!("The user wrote to it: {text}")
+            });
+        }
         hand.owes = false;
         self.replies.push(Reply {
             worker: number,
@@ -1114,17 +1116,6 @@ impl Hand {
         {
             self.waiting.clear();
         }
-    }
-
-    /// What the Bot is to know besides what the worker said, once.
-    fn notes(&mut self) -> Vec<String> {
-        // It went on with something else that was said to it.
-        let not_allowed = self.not_allowed.drain(..);
-        let mut notes: Vec<String> = not_allowed
-            .map(|what| format!("The user did not allow this: {what}"))
-            .collect();
-        notes.extend(self.said.drain(..).map(|words| words.note()));
-        notes
     }
 
     fn is_at_work(&mut self, at_work: bool) {
