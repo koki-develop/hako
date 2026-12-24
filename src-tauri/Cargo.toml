@@ -74,6 +74,8 @@ tauri-plugin-log = "=2.10.2"
 tauri-plugin-updater = "=2.14.1"
 log = "=0.4.35"
 getrandom = "=0.4.4"
+# What an extension comes in. The updater brings it too.
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ring = "=0.17.14"
 # SQLite is built into the app, so Hako has the same SQLite, with full-text
 # search, whichever macOS it runs on. It is SQLCipher, which is SQLite that can
@@ -147,8 +149,10 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSAppearance",
   "NSApplication",
   "NSBitmapImageRep",
+  "NSButton",
   "NSColor",
   "NSColorList",
+  "NSControl",
   "NSEvent",
   "NSGlassEffectView",
   "NSGraphics",

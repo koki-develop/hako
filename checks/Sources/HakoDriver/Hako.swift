@@ -15,6 +15,8 @@ public enum Start: Sendable {
     case executable
     /// Opened, as from the Finder, which brings Hako to the front.
     case opened
+    /// By opening a file of Hako's, as from the Finder.
+    case file(URL)
     /// As macOS starts it at login.
     case atLogin
     /// By launchd, as at login with the file of Hako 0.3.0 and earlier.
@@ -69,6 +71,15 @@ public final class Hako {
                 "/usr/bin/open",
                 ["--stderr", standardError.path, try HakoApp.bundle().bundlePath, "--args"]
                     + arguments)
+            return try await opened(standardError)
+        case .file(let file):
+            try run(
+                "/usr/bin/open",
+                [
+                    "--stderr", standardError.path, "-a", try HakoApp.bundle().bundlePath,
+                    file.path,
+                    "--args",
+                ] + arguments)
             return try await opened(standardError)
         case .atLogin:
             try StartAtLogin.open(arguments)
@@ -163,6 +174,11 @@ public final class Hako {
     /// front and tells it.
     public func openAgain() throws {
         try run("/usr/bin/open", [try HakoApp.bundle().bundlePath])
+    }
+
+    /// Opens files with Hako while it runs, as from the Finder.
+    public func open(_ files: URL...) throws {
+        try run("/usr/bin/open", ["-a", try HakoApp.bundle().bundlePath] + files.map(\.path))
     }
 
     func remember(pasted text: String) {

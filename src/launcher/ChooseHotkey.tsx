@@ -5,10 +5,11 @@ import type { InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
 import { inWords } from "../hotkey";
 import { HotkeyText } from "../HotkeyText";
+import { ShortcutKey } from "../ShortcutKey";
+import { ENTER } from "../shortcuts";
 import { UsedBy } from "../UsedBy";
 import { usePressElsewhere } from "../usePressElsewhere";
-import { ENTER, isModifier, isPressed, OPEN_ACTIONS } from "./keys";
-import { ShortcutKey } from "./ShortcutKey";
+import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
 import { useAnnounce } from "./useAnnounce";
 
 import "./hotkey.css";

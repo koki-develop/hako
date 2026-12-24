@@ -3,7 +3,7 @@
 //! has a script that is started with what was typed on that screen and answers with what to
 //! show. Which extensions there are is in `listing`, what the folder of one says is read in
 //! `manifest`, the script is run in `running`, what it answers is read in `answer`, and one
-//! goes to the Trash in `uninstall`.
+//! comes in `install`, out of a `package`, and goes to the Trash in `uninstall`.
 //!
 //! A search is stopped once nobody waits for it: when something else is typed, when its
 //! screen is left and when Hako quits. What an action runs is not, as it could be left half
@@ -12,8 +12,10 @@
 //! What was typed, what a script answers and what it says when it fails are never recorded.
 
 mod answer;
+pub mod install;
 mod listing;
 mod manifest;
+mod package;
 mod platform;
 mod running;
 pub mod uninstall;
@@ -33,6 +35,7 @@ use crate::launcher;
 use crate::opening::{self, Target};
 use crate::system::on_main_thread;
 use answer::Screen;
+use install::Installing;
 pub use listing::{Extensions, serve_icon};
 use manifest::Extension;
 use platform::Stays;
@@ -53,6 +56,7 @@ pub struct State {
     acting: Acting,
     /// The one the user is asked whether to uninstall.
     uninstalling: Mutex<Option<Uninstalling>>,
+    installing: Installing,
 }
 
 /// Which search it is: the number of the turn to its screen, and the number the page gives
