@@ -1,9 +1,9 @@
 //! With the real Claude Code, which is told by a server in here what to do, so
 //! nobody has to be signed in and nothing is paid for. They notice when an update
 //! of Claude Code changes what the runner relies on, and what the Bots do: that it
-//! uses the Claude plan of the user, and reads their CLAUDE.md. What a plan pays
-//! for they cannot see (`VERSION` in `src/bots/claude_code.rs`). `HAKO_CLAUDE_CODE`
-//! is the path of the one to try:
+//! signs in with a token of a Claude plan, and reads the CLAUDE.md of the user. What
+//! a plan pays for they cannot see (`VERSION` in `src/bots/claude_code.rs`).
+//! `HAKO_CLAUDE_CODE` is the path of the one to try:
 //!
 //! ```sh
 //! HAKO_CLAUDE_CODE="$(which claude)" cargo test -p hako-runner real -- --ignored
@@ -156,7 +156,7 @@ fn real(host: &Host, session: Session) -> (Start, Asked) {
     let program = std::env::var("HAKO_CLAUDE_CODE").expect("HAKO_CLAUDE_CODE is its path");
     let (address, asked) = serve();
     let start = host.fake(&format!(
-        "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
+        "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR
         export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN={TOKEN}
         export https_proxy='{address}' no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
         export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
@@ -253,13 +253,14 @@ fn uses_the_plan_of_the_user_and_reads_their_instructions() {
     assert!(body.contains("The project is a boat."), "{body}");
 }
 
-/// So the test above does notice it. When this fails, `--bare` has changed.
+/// So the test above does notice it. When this fails, `--bare` has changed. What it
+/// says of the sign-in depends on where it runs.
 #[test]
 #[ignore = "needs Claude Code"]
 fn does_not_use_the_plan_of_the_user_when_it_is_bare() {
     let (said, asked) = greeted(&["--bare"]);
 
-    assert!(said.contains("Not logged in"), "{said}");
+    assert!(said.contains(r#""is_error":true"#), "{said}");
     assert!(asked.lock().unwrap().is_empty());
 }
 
