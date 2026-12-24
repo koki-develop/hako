@@ -1,5 +1,5 @@
+import type { Keys } from "../hotkey";
 import { type Modifier, modifiers } from "../modifiers";
-import type { Keys } from "./keys";
 
 const strokes: Record<Modifier, string> = {
   control: "M4.5 10.5L9 6l4.5 4.5",
