@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/koki-develop/hako/compare/v0.13.0...v0.14.0) (2026-12-24)
+
+
+### Features
+
+* give the Bots new marks, someone who looks out of a box ([#243](https://github.com/koki-develop/hako/issues/243)) ([afe44c7](https://github.com/koki-develop/hako/commit/afe44c711608ff9e7785e203377781ed462dc472))
+* go to a worker from the conversation with its Bot ([#240](https://github.com/koki-develop/hako/issues/240)) ([5993b07](https://github.com/koki-develop/hako/commit/5993b072a034fc43726731e661da30a465ed5f33))
+
+
+### Bug Fixes
+
+* go on at once after the user signed in to Claude ([#242](https://github.com/koki-develop/hako/issues/242)) ([f9bce14](https://github.com/koki-develop/hako/commit/f9bce14866262a8a6ca84f5b9096c22bf1f839ed))
+* tell the end of an image that is attached for a Bot by its parts ([#241](https://github.com/koki-develop/hako/issues/241)) ([bd5d480](https://github.com/koki-develop/hako/commit/bd5d480e172bfe98af9e935558bf66e3aa8d8646))
+
 ## [0.13.0](https://github.com/koki-develop/hako/compare/v0.12.0...v0.13.0) (2026-12-24)
 
 
