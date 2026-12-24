@@ -1,0 +1,66 @@
+/* What an extension lists: the title of a row, what is beside it, and what stands at its end. */
+.extension .hit-name:has(~ .hit-place) {
+  flex: none;
+  max-width: 60%;
+}
+
+.extension .hit-place {
+  flex: 1 1 0;
+}
+
+/* As dark as what is beside the title, and never cut before that. */
+.hit-detail {
+  flex: none;
+  max-width: 30%;
+  margin-left: auto;
+  overflow: hidden;
+  color: color-mix(in srgb, CanvasText 68%, transparent);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A script can say more than there is room for. */
+.extension .nothing-found {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* At the end of the input, while an answer takes long. */
+.busy {
+  position: absolute;
+  top: 21px;
+  right: 20px;
+  width: 18px;
+  height: 18px;
+  animation: turn 0.8s steps(8) infinite;
+  stroke: var(--quiet);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+/* What is typed ends before it. */
+.search:has(~ .busy) {
+  padding-right: 50px;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy {
+    animation-duration: 3s;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .extension .hit-place,
+  .hit-detail {
+    color: CanvasText;
+  }
+}

@@ -396,7 +396,7 @@ private func showLauncher(_ hako: Hako, typing text: String) async throws {
 }
 
 /// Shift+Command+V over the items of the launcher, which shows the history over it.
-private func pressOver(_ hako: Hako, listing names: [String]) async throws {
+func pressOver(_ hako: Hako, listing names: [String]) async throws {
     try await pressOver(hako) { $0.names == names }
 }
 

@@ -15,16 +15,21 @@ const FILE_NAME: &str = "extension.json";
 const PICTURES: [&str; 2] = ["svg", "png"];
 
 /// An extension in its folder.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Extension {
-    /// Without links, and so is the script.
+    /// What it is known by.
+    pub name: String,
+    /// What the user reads.
+    pub title: String,
+    /// Without links, and so are the files.
     pub folder: PathBuf,
+    pub icon: PathBuf,
     /// What it starts with, in its folder.
     pub script: PathBuf,
 }
 
-/// Reads the extension in the folder at `place`, which is called like it. What is wrong with it is said
-/// in words that go in the record.
+/// Reads the extension in the folder at `place`, which is called like it. What is wrong with
+/// it is said in words that go in the record.
 pub fn read(place: &Path) -> Result<Extension, String> {
     let folder = place
         .canonicalize()
@@ -42,13 +47,19 @@ pub fn read(place: &Path) -> Result<Extension, String> {
     if place.file_name().is_none_or(|called| called != name) {
         return Err("its folder is not called like it".to_owned());
     }
-    text(&fields, "title")?;
+    let title = text(&fields, "title")?.trim();
     let icon = file(&folder, text(&fields, "icon")?).ok_or("its icon is not in its folder")?;
     if !is_picture(&icon) {
         return Err("its icon is neither an SVG nor a PNG".to_owned());
     }
     let script = file(&folder, text(&fields, "run")?).ok_or("its script is not in its folder")?;
-    Ok(Extension { folder, script })
+    Ok(Extension {
+        name: name.to_owned(),
+        title: title.to_owned(),
+        folder,
+        icon,
+        script,
+    })
 }
 
 /// Whether an extension can be called this. It is the name of its folder, and goes in the
@@ -140,6 +151,9 @@ mod tests {
         assert_eq!(
             read(&path),
             Ok(Extension {
+                name: "npm".to_owned(),
+                title: "npm パッケージを検索".to_owned(),
+                icon: path.join("icon.svg"),
                 script: path.join("search.sh"),
                 folder: path,
             })
