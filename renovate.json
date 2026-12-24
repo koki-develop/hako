@@ -22,7 +22,7 @@
   ],
   "packageRules": [
     {
-      "description": "New versions come fast, and Hako runs only what Anthropic signed. Two days are for a broken one to be replaced",
+      "description": "New versions come fast, and Hako runs only what Anthropic signed. Two days are for a broken one to become known",
       "matchPackageNames": ["@anthropic-ai/claude-code"],
       "minimumReleaseAge": "2 days",
       "prBodyNotes": [
