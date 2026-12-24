@@ -61,10 +61,6 @@ const MOST_DIGITS: f64 = 20_000.0;
 /// out as far as a computer's own numbers go.
 const ROOT_DIGITS: f64 = 20.0;
 
-/// With more digits than this in what is raised to a power with decimals, each step of
-/// fend takes long.
-const SHORT_DIGITS: f64 = 100.0;
-
 /// How many times the digits of a power that is not whole count: a root is found by
 /// trying, over and over.
 const ROOT_WORK: f64 = 10.0;
@@ -83,9 +79,6 @@ const MOST_ROOT_DIGITS: f64 = 5.0;
 /// The largest root fend finds soon, and the most digits of what it finds it of.
 const SMALL_ROOT: f64 = 50.0;
 const SMALL_POWER: f64 = 10_000.0;
-
-/// The digits a computer's own numbers have for sure.
-const KNOWN_DIGITS: f64 = 15.0;
 
 /// How many parentheses may be in each other in a power with decimals, which has one
 /// for each decimal. A twelfth as Hako answers it, 0.08333333333, has eleven.
@@ -272,8 +265,6 @@ fn below(unit: &Unit) -> Option<&'static Unit> {
 pub struct Calculation {
     expression: Expression,
     target: Option<&'static Unit>,
-    /// Whether it has a power of which each step takes fend long.
-    pub has_slow_power: bool,
 }
 
 impl Calculation {
@@ -301,14 +292,12 @@ pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
     let mut parser = Parser {
         left: tokens,
         depth: 0,
-        has_slow_power: false,
     };
     let expression = parser.sum()?;
     if parser.left.is_empty() {
         return Ok(Calculation {
             expression,
             target: None,
-            has_slow_power: parser.has_slow_power,
         });
     }
     let says_to = parser.takes(&Token::Word(Word::To));
@@ -332,7 +321,6 @@ pub fn parse(tokens: &[Token]) -> Result<Calculation, Stop> {
         Ok(Calculation {
             expression,
             target: Some(target),
-            has_slow_power: parser.has_slow_power,
         })
     }
 }
@@ -341,7 +329,6 @@ struct Parser<'a> {
     left: &'a [Token],
     /// How many parts of the calculation what is left is in.
     depth: usize,
-    has_slow_power: bool,
 }
 
 impl Parser<'_> {
@@ -521,7 +508,6 @@ impl Parser<'_> {
             && !is_easy
             && decimals.len() + depth(&base.text) <= DEEPEST_POWER
         {
-            self.has_slow_power |= base.digits > SHORT_DIGITS;
             let text = by_tenth_roots(&base, whole, decimals);
             let text = if power.near < 0.0 {
                 format!("(1/{text})")
@@ -535,10 +521,6 @@ impl Parser<'_> {
         if has_root && !is_easy && power.digits > MOST_ROOT_DIGITS {
             return Err(Stop::Size);
         }
-        // One this long may be no whole number and `near` be one all the same.
-        let may_have_root = typed.is_none() && power.digits > KNOWN_DIGITS;
-        self.has_slow_power |=
-            may_have_root || has_root && !is_easy && power.digits >= MOST_ROOT_DIGITS;
         Expression::calculated(
             format!("({}^{})", base.text, power.text),
             Counts::Nothing,

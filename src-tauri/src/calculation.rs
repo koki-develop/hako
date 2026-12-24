@@ -18,7 +18,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use expression::{Calculation, Stop, parse};
-use fend::Work;
+use fend::Limit;
 use tokens::{Token, Word};
 use units::{Dimension, UNITS, Unit};
 
@@ -41,21 +41,12 @@ pub struct Answer {
     pub copied: String,
 }
 
-/// The most work the calculation of what was typed may be, in steps of fend, once it
-/// has taken `SHORT_TIME`. The search it is part of is on the main thread, which has
-/// everything else of Hako wait: for up to 100 ms (measured on Linux). Five years of
-/// interest by the day, (1+0.0105/365)^1825, are 38,000, and a root of them is a million.
-const MOST_WORK: u32 = 400_000;
-
-/// The work of a step of a calculation with a slow power, which takes up to about as
-/// much longer than another: 1.05^(1/997) has 14,000 of them.
-const SLOW_STEP: u32 = 12;
-
-/// The time of the processor a calculation may take whatever its work is. Not all steps
-/// take as long, so some with many are soon done, such as (1.02^365)^0.123 in 7 ms. On a
-/// processor seven times as slow these have no answer, and what `MOST_WORK` is enough
-/// for has it still.
-const SHORT_TIME: Duration = Duration::from_millis(50);
+/// The time of the processor the calculation of what was typed may take. The search it is
+/// part of is on the main thread, which has everything else of Hako wait. Five years of
+/// interest by the day, (1+0.0105/365)^1825, take 14 ms (measured on Linux).
+const LONGEST_TIME: Duration =
+    // Without optimization, as in the tests, it all takes about thirty times as long.
+    Duration::from_millis(if cfg!(debug_assertions) { 2_400 } else { 80 });
 
 /// The bytes of the longest text read.
 const LONGEST: usize = 200;
@@ -66,20 +57,20 @@ const LONGEST_ANSWER: usize = 40;
 /// How `typed` reads. While it goes on being typed, the answer is the one of what
 /// can be calculated so far.
 pub fn read(typed: &str) -> Reading {
-    let work = Work::new(MOST_WORK, SHORT_TIME);
+    let limit = Limit::new(LONGEST_TIME);
     let text = tokens::tidied(typed);
-    let reading = read_tidied(&text, &work);
+    let reading = read_tidied(&text, &limit);
     // The s of "10いんちをs" is no kana yet, but the mm of "10インチは何mm" is done.
     let Some(before) = without_latin(&text) else {
         return reading;
     };
-    match (reading, read_tidied(before, &work)) {
+    match (reading, read_tidied(before, &limit)) {
         (answer @ Reading::Answer(_), _) | (_, answer @ Reading::Answer(_)) => answer,
         (Reading::Other, reading) | (reading, _) => reading,
     }
 }
 
-fn read_tidied(text: &str, work: &Work) -> Reading {
+fn read_tidied(text: &str, limit: &Limit) -> Reading {
     if text.is_empty() || text.len() > LONGEST || is_date(text) {
         return Reading::Other;
     }
@@ -93,7 +84,7 @@ fn read_tidied(text: &str, work: &Work) -> Reading {
     if !starts_one {
         return Reading::Other;
     }
-    calculate(tokens, work)
+    calculate(tokens, limit)
 }
 
 /// `text` without the letters at its end that a Japanese input method may not have
@@ -133,7 +124,7 @@ fn is_date(text: &str) -> bool {
     })
 }
 
-fn calculate(mut tokens: Vec<Token>, work: &Work) -> Reading {
+fn calculate(mut tokens: Vec<Token>, limit: &Limit) -> Reading {
     finish_unit(&mut tokens);
     // Once it may go on, it is a calculation, whether or not it has an answer yet.
     let mut reading = Reading::Other;
@@ -142,7 +133,7 @@ fn calculate(mut tokens: Vec<Token>, work: &Work) -> Reading {
         match parsed(&tokens) {
             // Without the 5 of "10 in + 5" it is another calculation.
             Ok(_) if lost_number => return reading,
-            Ok(calculation) => return answer(&calculation, work),
+            Ok(calculation) => return answer(&calculation, limit),
             Err(Stop::Zero | Stop::Unclear) => return Reading::Unfinished,
             // What only a % would make small enough is too large as it is: 2^150.
             Err(Stop::Size) if matches!(tokens.last(), Some(Token::Number(_))) => return reading,
@@ -325,16 +316,11 @@ fn may_go_on(tokens: &[Token]) -> bool {
     }
 }
 
-fn answer(calculation: &Calculation, work: &Work) -> Reading {
+fn answer(calculation: &Calculation, limit: &Limit) -> Reading {
     let Some((question, unit)) = calculation.question() else {
         return Reading::Unfinished;
     };
-    let each = if calculation.has_slow_power {
-        SLOW_STEP
-    } else {
-        1
-    };
-    let number = fend::ask(&question, work, each)
+    let number = fend::ask(&question, limit)
         .and_then(|(number, is_exact)| number::rounded(&number, is_exact));
     let Some(number) = number else {
         return Reading::Other;
@@ -922,7 +908,6 @@ mod tests {
         ]);
     }
 
-    // What takes fend a few milliseconds, but more steps than others that take it long.
     #[test]
     fn has_an_answer_to_a_power_of_a_power() {
         check(&[
@@ -933,6 +918,7 @@ mod tests {
             ("√(1.05^360)^0.5", "80.73036505"),
             ("√((1+0.0105/365)^365)*2^0.5", "1.4216576"),
             ("(1.02^365)^(30/365)", "1.811361584"),
+            ("(1.02^365)^0.123", "2.4327905"),
             ("(2^0.123)^0.456", "1.039642848"),
             ("((2^.12)^.12)^.12", "1.001198476"),
         ]);
@@ -952,7 +938,6 @@ mod tests {
         check_all(
             &[
                 "1.05^(1/9973)",
-                "√(√((1+0.0105/365)^1825))",
                 "1.5^2.0000000000000001",
                 "1.05^(2+1/10^17)",
             ],
