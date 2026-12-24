@@ -1072,8 +1072,7 @@ impl Team {
 
     /// The worker that the Bot means, unless it is done with it.
     fn find(&self, worker: &str) -> Result<usize, String> {
-        let number = worker.trim().trim_start_matches('w').parse().ok();
-        match number.and_then(|number| self.position(number)) {
+        match mcp::number(worker).and_then(|number| self.position(number)) {
             Some(at) if !self.workers[at].is.stopped => Ok(at),
             found => {
                 let mut why = match found {

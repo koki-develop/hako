@@ -72,6 +72,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn nothing_is_kept_from_before_the_period_that_was_chosen() {
+        let before = usage::now();
+        let since = kept_since();
+        let after = usage::now();
+
+        assert!((read().since(before)..=read().since(after)).contains(&since));
+    }
+
     /// The page and the file of the settings have it by these names.
     #[test]
     fn each_has_its_name() {

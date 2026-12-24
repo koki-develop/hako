@@ -157,22 +157,16 @@ aside {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
+/* Its shapes say their own colours. */
 .bot-mark {
-  flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  stroke: none;
 }
 
 .bot-mark[data-small="true"] {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
-}
-
-.bot-mark svg {
-  fill: #fff8ec;
-  stroke: none;
 }
 
 .bot .words {
@@ -496,7 +490,19 @@ main::before {
   white-space: pre-wrap;
 }
 
-.said + .said {
+.said-with-images {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 26px 0 20px;
+}
+
+.said-with-images > .said {
+  margin: 0;
+}
+
+.column > :is(.said, .said-with-images) + :is(.said, .said-with-images) {
   margin-top: -10px;
 }
 
@@ -509,6 +515,102 @@ main::before {
 
 .told .bot-mark {
   margin-top: 1px;
+}
+
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.images button {
+  display: block;
+  border-radius: 14px;
+}
+
+.images .picture {
+  display: block;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
+  object-fit: cover;
+}
+
+/* An image or a file, where the user put it in the text. */
+.chip {
+  position: relative;
+  top: -1.5px;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: 240px;
+  height: 26px;
+  margin: 0 2px;
+  padding: 0 9px 0 3px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  font-size: 13px;
+  line-height: 26px;
+  vertical-align: middle;
+  white-space: pre;
+}
+
+button.chip:hover {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+}
+
+.chip .picture {
+  flex: none;
+  width: 32px;
+  height: 20px;
+  margin-right: 7px;
+  border-radius: 4px;
+  -webkit-user-drag: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
+  object-fit: cover;
+}
+
+.chip svg {
+  width: 16px;
+  height: 16px;
+  margin: 0 7px 0 4px;
+  color: var(--quiet);
+}
+
+/* The end of a long name says what kind of file it is. */
+.chip-start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.large {
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: rgb(20 19 18 / 72%);
+}
+
+.large[open] {
+  display: grid;
+}
+
+.large::backdrop {
+  background: none;
+}
+
+.large img {
+  -webkit-user-drag: none;
+  max-width: 88vw;
+  max-height: 84vh;
+  border-radius: 12px;
 }
 
 .answer {
@@ -909,6 +1011,16 @@ button.line:hover {
   color: var(--ink);
 }
 
+.finished .line svg {
+  transform: none;
+}
+
+.finished .title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .line .did {
   display: flex;
   flex: 0 1 auto;
@@ -1149,8 +1261,17 @@ button.line:hover {
   text-indent: -6px;
 }
 
-.who strong {
+.who a {
+  color: inherit;
   font-weight: 600;
+  text-decoration: none;
+}
+
+.who a:hover {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 .asking .for {
@@ -1503,6 +1624,12 @@ button.line:hover {
   background: var(--box);
 }
 
+.box[data-over="true"] {
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 10px 30px -6px rgb(0 0 0 / 20%);
+}
+
 /* The queue is on a surface of its own, which the box is on too. */
 .composer:has(.queue)::after {
   position: absolute;
@@ -1605,7 +1732,7 @@ button.line:hover {
   color: var(--ink);
 }
 
-.queue li svg {
+.queue li button svg {
   width: 17px;
   height: 17px;
 }
@@ -1701,6 +1828,48 @@ main[data-empty="true"] .composer::before {
 
 .written {
   position: relative;
+}
+
+/* ProseMirror needs these for what is no text in it. */
+.ProseMirror img.ProseMirror-separator {
+  display: inline;
+  width: 0;
+  height: 0;
+  margin: 0;
+  border: 0;
+}
+
+.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+/* It is selected as a whole. */
+[data-place] ::selection {
+  background: transparent;
+}
+
+:is([data-selected], .ProseMirror-selectednode) button.chip {
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+
+/* Where what is dragged would go. */
+.drop-caret {
+  z-index: 1;
+  background: var(--ink);
+}
+
+.peek {
+  position: absolute;
+  z-index: 2;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent),
+    0 12px 32px -4px rgb(0 0 0 / 30%);
+  pointer-events: none;
 }
 
 /* Grows up to eight lines, and scrolls then. */
@@ -1804,6 +1973,21 @@ main[data-empty="true"] .composer::before {
   align-items: center;
 }
 
+.add {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -2px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+
+.add svg {
+  width: 16px;
+  height: 16px;
+}
+
 .choice {
   position: relative;
 }
@@ -1845,11 +2029,6 @@ main[data-empty="true"] .composer::before {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
     0 12px 32px -4px rgb(0 0 0 / 22%);
-}
-
-/* No further out than the box. */
-.choice:first-child .menu {
-  left: 0;
 }
 
 .menu > div {

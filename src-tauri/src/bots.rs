@@ -5,6 +5,7 @@
 //! They run in an app of their own, Hako Bots, which is a package of its own,
 //! `runner/`.
 
+pub mod attach;
 pub mod bot;
 pub mod claude_code;
 mod commands;
@@ -16,6 +17,8 @@ pub mod login_shell;
 mod markdown;
 mod news;
 mod notices;
+pub mod picture;
+pub mod said;
 pub mod screen;
 pub mod sign_in;
 pub mod talks;

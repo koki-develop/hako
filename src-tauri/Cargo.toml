@@ -35,14 +35,17 @@ harness = false
 #   .github/workflows that name hako-runner or runner
 # - bots/ and signing/HakoBots.entitlements, and what has to do with them in
 #   tauri.conf.json and package.json
-# - bots.html, src/bots/ and public/bots.svg, and the window and the font-src
-#   in tauri.conf.json, capabilities/bots.json and vite.config.ts
+# - bots.html, src/bots/ and public/bots.svg, and the window, the font-src and
+#   the picture: of the img-src in tauri.conf.json, capabilities/bots.json and
+#   vite.config.ts, and what Info.plist says of the folders of the user
 # - Hako Bots in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
 [features]
 default = ["bots"]
 bots = [
+  "dep:base64",
   "dep:comrak",
   "dep:hako-runner",
+  "dep:imagesize",
   "dep:objc2-user-notifications",
   "dep:reqwest",
   "dep:rustls",
@@ -92,6 +95,15 @@ rustls = { version = "=0.23.49", default-features = false, features = ["ring"], 
 comrak = { version = "=1.4.0", default-features = false, optional = true }
 # The length of the name of a Bot.
 unicode-segmentation = { version = "=1.14.0", optional = true }
+# The images that go to a Bot, which Claude Code takes and keeps in base64.
+base64 = { version = "=0.23.1", optional = true }
+# How wide and high they are, without looking at what is in them.
+imagesize = { version = "=0.15.0", default-features = false, features = [
+  "gif",
+  "jpeg",
+  "png",
+  "webp",
+], optional = true }
 
 # objc2 does not build for targets other than Apple's.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -140,11 +152,13 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSImage",
   "NSImageRep",
   "NSMenu",
+  "NSOpenPanel",
   "NSPanel",
   "NSPasteboard",
   "NSPasteboardItem",
   "NSResponder",
   "NSRunningApplication",
+  "NSSavePanel",
   "NSScreen",
   "NSStatusItem",
   "NSUserInterfaceItemIdentification",

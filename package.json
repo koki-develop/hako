@@ -1,6 +1,6 @@
 {
   "name": "hako",
-  "version": "0.12.0",
+  "version": "0.14.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,6 +28,7 @@
     "micromark-extension-gfm-table": "2.1.2",
     "micromark-extension-gfm-task-list-item": "2.1.0",
     "prosemirror-commands": "1.7.2",
+    "prosemirror-dropcursor": "1.8.4",
     "prosemirror-history": "1.5.3",
     "prosemirror-keymap": "1.2.3",
     "prosemirror-model": "1.25.13",

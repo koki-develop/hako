@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Item, What } from "./backend";
-import { duration, saying, workOf } from "./work";
+import { duration, saying, workedFor, workOf } from "./work";
 
 const AT = "2026-12-24T00:00:00Z";
 const item = (id: string, what: What, at: string | null = AT): Item => ({ id, at, what });
@@ -33,12 +33,25 @@ function work(
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       offers: 0,
       asking: [],
+      finished: [],
       whole: true,
       wentOn,
     },
     atWork,
   );
 }
+
+test("says no seconds of the work of a worker that took minutes", () => {
+  const seconds = (count: number) => workedFor(count * 1000);
+  expect([2, 59, 60, 72, 600, 3900].map(seconds)).toEqual([
+    null,
+    "59秒",
+    "1分",
+    "1分",
+    "10分",
+    "1時間5分",
+  ]);
+});
 
 test("says how long something took, the shorter the less it matters", () => {
   const seconds = (count: number) => duration(count * 1000);

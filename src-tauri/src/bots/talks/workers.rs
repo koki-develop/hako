@@ -17,7 +17,7 @@ use serde::Serialize;
 use super::super::conversation::{Change, Conversation};
 use super::super::waiting::Text;
 use super::super::words;
-use super::{All, Bot, Now, Runs, Stage, Talk, Talks, WorkerAsks};
+use super::{All, Bot, Finished, Now, Runs, Stage, Talk, Talks, WorkerAsks};
 
 /// What the list shows of a worker.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -109,6 +109,19 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
         }
     }
     is_other
+}
+
+/// The ones that the Bot is done with.
+pub fn finished(workers: &[(&str, &Hand, &Talk)]) -> Vec<Finished> {
+    let stopped = workers.iter().filter(|(_, hand, _)| hand.is.stopped);
+    stopped
+        .map(|(id, hand, _)| Finished {
+            number: hand.is.number,
+            worker: (*id).into(),
+            title: hand.is.title.clone(),
+            worked: hand.is.worked,
+        })
+        .collect()
 }
 
 pub fn rows(workers: &[(&str, &Hand, &Talk)]) -> Vec<WorkerRow> {
@@ -265,8 +278,8 @@ impl Talk {
         self.asks.clear();
         let (unread, back) = self.waiting.end();
         let mut changes = self.get_back(back);
-        for Text { id, text } in unread {
-            changes.extend(self.says(&id, &text));
+        for Text { id, parts } in unread {
+            changes.extend(self.says(&id, &parts));
         }
         changes
     }
@@ -289,13 +302,13 @@ impl Talk {
                 if let Some(heard) = hand.heard.iter().find(|heard| heard.id == id) {
                     conversation.tell(&id, &heard.text);
                 } else if let Some(text) = self.waiting.at_work_on(&id) {
-                    conversation.say(&id, &text.text);
+                    conversation.say(&id, &text.parts);
                 }
             }
             conversation.take(&line);
         }
         for text in self.waiting.shown() {
-            conversation.say(&text.id, &text.text);
+            conversation.say(&text.id, &text.parts);
         }
         for heard in hand
             .heard

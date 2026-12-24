@@ -1,26 +1,13 @@
 // The small pictures of the window.
 
-const BOTS = [
-  { color: "#f5a400", path: "M5 5h7a7 7 0 0 1 7 7v7h-7a7 7 0 0 1-7-7z" },
-  { color: "#3f74f0", path: "M4.5 11.5a7.5 7.5 0 0 1 15 0zM4.5 20a7.5 7.5 0 0 1 15 0z" },
-  {
-    color: "#1f9d6b",
-    path: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zm0 5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z",
-  },
-  { color: "#e878a0", path: "M4 19.5 11.5 4.5v15zM12.5 19.5 20 4.5v15z" },
-  { color: "#e8590c", path: "M12 4a8 8 0 0 1 8 8h-8v8a8 8 0 0 1 0-16z" },
-  { color: "#0c98b4", path: "M4.5 4.5h7v7h-7zM12.500 12.500h7v7h-7z" },
-];
+import { BOT_MARKS } from "./botMarks";
 
-// The mark of a Bot, by its number.
+// The mark of a Bot, by its number. One from before there were this many has a mark too.
 export function BotMark({ mark, small }: { mark: number; small?: boolean }) {
-  const { color, path } = BOTS[mark % BOTS.length];
   return (
-    <span className="bot-mark" data-small={small} style={{ background: color }} aria-hidden="true">
-      <svg viewBox="0 0 24 24">
-        <path fillRule="evenodd" d={path} />
-      </svg>
-    </span>
+    <svg className="bot-mark" data-small={small} viewBox="0 0 96 96" aria-hidden="true">
+      {BOT_MARKS[mark % BOT_MARKS.length]}
+    </svg>
   );
 }
 
@@ -88,6 +75,14 @@ export function CrossMark() {
   );
 }
 
+export function AddMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 export function FoldMark() {
   return (
     <svg viewBox="0 0 10 10" aria-hidden="true">
@@ -130,6 +125,28 @@ export function Chevron() {
   return (
     <svg viewBox="0 0 10 10" aria-hidden="true">
       <path d="m2.4 3.8 2.6 2.6 2.6-2.6" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function FileMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        strokeWidth="1.3"
+        d="M9.2 1.9H4.7a1.3 1.3 0 0 0-1.3 1.3v9.6a1.3 1.3 0 0 0 1.3 1.3h6.6a1.3 1.3 0 0 0 1.3-1.3V5.3zM9.2 1.9v3.4h3.4"
+      />
+    </svg>
+  );
+}
+
+export function FolderMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        strokeWidth="1.3"
+        d="M1.9 4.3a1.2 1.2 0 0 1 1.2-1.2H6l1.5 1.7h5.4a1.2 1.2 0 0 1 1.2 1.2v5.8a1.2 1.2 0 0 1-1.2 1.2H3.1a1.2 1.2 0 0 1-1.2-1.2z"
+      />
     </svg>
   );
 }

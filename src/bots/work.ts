@@ -72,6 +72,11 @@ export function duration(milliseconds: number): string | null {
   return minutes % 60 === 0 ? `${hours}時間` : `${hours}時間${minutes % 60}分`;
 }
 
+// The same for a worker, whose seconds say nothing once it is minutes.
+export function workedFor(milliseconds: number): string | null {
+  return duration(milliseconds)?.replace(/分\d+秒$/, "分") ?? null;
+}
+
 // What the line says: the part in `code` is the name of something, and the rest is
 // around it.
 export function saying(tool: Doing): { code: string; rest: string } {

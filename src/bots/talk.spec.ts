@@ -19,6 +19,7 @@ const talk: Talk = {
   offers: 0,
   whole: false,
   asking: [],
+  finished: [],
   compacting: null,
   wentOn: 0,
 };
@@ -65,9 +66,10 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
     writing: "い",
     compacting: null,
     state: { type: "working" },
-    queue: [{ id: "8", text: "う" }],
+    queue: [{ id: "8", parts: [{ type: "text", value: "う" }] }],
     runs: RUNS,
     asking: [],
+    finished: [],
   };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);

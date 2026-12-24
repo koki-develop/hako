@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.14.1](https://github.com/koki-develop/hako/compare/v0.14.0...v0.14.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* go to a window that is clicked as its picture comes ([#234](https://github.com/koki-develop/hako/issues/234)) ([83f338d](https://github.com/koki-develop/hako/commit/83f338d051eb223677f0efb2282fe6aa2a97a2b7))
+* have VoiceOver say the keys beside the actions in words ([#212](https://github.com/koki-develop/hako/issues/212)) ([d9dba2a](https://github.com/koki-develop/hako/commit/d9dba2a6ce09ed3444ebd6fc3db9cdb76beb4a42))
+* keep what has a hotkey in sight, however long the keys are ([#210](https://github.com/koki-develop/hako/issues/210)) ([98aed96](https://github.com/koki-develop/hako/commit/98aed968a559d41660af448b24900617aeef52cd))
+* show the launcher sooner after Hako starts ([#225](https://github.com/koki-develop/hako/issues/225)) ([b8e49a7](https://github.com/koki-develop/hako/commit/b8e49a792a9e65f1d075d3c8cbc2dbce18767e03))
+
+## [0.14.0](https://github.com/koki-develop/hako/compare/v0.13.0...v0.14.0) (2026-12-24)
+
+
+### Features
+
+* give the Bots new marks, someone who looks out of a box ([#243](https://github.com/koki-develop/hako/issues/243)) ([afe44c7](https://github.com/koki-develop/hako/commit/afe44c711608ff9e7785e203377781ed462dc472))
+* go to a worker from the conversation with its Bot ([#240](https://github.com/koki-develop/hako/issues/240)) ([5993b07](https://github.com/koki-develop/hako/commit/5993b072a034fc43726731e661da30a465ed5f33))
+
+
+### Bug Fixes
+
+* go on at once after the user signed in to Claude ([#242](https://github.com/koki-develop/hako/issues/242)) ([f9bce14](https://github.com/koki-develop/hako/commit/f9bce14866262a8a6ca84f5b9096c22bf1f839ed))
+* tell the end of an image that is attached for a Bot by its parts ([#241](https://github.com/koki-develop/hako/issues/241)) ([bd5d480](https://github.com/koki-develop/hako/commit/bd5d480e172bfe98af9e935558bf66e3aa8d8646))
+
+## [0.13.0](https://github.com/koki-develop/hako/compare/v0.12.0...v0.13.0) (2026-12-24)
+
+
+### Features
+
+* talk to Bots that work with Claude Code ([#229](https://github.com/koki-develop/hako/issues/229)) ([f5edcd2](https://github.com/koki-develop/hako/commit/f5edcd29510bff91f6f1d3ddc28faeebfd4412a0))
+
+
+### Bug Fixes
+
+* have VoiceOver say every hotkey in words ([#203](https://github.com/koki-develop/hako/issues/203)) ([3d2d20c](https://github.com/koki-develop/hako/commit/3d2d20cd9cfb75e8bf29b1f01ffd530332faca21))
+
 ## [0.12.0](https://github.com/koki-develop/hako/compare/v0.11.0...v0.12.0) (2026-12-24)
 
 

@@ -70,17 +70,19 @@ impl Icons {
 
 /// Answers the page asking for an icon at an address a search returned. `find`
 /// looks for what the address asks about among what is listed: nothing else has
-/// its icon handed out.
+/// its icon handed out. `given` is called once the page has its answer.
 pub fn serve(
     icons: &Icons,
     request: &Request<Vec<u8>>,
     responder: UriSchemeResponder,
     find: impl FnOnce(&Subject) -> Option<Wanted>,
+    given: impl FnOnce() + Send + 'static,
 ) {
     let wanted = subject_in(request.uri().path()).and_then(|subject| find(&subject));
     icons.answer(wanted, move |response| {
         // The answer may go out from the thread that makes the icons.
         with_pool(|| responder.respond(response));
+        given();
     });
 }
 

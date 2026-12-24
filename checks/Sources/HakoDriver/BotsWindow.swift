@@ -43,6 +43,15 @@ public enum BotsWindow: OrdinaryWindow {
         return Accessibility.frame(box)
     }
 
+    /// The row that is selected in the list above the box, or nothing when there is none.
+    /// The keyboard stays in the box, so this is how VoiceOver finds it. What the keyboard
+    /// works on is the box in macOS 26, and the row in the WebKit after it.
+    public static func offered(in hako: Hako) -> (name: String, frame: CGRect)? {
+        let rows = box(in: hako).flatMap { Accessibility.attribute($0, "AXSelectedChildren") }
+        guard let row = (rows as? [AXUIElement])?.first else { return nil }
+        return (Accessibility.name(row), Accessibility.frame(row))
+    }
+
     /// It is a combo box while there is a list above it.
     private static func box(in hako: Hako) -> AXUIElement? {
         window(of: hako).flatMap {

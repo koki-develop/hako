@@ -1,8 +1,8 @@
-// What the list shows, and how it changes: with the answer to a search, and as
-// it is scrolled and its selection moved. Nothing here draws or asks anything.
+// What the list shows, and how it changes with the answer to a search. Nothing here
+// draws or asks anything.
 
 import type { Answer, Hit } from "./backend";
-import { listed, moved, relisted, scrolled, type View } from "./list";
+import { listed, relisted, type View } from "./list";
 
 // What a row of the list stands for, under an id no other row has: an item, or what
 // the text comes to as a calculation. The id of that is made of the answer, as
@@ -61,18 +61,6 @@ export function answered(current: Results, query: string, answer: Answer): Resul
   if (current.query !== query || selected < 0) return next;
 
   return { ...next, picked, view: relisted(view, next.entries.length, selected) };
-}
-
-// Follows the list scrolled to `top`, then, with a step, moves the selection by
-// that many rows.
-export function seen<Shown extends { view: View }>(
-  current: Shown,
-  top: number,
-  step?: number,
-): Shown {
-  const followed = scrolled(current.view, top);
-  const view = step === undefined ? followed : moved(followed, step);
-  return view === current.view ? current : { ...current, view };
 }
 
 // Whether the text typed finds nothing, whatever kinds of items there are. With no

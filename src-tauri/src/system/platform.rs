@@ -3,7 +3,6 @@ pub mod accessibility;
 
 #[cfg(target_os = "macos")]
 mod imp {
-    #[cfg(feature = "bots")]
     use std::path::Path;
 
     use objc2_app_kit::NSWorkspace;
@@ -12,7 +11,7 @@ mod imp {
         CGRectMakeWithDictionaryRepresentation, CGWindowID, CGWindowListCopyWindowInfo,
         CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
     };
-    use objc2_foundation::{NSProcessInfo, NSString, NSURL};
+    use objc2_foundation::{NSArray, NSProcessInfo, NSString, NSURL};
 
     use crate::system::Version;
 
@@ -50,6 +49,14 @@ mod imp {
         } else {
             Err(format!("macOS could not open {}", path.display()))
         }
+    }
+
+    /// Brings the Finder to the front with the file selected in its folder. macOS
+    /// does not say whether it did. Called on the main thread.
+    pub fn show_in_finder(file: &Path) {
+        let file = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+        NSWorkspace::sharedWorkspace()
+            .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[file]));
     }
 
     /// A window as the window server lists it, of whichever process.
@@ -123,7 +130,6 @@ mod imp {
 /// macOS, and have nothing to open an address with.
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    #[cfg(feature = "bots")]
     use std::path::Path;
 
     use crate::system::Version;
@@ -140,10 +146,14 @@ mod imp {
     pub fn open_file(_path: &Path) -> Result<(), String> {
         Ok(())
     }
+
+    pub fn show_in_finder(_file: &Path) {
+        log::info!("the Finder is on macOS only");
+    }
 }
 
 #[cfg(feature = "bots")]
 pub use imp::open_file;
 #[cfg(target_os = "macos")]
 pub use imp::{Described, described, frame, listed, number};
-pub use imp::{open_address, version};
+pub use imp::{open_address, show_in_finder, version};

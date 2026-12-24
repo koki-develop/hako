@@ -20,7 +20,7 @@ use hako_runner::messages::{
 };
 use serde_json::{Value, json};
 
-use crate::host::{Host, ID, LIMIT};
+use crate::host::{Host, ID, LIMIT, one_at_a_time};
 use crate::workers::{Hako, worker};
 
 /// Signs in with a Claude plan, as `claude setup-token` would have it. Made up, and
@@ -530,15 +530,14 @@ fn team(in_repository: bool) -> (Hako, Start, Asked) {
     let (start, asked) = real(&host, Session::New(ID.into()));
     host.write("a/claude.sh", &host.read("claude.sh"));
     if in_repository {
-        let git = std::process::Command::new("sh")
-            .args([
-                "-c",
-                "git init -q && git -c user.name=t -c user.email=t@example.com \\
+        let mut git = std::process::Command::new("sh");
+        git.args([
+            "-c",
+            "git init -q && git -c user.name=t -c user.email=t@example.com \\
                  -c commit.gpgsign=false commit -q --allow-empty -m x",
-            ])
-            .current_dir(host.folder().join("a"))
-            .status();
-        assert!(git.unwrap().success());
+        ])
+        .current_dir(host.folder().join("a"));
+        assert!(one_at_a_time(|| git.status()).unwrap().success());
     }
     let allowed = ["--allowedTools".into(), "Bash".into()];
     let start = Start {

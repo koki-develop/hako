@@ -18,8 +18,7 @@ use tauri::{AppHandle, Manager};
 use crate::system;
 use material::Material;
 
-/// A panel, whose page and material are those of a window in `tauri.conf.json`
-/// that Tauri makes at the start.
+/// A panel, whose page and material are those of a window in `tauri.conf.json`.
 #[derive(Clone, Copy)]
 pub struct Panel {
     /// The label of the window.
@@ -92,12 +91,13 @@ fn glass_tint(macos: u64) -> f64 {
 impl Panel {
     /// Makes the panel, finishes it to the material `tauri.conf.json` put behind
     /// the page, and records which material that is. Once, before the panel is
-    /// first shown. `left` is called each time the user leaves it, and with how.
+    /// first shown and after Tauri has made the window. `left` is called each time the
+    /// user leaves it, and with how.
     pub fn make(self, app: &AppHandle, left: impl Fn(Left) + 'static) {
         let label = self.label;
         let window = app
             .get_webview_window(label)
-            .expect("Tauri makes the window of a panel at the start");
+            .expect("the window of a panel is made before the panel");
         if let Err(error) = self.move_in(&window, left) {
             log::error!("failed to make the panel of the {label}: {error}");
         }

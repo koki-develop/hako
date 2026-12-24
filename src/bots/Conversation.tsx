@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -12,21 +13,16 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import {
-  type Answer,
-  type Item,
-  outputOfStep,
-  type Part,
-  type Question,
-  type Row,
-} from "./backend";
+import { type Answer, type Item, outputOfStep, type Question, type Row } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
+import { Finished } from "./Finished";
 import { Markdown } from "./Markdown";
 import { BotMark } from "./marks";
 import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
+import { Bubble } from "./Said";
 import { Steps } from "./Steps";
 import { lastAnswer, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
@@ -51,6 +47,8 @@ type ConversationProps = {
   toEnd: number;
   // How much of the bottom the box to write in covers.
   covered: number;
+  // Whether there is no box to write in, which has the keyboard otherwise.
+  isAlone: boolean;
   onNearTop: () => void;
   question: Question | null;
   // Has a frame for each thing that waits for an answer: of the Bot, and then of its workers.
@@ -60,7 +58,9 @@ type ConversationProps = {
   // What the user chose of what was asked, by the ID of the item.
   choosings: Record<string, Asked>;
   onChoosing: (question: Question, choosing: Choosing) => void;
-  onRevise: (question: string) => void;
+  // `id` is as with `onAnswer`.
+  onRevise: (id: string, question: string) => void;
+  onOpenWorker: (id: string) => void;
   onOpenFile: () => void;
   onGoOn: () => void;
   // Gives the keyboard back to the box to write in.
@@ -74,6 +74,7 @@ export function Conversation({
   atWork,
   toEnd,
   covered,
+  isAlone,
   onNearTop,
   question,
   frames,
@@ -81,6 +82,7 @@ export function Conversation({
   choosings,
   onChoosing,
   onRevise,
+  onOpenWorker,
   onOpenFile,
   onGoOn,
   onBack,
@@ -158,6 +160,12 @@ export function Conversation({
     return () => observer.disconnect();
   }, [goDown, restOf]);
 
+  useEffect(() => {
+    if (isAlone && document.activeElement === document.body) {
+      view.current!.focus({ preventScroll: true });
+    }
+  }, [isAlone]);
+
   const onScroll = () => {
     const { scrollTop } = view.current!;
     const rest = restOf();
@@ -187,6 +195,7 @@ export function Conversation({
   // Another page is not as high.
   const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
+  const finishedOf = (worker: number) => talk.finished.find(({ number }) => number === worker);
   const goOn = () => {
     onGoOn();
     onBack();
@@ -205,7 +214,13 @@ export function Conversation({
     >
       <div className="column" ref={column} style={{ "--covered": `${covered}px` } as CSSProperties}>
         {parts.map((part) =>
-          part.type === "item" ? (
+          part.type === "item" && part.item.what.type === "finished" ? (
+            <Finished
+              key={part.id}
+              worker={finishedOf(part.item.what.worker)}
+              onOpen={onOpenWorker}
+            />
+          ) : part.type === "item" ? (
             <Shown
               key={part.id}
               talk={talk.bot}
@@ -243,7 +258,7 @@ export function Conversation({
                 onAnswer={(answer) => onAnswer(talk.bot, question.id, answer)}
                 choosing={chosen}
                 onChoosing={(choosing) => onChoosing(question, choosing)}
-                onRevise={() => onRevise(question.id)}
+                onRevise={() => onRevise(talk.bot, question.id)}
                 onBack={onBack}
               />
             )}
@@ -251,9 +266,10 @@ export function Conversation({
               <Asking
                 key={question.id}
                 question={question}
-                worker={{ title, wish }}
+                worker={{ worker, title, wish, onOpen: () => onOpenWorker(worker) }}
                 order={order}
                 onAnswer={(answer) => onAnswer(worker, question.id, answer)}
+                onRevise={() => onRevise(worker, question.id)}
                 onBack={onBack}
               />
             ))}
@@ -339,11 +355,7 @@ const Shown = memo(function Shown({
 }: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
-      return (
-        <div className="said" role="group" aria-label="自分">
-          {what.parts.map(said)}
-        </div>
-      );
+      return <Bubble parts={what.parts} />;
     case "told":
       return (
         <div className="said told" role="group" aria-label={by}>
@@ -363,6 +375,8 @@ const Shown = memo(function Shown({
           <Markdown text={what.text} />
         </div>
       );
+    case "finished":
+      return null;
     case "cleared":
       return <p className="cleared">会話をクリアしました</p>;
     case "compacted":
@@ -389,7 +403,3 @@ const Shown = memo(function Shown({
       return <Trouble trouble={what} onGoOn={onGoOn} />;
   }
 });
-
-function said({ type, value }: Part, at: number): ReactNode {
-  return type === "command" ? <code key={at}>{value}</code> : <span key={at}>{value}</span>;
-}

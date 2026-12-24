@@ -18,6 +18,7 @@ import {
   type News,
   openBot,
   openSettingsOfBot,
+  type Part,
   readQueueNow,
   renameBot,
   type Returned,
@@ -27,6 +28,8 @@ import {
   takeOutOfQueue,
 } from "./backend";
 import type { Asked } from "./choosing";
+import { freeMark } from "./freeMark";
+import { type Draft, withoutLoading } from "./parts";
 import { type Talk, told, withEarlier } from "./talk";
 
 // How long what Claude writes is gathered before it is drawn, in milliseconds: about as
@@ -38,12 +41,11 @@ export type BotsNow = {
   begun: boolean;
   rows: Row[];
   open: string | null;
-  nextMark: number;
   talk: Talk | null;
   // Counts how often the user came from outside the window, to see what is new.
   came: number;
   // What is written to each Bot and not sent.
-  drafts: Record<string, string>;
+  drafts: Record<string, Draft>;
   // What is chosen of what they ask, by the IDs of the items.
   choosings: Record<string, Asked>;
   // What goes back into the drafts, once the box to write in is there.
@@ -56,7 +58,6 @@ const NOTHING: BotsNow = {
   begun: false,
   rows: [],
   open: null,
-  nextMark: 0,
   talk: null,
   came: 0,
   drafts: {},
@@ -145,7 +146,8 @@ export function useBots() {
     };
   }, [making]);
 
-  const { nextMark } = now;
+  // The mark that the next Bot gets.
+  const nextMark = freeMark(now.rows.map(({ mark }) => mark));
   // A second Return would make another one.
   const makes = useRef(false);
   const make = useCallback(
@@ -154,7 +156,7 @@ export function useBots() {
       makes.current = true;
       const row = await makeBot(name, nextMark, task).finally(() => (makes.current = false));
       if (row === null) return;
-      setNow((now) => ({ ...now, rows: withRow(now.rows, row), nextMark: row.mark + 1 }));
+      setNow((now) => ({ ...now, rows: withRow(now.rows, row) }));
       await open(row.id);
     },
     [nextMark, open],
@@ -197,15 +199,15 @@ export function useBots() {
     setNow((now) => ({ ...now, talk: withEarlier(now.talk, bot, first, earlier) }));
   }, []);
 
-  const draft = useCallback((id: string, text: string, took: number | null) => {
+  const draft = useCallback((id: string, draft: Draft, took: number | null) => {
     setNow((now) => {
-      const drafts = { ...now.drafts, [id]: text };
+      const drafts = { ...now.drafts, [id]: draft };
       if (took === null) return { ...now, drafts };
       const returned = (now.returned[id] ?? []).filter(({ number }) => number !== took);
       const all = { ...now.took, [id]: Math.max(took, now.took[id] ?? 0) };
       return { ...now, drafts, returned: { ...now.returned, [id]: returned }, took: all };
     });
-    void keepDraft(id, text, took !== null && took > 0 ? took : null);
+    void keepDraft(id, withoutLoading(draft), took !== null && took > 0 ? took : null);
   }, []);
 
   const choose = useCallback((item: string, asked: Asked) => {
@@ -215,15 +217,20 @@ export function useBots() {
 
   // Each one that was not sent has a number of its own, below those of Rust.
   const refused = useRef(0);
-  const say = useCallback(async (id: string, text: string, answers: boolean) => {
-    const said = await sayToBot(id, text, answers).catch(() => false);
+  const say = useCallback(async (id: string, parts: Part[], answers: boolean) => {
+    const said = await sayToBot(id, parts, answers).catch(() => false);
     // It goes back like what a Bot gives back, which Rust does not have.
-    const back = { bot: id, type: "returned", value: { number: --refused.current, text } } as const;
+    const back = {
+      bot: id,
+      type: "returned",
+      value: { number: --refused.current, parts },
+    } as const;
     if (!said) setNow((now) => after(now, back));
   }, []);
 
   return {
     ...now,
+    nextMark,
     making,
     onOpen: open,
     onExpand: expand,

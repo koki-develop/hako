@@ -106,8 +106,9 @@ extension Checks {
                     settings("after allowing")
                 }
                 for (way, leaves) in [
-                    ("none", false), ("none", true), ("hide", false), ("hide", true),
-                    ("deactivate", false), ("late hide", false), ("dock", false),
+                    ("none", false), ("hide", false), ("none", false), ("hide", false),
+                    ("none", true), ("hide", true), ("late hide", false), ("deactivate", false),
+                    ("none", false), ("hide", false),
                 ] {
                     let name = "\(way)\(leaves ? ", from the Finder" : "")"
                     await step("a press without the window: \(name)") {

@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::fs;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -25,13 +26,16 @@ use hako_runner::messages::{
 use serde::Serialize;
 use serde_json::json;
 
+use super::attach::Found;
 use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
-use super::conversation::question::{About, Answer, Question};
+use super::conversation::question::{Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::holdup::Holdup;
 use super::news::{self, Came, News};
 use super::notices::{self, Notice};
+use super::picture::{About as Size, Pictures};
+use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
 use super::{claude_code, hako_bots, instructions, login_shell, markdown, sign_in, trash};
@@ -54,6 +58,10 @@ const PAGE: usize = 100;
 /// The name of the Bot there is from the start.
 const FIRST: &str = "Hako";
 
+/// The name of the folder of what the user attached: of the images in the data folder, and
+/// of files in the folder of each Bot.
+const ATTACHED: &str = "attached";
+
 /// What there is to tell of a Bot or a worker, in order. All but what is of the list is
 /// only of the one whose conversation is open.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -75,6 +83,7 @@ pub enum Told {
         queue: Vec<Text>,
         runs: Box<Runs>,
         asking: Vec<WorkerAsks>,
+        finished: Vec<Finished>,
     },
     Changed(Vec<Change>),
     Now(State),
@@ -90,13 +99,15 @@ pub enum Told {
     Asking(Vec<WorkerAsks>),
     /// The page is to open this one ([`Talks::go_to`]).
     GoTo,
+    /// The workers that it is done with are now these.
+    Finished(Vec<Finished>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Returned {
     /// Higher than the one before of the same Bot.
     pub number: u64,
-    pub text: String,
+    pub parts: Vec<Part>,
 }
 
 /// The model of a Bot and how much effort it makes.
@@ -125,6 +136,17 @@ pub struct WorkerAsks {
     /// What it wants, after its title.
     pub wish: String,
     pub question: Question,
+}
+
+/// A worker that its Bot is done with.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Finished {
+    pub number: u64,
+    /// The ID of its conversation.
+    pub worker: String,
+    pub title: String,
+    /// How long it was at work, in milliseconds. That grows until the last of it ended.
+    pub worked: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -203,6 +225,7 @@ struct Inner {
     means: Means,
     tell: Tell,
     notify: Notify,
+    pictures: Pictures,
     all: Mutex<All>,
     /// Something of a Bot stopped that is being deleted.
     stopped: Condvar,
@@ -256,6 +279,7 @@ struct Listed {
     news: News,
     /// What its workers wait for answers to, the newest first.
     asking: Vec<WorkerAsks>,
+    finished: Vec<Finished>,
 }
 
 /// The conversation with a Bot or a worker.
@@ -279,6 +303,8 @@ struct Talk {
     is_needed: bool,
     /// Whether the user signed in to Claude since it was last at work.
     is_signed_in: bool,
+    /// Whether its Claude Code was asked to stop, so that the next one gets what waits.
+    makes_way: bool,
     /// What it waits for an answer to, the oldest first. Another agent that Claude
     /// started can ask while Claude does.
     asks: Vec<Question>,
@@ -333,15 +359,18 @@ impl Talks {
             logs: home.join(".claude/projects"),
             worktrees: home.join(".hako/worktrees"),
         };
-        Talks::with(Bots::new(data), means, Box::new(tell), Box::new(notify))
+        let pictures = Pictures::new(data.join(ATTACHED));
+        let (tell, notify) = (Box::new(tell), Box::new(notify));
+        Talks::with(Bots::new(data), means, pictures, tell, notify)
     }
 
-    fn with(bots: Bots, means: Means, tell: Tell, notify: Notify) -> Talks {
+    fn with(bots: Bots, means: Means, pictures: Pictures, tell: Tell, notify: Notify) -> Talks {
         Talks(Arc::new(Inner {
             bots,
             means,
             tell,
             notify,
+            pictures,
             all: Mutex::default(),
             stopped: Condvar::new(),
         }))
@@ -475,6 +504,7 @@ impl Talks {
             queue: Vec::new(),
             runs: Box::default(),
             asking: Vec::new(),
+            finished: Vec::new(),
             compacting: None,
         };
         (self.0.tell)(id, opened);
@@ -486,7 +516,9 @@ impl Talks {
         let Some(conversation) = &talk.conversation else {
             return;
         };
-        let asking = all.list.get(id).map(|listed| listed.asking.clone());
+        let listed = all.list.get(id);
+        let of_workers = listed.map(|listed| (listed.asking.clone(), listed.finished.clone()));
+        let (asking, finished) = of_workers.unwrap_or_default();
         let opened = Told::Opened {
             items: conversation.items(None, PAGE).to_vec(),
             writing: conversation.writing().into(),
@@ -494,7 +526,8 @@ impl Talks {
             state: talk.state(),
             queue: talk.waiting.queue().to_vec(),
             runs: Box::new(talk.runs.clone()),
-            asking: asking.unwrap_or_default(),
+            asking,
+            finished,
         };
         (self.0.tell)(id, opened);
     }
@@ -529,13 +562,13 @@ impl Talks {
             talk.waiting.go_on();
             let broke_off = talk.failure.as_ref().is_some_and(Trouble::is_in_the_middle);
             let changes = if broke_off && !talk.waiting.is_any_next() {
-                talk.waiting.say(&said, GO_ON, false);
-                talk.says(&said, GO_ON)
+                talk.waiting.say(&said, vec![GO_ON.into()], false);
+                talk.says(&said, &[GO_ON.into()])
             } else {
                 Vec::new()
             };
             talk.try_again();
-            talk.give(ask);
+            talk.give(&self.0.pictures, ask);
             changes
         });
         self.start(id);
@@ -639,14 +672,15 @@ impl Talks {
                 return Vec::new();
             }
             // Else it was in the middle of something.
-            let text = conversation.and_then(Conversation::unread);
-            let text = text.unwrap_or(GO_ON.into());
-            let changes = if talk.waiting.say(&said, &text, false) {
-                talk.says(&said, &text)
+            let parts = conversation.and_then(Conversation::unread);
+            let parts = parts.unwrap_or_else(|| vec![GO_ON.into()]);
+            let changes = if talk.waiting.say(&said, parts.clone(), false) {
+                talk.says(&said, &parts)
             } else {
                 Vec::new()
             };
-            talk.give(ask);
+            talk.make_way(ask);
+            talk.give(&self.0.pictures, ask);
             changes
         });
         self.start(id);
@@ -705,10 +739,10 @@ impl Talks {
     /// The user says something, which is in the queue while the Bot is at work. When it
     /// `answers` what the Bot waits for, it is read at once. False when it is not said, as
     /// the Bot was not opened.
-    pub fn say(&self, id: &str, text: &str, answers: bool) -> io::Result<bool> {
+    pub fn say(&self, id: &str, parts: &[Part], answers: bool) -> io::Result<bool> {
         let said = new_uuid()?;
         // Claude Code reads a command only once the answer it works on is over.
-        let answers = answers && !text.starts_with('/');
+        let answers = answers && !said::text(parts).starts_with('/');
         let mut is_said = false;
         self.act(id, |talk, ask| {
             if talk.is_over() || talk.worker.as_ref().is_some_and(|hand| hand.is_unread) {
@@ -720,14 +754,17 @@ impl Talks {
             } else {
                 Vec::new()
             };
+            if talk.is_signed_out(talk.conversation.as_ref()) {
+                talk.make_way(ask);
+            }
             let waits = talk.is_at_work() && answered.is_empty();
-            let changes = if talk.waiting.say(&said, text, waits) {
-                talk.says(&said, text)
+            let changes = if talk.waiting.say(&said, parts.to_vec(), waits) {
+                talk.says(&said, parts)
             } else {
                 Vec::new()
             };
             talk.try_again();
-            talk.give(ask);
+            talk.give(&self.0.pictures, ask);
             // After it, as Claude goes on with what it has once these are answered.
             for question in answered {
                 let line = question.answer(&Answer::Reply);
@@ -753,7 +790,7 @@ impl Talks {
         self.act(id, |talk, ask| {
             talk.waiting.go_on();
             talk.try_again();
-            talk.give(ask);
+            talk.give(&self.0.pictures, ask);
             if !talk.waiting.is_any_next() {
                 return Vec::new();
             }
@@ -903,6 +940,46 @@ impl Talks {
             .cloned()
     }
 
+    /// What was found of something that the user attaches, as a part of what they say. An
+    /// image is kept until Hako quits. None when it is no image and has no file.
+    pub fn attach(&self, Found { path, image }: Found) -> io::Result<Option<Part>> {
+        if let Some(image) = image {
+            let id = new_uuid()?;
+            if let Some(Size { width, height, .. }) = self.0.pictures.attach(&id, &image)? {
+                return Ok(Some(Part::Image(Image {
+                    id,
+                    path,
+                    width,
+                    height,
+                })));
+            }
+        }
+        Ok(path.map(|path| Part::File(said::File { path })))
+    }
+
+    /// Keeps what is in a file that is nowhere for the Bot or the worker with this ID, for
+    /// as long as the Bot is there: Claude Code only gets to know where the file is.
+    pub fn keep_file(&self, id: &str, name: &str, data: &[u8]) -> io::Result<Part> {
+        let bot = bot_of(id);
+        let bots = self.0.bots.all()?.unwrap_or_default();
+        // It can be gone by now, and its folder would be there again.
+        if !bots.iter().any(|known| known.id == bot) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "the Bot is gone"));
+        }
+        let folder = self.0.bots.folder(bot).join(ATTACHED).join(new_uuid()?);
+        fs::create_dir_all(&folder)?;
+        let name = Path::new(name).file_name().unwrap_or(ATTACHED.as_ref());
+        let file = folder.join(name);
+        fs::write(&file, data)?;
+        let path = file.to_string_lossy().into_owned();
+        Ok(Part::File(said::File { path }))
+    }
+
+    /// The image with this ID and its form, which is attached or in a conversation.
+    pub fn picture(&self, id: &str) -> Option<(&'static str, Vec<u8>)> {
+        self.0.pictures.read(id)
+    }
+
     /// Whether quitting would cut something off.
     pub fn is_any_at_work(&self) -> bool {
         let all = self.lock();
@@ -934,6 +1011,7 @@ impl Talks {
         let bot = self.bot(id)?;
         let mut conversation = self.kept(&bot.sessions, false)?;
         conversation.end_all(&bot.unanswered);
+        self.0.pictures.add(conversation.take_pictures());
         let words = conversation.words();
         let talk = Talk {
             sessions: bot.sessions,
@@ -952,6 +1030,7 @@ impl Talks {
                 row: row(&self.bot(id)?),
                 news: News::new(words, bot.unread),
                 asking: Vec::new(),
+                finished: Vec::new(),
             });
             all.talks.insert(id.into(), talk);
             for worker in bot.workers {
@@ -1064,6 +1143,13 @@ impl Talks {
         let workers = workers::of(bot, talks);
         if workers::ask(&workers, &mut listed.asking) && view.shows(bot) {
             (self.0.tell)(bot, Told::Asking(listed.asking.clone()));
+        }
+        let finished = workers::finished(&workers);
+        if listed.finished != finished {
+            listed.finished = finished;
+            if view.shows(bot) {
+                (self.0.tell)(bot, Told::Finished(listed.finished.clone()));
+            }
         }
 
         let row = listed.row.clone();
@@ -1277,7 +1363,7 @@ impl Talks {
                 if talk.stage != Stage::On {
                     talk.stage = Stage::On;
                     talk.held_up = None;
-                    talk.give(ask);
+                    talk.give(&self.0.pictures, ask);
                 }
                 Vec::new()
             });
@@ -1404,7 +1490,7 @@ impl Talks {
                     talk.stage = Stage::On;
                     talk.failure = None;
                     // The one before can have ended without having read it.
-                    talk.give(ask);
+                    talk.give(&self.0.pictures, ask);
                 }
                 Vec::new()
             }
@@ -1432,7 +1518,7 @@ impl Talks {
                 // The user said it as this one ended.
                 if talk.is_at_work() {
                     talk.is_needed = talk.worker.is_none();
-                    talk.give(ask);
+                    talk.give(&self.0.pictures, ask);
                 }
                 changes
             }
@@ -1463,19 +1549,12 @@ impl Talks {
                         talk.stopped = false;
                         talk.is_signed_in = false;
                         changes = match talk.waiting.began(&said) {
-                            Some(text) => talk.says(&text.id, &text.text),
+                            Some(text) => talk.says(&text.id, &text.parts),
                             None => talk.began(&said),
                         };
                     }
                     Some(Says::Dropped(said)) => changes = talk.never_began(Some(&said)),
                     Some(Says::Asks(id, _)) => match Question::read(id, &line) {
-                        // What is to be different in a plan is said to the worker, which
-                        // there is no way to do yet.
-                        Ok(question) if talk.worker.is_some() && question.about == About::Plan => {
-                            ask(Ask::Send {
-                                line: question.refusal(),
-                            });
-                        }
                         Ok(question) => talk.asks.push(question),
                         Err(line) => ask(Ask::Send { line }),
                     },
@@ -1596,6 +1675,7 @@ impl Talk {
             unheard: Vec::new(),
             is_needed: false,
             is_signed_in: false,
+            makes_way: false,
             stopped: false,
             waiting: Waiting::default(),
             returned: Vec::new(),
@@ -1645,9 +1725,9 @@ impl Talk {
     }
 
     /// The user says something in the conversation.
-    fn says(&mut self, id: &str, text: &str) -> Vec<Change> {
+    fn says(&mut self, id: &str, parts: &[Part]) -> Vec<Change> {
         let conversation = self.conversation.as_mut();
-        conversation.map_or(Vec::new(), |conversation| conversation.say(id, text))
+        conversation.map_or(Vec::new(), |conversation| conversation.say(id, parts))
     }
 
     /// Whether it waits for the user to sign in to Claude, when this is its conversation.
@@ -1656,20 +1736,31 @@ impl Talk {
         !self.is_at_work() && trouble.is_some_and(Trouble::is_signed_out)
     }
 
+    /// Has the Claude Code of one that waits for the user to sign in stop, for the next one
+    /// to get what waits. On macOS, one that runs goes on for half a minute with what it
+    /// read of the Keychain last. A command that it left running would stop with it.
+    fn make_way(&mut self, ask: &dyn Fn(Ask)) {
+        if self.is_running() && !self.background {
+            ask(Ask::StopOne);
+            self.makes_way = true;
+        }
+    }
+
     /// Gives Claude Code what it does not have yet, when there is one.
-    fn give(&mut self, ask: &dyn Fn(Ask)) {
-        if self.stage == Stage::On {
-            for line in self.waiting.give() {
+    fn give(&mut self, pictures: &Pictures, ask: &dyn Fn(Ask)) {
+        if self.stage == Stage::On && !self.makes_way {
+            let content = |parts: &[Part]| said::content(parts, |id| pictures.in_base64(id));
+            for line in self.waiting.give(content) {
                 ask(Ask::Send { line });
             }
         }
     }
 
     fn get_back(&mut self, back: Back) -> Vec<Change> {
-        if let Some(text) = back.text {
+        if let Some(parts) = back.parts {
             self.returns += 1;
             let number = self.returns;
-            self.returned.push(Returned { number, text });
+            self.returned.push(Returned { number, parts });
         }
         let conversation = self.conversation.as_mut();
         conversation.map_or(Vec::new(), |conversation| conversation.unsay(&back.shown))
@@ -1694,6 +1785,9 @@ impl Talk {
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
+        if mem::take(&mut self.makes_way) {
+            self.waiting.go_on();
+        }
         let mut unread = self.never_began(None);
         if self.is_over() {
             unread.extend(self.end());
@@ -1828,7 +1922,7 @@ mod tests {
     use hako_runner::messages::{Ended, Worker};
 
     use super::*;
-    use crate::bots::conversation::{Outcome, Part, What as Shown};
+    use crate::bots::conversation::{Outcome, What as Shown};
     use crate::testing::Folder;
 
     mod workers;
@@ -1911,6 +2005,7 @@ mod tests {
         let talks = Talks::with(
             Bots::new(folder.path()),
             means,
+            Pictures::new(folder.join("attached")),
             Box::new(move |_, what| {
                 let _ = tell.lock().unwrap().send(what);
             }),
@@ -1949,6 +2044,78 @@ mod tests {
             stopped: false,
             chosen: Choice::default(),
             ran_with: Choice::default(),
+        }
+    }
+
+    #[test]
+    fn gives_claude_code_an_image_that_the_user_attached() {
+        let (go, wait) = channel::<()>();
+        let wait = Mutex::new(wait);
+        let hako = outside_that(&[], move |_| {
+            let _ = wait.lock().unwrap().recv();
+            Ok("/claude".into())
+        });
+        hako.open();
+        let png = crate::bots::picture::testing::png(30, 20);
+        let found = |path: Option<&str>, image: &[u8]| Found {
+            path: path.map(String::from),
+            image: Some(image.to_owned()),
+        };
+        let attach = |found| hako.talks.attach(found).unwrap();
+        assert_eq!(attach(Found::default()), None);
+        let file = Part::File(said::File {
+            path: "/a.png".into(),
+        });
+        assert_eq!(attach(found(Some("/a.png"), b"plain")), Some(file));
+        let Some(Part::Image(image)) = attach(found(Some("/a.png"), &png)) else {
+            panic!();
+        };
+        assert_eq!((image.width, image.height), (30, 20));
+        assert_eq!(hako.talks.picture(&image.id), Some(("image/png", png)));
+
+        let parts = ["これ ".into(), Part::Image(image)];
+        assert!(hako.talks.say(&hako.bot.id, &parts, false).unwrap());
+        // It goes back to the user, who says it again.
+        hako.talks.stop(&hako.bot.id).unwrap();
+        assert_eq!(hako.talks.returned()[&hako.bot.id][0].parts, parts);
+        assert!(hako.talks.say(&hako.bot.id, &parts, false).unwrap());
+        drop(go);
+        hako.start();
+        let Ask::Send { line } = hako.asked() else {
+            panic!();
+        };
+        let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let content = &line["message"]["content"];
+        assert_eq!(content[0]["text"], "これ [画像: \"/a.png\"]");
+        assert_eq!(content[1]["source"]["media_type"], "image/png");
+        let all = hako.talks.lock();
+        let items = all.talks[&hako.bot.id].conversation.as_ref().unwrap();
+        let said = &items.items(None, 1)[0].what;
+        assert!(matches!(said, Shown::Said { parts: said } if *said == parts));
+    }
+
+    #[test]
+    fn keeps_a_file_that_is_nowhere_with_the_bot() {
+        let hako = ready(&[]);
+        for (name, kept) in [
+            ("見積.pdf", "見積.pdf"),
+            ("../a b", "a b"),
+            ("..", "attached"),
+        ] {
+            // A worker has no folder of its own.
+            let worker = format!("{}/1", hako.bot.id);
+            let part = hako.talks.keep_file(&worker, name, b"a").unwrap();
+            let Part::File(said::File { path }) = part else {
+                panic!();
+            };
+            assert_eq!(fs::read(&path).unwrap(), b"a");
+            let path = Path::new(&path);
+            let folder = hako.talks.0.bots.folder(&hako.bot.id);
+            assert!(path.starts_with(folder.join(ATTACHED)));
+            assert_eq!(path.file_name().unwrap(), kept);
+        }
+        for gone in ["gone", ".."] {
+            assert!(hako.talks.keep_file(gone, "a", b"a").is_err());
         }
     }
 
@@ -2117,7 +2284,7 @@ mod tests {
         }
 
         fn say(&self, text: &str) -> bool {
-            self.talks.say(&self.bot.id, text, false).unwrap()
+            self.talks.say(&self.bot.id, &[text.into()], false).unwrap()
         }
 
         /// The texts of the notices that are there after all of these.
@@ -2147,7 +2314,7 @@ mod tests {
 
         /// In the place of an answer to what the Bot asks.
         fn reply(&self, text: &str) -> bool {
-            self.talks.say(&self.bot.id, text, true).unwrap()
+            self.talks.say(&self.bot.id, &[text.into()], true).unwrap()
         }
 
         /// The next one besides [`Told::Row`].
@@ -2197,6 +2364,19 @@ mod tests {
             while let Ok(request) = self.asked.recv_timeout(Duration::from_millis(50)) {
                 assert!(matches!(request.ask, Ask::Forget { .. }), "{request:?}");
             }
+        }
+
+        /// It is to run again, as the user signed in, and has ended for that.
+        fn make_way(&self, hear: &Hear, conversation: &str) {
+            loop {
+                let asked = self.asked.recv_timeout(LIMIT).unwrap();
+                if !matches!(asked.ask, Ask::Forget { .. }) {
+                    assert_eq!(asked, request(conversation, Ask::StopOne));
+                    break;
+                }
+            }
+            self.asks_nothing();
+            self.happens_in(conversation, hear, ENDED);
         }
 
         /// What was said, by its ID, with the text.
@@ -2252,6 +2432,7 @@ mod tests {
             .map(|item| match &item.what {
                 Shown::Said { parts } => match &parts[0] {
                     Part::Text(text) | Part::Command(text) => text.as_str(),
+                    other => panic!("{other:?}"),
                 },
                 Shown::Answer { text, .. } => text,
                 other => panic!("{other:?}"),
@@ -2271,6 +2452,7 @@ mod tests {
             queue: vec![],
             runs: Box::default(),
             asking: vec![],
+            finished: vec![],
         };
         assert_eq!(hako.told(), empty(State::Idle));
         assert_eq!(hako.told(), Told::Now(State::Preparing));
@@ -2484,9 +2666,12 @@ mod tests {
         assert!(asking().is_empty());
         assert_eq!(next(1), Some(Ask::Forget { through: 1 }));
 
-        // Nobody could say what is to be different.
+        // Also to go ahead with a plan.
         asks(1, "q4", "ExitPlanMode", r##"{"plan":"# a"}"##);
-        assert!(matches!(next(1), Some(Ask::Send { line }) if line.contains("deny")));
+        assert_eq!(asking(), ["一つ目 q4"]);
+        hako.talks.answer(&id(1), "q4", &Answer::Yes);
+        assert!(matches!(next(1), Some(Ask::Send { line }) if line.contains("allow")));
+        assert!(asking().is_empty());
         says(
             1,
             r#"{"type":"system","subtype":"session_state_changed","state":"idle","session_id":"s"}"#,
@@ -2612,11 +2797,11 @@ mod tests {
         (hear, ids)
     }
 
-    fn in_queue(told: &Told) -> Vec<&str> {
+    fn in_queue(told: &Told) -> Vec<String> {
         let Told::Queue(queue) = told else {
             panic!("{told:?}");
         };
-        queue.iter().map(|text| text.text.as_str()).collect()
+        queue.iter().map(|text| said::text(&text.parts)).collect()
     }
 
     impl Outside {
@@ -2640,7 +2825,7 @@ mod tests {
         fn queue(&self) -> Vec<String> {
             let all = self.talks.lock();
             let queue = all.talks[&self.bot.id].waiting.queue();
-            queue.iter().map(|text| text.text.clone()).collect()
+            queue.iter().map(|text| said::text(&text.parts)).collect()
         }
     }
 
@@ -2693,7 +2878,7 @@ mod tests {
         // Also when no window is there. It is kept until a page took it.
         let returned = Returned {
             number: 1,
-            text: "一\n二".into(),
+            parts: vec!["一\n二".into()],
         };
         assert_eq!(hako.told(), Told::Returned(returned.clone()));
         assert_eq!(hako.talks.returned()[&hako.bot.id], [returned]);
@@ -2749,7 +2934,7 @@ mod tests {
         );
         let gone = Change::Remove(ids[0].clone());
         assert_eq!(hako.told(), Told::Changed(vec![gone]));
-        assert!(matches!(hako.told(), Told::Returned(back) if back.text == "やあ"));
+        assert!(matches!(hako.told(), Told::Returned(back) if back.parts == ["やあ".into()]));
     }
 
     #[test]
@@ -2761,7 +2946,7 @@ mod tests {
         assert_eq!(what["message_uuid"], json!(ids[1]));
         hako.answers(&hear, &request, &json!({"cancelled": true}));
         assert_eq!(in_queue(&hako.told()), ["二"]);
-        assert!(matches!(hako.told(), Told::Returned(back) if back.text == "一"));
+        assert!(matches!(hako.told(), Told::Returned(back) if back.parts == ["一".into()]));
 
         hako.talks.read_now(&hako.bot.id).unwrap();
         let (_, what) = hako.control();
@@ -2806,7 +2991,7 @@ mod tests {
         }
         while hako.queue() != ["三"] {}
         let returned = hako.talks.returned().remove(&hako.bot.id).unwrap();
-        assert!(matches!(&returned[..], [back] if back.text == "一"));
+        assert!(matches!(&returned[..], [back] if back.parts == ["一".into()]));
         hako.asks_nothing();
     }
 
@@ -2822,7 +3007,7 @@ mod tests {
         assert!(hako.say("やあ") && hako.say("一"));
         hako.talks.stop(&hako.bot.id).unwrap();
         assert!(
-            matches!(&hako.talks.returned()[&hako.bot.id][..], [back] if back.text == "やあ\n一")
+            matches!(&hako.talks.returned()[&hako.bot.id][..], [back] if back.parts == ["やあ\n一".into()])
         );
         drop(go);
         hako.start();
@@ -2998,9 +3183,15 @@ mod tests {
         second.send(false).unwrap();
         hako.asks_nothing();
 
+        // The one that runs may not know of it for a while.
         go_on().send(true).unwrap();
+        while !hako.row().at_work {}
+        hako.say("b");
+        hako.make_way(&hear, &hako.bot.id);
+        hako.start();
         let (again, text) = hako.sent();
         assert_eq!((text.as_str(), again != said), ("a", true));
+        assert_eq!(hako.sent().1, "b");
         let shown = hako.talks.lock().talks[&hako.bot.id]
             .conversation
             .as_ref()
@@ -3009,6 +3200,24 @@ mod tests {
             .to_vec();
         let ids: Vec<_> = shown.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(ids, [again.as_str()]);
+    }
+
+    #[test]
+    fn leaves_a_command_that_still_runs_alone_once_the_user_signed_in() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        hako.start();
+        hako.say("a");
+        let (said, _) = hako.sent();
+        hako.line(&hear, &began(&said));
+        hako.line(&hear, r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_type":"local_bash"}]}"#);
+        hako.line(&hear, SIGNED_OUT);
+        while hako.row().says != "サインインが必要です。" {}
+        hako.talks.go_on(&hako.bot.id).unwrap();
+        let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
+        signs_in.send(true).unwrap();
+        assert_eq!(hako.sent().1, "a");
     }
 
     #[test]
@@ -3780,7 +3989,7 @@ mod tests {
             |told| panic!("{told:?}"),
         );
         assert!(talks.open("none").is_err());
-        assert!(!talks.say("none", "やあ", false).unwrap());
+        assert!(!talks.say("none", &["やあ".into()], false).unwrap());
         assert_eq!(talks.output("none", "1"), None);
     }
 }
