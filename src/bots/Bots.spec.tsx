@@ -374,7 +374,7 @@ const plan: Question = {
   id: "q2",
   about: { type: "plan" },
   description: null,
-  shown: { type: "plan", text: "# 計画\n\n1. 読む" },
+  shown: { type: "plan", text: "# 計画\n\n1. 読む\n\n```sh\nls\n```" },
 };
 
 async function asks(value: Question) {
@@ -425,6 +425,34 @@ test("takes an answer from the keyboard, but not with Return alone", async () =>
   expect(document.activeElement).toBe(box());
 });
 
+test("gives the keyboard back when nothing waits for an answer any more", async () => {
+  await start();
+  await asks(command);
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  await now({ type: "working" }, true);
+  expect(document.activeElement).toBe(box());
+});
+
+test("goes between the answers to a plan, and not to the code in it", async () => {
+  await start();
+  await asks(plan);
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  fireEvent.keyDown(pressed("承認"), { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(pressed("修正を依頼"));
+});
+
+test("sends what was written before the question came as usual", async () => {
+  await start();
+  await write("途中");
+  await later();
+  await later();
+  await asks(command);
+  expect(screen.getByRole("form")).toBeTruthy();
+  fireEvent.click(send());
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "途中", answers: false }]);
+});
+
 test("sends what is written in the place of an answer", async () => {
   await start();
   await asks(plan);
@@ -435,6 +463,7 @@ test("sends what is written in the place of an answer", async () => {
   expect(callsOf("answer_bot")).toEqual([]);
   expect(document.activeElement).toBe(box());
   expect(screen.getByText("修正してほしいことを入力")).toBeTruthy();
+  expect(box().getAttribute("aria-placeholder")).toBe("修正してほしいことを入力");
   await write("1 はやめて");
   fireEvent.click(send());
   await now({ type: "working" }, true);

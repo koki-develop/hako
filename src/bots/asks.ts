@@ -4,6 +4,10 @@ import type { About, Tool, What } from "./backend";
 import type { Words } from "./past";
 import { fileName } from "./work";
 
+// How long nothing answers a question after it came, in milliseconds: the user can have
+// meant what was there before it.
+export const NEW = 500;
+
 export function sentence(about: About): string {
   switch (about.type) {
     case "run":
@@ -26,7 +30,7 @@ type Decided = { words: Words; more: { code: string } | { plan: string } | null 
 
 // What the user did not let the Bot do, or did with its plan. None for anything else.
 export function decided(what: What): Decided | null {
-  if (what.type === "plan" && what.reply !== null) {
+  if (what.type === "plan" && what.reply !== null && what.reply !== "failed") {
     const did = { approved: "承認しました", replied: "返信しました", stopped: "中止しました" };
     const text = `計画${what.reply === "replied" ? "に" : "を"}${did[what.reply]}`;
     return { words: [{ text }], more: { plan: what.text } };

@@ -181,7 +181,8 @@ export function Conversation({
           />
         )}
       </div>
-      <ReadOut text={question ? sentence(question.about) : plain(lastAnswer(talk.items))} />
+      <ReadOut text={plain(lastAnswer(talk.items))} />
+      <ReadOut text={question ? sentence(question.about) : ""} />
     </div>
   );
 }

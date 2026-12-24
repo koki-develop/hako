@@ -53,7 +53,7 @@ export type What =
       questions: string[];
       reply: { type: "answers"; value: string[][] } | { type: "skipped" } | null;
     }
-  | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | null }
+  | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | "failed" | null }
   | { type: "printed"; text: string }
   | { type: "cleared" }
   | { type: "trouble"; error: string; text: string };

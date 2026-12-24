@@ -44,6 +44,8 @@ export type Editor = {
   // Begins with this text, with nothing to undo.
   begin: (text: string) => void;
   focus: () => void;
+  // Says this besides its label while it is empty.
+  hint: (hint: string | null) => void;
   destroy: () => void;
 };
 
@@ -56,9 +58,14 @@ type EditorProps = {
 };
 
 export function edit(place: HTMLElement, { label, onText, onSend, onUp }: EditorProps): Editor {
+  const attributes: Record<string, string> = {
+    role: "textbox",
+    "aria-multiline": "true",
+    "aria-label": label,
+  };
   const view = new EditorView(place, {
     state: stateOf(""),
-    attributes: { role: "textbox", "aria-multiline": "true", "aria-label": label },
+    attributes,
     // Every line stays, also an empty one, and nothing of how it looked.
     handlePaste(view, event) {
       const text = event.clipboardData?.getData("text/plain");
@@ -76,7 +83,11 @@ export function edit(place: HTMLElement, { label, onText, onSend, onUp }: Editor
   // Before ProseMirror, which leaves every Return right after a conversion to WebKit. One
   // that ends a conversion is no Return to send with, and one with ⌘ is for something else.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ArrowUp" && textOf(view.state.doc) === "" && !isComposing(event)) onUp();
+    const isUp = event.key === "ArrowUp" && !event.metaKey && !event.altKey && !event.shiftKey;
+    if (isUp && textOf(view.state.doc) === "" && !isComposing(event)) {
+      event.preventDefault();
+      onUp();
+    }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.stopPropagation();
     if (isComposing(event)) return;
@@ -93,6 +104,11 @@ export function edit(place: HTMLElement, { label, onText, onSend, onUp }: Editor
     focus() {
       view.focus();
       view.dispatch(view.state.tr.scrollIntoView());
+    },
+    hint(hint) {
+      const now = { ...attributes };
+      if (hint !== null) now["aria-placeholder"] = hint;
+      view.setProps({ attributes: now });
     },
     destroy() {
       place.removeEventListener("keydown", onKeyDown, true);

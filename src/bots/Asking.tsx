@@ -1,13 +1,16 @@
-import { type KeyboardEvent, type RefObject, useEffect, useRef } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
-import { sentence } from "./asks";
+import { NEW, sentence } from "./asks";
 import type { Question } from "./backend";
 import { Markdown } from "./Markdown";
 import { Whole } from "./Whole";
-
-// How long a press does nothing after the question came, in milliseconds: the user can
-// have meant the one before, whose buttons were in the same place.
-const NEW = 500;
 
 type AskingProps = {
   question: Question;
@@ -28,6 +31,12 @@ export function Asking({ question, frame, onAnswer, onRevise, onBack }: AskingPr
     since.current = performance.now();
   }, []);
 
+  // Claude Code can take the question back, or end, while the keyboard is in here.
+  const onGone = useEffectEvent(() => {
+    if (frame.current?.contains(document.activeElement)) onBack();
+  });
+  useLayoutEffect(() => () => onGone(), []);
+
   const press = (act: () => void) => () => {
     if (performance.now() - since.current >= NEW) act();
   };
@@ -38,7 +47,8 @@ export function Asking({ question, frame, onAnswer, onRevise, onBack }: AskingPr
     });
 
   const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
-    const buttons = [...event.currentTarget.querySelectorAll("button")];
+    // Not those of the code in a plan.
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>(".choices button")];
     if (event.key === "ArrowLeft") buttons[0].focus();
     else if (event.key === "ArrowRight") buttons[buttons.length - 1].focus();
     else if (event.key === "ArrowDown" || event.key === "Escape") onBack();

@@ -80,6 +80,8 @@ export function Composer({
     // oxlint-disable-next-line react/exhaustive-deps
   }, [label]);
 
+  useEffect(() => editor.current?.hint(hint), [hint, label]);
+
   const onSize = useEffectEvent(() => onHeight(box.current!.offsetHeight));
   useLayoutEffect(() => {
     onSize();

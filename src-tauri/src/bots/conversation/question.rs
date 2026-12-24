@@ -14,6 +14,8 @@ use super::tool::PLAN;
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     pub id: String,
+    /// The ID of the item that it is about.
+    pub item: Option<String>,
     pub about: About,
     /// What Claude says that it is for, on one line.
     pub description: Option<String>,
@@ -79,6 +81,7 @@ struct Line {
 struct Request {
     subtype: String,
     tool_name: Option<String>,
+    tool_use_id: Option<String>,
     input: Option<Box<RawValue>>,
 }
 
@@ -86,10 +89,9 @@ struct Request {
 struct Input {
     command: Option<Text>,
     description: Option<Text>,
-    #[serde(alias = "notebook_path")]
     file_path: Option<Text>,
     old_string: Option<Text>,
-    #[serde(alias = "content", alias = "new_source")]
+    #[serde(alias = "content")]
     new_string: Option<Text>,
     plan: Option<Text>,
 }
@@ -101,13 +103,14 @@ impl Question {
         let Request {
             subtype,
             tool_name,
+            tool_use_id: item,
             input,
         } = serde_json::from_str::<Line>(line)
             .map_or_else(|_| Request::default(), |line| line.request);
         match (subtype.as_str(), tool_name, input) {
             // There is no way to choose one of its answers yet.
             ("can_use_tool", Some(tool), _) if tool == super::tool::QUESTION => Err(refusal(&id)),
-            ("can_use_tool", Some(tool), Some(input)) => Ok(Question::new(id, tool, input)),
+            ("can_use_tool", Some(tool), Some(input)) => Ok(Question::new(id, item, tool, input)),
             // A form of an MCP server.
             ("elicitation", ..) => Err(response(&id, json!({ "action": "cancel" }))),
             _ => Err(json!({
@@ -122,29 +125,29 @@ impl Question {
         }
     }
 
-    fn new(id: String, tool: String, input: Box<RawValue>) -> Question {
+    fn new(id: String, item: Option<String>, tool: String, input: Box<RawValue>) -> Question {
         let known: Input = serde_json::from_str(input.get()).unwrap_or_default();
         let (about, shown) = match (tool.as_str(), known.command, known.file_path, known.plan) {
             ("Bash", Some(Text(text)), ..) => (About::Run, Shown::Code { text }),
-            ("Edit" | "Write" | "NotebookEdit", _, Some(Text(path)), _) => {
+            ("Edit" | "Write", _, Some(Text(path)), _) => {
                 let text = |text: Option<Text>| text.unwrap_or_default().0;
                 let lines = change(&text(known.old_string), &text(known.new_string));
                 (About::Edit, Shown::Change { path, lines })
             }
             (PLAN, .., Some(Text(text))) => (About::Plan, Shown::Plan { text }),
-            _ => {
-                let text = serde_json::from_str::<serde_json::Value>(input.get())
-                    .and_then(|input| serde_json::to_string_pretty(&input))
-                    .unwrap_or_else(|_| input.get().into());
-                (About::Use(tool), Shown::Code { text })
-            }
+            // Its cells can also go, and move.
+            ("NotebookEdit", ..) => (About::Edit, whole(&input)),
+            _ => (About::Use(tool), whole(&input)),
         };
-        let description = known.description.map(|Text(text)| {
+        // Another tool can have something else by this name.
+        let description = known.description.filter(|_| about == About::Run);
+        let description = description.map(|Text(text)| {
             let words: Vec<_> = text.split_whitespace().collect();
             words.join(" ")
         });
         Question {
             id,
+            item,
             about,
             description: description.filter(|text| !text.is_empty()),
             shown,
@@ -177,6 +180,14 @@ impl Question {
             }
         }
     }
+}
+
+/// All of what a tool gets.
+fn whole(input: &RawValue) -> Shown {
+    let text = serde_json::from_str::<serde_json::Value>(input.get())
+        .and_then(|input| serde_json::to_string_pretty(&input))
+        .unwrap_or_else(|_| input.get().into());
+    Shown::Code { text }
 }
 
 fn refusal(id: &str) -> String {
@@ -221,7 +232,7 @@ mod tests {
 
     fn asks(tool: &str, input: &str) -> Result<Question, String> {
         read(&format!(
-            r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"description":"outside"}}}}"#
+            r#"{{"type":"control_request","request_id":"1","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"tool_use_id":"item","description":"outside"}}}}"#
         ))
     }
 
@@ -273,15 +284,23 @@ mod tests {
                 Shown::Plan { text: "# a".into() },
             ),
             (
+                "NotebookEdit",
+                r#"{"notebook_path":"/a.ipynb","edit_mode":"delete"}"#,
+                About::Edit,
+                None,
+                code("{\n  \"edit_mode\": \"delete\",\n  \"notebook_path\": \"/a.ipynb\"\n}"),
+            ),
+            (
                 "mcp__a__b",
-                r#"{"c":1}"#,
+                r#"{"description":"c"}"#,
                 About::Use("mcp__a__b".into()),
                 None,
-                code("{\n  \"c\": 1\n}"),
+                code("{\n  \"description\": \"c\"\n}"),
             ),
         ] {
             let question = asks(tool, input).unwrap();
             assert_eq!(question.id, "1");
+            assert_eq!(question.item.as_deref(), Some("item"));
             assert_eq!(question.about, about);
             assert_eq!(question.description.as_deref(), description);
             assert_eq!(question.shown, shown);

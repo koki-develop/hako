@@ -15,14 +15,14 @@ export function Bots() {
   const [height, setHeight] = useState(0);
   const bot = rows.find(({ id }) => id === open);
 
-  const { asks, question, onWrite } = useQuestion(talk);
+  const { asks, question, isMeant, onWrite } = useQuestion(talk);
   // The plan that the user wants to be different.
   const [revised, setRevised] = useState("");
   const box = useRef<Box>(null);
   const frame = useRef<HTMLFormElement>(null);
 
   const send = async (id: string, text: string) => {
-    const said = await onSay(id, text, question !== null);
+    const said = await onSay(id, text, isMeant());
     if (said) setSent((sent) => sent + 1);
     return said;
   };
