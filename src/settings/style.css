@@ -215,6 +215,10 @@ select:focus-visible {
   background: light-dark(#f6f6f6, #282828);
 }
 
+.group + .group {
+  margin-top: 24px;
+}
+
 /* In line with the names of the rows under it. */
 .group-heading {
   margin: 14px 12px 10px;
@@ -321,6 +325,15 @@ select:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
+}
+
+/* Rounder than a hotkey, as it does something at once. */
+.push {
+  flex: none;
+  height: 24px;
+  padding: 0 13px;
+  border-radius: 12px;
+  background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
 /* A line of its own under the name and the hotkey. */
@@ -592,6 +605,7 @@ svg.app-icon rect {
   .hotkey,
   .select select,
   .answers button,
+  .push,
   .replace,
   .search,
   .switch {

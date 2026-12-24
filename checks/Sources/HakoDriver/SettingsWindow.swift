@@ -184,6 +184,11 @@ public enum SettingsWindow: OrdinaryWindow {
         try await press("GitHub", in: hako)
     }
 
+    /// Clicks the button that makes a file of the log.
+    public static func pressLog(in hako: Hako) async throws {
+        try await press("ログ Finder に表示", in: hako)
+    }
+
     private static func control(in hako: Hako) -> AXUIElement? {
         window(of: hako).flatMap { Accessibility.find("AXCheckBox", in: $0) }
     }

@@ -203,8 +203,7 @@ fn lock(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
 }
 
 /// Opens the history in Hako's data folder. It reads the whole file, which
-/// takes a second or two when much was copied, so not on the main thread, and only
-/// after the first database (`store::AfterFirst`).
+/// takes a second or two when much was copied, so not on the main thread.
 fn open(data_folder: &Path, since: i64) -> Result<History, String> {
     History::open(&data_folder.join(FOLDER), &TeamKeychain::HISTORY, since)
 }
