@@ -65,10 +65,12 @@ pub enum Ask {
     Start(Start),
     /// A line of JSON for Claude Code, as it is. What is said has a `uuid`, or
     /// the runner cannot tell whether Claude Code got to it. Something said to a
-    /// worker that does not run has it go on, if it ever began and was not ended.
+    /// worker that does not run has it go on, if it ever began and was not ended, and
+    /// what else is sent to it goes there too, in order, from then on.
     Send { line: String },
     /// What it runs with from now on, as in [`Start::runs`]. Whoever asks has it in
-    /// the next `Start` too.
+    /// the next `Start` too. A worker takes it also while it does not run, and has it
+    /// in [`Worker::chosen`].
     Choose(Choice),
     /// All that came after this number once more, and what comes from now on.
     CatchUp { after: u64 },
@@ -150,6 +152,12 @@ pub struct Worker {
     pub unread: bool,
     /// The Bot is done with it.
     pub stopped: bool,
+    /// What the user chose for it, as in [`Start::runs`].
+    #[serde(default)]
+    pub chosen: Choice,
+    /// What it ran with last, as in [`Event::Runs`].
+    #[serde(default)]
+    pub ran_with: Choice,
 }
 
 /// A conversation that Claude Code is not to delete.
@@ -197,7 +205,8 @@ pub enum What {
     NotRunning,
 }
 
-/// What happens in a conversation is numbered from 1, with no number left out.
+/// What happens in a conversation is numbered from 1, with no number left out. Only
+/// the pieces of an answer (`stream_event`) are not told again once the whole is there.
 /// The numbers go on when the conversation is started again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Numbered {

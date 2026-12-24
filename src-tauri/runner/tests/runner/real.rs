@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use hako_runner::messages::{
-    Ask, Choice, Event, INITIALIZED, NotStarted, Session, Start, Worker, Workers,
+    Ask, Choice, Event, INITIALIZED, NotStarted, Session, Start, What, Worker, Workers,
 };
 use serde_json::{Value, json};
 
@@ -656,6 +656,58 @@ fn hears_of_a_worker_that_was_stopped_before_it_began() {
     host.line("bot", r#""num_turns":0"#);
     host.say(B, "how is it?");
     asked_with(&asked, "stopped by the user");
+}
+
+/// The user can open its conversation while it is at work, and write in it when it is
+/// long done.
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_the_user_talk_to_a_worker() {
+    let (host, mut start, asked) = team(false);
+    let workers = start.workers.as_mut().unwrap();
+    workers.arguments.push("--include-partial-messages".into());
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run sleep 1");
+    host.line("bot/w1", "content_block_delta");
+    host.line("bot/w1", r#""tool_use_id""#);
+    host.ask_in("bot/w1", Ask::CatchUp { after: 0 });
+    let kept = host.next_of("caught", |message| match &message.what {
+        What::CaughtUp {
+            kept, forgotten, ..
+        } => Some((format!("{kept:?}"), *forgotten)),
+        _ => None,
+    });
+    assert!(!kept.0.contains("content_block_delta"), "{}", kept.0);
+    assert!(kept.0.contains("sleep 1") && kept.1 == 0, "{}", kept.0);
+
+    let idle = |all: &[Worker]| !all[0].working && !all[0].unread;
+    host.workers(|all| all[0].begun && idle(all));
+    host.ask_in("bot/w1", Ask::Stop);
+    host.ended("bot/w1");
+    host.ask_in(
+        "bot/w1",
+        Ask::Choose(Choice {
+            model: Some("haiku".into()),
+            effort: None,
+        }),
+    );
+    host.say_to("bot/w1", B, "two");
+    asked_with(&asked, "The user wrote to it: two");
+    assert!(asked_as(&asked, "two").0.contains("haiku"));
+    let ran_with = |all: &[Worker]| all[0].ran_with.model.clone().unwrap_or_default();
+    host.workers(|all| idle(all) && ran_with(all).contains("haiku"));
+
+    // They stop it before it runs, and get back what they said.
+    host.ask_in("bot/w1", Ask::Stop);
+    host.say_to("bot/w1", C, "run touch made");
+    let line = json!({"type": "control_request", "request_id": "1",
+        "request": {"subtype": "interrupt", "cancel_queued": true}});
+    let line = line.to_string();
+    host.ask_in("bot/w1", Ask::Send { line });
+    let answer = host.line("bot/w1", r#""cancelled":["#);
+    assert_eq!(answer["response"]["response"]["cancelled"], json!([C]));
+    host.workers(idle);
+    assert!(!host.folder().join("a/made").exists());
 }
 
 #[test]

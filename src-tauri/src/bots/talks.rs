@@ -827,11 +827,7 @@ impl Talks {
                 folder: self.0.bots.folder(id),
                 path,
                 session,
-                arguments: [
-                    vec!["--include-partial-messages".into()],
-                    arguments(instructions::of_bot(&bot.name)),
-                ]
-                .concat(),
+                arguments: arguments(instructions::of_bot(&bot.name)),
                 workers: Some(Box::new(Workers {
                     arguments: arguments(instructions::of_worker(&bot.name)),
                     logs: logs.clone(),
@@ -1165,11 +1161,16 @@ fn bot_of(id: &str) -> Option<&str> {
 }
 
 /// What the Bots and their workers have in common. Claude Code asks the user only
-/// about what it finds risky.
+/// about what it finds risky, and the answer comes as it is written.
 fn arguments(instructions: String) -> Vec<String> {
-    let mut arguments = ["--permission-mode", "auto", "--append-system-prompt"]
-        .map(String::from)
-        .to_vec();
+    let mut arguments = [
+        "--include-partial-messages",
+        "--permission-mode",
+        "auto",
+        "--append-system-prompt",
+    ]
+    .map(String::from)
+    .to_vec();
     arguments.push(instructions);
     arguments
 }
@@ -1560,7 +1561,9 @@ mod tests {
                 .iter()
                 .position(|argument| argument == "--append-system-prompt");
             assert!(arguments[at.unwrap() + 1].contains(part), "{arguments:?}");
-            assert!(arguments.contains(&"auto".into()));
+            for each in ["auto", "--include-partial-messages"] {
+                assert!(arguments.contains(&each.into()), "{arguments:?}");
+            }
         };
         hako.open();
         let start = hako.start();
@@ -1585,6 +1588,8 @@ mod tests {
             cut_off: false,
             unread: false,
             stopped: false,
+            chosen: Choice::default(),
+            ran_with: Choice::default(),
         };
         hako.happens(&hear, Event::Workers(vec![worker.clone()]));
         hako.happens(&hear, ENDED);
@@ -1628,6 +1633,8 @@ mod tests {
             cut_off: false,
             unread: false,
             stopped: false,
+            chosen: Choice::default(),
+            ran_with: Choice::default(),
         };
         hako.happens(
             &hear,
