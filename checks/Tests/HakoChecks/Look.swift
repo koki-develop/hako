@@ -7,7 +7,7 @@ private let every: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .ma
 private let three: CGEventFlags = [.maskControl, .maskAlternate, .maskShift]
 
 extension Checks {
-    /// Pictures of the hotkeys, and how wide they are. It fails to have them kept.
+    /// Pictures of the hotkeys, and how wide they are.
     @Suite struct Look {
         @Test("pictures", arguments: [MacLook(.dark, .black), MacLook(.light, .white)])
         func pictures(_ look: MacLook) async throws {
@@ -20,7 +20,9 @@ extension Checks {
                 number += 1
                 let url = folder.appending(path: "\(look)-\(number)-\(name).png")
                 if let window { try Screen.shoot(window: window, to: url) }
-                await attach([url])
+                print(
+                    "SHOT \(look.dark ? "dark" : "light")-\(number)-\(name) \(try Data(contentsOf: url).base64EncodedString())"
+                )
             }
             try await withHako(["--login"] + japanese, look: look) { hako in
                 try await WayIn.menuBar.open(hako)
@@ -95,7 +97,6 @@ extension Checks {
                 try await Keyboard.hold([.maskAlternate, .maskShift]) {
                     try await shoot("launcher-held", launcher())
                 }
-                throw CheckFailure("the pictures are taken")
             }
         }
     }
