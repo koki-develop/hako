@@ -23,6 +23,7 @@ type Hit = {
   inside: boolean;
   lacksPermission?: boolean;
   opens?: boolean;
+  hotkey?: string | null;
 };
 type Call = { command: string; args: Record<string, unknown> };
 
@@ -74,9 +75,19 @@ const log: Hit = {
   inside: false,
   opens: false,
 };
-// An item as Rust gives it: it opens unless it says otherwise, and only apps have actions.
+const history: Hit = {
+  name: "クリップボード履歴",
+  id: "command:clipboard-history",
+  icon: "/clipboard-history.svg",
+  place: "Hako",
+  inside: false,
+  hotkey: "⇧ ⌘ V",
+};
+// An item as Rust gives it: it opens and has no hotkey unless it says otherwise, and only
+// apps have actions.
 function whole(hit: Hit) {
-  return { opens: true, lacksPermission: false, hasActions: hit.id.startsWith("app:"), ...hit };
+  const hasActions = hit.id.startsWith("app:");
+  return { opens: true, lacksPermission: false, hasActions, hotkey: null, ...hit };
 }
 // What Rust lists for an empty input: every app, the ones used lately first.
 const everyApp: Hit[] = [numbers, calendar, notes, nova];
@@ -617,6 +628,16 @@ test("opens the selected app on Enter", async () => {
   expect(callsOf("run_item")).toEqual([{ command: "run_item", args: { id: numbers.id } }]);
 });
 
+test("opens the selected app once while Enter is held down", async () => {
+  await start();
+  await type("n");
+
+  press({ key: "Enter" });
+  press({ key: "Enter", repeat: true });
+
+  expect(callsOf("run_item")).toHaveLength(1);
+});
+
 test("keeps the selected item by its id when two items share a name", async () => {
   const first: Hit = {
     id: "app:/Applications/Dup.app",
@@ -645,15 +666,10 @@ test("keeps the selected item by its id when two items share a name", async () =
 });
 
 test("an item that lacks a permission says so, and running it is left to Rust", async () => {
-  const history = {
-    id: "command:clipboard-history",
-    name: "クリップボード履歴",
-    icon: "/a.svg",
-    ...alone,
-  };
-  answer = () => [{ ...history, lacksPermission: true }, notes];
+  const lacking = { ...history, hotkey: null, lacksPermission: true };
+  answer = () => [lacking, notes];
   await start();
-  expect(listed()).toEqual(["クリップボード履歴 許可が必要", "メモ"]);
+  expect(listed()).toEqual(["クリップボード履歴 Hako 許可が必要", "メモ"]);
 
   press({ key: "Enter" });
   expect(calls.filter(({ command }) => command === "run_item")).toEqual([
@@ -661,9 +677,107 @@ test("an item that lacks a permission says so, and running it is left to Rust", 
   ]);
 
   // The user gave it, and Rust says that the items changed.
-  answer = () => [{ ...history, lacksPermission: false }, notes];
+  answer = () => [{ ...lacking, lacksPermission: false }, notes];
   await act(() => emit("items-changed"));
-  expect(listed()).toEqual(["クリップボード履歴", "メモ"]);
+  expect(listed()).toEqual(["クリップボード履歴 Hako", "メモ"]);
+});
+
+// The keys drawn in each row, one by one.
+function keysInRows(): string[][] {
+  return screen
+    .getAllByRole("option")
+    .map((row) => [...row.querySelectorAll("kbd")].map((key) => key.textContent));
+}
+
+// The rows as assistive technology reads them.
+function read(): string[] {
+  return screen.getAllByRole("option").map((option) => {
+    const row = option.cloneNode(true) as HTMLElement;
+    for (const unread of row.querySelectorAll("[aria-hidden]")) unread.remove();
+    return row.textContent;
+  });
+}
+
+test("shows the hotkey of the selected row alone, wherever the selection goes", async () => {
+  answer = () => [{ ...notes, hotkey: "⌥ N" }, history, numbers];
+  await start();
+  await show();
+  expect(keysInRows()).toEqual([["⌥", "N"], [], []]);
+  expect(read()).toEqual(["メモ オプション N", "クリップボード履歴 Hako", "Numbers"]);
+
+  press({ key: "ArrowDown" });
+  expect(keysInRows()).toEqual([[], ["⇧", "⌘", "V"], []]);
+  expect(read()).toEqual(["メモ", "クリップボード履歴 Hako シフト コマンド V", "Numbers"]);
+
+  press({ key: "ArrowDown" });
+  expect(keysInRows()).toEqual([[], [], []]);
+});
+
+test("shows no hotkey in the row under the pointer, nor beside an answer", async () => {
+  calculate("1+1");
+  answer = () => [history];
+  await start();
+  await show();
+  await type("1+1");
+  fireEvent.mouseMove(screen.getAllByRole("option")[1], { movementX: 5 });
+  expect(listed()).toEqual(["=3,840", "クリップボード履歴 Hako"]);
+});
+
+test.each([
+  ["⌃ ⌥ ⇧ ⌘ テンキー 5", ["⌃", "⌥", "⇧", "⌘", "テンキー 5"]],
+  ["⌥ Space", ["⌥", "Space"]],
+  ["F5", ["F5"]],
+])("draws each key of %s by itself", async (hotkey, keys) => {
+  answer = () => [{ ...notes, hotkey }];
+  await start();
+  expect(keysInRows()).toEqual([keys]);
+});
+
+test("has the hotkey between where an item is and that it lacks a permission", async () => {
+  answer = () => [{ ...history, lacksPermission: true }];
+  await start();
+  expect(read()).toEqual(["クリップボード履歴 Hako シフト コマンド V 許可が必要"]);
+});
+
+test("follows a hotkey that changes, goes and comes to another item, with the selection as it was", async () => {
+  answer = () => [notes, history];
+  await start();
+  await type("n");
+  press({ key: "ArrowDown" });
+  expect(read()).toEqual(["メモ", "クリップボード履歴 Hako シフト コマンド V"]);
+
+  answer = () => [notes, { ...history, hotkey: "⌃ H" }];
+  await itemsChanged();
+  expect(read()).toEqual(["メモ", "クリップボード履歴 Hako コントロール H"]);
+
+  answer = () => [
+    { ...notes, hotkey: "⌃ H" },
+    { ...history, hotkey: null },
+  ];
+  await itemsChanged();
+  expect(selected()).toBe("クリップボード履歴 Hako");
+  press({ key: "ArrowUp" });
+  expect(read()).toEqual(["メモ コントロール H", "クリップボード履歴 Hako"]);
+});
+
+test("has a hotkey that changed while the launcher was hidden as it shows", async () => {
+  answer = () => [{ ...notes, hotkey: "⌥ N" }];
+  await start();
+  await hide();
+  answer = () => [{ ...notes, hotkey: "⌥ M" }];
+  await itemsChanged();
+  await show();
+  expect(keysInRows()).toEqual([["⌥", "M"]]);
+});
+
+test("keeps the hotkey of the row while its actions are open", async () => {
+  answer = () => [{ ...notes, hotkey: "⌥ N" }];
+  await start();
+  await show();
+  press({ key: "k", metaKey: true });
+  await act(async () => {});
+  expect(screen.getByRole("menu")).not.toBeNull();
+  expect(keysInRows()).toEqual([["⌥", "N"]]);
 });
 
 test("names the list of items for assistive technology", async () => {
@@ -1973,7 +2087,7 @@ test("says it is ready only once the window has been sized", async () => {
       calls.push({ command, args: args as Record<string, unknown> });
       commands.push(command);
       if (command === "search_items") {
-        return { hits: everyApp, complete: true, calculation: { state: "other" } };
+        return { hits: everyApp.map(whole), complete: true, calculation: { state: "other" } };
       }
       if (command === "resize_launcher") return resizing;
     },

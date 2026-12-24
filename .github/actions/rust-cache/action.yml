@@ -4,6 +4,21 @@ description: Restore the crates Hako depends on, built, and save them on main
 runs:
   using: composite
   steps:
+    # The mark that this job has saved its cache (rust-caches-made-key.sh). Both
+    # are saved at the end of a job that succeeded, in the opposite order of the
+    # steps: the cache below first. The mark is saved even when GitHub does not
+    # take the cache: daily.yml tries again the next morning.
+    - id: mark
+      if: github.ref == 'refs/heads/main'
+      run: |
+        touch ~/.rust-cache-made
+        echo "key=$(.github/scripts/rust-caches-made-key.sh "$GITHUB_JOB")" >>"$GITHUB_OUTPUT"
+      shell: bash
+    - if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.rust-cache-made
+        key: ${{ steps.mark.outputs.key }}
     # After the setup action, which installs the Rust the key is made from.
     # Only main saves: a pull request reads what main saved, so that the caches
     # of pull requests do not push main's out of the repository's room.
