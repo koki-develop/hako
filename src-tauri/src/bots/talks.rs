@@ -25,6 +25,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::bot::{self, Bot, Bots};
+use super::commands::Commands;
 use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::waiting::{self, Back, Text, Waiting};
@@ -63,6 +64,8 @@ pub enum Told {
     /// All that is in the queue now.
     Queue(Vec<Text>),
     Runs(Runs),
+    /// What there is to offer after a `/` is not the same any more ([`Talks::commands`]).
+    Commands,
     /// The user gets this back in the box to write in. It is of any Bot, and comes
     /// until the page took it ([`Talks::took_back`]).
     Returned(Returned),
@@ -235,6 +238,7 @@ struct Talk {
     /// How often something was returned.
     returns: u64,
     runs: Runs,
+    commands: Arc<Commands>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -633,6 +637,13 @@ impl Talks {
         })
     }
 
+    /// What to offer after a `/`, none until its Claude Code ran.
+    pub fn commands(&self, id: &str) -> Arc<Commands> {
+        let all = self.lock();
+        let talk = all.talks.get(id);
+        talk.map_or_else(Arc::default, |talk| talk.commands.clone())
+    }
+
     /// What came out of the step with the ID `step`.
     pub fn output(&self, id: &str, step: &str) -> Option<Output> {
         self.lock()
@@ -690,6 +701,7 @@ impl Talks {
                 chosen: bot.runs,
                 ..Runs::default()
             },
+            commands: Arc::default(),
         };
         // It can have been read here and there at once, and be at work already.
         let mut all = self.lock();
@@ -728,6 +740,7 @@ impl Talks {
         let (state, row, returns) = (talk.state(), talk.row.clone(), talk.returns);
         let (queue, runs) = (talk.waiting.queue().to_vec(), talk.runs.clone());
         let asking = talk.asking.clone();
+        let commands = talk.commands.clone();
         let unanswered = talk.unanswered();
         let changes = change(talk);
         let only_writes = !changes.is_empty()
@@ -752,6 +765,9 @@ impl Talks {
             }
             if talk.runs != runs {
                 (self.0.tell)(id, Told::Runs(talk.runs.clone()));
+            }
+            if !Arc::ptr_eq(&talk.commands, &commands) {
+                (self.0.tell)(id, Told::Commands);
             }
             if now != state {
                 (self.0.tell)(id, Told::Now(now));
@@ -1007,6 +1023,9 @@ impl Talks {
             }
             Event::Output { line } => {
                 let mut changes = Vec::new();
+                if let Some(commands) = claude::commands(&line) {
+                    talk.commands = Arc::new(Commands::new(commands));
+                }
                 match Says::read(&line) {
                     Some(Says::Is(doing)) => {
                         let idle = doing == Doing::Idle;
@@ -1538,6 +1557,13 @@ mod tests {
 
         fn say(&self, text: &str) -> bool {
             self.talks.say(&self.bot.id, text, false).unwrap()
+        }
+
+        /// The names of all that there is to offer after a `/`.
+        fn offers(&self) -> Vec<String> {
+            let commands = self.talks.commands(&self.bot.id);
+            let names = commands.find("", true).into_iter();
+            names.map(|offer| offer.name.clone()).collect()
         }
 
         /// In the place of an answer to what the Bot asks.
@@ -2176,6 +2202,27 @@ mod tests {
         hako.start();
         assert!(hako.say("次"));
         assert_eq!(hako.sent().1, "次");
+    }
+
+    #[test]
+    fn has_what_there_is_to_offer_also_after_claude_code_ended() {
+        let hako = ready(&[]);
+        assert!(hako.offers().is_empty());
+        let (hear, _) = busy(&hako, &["やあ"]);
+        let command = |name: &str| json!({"name": name, "description": "x", "argumentHint": ""});
+        hako.answers(&hear, INITIALIZED, &json!({"commands": [command("a")]}));
+        assert_eq!(hako.told(), Told::Commands);
+        assert_eq!(hako.offers(), ["a"]);
+
+        let changed = json!({
+            "type": "system",
+            "subtype": "commands_changed",
+            "commands": [command("a"), command("b")],
+        });
+        hako.line(&hear, &changed.to_string());
+        assert_eq!(hako.told(), Told::Commands);
+        hako.happens(&hear, ENDED);
+        assert_eq!(hako.offers(), ["a", "b"]);
     }
 
     #[test]

@@ -606,6 +606,48 @@ pub fn models(line: &str) -> Vec<Model> {
     models
 }
 
+/// A command or a skill that the user can start a text with, after a `/`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Command {
+    pub name: String,
+    pub aliases: Vec<String>,
+    /// Whether it comes with Claude Code, and is not one of the user.
+    pub builtin: bool,
+    /// What Claude reads of it.
+    pub description: String,
+    /// Shorter, for a person. Only some that come with Claude Code have one.
+    pub menu_description: Option<String>,
+    /// Where it is from, such as ` (project)`, which the description ends with.
+    pub description_ending: Option<String>,
+    /// What to write after it, such as `[name]`. Empty when there is nothing to say.
+    pub argument_hint: String,
+}
+
+/// All commands there are, when a line has them: the answer to [`initialize`] does,
+/// and Claude Code says so again when they change.
+pub fn commands(line: &str) -> Option<Vec<Command>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        response: Response,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        response: Commands,
+    }
+    #[derive(Deserialize)]
+    struct Commands {
+        commands: Vec<Command>,
+    }
+    let kind: Kind = read(line)?;
+    let commands = match (kind.r#type.as_str(), kind.subtype.as_deref()) {
+        ("control_response", _) => read::<Answer>(line)?.response.response,
+        ("system", Some("commands_changed")) => read(line)?,
+        _ => return None,
+    };
+    Some(commands.commands)
+}
+
 /// The question that a line answers, by its ID.
 pub fn answered(line: &str) -> Option<String> {
     #[derive(Deserialize)]

@@ -24,6 +24,7 @@ function work(items: Item[], { writing = "", atWork = true, answered = 0 } = {})
       state: { type: "idle" },
       queue: [],
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
+      offers: 0,
       asking: [],
       whole: true,
       answered,

@@ -267,6 +267,7 @@ impl Hako {
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
             Told::Queue(queue) => self.queue = queue,
             Told::Runs(runs) => self.runs = runs,
+            Told::Commands => {}
             Told::Returned(back) => self.returned.push(back.text),
         }
     }
@@ -1002,4 +1003,34 @@ fn runs_with_the_model_that_the_user_chose_also_after_hako_quit() {
     assert_eq!(next.runs.chosen, choice);
     next.say("two");
     asked("opus");
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn offers_the_commands_and_skills_there_are_also_new_ones() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let skill = |name: &str| {
+        let skill = folder.join(format!("home/.claude/skills/{name}/SKILL.md"));
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        fs::write(
+            skill,
+            format!("---\ndescription: 書く\n---\nThis is {name}."),
+        )
+        .unwrap();
+    };
+    skill("first");
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let offers = |hako: &Hako, typed: &str| -> Vec<String> {
+        let commands = hako.talks.commands(&hako.bot);
+        let names = commands.find(typed, true).into_iter();
+        names.map(|offer| offer.name.clone()).collect()
+    };
+    hako.until(|hako| offers(hako, "").starts_with(&["first".into()]));
+    assert_eq!(hako.talks.commands(&bot).missing(), Vec::<&str>::new());
+
+    skill("another");
+    hako.until(|hako| offers(hako, "").starts_with(&["another".into(), "first".into()]));
+    hako.say("/another 0.6.0");
+    let question = questions.lock().unwrap().last().unwrap().clone();
+    assert!(question.contains("This is another."), "{question}");
 }

@@ -28,9 +28,11 @@ public enum BotsWindow: OrdinaryWindow {
         return Accessibility.frame(button)
     }
 
-    /// What is written in the box to write in.
+    /// What is written in the box to write in, without the end of the last line, which
+    /// WebKit reads out too.
     public static func written(in hako: Hako) -> String? {
-        box(in: hako).flatMap { Accessibility.attribute($0, "AXValue") as? String }
+        let value = box(in: hako).flatMap { Accessibility.attribute($0, "AXValue") as? String }
+        return value.map { $0.hasSuffix("\n") ? String($0.dropLast()) : $0 }
     }
 
     /// Where the box to write in is, in points from the top left of the screens.
@@ -41,7 +43,10 @@ public enum BotsWindow: OrdinaryWindow {
         return Accessibility.frame(box)
     }
 
+    /// It is a combo box while there is a list above it.
     private static func box(in hako: Hako) -> AXUIElement? {
-        window(of: hako).flatMap { all("AXTextArea", in: $0).first }
+        window(of: hako).flatMap {
+            all("AXTextArea", in: $0).first ?? all("AXComboBox", in: $0).first
+        }
     }
 }

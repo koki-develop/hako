@@ -7,6 +7,7 @@ import { named } from "./asks";
 import type {
   Begin,
   Change,
+  Command,
   Item,
   News,
   Output,
@@ -58,6 +59,8 @@ let takes: boolean | Promise<boolean>;
 let opens: Promise<void> | undefined;
 let earlier: Item[][];
 let news: Channel<News>;
+// What Rust finds for what is typed after a slash, and when.
+let commands: (typed: string, first: boolean) => Command[] | Promise<Command[]>;
 
 beforeEach(() => {
   // There is nothing to scroll in jsdom.
@@ -78,6 +81,7 @@ beforeEach(() => {
   opens = undefined;
   outputs = {};
   earlier = [];
+  commands = () => [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -104,6 +108,10 @@ beforeEach(() => {
       return opens ? opens.then(tells) : tells();
     }
     if (command === "say_to_bot") return takes;
+    if (command === "commands_of_bot") {
+      const { typed, first } = args as { typed: string; first: boolean };
+      return commands(typed, first);
+    }
     if (command === "make_bot") {
       const { name, mark } = args as { name: string; mark: number };
       kept.c = [];
@@ -1538,4 +1546,297 @@ test("leaves the name with Escape, and takes it with a press elsewhere", async (
   await settle();
   expect(callsOf("rename_bot")).toEqual([{ id: "b", name: "" }]);
   expect(screen.getByText("ghasec")).toBeTruthy();
+});
+
+const DEV: Command = { name: "dev-flow", description: "開発の流れ", hint: null };
+const NOTE: Command = { name: "release-note", description: "下書きを書く", hint: "[バージョン]" };
+const CLEAR: Command = { name: "clear", description: "会話を最初からやり直す", hint: null };
+const ALL = [DEV, NOTE, CLEAR];
+
+// Finds those whose names have it, and the ones of the user inside a text.
+function findByName(typed: string, first: boolean): Command[] {
+  return ALL.filter((command) => command.name.includes(typed) && (first || command !== CLEAR));
+}
+
+// The box while something is offered.
+const combo = () => screen.getByRole("combobox", { name: "Hako にメッセージ" });
+
+// The names that show, with the selected one in brackets.
+function offered(): string[] {
+  return screen.queryAllByRole("option").map((row) => {
+    const name = row.querySelector("code")!.textContent;
+    return row.ariaSelected === "true" ? `[${name}]` : name;
+  });
+}
+
+async function press(key: string, more: object = {}) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
+  document.querySelector(".ProseMirror")!.dispatchEvent(event);
+  await settle();
+  return event.defaultPrevented;
+}
+
+async function put(text: string) {
+  const event = new Event("paste", { cancelable: true, bubbles: true });
+  const clipboardData = { getData: () => text, files: [] };
+  fireEvent(document.querySelector(".ProseMirror")!, Object.assign(event, { clipboardData }));
+  await settle();
+}
+
+const written = () =>
+  [...document.querySelectorAll(".ProseMirror p")].map(({ textContent }) => textContent);
+
+test("offers what there is after a slash, and only puts it into the box", async () => {
+  commands = findByName;
+  await start();
+  await put("/");
+  expect(callsOf("commands_of_bot")).toEqual([{ id: "a", typed: "", first: true }]);
+  expect(offered()).toEqual(["[/dev-flow]", "/release-note", "/clear"]);
+  expect(screen.getByRole("option", { selected: true }).textContent).toBe("/dev-flow開発の流れ");
+  await put("r");
+  expect(offered()).toEqual(["[/release-note]", "/clear"]);
+  await press("Enter");
+  expect(written()).toEqual(["/release-note "]);
+  expect(offered()).toEqual([]);
+  expect(callsOf("say_to_bot")).toEqual([]);
+  await press("Enter");
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "/release-note ", answers: false }]);
+});
+
+test("picks with Tab and with a click, and has the keyboard stay in the box", async () => {
+  commands = findByName;
+  await start();
+  await put("/cl");
+  await press("Tab");
+  expect(written()).toEqual(["/clear "]);
+  await put("/");
+  const row = screen.getAllByRole("option")[1];
+  expect(fireEvent.mouseDown(row)).toBe(false);
+  fireEvent.click(row);
+  await settle();
+  expect(written()).toEqual(["/clear /release-note "]);
+  expect(callsOf("say_to_bot")).toEqual([]);
+});
+
+test("does not send with the Return that is still down after it picked", async () => {
+  commands = findByName;
+  await start();
+  await put("/dev");
+  await press("Enter");
+  await press("Enter", { repeat: true });
+  expect(callsOf("say_to_bot")).toEqual([]);
+});
+
+test("goes along the rows with the keys, and with a pointer that moves", async () => {
+  commands = findByName;
+  await start();
+  await put("/");
+  const first = ["[/dev-flow]", "/release-note", "/clear"];
+  await press("ArrowUp");
+  expect(offered()).toEqual(first);
+  await press("ArrowDown");
+  await press("n", { ctrlKey: true });
+  await press("ArrowDown");
+  expect(offered()).toEqual(["/dev-flow", "/release-note", "[/clear]"]);
+  await press("p", { ctrlKey: true });
+  expect(offered()).toEqual(["/dev-flow", "[/release-note]", "/clear"]);
+  // It comes under a pointer that rests.
+  const [row] = screen.getAllByRole("option");
+  fireEvent.mouseMove(row, { movementX: 0, movementY: 0 });
+  expect(offered()).toEqual(["/dev-flow", "[/release-note]", "/clear"]);
+  fireEvent.mouseMove(row, { movementX: 3, movementY: 0 });
+  expect(offered()).toEqual(first);
+  // Other letters begin at the first row.
+  await press("ArrowDown");
+  await put("e");
+  expect(offered()).toEqual(first);
+});
+
+test("offers what can be inside a text there, and nothing for what is no word", async () => {
+  commands = findByName;
+  await start();
+  await put("見て /");
+  expect(callsOf("commands_of_bot")).toEqual([{ id: "a", typed: "", first: false }]);
+  expect(offered()).toEqual(["[/dev-flow]", "/release-note"]);
+  await put("Users");
+  expect(offered()).toEqual([]);
+  expect(box()).toBeTruthy();
+  await press("Enter");
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "見て /Users", answers: false }]);
+});
+
+test("goes away with a space, with what has the keyboard, and with Escape", async () => {
+  commands = findByName;
+  begin.rows = [row("a", "Hako", { atWork: true }), row("b", "ghasec")];
+  await start();
+  await put("/dev-flow");
+  await put(" ");
+  expect(offered()).toEqual([]);
+
+  await put("/");
+  fireEvent.blur(document.querySelector(".ProseMirror")!);
+  await settle();
+  expect(offered()).toEqual([]);
+  await put("d");
+  expect(offered()).toEqual(["[/dev-flow]"]);
+
+  expect(await press("Escape")).toBe(true);
+  expect(offered()).toEqual([]);
+  expect(callsOf("stop_bot")).toEqual([]);
+  await put("e");
+  expect(offered()).toEqual([]);
+  await press("Escape");
+  expect(callsOf("stop_bot")).toEqual([{ id: "a" }]);
+  await put(" /");
+  expect(offered()).toEqual(["[/dev-flow]", "/release-note"]);
+});
+
+test("holds a Return until it is known what there is", async () => {
+  let answer: (commands: Command[]) => void = () => {};
+  commands = () => new Promise((resolve) => (answer = resolve));
+  await start();
+  await put("/de");
+  await press("Enter");
+  expect(callsOf("say_to_bot")).toEqual([]);
+  answer([DEV]);
+  await settle();
+  expect(written()).toEqual(["/dev-flow "]);
+  expect(callsOf("say_to_bot")).toEqual([]);
+
+  await put("/x");
+  await press("Enter");
+  answer([]);
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "/dev-flow /x", answers: false }]);
+
+  // Something else was written since.
+  await put("/x");
+  await press("Enter");
+  await put("y");
+  answer([DEV]);
+  await settle();
+  expect(written()).toEqual(["/xy"]);
+  expect(offered()).toEqual(["[/dev-flow]"]);
+});
+
+test("goes by the last letters when the answers come late", async () => {
+  const answers: Record<string, (commands: Command[]) => void> = {};
+  commands = (typed) => new Promise((resolve) => (answers[typed] = resolve));
+  await start();
+  await put("/");
+  await put("r");
+  answers.r([NOTE]);
+  await settle();
+  answers[""](ALL);
+  await settle();
+  expect(offered()).toEqual(["[/release-note]"]);
+  // What shows stays until there is something else, and Return is for that.
+  await put("e");
+  expect(offered()).toEqual(["[/release-note]"]);
+  await press("Enter");
+  expect(written()).toEqual(["/release-note "]);
+});
+
+test("takes in what there is anew, with the same one selected", async () => {
+  let all: Command[] = [];
+  commands = () => all;
+  await start();
+  await put("/");
+  expect(offered()).toEqual([]);
+  const changed = async (...now: Command[]) => {
+    all = now;
+    news.onmessage({ bot: "a", type: "commands" });
+    await settle();
+  };
+  await changed(DEV, NOTE);
+  await press("ArrowDown");
+  await changed(CLEAR, DEV, NOTE);
+  expect(offered()).toEqual(["/clear", "/dev-flow", "[/release-note]"]);
+  await changed(CLEAR, DEV);
+  expect(offered()).toEqual(["[/clear]", "/dev-flow"]);
+});
+
+test("leaves the list alone during a conversion", async () => {
+  commands = findByName;
+  await start();
+  await put("/");
+  const editable = document.querySelector(".ProseMirror")!;
+  fireEvent.compositionStart(editable);
+  await press("ArrowDown", { keyCode: 229 });
+  await press("Enter", { isComposing: true });
+  await press("Escape", { isComposing: true });
+  await put("dev");
+  expect(offered()).toEqual(["[/dev-flow]", "/release-note", "/clear"]);
+  // Nor is anything picked with a click.
+  fireEvent.click(screen.getAllByRole("option")[1]);
+  expect(written()).toEqual(["/dev"]);
+  fireEvent.compositionEnd(editable);
+  await settle();
+  expect(offered()).toEqual(["[/dev-flow]"]);
+});
+
+test("sends what is written as it is with the button", async () => {
+  commands = findByName;
+  await start();
+  await put("/dev");
+  fireEvent.click(send());
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "/dev", answers: false }]);
+  expect(offered()).toEqual([]);
+});
+
+test("does not open for a draft that was there", async () => {
+  commands = findByName;
+  begin.drafts = { a: "/dev" };
+  await start();
+  expect(offered()).toEqual([]);
+  expect(callsOf("commands_of_bot")).toEqual([]);
+});
+
+test("offers what can be inside a text once something comes back above it", async () => {
+  commands = findByName;
+  await start();
+  await put("/");
+  await returns("a", 1, "やあ");
+  expect(written()).toEqual(["やあ", "/"]);
+  expect(offered()).toEqual(["[/dev-flow]", "/release-note"]);
+});
+
+test("says what to write after what the text starts with, until something is", async () => {
+  commands = findByName;
+  await start();
+  const wants = () => document.querySelector(".wants");
+  await put("/rel");
+  await press("Enter");
+  expect(wants()?.textContent).toBe("/release-note [バージョン]");
+  await put("0");
+  expect(wants()).toBeNull();
+  await press("a", { ctrlKey: true });
+  await put("/release-note ");
+  expect(written()).toEqual(["/release-note "]);
+  expect(wants()).toBeNull();
+  await put("0");
+  await put(" /rel");
+  await press("Enter");
+  expect(written()).toEqual(["/release-note 0 /release-note "]);
+  expect(wants()).toBeNull();
+});
+
+test("has the box say which row is selected while there are any", async () => {
+  commands = findByName;
+  await start();
+  expect(box().ariaMultiLine).toBe("true");
+  await put("/");
+  const list = screen.getByRole("listbox", { name: "スキルとコマンド" });
+  expect(combo().getAttribute("aria-controls")).toBe(list.id);
+  expect(combo().ariaExpanded).toBe("true");
+  expect(combo().ariaMultiLine).toBeNull();
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    await press(key);
+    const { id } = screen.getByRole("option", { selected: true });
+    expect(combo().getAttribute("aria-activedescendant")).toBe(id);
+  }
+  await press("Escape");
+  expect(box().ariaMultiLine).toBe("true");
+  expect(box().hasAttribute("aria-activedescendant")).toBe(false);
 });

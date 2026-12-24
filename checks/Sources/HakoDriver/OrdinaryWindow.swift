@@ -73,13 +73,23 @@ extension OrdinaryWindow {
     /// The name of what the keyboard works on in Hako, or what kind of thing it is
     /// when it has none.
     public static func focused(in hako: Hako) -> String {
-        let app = AXUIElementCreateApplication(hako.pid)
-        guard let element = Accessibility.attribute(app, "AXFocusedUIElement") else {
-            return "nothing"
-        }
-        let name = words(of: element as! AXUIElement)
-        let role = Accessibility.attribute(element as! AXUIElement, "AXRole") as? String
+        guard let element = focusedElement(in: hako) else { return "nothing" }
+        let name = words(of: element)
+        let role = Accessibility.attribute(element, "AXRole") as? String
         return name.isEmpty ? role ?? "?" : name
+    }
+
+    /// Where that is, in points from the top left of the screens.
+    public static func focusedFrame(in hako: Hako) throws -> CGRect {
+        guard let element = focusedElement(in: hako) else {
+            throw CheckFailure("nothing in \(title) has the keyboard")
+        }
+        return Accessibility.frame(element)
+    }
+
+    private static func focusedElement(in hako: Hako) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(hako.pid)
+        return Accessibility.attribute(app, "AXFocusedUIElement").map { $0 as! AXUIElement }
     }
 
     /// Where the text is, in points from the top left of the screens.
