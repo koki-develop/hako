@@ -39,7 +39,7 @@ extension Checks {
                         try BotsWindow.close(hako)
                         let answer = "カバレッジは100%です。"
                         try await waitNotice(answer, hako)
-                        try await press(answer, hako)
+                        try await pressNotice(answer, hako)
                         try await BotsWindow.waitInFront(
                             hako, "a press on the notice opens the window")
                         try await waitText("again", hako, "it shows the conversation")
@@ -99,7 +99,7 @@ private func waitNotice(_ words: String, _ hako: Hako) async throws {
 }
 
 /// Presses the notice once it is where it stays: it slides in.
-private func press(_ words: String, _ hako: Hako) async throws {
+private func pressNotice(_ words: String, _ hako: Hako) async throws {
     var last: CGRect?
     try await wait(for: "the notice is still", in: hako, every: .milliseconds(200)) {
         let now = NoticeCenter.frame(saying: words)
