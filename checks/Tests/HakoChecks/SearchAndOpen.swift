@@ -27,7 +27,7 @@ extension Checks {
                 try await Launcher.waitShown(
                     hako, "Option+Space shows the launcher after an app was opened")
                 try await waitView(hako, "the launcher lists every app again, nothing typed") {
-                    $0.input == "" && $0.whole == 8
+                    $0.input == "" && $0.whole == 7
                 }
             }
         }

@@ -5,6 +5,7 @@ import {
   listed,
   moved,
   PADDING_TOP,
+  placeOfActions,
   relisted,
   ROW_HEIGHT,
   scrolled,
@@ -25,21 +26,21 @@ test("starts a list at its first row, at the top", () => {
 test("keeps the list where it is while the selection moves inside the window", () => {
   const start = listed(30);
 
-  const view = movedBy(start, 7);
+  const view = movedBy(start, 6);
 
-  expect(view).toMatchObject({ selected: 7, top: 0 });
+  expect(view).toMatchObject({ selected: 6, top: 0 });
   expect(view.placed).toBe(start.placed);
 });
 
 test("puts the selected row at the bottom of the window when it moves past it", () => {
-  const view = movedBy(listed(30), 8);
+  const view = movedBy(listed(30), 7);
 
-  expect(view).toMatchObject({ selected: 8, top: 40, placed: { top: 40 } });
+  expect(view).toMatchObject({ selected: 7, top: 40, placed: { top: 40 } });
 });
 
 test("puts the selected row at the top of the window when it moves past it", () => {
   const bottom = movedBy(listed(30), 29);
-  expect(bottom).toMatchObject({ selected: 29, top: 880 });
+  expect(bottom).toMatchObject({ selected: 29, top: 920 });
 
   const view = movedBy(bottom, -8);
 
@@ -55,13 +56,13 @@ test("stops the selection at the first and the last row", () => {
 });
 
 test("never scrolls a list that fits the window", () => {
-  expect(movedBy(listed(8), 7)).toMatchObject({ selected: 7, top: 0 });
-  expect(scrolled(listed(8), 50).top).toBe(0);
+  expect(movedBy(listed(7), 6)).toMatchObject({ selected: 6, top: 0 });
+  expect(scrolled(listed(7), 50).top).toBe(0);
 });
 
 test("scrolls a list one row longer than the window by one row", () => {
-  expect(movedBy(listed(9), 8)).toMatchObject({ selected: 8, top: 40 });
-  expect(scrolled(listed(9), 500).top).toBe(40);
+  expect(movedBy(listed(8), 7)).toMatchObject({ selected: 7, top: 40 });
+  expect(scrolled(listed(8), 500).top).toBe(40);
 });
 
 test("keeps the selection at the only row, and at nothing when there are no rows", () => {
@@ -89,7 +90,7 @@ test("takes a scroll by hand between rows as it is", () => {
 
 test("keeps a scroll by hand inside the list while the list bounces at its ends", () => {
   expect(scrolled(listed(30), -24).top).toBe(0);
-  expect(scrolled(listed(30), 912).top).toBe(880);
+  expect(scrolled(listed(30), 952).top).toBe(920);
 });
 
 test("answers a scroll to where the list already is with the same list", () => {
@@ -104,7 +105,7 @@ test("brings the selection back into the window on the next move after a scroll 
   expect(moved(above, 1)).toMatchObject({ selected: 1, top: 40, placed: { top: 40 } });
 
   const below = scrolled(movedBy(listed(30), 20), 0);
-  expect(moved(below, 1)).toMatchObject({ selected: 21, top: 560, placed: { top: 560 } });
+  expect(moved(below, 1)).toMatchObject({ selected: 21, top: 600, placed: { top: 600 } });
 });
 
 test("leaves a scroll between rows alone while the selected row is whole", () => {
@@ -148,7 +149,7 @@ test("pulls the list up when it is listed again shorter than where it was", () =
 
   const again = relisted(view, 20, 5);
 
-  expect(again).toMatchObject({ count: 20, selected: 5, top: 480 });
+  expect(again).toMatchObject({ count: 20, selected: 5, top: 520 });
   expect(again.placed).toBe(view.placed);
 });
 
@@ -176,20 +177,20 @@ function laidOut(view: View): { tops: Map<number, number>; height: number } {
 }
 
 test("draws the rows in the window and a windowful beyond each edge", () => {
-  expect(indexes(listed(30))).toEqual(run(0, 17));
-  expect(indexes(scrolled(movedBy(listed(30), 10), 400))).toEqual(run(1, 27));
-  expect(indexes(scrolled(movedBy(listed(30), 20), 880))).toEqual(run(13, 30));
+  expect(indexes(listed(30))).toEqual(run(0, 14));
+  expect(indexes(scrolled(movedBy(listed(30), 10), 400))).toEqual(run(2, 24));
+  expect(indexes(scrolled(movedBy(listed(30), 20), 920))).toEqual(run(15, 30));
 });
 
 test("draws the rows a scroll between rows shows", () => {
-  expect(indexes(scrolled(listed(30), 57))).toEqual(run(0, 18));
+  expect(indexes(scrolled(listed(30), 57))).toEqual(run(0, 16));
 });
 
 test("draws the selected row too, however far a scroll by hand leaves it", () => {
-  expect(indexes(scrolled(movedBy(listed(30), 1), 880))).toEqual([1, ...run(13, 30)]);
-  expect(indexes(scrolled(movedBy(listed(30), 29), 0))).toEqual([...run(0, 17), 29]);
+  expect(indexes(scrolled(movedBy(listed(30), 1), 920))).toEqual([1, ...run(15, 30)]);
+  expect(indexes(scrolled(movedBy(listed(30), 29), 0))).toEqual([...run(0, 14), 29]);
   // The first row past the ones drawn anyway.
-  expect(indexes(scrolled(movedBy(listed(30), 17), 0))).toEqual(run(0, 18));
+  expect(indexes(scrolled(movedBy(listed(30), 14), 0))).toEqual(run(0, 15));
 });
 
 test("draws every row of a short list, and none of an empty one", () => {
@@ -203,9 +204,9 @@ test.each([
     name: "with the selected row among the rows drawn",
     view: scrolled(movedBy(listed(30), 10), 400),
   },
-  { name: "with the selected row far above", view: scrolled(movedBy(listed(30), 1), 880) },
-  { name: "with the selected row just above", view: scrolled(movedBy(listed(30), 12), 880) },
-  { name: "with the selected row just below", view: scrolled(movedBy(listed(30), 17), 0) },
+  { name: "with the selected row far above", view: scrolled(movedBy(listed(30), 1), 920) },
+  { name: "with the selected row just above", view: scrolled(movedBy(listed(30), 14), 920) },
+  { name: "with the selected row just below", view: scrolled(movedBy(listed(30), 14), 0) },
   { name: "with the selected row far below", view: scrolled(movedBy(listed(30), 29), 0) },
   { name: "with fewer rows than the window", view: listed(3) },
   { name: "with no rows", view: listed(0) },
@@ -213,5 +214,16 @@ test.each([
   const { tops, height } = laidOut(view);
 
   for (const [index, top] of tops) expect(top).toBe(6 + index * 40);
-  expect(height).toBe(6 + view.count * 40 + 8);
+  expect(height).toBe(6 + view.count * 40);
+});
+
+test("has room for the actions over a list of six rows or more, and has them below a shorter one", () => {
+  expect([1, 5, 6, 7, 8, 30].map((count) => placeOfActions(listed(count)))).toEqual([
+    "below",
+    "below",
+    "over",
+    "over",
+    "over",
+    "over",
+  ]);
 });

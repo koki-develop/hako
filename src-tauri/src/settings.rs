@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::autostart::{self, Status};
+use crate::clipboard::period::{self, Period};
 use crate::hotkey;
 use crate::{system, windows};
 
@@ -15,8 +16,8 @@ const LABEL: &str = "settings";
 /// Where Hako is developed.
 const REPOSITORY: &str = "https://github.com/koki-develop/hako";
 
-/// Everything the user can choose. A setting is added here and in [`Change`],
-/// [`read`] and [`apply`].
+/// Everything the user can choose. A setting is added here and in [`read`], and in
+/// [`Change`] and [`apply`] unless a command of its own changes it.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -24,6 +25,8 @@ pub struct Settings {
     hotkeys: hotkey::Names,
     /// Whether macOS starts Hako at login. macOS keeps it.
     launch_at_login: bool,
+    /// How long the clipboard history is kept. `clipboard/screen.rs` changes it.
+    keep_clips_for: Period,
 }
 
 /// What to change: the settings it names, and no other.
@@ -37,6 +40,7 @@ pub struct Change {
 trait Kept {
     fn hotkeys(&self) -> hotkey::Names;
     fn launches_at_login(&self) -> bool;
+    fn keeps_clips_for(&self) -> Period;
     /// Gives what macOS says of it then, which may not be what was asked.
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String>;
 }
@@ -48,6 +52,10 @@ impl Kept for AppHandle {
 
     fn launches_at_login(&self) -> bool {
         autostart::is_enabled()
+    }
+
+    fn keeps_clips_for(&self) -> Period {
+        period::read()
     }
 
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
@@ -71,6 +79,7 @@ fn read(kept: &impl Kept) -> Settings {
     Settings {
         hotkeys: kept.hotkeys(),
         launch_at_login: kept.launches_at_login(),
+        keep_clips_for: kept.keeps_clips_for(),
     }
 }
 
@@ -136,6 +145,10 @@ mod tests {
             *self.launch_at_login.borrow()
         }
 
+        fn keeps_clips_for(&self) -> Period {
+            Period::ThreeMonths
+        }
+
         fn set_launch_at_login(&self, on: bool) -> Result<Status, String> {
             if self.fails {
                 return Err("no room".to_owned());
@@ -159,6 +172,7 @@ mod tests {
             serde_json::json!({
                 "hotkeys": { "launcher": "⌥ Space", "clipboardHistory": null },
                 "launchAtLogin": false,
+                "keepClipsFor": "threeMonths",
             })
         );
     }

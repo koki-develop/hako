@@ -9,6 +9,15 @@
       "matchStrings": ["const VERSION: &str = \"(?<currentValue>[^\"]+)\";"],
       "depNameTemplate": "@anthropic-ai/claude-code",
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "The commits of Homebrew that the table of the folders of apps is made of (src-tauri/casks)",
+      "managerFilePatterns": ["/^src-tauri/casks/commits\\.txt$/"],
+      "matchStrings": ["(?<depName>Homebrew/homebrew-\\w+) (?<currentDigest>[0-9a-f]{40})"],
+      "currentValueTemplate": "main",
+      "packageNameTemplate": "https://github.com/{{{depName}}}",
+      "datasourceTemplate": "git-refs"
     }
   ],
   "packageRules": [
@@ -16,6 +25,16 @@
       "description": "Only the versions that Anthropic calls stable",
       "matchPackageNames": ["@anthropic-ai/claude-code"],
       "followTag": "stable"
+    },
+    {
+      "description": "A commit has no date here, so it would never be old enough. What changed in the table is read before each merge",
+      "groupName": "the folders of apps",
+      "matchDepNames": ["Homebrew/homebrew-cask", "Homebrew/homebrew-core"],
+      "matchDatasources": ["git-refs"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "schedule": ["* 0-6 1 * *"],
+      "updateNotScheduled": false,
+      "automerge": false
     }
   ]
 }
