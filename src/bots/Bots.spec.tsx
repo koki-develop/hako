@@ -47,6 +47,7 @@ const step = (id: string, tool: Tool, end: object | null = {}): Item => {
 let calls: Call[];
 let begins: Runs;
 let outputs: Record<string, Output>;
+const scrollIntoView = vi.fn();
 let begin: Begin;
 let kept: Record<string, Item[]>;
 let takes: boolean | Promise<boolean>;
@@ -54,6 +55,9 @@ let earlier: Item[][];
 let news: Channel<News>;
 
 beforeEach(() => {
+  // There is nothing to scroll in jsdom.
+  Element.prototype.scrollIntoView = scrollIntoView;
+  scrollIntoView.mockClear();
   calls = [];
   begins = UNKNOWN;
   begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {}, returned: {} };
@@ -801,8 +805,12 @@ test("opens what was done, and what came out of it", async () => {
   expect(screen.queryByRole("button", { name: /a\.md|sleep/ })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /^tray\.rsを編集しました/ }));
+  scrollIntoView.mockClear();
   fireEvent.click(screen.getByRole("button", { name: /^cargo test/ }));
   await settle();
+  // Out from behind the box to write in.
+  const shown = scrollIntoView.mock.contexts.map((it) => (it as Element).textContent);
+  expect(shown).toEqual([expect.stringMatching(/^tray/), expect.stringMatching(/ok\n$/)]);
   expect(said()[1]).toBe("tray.rsを編集しました +1 −1 3−a3+b");
   fireEvent.click(screen.getByRole("button", { name: "出力をコピー" }));
   expect(calls[calls.length - 1]).toMatchObject({
