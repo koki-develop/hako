@@ -171,7 +171,9 @@ export function Composer({
     });
     editor.current = made;
     made.begin(draft);
-    made.focus();
+    // Not while the user gives a Bot another name, or has a menu or a question open.
+    const elsewhere = "input, [role=menu], [role=alertdialog]";
+    if (!document.activeElement?.closest(elsewhere)) made.focus();
     return () => {
       made.destroy();
       editor.current = null;
