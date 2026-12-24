@@ -113,8 +113,13 @@ extension Checks {
                         guard let list = Switcher.window(of: hako)?.frame else {
                             throw CheckFailure("the list went away")
                         }
-                        // On the last of three alike, whose picture is taken last.
-                        let red = CGPoint(x: list.minX + list.width * 5 / 6, y: list.midY)
+                        // On the last of three alike, whose picture is taken last. It is
+                        // alone in a second row on a display as small as that of CI.
+                        let red =
+                            list.width > list.height * 2
+                            ? CGPoint(x: list.minX + list.width * 5 / 6, y: list.midY)
+                            : CGPoint(
+                                x: list.minX + list.width / 4, y: list.minY + list.height * 3 / 4)
                         let pressed = try await Pointer.hold(at: red, .maskAlternate) {
                             try await waitPictures(of: windows, in: hako)
                             try check(
@@ -123,11 +128,13 @@ extension Checks {
                         }
                         return (red, pressed)
                     }
-                    // The page hears of the button a moment after.
-                    isInTime = !film.has(.red, at: red, time: pressed + 0.05)
-                    say("the picture came while the button was down: \(isInTime)")
-                    try check(
-                        film.has(.red, at: red, time: .infinity), "the film has the picture")
+                    guard let came = film.first(.red, at: red) else {
+                        throw CheckFailure("the film does not have the picture")
+                    }
+                    say("the picture came \(came - pressed) seconds after the button went down")
+                    // The page has it a moment before the display does, and hears of the
+                    // button a moment late.
+                    isInTime = came - pressed > 0.1
                     if isInTime {
                         try await Switcher.waitHidden(
                             hako, "letting go of the button hides the list")

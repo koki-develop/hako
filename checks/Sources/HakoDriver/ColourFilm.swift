@@ -1,7 +1,7 @@
 import CoreGraphics
 
-/// The colours of the main display in each frame that changed: when a window of
-/// `WindowsApp`, or the picture of one, was at a place.
+/// The colours of the main display in each frame that changed, to tell when the
+/// picture of a window of `WindowsApp` came.
 public struct ColourFilm: Sendable {
     /// Points of the display to a pixel, each way.
     private static let scale = 8
@@ -42,13 +42,14 @@ public struct ColourFilm: Sendable {
         return (ColourFilm(shots: shots), outcome)
     }
 
-    /// Whether the colour was at the point of the display at the time, in the
-    /// seconds of `Pointer.hold`.
-    public func has(_ colour: WindowsApp.Colour, at point: CGPoint, time: Double) -> Bool {
-        guard let shot = shots.last(where: { $0.time <= time }) else { return false }
-        let start = (Int(point.y) / Self.scale * shot.width + Int(point.x) / Self.scale) * 3
-        guard shot.parts.indices.contains(start + 2) else { return false }
-        let seen = shot.parts[start...start + 2].map { Double($0) / 255 }
-        return colour.isNear((seen[0], seen[1], seen[2]))
+    /// When the colour was first at the point of the display, in the seconds of
+    /// `Pointer.hold`. None when it never was.
+    public func first(_ colour: WindowsApp.Colour, at point: CGPoint) -> Double? {
+        shots.first { shot in
+            let start = (Int(point.y) / Self.scale * shot.width + Int(point.x) / Self.scale) * 3
+            guard shot.parts.indices.contains(start + 2) else { return false }
+            let seen = shot.parts[start...start + 2].map { Double($0) / 255 }
+            return colour.isNear((seen[0], seen[1], seen[2]))
+        }?.time
     }
 }
