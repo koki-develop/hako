@@ -1476,6 +1476,22 @@ mod tests {
     }
 
     #[test]
+    fn deletes_nothing_else_with_a_bot_that_nobody_talked_to() {
+        let hako = ready(&[]);
+        let logs = hako.folder.join("logs");
+        assert_eq!(hako.talks.kept_of(&hako.bot.id).parent().unwrap(), logs);
+        for folder in ["-Users-a", "-Users-a-memory"] {
+            fs::create_dir_all(logs.join(folder)).unwrap();
+        }
+        hako.log("of-the-user", "");
+        let left = || fs::read_dir(&logs).unwrap().count();
+        let before = left();
+        hako.talks.delete(&hako.bot.id).unwrap();
+        assert_eq!((left(), hako.bots.all().unwrap()), (before, Some(vec![])));
+        assert!(hako.talks.log("of-the-user").unwrap().is_some());
+    }
+
+    #[test]
     fn a_bot_that_cannot_be_deleted_is_there_again() {
         const ID: &str = "6a1f0c52-3c0f-4c51-9d0a-0f1d2c3b4a50";
         let hako = ready(&[ID]);
