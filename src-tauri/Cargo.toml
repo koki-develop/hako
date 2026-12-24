@@ -230,6 +230,7 @@ objc2-security = { version = "=0.3.2", default-features = false, features = [
 # The notices of the Bots.
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = [
   "std",
+  "UNError",
   "UNNotification",
   "UNNotificationContent",
   "UNNotificationRequest",
