@@ -70,6 +70,21 @@ extension OrdinaryWindow {
         return window.frame
     }
 
+    /// Moves the window so that its top left corner is there, and waits until it is.
+    public static func move(to corner: CGPoint, in hako: Hako) async throws {
+        var origin = corner
+        guard let window = window(of: hako), let position = AXValueCreate(.cgPoint, &origin)
+        else { throw CheckFailure("\(title) has no window to move") }
+        let moved = AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position)
+        try check(moved == .success, "\(title) was not moved: \(moved.rawValue)")
+        try await wait(
+            for: "\(title) is at \(corner)", in: hako,
+            seen: "\((try? frame(of: hako)) ?? .null)"
+        ) {
+            try frame(of: hako).origin == corner
+        }
+    }
+
     /// The name of what the keyboard works on in Hako, or what kind of thing it is
     /// when it has none.
     public static func focused(in hako: Hako) -> String {

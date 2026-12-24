@@ -115,6 +115,18 @@ impl Turns {
         self.at == screen
     }
 
+    /// Whether the page shows the screen, and is not turning.
+    pub fn rests_at(&self, screen: Screen) -> bool {
+        self.at == screen && !self.turning
+    }
+
+    /// A number for what the history is read for besides a turn, which no turn has. Taken
+    /// while the page is not turning, or the turn would count as an earlier one.
+    pub fn round_beside(&mut self) -> u64 {
+        self.round += 1;
+        self.round
+    }
+
     /// The window was hidden, or is not to show any more. Gives the turn back to
     /// the items when the page does not show them.
     pub fn hide(&mut self) -> Option<Turn> {
@@ -389,5 +401,27 @@ mod tests {
                 back: false
             })
         );
+    }
+
+    #[test]
+    fn rests_at_a_screen_once_the_page_has_turned_to_it() {
+        let mut turns = Turns::default();
+        assert!(turns.rests_at(Items));
+        assert_eq!(turns.toggle(Clipboard, VISIBLE), turn(Clipboard, 1));
+        assert!(!turns.rests_at(Clipboard));
+        assert!(!turns.rests_at(Items));
+        assert_eq!(turns.turned(1), Some(true));
+        assert!(turns.rests_at(Clipboard));
+    }
+
+    #[test]
+    fn a_number_taken_beside_the_turns_is_that_of_no_turn() {
+        let mut turns = Turns::default();
+        assert_eq!(turns.round_beside(), 1);
+        assert!(!turns.is_turning(1));
+        assert!(turns.rests_at(Items));
+        assert_eq!(turns.toggle(Clipboard, VISIBLE), turn(Clipboard, 2));
+        assert_eq!(turns.turned(1), None);
+        assert_eq!(turns.turned(2), Some(true));
     }
 }

@@ -450,7 +450,10 @@ extension Checks {
                 try hako.openAgain()
                 try await Launcher.waitShownOnceOpened(
                     hako, "opening Hako again shows the launcher")
-                try await openHistory(hako, listing: ["text-copied"])
+                try await Keyboard.type("clipboard")
+                try await waitView(hako, "the history is found first") { $0.selected == row }
+                try await Keyboard.press(.enter)
+                try await waitListed(hako) { $0.names == ["text-copied"] }
                 try await Keyboard.press(.enter)
                 try await TextEdit.wait(toHold: "1text-copied", in: hako, "TextEdit gets it")
             }
@@ -550,7 +553,7 @@ private func waitAsked(_ hako: Hako, _ why: String) async throws {
 }
 
 /// Starts Hako in the background, and waits until its history is open.
-private func withHistory(
+func withHistory(
     allowed: Bool = true, remembering: Bool = false, start: Start = .opened,
     _ body: (Hako) async throws -> Void
 ) async throws {
@@ -583,7 +586,7 @@ private func backButton(_ hako: Hako) -> CGRect? {
 }
 
 /// Shift+Command+V, which shows the history and hides it.
-private func pressHistory() async throws {
+func pressHistory() async throws {
     try await Keyboard.press(.v, [.maskShift, .maskCommand])
 }
 
@@ -651,7 +654,7 @@ func waitListed(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
 }
 
 /// Puts it on the clipboard as an app does, and waits until Hako has read it.
-private func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
+func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
     NSPasteboard.general.clearContents()
     try check(NSPasteboard.general.writeObjects(try objects()), "nothing was copied")
     try await pause(.seconds(1.5), while: "Hako reads what was copied")
@@ -670,7 +673,7 @@ private func copy(styled text: String, rtf: String) async throws {
     }
 }
 
-private func onClipboard() -> String? {
+func onClipboard() -> String? {
     NSPasteboard.general.string(forType: .string)
 }
 
@@ -703,7 +706,7 @@ private func names(_ folder: URL) throws -> [String] {
         .map(\.precomposedStringWithCanonicalMapping).filter { !$0.hasPrefix(".") }.sorted()
 }
 
-private func png() throws -> Data {
+func png() throws -> Data {
     let bitmap = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -712,7 +715,7 @@ private func png() throws -> Data {
 }
 
 extension NSPasteboardItem {
-    fileprivate static func of(_ type: NSPasteboard.PasteboardType, _ data: Data)
+    static func of(_ type: NSPasteboard.PasteboardType, _ data: Data)
         -> NSPasteboardItem
     {
         let item = NSPasteboardItem()

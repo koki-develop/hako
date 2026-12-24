@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, Window, WindowEvent};
 
 use crate::apps::uninstall;
+use crate::clipboard::over::Was;
 use crate::panel::{Left, Panel};
 use crate::placement::{self, Frame, Point};
 use crate::{clipboard, displays, hotkey, items, system, toast, windows};
@@ -38,6 +39,14 @@ const SHOWN_EVENT: &str = "launcher-shown";
 /// before the webview can draw anything new. It keeps the list from assistive
 /// technology until the launcher shows again.
 const HIDDEN_EVENT: &str = "launcher-hidden";
+
+/// Tells the webview that the clipboard history shows over the launcher, which has lost
+/// the keyboard to it: the page closes what can be done with an item, and draws what is
+/// under the input fainter.
+const COVERED_EVENT: &str = "launcher-covered";
+
+/// Tells the webview that the history over the launcher closed alone.
+const UNCOVERED_EVENT: &str = "launcher-uncovered";
 
 /// Tells the webview to draw once while the launcher is out of sight, and to
 /// say when it has, with `launcher_drawn`.
@@ -74,12 +83,19 @@ impl State {
     }
 }
 
-/// Moves the launcher into its panel. Once, before the launcher is first shown.
+/// Moves the launcher into its panel. Once, before the launcher is first shown. While
+/// the clipboard history is over it, the launcher has lost the keyboard to that, and
+/// the history says when the user left both.
 pub fn finish(app: &AppHandle) {
     let handle = app.clone();
-    PANEL.make(app, move |left| match left {
-        Left::ForAnApp => hide_window(&handle),
-        Left::ForNoApp => hide(&handle),
+    PANEL.make(app, move |left| {
+        if clipboard::over::covers(&handle).is_some() {
+            return;
+        }
+        match left {
+            Left::ForAnApp => hide_window(&handle),
+            Left::ForNoApp => hide(&handle),
+        }
     });
 }
 
@@ -133,8 +149,9 @@ fn refresh(app: &AppHandle, screen: Screen) {
 }
 
 /// Asks the page to turn to a screen. The history is read for as long as the
-/// page is to show it, and no longer.
+/// page is to show it, and no longer: one over the launcher closes first.
 fn ask_to_turn(app: &AppHandle, turn: Turn) {
+    clipboard::over::close(app);
     clipboard::take::stop(app);
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
@@ -264,11 +281,15 @@ pub fn shows(app: &AppHandle, screen: Screen) -> bool {
 }
 
 /// Shows the launcher with the screen, or hides it when it is showing that
-/// screen. Until it is ready, nothing is on the screen to hide, so it is shown.
+/// screen. Until it is ready, nothing is on the screen to hide, so it is shown. With the
+/// clipboard history over it, that closes alone.
 pub fn toggle(app: &AppHandle, screen: Screen) {
     let ready = readiness(app).is_ready();
     if !ready {
         show(app, screen);
+        return;
+    }
+    if clipboard::over::close(app) == Was::Open {
         return;
     }
     if let Some(visible) = is_visible() {
@@ -295,6 +316,56 @@ pub fn is_visible() -> Option<bool> {
             log::error!("failed to read whether the launcher is showing: {error}");
         })
         .ok()
+}
+
+/// Whether the user sees the launcher with its items, which the page is not turning from
+/// or to. Called on the main thread.
+pub fn rests_at_the_items(app: &AppHandle) -> bool {
+    let ready = readiness(app).is_ready();
+    ready && is_visible() == Some(true) && turns(app).rests_at(Screen::Items)
+}
+
+/// A number for what the history is read for while the page stays where it is.
+pub fn round_beside(app: &AppHandle) -> u64 {
+    turns(app).round_beside()
+}
+
+/// The clipboard history shows over the launcher from now on. What an input method was
+/// composing in the launcher is taken as typed, and a hotkey that was being chosen in it
+/// is not any more: the launcher hears no more keys. Called on the main thread.
+pub fn cover(app: &AppHandle) {
+    hotkey::on_launcher_hidden(app);
+    if let Err(error) = app.emit_to(WINDOW_LABEL, COVERED_EVENT, ()) {
+        log::error!("failed to tell the webview the launcher is covered: {error}");
+    }
+    end_composition();
+}
+
+/// The clipboard history over the launcher closed alone: the launcher has the keyboard
+/// again. macOS gives it to the launcher by itself as the history hides, but says nowhere
+/// that it does while Hako is not in front. Called on the main thread.
+pub fn uncover(app: &AppHandle) {
+    if let Err(error) = PANEL.take_keyboard() {
+        log::error!("failed to give the keyboard back to the launcher: {error}");
+    }
+    if let Err(error) = app.emit_to(WINDOW_LABEL, UNCOVERED_EVENT, ()) {
+        log::error!("failed to tell the webview the launcher is not covered: {error}");
+    }
+}
+
+/// Has the page take what an input method is composing in it as typed, while the
+/// launcher has the keyboard. Called on the main thread.
+pub fn end_composition() {
+    if let Err(error) = PANEL.end_composition() {
+        log::error!("failed to end what was being composed in the launcher: {error}");
+    }
+}
+
+/// Pastes what is on the clipboard into the input of the launcher, as ⌘V does there.
+/// WebKit reads the clipboard in Hako for it, as for ⌘V: it holds what Hako put there
+/// just before, so no other app is asked for it. Called on the main thread.
+pub fn paste() -> Result<(), String> {
+    PANEL.paste()
 }
 
 /// Where the launcher is, or was when it hid. Called on the main thread.
@@ -437,6 +508,7 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
         let asked = turns(app).show(screen, false);
         act(app, asked);
     }
+    clipboard::over::make(app);
 }
 
 /// Hides the launcher when the webview asks, which it does on Escape.
@@ -509,6 +581,7 @@ pub fn unhide(app: &AppHandle) {
 fn try_show(app: &AppHandle) -> Result<(), String> {
     platform::stay();
     toast::stop(app);
+    clipboard::over::close(app);
     // It comes back as tall as the page last made it: the page gets what it
     // shows ready, and sizes the window to it, while the launcher is hidden.
     place(app)?;
@@ -570,8 +643,9 @@ fn leave_the_front(app: &AppHandle) -> Result<(), String> {
 /// Hiding it takes its keyboard, which macOS tells of as when the user leaves
 /// the launcher, so it can come here again: the webview then empties itself
 /// twice, which changes nothing. The page turns back to the items, so that none
-/// of the history is left in it.
+/// of the history is left in it, and the history over the launcher closes with it.
 fn try_hide_window(app: &AppHandle) -> Result<(), String> {
+    clipboard::over::close_with_the_launcher(app);
     PANEL.hide()?;
     hotkey::on_launcher_hidden(app);
     clipboard::take::stop(app);

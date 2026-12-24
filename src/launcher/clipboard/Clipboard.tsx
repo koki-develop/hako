@@ -42,6 +42,13 @@ const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
   },
   { how: "copy", name: "コピー", shortcut: WITH_COMMAND },
 ];
+// Where what is pasted goes: the app the user came from, or the input of the launcher
+// under the history, which takes a text without its styles anyway.
+export type Into = "app" | "launcher";
+const TAKES_INTO = {
+  app: TAKES,
+  launcher: TAKES.filter(({ how }) => how !== "pasteTextAlone"),
+};
 // How much of the text in sight stays there when it is scrolled by a page.
 const PAGE = 0.9;
 
@@ -60,12 +67,20 @@ type Props = {
   onEscape: () => void;
   // Whether Escape goes back to where the user came from, which a button does then too.
   back?: boolean;
+  into?: Into;
 };
 
 // The clipboard history: what was copied on the left, the whole of the selected
 // one on the right. Nothing of it stays in the page once the page turns away, as
 // this is then taken out of it. The input is a combobox, as the launcher's is.
-export function Clipboard({ first, changes, visible, onEscape, back = false }: Props) {
+export function Clipboard({
+  first,
+  changes,
+  visible,
+  onEscape,
+  back = false,
+  into = "app",
+}: Props) {
   const [query, setQuery] = useState("");
   // Whether an input method is composing what is typed.
   const [composing, setComposing] = useState(false);
@@ -161,7 +176,7 @@ export function Clipboard({ first, changes, visible, onEscape, back = false }: P
       ];
     }
     const { clip, styled } = open;
-    const takes = TAKES.filter(({ how }) => how !== "pasteTextAlone" || styled);
+    const takes = TAKES_INTO[into].filter(({ how }) => how !== "pasteTextAlone" || styled);
     return [
       ...takes.map(({ how, name, shortcut }) => ({
         name,
@@ -196,7 +211,7 @@ export function Clipboard({ first, changes, visible, onEscape, back = false }: P
     touched.current = true;
     if (isComposing(event.nativeEvent)) return;
 
-    const pressed = TAKES.find(({ shortcut }) => isPressed(event, shortcut));
+    const pressed = TAKES_INTO[into].find(({ shortcut }) => isPressed(event, shortcut));
     if (pressed) {
       event.preventDefault();
       if (!event.repeat) takeSelected(pressed.how);
@@ -246,6 +261,7 @@ export function Clipboard({ first, changes, visible, onEscape, back = false }: P
   return (
     <div
       className="launcher clipboard"
+      data-into={into}
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open && "over"}
     >

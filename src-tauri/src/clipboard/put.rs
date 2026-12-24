@@ -26,6 +26,17 @@ pub enum Put {
     Files(Vec<String>),
 }
 
+impl Put {
+    /// Whether it is a text, which an input takes when it is pasted there. An image
+    /// leaves the input as it is, and of a file its place would be typed.
+    pub fn is_text(&self) -> bool {
+        match self {
+            Put::Contents(contents) => contents.iter().any(|content| content.form == TEXT),
+            Put::Files(_) => false,
+        }
+    }
+}
+
 /// Why nothing is put on the clipboard.
 #[derive(Debug, PartialEq)]
 pub enum Nothing {
@@ -172,6 +183,14 @@ mod tests {
 
     fn no_files(_: Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>> {
         panic!("it looks for files")
+    }
+
+    #[test]
+    fn only_a_text_is_one_an_input_takes() {
+        let styled = vec![content(0, RTF, "{}"), content(0, TEXT, "plain")];
+        assert!(Put::Contents(styled).is_text());
+        assert!(!Put::Contents(vec![content(0, TIFF, "II*")]).is_text());
+        assert!(!Put::Files(vec![PHOTO.to_owned()]).is_text());
     }
 
     fn find(bookmarks: Vec<Vec<u8>>) -> io::Result<Vec<Option<String>>> {

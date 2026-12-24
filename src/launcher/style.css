@@ -237,6 +237,30 @@ body,
   background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
+/* Under the clipboard history, which has the keyboard: what is typed stays as it is, and
+   what is under it is fainter, with no row lit, and takes neither a click nor the wheel.
+   The window is darker there, as the glass of two windows is the same otherwise. */
+.launcher[data-covered] {
+  border-radius: 16px;
+  background: rgb(0 0 0 / 8%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .launcher[data-covered] {
+    background: rgb(0 0 0 / 50%);
+  }
+}
+
+.launcher[data-covered] > :not(.search) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.launcher[data-covered] .hit[aria-selected="true"] {
+  background: none;
+  box-shadow: none;
+}
+
 /* With Increase Contrast, the line under the input, an outline of the
    selected row and those of the keys in it stand out at 3:1 from what is next to them. macOS then makes
    the glass opaque as well. */

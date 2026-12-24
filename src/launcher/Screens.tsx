@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { loaded } from "../loaded";
 import {
-  firstClips,
   hideLauncher,
   launcherTurned,
   leaveClipboard,
@@ -11,19 +9,15 @@ import {
   onLauncherShown,
   onLauncherTurn,
   onUninstallChanged,
-  readClip,
   readUninstall,
   type Turn,
 } from "./backend";
 import { Clipboard } from "./clipboard/Clipboard";
+import { oncePictured, readFirst } from "./clipboard/first";
 import type { First } from "./clipboard/useWhole";
 import Launcher, { type LauncherHandle } from "./Launcher";
 import { type FirstUninstall, Uninstall } from "./uninstall/Uninstall";
 import { sizeOf } from "./windowSize";
-
-// How long the page waits for the pictures of the history before it shows without
-// them.
-const PICTURE_WAIT_MS = 100;
 
 type Screen =
   | { of: "items"; round: number }
@@ -88,9 +82,7 @@ export function Screens() {
     const root = rootRef.current;
     if (!root || round === 0) return;
     const size = sizeOf(root);
-    const pictures = Array.from(root.querySelectorAll<HTMLImageElement>(".clipboard img"));
-    if (pictures.length === 0) void launcherTurned(round, size);
-    else void loaded(pictures, PICTURE_WAIT_MS).then(() => launcherTurned(round, size));
+    oncePictured(root, () => void launcherTurned(round, size));
   }, [round]);
 
   return (
@@ -115,11 +107,7 @@ export function Screens() {
 
 // The screen of the history, with what it shows first.
 async function readHistory(round: number, changes: number, back: boolean): Promise<Screen> {
-  const turnedAt = Date.now();
-  const clips = await firstClips(round);
-  const latest = clips.state === "read" ? clips.clips[0] : undefined;
-  const read = latest && { id: latest.id, clip: await readClip(latest.id, "") };
-  return { of: "clipboard", round, back, first: { changes, turnedAt, clips, read } };
+  return { of: "clipboard", round, back, first: await readFirst(round, changes) };
 }
 
 // The screen of the app that is uninstalled, or nothing when none is any more.

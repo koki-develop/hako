@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "over",
+  "description": "What the page of the clipboard history over the launcher may ask of Tauri",
+  "windows": ["over"],
+  "permissions": ["core:default"]
+}

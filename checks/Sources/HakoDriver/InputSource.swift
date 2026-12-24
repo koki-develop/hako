@@ -1,0 +1,74 @@
+import Carbon
+import Foundation
+
+/// What the keyboard types with: a layout, or an input method that composes text.
+///
+/// What it was is kept in a file before it is changed, and put back at the end of
+/// `withJapanese` and at the start of every check (see `withHako`), so a check that
+/// was stopped leaves the next one typing as before.
+public enum InputSource {
+    /// The Japanese of macOS, typed as romaji: the input method, which is turned on
+    /// before its mode can be chosen, and the mode that composes Japanese.
+    private static let method = "com.apple.inputmethod.Kotoeri.RomajiTyping"
+    private static let japanese = "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+
+    private static var savedFile: URL {
+        FileManager.default.temporaryDirectory.appending(path: "hako-checks-input-source")
+    }
+
+    /// Runs the body with Japanese as what the keyboard types with. What is in front
+    /// then has to get the keyboard anew to type with it, as a window does when it
+    /// shows.
+    public static func withJapanese(_ body: () async throws -> Void) async throws {
+        if !FileManager.default.fileExists(atPath: savedFile.path) {
+            try Data(try await current().utf8).write(to: savedFile)
+        }
+        let result: Result<Void, any Error>
+        do {
+            try await choose(japanese, turningOn: [method])
+            result = .success(try await body())
+        } catch {
+            result = .failure(error)
+        }
+        try await restore()
+        try result.get()
+    }
+
+    /// Puts back what the keyboard typed with before a check changed it.
+    public static func restore() async throws {
+        guard let saved = try? String(contentsOf: savedFile, encoding: .utf8) else { return }
+        try await choose(saved, turningOn: [])
+        try FileManager.default.removeItem(at: savedFile)
+    }
+
+    /// The name of what the keyboard types with now.
+    public static func current() async throws -> String {
+        try await MainActor.run {
+            let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+            guard let name = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
+                throw CheckFailure("what the keyboard types with has no name")
+            }
+            return Unmanaged<CFString>.fromOpaque(name).takeUnretainedValue() as String
+        }
+    }
+
+    /// Turns those on and chooses the one, then waits until the keys go through it:
+    /// macOS says that it is chosen before they do.
+    private static func choose(_ name: String, turningOn others: [String]) async throws {
+        let status: OSStatus? = await MainActor.run {
+            for other in others + [name] {
+                let filter = [kTISPropertyInputSourceID as String: other] as CFDictionary
+                let all = TISCreateInputSourceList(filter, true).takeRetainedValue()
+                guard let source = (all as? [TISInputSource])?.first else { return nil }
+                let turnedOn = TISEnableInputSource(source)
+                guard turnedOn == noErr else { return turnedOn }
+                if other == name { return TISSelectInputSource(source) }
+            }
+            return nil
+        }
+        try check(status == noErr, "the Mac does not type with \(name) (\(status as Any))")
+        try await pause(.milliseconds(700), while: "the keys go through \(name)")
+        let now = try await current()
+        try check(now == name, "the keyboard types with \(name) (it types with \(now))")
+    }
+}
