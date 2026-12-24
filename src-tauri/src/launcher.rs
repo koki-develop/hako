@@ -141,17 +141,27 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
         PageLoadEvent::Started => Step::Loading,
         PageLoadEvent::Finished => Step::Loaded,
     };
-    reached(webview.app_handle(), step);
+    let app = webview.app_handle();
+    reached(app, step);
+    // PROBE: asked to show, or to hide, while the page gets ready.
     if step == Step::Loaded
-        && let Some(wait) = std::env::var("HAKO_PROBE_SHOW")
-            .ok()
-            .and_then(|wait| wait.parse().ok())
+        && let Ok(ask) = std::env::var("HAKO_PROBE_ASK")
+        && let Some((what, wait)) = ask.split_once(' ')
+        && let Ok(wait) = wait.parse()
     {
-        let app = webview.app_handle().clone();
+        let shows = what == "show";
+        let app = app.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(wait));
             let handle = app.clone();
-            let _ = app.run_on_main_thread(move || show(&handle, Screen::Items));
+            let _ = app.run_on_main_thread(move || {
+                log::info!("PROBE asks to {}", if shows { "show" } else { "hide" });
+                if shows {
+                    show(&handle, Screen::Items);
+                } else {
+                    hide(&handle);
+                }
+            });
         });
     }
     #[cfg(target_os = "macos")]
@@ -166,46 +176,15 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
             log::info!("PROBE the launcher's page is in process {pid}");
         });
     }
-    #[cfg(target_os = "macos")]
-    if step == Step::Loading && std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "hold")
+    // PROBE: "main" does without what the change adds.
+    let as_main = std::env::var("HAKO_PROBE_THROTTLE").is_ok_and(|way| way == "main");
+    if step == Step::Loading
+        && !as_main
+        && readiness(app).needs_page_running()
+        && let Err(error) = windows::keep_running(webview)
     {
-        let app = webview.app_handle().clone();
-        let _ = webview.with_webview(move |webview| hold(&app, webview.inner()));
+        log::error!("failed to keep the launcher's page running: {error}");
     }
-}
-
-/// PROBE: WebKit keeps the page running until a script it was given has answered, which
-/// this one does once the page is ready.
-#[cfg(target_os = "macos")]
-fn hold(app: &AppHandle, webview: *mut std::ffi::c_void) {
-    use objc2::runtime::{AnyClass, AnyObject, NSObject};
-    let script = objc2_foundation::NSString::from_str(
-        "if (!window.probeReady) await new Promise((r) => addEventListener('probe-ready', r, { once: true }));",
-    );
-    let app = app.clone();
-    let done = block2::RcBlock::new(move |_: *mut AnyObject, error: *mut AnyObject| {
-        let at = app.state::<State>().started.elapsed().as_millis();
-        log::info!(
-            "PROBE let the page go at {at} ms, error: {}",
-            !error.is_null()
-        );
-    });
-    // SAFETY: PROBE. Tauri hands out its WKWebView, on the main thread.
-    unsafe {
-        let webview: &NSObject = &*webview.cast();
-        let world: *mut AnyObject =
-            objc2::msg_send![AnyClass::get(c"WKContentWorld").unwrap(), pageWorld];
-        let none: *mut AnyObject = std::ptr::null_mut();
-        let () = objc2::msg_send![
-            webview,
-            callAsyncJavaScript: &*script,
-            arguments: none,
-            inFrame: none,
-            inContentWorld: world,
-            completionHandler: &*done
-        ];
-    }
-    log::info!("PROBE holds the page");
 }
 
 /// The page asked for the items.
@@ -688,7 +667,7 @@ pub fn launcher_drawn(app: AppHandle) {
 /// Hides the panel the page drew in out of sight, and shows the launcher
 /// when it was asked to show meanwhile. Then the notice is made, which would have
 /// kept the launcher waiting. Once: after the page drew, or after the wait for it
-/// ran out, whichever comes first.
+/// ran out, whichever comes first. Either way the page needs no keeping any more.
 fn drawn(app: &AppHandle, by_the_page: bool) {
     let Some(wanted) = readiness(app).drawn() else {
         return;
@@ -712,6 +691,9 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
     }
     toast::make(app);
     clipboard::over::make_later(app);
+    if let Err(error) = windows::let_go(&window(app)) {
+        log::error!("failed to let the launcher's page go: {error}");
+    }
 }
 
 /// Hides the launcher when the webview asks, which it does on Escape.

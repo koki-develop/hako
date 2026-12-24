@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.15.0](https://github.com/koki-develop/hako/compare/v0.14.1...v0.15.0) (2026-12-24)
+
+
+### Features
+
+* find extensions in the launcher and use them on a screen of their own ([#252](https://github.com/koki-develop/hako/issues/252)) ([00dda69](https://github.com/koki-develop/hako/commit/00dda6934785c33ed1c0511b72f4aec143e42387))
+* go back from the clipboard history to the search it was chosen in ([#235](https://github.com/koki-develop/hako/issues/235)) ([4b7283d](https://github.com/koki-develop/hako/commit/4b7283d9759f11d18aecf6fa58677f0520396e37))
+* paste from the clipboard history into the input of the launcher ([#236](https://github.com/koki-develop/hako/issues/236)) ([ecfd608](https://github.com/koki-develop/hako/commit/ecfd6085a9c00cc3b2d404b89ed68f784b2f30fb))
+
+
+### Bug Fixes
+
+* give no keyboard to a panel that is out of sight ([#261](https://github.com/koki-develop/hako/issues/261)) ([7922ecc](https://github.com/koki-develop/hako/commit/7922ecc35a30cfc01be375fbca1c75dd747cf375))
+* show Hako's menu bar when a notice opens the window of the Bots ([#258](https://github.com/koki-develop/hako/issues/258)) ([d8ee431](https://github.com/koki-develop/hako/commit/d8ee431da5906247bfba3d82f1a9e2d0d71e1009))
+
 ## [0.14.1](https://github.com/koki-develop/hako/compare/v0.14.0...v0.14.1) (2026-12-24)
 
 

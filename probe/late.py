@@ -1,6 +1,5 @@
 # PROBE, not for merge. usage: late.py <app>
-# Whether a launcher that is on the screen out of sight from the start is ready sooner, on a
-# Mac that is busy too. slow.py did:
+# Whether the launcher of the change shows by itself, and what an ordinary start costs. slow.py did:
 # 1. Starts Hako with nothing of it in memory, and samples its processes when the launcher's
 #    page is not ready in time. 2. Has the page wait, with nothing to do or without a rest,
 #    and says whether WebKit suspends it and whether it comes back.
@@ -95,50 +94,57 @@ def until(pattern, limit):
     return read(log)
 
 
-def start(label, env, limit, args=(), end=r"PROBE the launcher shows"):
+def priority(pid):
+    said = subprocess.run(["ps", "-o", "pri=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return said or "gone"
+
+
+def start(label, env, limit, args=(), kill=None, after=None):
     global number
     number += 1
-    at = time.strftime("%H:%M:%S")
     hako, _ = launch(env, args)
-    until(end, 4)
-    page = first(r"launcher's page is in process (\d+)", read(log))
-    pri = ""
-    if page and "PROBE the launcher shows" not in read(log):
-        said = subprocess.run(["ps", "-o", "pri=,cputime=", "-p", f"{page},{hako.pid}"], capture_output=True, text=True).stdout
-        pri = "after 4 s, priority and CPU of the page and Hako: " + "; ".join(said.split("\n"))
-    if page and "PROBE the launcher shows" not in read(log):
-        until(end, 4)
-        said = subprocess.run(["ps", "-o", "pri=,cputime=", "-p", f"{page},{hako.pid}"], capture_output=True, text=True).stdout
-        pri += " after 8 s: " + "; ".join(said.split("\n"))
-    until(end, limit - 8)
+    began = time.monotonic()
+    seen = []
+    while time.monotonic() - began < limit:
+        text = read(log)
+        if "PROBE the launcher shows" in text:
+            break
+        page = re.findall(r"launcher's page is in process (\d+)", text)
+        if kill and page and time.monotonic() - began > kill:
+            print(f"      kills {page[-1]}", flush=True)
+            os.kill(int(page[-1]), 9)
+            kill = None
+        if page and len(seen) < 60:
+            seen.append(priority(page[-1]))
+        time.sleep(1)
+    page = re.findall(r"launcher's page is in process (\d+)", read(log))
+    later = []
+    for _ in range(after or 0):
+        time.sleep(1)
+        later.append(priority(page[-1]))
     time.sleep(0.5)
     hako.terminate()
     hako.wait()
     time.sleep(1.5)
     text = read(log)
-    page = first(r"launcher's page is in process (\d+)", text)
-    if page is None:
+    if not page:
         print(text, flush=True)
         sys.exit("this is not the app of the probe")
-    over = first(r"history's page is in process (\d+)", text)
-    asked = re.search(r"\]\[INFO\].*PROBE asks for", text)
-    lines = [re.sub(r"\[INFO\]\[\w+(::\w+)*\] ", "", line)[12:] for line in text.split("\n")
-             if re.search(r"page is ready|page has drawn|did not draw|not ready|stopped waiting|PROBE|over the launcher|shows once", line)]
-    said = of_the_page(over if "OVER" in " ".join(env) else page)
     ready = first(r"launcher's page is ready, (\d+) ms", text)
     drawn = first(r"launcher's page has drawn, (\d+) ms", text)
-    shown = "PROBE the history shows" in text
-    events = " ".join(f"{when} {what}" for when, what in said) or "WebKit said nothing"
-    print(f"{number:03} {label} at {at}: ready {ready}, drawn {drawn}, history asked for: {bool(asked)}, "
-          f"shown: {shown} | {events} | {pri}", flush=True)
-    results.setdefault(label, []).append((ready, drawn))
-    for line in lines:
-        print(f"      {line}", flush=True)
+    shows = re.search(r"PROBE the launcher shows: (.*)", text)
+    let_go = len(re.findall(r"no longer kept running", text))
+    said = " ".join(f"{when} {what}" for when, what in of_the_page(int(page[-1]))) or "WebKit said nothing"
+    print(f"{number:03} {label}: ready {ready}, drawn {drawn}, shows {shows and shows[1]}, let go {let_go} times | "
+          f"priority {' '.join(seen)} | after it {' '.join(later)} | {said}", flush=True)
+    for line in text.split("\n"):
+        if re.search(r"page is ready|page has drawn|did not draw|not ready|stopped waiting|PROBE|shows once|kept running|ERROR", line):
+            print("      " + re.sub(r"\[INFO\]\[\w+(::\w+)*\] ", "", line)[12:], flush=True)
+    results.setdefault(label, []).append((ready, drawn, shows and shows[1], let_go))
 
 
 print(f"macOS {platform.mac_ver()[0]}, {os.cpu_count()} cores", flush=True)
 start("first", {}, 60)
-
 
 
 def busy(times, *args):
@@ -150,27 +156,36 @@ def busy(times, *args):
             one.kill()
 
 
-def way_of(way):
-    return {"HAKO_PROBE_THROTTLE": way}
-
-
-random.seed(591)
-LATE = {"HAKO_PROBE_ICONS": "6000"}
+random.seed(275)
+MAIN = {"HAKO_PROBE_THROTTLE": "main"}
+IDLE = {"HAKO_PROBE_WAIT": "idle 10000"}
+BUSY = {"HAKO_PROBE_WAIT": "busy 25000"}
+for _ in range(10):
+    for way in random.sample(["main", "pr"], 2):
+        start(f"ordinary {way}", MAIN if way == "main" else {}, 20)
+late = {"HAKO_PROBE_ICONS": "6000"}
 for _ in range(3):
-    for way in random.sample(["", "disabled", "unseen", "hold"], 4):
-        busy(3, f"very busy Mac, late icons {way or 'as now'}", way_of(way) | LATE, 25)
+    busy(3, "very busy Mac, late icons pr", late, 25)
+busy(3, "very busy Mac, late icons main", late | MAIN, 25)
 for _ in range(3):
-    for way in random.sample(["", "hold"], 2):
-        subprocess.run(["sudo", "purge"], check=True)
-        busy(3, f"very busy Mac, nothing in memory {way or 'as now'}", way_of(way), 45)
-for _ in range(5):
-    for way in random.sample(["", "hold"], 2):
-        start(f"quick {way or 'as now'}", way_of(way), 20)
+    start("idle 10 s pr", IDLE, 30)
+    start("busy page 25 s pr", BUSY, 45)
+start("idle 10 s main", IDLE | MAIN, 25)
+start("busy page 25 s main", BUSY | MAIN, 45)
+for _ in range(3):
+    start("--login, idle 10 s pr", IDLE, 30, ("--login",))
+# What is left once the page is let go: as main, seconds after it drew out of sight.
+for way in ["pr", "main", "pr", "main"]:
+    start(f"--login, then 25 s {way}", MAIN if way == "main" else {}, 20, ("--login",), None, 25)
+for _ in range(3):
+    start("--login, asked to show at 4 s, idle 10 s pr", IDLE | {"HAKO_PROBE_ASK": "show 4"}, 30, ("--login",))
+    start("asked to hide at 4 s, idle 10 s pr", IDLE | {"HAKO_PROBE_ASK": "hide 4"}, 30)
 for _ in range(2):
-    start("idle 10 s hold", way_of("hold") | {"HAKO_PROBE_WAIT": "idle 10000"}, 30)
-start("busy page 25 s hold", way_of("hold") | {"HAKO_PROBE_WAIT": "busy 25000"}, 40)
+    start("page killed at 5 s, idle 10 s pr", IDLE, 40, (), 5)
 for label, starts in results.items():
-    print(f"RESULT {platform.mac_ver()[0]} {label}: ready {[one[0] for one in starts]}, ready to drawn "
-          f"{[one[1] - one[0] if one[0] and one[1] else None for one in starts]}", flush=True)
+    waits = [one[1] - one[0] for one in starts if one[0] and one[1]]
+    print(f"RESULT {platform.mac_ver()[0]} {label}: ready {[one[0] for one in starts]}, ready to drawn {waits}, "
+          f"shows {[one[2] for one in starts]}, let go {[one[3] for one in starts]}, medians "
+          f"{statistics.median([one[0] for one in starts if one[0]] or [0])} {statistics.median(waits or [0])}", flush=True)
 stream.terminate()
 print(f"took {(time.monotonic() - began_all) / 60:.1f} minutes", flush=True)
