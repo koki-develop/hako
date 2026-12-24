@@ -1,12 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
-import { hotkeyOf, usedBy } from "../actions";
-import { AwaitedKeys } from "../AwaitedKeys";
+import { hotkeyOf, usedByInWords } from "../actions";
 import type { InUse } from "../backend";
 import { CrossButton } from "../CrossButton";
+import { inWords } from "../hotkey";
+import { HotkeyText } from "../HotkeyText";
+import { UsedBy } from "../UsedBy";
+import { usePressElsewhere } from "../usePressElsewhere";
 import { isModifier, isPressed, OPEN_ACTIONS } from "./keys";
 import { useAnnounce } from "./useAnnounce";
-import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./hotkey.css";
 
@@ -37,10 +39,10 @@ export function ChooseHotkey(props: Props) {
   const titleId = useId();
   const saysId = useId();
   const [app, rest] = hotkeyOf(name);
-  const now = hotkey ?? "なし";
+  const now = hotkey ? inWords(hotkey) : "なし";
   usePressElsewhere(ref, onClose);
   // The name comes first, as VoiceOver may cut the start.
-  useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedBy(inUse).join("") : undefined);
+  useAnnounce(chosen ? `${app}${rest} ${now}` : inUse ? usedByInWords(inUse) : undefined);
 
   // Without a scroll, as for the actions (Actions.tsx).
   useLayoutEffect(() => ref.current?.focus({ preventScroll: true }), []);
@@ -83,10 +85,16 @@ export function ChooseHotkey(props: Props) {
           <span className="hotkey-app">{app}</span>
           <span>{rest}</span>
         </span>
-        {!chosen && hotkey && <span className="hotkey-now">{hotkey}</span>}
+        {!chosen && hotkey && (
+          <span className="hotkey-now">
+            <HotkeyText hotkey={hotkey} />
+          </span>
+        )}
       </p>
       <div className={chosen ? "hotkey-chosen" : "hotkey-wait"}>
-        <span id={saysId}>{chosen ? now : <AwaitedKeys />}</span>
+        <span id={saysId}>
+          <HotkeyText hotkey={hotkey} choosing={!chosen} />
+        </span>
         {chosen && hotkey && (
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M3.200 8.500l3.200 3.200 6.400-7.200" />
@@ -102,21 +110,10 @@ export function ChooseHotkey(props: Props) {
 }
 
 function Used({ inUse, onReplace }: { inUse: InUse; onReplace: () => void }) {
-  const [before, by, after] = usedBy(inUse);
   return (
     <>
       <p className="hotkey-used">
-        {/* In one piece, as assistive technology reads each text apart, unless the name can be
-            too long for the line. */}
-        {inUse.app === null ? (
-          before + by + after
-        ) : (
-          <>
-            <span>{before}</span>
-            <span className="hotkey-app">{by}</span>
-            <span>{after}</span>
-          </>
-        )}
+        <UsedBy inUse={inUse} />
       </p>
       {inUse.replaceable && (
         <button type="button" className="action hotkey-take" tabIndex={-1} onClick={onReplace}>

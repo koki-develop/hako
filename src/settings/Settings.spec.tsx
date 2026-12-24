@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Hotkeys, How, InUse, Values } from "../backend";
-import { firstHotkeys } from "../testing";
+import { firstHotkeys, seen } from "../testing";
 import Settings from "./Settings";
 
 import "./style.css";
@@ -138,7 +138,7 @@ test("opens with the general settings, and shows those of the category that is p
 test("a heading is of the rows under it, and not of the group after them", async () => {
   await start();
   const hotkeys = within(screen.getByRole("group", { name: "ホットキー" }));
-  expect(hotkeys.getAllByRole("button").map((button) => button.textContent)).toEqual(["⌥ Space"]);
+  expect(hotkeys.getAllByRole("button").map(seen)).toEqual(["⌥ Space"]);
 });
 
 test("a setting keeps what was chosen while another category was shown", async () => {
@@ -149,7 +149,7 @@ test("a setting keeps what was chosen while another category was shown", async (
   await show("クリップボード履歴");
   await show("一般");
   expect(isOn()).toBe(true);
-  expect(hotkey().textContent).toBe("⌃ ⌥ K");
+  expect(seen(hotkey())).toBe("⌃ ⌥ K");
 });
 
 test("asks to be shown once, when it has the settings and the version", async () => {
@@ -269,7 +269,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
   const pressed = [
     ...document.querySelectorAll<HTMLElement>("button, a, input, [role]:not([role=group])"),
   ];
-  expect(pressed.map((button) => button.textContent || button.getAttribute("role"))).toEqual([
+  expect(pressed.map((button) => seen(button) || button.getAttribute("role"))).toEqual([
     "一般",
     "アプリ",
     "クリップボード履歴",
@@ -354,8 +354,10 @@ test("shows the hotkey of the launcher, and says what it is for", async () => {
     hotkeys: { ...firstHotkeys, launcher: "⌃ ⌥ K", clipboardHistory: null },
   };
   await start();
-  expect(hotkey().textContent).toBe("⌃ ⌥ K");
-  expect(screen.getByRole("button", { name: "ランチャーを開く ⌃ ⌥ K" })).toBe(hotkey());
+  expect(seen(hotkey())).toBe("⌃ ⌥ K");
+  expect(screen.getByRole("button", { name: "ランチャーを開く コントロール オプション K" })).toBe(
+    hotkey(),
+  );
 });
 
 test("a hotkey that cannot be read cannot be pressed", async () => {
@@ -372,7 +374,7 @@ test("pressed, it waits for keys, and shows the hotkey they became", async () =>
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["launcher"]);
 
   await answer("⌃ ⌥ K");
-  expect(hotkey().textContent).toBe("⌃ ⌥ K");
+  expect(seen(hotkey())).toBe("⌃ ⌥ K");
 });
 
 test("pressed again once it ended, it waits for keys again", async () => {
@@ -383,7 +385,7 @@ test("pressed again once it ended, it waits for keys again", async () => {
   expect(callsOf("choose_hotkey")).toHaveLength(2);
 
   await answer("⌥ Space");
-  expect(hotkey().textContent).toBe("⌥ Space");
+  expect(seen(hotkey())).toBe("⌥ Space");
 });
 
 test("waiting for keys, a press anywhere else stops it, and one on it does not", async () => {
@@ -408,7 +410,7 @@ test("keys that are in use are said until it ended, and nothing is offered that 
   await start();
   const answer = startChoosing();
   answer.inUse({ hotkey: "⌥ K", by: "launcher", app: null, replaceable: false });
-  expect(screen.getByRole("alert").textContent).toBe("⌥ K はランチャーで使用中");
+  expect(seen(screen.getByRole("alert"))).toBe("⌥ K はランチャーで使用中");
   expect(hotkey().textContent).toBe("キーを入力");
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
   // The launcher always has a hotkey.
@@ -424,13 +426,13 @@ test("keys of the clipboard history can be taken for the launcher, and its page 
   await start();
   const answer = startChoosing();
   answer.inUse({ hotkey: "⇧ ⌘ V", by: "clipboardHistory", app: null, replaceable: true });
-  expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
+  expect(seen(screen.getByRole("alert"))).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
   fireEvent.click(screen.getByRole("button", { name: "置き換える" }));
   expect(callsOf("replace_hotkey")).toHaveLength(1);
 
   kept = { ...kept, hotkeys: { ...firstHotkeys, launcher: "⇧ ⌘ V", clipboardHistory: null } };
   await answer("⇧ ⌘ V");
-  expect(hotkey().textContent).toBe("⇧ ⌘ V");
+  expect(seen(hotkey())).toBe("⇧ ⌘ V");
   await show("クリップボード履歴");
   expect(screen.getByRole("button", { name: "履歴を開く なし" })).toBeTruthy();
 });
@@ -440,7 +442,7 @@ test("another category stops the waiting for keys, and its hotkey is chosen on i
   startChoosing();
   await show("クリップボード履歴");
   expect(callsOf("stop_choosing_hotkey")).toHaveLength(1);
-  const history = screen.getByRole("button", { name: "履歴を開く ⇧ ⌘ V" });
+  const history = screen.getByRole("button", { name: "履歴を開く シフト コマンド V" });
   fireEvent.click(history);
   expect(history.textContent).toBe("キーを入力");
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual([
@@ -454,7 +456,7 @@ test("the hotkey is as it was when none can be chosen", async () => {
   choose = () => Promise.reject(new Error("no"));
   fireEvent.click(hotkey());
   await settle();
-  expect(hotkey().textContent).toBe("⌥ Space");
+  expect(seen(hotkey())).toBe("⌥ Space");
 });
 
 test("a page that goes away while it waits for keys stops it", async () => {
@@ -470,11 +472,11 @@ test("the hotkeys that move a window are on a page of their own, and each can be
   expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("ホットキー");
   expect(settingsShown()).toEqual(["左半分", "右半分", "上半分", "下半分", "最大化"]);
   for (const row of [
-    "左半分 ⌃ ⌥ ←",
-    "右半分 ⌃ ⌥ →",
-    "上半分 ⌃ ⌥ ↑",
-    "下半分 ⌃ ⌥ ↓",
-    "最大化 ⌃ ⌥ ↩",
+    "左半分 コントロール オプション 左矢印",
+    "右半分 コントロール オプション 右矢印",
+    "上半分 コントロール オプション 上矢印",
+    "下半分 コントロール オプション 下矢印",
+    "最大化 コントロール オプション リターン",
   ]) {
     fireEvent.click(screen.getByRole("button", { name: row }));
   }
@@ -500,7 +502,7 @@ test("the hotkey to switch between windows is there only where macOS lets Hako d
     "最大化",
   ]);
   const hotkeys = within(screen.getByRole("group", { name: "ホットキー" }));
-  expect(hotkeys.getAllByRole("button", { name: /⌥/ })).toHaveLength(6);
-  fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える ⌥ ⇥" }));
+  expect(hotkeys.getAllByRole("button", { name: /オプション/ })).toHaveLength(6);
+  fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える オプション タブ" }));
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
 });

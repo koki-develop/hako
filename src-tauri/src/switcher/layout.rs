@@ -328,8 +328,45 @@ mod tests {
     }
 
     #[test]
+    fn a_list_that_scrolls_takes_all_it_can_and_counts_the_rows_seen_whole() {
+        for height in 600..=1600 {
+            let display = size(1470.0, height.into());
+            let layout = Layout::of(&windows(60), display);
+            assert!(layout.rows_in_panel < layout.rows, "{height}");
+            assert_eq!(layout.panel.height, display.height * OF_HEIGHT);
+            // Where that many rows end.
+            let end = |rows| PADDING + layout.top_of(rows) - GAP;
+            assert!(end(layout.rows_in_panel) <= layout.panel.height, "{height}");
+            assert!(
+                end(layout.rows_in_panel + 1) > layout.panel.height,
+                "{height}"
+            );
+        }
+    }
+
+    #[test]
+    fn rows_lie_under_each_other_with_the_names_between_the_pictures() {
+        let layout = Layout::of(&[size(1200.0, 800.0); 40], AIR);
+        assert_eq!((layout.rows, layout.rows_in_panel), (7, 4));
+        assert_eq!(layout.panel, size(1172.0, 956.0 * 0.8));
+        assert_eq!([0, 1, 3].map(|row| layout.top_of(row)), [0.0, 162.0, 486.0]);
+    }
+
+    #[test]
+    fn scrolls_back_when_windows_closed_and_fewer_rows_are_left() {
+        let of = |count| Layout::of(&vec![size(1200.0, 800.0); count], AIR);
+        assert_eq!(of(40).first_row(39, 0), 3);
+        let fewer = of(28);
+        assert_eq!((fewer.rows, fewer.rows_in_panel), (5, 4));
+        assert_eq!(fewer.first_row(27, 3), 1);
+    }
+
+    #[test]
     fn rows_that_all_fit_never_scroll() {
         let layout = Layout::of(&windows(8), AIR);
+        assert!(layout.rows > 1);
+        let end = PADDING + layout.top_of(layout.rows) - GAP;
+        assert_eq!(layout.panel.height, end + PADDING);
         for tile in 0..8 {
             assert_eq!(layout.first_row(tile, 0), 0);
         }
@@ -367,6 +404,31 @@ mod tests {
                     assert_eq!(held.is_none(), row == end);
                 }
             }
+        }
+    }
+
+    /// The page has the sizes in its style, and is told where the tiles are.
+    #[test]
+    fn the_page_leaves_as_much_room_as_is_reckoned_with() {
+        let style =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/switcher/style.css");
+        let style = std::fs::read_to_string(style).unwrap();
+        for (selector, room) in [
+            (".rows", format!("margin: {PADDING}px;")),
+            (
+                ".tile",
+                format!("padding: {TILE_PADDING}px {TILE_PADDING}px 0;"),
+            ),
+            (".name", format!("height: {NAME_HEIGHT}px;")),
+        ] {
+            let (_, rule) = style
+                .split_once(&format!("\n{selector} {{"))
+                .expect(selector);
+            let (rule, _) = rule.split_once('}').expect(selector);
+            assert!(
+                rule.contains(&format!("\n  {room}")),
+                "{selector} has no {room}"
+            );
         }
     }
 }

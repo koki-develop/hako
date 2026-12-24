@@ -155,7 +155,7 @@ extension Checks {
                 try await startChoosing(hako, of: .clipboardHistory)
                 try await Keyboard.optionSpace()
                 try await wait(for: "the settings say what has the keys", in: hako) {
-                    (try? SettingsWindow.textFrame("⌥ Space はランチャーで使用中", in: hako)) != nil
+                    (try? SettingsWindow.textFrame("オプション スペースはランチャーで使用中", in: hako)) != nil
                 }
                 try await pressed.press()
                 try await waitHotkey(pressed.name, hako, of: .clipboardHistory)
@@ -585,7 +585,7 @@ func waitListed(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
 }
 
 /// Puts it on the clipboard as an app does, and waits until Hako has read it.
-private func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
+func copy(_ objects: () throws -> [any NSPasteboardWriting]) async throws {
     NSPasteboard.general.clearContents()
     try check(NSPasteboard.general.writeObjects(try objects()), "nothing was copied")
     try await pause(.seconds(1.5), while: "Hako reads what was copied")
@@ -637,7 +637,7 @@ private func names(_ folder: URL) throws -> [String] {
         .map(\.precomposedStringWithCanonicalMapping).filter { !$0.hasPrefix(".") }.sorted()
 }
 
-private func png() throws -> Data {
+func png() throws -> Data {
     let bitmap = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -646,7 +646,7 @@ private func png() throws -> Data {
 }
 
 extension NSPasteboardItem {
-    fileprivate static func of(_ type: NSPasteboard.PasteboardType, _ data: Data)
+    static func of(_ type: NSPasteboard.PasteboardType, _ data: Data)
         -> NSPasteboardItem
     {
         let item = NSPasteboardItem()

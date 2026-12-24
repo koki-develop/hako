@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 
 import type { Period } from "../backend";
+import { Question } from "../Question";
 import { keepClipsFor } from "./backend";
 import type { CategoryProps } from "./categories";
 import { Group, HotkeyRow, Page, SelectRow } from "./parts";
-import { Question } from "./Question";
 
 const PERIODS: Record<Period, string> = {
   day: "1日",

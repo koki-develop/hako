@@ -203,6 +203,13 @@ mod tests {
         assert_eq!(area_for(as_much_on_both, &BOTH, None), Some(FIRST.usable));
     }
 
+    /// Far more across the second, but only at the bottom edge of that.
+    #[test]
+    fn what_a_window_covers_is_counted_across_and_down() {
+        let window = frame(1720.0, 600.0, 800.0, 400.0);
+        assert_eq!(area_for(window, &BOTH, None), Some(FIRST.usable));
+    }
+
     #[test]
     fn a_window_on_no_display_goes_to_the_primary_one() {
         let away = frame(9000.0, 9000.0, 600.0, 400.0);

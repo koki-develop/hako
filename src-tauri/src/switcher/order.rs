@@ -188,6 +188,7 @@ impl Asked {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::orders;
 
     const APP: App = 7;
 
@@ -228,7 +229,7 @@ mod tests {
     #[test]
     fn what_comes_late_goes_where_it_belongs() {
         let start = Instant::now();
-        #[derive(Clone, Copy)]
+        #[derive(Clone, Copy, Debug)]
         enum Told {
             Began,
             Used(Id, u64),
@@ -240,10 +241,10 @@ mod tests {
             Told::Used(3, 30),
             Told::Used(4, 40),
         ];
-        for turn in permutations(told.len()) {
+        for turn in orders(&told) {
             let mut order = Order::default();
-            for index in &turn {
-                match told[*index] {
+            for told in &turn {
+                match *told {
                     Told::Began => order.began(vec![1, 2, 3, 4, 5]),
                     Told::Used(id, at) => order.used(id, APP, Known::Told, ms(start, at)),
                 }
@@ -310,10 +311,9 @@ mod tests {
             (5, APP, Known::Answered, 3000),
             (3, APP, Known::Told, 3240),
         ];
-        for turn in permutations(told.len()) {
+        for turn in orders(&told) {
             let mut order = Order::default();
-            for index in &turn {
-                let (window, app, known, at) = told[*index];
+            for (window, app, known, at) in turn.iter().copied() {
                 order.used(window, app, known, ms(start, at));
             }
             assert_eq!(sorted(&order, &[1, 3, 5]), [3, 1, 5], "{turn:?}");
@@ -323,6 +323,26 @@ mod tests {
         order.used(1, OTHER, Known::Told, start);
         order.used(5, APP, Known::Answered, ms(start, 10));
         assert_eq!(sorted(&order, &[1, 3, 5]), [5, 1, 3]);
+    }
+
+    #[test]
+    fn an_answer_counts_when_the_app_told_of_another_window_before() {
+        let start = Instant::now();
+        let mut order = Order::default();
+        order.used(3, APP, Known::Told, ms(start, 10));
+        order.used(5, APP, Known::Answered, ms(start, 2000));
+        assert_eq!(sorted(&order, &[1, 3, 5]), [5, 3, 1]);
+    }
+
+    /// An app can go on answering with the window it had before.
+    #[test]
+    fn an_answer_with_another_window_says_nothing_of_a_switch() {
+        let start = Instant::now();
+        let mut order = Order::default();
+        order.asked(3, APP, start);
+        order.used(2, APP, Known::Answered, ms(start, 5));
+        let now = sorted_with(&order, &[1, 2, 3], Some(APP), ms(start, 20));
+        assert_eq!(now, [3, 2, 1]);
     }
 
     #[test]
@@ -365,19 +385,14 @@ mod tests {
         assert!(order.is_ours(9, ms(start, 7000)));
     }
 
-    fn permutations(count: usize) -> Vec<Vec<usize>> {
-        if count == 0 {
-            return vec![Vec::new()];
-        }
-        permutations(count - 1)
-            .into_iter()
-            .flat_map(|shorter| {
-                (0..count).map(move |place| {
-                    let mut longer = shorter.clone();
-                    longer.insert(place, count - 1);
-                    longer
-                })
-            })
-            .collect()
+    #[test]
+    fn a_switch_that_is_done_leaves_one_that_is_not() {
+        let start = Instant::now();
+        let mut order = Order::default();
+        order.asked(2, APP, start);
+        order.asked(4, 9, ms(start, 10));
+        order.done(4, true, ms(start, 20));
+        assert!(order.is_ours(APP, ms(start, 5000)));
+        assert!(!order.is_ours(9, ms(start, 5000)));
     }
 }
