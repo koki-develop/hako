@@ -261,12 +261,23 @@ private func talksToWorker(_ hako: Hako) async throws {
 private func makesAnother(_ hako: Hako) async throws {
     try await BotsWindow.press("Bot を作成", in: hako)
     try await waitFocused("名前", hako)
+    for mode in [MacLook.Mode.dark, .light] {
+        try await Appearance.setMode(mode)
+        try await pause(.seconds(2), while: "the page follows the Mac")
+        try await shoot("closed-\(mode.rawValue)", hako)
+        try await click(try BotsWindow.buttonFrame(starting: "アイコン郵便ポスト", in: hako))
+        try await waitFocused("郵便ポスト", hako)
+        try await shoot("open-\(mode.rawValue)", hako)
+        try await Keyboard.press(.escape)
+        try await waitFocused("名前", hako)
+    }
     // The mark is the first that no Bot has, and the keyboard chooses another.
     try await click(try BotsWindow.buttonFrame(starting: "アイコン郵便ポスト", in: hako))
     try await waitFocused("郵便ポスト", hako)
     // The first key shows where the keyboard is.
     try await Keyboard.press(.right, times: 2)
     try await waitFocused("宝箱", hako)
+    try await shoot("keys-light", hako)
     try await Keyboard.press(.enter)
     try await waitFocused("名前", hako)
     try await waitButton("アイコン宝箱", hako)
@@ -380,4 +391,23 @@ func waitText(
 private func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
+}
+
+/// Prints a picture of the window of the Bots to the log.
+private func shoot(_ name: String, _ hako: Hako) async throws {
+    guard let window = BotsWindow.windows(of: hako).first else {
+        throw CheckFailure("the window of the Bots is not there for a picture")
+    }
+    let file = FileManager.default.temporaryDirectory.appending(path: "shot-\(UUID()).png")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Screen.shoot(window: window.id, to: file)
+    let text = try Data(contentsOf: file).base64EncodedString()
+    var start = text.startIndex
+    var number = 0
+    while start < text.endIndex {
+        let end = text.index(start, offsetBy: 4000, limitedBy: text.endIndex) ?? text.endIndex
+        say("SHOT \(name) \(number) \(text[start..<end])")
+        start = end
+        number += 1
+    }
 }
