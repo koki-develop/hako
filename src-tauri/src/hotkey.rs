@@ -215,10 +215,16 @@ pub struct OfItem {
 struct Asked {
     action: Action,
     in_use: Channel<InUse>,
-    /// Whether it was in the launcher, and not in a window of its own.
-    in_launcher: bool,
+    /// The label of the window it was in.
+    window: String,
     /// Is told once choosing ended.
     answer: Sender<Ended>,
+}
+
+impl Asked {
+    fn in_launcher(&self) -> bool {
+        self.window == launcher::WINDOW_LABEL
+    }
 }
 
 pub struct State {
@@ -267,6 +273,11 @@ pub fn listen(app: &AppHandle) {
 /// The same for the one of the launcher alone.
 pub fn listen_for_the_launcher(app: &AppHandle) {
     listen_for(app, |action| *action == Action::Launcher);
+}
+
+/// Has the one of the launcher do nothing until it is listened for again.
+pub fn rest_the_launcher(app: &AppHandle) {
+    listener(app).rest(&Action::Launcher);
 }
 
 fn listen_for(app: &AppHandle, wanted: impl Fn(&Action) -> bool) {
@@ -331,16 +342,15 @@ pub async fn choose_hotkey(
     let handle = app.clone();
     app.run_on_main_thread(move || {
         stop(&handle);
-        let in_launcher = window.label() == launcher::WINDOW_LABEL;
         let asked = Asked {
             action: action.clone(),
             in_use,
-            in_launcher,
+            window: window.label().to_owned(),
             answer,
         };
         // It may have lost the keyboard since it asked, and nothing would stop
         // it then.
-        let has_keyboard = if in_launcher {
+        let has_keyboard = if asked.in_launcher() {
             launcher::has_keyboard()
         } else {
             window.is_focused().unwrap_or(false)
@@ -458,7 +468,7 @@ pub fn on_launcher_hidden(app: &AppHandle) {
 }
 
 fn is_choosing_in_launcher(listener: &Listener<ThisMac, Action, Asked>) -> bool {
-    listener.asked().is_some_and(|asked| asked.in_launcher)
+    listener.asked().is_some_and(Asked::in_launcher)
 }
 
 /// The keys that open and close what can be done with an item of the launcher
@@ -540,6 +550,9 @@ fn answer(app: &AppHandle, asked: Asked, end: End<Action>) {
     let how = How::from(&end);
     if how == How::Refused {
         beep();
+    }
+    if how == How::Chosen && asked.action == Action::Launcher {
+        welcome::hotkey_chosen(app, &asked.window);
     }
     // A page that is gone waits for no answer.
     let _ = asked.answer.try_send(Ended {
