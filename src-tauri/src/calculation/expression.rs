@@ -80,8 +80,8 @@ const MOST_ROOT_DIGITS: f64 = 5.0;
 const SMALL_ROOT: f64 = 50.0;
 const SMALL_POWER: f64 = 10_000.0;
 
-/// How many parentheses may be in each other in a power with decimals, which has one
-/// for each decimal. A twelfth as Hako answers it, 0.08333333333, has eleven.
+/// How many parentheses may be in each other in a power with decimals, which has about
+/// one for each decimal. A twelfth as Hako answers it, 0.08333333333, has eleven.
 const DEEPEST_POWER: usize = 14;
 
 /// About the largest number, past what an answer has room for.
@@ -201,16 +201,19 @@ fn root(decimals: &str) -> Option<u32> {
     Some(under / shared)
 }
 
-/// `base` to a power with these digits, and about the digits it takes. Fend finds
-/// 2^1.234 as the 500th root of 2^617, which takes it a hundred times as long as the
-/// tenth roots in 2^1*(2^2*(2^3*(2^4)^0.1)^0.1)^0.1.
+/// `base` to a power with these digits, of which there is one or more after the point.
+/// Fend finds 3.14^3.333 as the 1000th root of 3.14^3333, which takes it sixty times as
+/// long as 3.14^3*(3.14^3*(3.14^3*3.14^0.3)^0.1)^0.1.
 fn by_tenth_roots(base: &Expression, whole: &str, decimals: &str) -> String {
+    let base = &base.text;
     let to = |digits: &str| match digits.trim_start_matches('0') {
         "" => "1".to_owned(),
-        digits => format!("{}^{digits}", base.text),
+        digits => format!("{base}^{digits}"),
     };
-    let mut roots = String::new();
-    for place in (0..decimals.len()).rev() {
+    let last = decimals.len() - 1;
+    // It has no answer where the base is below zero, as an even power alone would hide.
+    let mut roots = format!("*{base}^0.{}", &decimals[last..]);
+    for place in (0..last).rev() {
         roots = format!("*({}{roots})^0.1", to(&decimals[place..=place]));
     }
     format!("({}{roots})", to(whole))

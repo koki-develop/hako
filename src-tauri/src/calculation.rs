@@ -45,7 +45,7 @@ pub struct Answer {
 /// part of is on the main thread, which has everything else of Hako wait. Five years of
 /// interest by the day, (1+0.0105/365)^1825, take 14 ms (measured on Linux).
 const LONGEST_TIME: Duration =
-    // Without optimization, as in the tests, it all takes about thirty times as long.
+    // Without optimization, as in the tests, it all takes up to thirty times as long.
     Duration::from_millis(if cfg!(debug_assertions) { 2_400 } else { 80 });
 
 /// The bytes of the longest text read.
@@ -936,11 +936,16 @@ mod tests {
     #[test]
     fn has_no_answer_to_what_takes_too_long() {
         check_all(
-            &[
-                "1.05^(1/9973)",
-                "1.5^2.0000000000000001",
-                "1.05^(2+1/10^17)",
-            ],
+            &["1.05^(1/9973)+1.04^(1/9973)+1.03^(1/9973)"],
+            &Reading::Other,
+        );
+    }
+
+    // As the numbers of a computer have it, the first is 1.5^2 and the base of the second 0.
+    #[test]
+    fn has_no_answer_to_a_power_that_only_seems_to_have_one() {
+        check_all(
+            &["1.5^2.0000000000000001", "(10^20-3-10^20)^0.222"],
             &Reading::Other,
         );
     }
