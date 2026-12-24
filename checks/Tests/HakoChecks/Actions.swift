@@ -39,12 +39,13 @@ extension Checks {
 
                     // The start of what was typed, away from the caret.
                     let typed = CGRect(x: before.minX + 20, y: before.minY, width: 40, height: 60)
-                    let moved = try await Stillness.farthest(in: typed) {
+                    let moved = try await Stillness.film(of: typed) {
                         try await openAll(hako)
                         try await pause(.milliseconds(500), while: "the actions show")
                     }
                     try check(
-                        moved <= 24, "what was typed stays where it is (it changed by \(moved))")
+                        moved.farthest <= 24,
+                        "what was typed stays where it is (it changed by \(moved))")
                     say("ok: what was typed stays where it is (it changed by \(moved))")
 
                     let during = try body(of: hako)
