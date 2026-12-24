@@ -249,9 +249,15 @@ mod tests {
         }
     }
 
-    /// The first list, of as many windows. The user is in the first.
-    fn began(count: Id, at: Instant) -> Switching {
+    /// The flow has a list of as many windows, which nothing is done for yet. The user is in
+    /// the first.
+    fn pressed(count: Id, at: Instant) -> Switching {
         let mut now = Switching::default();
+        press(&mut now, count, at);
+        now
+    }
+
+    fn press(now: &mut Switching, count: Id, at: Instant) {
         let begin = || Begin {
             windows: (1..=count).map(window).collect(),
             in_front: Some(10),
@@ -265,10 +271,21 @@ mod tests {
         };
         assert_eq!(now.flow.press(TAB, begin, at), Pressed::Begins);
         assert_eq!(now.flow.heard(Heard::Opened, at), []);
-        now.hotkey = Hotkey::OPTION_TAB;
-        now.display = Some(DISPLAY);
-        now.page.begin();
+    }
+
+    fn begins(now: &mut Switching, at: Instant) -> Vec<Act> {
+        now.begins(Hotkey::OPTION_TAB, DISPLAY, (HashMap::new(), 0), at)
+    }
+
+    /// The first list, of as many windows. The user is in the first.
+    fn began(count: Id, at: Instant) -> Switching {
+        let mut now = pressed(count, at);
+        let _ = begins(&mut now, at);
         now
+    }
+
+    fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
     }
 
     fn panel(now: &Switching) -> Size {
@@ -310,7 +327,7 @@ mod tests {
         let at = Instant::now();
         let mut now = began(3, at);
         let mut what = now.flow.drawn(at);
-        what.extend(now.flow.time(at + Duration::from_millis(100), |_| true));
+        what.extend(now.flow.time(at + ms(100), |_| true));
         let acts = now.follow(what);
         assert_eq!(named(&acts), ["show", "ask what to take for 1"]);
         assert!(matches!(acts[0], Act::Show(Hotkey::OPTION_TAB)));
@@ -376,22 +393,124 @@ mod tests {
     #[test]
     fn a_window_is_drawn_with_the_icon_and_the_picture_there_is() {
         let at = Instant::now();
-        let mut now = began(2, at);
+        let mut now = pressed(2, at);
+        let _ = now.pictures.want(&[1, 2], at);
+        let _ = now.pictures.came(2, Some(vec![1]), at);
         let notes = Wanted {
             subject: Subject::File("/Notes.app".into()),
             changed: Changed::NEVER,
             look: icons::Look::default(),
         };
-        now.icons.insert(10, notes);
-        now.look = 4;
-        let _ = now.pictures.want(&[1, 2], at);
-        let _ = now.pictures.came(2, Some(vec![1]), at);
+        let icons = (HashMap::from([(10, notes)]), 4);
 
-        let drawn = drawn(&now.draw());
+        let drawn = drawn(&now.begins(Hotkey::OPTION_TAB, DISPLAY, icons, at));
         let tiles = &drawn["tiles"];
         assert_eq!(tiles[0]["icon"], "icon://localhost/%2FNotes%2Eapp?v=0.0.4");
         assert_eq!(tiles[1]["icon"], "");
         assert_eq!(tiles[0]["picture"], serde_json::Value::Null);
         assert_eq!(tiles[1]["picture"], "window://localhost/2?v=1");
+    }
+
+    #[test]
+    fn a_list_is_drawn_out_of_sight_with_the_other_hotkeys_at_rest() {
+        let at = Instant::now();
+        let mut now = pressed(3, at);
+        let acts = begins(&mut now, at);
+        let Size { width, height } = panel(&now);
+        assert_eq!(
+            named(&acts),
+            [
+                "take the keys".to_owned(),
+                "put out of sight".into(),
+                format!("place {width} x {height}"),
+                "draw".into()
+            ]
+        );
+        assert_eq!(drawn(&acts)["round"], 1);
+    }
+
+    #[test]
+    fn the_next_list_starts_with_the_pictures_of_the_windows_still_open() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        for id in [1, 2, 3] {
+            let _ = now.pictures.want(&[id], at);
+            let _ = now.pictures.came(id, Some(vec![1]), at);
+        }
+        let what = now.flow.left(at);
+        let _ = now.follow(what);
+
+        press(&mut now, 2, at + ms(1000));
+        let drawn = drawn(&begins(&mut now, at + ms(1000)));
+        assert_eq!(drawn["round"], 2);
+        assert_eq!(drawn["tiles"][0]["picture"], "window://localhost/1?v=1");
+        assert!(now.pictures.of(3).is_none());
+    }
+
+    #[test]
+    fn the_list_shows_as_it_comes_when_the_page_does_not_draw() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let (before, by) = (at + ms(1999), at + ms(2000));
+        let open = || vec![1, 2, 3];
+        assert!(!now.is_late(before));
+        assert_eq!(now.time(before, |_| false, open), []);
+        assert!(now.is_late(by));
+        assert_eq!(now.time(by, |_| false, open), [Do::Show]);
+        assert!(!now.is_late(by));
+    }
+
+    #[test]
+    fn a_window_that_closes_leaves_the_list_within_half_a_second() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let _ = now.pictures.want(&[2], at);
+        let _ = now.pictures.came(2, Some(vec![1]), at);
+        let _ = now.drawn(at);
+        let _ = now.time(at + ms(100), |_| false, || unreachable!());
+
+        assert_eq!(now.wakes_at(at), Some(at + ms(500)));
+        let what = now.time(at + ms(500), |_| false, || vec![1, 3]);
+        assert_eq!(what, [Do::Draw(3)]);
+        assert!(now.pictures.of(2).is_none());
+        assert_eq!(now.wakes_at(at + ms(500)), Some(at + ms(1000)));
+    }
+
+    #[test]
+    fn hako_comes_back_as_soon_as_something_is_to_be_done() {
+        let at = Instant::now();
+        let mut now = began(3, at);
+        let _ = now.drawn(at);
+        // The list shows.
+        let shows = at + ms(100);
+        assert_eq!(now.wakes_at(at), Some(shows));
+        let open = || vec![1, 2, 3];
+        assert_eq!(now.time(shows, |_| false, open), [Do::Show]);
+        // The third picture is taken, as the first two do not come.
+        let _ = now.pictures.want(&[1, 2, 3], shows);
+        let late = at + ms(5000);
+        let _ = now.time(late, |_| false, open);
+        assert_eq!(now.wakes_at(late), Some(shows + ms(5000)));
+    }
+
+    #[test]
+    fn nothing_is_waited_for_once_the_list_is_over() {
+        let at = Instant::now();
+        let mut now = began(9, at);
+        let _ = now.pictures.want(&[1, 2, 3], at);
+        assert!(now.wakes_at(at).is_some());
+        let what = now.flow.left(at);
+        let _ = now.follow(what);
+        assert_eq!(now.wakes_at(at), None);
+    }
+
+    #[test]
+    fn pictures_are_as_large_as_the_display_draws_them() {
+        let at = Instant::now();
+        let now = began(3, at);
+        let Size { width, height } = now.flow.list().unwrap().layout.tiles[1].picture;
+        let pixels = (2.0 * width, 2.0 * height);
+        let of_two = now.pixels(&[2]);
+        assert_eq!(of_two, [(2, (pixels.0 as usize, pixels.1 as usize))]);
     }
 }
