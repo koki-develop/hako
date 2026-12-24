@@ -630,6 +630,7 @@ button.line:hover {
 
 .scroller {
   overflow: auto;
+  scrollbar-width: thin;
 }
 
 .scroller[data-from="end"] {
