@@ -501,6 +501,12 @@ th {
   font-size: 13px;
 }
 
+/* What is opened shows above the box to write in. */
+.steps,
+.steps li {
+  scroll-margin: 64px 0 var(--covered);
+}
+
 .answer + .steps {
   margin-top: 2px;
 }
