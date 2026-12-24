@@ -3,7 +3,7 @@ import ApplicationServices
 import Foundation
 
 /// The notices that macOS shows, and what it asks about them.
-public enum NoticeCenter {
+public enum NoticeTry {
     private static func app() -> AXUIElement? {
         NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.apple.notificationcenterui"

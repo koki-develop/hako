@@ -4,7 +4,7 @@ import HakoDriver
 import Testing
 
 extension Checks {
-    @Suite struct BotNotices {
+    @Suite struct BotNoticesTry {
         @Test func tries() async throws {
             let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
             let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
@@ -94,13 +94,13 @@ extension Checks {
                     await look("after the second was sent")
                 }
                 await step("allow") {
-                    if let frame = NoticeCenter.frame(saying: "Hako") {
+                    if let frame = NoticeTry.frame(saying: "Hako") {
                         try await Pointer.move(to: CGPoint(x: frame.midX, y: frame.midY))
                         try await Task.sleep(for: .seconds(1))
                         await look("with the pointer over it")
                     }
-                    say("allow: \(NoticeCenter.act("Name:Allow\n", on: "Hako"))")
-                    say("close: \(NoticeCenter.act("Name:Close\n", on: "start_hca"))")
+                    say("allow: \(NoticeTry.act("Name:Allow\n", on: "Hako"))")
+                    say("close: \(NoticeTry.act("Name:Close\n", on: "start_hca"))")
                     try await Task.sleep(for: .seconds(2))
                     await look("after allowing")
                     settings("after allowing")
@@ -152,7 +152,7 @@ extension Checks {
                     _ = NSRunningApplication(processIdentifier: hako.pid)?.terminate()
                     try await Task.sleep(for: .seconds(3))
                     await look("the notification center after Hako quit")
-                    say("press: \(NoticeCenter.act("AXPress", on: "カバレッジは"))")
+                    say("press: \(NoticeTry.act("AXPress", on: "カバレッジは"))")
                     for _ in 0..<60 {
                         let there = ScreenWindow.onScreen().filter { $0.owner.contains("ako") }
                         say("windows: \(there.map { "\($0.title) \($0.layer)" })")
@@ -199,7 +199,7 @@ private func step(_ name: String, _ body: () async throws -> Void) async {
 }
 
 private func look(_ what: String) async {
-    say("=== \(what)\n\(NoticeCenter.dump())")
+    say("=== \(what)\n\(NoticeTry.dump())")
     let name = what.replacingOccurrences(of: " ", with: "-")
     let file = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
     let small = file.deletingPathExtension().appendingPathExtension("jpg")
@@ -219,7 +219,7 @@ private func look(_ what: String) async {
 private func waitNotice() async throws {
     do {
         try await wait(for: "there is a notice", timeout: .seconds(20)) {
-            NoticeCenter.says("カバレッジは")
+            NoticeTry.says("カバレッジは")
         }
     } catch {
         await look("no notice \(Int(Date.now.timeIntervalSince1970) % 10000)")
@@ -252,7 +252,7 @@ private func sendAndLeave(_ text: String, _ hako: Hako, to other: String? = nil)
 
 /// Presses the notice, and says what shows from then on.
 private func press(_ hako: Hako) async throws {
-    let frame = NoticeCenter.frame(saying: "カバレッジは")
+    let frame = NoticeTry.frame(saying: "カバレッジは")
     say("the notice is at \(String(describing: frame))")
     guard let frame else { throw CheckFailure("no notice") }
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
