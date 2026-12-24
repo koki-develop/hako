@@ -13,7 +13,7 @@ type QuestionProps = {
 
 // Asks over the whole window before something is deleted, and has the keyboard until
 // it is answered. No button has it at first, so that a Return that was meant for
-// something else deletes nothing.
+// something else deletes nothing. The style is that of the page.
 export function Question({ fact, question, action, onAct, onCancel }: QuestionProps) {
   const box = useRef<HTMLDivElement>(null);
   const factId = useId();
@@ -28,17 +28,21 @@ export function Question({ fact, question, action, onAct, onCancel }: QuestionPr
   }, []);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === "Escape") onCancel();
-    if (event.key !== "Tab") return;
+    if (event.key !== "Escape" && event.key !== "Tab") return;
+    // The page can have Escape do something else.
     event.preventDefault();
+    if (event.key === "Escape") {
+      if (!event.repeat) onCancel();
+      return;
+    }
     const buttons = [...box.current!.querySelectorAll("button")];
     if (event.shiftKey) buttons.reverse();
     const at = buttons.findIndex((button) => button === document.activeElement);
     buttons[(at + 1) % buttons.length].focus();
   });
   useEffect(() => {
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
   return createPortal(

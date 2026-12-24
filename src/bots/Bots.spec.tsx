@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { named } from "./asks";
 import type {
   Begin,
   Change,
@@ -31,6 +32,7 @@ const row = (id: string, name: string, more: Partial<Row> = {}): Row => ({
   says: "",
   unread: false,
   atWork: false,
+  workers: false,
   ...more,
 });
 const answer = (id: string, text: string): Item => ({
@@ -53,6 +55,7 @@ const scrollIntoView = vi.fn();
 let begin: Begin;
 let kept: Record<string, Item[]>;
 let takes: boolean | Promise<boolean>;
+let opens: Promise<void> | undefined;
 let earlier: Item[][];
 let news: Channel<News>;
 // What Rust finds for what is typed after a slash, and when.
@@ -67,12 +70,14 @@ beforeEach(() => {
   begin = {
     rows: [row("a", "Hako"), row("b", "ghasec")],
     open: "a",
+    nextMark: 2,
     drafts: {},
     choosings: {},
     returned: {},
   };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
   takes = true;
+  opens = undefined;
   outputs = {};
   earlier = [];
   commands = () => [];
@@ -97,11 +102,19 @@ beforeEach(() => {
       news = (args as { news: Channel<News> }).news;
       return begin;
     }
-    if (command === "open_bot") tell(id, "opened", kept[id]);
+    if (command === "open_bot") {
+      const tells = () => tell(id, "opened", kept[id]);
+      return opens ? opens.then(tells) : tells();
+    }
     if (command === "say_to_bot") return takes;
     if (command === "commands_of_bot") {
       const { typed, first } = args as { typed: string; first: boolean };
       return commands(typed, first);
+    }
+    if (command === "make_bot") {
+      const { name, mark } = args as { name: string; mark: number };
+      kept.c = [];
+      return name === "\u200b" ? null : row("c", name, { mark });
     }
     if (command === "output_of_step") return outputs[(args as { step: string }).step] ?? null;
     if (command === "earlier_with_bot") return earlier.shift() ?? [];
@@ -170,7 +183,7 @@ function lines(): string[] {
 }
 
 function box(name = "Hako"): HTMLElement {
-  return screen.getByRole("textbox", { name: `${name} にメッセージ` });
+  return screen.getByRole("textbox", { name: `${named(name)}にメッセージ` });
 }
 
 async function write(text: string) {
@@ -828,8 +841,12 @@ test("opens what was done, and what came out of it", async () => {
   expect(screen.queryByRole("button", { name: /a\.md|sleep/ })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /^tray\.rsを編集しました/ }));
+  scrollIntoView.mockClear();
   fireEvent.click(screen.getByRole("button", { name: /^cargo test/ }));
   await settle();
+  // Out from behind the box to write in.
+  const shown = scrollIntoView.mock.contexts.map((it) => (it as Element).textContent);
+  expect(shown).toEqual([expect.stringMatching(/^tray/), expect.stringMatching(/ok\n$/)]);
   expect(said()[1]).toBe("tray.rsを編集しました +1 −1 3−a3+b");
   fireEvent.click(screen.getByRole("button", { name: "出力をコピー" }));
   expect(calls[calls.length - 1]).toMatchObject({
@@ -1353,6 +1370,237 @@ function question(question: string) {
   return { question, several: false, options: [{ label: "青", description: null }] };
 }
 
+const nameField = () => screen.getByRole<HTMLInputElement>("textbox", { name: "名前" });
+const plus = () => screen.getByRole("button", { name: "Bot を作る", pressed: false });
+
+test("makes a Bot, and goes to it", async () => {
+  await start();
+  fireEvent.click(plus());
+  expect(screen.queryByRole("button", { current: true })).toBeNull();
+  expect(document.activeElement).toBe(nameField());
+  await settle();
+  expect(callsOf("bots_in_front").pop()).toEqual({ inFront: false });
+  const form = nameField().form!;
+  const submit = form.querySelector("button")!;
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(nameField(), { target: { value: "調べもの" } });
+  const task = screen.getByRole("textbox", { name: "任せること" });
+  fireEvent.change(task, { target: { value: "比べる。\n短く。" } });
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  await settle();
+  expect(callsOf("make_bot")).toEqual([{ name: "調べもの", mark: 2, task: "比べる。\n短く。" }]);
+  expect(callsOf("open_bot").pop()).toEqual({ id: "c" });
+  expect(document.activeElement).toBe(box("調べもの"));
+  expect(callsOf("bots_in_front").pop()).toEqual({ inFront: true });
+});
+
+test("goes back with Escape or to another Bot, and makes nothing", async () => {
+  await start();
+  await write("書きかけ");
+  fireEvent.click(plus());
+  fireEvent.keyDown(nameField(), { key: "Escape", isComposing: true });
+  fireEvent.keyDown(nameField(), { key: "Escape", repeat: true });
+  expect(nameField()).toBeTruthy();
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  await settle();
+  expect(lines()).toEqual(["書きかけ"]);
+  expect(callsOf("stop_bot")).toEqual([]);
+  fireEvent.click(plus());
+  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  await settle();
+  expect(box("ghasec")).toBeTruthy();
+  expect(callsOf("make_bot")).toEqual([]);
+});
+
+test("has only the place to make a Bot when there is none", async () => {
+  begin.rows = [];
+  begin.open = null;
+  await start();
+  expect(callsOf("window_ready")).toHaveLength(1);
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  expect(nameField()).toBeTruthy();
+});
+
+test("stays when there is nothing to see in the name", async () => {
+  await start();
+  fireEvent.click(plus());
+  fireEvent.change(nameField(), { target: { value: "\u200b" } });
+  fireEvent.submit(nameField().form!);
+  await settle();
+  expect(nameField().value).toBe("\u200b");
+});
+
+test("cuts a long name, but not in the middle of a conversion", async () => {
+  await start();
+  fireEvent.click(plus());
+  const long = "あ".repeat(50);
+  fireEvent.compositionStart(nameField());
+  fireEvent.input(nameField(), { target: { value: long } });
+  expect(nameField().value).toBe(long);
+  fireEvent.compositionEnd(nameField());
+  expect(nameField().value).toBe("あ".repeat(40));
+  fireEvent.input(nameField(), { target: { value: long } });
+  expect(nameField().value).toBe("あ".repeat(40));
+});
+
+async function menuOf(name: RegExp, item: string) {
+  fireEvent.contextMenu(screen.getByRole("button", { name }), { button: 2 });
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+  await settle();
+}
+
+async function gone(bot: string) {
+  news.onmessage({ bot, type: "gone" });
+  await settle();
+}
+
+const dialog = () => screen.queryByRole("alertdialog");
+
+test("asks before it deletes a Bot, and opens the one below or above", async () => {
+  begin.rows = [row("a", "Hako"), row("b", "ghasec", { workers: true }), row("d", "ブログ")];
+  begin.open = "b";
+  kept.d = [];
+  await start();
+  await menuOf(/ghasec/, "削除…");
+  expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
+  expect(dialog()!.textContent).toContain("動いているワーカーも止まります。");
+  // Return is for no button, and Escape does not stop the Bot too.
+  expect(document.activeElement).toBe(dialog());
+  fireEvent.keyDown(dialog()!, { key: "Escape" });
+  await settle();
+  expect(dialog()).toBeNull();
+  expect(callsOf("stop_bot")).toEqual([]);
+  expect(document.activeElement).toBe(box("ghasec"));
+
+  await menuOf(/ghasec/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await settle();
+  expect(callsOf("delete_bot")).toEqual([{ id: "b" }]);
+  await gone("b");
+  expect(box("ブログ")).toBeTruthy();
+  expect(document.activeElement).toBe(box("ブログ"));
+
+  await menuOf(/ブログ/, "削除…");
+  expect(dialog()!.textContent).not.toContain("ワーカー");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await gone("d");
+  expect(box("Hako")).toBeTruthy();
+});
+
+test("deletes several, and keeps the question, while the next one is not there yet", async () => {
+  begin.rows = [row("a", "Hako"), row("b", "ghasec"), row("d", "ブログ")];
+  kept.d = [];
+  await start();
+  let there = () => {};
+  opens = new Promise((resolve) => (there = resolve));
+  await menuOf(/Hako/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  expect(screen.queryByText("Hako")).toBeNull();
+  await menuOf(/ghasec/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await menuOf(/ブログ/, "削除…");
+  there();
+  await settle();
+  expect(callsOf("delete_bot")).toEqual([{ id: "a" }, { id: "b" }]);
+  expect(document.activeElement).toBe(dialog());
+  fireEvent.keyDown(dialog()!, { key: "Escape" });
+  await gone("a");
+  await gone("b");
+  expect(box("ブログ")).toBeTruthy();
+});
+
+test("goes to the next Bot from the place to make one when the open one is deleted", async () => {
+  await start();
+  fireEvent.click(plus());
+  await menuOf(/Hako/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await gone("a");
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  await settle();
+  expect(box("ghasec")).toBeTruthy();
+});
+
+test("has only the place to make a Bot once the last one is deleted", async () => {
+  begin.rows = [row("a", "Hako")];
+  await start();
+  await menuOf(/Hako/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await gone("a");
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  expect(document.activeElement).toBe(nameField());
+  // It could not be deleted.
+  news.onmessage({ bot: "a", type: "row", value: row("a", "Hako") });
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Hako" }));
+  await settle();
+  expect(box()).toBeTruthy();
+});
+
+test("leaves what is open when another Bot is deleted, which can come back", async () => {
+  await start();
+  await write("途中");
+  await menuOf(/ghasec/, "削除…");
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await gone("b");
+  expect(lines()).toEqual(["途中"]);
+  expect(screen.queryByText("ghasec")).toBeNull();
+  news.onmessage({ bot: "0", type: "row", value: row("0", "前") });
+  await settle();
+  const names = [...document.querySelectorAll(".bot strong")].map((name) => name.textContent);
+  expect(names).toEqual(["前", "Hako"]);
+});
+
+async function rename(name: string) {
+  fireEvent.contextMenu(screen.getByRole("button", { name }), { button: 2 });
+  fireEvent.click(screen.getByRole("menuitem", { name: "名前を変える" }));
+  await settle();
+}
+
+test("gives a Bot another name", async () => {
+  await start();
+  await rename("Hako");
+  expect(document.activeElement).toBe(nameField());
+  fireEvent.change(nameField(), { target: { value: "箱" } });
+  fireEvent.keyDown(nameField(), { key: "Enter", keyCode: 229 });
+  fireEvent.keyDown(nameField(), { key: "Enter" });
+  await settle();
+  expect(callsOf("rename_bot")).toEqual([{ id: "a", name: "箱" }]);
+  expect(box("箱")).toBeTruthy();
+  // As Rust has it in the end.
+  news.onmessage({ bot: "a", type: "row", value: row("a", "箱2") });
+  await settle();
+  expect(screen.getByRole("button", { name: "箱2" })).toBeTruthy();
+});
+
+test("opens the menu of a Bot with the keyboard too", async () => {
+  await start();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await settle();
+  expect(document.activeElement).toBe(nameField());
+});
+
+test("leaves the name with Escape, and takes it with a press elsewhere", async () => {
+  await start();
+  fireEvent.doubleClick(screen.getByText("ghasec"));
+  await settle();
+  fireEvent.change(nameField(), { target: { value: "x" } });
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  await settle();
+  expect(callsOf("rename_bot")).toEqual([]);
+  expect(callsOf("stop_bot")).toEqual([]);
+  expect(document.activeElement).toBe(box());
+
+  fireEvent.doubleClick(screen.getByText("ghasec"));
+  await settle();
+  fireEvent.change(nameField(), { target: { value: "" } });
+  fireEvent.mouseDown(screen.getByRole("complementary"));
+  await settle();
+  expect(callsOf("rename_bot")).toEqual([{ id: "b", name: "" }]);
+  expect(screen.getByText("ghasec")).toBeTruthy();
+});
+
 const DEV: Command = { name: "dev-flow", description: "開発の流れ", hint: null };
 const NOTE: Command = { name: "release-note", description: "下書きを書く", hint: "[バージョン]" };
 const CLEAR: Command = { name: "clear", description: "会話を最初からやり直す", hint: null };
@@ -1572,9 +1820,22 @@ test("leaves the list alone during a conversion", async () => {
   await press("Escape", { isComposing: true });
   await put("dev");
   expect(offered()).toEqual(["[/dev-flow]", "/release-note", "/clear"]);
+  // Nor is anything picked with a click.
+  fireEvent.click(screen.getAllByRole("option")[1]);
+  expect(written()).toEqual(["/dev"]);
   fireEvent.compositionEnd(editable);
   await settle();
   expect(offered()).toEqual(["[/dev-flow]"]);
+});
+
+test("sends what is written as it is with the button", async () => {
+  commands = findByName;
+  await start();
+  await put("/dev");
+  fireEvent.click(send());
+  await settle();
+  expect(callsOf("say_to_bot")).toEqual([{ id: "a", text: "/dev", answers: false }]);
+  expect(offered()).toEqual([]);
 });
 
 test("does not open for a draft that was there", async () => {
@@ -1603,6 +1864,11 @@ test("says what to write after what the text starts with, until something is", a
   expect(wants()?.textContent).toBe("/release-note [バージョン]");
   await put("0");
   expect(wants()).toBeNull();
+  await press("a", { ctrlKey: true });
+  await put("/release-note ");
+  expect(written()).toEqual(["/release-note "]);
+  expect(wants()).toBeNull();
+  await put("0");
   await put(" /rel");
   await press("Enter");
   expect(written()).toEqual(["/release-note 0 /release-note "]);

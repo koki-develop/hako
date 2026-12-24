@@ -1,7 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import type { Output } from "./backend";
-import { Line } from "./Line";
+import { Line, useInSight } from "./Line";
 import {
   closedOne,
   counts,
@@ -28,8 +28,10 @@ type StepsProps = {
 export function Steps({ steps, opened, onOpened, onOpen }: StepsProps) {
   const isAlone = steps.length === 1;
   const isListed = isOpen(opened, steps);
+  const place = useRef<HTMLDivElement>(null);
+  useInSight(place, isListed);
   return (
-    <div className="steps">
+    <div className="steps" ref={place}>
       {!isAlone && (
         <Line
           words={title(steps)}
@@ -77,6 +79,7 @@ function OneStep({ step, all, output, onOpen, onClose }: OneStepProps) {
     const code = item.current!.querySelector("code");
     if (isOpen && code) setIsWhole(code.scrollWidth <= code.clientWidth);
   }, [isOpen]);
+  useInSight(item, isOpen, !isWhole);
 
   const command = tool.type === "run" ? tool.command.trim() : null;
   const said = command !== null && (!isWhole || command.includes("\n")) ? command : null;

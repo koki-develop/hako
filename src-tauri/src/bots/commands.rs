@@ -49,7 +49,7 @@ pub struct Commands {
 }
 
 /// What the box shows of one.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Offer {
     /// What goes into the box after the `/`.
     pub name: String,
@@ -107,10 +107,26 @@ impl Commands {
         let entries = if first {
             self.find_first(&typed, &letters)
         } else {
-            let fits = |entry: &&Entry| entry.can_be_inside() && entry.starts_with(&letters);
-            self.own.iter().filter(fits).collect()
+            self.find_inside(&letters)
         };
         entries.into_iter().map(|entry| &entry.offer).collect()
+    }
+
+    fn find_inside(&self, letters: &[char]) -> Vec<&Entry> {
+        let (mut found, mut by_part) = (Vec::new(), Vec::new());
+        // Claude does not find a prompt of an MCP server there, which has a space in it.
+        for entry in self.own.iter().filter(|own| !own.offer.name.contains(' ')) {
+            let [name] = &entry.name;
+            // What is before a colon is the plugin or the folder that it is in.
+            let mut parts = name.match_indices(':').map(|(at, _)| &name[at + 1..]);
+            if starts_with(name, letters) {
+                found.push(entry);
+            } else if parts.any(|part| starts_with(part, letters)) {
+                by_part.push(entry);
+            }
+        }
+        found.extend(by_part);
+        found
     }
 
     fn find_first(&self, typed: &str, letters: &[char]) -> Vec<&Entry> {
@@ -176,19 +192,6 @@ impl Entry {
             is_said_in(&self.description, typed).then_some(Fit::Description)
         }
     }
-
-    /// Whether Claude finds it by its name inside a text. A prompt of an MCP server has a
-    /// space in it.
-    fn can_be_inside(&self) -> bool {
-        !self.offer.name.contains(' ')
-    }
-
-    /// Whether the name starts so, or the part of it after the plugin or the folder.
-    fn starts_with(&self, typed: &[char]) -> bool {
-        let [name] = &self.name;
-        let last = name.rsplit_once(':').map(|(_, last)| last);
-        starts_with(name, typed) || last.is_some_and(|last| starts_with(last, typed))
-    }
 }
 
 /// What Hako shows after the name: what it is for, and not where it is from.
@@ -217,7 +220,11 @@ fn is_in_full(name: &str, typed: &[char]) -> bool {
 /// Whether it is in a description: anywhere in Japanese, which has no spaces, and only at
 /// the start of a word in English, where two letters are in almost any text.
 fn is_said_in(description: &str, typed: &[char]) -> bool {
-    let is_english = typed.first().is_some_and(char::is_ascii);
+    // Such as the second slash of a `//`.
+    if !typed.first().is_some_and(|first| first.is_alphanumeric()) {
+        return false;
+    }
+    let is_english = typed[0].is_ascii();
     let mut before = None;
     description.char_indices().any(|(start, letter)| {
         let inside = before
@@ -316,7 +323,9 @@ mod tests {
         ] {
             assert_eq!(names(&commands, typed, true)[0], expected, "{typed}");
         }
-        assert!(names(&commands, "Users/a", true).is_empty());
+        for typed in ["Users/a", "/"] {
+            assert!(names(&commands, typed, true).is_empty(), "{typed}");
+        }
     }
 
     #[test]
@@ -352,20 +361,23 @@ mod tests {
     fn finds_only_those_of_the_user_by_the_start_of_their_names_inside_a_text() {
         let commands = with(json!([
             {"name": "dev-flow", "description": "var"},
+            {"name": "a:dev:deep"},
             {"name": "front:dev"},
             {"name": "visual-explainer"},
             {"name": "srv:dev (MCP)"},
         ]));
         for (typed, expected) in [
-            ("dev", &["dev-flow", "front:dev"][..]),
-            ("ＤＥＶ", &["dev-flow", "front:dev"]),
+            ("dev", &["dev-flow", "a:dev:deep", "front:dev"][..]),
+            ("ＤＥＶ", &["dev-flow", "a:dev:deep", "front:dev"]),
             ("front:d", &["front:dev"]),
+            ("deep", &["a:dev:deep"]),
             ("var", &[]),
             ("flow", &[]),
             ("clear", &[]),
             (
                 "",
                 &[
+                    "a:dev:deep",
                     "dev-flow",
                     "explain",
                     "front:dev",

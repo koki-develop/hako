@@ -31,12 +31,22 @@ pub enum Rank {
     /// With the apps. Found by letters that are not next to each other too.
     #[default]
     First,
+    /// With the apps too, but found only by words that are in a name just as they were
+    /// typed. For an item with all its names in one, which almost any letters would find.
+    AsTyped,
     /// After those, for the many items inside something of the first rank. Found
     /// only by words that are in a name just as they were typed, or it would come
     /// for almost any letters.
     Inside,
     /// The same, after the other ones inside: for a crowd that would bury them.
     FarInside,
+}
+
+impl Rank {
+    /// Whether the item is inside something that is listed too.
+    pub fn is_inside(self) -> bool {
+        matches!(self, Rank::Inside | Rank::FarInside)
+    }
 }
 
 /// Where an item found comes, by its rank and what found it. The ones above all
@@ -233,6 +243,7 @@ impl Words {
     fn find(&mut self, item: &impl Searchable, used: bool) -> Option<(Tier, Best)> {
         let (as_it_is, tier, by_word) = match item.rank() {
             Rank::First => (false, Tier::First, Tier::ByWord),
+            Rank::AsTyped => (true, Tier::First, Tier::ByWord),
             Rank::Inside => (true, Tier::Inside, Tier::ByWord),
             Rank::FarInside => (true, Tier::FarInside, Tier::FarByWord),
         };
@@ -245,7 +256,11 @@ impl Words {
                 Some(Best {
                     score: self.letters.score(letters, &mut self.matcher)?,
                     in_full: key.to_lowercase() == self.typed,
-                    length: Reverse(key.chars().count()),
+                    // Many names in one, whose length says nothing.
+                    length: Reverse(match item.rank() {
+                        Rank::AsTyped => 0,
+                        _ => key.chars().count(),
+                    }),
                 })
             })
             .max();
@@ -740,6 +755,20 @@ mod tests {
             names(&items, "ズーム"),
             ["ズの字とームの字", "ズーム", "ズーム機能", "拡大", "虫眼鏡"]
         );
+    }
+
+    #[test]
+    fn puts_what_is_found_as_typed_with_the_first_ones() {
+        let items = [
+            item("Night Owl", &[]),
+            ranked(Rank::Inside, "Right Click", &[]),
+            ranked(Rank::AsTyped, "Right Half", &[]),
+        ];
+        assert_eq!(names(&items, "right"), ["Right Half", "Right Click"]);
+        // Its letters are in it, but not as a word.
+        assert_eq!(names(&items, "ight owl"), ["Night Owl"]);
+        assert!(names(&items, "rgt").is_empty());
+        assert_eq!(names(&items, "half right"), ["Right Half"]);
     }
 
     #[test]

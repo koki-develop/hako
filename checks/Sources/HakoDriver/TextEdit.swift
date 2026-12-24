@@ -92,7 +92,8 @@ public enum TextEdit {
     }
 
     /// Moves the window of the document there, and makes it as large.
-    public static func place(_ frame: CGRect) throws {
+    public static func place(_ frame: CGRect) async throws {
+        try await HakoDriver.wait(for: "TextEdit has a window") { (try? Self.window()) != nil }
         let window = try window()
         var origin = frame.origin
         var size = frame.size
@@ -127,9 +128,7 @@ public enum TextEdit {
     }
 
     private static func app() -> AXUIElement? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-            .first { !$0.isTerminated }
-            .map { AXUIElementCreateApplication($0.processIdentifier) }
+        process().map(AXUIElementCreateApplication)
     }
 
     private static func window() throws -> AXUIElement {

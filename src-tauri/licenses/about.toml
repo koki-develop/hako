@@ -37,13 +37,17 @@ private = { ignore = true }
 # version of the crate, the entry stops working and `bun run licenses` stops
 # again.
 
-# No text in the crate. Its repository has one, which cargo-about downloads
-# from the commit the crate was published from.
+# No text in the crate. alloc-no-stdlib, which it always depends on, is of the
+# same repository and comes with the text, in the folder beside it. The path
+# names the version of both, so that the build stops in CI when either changes
+# (elsewhere cargo may still have the folders of the old ones): read the LICENSE
+# of the new alloc-no-stdlib, and write the new versions here, and the checksum
+# if the text is another.
 [alloc-stdlib.clarify]
 license = "BSD-3-Clause"
 
-[[alloc-stdlib.clarify.git]]
-path = "LICENSE"
+[[alloc-stdlib.clarify.files]]
+path = "../alloc-stdlib-0.3.0/../alloc-no-stdlib-3.0.0/LICENSE"
 checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
 
 # Under BSD-3-Clause or MIT, and comes with the text of the first only.
