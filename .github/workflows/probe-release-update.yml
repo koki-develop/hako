@@ -18,7 +18,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  evidence:
+    permissions:
+      actions: read # for what a check that failed left
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Show what the check left
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51530336503 -R "$GITHUB_REPOSITORY" -n check-evidence-3 -D evidence
+          find evidence -type f
+          find evidence -name 'windows*' -exec cat {} +
+          find evidence -name 'screen*.png' -exec base64 -w 200 {} + | sed '1i --- png' | sed '$a --- png end'
+
   update:
+    if: false
     permissions:
       actions: read # for the apps of other runs
     runs-on: xcode-27
