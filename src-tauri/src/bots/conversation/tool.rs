@@ -50,7 +50,8 @@ pub enum Outcome {
 }
 
 /// What came out of a tool.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Output {
     Text(String),
     /// What an edit changed.
@@ -81,7 +82,7 @@ impl Output {
 }
 
 /// Lines of a file that changed, with some around them.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Hunk {
     /// The numbers of its first line, before and after.
@@ -94,6 +95,14 @@ pub struct Hunk {
 
 /// The tool that asks the user.
 pub const QUESTION: &str = "AskUserQuestion";
+
+/// Whether nothing is said of a `tool_use`: the window shows the workers and the plans
+/// in ways of their own.
+pub fn is_quiet(name: &str, call: &Block) -> bool {
+    let is_plan = |path: &str| path.contains("/.claude/plans/");
+    hako_runner::is_tool(name)
+        || matches!(tool(name, call), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
+}
 
 #[derive(Deserialize)]
 struct Input {

@@ -18,14 +18,24 @@ export function workOf({ items, writing }: Talk, atWork: boolean): Work | null {
     const { id, at: since, what } = items[at];
     if (what.type === "said") break;
     if (what.type === "step" && what.end === null) {
-      return { id, since: time(since), tool: what.tool, asked: false };
+      return { id, since: time(since), tool: known(what.tool, items.slice(0, at)), asked: false };
     }
   }
   const since = last?.what.type === "step" ? (last.what.end?.at ?? null) : (last?.at ?? null);
   return { id: `after-${last?.id ?? ""}`, since: time(since), tool: null, asked };
 }
 
-function time(at: string | null): number | null {
+// Claude Code writes over a file only once Claude has read it.
+function known(tool: Tool, before: Item[]): Tool {
+  if (tool.type !== "write") return tool;
+  const { path } = tool;
+  const isThere = before.some(({ what }) => {
+    return what.type === "step" && "path" in what.tool && what.tool.path === path;
+  });
+  return isThere ? { type: "edit", path } : tool;
+}
+
+export function time(at: string | null): number | null {
   const read = at === null ? NaN : Date.parse(at);
   return Number.isNaN(read) ? null : read;
 }
@@ -65,11 +75,11 @@ export function saying(tool: Tool): { code: string; rest: string } {
   }
 }
 
-function fileName(path: string): string {
+export function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-function siteOf(address: string): string {
+export function siteOf(address: string): string {
   try {
     return new URL(address).hostname;
   } catch {

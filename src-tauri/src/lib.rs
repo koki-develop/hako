@@ -202,9 +202,11 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::earlier_with_bot,
             #[cfg(feature = "bots")]
+            bots::screen::output_of_step,
+            #[cfg(feature = "bots")]
             bots::screen::keep_draft,
             #[cfg(feature = "bots")]
-            bots::screen::copy_code,
+            bots::screen::copy_from_bot,
             #[cfg(feature = "bots")]
             bots::screen::open_link,
         ])

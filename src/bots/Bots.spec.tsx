@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Begin, Change, Item, News, Row, State } from "./backend";
+import type { Begin, Change, Item, News, Output, Row, State, Tool } from "./backend";
 import { Bots } from "./Bots";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -23,7 +23,14 @@ const answer = (id: string, text: string): Item => ({
   what: { type: "answer", text, cut: false },
 });
 
+const step = (id: string, tool: Tool, end: object | null = {}): Item => {
+  const done = { at: null, outcome: "done", created: false, added: 0, removed: 0, output: true };
+  const what = { type: "step", tool, end: end && { ...done, ...end } };
+  return { id, at: null, what: what as Item["what"] };
+};
+
 let calls: Call[];
+let outputs: Record<string, Output>;
 let begin: Begin;
 let kept: Record<string, Item[]>;
 let takes: boolean | Promise<boolean>;
@@ -35,6 +42,7 @@ beforeEach(() => {
   begin = { rows: [row("a", "Hako"), row("b", "ghasec")], open: "a", drafts: {} };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
   takes = true;
+  outputs = {};
   earlier = [];
   vi.stubGlobal(
     "ResizeObserver",
@@ -59,6 +67,7 @@ beforeEach(() => {
     }
     if (command === "open_bot") tell(id, "opened", kept[id]);
     if (command === "say_to_bot") return takes;
+    if (command === "output_of_step") return outputs[(args as { step: string }).step] ?? null;
     if (command === "earlier_with_bot") return earlier.shift() ?? [];
   });
 });
@@ -244,6 +253,54 @@ test("shows what comes of it", async () => {
   await now({ type: "idle" }, false);
   expect(screen.queryByText("こん")).toBeNull();
   expect(document.querySelectorAll(".answer")).toHaveLength(1);
+});
+
+test("opens what was done, and what came out of it", async () => {
+  outputs.edit = {
+    type: "changes",
+    value: { created: false, hunks: [{ oldStart: 3, newStart: 3, lines: ["-a", "+b"] }] },
+  };
+  outputs.run = { type: "text", value: "ok\n" };
+  outputs.long = { type: "text", value: "" };
+  kept.a = [
+    step("read", { type: "read", path: "/a.md" }, { output: false }),
+    step("edit", { type: "edit", path: "/a/tray.rs" }, { added: 1, removed: 1 }),
+    step("run", { type: "run", command: "cargo test" }, { outcome: "failed" }),
+  ];
+  await start();
+  const line = screen.getByRole("button", { expanded: false });
+  expect(line.textContent).toBe("tray.rsを編集し、1件のコマンドを実行しました+1−11件失敗しました");
+  fireEvent.click(line);
+  // After the two Bots.
+  const said = () =>
+    screen
+      .getAllByRole("listitem")
+      .slice(2)
+      .map((item) => item.textContent);
+  expect(said()).toEqual([
+    "a.mdを読み取りました",
+    "tray.rsを編集しました+1−1",
+    "cargo test失敗しました",
+  ]);
+  expect(screen.queryByRole("button", { name: /a\.md/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: /^tray\.rsを編集しました/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^cargo test/ }));
+  await settle();
+  expect(said()[1]).toBe("tray.rsを編集しました+1−13−a3+b");
+  fireEvent.click(screen.getByRole("button", { name: "出力をコピー" }));
+  expect(calls[calls.length - 1]).toMatchObject({
+    command: "copy_from_bot",
+    args: { text: "ok\n" },
+  });
+
+  // More comes, and what is open stays so.
+  const two = step("long", { type: "run", command: "ls\npwd" });
+  await changes({ type: "add", value: { item: two, before: null } });
+  expect(said()).toHaveLength(4);
+  fireEvent.click(screen.getByRole("button", { name: /^ls/ }));
+  await settle();
+  expect(said()[3]).toBe("lsls\npwd出力はありません");
 });
 
 test("says in the list what each Bot does and whether there is something new", async () => {

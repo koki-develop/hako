@@ -313,10 +313,6 @@ impl Talks {
     }
 
     /// What came out of the step with the ID `step`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the window does not show the steps yet")
-    )]
     pub fn output(&self, id: &str, step: &str) -> Option<Output> {
         self.lock()
             .talks

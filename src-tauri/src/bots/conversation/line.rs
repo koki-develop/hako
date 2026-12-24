@@ -11,7 +11,7 @@
 use std::fmt;
 
 use serde::de::{DeserializeOwned, IgnoredAny, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
 type Raw = Option<Box<RawValue>>;
@@ -212,7 +212,7 @@ fn one_or_list<'de, D: Deserializer<'de>, L: DeserializeOwned, T>(
 }
 
 /// A text that may have half an emoji.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 pub struct Text(pub String);
 
 impl<'de> Deserialize<'de> for Text {

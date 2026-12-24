@@ -10,7 +10,9 @@ const step = (id: string, ended: string | null) =>
   item(id, {
     type: "step",
     tool: { type: "run", command: id },
-    end: ended ? { at: ended, outcome: "done", created: false, added: 0, removed: 0 } : null,
+    end: ended
+      ? { at: ended, outcome: "done", created: false, added: 0, removed: 0, output: false }
+      : null,
   });
 
 function work(items: Item[], { writing = "", atWork = true } = {}) {
@@ -41,6 +43,19 @@ test("is the last thing that goes on, from when it began", () => {
   expect(work([said, step("ls", null), step("cat", AT)])?.id).toBe("ls");
   const thinks = work([said, step("ls", "2026-12-24T00:00:09Z")]);
   expect(thinks).toMatchObject({ tool: null, asked: false, since: since + 9000 });
+});
+
+test("edits a file that is there already", () => {
+  const file = (id: string, type: "read" | "write", end: null | "done") =>
+    item(id, {
+      type: "step",
+      tool: { type, path: "/a" },
+      end: end && { at: AT, outcome: end, created: false, added: 0, removed: 0, output: false },
+    });
+  expect(work([said, file("1", "write", null)])?.tool?.type).toBe("write");
+  expect(work([said, file("1", "read", "done"), file("2", "write", null)])?.tool?.type).toBe(
+    "edit",
+  );
 });
 
 test("is nothing while Claude writes, or when there is nothing to do", () => {

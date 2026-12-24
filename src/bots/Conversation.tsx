@@ -1,8 +1,10 @@
-import { memo, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Item, Part } from "./backend";
+import { type Item, outputOfStep, type Part } from "./backend";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
+import { NOTHING_OPEN, type Opened, partsOf } from "./past";
+import { Steps } from "./Steps";
 import { lastAnswer, type Talk } from "./talk";
 import { workOf } from "./work";
 import { Working } from "./Working";
@@ -33,6 +35,12 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
   useLayoutEffect(() => {
     follows.current = true;
   }, [talk.bot, sent]);
+
+  // Opening something stops it, though the bottom may be in sight all the same.
+  useLayoutEffect(() => {
+    const { height, top } = seen.current;
+    if (height - view.current!.clientHeight - top <= NEAR) follows.current = true;
+  }, [talk]);
 
   // What was there stays where it is when something comes above it.
   const first = talk.items[0]?.id ?? "";
@@ -69,6 +77,14 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
     if (scrollTop < ABOVE) onNearTop();
   };
 
+  // What is opened stays where it is, and goes on below.
+  const [opened, setOpened] = useState(NOTHING_OPEN);
+  const open = (opened: Opened) => {
+    follows.current = false;
+    setOpened(opened);
+  };
+
+  const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const work = workOf(talk, atWork);
   return (
     <div
@@ -81,9 +97,19 @@ export function Conversation({ talk, name, atWork, sent, covered, onNearTop }: C
       tabIndex={0}
     >
       <div className="column" ref={column} style={{ paddingBottom: covered }}>
-        {talk.items.map((item) => (
-          <Shown key={item.id} item={item} name={name} />
-        ))}
+        {parts.map((part) =>
+          part.type === "item" ? (
+            <Shown key={part.item.id} item={part.item} name={name} />
+          ) : (
+            <Steps
+              key={part.steps[0].id}
+              steps={part.steps}
+              opened={opened}
+              onOpened={open}
+              onOutput={(step) => outputOfStep(talk.bot, step)}
+            />
+          ),
+        )}
         {talk.writing !== "" && (
           <div className="answer">
             <Markdown text={talk.writing} unfinished />
@@ -129,7 +155,7 @@ const Shown = memo(function Shown({ item: { what }, name }: ShownProps): ReactNo
       );
     case "cleared":
       return <hr className="cleared" />;
-    // The steps, the questions and what went wrong are yet to come.
+    // The questions and what went wrong are yet to come.
     default:
       return null;
   }

@@ -76,6 +76,8 @@ pub struct End {
     /// The lines that an edit added and removed.
     pub added: usize,
     pub removed: usize,
+    /// Whether something came out that there is to show ([`Conversation::output`]).
+    pub output: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -210,6 +212,7 @@ impl Conversation {
                         created: false,
                         added: 0,
                         removed: 0,
+                        output: false,
                     });
                 }
                 What::Asked {
@@ -478,6 +481,9 @@ impl Conversation {
                 "tool_use" => {
                     self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
+                    if tool::is_quiet(name, &block) {
+                        continue;
+                    }
                     let what = if name == tool::QUESTION {
                         What::Asked {
                             questions: tool::questions(&block),
@@ -581,6 +587,7 @@ impl Conversation {
                     created: output.as_ref().is_some_and(Output::created),
                     added: count('+'),
                     removed: count('-'),
+                    output: output.is_some(),
                 });
                 if let Some(output) = output {
                     self.outputs.insert(item.id.clone(), output);
@@ -1329,6 +1336,29 @@ mod tests {
         );
         let output = Output::Text("c\u{fffd}🎉".into());
         assert_eq!(conversation.output("3"), Some(&output));
+    }
+
+    #[test]
+    fn says_nothing_of_the_workers_and_the_plans() {
+        let call = |name: &str, path: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{name}","message":{{"content":[{{"type":"tool_use","id":"{name} {path}","name":"{name}","input":{{"file_path":"{path}"}}}}]}}}}"#
+            )
+        };
+        let lines = [
+            call("mcp__hako__start_worker", ""),
+            call("mcp__hako__stop_worker", ""),
+            call("Write", "/Users/a/.claude/plans/b.md"),
+            call("Edit", "/Users/a/.claude/plans/b.md"),
+            call("Write", "/Users/a/plans/b.md"),
+            call("mcp__other__start_worker", ""),
+        ];
+        let (_, page) = followed(lines.iter().map(String::as_str));
+        let ids: Vec<_> = page.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["Write /Users/a/plans/b.md", "mcp__other__start_worker "]
+        );
     }
 
     #[test]

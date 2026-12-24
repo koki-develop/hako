@@ -80,7 +80,7 @@ test("copies all of a code block", async () => {
   });
   render(<Markdown text={"```sh\nls\n\ncat a\n```"} />);
   fireEvent.click(screen.getByRole("button", { name: "コードをコピー" }));
-  expect(copied).toEqual([["copy_code", { code: "ls\n\ncat a" }]]);
+  expect(copied).toEqual([["copy_from_bot", { text: "ls\n\ncat a" }]]);
   expect((await screen.findByText("コピーしました")).role).toBe("status");
 });
 
