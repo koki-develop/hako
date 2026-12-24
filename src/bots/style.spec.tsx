@@ -37,7 +37,7 @@ const cursorOf = (element: Element | null) => getComputedStyle(element!).cursor;
 test("the pointer turns into a hand over a button, and not over one that cannot be pressed", () => {
   render(<Make ref={null} mark={0} onMake={() => {}} />);
   const make = screen.getByRole("button", { name: "Bot を作る" });
-  expect(cursorOf(make)).not.toBe("pointer");
+  expect(cursorOf(make)).toBe("default");
   fireEvent.change(screen.getByRole("textbox", { name: "名前" }), {
     target: { value: "調べもの" },
   });
@@ -100,10 +100,10 @@ test("the pointer stays an arrow over what looks the same and opens nothing", ()
   expect([line, chip].map(cursorOf)).toEqual(["pointer", "pointer"]);
   const still = document.querySelectorAll("div.line, span.chip");
   expect(still).toHaveLength(2);
-  expect([...still].map(cursorOf)).not.toContain("pointer");
+  expect([...still].map(cursorOf)).toEqual(["default", "default"]);
 });
 
-test("the pointer is the one for text over the line for other words among the options", () => {
+test("among the options the hand is over what can be chosen or pressed now, and over nothing else", () => {
   const questions = [
     { question: "どれにしますか？", several: false, options: [{ label: "A", description: null }] },
     { question: "ほかには？", several: true, options: [{ label: "B", description: null }] },
@@ -120,7 +120,7 @@ test("the pointer is the one for text over the line for other words among the op
   expect(cursorOf(screen.getByRole("radio", { name: "A" }))).toBe("pointer");
   expect(cursorOf(document.querySelector("label.option"))).toBe("text");
   // The first question has none before it, and nothing is chosen yet.
-  expect(cursorOf(screen.getByRole("button", { name: "前の質問" }))).not.toBe("pointer");
+  expect(cursorOf(screen.getByRole("button", { name: "前の質問" }))).toBe("default");
   expect(cursorOf(screen.getByRole("button", { name: "次の質問" }))).toBe("pointer");
-  expect(cursorOf(screen.getByRole("button", { name: "送信" }))).not.toBe("pointer");
+  expect(cursorOf(screen.getByRole("button", { name: "送信" }))).toBe("default");
 });
