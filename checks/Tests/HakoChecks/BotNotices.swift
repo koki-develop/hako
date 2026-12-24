@@ -8,7 +8,7 @@ extension Checks {
             let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
             let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
             let server = try ModelServer(
-                saying: "## 100% done %@ %%\n\nAll of **it**.",
+                saying: "カバレッジは**100%**になりました。\n\n残りは明日見ます。",
                 uses: [.init(when: "make a file", tool: "Bash", input: input)])
             try await server.start()
             defer { server.stop() }
@@ -19,7 +19,7 @@ extension Checks {
                 let bots = try Remembered.folder().appending(path: "bots")
                 try FileManager.default.createDirectory(
                     at: bots.appending(path: "b2c3d4e5f6a1"), withIntermediateDirectories: true)
-                try Data(#"{"name":"100% ghasec","mark":1,"sessions":[]}"#.utf8).write(
+                try Data(#"{"name":"ghasec 100%","mark":1,"sessions":[]}"#.utf8).write(
                     to: bots.appending(path: "b2c3d4e5f6a1.json"))
             }
             settings("before")
@@ -109,7 +109,7 @@ extension Checks {
                     _ = NSRunningApplication(processIdentifier: hako.pid)?.terminate()
                     try await Task.sleep(for: .seconds(3))
                     await look("the notification center after Hako quit")
-                    say("press: \(NoticeCenter.act("AXPress", on: "100% done"))")
+                    say("press: \(NoticeCenter.act("AXPress", on: "カバレッジは"))")
                     for _ in 0..<60 {
                         let there = ScreenWindow.onScreen().filter { $0.owner.contains("ako") }
                         say("windows: \(there.map { "\($0.title) \($0.layer)" })")
@@ -154,12 +154,12 @@ private func look(_ what: String) async {
 }
 
 private func waitNotice() async throws {
-    try await wait(for: "there is a notice", timeout: .seconds(60)) { NoticeCenter.says("done") }
+    try await wait(for: "there is a notice", timeout: .seconds(60)) { NoticeCenter.says("カバレッジは") }
 }
 
 private func waitDone(_ hako: Hako) async throws {
     try await wait(for: "the Bot is done", in: hako, timeout: .seconds(120)) {
-        BotsWindow.texts(in: hako).contains { $0.contains("100% done") }
+        BotsWindow.texts(in: hako).contains { $0.contains("カバレッジは") }
     }
     try await Task.sleep(for: .seconds(1))
 }
@@ -174,14 +174,14 @@ private func send(_ text: String, _ hako: Hako) async throws {
 private func sendAndLeave(_ text: String, _ hako: Hako, to other: String? = nil) async throws {
     try await send(text, hako)
     if let other {
-        try await click(try BotsWindow.buttonFrame(starting: "100%\(other)", in: hako))
+        try await click(try BotsWindow.buttonFrame(starting: "\(other)", in: hako))
     }
     try Desktop.activateFinder()
 }
 
 /// Presses the notice, and says what shows from then on.
 private func press(_ hako: Hako) async throws {
-    let frame = NoticeCenter.frame(saying: "done")
+    let frame = NoticeCenter.frame(saying: "カバレッジは")
     say("the notice is at \(String(describing: frame))")
     guard let frame else { throw CheckFailure("no notice") }
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
