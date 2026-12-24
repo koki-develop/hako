@@ -12,6 +12,8 @@ export type Row = {
   last: string | null;
   unread: boolean;
   atWork: boolean;
+  // What it waits for an answer to.
+  asks: About | null;
 };
 
 export type Tool =
@@ -51,6 +53,7 @@ export type What =
       questions: string[];
       reply: { type: "answers"; value: string[][] } | { type: "skipped" } | null;
     }
+  | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | null }
   | { type: "printed"; text: string }
   | { type: "cleared" }
   | { type: "trouble"; error: string; text: string };
@@ -67,10 +70,52 @@ export type Change =
 
 export type Unread = { file: string; path: string; message: string };
 
+// What a Bot wants to do.
+export type About =
+  | { type: "run" }
+  | { type: "edit" }
+  | { type: "plan" }
+  // To use the tool with this name.
+  | { type: "use"; value: string }
+  // To know this, and maybe more.
+  | { type: "ask"; value: string };
+
+export type Choice = {
+  question: string;
+  // Whether more than one can be chosen.
+  several: boolean;
+  options: { label: string; description: string | null }[];
+};
+
+export type Question = {
+  id: string;
+  // The ID of the item that it is about.
+  item: string | null;
+  about: About;
+  // What Claude says that it is for.
+  description: string | null;
+  shown:
+    | { type: "code"; text: string }
+    // Each line starts with a plus, a minus or a space.
+    | { type: "change"; path: string; lines: string[] }
+    | { type: "plan"; text: string }
+    | { type: "choices"; questions: Choice[] };
+};
+
+// What a worker waits for an answer to, which goes to its conversation.
+export type Waiting = { worker: string; title: string; question: Question };
+
+export type Answer =
+  | { type: "yes" }
+  | { type: "no" }
+  // For each of the choices, what was chosen and written.
+  | { type: "chosen"; value: string[][] };
+
 export type State =
   | { type: "idle" }
   | { type: "preparing" }
   | { type: "working" }
+  | { type: "asks"; value: Question }
   | {
       type: "failed";
       value:
@@ -84,9 +129,11 @@ export type State =
 // opened last, and starts with `opened`.
 export type News = { bot: string } & (
   | { type: "row"; value: Row }
-  | { type: "opened"; value: { items: Item[]; writing: string; state: State } }
+  | { type: "opened"; value: { items: Item[]; writing: string; state: State; waiting: Waiting[] } }
   | { type: "changed"; value: Change[] }
   | { type: "now"; value: State }
+  // The newest first.
+  | { type: "waiting"; value: Waiting[] }
 );
 
 export type Begin = { rows: Row[]; open: string | null; drafts: Record<string, string> };
@@ -114,9 +161,15 @@ export function botsInFront(inFront: boolean): Promise<void> {
   return inTurn("bots_in_front", { inFront });
 }
 
-// Answers with whether it was said: a Bot that is at work takes nothing.
+// Answers with whether it was said: a Bot that is at work takes nothing. One that waits
+// for an answer goes by this instead.
 export function sayToBot(id: string, text: string): Promise<boolean> {
   return inTurn("say_to_bot", { id, text });
+}
+
+// `id` is of the Bot or of its worker that asks.
+export function answerBot(id: string, question: string, answer: Answer): Promise<void> {
+  return inTurn("answer_bot", { id, question, answer });
 }
 
 // The items before the one with the ID `before`, none when it is the first.

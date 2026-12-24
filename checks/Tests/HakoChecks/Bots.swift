@@ -8,7 +8,12 @@ extension Checks {
         /// The window shows what was said before, and what is said now goes to Claude Code
         /// and its answer comes back, also to a window that is opened again.
         @Test func talks() async throws {
-            let server = try ModelServer(saying: "Fine, **thanks**.")
+            let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
+            defer { try? FileManager.default.removeItem(at: asked) }
+            let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
+            let server = try ModelServer(
+                saying: "Fine, **thanks**.",
+                uses: [.init(when: "make a file", tool: "Bash", input: input)])
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -48,6 +53,10 @@ extension Checks {
                 ) {
                     BotsWindow.texts(in: hako).contains("thanks")
                 }
+
+                try await Keyboard.type("make a file")
+                try await Keyboard.press(.enter)
+                try await asksFirst(hako, asked)
 
                 try BotsWindow.close(hako)
                 try await BotsWindow.waitClosed(hako, "the window closes")
@@ -91,6 +100,31 @@ private func opensWhatWasDone(_ hako: Hako) async throws {
     ) {
         let text = NSPasteboard.general.string(forType: .string)
         return text?.trimmingCharacters(in: .newlines) == "one\n\nthree"
+    }
+}
+
+/// The user is asked before the Bot makes the file, and Return alone allows nothing.
+private func asksFirst(_ hako: Hako, _ file: URL) async throws {
+    let isThere = { FileManager.default.fileExists(atPath: file.path) }
+    try await waitText("このコマンドの実行を許可しますか？", hako, "it asks before it runs the command")
+    try await waitText("Make a file", hako, "it says what the command is for")
+    // It takes no press right after it came.
+    try await Task.sleep(for: .seconds(1))
+    try await Keyboard.press(.enter)
+    try await Task.sleep(for: .seconds(1))
+    try check(!isThere(), "the command ran with Return alone")
+    // With the keyboard: into the question, to the no and back, and out of it once.
+    try await Keyboard.press(.up)
+    try await Keyboard.press(.down)
+    try await Keyboard.press(.up)
+    try await Keyboard.press(.left)
+    try await Keyboard.press(.right)
+    try await Keyboard.press(.enter)
+    try await wait(
+        for: "the command runs", in: hako, seen: "\(BotsWindow.texts(in: hako).suffix(10))"
+    ) { isThere() }
+    try await wait(for: "the question is gone", in: hako) {
+        !BotsWindow.texts(in: hako).contains("Make a file")
     }
 }
 

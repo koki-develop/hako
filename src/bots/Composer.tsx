@@ -1,10 +1,24 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import {
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
+import { named } from "./asks";
 import { edit, type Editor } from "./editor";
 import { SendMark } from "./marks";
 
+// Gives it the keyboard.
+export type Box = { focus: () => void };
+
 type ComposerProps = {
+  ref: Ref<Box>;
   name: string;
+  // What the empty box says in the place of whom it is to.
+  hint: string | null;
   // What is written.
   draft: string;
   onDraft: (text: string) => void;
@@ -13,16 +27,28 @@ type ComposerProps = {
   // Answers with whether it was sent.
   onSend: (text: string) => Promise<boolean>;
   onHeight: (height: number) => void;
+  // The user goes up from the empty box.
+  onUp: () => void;
 };
 
 // The box to write to a Bot in, one for each.
-export function Composer({ name, draft, onDraft, busy, onSend, onHeight }: ComposerProps) {
+export function Composer({
+  ref,
+  name,
+  hint,
+  draft,
+  onDraft,
+  busy,
+  onSend,
+  onHeight,
+  onUp,
+}: ComposerProps) {
   const box = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor>(null);
   const sending = useRef(false);
-  // A space goes only between Japanese and what is not.
-  const label = `${name}${/[!-~]$/.test(name) ? " " : ""}にメッセージ`;
+  const label = `${named(name)}にメッセージ`;
+  useImperativeHandle(ref, () => ({ focus: () => editor.current?.focus() }), []);
 
   const ready = draft.trim() !== "" && !busy;
   const send = async () => {
@@ -36,12 +62,13 @@ export function Composer({ name, draft, onDraft, busy, onSend, onHeight }: Compo
     }
   };
   const onEnter = useEffectEvent(() => void send());
+  const onAbove = useEffectEvent(() => onUp());
   const onText = useEffectEvent((now: string) => {
     if (now !== draft) onDraft(now);
   });
 
   useEffect(() => {
-    const made = edit(place.current!, { label, onText, onSend: onEnter });
+    const made = edit(place.current!, { label, onText, onSend: onEnter, onUp: onAbove });
     editor.current = made;
     made.begin(draft);
     made.focus();
@@ -66,7 +93,7 @@ export function Composer({ name, draft, onDraft, busy, onSend, onHeight }: Compo
       <div className="written" ref={place}>
         {draft === "" && (
           <span className="placeholder" aria-hidden="true">
-            {label}
+            {hint ?? label}
           </span>
         )}
       </div>

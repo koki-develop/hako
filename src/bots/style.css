@@ -240,7 +240,8 @@ main::before {
   box-sizing: border-box;
   width: var(--width);
   margin-left: calc(50cqw - var(--width) / 2);
-  padding-top: 44px;
+  padding: 44px 0 var(--covered);
+  position: relative;
 }
 
 .column > * {
@@ -713,6 +714,365 @@ button.line:hover {
 
 .row[data-sign="-"] b {
   color: var(--failed);
+}
+
+.steps > :is(.plan, .answers) {
+  margin: 6px 0 18px 5px;
+  padding-left: 17px;
+  border-left: 1px solid var(--line);
+  color: var(--ink);
+}
+
+/* What the Bot waits for an answer to. It is as wide as the box to write in. */
+
+.asked {
+  display: grid;
+  gap: 12px;
+  margin: 20px -20px 0;
+}
+
+.asking {
+  --edge: light-dark(
+    color-mix(in srgb, var(--ink) 12%, transparent),
+    color-mix(in srgb, var(--ink) 20%, transparent)
+  );
+  --face: light-dark(var(--box), var(--paper));
+  position: relative;
+  min-width: 0;
+  padding: 16px 11px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--face);
+}
+
+.asking h2 {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+/* What a plan covers below its answers is above this one, and not this. */
+.asking + .asking {
+  z-index: 2;
+}
+
+.who {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 14.5px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  text-indent: -6px;
+}
+
+.who strong {
+  font-weight: 600;
+}
+
+.asking .for {
+  margin: 6px 0 0;
+  padding: 0 8px;
+  font-size: 13.5px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.for code {
+  font-weight: 500;
+}
+
+.asking .code {
+  margin: 6px 0 0;
+}
+
+.asking .for + .code {
+  margin-top: 4px;
+}
+
+.whole pre {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.whole pre > div {
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+
+.whole.changes {
+  overflow: hidden;
+  padding: 7px 0;
+}
+
+.whole .row {
+  height: auto;
+  min-height: 21px;
+}
+
+.whole .row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.asking .plan {
+  margin-top: 12px;
+  padding: 14px 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.plan {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.plan :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 14px;
+}
+
+.plan h1 {
+  font-size: 17px;
+}
+
+.asking .plan > :last-child {
+  margin-bottom: 0;
+}
+
+.options {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  column-gap: 12px;
+  padding: 8px 8px 9px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.option:is([aria-checked="true"], [data-checked="true"]) {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.option strong {
+  font-weight: 600;
+}
+
+.option small {
+  grid-column: 2;
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.option .mark {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent);
+  border-radius: 50%;
+  color: transparent;
+}
+
+.option .mark[data-role="checkbox"] {
+  border-radius: 5px;
+}
+
+.option .mark svg {
+  width: 11px;
+  height: 11px;
+}
+
+.option:is([aria-checked="true"], [data-checked="true"]) .mark {
+  border-color: var(--strong);
+  background: var(--strong);
+  color: var(--on-strong);
+}
+
+.option:is([aria-checked="true"], [data-checked="true"]) .mark[data-role="radio"] {
+  background: radial-gradient(circle, var(--on-strong) 2.5px, var(--strong) 3px);
+}
+
+.option.other {
+  margin-top: 4px;
+  padding: 8px 8px 9px;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  cursor: text;
+}
+
+/* As high as what is written in it. */
+.grows {
+  display: grid;
+}
+
+.grows::after {
+  visibility: hidden;
+  content: attr(data-text) " ";
+}
+
+.grows > *,
+.grows::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  resize: none;
+  white-space: pre-wrap;
+}
+
+.grows ::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+.pages {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 6px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.choices .page {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+}
+
+.page svg {
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
+}
+
+.page.back svg {
+  transform: rotate(90deg);
+}
+
+.choices .page:disabled {
+  color: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.choices .page[data-waits="true"] {
+  background: var(--strong);
+  color: var(--on-strong);
+}
+
+.answers {
+  margin: 0;
+}
+
+.answers > div + div {
+  margin-top: 9px;
+}
+
+.answers dt {
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.answers dd {
+  margin: 0;
+}
+
+.choices {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.choices button {
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.choices .yes {
+  background: var(--strong);
+  color: var(--on-strong);
+}
+
+.asking[data-plan="true"] {
+  padding-bottom: 0;
+}
+
+.choices .yes:disabled {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: color-mix(in srgb, var(--ink) 42%, transparent);
+}
+
+/* The answers to a long plan stay in sight, with the end of the frame below them. */
+[data-plan="true"] .choices {
+  position: sticky;
+  z-index: 1;
+  bottom: var(--covered);
+  isolation: isolate;
+  box-sizing: border-box;
+  height: 58px;
+  margin: 3px -11px 0;
+  padding: 11px;
+}
+
+[data-plan="true"] .choices::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -1px -1px;
+  border: 1px solid var(--edge);
+  border-top: 0;
+  border-radius: 0 0 20px 20px;
+  background: var(--face);
+  content: "";
+}
+
+/* The plan goes on under it, and does not show there. */
+[data-plan="true"] .choices::after {
+  position: absolute;
+  z-index: -2;
+  inset: 0 -1px -36px;
+  background: var(--paper);
+  content: "";
+}
+
+/* It is behind the answers at the end of the plan, and comes out from there. */
+.fade {
+  position: sticky;
+  bottom: calc(var(--covered) + 58px);
+  height: 56px;
+  margin: -56px -11px 0;
+  background: linear-gradient(transparent, var(--face));
+  pointer-events: none;
 }
 
 /* The box to write in, which floats on the conversation */

@@ -87,6 +87,101 @@ extension Checks {
                 print("TEXTS \(BotsWindow.texts(in: hako).suffix(40))")
             }
         }
+
+        @Test func asks() async throws {
+            let folder = FileManager.default.temporaryDirectory.path
+            func worker(_ title: String, _ prompt: String) -> String {
+                #"{"title":"\#(title)","folder":"\#(folder)","prompt":"\#(prompt)","in_place":true}"#
+            }
+            func run(_ command: String, _ description: String) -> String {
+                #"{"command":"\#(command)","description":"\#(description)"}"#
+            }
+            let push = run(
+                "git push --force-with-lease origin deps/tauri-2.12.1", "rebase したブランチを push する")
+            let notes = run("gh release edit v0.5.0 --notes-file notes.md", "0.5.0 のリリースノートを書き換える")
+            let write = #"{"file_path":"PLANFILE","content":"\#(planned)"}"#
+            func use(_ when: String, _ tool: String, _ input: String) -> ModelServer.Use {
+                .init(when: "\"text\":\"\(when)", tool: tool, input: input)
+            }
+            let start = "mcp__hako__start_worker"
+            let server = try ModelServer(
+                saying: "はい、わかりました。",
+                uses: [
+                    use("push して", "Bash", push),
+                    use("打った文字も消して", "AskUserQuestion", asked),
+                    use("画像も検索したい", "EnterPlanMode", "{}"),
+                    use("画像も検索したい", "Write", write),
+                    use("画像も検索したい", "ExitPlanMode", "{}"),
+                    use("2つ頼んで", start, worker("Tauri を 2.12.1 に更新", "Tauri を更新")),
+                    use("2つ頼んで", start, worker("0.5.0 のリリースノート", "リリースノートを更新")),
+                    use("Tauri を更新", "Bash", push),
+                    use("リリースノートを更新", "Bash", notes),
+                ])
+            try await server.start()
+            defer { server.stop() }
+            let before: () async throws -> Void = { _ = try LookedAt(all, server: server) }
+            try await withHako(japanese + ["--login"], before: before) { hako in
+                try await listens(hako)
+                try await open(hako)
+                func say(_ bot: Int, _ words: String, _ until: String) async throws {
+                    let window = try BotsWindow.frame(of: hako)
+                    let row = CGPoint(x: window.minX + 140, y: window.minY + 85 + 58 * Double(bot))
+                    try await Pointer.click(at: row)
+                    try await Pointer.park()
+                    try await Task.sleep(for: .seconds(1))
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(words, forType: .string)
+                    try await Keyboard.press(.v, .maskCommand)
+                    try await Keyboard.press(.enter)
+                    try await wait(
+                        for: "\(until) shows", in: hako,
+                        seen: "\(BotsWindow.texts(in: hako).suffix(20))"
+                    ) { BotsWindow.texts(in: hako).contains { $0.contains(until) } }
+                    try await Task.sleep(for: .seconds(2))
+                }
+                func press(_ words: String) async throws {
+                    let frame = try BotsWindow.buttonFrame(starting: words, in: hako)
+                    try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
+                    try await Pointer.park()
+                    try await Task.sleep(for: .seconds(1))
+                }
+                func keys(_ keys: Key...) async throws {
+                    for key in keys { try await Keyboard.press(key) }
+                    try await Task.sleep(for: .seconds(1))
+                }
+                try await say(0, "push して", "このコマンドの実行を許可しますか？")
+                try await both("ask-run", hako)
+                try await keys(.up)
+                try await both("ask-run-keys", hako)
+                try await press("拒否")
+                try await both("ask-run-no", hako)
+
+                try await say(1, "打った文字も消して", "打った文字も閉じたら消しますか？")
+                try await both("ask-first", hako)
+                try await keys(.up, .up, .up, .enter)
+                try await keys(.enter, .down, .enter)
+                try await both("ask-several", hako)
+                try await keys(.down, .down, .enter)
+                try await keys(.enter)
+                try await both("ask-last", hako)
+                try await keys(.enter)
+                try await Task.sleep(for: .seconds(2))
+                try await both("ask-sent", hako)
+
+                try await say(2, "画像も検索したい。先に計画を見せて", "この計画で進めますか？")
+                try await both("ask-plan", hako)
+                try await press("修正を依頼")
+                try await both("ask-plan-fix", hako)
+                try await press("承認")
+                try await Task.sleep(for: .seconds(2))
+                try await both("ask-plan-go", hako)
+
+                try await say(3, "2つ頼んで", "ワーカーがコマンドの実行の許可を求めています")
+                try await Task.sleep(for: .seconds(4))
+                try await both("ask-wait", hako)
+                print("TEXTS \(BotsWindow.texts(in: hako).suffix(40))")
+            }
+        }
     }
 }
 
@@ -312,4 +407,19 @@ private let long = """
     3. ランチャーの一番上に答えを出す
 
     くわしい比較は https://github.example/compare にまとめました。ほかに気になる候補があれば、同じ表に足します。
+    """
+
+private let planned =
+    #"## 画像の中の文字で履歴を探す\n\n1. 画像をコピーしたときに、中の文字を Vision で読み取る\n2. 読み取った文字を `history` の行に足して、暗号化して保存する\n3. 文字の履歴と同じ検索で、画像も見つかるようにする\n\n保存済みの画像は、次に Hako を起動したときに少しずつ読み取ります。"#
+
+private let asked = """
+    {"questions":[
+    {"question":"打った文字も閉じたら消しますか？","header":"文字","multiSelect":false,"options":[
+    {"label":"消す","description":"次に開くと空になっている"},
+    {"label":"残す","description":"次に開いても同じ文字が入っている"},
+    {"label":"5分だけ残す","description":"すぐに開き直したときだけ残っている"}]},
+    {"question":"どの macOS で確かめますか？","header":"macOS","multiSelect":true,"options":[
+    {"label":"macOS 26","description":"手元の Mac"},{"label":"macOS 27","description":"CI の Mac"}]},
+    {"question":"同じ不具合を見つけるテストも足しますか？","header":"テスト","multiSelect":false,"options":[
+    {"label":"足す","description":"CI の時間が少し延びる"},{"label":"足さない","description":"直すだけ"}]}]}
     """

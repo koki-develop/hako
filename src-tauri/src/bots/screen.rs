@@ -10,6 +10,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
+use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::talks::{Row, Talks, Told};
 use crate::{clipboard, preferences, system, windows};
@@ -64,6 +65,17 @@ pub fn open(app: &AppHandle) {
     if let Err(error) = asked {
         log::error!("failed to open the window of the Bots: {error}");
     }
+}
+
+/// Hako started. The conversations are to last while it does so once a year.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let kept = talks(&app).map(Talks::keep_all);
+        if let Ok(Err(error)) = kept {
+            log::error!("failed to read the Bots to keep their conversations: {error}");
+        }
+    });
 }
 
 /// Whether quitting would cut a Bot off.
@@ -192,6 +204,18 @@ pub async fn earlier_with_bot(
     before: String,
 ) -> Result<Vec<Item>, String> {
     Ok(talks(&app)?.earlier(&id, &before))
+}
+
+/// The user answers what the Bot waits for.
+#[tauri::command]
+pub async fn answer_bot(
+    app: AppHandle,
+    id: String,
+    question: String,
+    answer: Answer,
+) -> Result<(), String> {
+    talks(&app)?.answer(&id, &question, &answer);
+    Ok(())
 }
 
 /// What came out of a step in the conversation, none when there is nothing to show.

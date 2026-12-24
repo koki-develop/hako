@@ -32,7 +32,8 @@ public struct LookedAt {
                 "env": [
                     "ANTHROPIC_BASE_URL": server.address, "ANTHROPIC_API_KEY": "none",
                     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-                ]
+                ],
+                "permissions": ["ask": ["Bash(git push *)", "Bash(gh release *)"]],
             ], to: claude.appending(path: "settings.json"))
         try run("/usr/bin/defaults", ["write", try HakoApp.identifier(), "bots", "true"])
         let bots = try Remembered.folder().appending(path: "bots")

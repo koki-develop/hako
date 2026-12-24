@@ -1,0 +1,143 @@
+import { type ReactNode, useEffect, useRef } from "react";
+
+import { sentence, wish } from "./asks";
+import type { Answer, Question } from "./backend";
+import { Choices } from "./Choices";
+import { answersOf, begin, type Choosing } from "./choosing";
+import { go } from "./frames";
+import { Markdown } from "./Markdown";
+import { Whole } from "./Whole";
+
+// How long a press does nothing after the frames moved, in milliseconds: the user can
+// have meant the one before, whose buttons were in the same place.
+const NEW = 500;
+
+type AskingProps = {
+  question: Question;
+  // The title of the worker that asks, and not the Bot.
+  worker?: string;
+  // Is another one as soon as the frames move.
+  order: string;
+  onAnswer: (answer: Answer) => void;
+  // What the user chose so far, none before that.
+  choosing?: Choosing;
+  onChoosing?: (choosing: Choosing) => void;
+  // The user wants to say what is to be different in the plan.
+  onRevise?: () => void;
+  // Gives the keyboard back to the box to write in.
+  onBack: () => void;
+};
+
+// What waits for an answer. The keyboard gets here only from the box to write in, so that
+// Return alone never lets a Bot do anything.
+export function Asking({
+  question,
+  worker,
+  order,
+  onAnswer,
+  choosing,
+  onChoosing,
+  onRevise,
+  onBack,
+}: AskingProps) {
+  const { about, description, shown } = question;
+  const since = useRef(Infinity);
+  useEffect(() => {
+    since.current = performance.now();
+  }, [order]);
+
+  const press = (act: () => void) => () => {
+    if (performance.now() - since.current >= NEW) act();
+  };
+  const answer = (answer: Answer) =>
+    press(() => {
+      onAnswer(answer);
+      onBack();
+    });
+
+  const isPlan = about.type === "plan";
+  const title =
+    shown.type === "choices" ? shown.questions[choosing?.page ?? 0].question : sentence(about);
+
+  return (
+    <form
+      className="asking"
+      data-plan={isPlan}
+      aria-label={worker === undefined ? title : `「${worker}」${wish(about)}`}
+      onKeyDown={(event) => go(event, onBack)}
+      onSubmit={(event) => event.preventDefault()}
+    >
+      {worker === undefined ? (
+        <h2>{title}</h2>
+      ) : (
+        <p className="who">
+          「<strong>{worker}</strong>」{wish(about)}
+        </p>
+      )}
+      {description && <p className="for">{description}</p>}
+      <Shown shown={shown} />
+      {shown.type === "choices" && (
+        <Choices
+          questions={shown.questions}
+          choosing={choosing ?? begin(shown.questions)}
+          onChoosing={(choosing) => onChoosing?.(choosing)}
+          onSend={() => {
+            if (!choosing) return;
+            answer({ type: "chosen", value: answersOf(shown.questions, choosing) })();
+          }}
+        />
+      )}
+      {/* The box to write in keeps the keyboard. */}
+      {shown.type !== "choices" && (
+        <div className="choices" onMouseDown={(event) => event.preventDefault()}>
+          <button
+            type="button"
+            onClick={isPlan ? press(() => onRevise?.()) : answer({ type: "no" })}
+          >
+            {isPlan ? "修正を依頼" : "拒否"}
+          </button>
+          <button type="button" className="yes" onClick={answer({ type: "yes" })}>
+            {isPlan ? "承認" : "許可"}
+          </button>
+        </div>
+      )}
+      {isPlan && <div className="fade" />}
+    </form>
+  );
+}
+
+// All that the user says yes or no to.
+function Shown({ shown }: { shown: Question["shown"] }): ReactNode {
+  switch (shown.type) {
+    case "code":
+      return <Whole text={shown.text} />;
+    case "change":
+      return <Changed path={shown.path} lines={shown.lines} />;
+    case "plan":
+      return (
+        <div className="answer plan">
+          <Markdown text={shown.text} />
+        </div>
+      );
+    case "choices":
+      return null;
+  }
+}
+
+function Changed({ path, lines }: { path: string; lines: string[] }) {
+  return (
+    <>
+      <p className="for">
+        <code>{path}</code>
+      </p>
+      <figure className="code changes whole">
+        {lines.map((line, at) => (
+          <div key={at} className="row" data-sign={line[0]}>
+            <b>{line[0] === "-" ? "−" : line[0]}</b>
+            <span>{line.slice(1) || "\n"}</span>
+          </div>
+        ))}
+      </figure>
+    </>
+  );
+}

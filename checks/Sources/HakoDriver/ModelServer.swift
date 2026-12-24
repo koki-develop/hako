@@ -3,17 +3,33 @@ import Network
 import Synchronization
 
 /// Stands in for the server of Anthropic, so that nobody has to be signed in and nothing
-/// is paid for. The model says the same thing to everything.
+/// is paid for. The model says the same thing to everything, except that it first uses
+/// a tool when it is told to.
 public final class ModelServer: Sendable {
+    /// What the model does once `when` was said, `input` being JSON.
+    public struct Use: Sendable {
+        let when: String
+        let tool: String
+        let input: String
+
+        public init(when: String, tool: String, input: String) {
+            self.when = when
+            self.tool = tool
+            self.input = input
+        }
+    }
+
     private let listener: NWListener
     private let queue = DispatchQueue(label: "model-server")
     private let answer: String
+    private let uses: [Use]
     private let failure = Mutex<String?>(nil)
 
     private let pause: Double
 
-    public init(saying answer: String, pause: Double = 0) throws {
+    public init(saying answer: String, uses: [Use] = [], pause: Double = 0) throws {
         self.answer = answer
+        self.uses = uses
         self.pause = pause
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -63,6 +79,7 @@ public final class ModelServer: Sendable {
 
     private struct Request {
         let line: Substring
+        let body: String
 
         /// Nothing until all of it is there.
         init?(_ data: Data) {
@@ -78,6 +95,7 @@ public final class ModelServer: Sendable {
                 let first = lines.first
             else { return nil }
             line = first
+            body = String(decoding: data[end.upperBound...], as: UTF8.self)
         }
     }
 
@@ -86,7 +104,7 @@ public final class ModelServer: Sendable {
         let text =
             isQuestion
             ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
-                + events()
+                + events(for: request.body)
             : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
         queue.asyncAfter(deadline: .now() + (isQuestion ? pause : 0)) {
             connection.send(
@@ -95,22 +113,47 @@ public final class ModelServer: Sendable {
         }
     }
 
-    private func events() -> String {
+    private func events(for body: String) -> String {
+        // The questions that Claude Code asks for itself have no tools.
+        let use = uses.enumerated().first { number, use in
+            body.contains(#""tools":[{"#) && body.contains(use.when)
+                && !body.contains("toolu_use\(number)")
+        }
+        let block: String
+        let delta: String
+        if let (number, use) = use {
+            block =
+                #"{"type":"tool_use","id":"toolu_use\#(number)","name":"\#(use.tool)","input":{}}"#
+            delta =
+                #"{"type":"input_json_delta","partial_json":\#(quoted(use.input.replacing("PLANFILE", with: plan(in: body))))}"#
+        } else {
+            block = #"{"type":"text","text":""}"#
+            delta = #"{"type":"text_delta","text":\#(quoted(answer))}"#
+        }
+        let reason = use == nil ? "end_turn" : "tool_use"
         let usage = #""usage":{"input_tokens":1,"output_tokens":1}"#
-        let quoted = String(decoding: (try? JSONEncoder().encode(answer)) ?? Data(), as: UTF8.self)
         return [
             #"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","#
                 + #""model":"claude","content":[],"stop_reason":null,"stop_sequence":null,\#(usage)}}"#,
-            #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
-            #"{"type":"content_block_delta","index":0,"#
-                + #""delta":{"type":"text_delta","text":\#(quoted)}}"#,
+            #"{"type":"content_block_start","index":0,"content_block":\#(block)}"#,
+            #"{"type":"content_block_delta","index":0,"delta":\#(delta)}"#,
             #"{"type":"content_block_stop","index":0}"#,
-            #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"#
+            #"{"type":"message_delta","delta":{"stop_reason":"\#(reason)","stop_sequence":null},"#
                 + #"\#(usage)}"#,
             #"{"type":"message_stop"}"#,
         ].map { event in
             let name = event.split(separator: "\"")[3]
             return "event: \(name)\ndata: \(event)\n\n"
         }.joined()
+    }
+
+    /// The file that Claude Code has the plan written into.
+    private func plan(in body: String) -> String {
+        body.matches(of: #/\/[\w.\/-]*\/\.claude\/plans\/[\w-]+\.md/#).last.map { String($0.0) }
+            ?? "/none"
+    }
+
+    private func quoted(_ text: String) -> String {
+        String(decoding: (try? JSONEncoder().encode(text)) ?? Data(), as: UTF8.self)
     }
 }

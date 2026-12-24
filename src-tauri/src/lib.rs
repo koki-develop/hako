@@ -200,6 +200,8 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::say_to_bot,
             #[cfg(feature = "bots")]
+            bots::screen::answer_bot,
+            #[cfg(feature = "bots")]
             bots::screen::earlier_with_bot,
             #[cfg(feature = "bots")]
             bots::screen::output_of_step,
@@ -254,6 +256,8 @@ pub fn run() {
             icons::watch_style(app, icons);
             remember(app, &remembered);
             clipboard::screen::start(app);
+            #[cfg(feature = "bots")]
+            bots::screen::start(app);
             items::refresh(app);
             launcher::finish(app);
             // The welcome has the hotkeys listened for once it asks for one.

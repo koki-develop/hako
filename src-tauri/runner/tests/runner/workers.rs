@@ -531,6 +531,22 @@ fn does_not_tell_the_bot_of_a_question_that_was_answered_and_answers_it_once() {
     assert!(more.contains("and?"), "{more}");
 }
 
+/// It says what to do instead.
+#[test]
+fn tells_the_bot_what_the_user_did_not_allow() {
+    let stopped = r#"result '"is_error":true,"terminal_reason":"aborted_tools","queued_turn_count":0'; state idle; stay"#;
+    let asks = ASKS.replace("answers done", stopped);
+    let host = Hako::with(&[("a", &asks)], &format!("answers ok\n{LISTENS}"));
+    host.line("bot/w1", "requires_action");
+    allow(&host, "deny");
+    let (text, wakes) = host.letter();
+    assert!(
+        text.contains("state=\"not allowed by the user\"") && wakes,
+        "{text}"
+    );
+    assert!(text.contains(r#"Bash {"command":"push"}"#), "{text}");
+}
+
 #[test]
 fn does_not_tell_the_bot_of_a_question_that_is_gone() {
     for then in [
