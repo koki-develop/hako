@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import Launcher from "./Launcher";
@@ -148,4 +148,17 @@ test("says it is ready even when the list changes while its icons load", async (
   await loadIcons();
 
   expect(callsOf("launcher_ready")).toHaveLength(1);
+});
+
+test("does not say it is ready once it is gone, when its icons load after that", async () => {
+  await start();
+  const icons = document.querySelectorAll("img");
+  cleanup();
+
+  await act(async () => {
+    for (const icon of icons) fireEvent.load(icon);
+  });
+
+  expect(icons).toHaveLength(everyApp.length);
+  expect(callsOf("launcher_ready")).toEqual([]);
 });
