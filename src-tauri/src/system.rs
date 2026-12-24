@@ -48,6 +48,18 @@ pub fn end_this_process_after(limit: Duration) {
     }
 }
 
+/// How long this thread has been at work: not the time in which others had the processor.
+pub fn used_by_this_thread() -> Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: it only writes to `time`, which is there until it is done.
+    let result = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    assert_eq!(result, 0, "every thread has a time of its own");
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
 /// A version of macOS, without the number of what only fixes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
@@ -58,5 +70,26 @@ pub struct Version {
 impl Version {
     pub const fn new(major: u64, minor: u64) -> Self {
         Self { major, minor }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    // A Mac with an M1 once said a fortieth of it.
+    #[test]
+    fn knows_how_long_a_thread_was_at_work() {
+        let before = used_by_this_thread();
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(used_by_this_thread() - before < Duration::from_millis(20));
+
+        let started = Instant::now();
+        let before = used_by_this_thread();
+        while used_by_this_thread() - before < Duration::from_millis(50) {}
+        let took = started.elapsed();
+        assert!(took > Duration::from_millis(45), "{took:?}");
+        assert!(took < Duration::from_secs(1), "{took:?}");
     }
 }

@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   type KeyboardEvent,
   type Ref,
   useCallback,
@@ -9,44 +8,55 @@ import {
   useRef,
   useState,
 } from "react";
+// The pages have no View Transitions for it to skip.
+// react-doctor-disable-next-line react-doctor/no-flush-sync
+import { flushSync } from "react-dom";
 
 import { onItemsChanged } from "../backend";
 import { isComposing, selectionStep } from "../keys";
 import { usePointAt } from "../usePointAt";
 import {
   type Answer,
-  copyAnswer,
   type Hit,
   hideLauncher,
   launcherDrawn,
   onLauncherDraw,
   onLauncherHidden,
   onLauncherShown,
-  resizeLauncher,
   runItem,
   searchItems,
+  type TakeAnswer,
+  takeAnswer,
 } from "./backend";
-import { ItemActions } from "./ItemActions";
-import { isPressed, OPEN_ACTIONS } from "./keys";
+import { EntryActions } from "./EntryActions";
+import { Footer } from "./Footer";
+import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
+import { placeOfActions } from "./list";
 import { Listbox } from "./Listbox";
 import { NothingFound } from "./NothingFound";
-import { answered, type Entry, findsNothing, fresh, type Results, selectedEntry } from "./results";
-import { useItemActions } from "./useItemActions";
+import {
+  answered,
+  enterOn,
+  type Entry,
+  findsNothing,
+  fresh,
+  type Results,
+  selectedEntry,
+} from "./results";
+import { hasActions, useEntryActions } from "./useEntryActions";
 import { useKeepFocus } from "./useKeepFocus";
 import { usePointerMoved } from "./usePointerMoved";
 import { useReady } from "./useReady";
 import { useScrolled } from "./useScrolled";
+import { useTaking } from "./useTaking";
+import { useWindowSize } from "./useWindowSize";
 
 const NO_ANSWER: Answer = { hits: [], complete: false, calculation: { state: "other" } };
 const NO_RESULTS: Results = fresh("", NO_ANSWER);
-// The height the window has before the page first sizes it: the input alone. It
-// matches the window's height in tauri.conf.json.
-const INPUT_HEIGHT = 60;
-// The window as tauri.conf.json sizes it needs no sizing.
-const SIZED = Promise.resolve();
 const LIST_ID = "hits";
 
-export type LauncherHandle = { empty: () => void };
+// `closeActions` is over once the window has no room for the actions any more.
+export type LauncherHandle = { empty: () => void; closeActions: () => Promise<void> };
 
 // The input and the list under it. It searches as the text changes and as Rust
 // says the items changed, does what the row chosen is for or opens what else can be
@@ -56,8 +66,8 @@ export type LauncherHandle = { empty: () => void };
 // https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
 //
 // While the page shows another screen (`showing` is false), this one stays in it
-// out of sight, emptied as the page turns, so that it is there at once with its
-// list and its icons when the page turns back.
+// out of sight, so that it is there at once with its list and its icons when the
+// page turns back. The page empties it as it turns to the history.
 function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<LauncherHandle> }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(NO_RESULTS);
@@ -71,9 +81,8 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const inputRef = useRef<HTMLInputElement>(null);
   const { listRef, see } = useScrolled(results, setResults, showing);
   const selected = selectedEntry(results);
-  // An answer has nothing but its copy to do with it.
-  const selectedItem = selected?.kind === "item" ? selected.hit : undefined;
-  const { open, isOpening, openFor, close } = useItemActions(selectedItem);
+  const { open, isOpening, isLooking, openFor, act, close, leave } = useEntryActions(selected);
+  const { take, stop, forget } = useTaking();
   // The query the latest search asked about, read when the items change.
   const queryRef = useRef("");
   // The latest answer for an empty input, put back at once each time the
@@ -83,13 +92,17 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   const composing = useRef(false);
   // Counts the searches, so that an answer to an older one is dropped.
   const searchCount = useRef(0);
-  const windowHeight = useRef(INPUT_HEIGHT);
-  // Whether the page showed this screen as it was last drawn.
-  const shown = useRef(showing);
-  // The window being sized to what the page shows, which the page waits for
-  // before it says it is ready.
-  const sized = useRef<Promise<void>>(SIZED);
+  // Whether the page is about to turn, and closes the actions first. The keyboard is in
+  // the input for that moment.
+  const turning = useRef(false);
   const { pointerMoved, settle } = usePointerMoved();
+  const count = results.entries.length;
+  // Whether the page says that nothing is found. A kana being typed ends in a letter
+  // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
+  // of text that was done when it was looked for. And VoiceOver would say it over the
+  // app in front while the launcher is hidden.
+  const nothing = visible && findsNothing(results) && !composed;
+  const { fit, sized, shown } = useWindowSize(rootRef, showing, { count, open, nothing });
   useReady(results, listRef, sized);
 
   // Lists the items that match the text: with no text, every item, the ones
@@ -115,13 +128,20 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
   // input it had last, until the new one comes.
   const empty = useCallback(() => {
     close();
+    forget();
     setQuery("");
     composing.current = false;
     setResults(fresh("", emptyAnswer.current));
     search("");
     settle();
-  }, [search, settle, close]);
-  useImperativeHandle(ref, () => ({ empty }), [empty]);
+  }, [search, settle, close, forget]);
+  const closeActions = useCallback(async () => {
+    turning.current = true;
+    flushSync(close);
+    await sized.current;
+    turning.current = false;
+  }, [close, sized]);
+  useImperativeHandle(ref, () => ({ empty, closeActions }), [empty, closeActions]);
 
   useEffect(() => {
     // macOS shows the window again with what it drew last, so the page empties
@@ -159,46 +179,44 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       stopped = true;
       void listening.then((stops) => stops.forEach((stop) => stop()));
     };
-  }, [search, empty]);
+  }, [search, empty, shown]);
 
   useKeepFocus(inputRef, showing);
 
-  // The window is only as tall as what it shows, so it grows with the list,
-  // until the list is as tall as it gets and scrolls. When the page turns to this
-  // screen, the window takes its height with the turn (Screens.tsx).
-  const count = results.entries.length;
-  const actionCount = open && Math.max(open.actions.length, 1);
-  // Whether the page says that nothing is found. A kana being typed ends in a letter
-  // for a moment ("めm" on the way to "めも"), which finds nothing, so it says so only
-  // of text that was done when it was looked for. And VoiceOver would say it over the
-  // app in front while the launcher is hidden.
-  const nothing = visible && findsNothing(results) && !composed;
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (!root || !showing) return;
-    const height = Math.ceil(root.getBoundingClientRect().height);
-    if (height === windowHeight.current) return;
-
-    windowHeight.current = height;
-    if (shown.current) sized.current = resizeLauncher(height);
-  }, [count, actionCount, nothing, showing]);
-
-  useLayoutEffect(() => {
-    shown.current = showing;
-  }, [showing]);
-
+  const focusInput = useCallback(() => inputRef.current?.focus(), []);
   // The keyboard is in the input again once the page turned back to this screen, and
   // once the actions closed.
   const hasKeyboard = showing && !open;
   useLayoutEffect(() => {
-    if (hasKeyboard) inputRef.current?.focus();
-  }, [hasKeyboard]);
+    if (hasKeyboard) focusInput();
+  }, [hasKeyboard, focusInput]);
 
   // Does what a row is for, the selected one on Enter or the one clicked: opens the
   // item, or copies the answer.
   function run(entry: Entry) {
-    if (entry.kind === "item") void runItem(entry.hit.id);
-    else void copyAnswer(entry.copied);
+    if (entry.kind === "answer") {
+      void takeOut(entry.copied, "copy");
+      return;
+    }
+    stop();
+    void runItem(entry.hit.id);
+  }
+
+  // A copy goes through whatever is pressed next: Command+V can come before Enter is
+  // up. The actions stay open until the launcher hides, or nothing came of it: the
+  // window would get smaller before the eyes of the user.
+  async function takeOut(copied: string, how: TakeAnswer) {
+    if (await take(() => takeAnswer(copied, how), { surely: how === "copy" })) close();
+  }
+
+  const leaveActions = useCallback(() => {
+    leave();
+    stop();
+  }, [leave, stop]);
+
+  function openActions(entry: Entry) {
+    setResults((current) => ({ ...current, picked: true }));
+    void openFor(entry);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -207,6 +225,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     settle();
 
     if (isComposing(event.nativeEvent)) return;
+    if (event.key !== "Enter" && !isModifier(event)) stop();
 
     if (event.key === "Escape") {
       event.preventDefault();
@@ -217,8 +236,9 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     const step = selectionStep(event);
     const opens = isPressed(event, OPEN_ACTIONS);
 
-    // These are meant for the actions, which are about to open.
-    if (isOpening() && (event.key === "Enter" || opens || step !== 0)) {
+    // These are meant for the actions, which are about to open, or for the screen the
+    // page turns to.
+    if ((isOpening() || turning.current) && (event.key === "Enter" || opens || step !== 0)) {
       event.preventDefault();
       return;
     }
@@ -226,15 +246,18 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
     if (event.key === "Enter") {
       if (!selected) return;
       event.preventDefault();
-      run(selected);
+      // The launcher stays until Enter is up, and another row can be the selected one
+      // by then.
+      if (event.repeat) return;
+      if (selected.kind === "answer" && isPressed(event, WITH_COMMAND))
+        void takeOut(selected.copied, "paste");
+      else run(selected);
       return;
     }
 
     if (opens) {
       event.preventDefault();
-      if (!selectedItem || event.repeat) return;
-      setResults((current) => ({ ...current, picked: true }));
-      void openFor(selectedItem);
+      if (selected && hasActions(selected) && !event.repeat) openActions(selected);
       return;
     }
 
@@ -258,8 +281,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       className="launcher"
       hidden={!showing}
       data-pointer={pointerMoved ? "" : undefined}
-      data-actions={open ? "" : undefined}
-      style={{ "--actions": actionCount } as CSSProperties}
+      data-actions={open && placeOfActions(results.view)}
     >
       <input
         ref={inputRef}
@@ -274,6 +296,7 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         value={query}
         onChange={(event) => {
           close();
+          stop();
           setQuery(event.target.value);
           search(event.target.value);
         }}
@@ -311,8 +334,51 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
         />
       )}
       <NothingFound shown={nothing} typed={query} />
-      {open && <ItemActions open={open} onClose={close} />}
+      {(count > 0 || nothing) && (
+        <Keys
+          entry={selected}
+          visible={visible}
+          open={open !== undefined}
+          onEnter={run}
+          onToggle={(entry) => (open ? leaveActions() : openActions(entry))}
+        />
+      )}
+      {open && (
+        <EntryActions
+          open={open}
+          isLooking={isLooking}
+          onEnter={() => run(open)}
+          act={act}
+          takeOut={takeOut}
+          onClose={leaveActions}
+          onChosen={focusInput}
+          onResize={fit}
+        />
+      )}
     </div>
+  );
+}
+
+type KeysProps = {
+  // What is selected, if anything is.
+  entry: Entry | undefined;
+  visible: boolean;
+  // Whether its actions are open.
+  open: boolean;
+  onEnter: (entry: Entry) => void;
+  onToggle: (entry: Entry) => void;
+};
+
+// The keys at the bottom. With nothing found there are none, and the launcher stays as tall as with
+// one row.
+function Keys({ entry, visible, open, onEnter, onToggle }: KeysProps) {
+  if (!entry) return <Footer visible={visible} />;
+  return (
+    <Footer
+      visible={visible}
+      enter={{ name: enterOn(entry), run: () => onEnter(entry) }}
+      actions={hasActions(entry) ? { open, toggle: () => onToggle(entry) } : undefined}
+    />
   );
 }
 

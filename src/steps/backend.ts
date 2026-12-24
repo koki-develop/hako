@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 // Which steps the user is to take in System Settings.
-export type StepsTo = "add" | "addAgain" | "allowAllApps" | "allowReading";
+export type StepsTo = "add" | "addAgain" | "allowAllApps" | "allowReading" | "allowFinder";
 
 // Nothing once nobody waits for a permission.
 export function readSteps(): Promise<StepsTo | null> {
@@ -19,16 +19,7 @@ export function stepsDrawn(height: number): Promise<void> {
   return invoke("steps_drawn", { height });
 }
 
-// The page has shown that the permission is given: Rust closes the window.
-export function stepsFinished(): Promise<void> {
-  return invoke("steps_finished");
-}
-
 // The steps are others now.
 export function onStepsChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("steps-changed", handler);
-}
-
-export function onStepsGiven(handler: () => void): Promise<UnlistenFn> {
-  return listen("steps-given", handler);
 }

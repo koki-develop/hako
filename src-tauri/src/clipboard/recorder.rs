@@ -45,7 +45,15 @@ pub struct Recorder {
     reading: Arc<Mutex<Reading>>,
     on_the_way: OnTheWay,
     unread: Arc<Unread>,
-    found: Sender<(Found, i64, Counted)>,
+    next: Sender<Next>,
+}
+
+/// What gets into the history next, in the order it came.
+enum Next {
+    /// A copy to read, found at that time.
+    Read(Found, i64, Counted),
+    /// What is known already.
+    Keep(Copied, Counted),
 }
 
 #[derive(Default)]
@@ -89,12 +97,19 @@ impl Recorder {
         mut keep: impl FnMut(Copied) + Send + 'static,
     ) -> Recorder {
         let reading = Arc::new(Mutex::new(Reading::default()));
-        let (sender, copies) = mpsc::channel::<(Found, i64, Counted)>();
+        let (sender, copies) = mpsc::channel();
         let shared = Arc::clone(&reading);
         let unread = Arc::<Unread>::default();
         let left = Arc::clone(&unread);
         thread::spawn(move || {
-            for (found, at, _counted) in copies {
+            for next in copies {
+                let (found, at, _counted) = match next {
+                    Next::Read(found, at, counted) => (found, at, counted),
+                    Next::Keep(copied, _counted) => {
+                        keep(copied);
+                        continue;
+                    }
+                };
                 if let Some(copied) = read_one(&shared, command(found.count), found, at) {
                     keep(copied);
                 }
@@ -105,7 +120,7 @@ impl Recorder {
             reading,
             on_the_way,
             unread,
-            found: sender,
+            next: sender,
         }
     }
 
@@ -122,9 +137,23 @@ impl Recorder {
         }
         self.unread.change(|count| *count += 1);
         // It fails only once the thread panicked, which is in the record.
-        let _ = self
-            .found
-            .send((found, usage::now(), self.on_the_way.count()));
+        let counted = self.on_the_way.count();
+        let _ = self.next.send(Next::Read(found, usage::now(), counted));
+    }
+
+    /// Keeps text that needs no reading, after every copy made before it.
+    pub fn keep(&self, text: &str, source: &str) {
+        let copied = Copied {
+            what: What::Text {
+                contents: vec![Content::text(text)],
+                whole: true,
+            },
+            source: Some(source.to_owned()),
+            at: usage::now(),
+        };
+        let counted = self.on_the_way.count();
+        // As above.
+        let _ = self.next.send(Next::Keep(copied, counted));
     }
 
     pub fn unread(&self) -> Arc<Unread> {
@@ -481,6 +510,16 @@ mod tests {
                 whole: true
             }
         );
+    }
+
+    #[test]
+    fn keeps_text_of_hako_without_reading_after_the_copies_before_it() {
+        let (recorder, kept) = recorder();
+        recorder.read(found(READS));
+        recorder.keep("25.4 cm", "me.koki.hako");
+        assert_eq!(next(&kept), (b"text".to_vec(), true, safari()));
+        let hako = Some("me.koki.hako".to_owned());
+        assert_eq!(next(&kept), (b"25.4 cm".to_vec(), true, hako));
     }
 
     #[test]

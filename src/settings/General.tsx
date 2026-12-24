@@ -1,5 +1,6 @@
+import { showLogFile } from "./backend";
 import type { CategoryProps } from "./categories";
-import { Group, HotkeyRow, Page, SwitchRow } from "./parts";
+import { ButtonRow, Group, HotkeyRow, Page, SwitchRow } from "./parts";
 
 export default function General({ name, values, change, hotkeysChosen }: CategoryProps) {
   return (
@@ -19,6 +20,9 @@ export default function General({ name, values, change, hotkeysChosen }: Categor
           hotkeys={values?.hotkeys}
           onChosen={hotkeysChosen}
         />
+      </Group>
+      <Group>
+        <ButtonRow name="ログ" button="Finder に表示" onPress={() => void showLogFile()} />
       </Group>
     </Page>
   );

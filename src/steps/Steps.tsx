@@ -1,22 +1,13 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import {
-  onStepsChanged,
-  onStepsGiven,
-  readSteps,
-  stepsDrawn,
-  stepsFinished,
-  type StepsTo,
-} from "./backend";
-import { Hako, Press, Sign, Then } from "./parts";
-
-// How long the page shows that the permission is given.
-const GIVEN_MS = 1000;
+import { onStepsChanged, readSteps, stepsDrawn, type StepsTo } from "./backend";
+import { Hako, Press, Sign, Switch, Warnings } from "./parts";
 
 type Step = { key: string; shows: ReactNode };
 type Said = { heading: string; line?: string; steps?: Step[] };
 
-// What to press on macOS 27.3, by the names it gives its buttons in Japanese:
+// What to press on macOS 27.3, by the names its buttons have on the screen in
+// Japanese. Apple's page calls the second one 「システムの保護を回避」, which it is not:
 // https://support.apple.com/ja-jp/149699
 const add: Step[] = [
   {
@@ -24,34 +15,90 @@ const add: Step[] = [
     shows: (
       <>
         <Sign of="plus" />
-        <Then />
-        <Hako />
+        を押して
+        <Hako /> を選ぶ
       </>
     ),
   },
-  { key: "all apps", shows: <Press>システムの保護を回避</Press> },
+  {
+    key: "all apps",
+    shows: (
+      <>
+        <Press>システム保護を上書き</Press>
+        を押す
+      </>
+    ),
+  },
   {
     key: "each warning",
     shows: (
       <>
-        <Press alarming>OK</Press>5回
+        5つの項目の
+        <Press alarming>OK</Press>
+        をすべて押す
+        <Warnings />
       </>
     ),
   },
-  { key: "allow", shows: <Press alarming>システムとアプリの保護の上書きを許可</Press> },
-  { key: "confirm", shows: "Touch ID かパスワード" },
+  {
+    key: "allow",
+    shows: (
+      <>
+        <Press alarming>システムとアプリの保護の上書きを許可</Press>
+        を押す
+      </>
+    ),
+  },
 ];
 
 const remove: Step = {
   key: "remove",
   shows: (
     <>
-      <Hako />
-      <Then />
+      <Hako /> を選んで
       <Sign of="minus" />
+      を押す
     </>
   ),
 };
+
+// Hako is in the list already here. The menu is as macOS 26.7 shows it in Japanese.
+const reading: Step[] = [
+  {
+    key: "allow",
+    shows: (
+      <>
+        <Hako /> を<Press>許可</Press>
+        にする
+      </>
+    ),
+  },
+];
+
+// The row of the Finder is out of sight until that of Hako is open, on macOS 26.7
+// and 27.0 alike.
+const finder: Step[] = [
+  {
+    key: "open",
+    shows: (
+      <>
+        <Hako /> の
+        <Sign of="open" />
+        を押す
+      </>
+    ),
+  },
+  {
+    key: "turn on",
+    shows: (
+      <>
+        Finder の
+        <Switch />
+        をオンにする
+      </>
+    ),
+  },
+];
 
 const says: Record<StepsTo, Said> = {
   add: { heading: "システム設定で Hako を許可", steps: add },
@@ -66,48 +113,41 @@ const says: Record<StepsTo, Said> = {
   },
   allowReading: {
     heading: "システム設定で Hako を許可",
-    line: "「ほかのアプリからペースト」で許可してください。",
+    steps: reading,
+  },
+  allowFinder: {
+    heading: "システム設定で Hako を許可",
+    steps: finder,
   },
 };
 
-// The small window beside System Settings: the steps to a permission, and then
-// that it is given.
+// The small window beside System Settings, with the steps to a permission.
 function Steps() {
   // Another object each time they are read: Rust waits for the height again,
   // also when the steps are the same.
   const [read, setRead] = useState<{ to: StepsTo | null }>({ to: null });
-  const [given, setGiven] = useState(false);
   const page = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const look = async () => {
       const to = await readSteps();
       setRead({ to });
-      setGiven(false);
     };
-    const listening = [onStepsChanged(() => void look()), onStepsGiven(() => setGiven(true))];
+    const listening = onStepsChanged(() => void look());
     void look();
-    return () => {
-      for (const one of listening) void one.then((stop) => stop());
-    };
+    return () => void listening.then((stop) => stop());
   }, []);
 
   useLayoutEffect(() => {
     if (read.to && page.current) void stepsDrawn(page.current.offsetHeight);
   }, [read]);
 
-  useEffect(() => {
-    if (!given) return;
-    const timer = setTimeout(() => void stepsFinished(), GIVEN_MS);
-    return () => clearTimeout(timer);
-  }, [given]);
-
   if (!read.to) return null;
   const { heading, line, steps } = says[read.to];
   return (
     <>
       <div className="title-bar" data-tauri-drag-region />
-      <main ref={page} data-given={given}>
+      <main ref={page}>
         <h1>{heading}</h1>
         {line && <p>{line}</p>}
         {steps && (
@@ -118,13 +158,6 @@ function Steps() {
           </ol>
         )}
       </main>
-      {given && (
-        <div className="given" role="img" aria-label="許可されました">
-          <svg viewBox="0 0 60 60">
-            <path d="M17.5 31.5L26 40l17-18.5" />
-          </svg>
-        </div>
-      )}
     </>
   );
 }

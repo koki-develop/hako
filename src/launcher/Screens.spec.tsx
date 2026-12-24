@@ -19,7 +19,7 @@ type Copied = {
 
 const HOUR = 3_600_000;
 const NOW = new Date(2026, 11, 23, 14, 5).getTime();
-const HEIGHT = 395;
+const HEIGHT = 385;
 
 let calls: Call[];
 // What Rust has of the history. A test can hold its answers back with `held`.
@@ -128,6 +128,9 @@ function answerOf(command: string, { query, id }: { query: string; id: number })
             icon: `icon://localhost/${name}`,
             place: null,
             inside: false,
+            lacksPermission: false,
+            opens: true,
+            hasActions: true,
           })),
         complete: true,
         calculation: { state: "other" },
@@ -148,6 +151,12 @@ function answerOf(command: string, { query, id }: { query: string; id: number })
       return null;
     case "take_clip":
       return null;
+    case "item_actions":
+      return [];
+    case "hotkey_of_item":
+      return null;
+    case "read_uninstall":
+      return { name: "Numbers", icon: "", stage: "asking", runs: false, measured: true, files: [] };
   }
 }
 
@@ -179,7 +188,8 @@ async function tell(event: string, payload?: unknown) {
   await settle();
 }
 
-const turn = (to: "items" | "clipboard", round: number) => tell("launcher-turn", { to, round });
+const turn = (to: "items" | "clipboard" | "uninstall", round: number) =>
+  tell("launcher-turn", { to, round });
 
 async function start() {
   render(<Screens />);
@@ -276,7 +286,7 @@ test("turns to the history once it has the list and the whole of the latest, and
   expect(document.body.textContent).not.toContain("金曜");
 
   await release();
-  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: HEIGHT }]);
+  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: HEIGHT, below: 0 }]);
   await tell("launcher-shown");
   expect(input().placeholder).toBe("クリップボード履歴");
   expect(rows()).toEqual(["金曜の定例は 15 時から", "git fetch origin main", "見積の件です"]);
@@ -292,7 +302,7 @@ test("turns back to every item, with its height and nothing of the history in th
   await tell("launcher-hidden");
   await turn("items", 2);
 
-  expect(last("launcher_turned")).toEqual({ round: 2, height: 140 });
+  expect(last("launcher_turned")).toEqual({ round: 2, height: 140, below: 0 });
   await tell("launcher-shown");
   expect(document.body.textContent).not.toContain("見積");
   expect(input().placeholder).toBe("検索");
@@ -308,7 +318,7 @@ test("does not turn to the history once it was asked to turn back", async () => 
 
   await release();
 
-  expect(callsOf("launcher_turned")).toEqual([{ round: 2, height: 140 }]);
+  expect(callsOf("launcher_turned")).toEqual([{ round: 2, height: 140, below: 0 }]);
   expect(document.body.textContent).not.toContain("金曜");
 });
 
@@ -370,15 +380,84 @@ test("keeps the window as it is when the items change while the history shows", 
 
   await tell("items-changed");
 
-  expect(last("resize_launcher")).toEqual({ height: 140 });
+  expect(last("resize_launcher")).toEqual({ height: 140, below: 0 });
   expect(callsOf("resize_launcher")).toHaveLength(1);
   expect(screen.queryAllByRole("option")).toHaveLength(3);
   expect(before).toContain("金曜");
 
   // The items are the new ones once the page turns back.
   await turn("items", 2);
-  expect(last("launcher_turned")).toEqual({ round: 2, height: 100 });
+  expect(last("launcher_turned")).toEqual({ round: 2, height: 100, below: 0 });
   expect(rows()).toEqual(["Numbers"]);
+});
+
+// Has the actions of the items below the launcher, 100 high and 8 under it.
+async function openItemActions() {
+  await start();
+  await tell("launcher-shown");
+  vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+    if (this.classList.contains("actions")) return DOMRect.fromRect({ y: 148, height: 100 });
+    return DOMRect.fromRect({ height: this.querySelector(".clipboard") ? HEIGHT : 140 });
+  });
+  await press(COMMAND_K);
+  expect(last("resize_launcher")).toEqual({ height: 140, below: 109 });
+}
+
+test.each(["clipboard", "uninstall"] as const)(
+  "has no room left below the launcher before it draws another screen: %s",
+  async (to) => {
+    await openItemActions();
+    const release = hold("resize_launcher");
+
+    await turn(to, 1);
+    expect(last("resize_launcher")).toEqual({ height: 140, below: 0 });
+    expect(actions()).toEqual([]);
+    expect(input().placeholder).toBe("検索");
+    expect(callsOf("launcher_turned")).toEqual([]);
+
+    await release();
+    expect(last("launcher_turned")).toMatchObject({ round: 1, below: 0 });
+  },
+);
+
+test("runs nothing with a key pressed while the window gives up the room for the actions", async () => {
+  await openItemActions();
+  const release = hold("resize_launcher");
+  await turn("uninstall", 1);
+
+  await press({ key: "Enter" });
+  await press(COMMAND_K);
+  await release();
+  await turn("items", 2);
+
+  expect(callsOf("run_item")).toEqual([]);
+  expect(actions()).toEqual([]);
+  // The keys do what they are for again.
+  await press({ key: "Enter" });
+  expect(callsOf("run_item")).toHaveLength(1);
+});
+
+test("keeps the room for the actions when a turn is called off before it", async () => {
+  await openItemActions();
+  hold("first_clips");
+  await turn("clipboard", 1);
+  await turn("items", 2);
+
+  expect(actions()).not.toEqual([]);
+  expect(last("launcher_turned")).toEqual({ round: 2, height: 140, below: 109 });
+});
+
+test("shows what Enter does with a clip, and does it on a click", async () => {
+  await openHistory();
+  const paste = () => screen.queryByRole("button", { name: /貼り付け/ });
+  await press(COMMAND_K);
+  expect(paste()).toBeNull();
+  await press({ key: "Escape" });
+
+  fireEvent.click(paste()!);
+  await settle();
+
+  expect(taken()).toEqual([{ id: 3, how: "paste" }]);
 });
 
 test("tells assistive technology of the history only while it is on the screen", async () => {
@@ -881,13 +960,13 @@ test("says that it has turned once the pictures are there, and does not wait lon
   expect(callsOf("launcher_turned")).toEqual([]);
 
   await load();
-  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: HEIGHT }]);
+  expect(callsOf("launcher_turned")).toEqual([{ round: 1, height: HEIGHT, below: 0 }]);
 
   await turn("items", 2);
   await turn("clipboard", 3);
   expect(callsOf("launcher_turned")).toHaveLength(2);
   await pass(100);
-  expect(last("launcher_turned")).toEqual({ round: 3, height: HEIGHT });
+  expect(last("launcher_turned")).toEqual({ round: 3, height: HEIGHT, below: 0 });
 });
 
 test("shows a file with its icon and the folder it was in", async () => {
