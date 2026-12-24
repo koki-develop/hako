@@ -25,8 +25,16 @@ public final class ModelServer: Sendable {
     private let uses: [Use]
     private let failure = Mutex<String?>(nil)
 
-    public init(saying answer: String, uses: [Use] = []) throws {
+    /// What it makes of a conversation that is made shorter, and how long that takes.
+    private let summary: String
+    private let pause: Double
+
+    public init(
+        saying answer: String, uses: [Use] = [], summary: String = "", pause: Double = 0
+    ) throws {
         self.answer = answer
+        self.summary = summary
+        self.pause = pause
         self.uses = uses
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -103,8 +111,15 @@ public final class ModelServer: Sendable {
             ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
                 + events(for: request.body)
             : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-        connection.send(
-            content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        queue.asyncAfter(deadline: .now() + (isSummary(request.body) ? pause : 0)) {
+            connection.send(
+                content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() }
+            )
+        }
+    }
+
+    private func isSummary(_ body: String) -> Bool {
+        body.contains("create a detailed summary of the conversation so far")
     }
 
     private func events(for body: String) -> String {
@@ -121,7 +136,7 @@ public final class ModelServer: Sendable {
             delta = #"{"type":"input_json_delta","partial_json":\#(quoted(use.input))}"#
         } else {
             block = #"{"type":"text","text":""}"#
-            delta = #"{"type":"text_delta","text":\#(quoted(answer))}"#
+            delta = #"{"type":"text_delta","text":\#(quoted(isSummary(body) ? summary : answer))}"#
         }
         let reason = use == nil ? "end_turn" : "tool_use"
         let usage = #""usage":{"input_tokens":1,"output_tokens":1}"#
