@@ -96,6 +96,8 @@ export function Bots() {
               returned={returned[bot.id] ?? NONE}
               queue={talk.queue}
               runs={talk.runs}
+              offers={talk.offers}
+              onFind={(typed, first) => bots.onFind(bot.id, typed, first)}
               // Its question can be stopped too.
               atWork={bot.atWork || asks}
               asks={question !== null || talk.asking.length > 0}

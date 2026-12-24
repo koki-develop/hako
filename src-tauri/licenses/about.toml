@@ -5,7 +5,17 @@
 
 # The licenses a crate in Hako may have. A crate under any other license stops
 # the build, until the license has been read and added here.
-accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "MPL-2.0", "Zlib", "ISC"]
+accepted = [
+  "MIT",
+  "Apache-2.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "MPL-2.0",
+  "Zlib",
+  "ISC",
+]
 
 # Hako is for macOS: crates for other platforms are not in it.
 targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
@@ -48,6 +58,14 @@ license = "BSD-3-Clause"
 path = "LICENSE"
 checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
 
+# Its text has the notices of what it is derived from after it.
+[comrak.clarify]
+license = "BSD-2-Clause"
+
+[[comrak.clarify.files]]
+path = "COPYING"
+checksum = "27293e2353ce5d83e07331ffc423051908b062787d148193b8927d50d9873bd5"
+
 # Its MIT text has the notices of what it is derived from around it.
 [dpi.clarify]
 license = "Apache-2.0 AND MIT"
@@ -73,6 +91,21 @@ license = "CC0-1.0"
 [[dunce.clarify.files]]
 path = "LICENSE"
 checksum = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+
+# Its code is under MIT or Apache-2.0, and what it has of Unicode under the license of
+# Unicode, whose text has the title of a later one.
+[finl_unicode.clarify]
+license = "MIT AND Unicode-DFS-2016"
+
+[[finl_unicode.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+
+[[finl_unicode.clarify.files]]
+path = "LICENSE-UNICODE"
+license = "Unicode-DFS-2016"
+checksum = "361d7912957842f2ce61c774b14afba41ae91df84882982e6f7e749e01c07c91"
 
 # The plugins of Tauri name the file LICENSE_MIT, which cargo-about does not
 # look for.

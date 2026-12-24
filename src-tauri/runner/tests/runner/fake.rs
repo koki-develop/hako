@@ -237,6 +237,31 @@ fn says_what_is_missing_when_it_was_forgotten_or_never_there() {
     assert!(caught.kept.is_empty());
 }
 
+/// The whole has all that is in them, and they are a great many.
+#[test]
+fn keeps_no_piece_of_what_is_written_to_the_end() {
+    let host = Host::new();
+    host.start(
+        r#"settings
+        piece() { say "{\"type\":\"stream_event\",\"event\":{\"n\":$1},\"parent_tool_use_id\":$2}"; }
+        whole() { say "{\"type\":\"assistant\",\"n\":$1,\"parent_tool_use_id\":$2}"; }
+        piece 2 null; piece 3 '"toolu_1"'; say 4; piece 5 null
+        whole 6 null; piece 7 null; whole 8 '"toolu_1"'; stay"#,
+    );
+    let last = host.line_with(r#""n":8"#);
+    assert_eq!(last.number, 8);
+
+    let caught = host.catch_up(0);
+    assert_eq!(numbers(&caught.kept), [1, 4, 6, 7, 8]);
+    // Nothing is missing.
+    assert_eq!((caught.forgotten, caught.newest), (0, 8));
+
+    host.ask(Ask::Forget { through: 6 });
+    let caught = host.catch_up(0);
+    assert_eq!(numbers(&caught.kept), [7, 8]);
+    assert_eq!((caught.forgotten, caught.newest), (6, 8));
+}
+
 #[test]
 fn keeps_what_happened_after_the_end_and_goes_on_with_the_numbers() {
     let host = Host::new();

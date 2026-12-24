@@ -13,9 +13,9 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { sentence, wish } from "./asks";
 import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
+import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
@@ -193,6 +193,7 @@ export function Conversation({
           part.type === "item" ? (
             <Shown
               key={part.id}
+              bot={talk.bot}
               item={part.item}
               name={name}
               asked={choosings[part.id]}
@@ -238,11 +239,11 @@ export function Conversation({
                 onBack={onBack}
               />
             )}
-            {talk.asking.map(({ worker, title, question }) => (
+            {talk.asking.map(({ worker, title, wish, question }) => (
               <Asking
                 key={question.id}
                 question={question}
-                worker={title}
+                worker={{ title, wish }}
                 order={order}
                 onAnswer={(answer) => onAnswer(worker, question.id, answer)}
                 onBack={onBack}
@@ -273,7 +274,7 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
 function ReadOuts({ talk }: { talk: Talk }) {
   const { state, items, asking } = talk;
   const now = {
-    asks: state.type === "asks" ? sentence(state.value.about) : "",
+    asks: state.type === "asks" ? state.value.sentence : "",
     trouble: (state.type === "failed" ? state.value : lastTrouble(items))?.says ?? "",
     holdup: state.type === "heldUp" ? state.value.says : "",
   };
@@ -284,8 +285,8 @@ function ReadOuts({ talk }: { talk: Talk }) {
       <ReadOut text={now.trouble} />
       <ReadOut text={now.holdup} />
       <div className="read-out" role="log">
-        {[...asking].reverse().map(({ title, question }) => (
-          <p key={question.id}>{`「${title}」${wish(question.about)}`}</p>
+        {[...asking].reverse().map(({ title, wish, question }) => (
+          <p key={question.id}>{`「${title}」${wish}`}</p>
         ))}
       </div>
     </>
@@ -293,6 +294,7 @@ function ReadOuts({ talk }: { talk: Talk }) {
 }
 
 type ShownProps = {
+  bot: string;
   item: Item;
   name: string;
   asked: Asked | undefined;
@@ -300,7 +302,8 @@ type ShownProps = {
 };
 
 const Shown = memo(function Shown({
-  item: { what },
+  bot,
+  item: { id, what },
   name,
   asked,
   onOpened,
@@ -325,7 +328,9 @@ const Shown = memo(function Shown({
         </div>
       );
     case "cleared":
-      return <hr className="cleared" />;
+      return <p className="cleared">会話をクリアしました</p>;
+    case "compacted":
+      return <Compacted bot={bot} id={id} took={what.took} onOpened={onOpened} />;
     case "step":
     case "plan":
       return <Decided what={what} chosen={undefined} onOpened={onOpened} />;

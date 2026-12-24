@@ -47,12 +47,12 @@ pub struct Line {
     pub message: Option<Message>,
     /// What a command of Claude Code itself printed, as it is kept.
     pub content: Option<Content>,
-    /// The command of Claude Code that this came of, as it is said.
-    #[serde(rename = "local_command_run")]
-    pub command: Option<IgnoredAny>,
-    /// In its place when there is no such command here.
-    #[serde(rename = "local_command_outcome")]
-    pub no_command: Option<IgnoredAny>,
+    /// The command of Claude Code that this came of.
+    #[serde(rename = "local_command_run", alias = "commandRun")]
+    pub command: Option<Run>,
+    /// How it ended when it did not go well. Alone when there is no such command here.
+    #[serde(rename = "local_command_outcome", alias = "commandOutcome")]
+    pub outcome: Option<IgnoredAny>,
     /// The same at the end of a turn, with what came out.
     pub local_command: Option<String>,
     pub result: Option<Text>,
@@ -75,6 +75,8 @@ pub struct Line {
     pub error: Option<String>,
     #[serde(alias = "apiError")]
     pub api_error: Option<String>,
+    #[serde(rename = "api_error_params", alias = "apiErrorParams")]
+    pub error_params: Option<ErrorParams>,
 
     /// What a tool gave back, for programs.
     #[serde(alias = "toolUseResult")]
@@ -95,6 +97,49 @@ pub struct Line {
     pub merged: Vec<String>,
     pub operation: Option<String>,
     pub attachment: Option<Attachment>,
+}
+
+impl Line {
+    /// Whether it came of a command of Claude Code itself. What says that the user
+    /// stopped one does not.
+    pub fn is_of_command(&self) -> bool {
+        self.command.is_some() || self.outcome.is_some()
+    }
+}
+
+/// What Claude Code does besides the work of Claude.
+#[derive(Debug, Deserialize)]
+pub struct Status {
+    pub status: Option<String>,
+    /// The time of a line that is only said.
+    pub written_at: Option<String>,
+}
+
+/// Claude knows only a summary of what is before it, which comes right after it.
+#[derive(Debug, Deserialize)]
+pub struct Boundary {
+    #[serde(rename = "compact_metadata", alias = "compactMetadata")]
+    pub compaction: Compaction,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Compaction {
+    /// `manual` when the user asked for it.
+    pub trigger: String,
+    #[serde(rename = "duration_ms", alias = "durationMs")]
+    pub took: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Run {
+    /// Its name, without the slash.
+    pub command: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ErrorParams {
+    /// Why the conversation did not get shorter, which would have gone on then.
+    pub compaction_error: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -320,7 +320,7 @@ main {
   /* How wide a scroll bar is that always shows, which does not fade out. */
   --scroller: 11px;
   position: relative;
-  container-type: inline-size;
+  container-type: size;
   flex: 1;
   min-width: 0;
   margin: 8px 8px 8px 0;
@@ -591,11 +591,47 @@ th {
   white-space: nowrap;
 }
 
+/* What parts the conversation: Claude does not know what is above it. */
 .cleared {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 23px;
+  margin: 20px 0 22px;
+  color: var(--quiet);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.column > .steps.compacted {
+  margin: 20px 0 22px;
+}
+
+.compacted .line {
+  width: 100%;
+}
+
+:is(.cleared, .compacted .line)::after {
+  flex: 1;
   height: 1px;
-  margin: 31px 0 33px;
-  border: 0;
+  margin-left: 16px;
   background: var(--line);
+  content: "";
+}
+
+.compacted .line::after {
+  margin-left: 6px;
+}
+
+/* There is room below it until so much is said that it is not near the top any more:
+   at the end of the conversation, it is 204px below the top. */
+.cleared::before {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: calc(100cqh - 204px);
+  content: "";
+  pointer-events: none;
 }
 
 .working {
@@ -1586,6 +1622,68 @@ main[data-empty="true"] .composer::before {
   text-overflow: ellipsis;
   pointer-events: none;
   white-space: nowrap;
+}
+
+/* What to write after the command that was picked, once it is past what is written. */
+.wants {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--quiet) 75%, transparent);
+  font-variant-ligatures: none;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  white-space: pre;
+}
+
+.wants span {
+  visibility: hidden;
+}
+
+/* The commands and skills after a slash. A row is cut where there are more of them. */
+.offers {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  max-height: min(262px, var(--room, 262px));
+  margin: 0;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--menu);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
+    0 12px 32px -4px rgb(0 0 0 / 22%);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+  scrollbar-width: thin;
+}
+
+.offers li {
+  padding: 0 14px;
+  border-radius: 10px;
+  color: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
+  font-size: 13px;
+  line-height: 34px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offers li[aria-selected="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.offers code {
+  display: inline-block;
+  min-width: 146px;
+  margin-right: 12px;
+  color: var(--ink);
+  font: 500 13px/1 var(--mono);
 }
 
 .controls {

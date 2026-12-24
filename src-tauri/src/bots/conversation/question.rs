@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::line::Text;
 use super::tool::{PLAN, QUESTION};
+use crate::bots::words;
 
 /// It asks whether it may use a tool, or what the user wants.
 #[derive(Clone, Debug, Serialize)]
@@ -16,7 +17,10 @@ pub struct Question {
     pub id: String,
     /// The ID of the item that it is about.
     pub item: Option<String>,
+    #[serde(skip)]
     pub about: About,
+    /// All that it asks, in one sentence.
+    pub sentence: String,
     /// What Claude says that it is for, on one line.
     pub description: Option<String>,
     /// All that the user says yes or no to.
@@ -33,8 +37,7 @@ impl PartialEq for Question {
 }
 
 /// What it wants to do.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub enum About {
     Run,
     Edit,
@@ -176,6 +179,7 @@ impl Question {
         Question {
             id,
             item,
+            sentence: words::sentence(&about),
             about,
             description: description.filter(|text| !text.is_empty()),
             shown,
