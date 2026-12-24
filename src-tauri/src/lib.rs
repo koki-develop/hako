@@ -224,6 +224,7 @@ pub fn run() {
             let app = app.handle();
             // First, so that what follows is recorded.
             logging::start(app);
+            launcher::record_a_slow_start(app);
             let at_login = autostart::launched_at_login(std::env::args());
             log::info!(
                 "Hako {} started (commit {}, at login: {at_login})",

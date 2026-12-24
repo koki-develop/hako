@@ -50,8 +50,8 @@ const DRAW_EVENT: &str = "launcher-draw";
 /// with `launcher_turned` once what it shows is there, though not drawn yet.
 const TURN_EVENT: &str = "launcher-turn";
 
-/// How long the page can take to be ready before the record says how far it has
-/// come. The launcher goes on waiting for it.
+/// How long after the start the page can be ready before the record says how far it
+/// has come. The launcher goes on waiting for it.
 const SLOW_START: Duration = Duration::from_secs(10);
 
 /// How long the launcher waits for the page to draw out of sight before it
@@ -90,22 +90,23 @@ pub fn finish(app: &AppHandle) {
         Left::ForAnApp => hide_window(&handle),
         Left::ForNoApp => hide(&handle),
     });
-    record_a_slow_start(app);
 }
 
-/// Records how far the page has come when it is not ready for long: until then it
-/// records nothing, and the launcher does not show. Not on the main thread, which
-/// may be what holds the page up.
-fn record_a_slow_start(app: &AppHandle) {
+/// Records how far the page has come when it is not ready for long, as the launcher
+/// does not show until it is. Not on the main thread, which may be what holds the
+/// page up. Called once, as soon as Hako can record.
+pub fn record_a_slow_start(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(SLOW_START);
+        let started = app.state::<State>().started;
+        std::thread::sleep(SLOW_START.saturating_sub(started.elapsed()));
         if readiness(&app).is_loading() {
-            let state = app.state::<State>();
+            // The page comes to its steps on the main thread, which is not to wait for
+            // the record to be written.
+            let so_far = progress(&app).to_string();
             log::info!(
-                "the launcher's page is not ready {} ms after the start: {}",
-                state.started.elapsed().as_millis(),
-                progress(&app)
+                "the launcher's page is not ready {} ms after the start: {so_far}",
+                started.elapsed().as_millis()
             );
         }
     });
