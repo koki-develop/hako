@@ -15,7 +15,7 @@ use std::thread;
 
 use hako_runner::Said;
 use hako_runner::claude::{Says, State as Doing, session};
-use hako_runner::keep::{self, Keeper};
+use hako_runner::keep;
 use hako_runner::messages::{
     Ask, Event, Keep, Message, NotStarted, Numbered, Request, Session, Start, Unread, What, Workers,
 };
@@ -215,11 +215,13 @@ impl Talks {
     }
 
     /// Has Claude Code not delete the conversations of the Bots that nobody talked to
-    /// for long, as those are kept only after an answer besides ([`keep`]).
+    /// for long. Besides, they are kept only while the Bot runs ([`keep`]).
     pub fn keep_all(&self) -> io::Result<()> {
         for bot in self.0.bots.all()?.unwrap_or_default() {
             for session in &bot.sessions {
-                Keeper::default().keep(&self.0.means.logs, session);
+                if let Err(error) = keep::keep(&self.0.means.logs, session) {
+                    log::error!("failed to keep the conversation {session}: {error}");
+                }
             }
         }
         Ok(())
@@ -865,9 +867,13 @@ mod tests {
     #[test]
     fn keeps_the_conversations_that_nobody_went_on_with() {
         let bot = ready(&["old", "new", "none"]);
+        let other = bot.bots.make("ghasec", 1).unwrap();
+        let sessions = vec!["other".into()];
+        let change = |bot: &mut Bot| bot.sessions = sessions;
+        bot.bots.change(&other.id, change).unwrap();
         let file = |session: &str| bot.logs.join(format!("-a/{session}.jsonl"));
         let before = SystemTime::now() - Duration::from_secs(29 * 86400);
-        for session in ["old", "new", "of the user"] {
+        for session in ["old", "new", "other", "of the user"] {
             let file = fs::File::create(file(session)).unwrap();
             file.set_modified(before).unwrap();
         }
@@ -875,8 +881,22 @@ mod tests {
 
         let time = |session| file(session).metadata().unwrap().modified().unwrap();
         let later = SystemTime::now() + Duration::from_secs(360 * 86400);
-        assert!(time("old") > later && time("new") > later);
+        assert!(
+            ["old", "new", "other"]
+                .map(time)
+                .iter()
+                .all(|time| *time > later)
+        );
         assert_eq!(time("of the user"), before);
+    }
+
+    #[test]
+    fn makes_nothing_for_a_user_without_bots() {
+        let bot = ready(&[]);
+        let bots = bot.folder.join("bots");
+        fs::remove_dir_all(&bots).unwrap();
+        bot.talks.keep_all().unwrap();
+        assert!(!bots.exists());
     }
 
     fn ready(sessions: &[&str]) -> Outside {
