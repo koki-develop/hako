@@ -336,14 +336,14 @@ private func longAgo(_ body: () async throws -> Void) async throws {
     format.locale = Locale(identifier: "en_US_POSIX")
     format.timeZone = TimeZone(identifier: "UTC")
     format.dateFormat = "MMddHHmmyyyy.ss"
-    let set = { (date: Date) in
-        try run("/usr/bin/sudo", ["/bin/date", "-u", format.string(from: date)])
+    let set: (Date) throws -> Void = { date in
+        _ = try run("/usr/bin/sudo", ["/bin/date", "-u", format.string(from: date)])
     }
     try run("/usr/bin/sudo", ["/usr/sbin/systemsetup", "-setusingnetworktime", "off"])
     let (now, clock) = (Date.now, ContinuousClock.now)
     defer {
         let passed = ContinuousClock.now - clock
-        _ = try? set(now + TimeInterval(passed.components.seconds + 1))
+        try? set(now + TimeInterval(passed.components.seconds + 1))
         _ = try? run(
             "/usr/bin/sudo", ["/usr/sbin/systemsetup", "-setusingnetworktime", "on"])
         say("--- the clock is back at \(Date.now)")
