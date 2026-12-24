@@ -179,6 +179,12 @@ async function write(text: string) {
   await settle();
 }
 
+async function empty() {
+  fireEvent.keyDown(box(), { key: "a", ctrlKey: true });
+  fireEvent.keyDown(box(), { key: "Backspace" });
+  await settle();
+}
+
 const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "送信" });
 
 test("opens the Bot that was open last, and shows the window with it", async () => {
@@ -393,7 +399,7 @@ test("shows the queue, has it read, and takes one out", async () => {
   await write("途中");
   fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
   await queued();
-  await write("");
+  await empty();
   fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
   await settle();
   expect(callsOf("read_queue_now")).toHaveLength(2);
@@ -471,9 +477,20 @@ test("does not take in twice what Rust tells late, and does not undo it", async 
   await start();
   await returns("a", 1, "一");
   expect(lines()).toEqual(["一"]);
-  fireEvent.keyDown(box(), { key: "z", metaKey: true });
-  fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
+  const undo = () => {
+    fireEvent.keyDown(box(), { key: "z", metaKey: true });
+    fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
+  };
+  undo();
   expect(lines()).toEqual(["一"]);
+  // Nor with what was there before the box was empty.
+  await write("途中");
+  await empty();
+  expect(lines()).toEqual([""]);
+  await returns("a", 2, "二");
+  expect(lines()).toEqual(["二"]);
+  undo();
+  expect(lines()).toEqual(["二"]);
 });
 
 test("gives each Bot back its own once it is open, and not in a conversion", async () => {
@@ -515,6 +532,8 @@ test("the queue can be used with the keyboard alone", async () => {
   expect(focused()).toBe("二");
   await press("Delete");
   expect(callsOf("take_out_of_queue").pop()).toEqual({ id: "a", said: "id-二", back: false });
+  // Before it is gone, the next press is for the next one.
+  expect(focused()).toBe("三");
   // It is gone, or was read.
   await queued("一", "三");
   expect(focused()).toBe("三");
