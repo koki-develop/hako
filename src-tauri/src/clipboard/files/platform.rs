@@ -89,7 +89,6 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use std::sync::{Barrier, Mutex, MutexGuard, PoisonError};
     use std::time::Instant;
 
     use objc2_foundation::{NSFileManager, NSString, NSURL};
@@ -258,16 +257,11 @@ mod tests {
     /// A disk of its own, in a file.
     struct Usb {
         folder: Folder,
-        _alone: Option<MutexGuard<'static, ()>>,
     }
 
     impl Usb {
         fn new(format: &str) -> Usb {
-            static PLUGGED_IN: Mutex<()> = Mutex::new(());
             let usb = Usb {
-                _alone: std::env::var_os("HAKO_PROBE_BEFORE")
-                    .is_none()
-                    .then(|| PLUGGED_IN.lock().unwrap_or_else(PoisonError::into_inner)),
                 folder: Folder::new(),
             };
             let made = ["image", "create", "blank", "--fs", format, "--size", "50m"];
@@ -348,64 +342,6 @@ mod tests {
             } else {
                 assert_eq!(found, None, "{format}");
             }
-        }
-    }
-
-    #[test]
-    #[expect(clippy::print_stderr, reason = "a probe, not for merge")]
-    fn probe_of_two_tests_at_once() {
-        let Ok(times) = std::env::var("HAKO_PROBE_TIMES") else {
-            return;
-        };
-        let start = Barrier::new(2);
-        for time in 0..times.parse::<usize>().unwrap() {
-            std::thread::scope(|scope| {
-                // As a_file_is_gone_while_its_disk_is does.
-                let kept = scope.spawn(|| {
-                    start.wait();
-                    let usb = Usb::new("ExFAT");
-                    let folder = usb.path().canonicalize().unwrap();
-                    let bookmark = copied(&write(usb.path().join("a.txt"))).bookmark;
-                    usb.pull_out();
-                    let gone = find_on(&Mac, &bookmark);
-                    usb.plug_in();
-                    let back = find_on(&Mac, &bookmark);
-                    (folder, gone, back)
-                });
-                // As finds_a_moved_file_only_on_a_disk_with_numbers_for_files.
-                let renamed = scope.spawn(|| {
-                    start.wait();
-                    let usb = Usb::new("ExFAT");
-                    let folder = usb.path().canonicalize().unwrap();
-                    let (file, moved) = (write(usb.path().join("a.txt")), usb.path().join("b.txt"));
-                    let bookmark = copied(&file).bookmark;
-                    fs::rename(&file, &moved).unwrap();
-                    let found = find_on(&Mac, &bookmark);
-                    let there = found
-                        .as_ref()
-                        .map(|url| Path::new(url.strip_prefix("file://").unwrap()).exists());
-                    (folder, found, there)
-                });
-                let (kept, gone, back) = kept.join().unwrap();
-                let (own, found, there) = renamed.join().unwrap();
-                let verdict = match &found {
-                    None => "passes",
-                    Some(url) if url.contains(kept.to_str().unwrap()) => {
-                        "FAILS: a.txt of the other test"
-                    }
-                    Some(url) if url.contains(own.to_str().unwrap()) => {
-                        "FAILS: a.txt of its own disk"
-                    }
-                    Some(_) => "FAILS: elsewhere",
-                };
-                let other = if gone.is_some() {
-                    ", and the disk that is out: FAILS"
-                } else {
-                    ""
-                };
-                let back = back.is_some_and(|url| url.contains(kept.to_str().unwrap()));
-                eprintln!("probe {time}: {verdict} exists={there:?}{other} back={back}");
-            });
         }
     }
 
