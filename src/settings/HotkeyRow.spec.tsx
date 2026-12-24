@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Action, Hotkeys, InUse } from "../backend";
-import { firstHotkeys } from "../testing";
+import { firstHotkeys, heard, seen } from "../testing";
 import { HotkeyRow } from "./parts";
 
 const taken: InUse = {
@@ -123,7 +123,8 @@ test("keys that are in use can be taken from the action that has them", async ()
   show("launcher", "⌥ H");
   press(field());
   refuse(taken);
-  expect(screen.getByRole("alert").textContent).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
+  expect(seen(screen.getByRole("alert"))).toBe("⇧ ⌘ V はクリップボード履歴で使用中");
+  expect(heard(screen.getByRole("alert"))).toBe("シフト コマンド V はクリップボード履歴で使用中");
   press(button("置き換える")!);
   expect(calls).toEqual(["choose_hotkey", "replace_hotkey"]);
   expect(document.activeElement).toBe(field());
@@ -156,7 +157,7 @@ test("the keys held down show as soon as they are, and are read as nothing but w
 test("keys held down while it does not wait leave the hotkey shown", () => {
   show("clipboardHistory", "⇧ ⌘ V");
   fireEvent.keyDown(field(), { key: "Alt", altKey: true });
-  expect(field().textContent).toBe("⇧ ⌘ V");
+  expect(seen(field())).toBe("⇧ ⌘ V");
 });
 
 // Tab ends the waiting, and what is there only meanwhile would go with the keyboard on it.

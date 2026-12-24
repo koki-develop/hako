@@ -75,9 +75,7 @@ extension Checks {
                     try await HakoApp.$other.withValue(to.path) {
                         let moved = try await Hako.start(["--login"] + japanese)
                         defer { moved.stop() }
-                        try await Record.wait(
-                            for: "Hako has started again", in: moved,
-                            lines: "the launcher's page has drawn", count: 2)
+                        try await Record.waitStarted(moved, times: 2)
                         try await WayIn.menuBar.open(moved)
                         // System Events on macOS 26 has no path for it then.
                         try await wait(for: "the switch is on in another folder", in: moved) {
