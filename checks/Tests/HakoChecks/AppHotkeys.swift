@@ -240,7 +240,10 @@ extension Checks {
 
                     try await showLauncher(hako)
                     try await Keyboard.type("hakokey")
-                    try await waitSelected("HakoKey1 \(pressed.name)", hako)
+                    try await waitView(hako, "both are listed, the first with its hotkey") {
+                        $0.input == "hakokey" && $0.drawn == 2
+                            && $0.selected == "HakoKey1 \(pressed.name)"
+                    }
                     try await Keyboard.press(.down)
                     try await waitSelected("HakoKey2", hako)
                     try await Keyboard.press(.k, .maskCommand)

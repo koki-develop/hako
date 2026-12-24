@@ -432,12 +432,14 @@ function Hotkey({ hotkey }: { hotkey: string }) {
     <>
       {" "}
       <span className="hit-hotkey">
-        {held.map((modifier) => (
-          <Fragment key={modifier}>
-            <kbd>{signs[modifier]}</kbd>{" "}
-          </Fragment>
-        ))}
-        <kbd>{last}</kbd>
+        <span className="keys">
+          {held.map((modifier) => (
+            <Fragment key={modifier}>
+              <kbd>{signs[modifier]}</kbd>{" "}
+            </Fragment>
+          ))}
+          <kbd>{last}</kbd>
+        </span>
       </span>
     </>
   );

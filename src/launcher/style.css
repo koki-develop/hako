@@ -134,13 +134,19 @@ body,
   font-size: 13px;
 }
 
-/* Never cut. Each key has a line around it and no surface, as it is not to be pressed here. */
+/* Never cut. WebKit puts a space between two parts of what VoiceOver reads only where one of them
+   is a block, which what lacks a permission is not, so this one is, and its keys are laid out in
+   it. */
 .hit-hotkey {
-  display: flex;
   flex: none;
+}
+
+.hit-hotkey .keys {
+  display: flex;
   gap: 3px;
 }
 
+/* Each key has a line around it and no surface, as it is not to be pressed here. */
 .hit-hotkey kbd {
   box-sizing: border-box;
   min-width: 19px;
