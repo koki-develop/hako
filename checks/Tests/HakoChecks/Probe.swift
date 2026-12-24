@@ -134,6 +134,9 @@ private func keepsSettings(replacedBy replace: Replace) async throws {
 private func worksWithWindows(replacedBy replace: Replace) async throws {
     let library = try TestLibrary()
     defer { library.removeAll() }
+    // The permission is given to the identifier of what is there.
+    try? Hako.killAll()
+    try put(named("PROBE_LAST"))
     try FinderPermission.give()
     defer { try? FinderPermission.forget() }
     try await withTestApps(TestApps.init) { apps in
