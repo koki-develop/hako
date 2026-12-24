@@ -32,5 +32,7 @@ export function ignoreRightClicks(): () => void {
 }
 
 function inTextField(event: MouseEvent): boolean {
-  return event.target instanceof HTMLInputElement;
+  const { target } = event;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return true;
+  return target instanceof Element && target.closest("[contenteditable=true]") !== null;
 }

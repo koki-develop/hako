@@ -35,6 +35,7 @@ pub use platform::TeamKeychain;
 
 use super::message::Content;
 use super::read;
+use crate::backup;
 use crate::store::{Failure, Store, open_or_start_again};
 
 const FILE_NAME: &str = "history.db";
@@ -162,7 +163,8 @@ impl History {
         open_or_start_again(
             &path,
             || {
-                make_folder(folder).map_err(Failure::Other)?;
+                // What was deleted would stay in the backups for months.
+                backup::make_folder_left_out(folder).map_err(Failure::Other)?;
                 History::try_open(&path, Some(&key), since)
             },
             || {
@@ -345,14 +347,6 @@ fn contents_of(connection: &Connection, id: i64) -> rusqlite::Result<Vec<Content
             })
         })?
         .collect()
-}
-
-/// Makes `folder` when it is not there, out of the backups of Time Machine:
-/// what was deleted would stay in those for months.
-fn make_folder(folder: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(folder)
-        .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
-    platform::exclude_from_backup(folder)
 }
 
 /// SQLite writes a change to a file beside the database first (a rollback

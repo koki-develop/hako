@@ -8,7 +8,7 @@
 # - rust-standard-library.html: the standard library, as the Rust toolchain
 #   that built Hako documents it
 # - javascript.md: the packages in the page, as Vite wrote them when it
-#   bundled the page
+#   bundled the page, and the fonts, which are no code and Vite leaves out
 # - sqlcipher.txt: SQLCipher, the C code of a crate that only a build script
 #   uses, which cargo-about therefore leaves out
 set -euo pipefail
@@ -54,6 +54,15 @@ fi
 
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" target/licenses/rust-standard-library.html
 cp ../dist/.vite/license.md target/licenses/javascript.md
+while read -r font; do
+  # The ${} in it is JavaScript's.
+  # shellcheck disable=SC2016
+  title="$(node -p '(({ name, version, license }) => `${name} - ${version} (${license})`)(require(process.argv[1]))' \
+    "$PWD/../node_modules/$font/package.json")"
+  printf '\n## %s\n\n' "$title"
+  cat "../node_modules/$font/LICENSE"
+done < <(jq -r '.dependencies | keys[] | select(startswith("@fontsource"))' ../package.json) \
+  >>target/licenses/javascript.md
 
 manifest="$(cargo metadata --locked --format-version 1 |
   jq -r '.packages[] | select(.name == "sqlcipher-src") | .manifest_path')"

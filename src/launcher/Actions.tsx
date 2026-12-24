@@ -1,8 +1,8 @@
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { selectionStep } from "../keys";
+import { usePressElsewhere } from "../usePressElsewhere";
 import { ENTER, isPressed, OPEN_ACTIONS, type Shortcut } from "./keys";
-import { usePressElsewhere } from "./usePressElsewhere";
 
 import "./actions.css";
 
