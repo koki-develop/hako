@@ -2536,6 +2536,11 @@ mod tests {
             ),
             ("it asks", true, &[begins, asks]),
             (
+                "it asks while the user looks",
+                false,
+                &[begins, |hako, _| hako.talks.in_front(true), asks],
+            ),
+            (
                 "the user stopped it",
                 false,
                 &[

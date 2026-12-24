@@ -11,7 +11,7 @@ mod imp {
     use objc2::{AnyThread, DefinedClass, define_class, msg_send};
     use objc2_foundation::{NSArray, NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent,
+        UNAuthorizationOptions, UNAuthorizationStatus, UNErrorCode, UNMutableNotificationContent,
         UNNotification, UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
         UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
         UNUserNotificationCenter, UNUserNotificationCenterDelegate,
@@ -86,9 +86,17 @@ mod imp {
 
     impl Center for OfTheMac {
         fn ask(&self) {
+            // macOS asks once, and tells of an error each time after a no.
+            if status() != Some(UNAuthorizationStatus::NotDetermined) {
+                return;
+            }
             let answered = RcBlock::new(|may: Bool, error: *mut NSError| {
                 // SAFETY: macOS gives an error or none.
                 match unsafe { error.as_ref() } {
+                    // The user said no.
+                    Some(error) if error.code() == UNErrorCode::NotificationsNotAllowed.0 => {
+                        log::info!("Hako may not show notices");
+                    }
                     Some(error) => log::error!("macOS did not ask about the notices: {error}"),
                     None => log::info!("Hako may show notices: {}", may.as_bool()),
                 }
@@ -100,15 +108,7 @@ mod imp {
         }
 
         fn may_show(&self) -> bool {
-            let status = wait_for("whether Hako may show notices", |tell| {
-                let told =
-                    RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
-                        // SAFETY: macOS gives the settings, which are there until this returns.
-                        let _ = tell.send(unsafe { settings.as_ref() }.authorizationStatus());
-                    });
-                center().getNotificationSettingsWithCompletionHandler(&told);
-            });
-            status == Some(UNAuthorizationStatus::Authorized)
+            status() == Some(UNAuthorizationStatus::Authorized)
         }
 
         fn show(&self, notice: &Notice) {
@@ -159,6 +159,17 @@ mod imp {
 
     fn center() -> Retained<UNUserNotificationCenter> {
         UNUserNotificationCenter::currentNotificationCenter()
+    }
+
+    /// What the user said of the notices of Hako.
+    fn status() -> Option<UNAuthorizationStatus> {
+        wait_for("whether Hako may show notices", |tell| {
+            let told = RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
+                // SAFETY: macOS gives the settings, which are there until this returns.
+                let _ = tell.send(unsafe { settings.as_ref() }.authorizationStatus());
+            });
+            center().getNotificationSettingsWithCompletionHandler(&told);
+        })
     }
 
     /// Waits for what macOS tells once it is asked for `what`, on a thread of its own.
