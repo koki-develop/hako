@@ -94,6 +94,10 @@ pub fn run() {
     {
         return;
     }
+    #[cfg(feature = "bots")]
+    if bots::attach::look_if_asked(std::env::args()) {
+        return;
+    }
     // Or to ask macOS about a permission.
     if let Some(code) = permissions::answer_if_asked(std::env::args()) {
         std::process::exit(code);
@@ -260,7 +264,15 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::copy_from_bot,
             #[cfg(feature = "bots")]
-            bots::screen::attach_image,
+            bots::screen::pasted_files,
+            #[cfg(feature = "bots")]
+            bots::screen::dropped_files,
+            #[cfg(feature = "bots")]
+            bots::screen::choose_files,
+            #[cfg(feature = "bots")]
+            bots::screen::attach_file,
+            #[cfg(feature = "bots")]
+            bots::screen::attach_data,
             #[cfg(feature = "bots")]
             bots::screen::show_file,
             #[cfg(feature = "bots")]

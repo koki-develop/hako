@@ -88,6 +88,14 @@ export function CrossMark() {
   );
 }
 
+export function AddMark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 export function FoldMark() {
   return (
     <svg viewBox="0 0 10 10" aria-hidden="true">

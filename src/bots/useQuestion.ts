@@ -14,8 +14,8 @@ type Asked = {
   question: Question | null;
   // Whether what the user sends now is meant for it.
   isMeant: () => boolean;
-  // The user wrote, and this is what there is now.
-  onWrite: (text: string) => void;
+  // The user wrote.
+  onWrite: () => void;
 };
 
 // The question that the open Bot waits for an answer to.
@@ -45,9 +45,7 @@ export function useQuestion(talk: Talk | null): Asked {
   }, [isThere, id]);
   const isMeant = useCallback(() => performance.now() - since.current >= NEW, []);
 
-  const onWrite = useCallback((text: string) => {
-    // It also empties itself, once what was in it is sent.
-    if (text === "") return;
+  const onWrite = useCallback(() => {
     last.current = performance.now();
     setWritten((written) => written + 1);
   }, []);

@@ -1,25 +1,30 @@
 //! The window of the Bots: opens it, and has its page show what goes on in
 //! `talks.rs` and do what the user does in it.
 
+mod platform;
+
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 
 use hako_runner::messages::Choice;
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::ipc::{self, Channel, InvokeBody};
-use tauri::{AppHandle, Manager, UriSchemeResponder, Window, WindowEvent};
+use tauri::{AppHandle, Manager, UriSchemeResponder, WebviewWindow, Window, WindowEvent};
 
+use super::attach::{self, Source};
 use super::commands::Offer;
 use super::conversation::question::Answer;
 use super::conversation::{Item, Output};
 use super::notices::{self, Notices};
 use super::picture::asked_at;
-use super::said::{Image, Part};
+use super::said::Part;
 use super::talks::{Returned, Row, Talks, Told, bot_of};
 use crate::beep::beep;
 use crate::{bundle, clipboard, preferences, system, windows};
@@ -505,18 +510,86 @@ pub fn copy_from_bot(app: AppHandle, text: String) -> bool {
     copied
 }
 
-/// Keeps an image, which is the body of the request, for what the user says to a Bot.
-/// None when it is no image that Claude takes.
+/// The URLs of the files that the user just pasted. On the main thread, as every command
+/// that is not `async`.
 #[tauri::command]
-pub async fn attach_image(
+pub fn pasted_files() -> Vec<String> {
+    attach::platform::copied()
+}
+
+/// The URLs of the files that the user just dropped.
+#[tauri::command]
+pub fn dropped_files() -> Vec<String> {
+    attach::platform::dropped()
+}
+
+/// Has the user choose files and folders, and gives their URLs.
+#[tauri::command]
+pub async fn choose_files(app: AppHandle, window: WebviewWindow) -> Result<Vec<String>, String> {
+    let (tell, told) = mpsc::channel();
+    let shown = system::on_main_thread(&app, move || {
+        platform::choose_files(&window, move |urls| {
+            // The page waits for it, unless it is gone.
+            let _ = tell.send(urls);
+        })
+    });
+    shown
+        .unwrap_or(Ok(()))
+        .map_err(|error| record(format!("failed to have files chosen: {error}")))?;
+    let chosen = tauri::async_runtime::spawn_blocking(move || told.recv());
+    Ok(chosen.await.ok().and_then(Result::ok).unwrap_or_default())
+}
+
+/// The file or folder of a URL, as a part of what the user says. None when nothing tells
+/// where it is.
+#[tauri::command]
+pub async fn attach_file(app: AppHandle, url: String) -> Result<Option<Part>, String> {
+    attached(&app, Some(Source::Url(url)), |_| Ok(None)).await
+}
+
+/// The same for what is in a file that is nowhere, which is the body of the request. Its
+/// name and the ID of the Bot are in the headers.
+#[tauri::command]
+pub async fn attach_data(
     app: AppHandle,
     request: ipc::Request<'_>,
-) -> Result<Option<Image>, String> {
+) -> Result<Option<Part>, String> {
     let InvokeBody::Raw(data) = request.body() else {
         return Ok(None);
     };
-    let attached = talks(&app)?.attach(data, None);
-    attached.map_err(|error| record(format!("failed to keep an image for a Bot: {error}")))
+    let header = |name: &str| {
+        let value = request.headers().get(name)?.to_str().ok()?;
+        Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
+    };
+    let (Some(bot), Some(name)) = (header("bot"), header("name")) else {
+        return Ok(None);
+    };
+    let file = data.clone();
+    let source = attach::is_of_image(Path::new(&name)).then(|| Source::Data(data.clone()));
+    attached(&app, source, move |talks| {
+        talks.keep_file(&bot, &name, &file).map(Some)
+    })
+    .await
+}
+
+/// `or` is for what is no image and has no file. Without a source there is nothing to
+/// look at.
+async fn attached(
+    app: &AppHandle,
+    source: Option<Source>,
+    or: impl FnOnce(&Talks) -> io::Result<Option<Part>> + Send + 'static,
+) -> Result<Option<Part>, String> {
+    let talks = talks(app)?.clone();
+    // It waits for a process.
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        let part = match source {
+            Some(source) => talks.attach(attach::look(source)?)?,
+            None => None,
+        };
+        part.map_or_else(|| or(&talks), |part| Ok(Some(part)))
+    });
+    let found = found.await.map_err(io::Error::other).flatten();
+    found.map_err(|error| record(format!("failed to attach something: {error}")))
 }
 
 /// Gives the page the image that it asks for at an address.

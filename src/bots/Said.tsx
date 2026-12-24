@@ -8,6 +8,7 @@ import {
   endsOf,
   imagesOf,
   named,
+  type NamedLoading,
   type NamedPart,
   spoken,
 } from "./parts";
@@ -70,13 +71,23 @@ function inText(part: NamedPart, at: number, onOpen?: (attached: Attached) => vo
   return <Chip key={at} attached={part} onOpen={onOpen && (() => onOpen(part))} />;
 }
 
-// An image or a file in the middle of a text.
-function Chip({ attached, onOpen }: { attached: Attached; onOpen?: () => void }) {
+type ChipProps = {
+  attached: Attached | NamedLoading;
+  onOpen?: () => void;
+  // Its image is not there any more.
+  onGone?: () => void;
+};
+
+// An image or a file in the middle of a text. The place of an image that is loading is
+// empty.
+export function Chip({ attached, onOpen, onGone }: ChipProps) {
   const [start, end] = endsOf(attached.name);
   const inside = (
     <>
       {attached.type === "image" ? (
-        <Picture image={attached.image} />
+        <Picture image={attached.image} onGone={onGone} />
+      ) : attached.type === "loading" && attached.isImage ? (
+        <span className="picture" />
       ) : attached.type === "folder" ? (
         <FolderMark />
       ) : (
@@ -86,7 +97,7 @@ function Chip({ attached, onOpen }: { attached: Attached; onOpen?: () => void })
       <span>{end}</span>
     </>
   );
-  if (!onOpen) return <span className="chip">{inside}</span>;
+  if (!onOpen || attached.type === "loading") return <span className="chip">{inside}</span>;
   return (
     <button type="button" className="chip" aria-label={spoken(attached)} onClick={onOpen}>
       {inside}
@@ -95,7 +106,7 @@ function Chip({ attached, onOpen }: { attached: Attached; onOpen?: () => void })
 }
 
 // An image over all of the window, until it is clicked or Escape is pressed.
-function Large({ attached, onClose }: { attached: AttachedImage; onClose: () => void }) {
+export function Large({ attached, onClose }: { attached: AttachedImage; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Closed while it is still in the page, it gives the keyboard back to what had it.
   useLayoutEffect(() => {
@@ -128,7 +139,7 @@ function Large({ attached, onClose }: { attached: AttachedImage; onClose: () => 
 type Size = { width: number; height: number };
 
 // The names of images are on what they are in.
-function Picture({ image, size }: { image: Image; size?: Size }) {
+function Picture({ image, size, onGone }: { image: Image; size?: Size; onGone?: () => void }) {
   const [isGone, setIsGone] = useState(false);
   // Its place stays empty, without the mark that a browser has for it.
   if (isGone) return <span className="picture" style={size} />;
@@ -138,7 +149,10 @@ function Picture({ image, size }: { image: Image; size?: Size }) {
       src={addressOf(image)}
       alt=""
       loading="lazy"
-      onError={() => setIsGone(true)}
+      onError={() => {
+        setIsGone(true);
+        onGone?.();
+      }}
       {...size}
     />
   );

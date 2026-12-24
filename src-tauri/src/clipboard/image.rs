@@ -88,6 +88,9 @@ pub trait Images {
     fn small(&self, data: &[u8], side: u32) -> Option<Vec<u8>>;
     /// The TIFF as a PNG that shows the same, or None when a PNG cannot.
     fn png(&self, tiff: &[u8]) -> Option<Vec<u8>>;
+    /// Whether all of the image is there, and is stored the way up that it is shown.
+    #[cfg_attr(not(feature = "bots"), allow(dead_code, reason = "for the Bots"))]
+    fn is_whole_and_upright(&self, data: &[u8]) -> bool;
 }
 
 /// The form to read an image in, of those an app gave, the best first. macOS
@@ -172,6 +175,10 @@ pub mod testing {
         fn png(&self, tiff: &[u8]) -> Option<Vec<u8>> {
             let (_, width, height, shows) = parts(tiff)?;
             (shows != CMYK).then(|| image(PNG, width, height, shows).data)
+        }
+
+        fn is_whole_and_upright(&self, _data: &[u8]) -> bool {
+            true
         }
     }
 }

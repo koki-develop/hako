@@ -66,6 +66,7 @@ extension Checks {
                 }
 
                 try await offersAfterASlash(hako)
+                try await attaches(hako)
 
                 try await Keyboard.type("make a file")
                 try await Keyboard.press(.enter)
@@ -155,6 +156,45 @@ private func offersAfterASlash(_ hako: Hako) async throws {
     try await wait(
         for: "the command is in the box", in: hako, seen: BotsWindow.written(in: hako) ?? "nothing"
     ) { BotsWindow.written(in: hako)?.trimmingCharacters(in: .whitespaces) == "/compact" }
+    try await empty(hako)
+}
+
+/// Files that are pasted or chosen, and an image that is in no file, are put into the box
+/// with their names. WebKit does not tell the page where a file is, and macOS does.
+private func attaches(_ hako: Hako) async throws {
+    let folder = URL(filePath: "/tmp/attached-\(UUID())", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (image, log) = (folder.appending(path: "one.png"), folder.appending(path: "two.log"))
+    try png().write(to: image)
+    try Data("a".utf8).write(to: log)
+
+    try await copy { [image as NSURL, log as NSURL] }
+    try await Keyboard.press(.v, .maskCommand)
+    try await waitButton("one.png、画像", hako)
+    try await waitButton("two.log、ファイル", hako)
+    try await copy { [NSPasteboardItem.of(.png, try png())] }
+    // One of these is in the conversation already.
+    try await Keyboard.press(.v, .maskCommand)
+    try await Keyboard.press(.v, .maskCommand)
+    try await waitButton("画像2、画像", hako)
+    try await empty(hako)
+
+    try await BotsWindow.press("ファイルを追加", in: hako)
+    try await pause(.seconds(2), while: "macOS shows its window to choose in")
+    // It asks for a folder to go to after a slash.
+    try await Keyboard.type("/")
+    try await pause(.seconds(1), while: "macOS asks for a folder")
+    try await Keyboard.type(String(log.path.dropFirst()))
+    try await pause(.seconds(1), while: "macOS finds the file")
+    try await Keyboard.press(.enter)
+    try await pause(.seconds(1), while: "macOS goes to the file")
+    try await Keyboard.press(.enter)
+    try await waitButton("two.log、ファイル", hako)
+    try await empty(hako)
+}
+
+private func empty(_ hako: Hako) async throws {
     try await Keyboard.press(.a, .maskCommand)
     try await Keyboard.press(.delete)
     try await wait(for: "the box is empty again", in: hako) {
