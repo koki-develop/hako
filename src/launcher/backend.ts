@@ -17,7 +17,8 @@ import type { WindowSize } from "./windowSize";
 // a part of something that is listed too, as a setting is of its pane. One that
 // lacks a permission cannot run: running it has Rust ask the user for what is
 // missing. Most items open as they are run, and the others do something at once. Only
-// what has actions is asked for them.
+// what has actions is asked for them. Its hotkey is what the one that does the same
+// reads as, such as "⌥ Space", or null without one.
 export type Hit = {
   id: string;
   name: string;
@@ -27,6 +28,7 @@ export type Hit = {
   lacksPermission: boolean;
   opens: boolean;
   hasActions: boolean;
+  hotkey: string | null;
 };
 
 // How the text reads as a calculation or a conversion of units: not as one, as one

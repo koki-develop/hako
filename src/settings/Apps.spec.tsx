@@ -190,6 +190,32 @@ test("the hotkey there was does not show again between the two", async () => {
   expect(listed()).toEqual(["Safari⌥ F"]);
 });
 
+// Rust says that the items changed as the hotkey does, before or after its answer.
+test.each(["before", "after"])(
+  "nor does it when the apps are listed again just %s choosing ends",
+  async (when) => {
+    await start();
+    press(button("Safari"));
+    const answers: ((rows: AppRow[]) => void)[] = [];
+    find = () => new Promise((resolve) => answers.push(resolve));
+    const change = async () => {
+      await act(() => emit("items-changed"));
+      await settle();
+    };
+    if (when === "before") await change();
+    await end();
+    if (when === "after") await change();
+    expect(answers).toHaveLength(2);
+
+    answers[0]([app("Safari", "⌥ F")]);
+    await settle();
+    expect(waiting()).toEqual(["Safari"]);
+    answers[1]([app("Safari", "⌥ F")]);
+    await settle();
+    expect(listed()).toEqual(["Safari⌥ F"]);
+  },
+);
+
 test("the row that waits goes on when it is pressed again, anywhere on it", async () => {
   await start();
   press(button("Safari"));
