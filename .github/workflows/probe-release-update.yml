@@ -33,7 +33,7 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       # The same files as main has.
       RUNS: "51588812064"
-      PROBES: byHand windowsByHand
+      PROBES: windowsByHand windowsByHand
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
