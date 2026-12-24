@@ -10,14 +10,14 @@ mod imp {
     };
     use objc2_core_graphics::CGImage;
     use objc2_image_io::{
-        CGImageDestination, CGImageSource, CGImageSourceStatus, kCGImagePropertyColorModel,
+        CGImageDestination, CGImageSource, kCGImagePropertyColorModel,
         kCGImagePropertyColorModelGray, kCGImagePropertyColorModelRGB, kCGImagePropertyIsFloat,
         kCGImagePropertyOrientation, kCGImagePropertyPixelHeight, kCGImagePropertyPixelWidth,
         kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform,
         kCGImageSourceThumbnailMaxPixelSize,
     };
 
-    use crate::clipboard::image::{About, Images, PNG, TIFF};
+    use crate::clipboard::image::{About, Images, PNG, TIFF, is_whole};
 
     pub struct Mac;
 
@@ -81,16 +81,11 @@ mod imp {
 
         fn is_whole_and_upright(&self, data: &[u8]) -> bool {
             autoreleasepool(|_| {
-                let Some(source) = source(data) else {
-                    return false;
+                let orientation = || {
+                    let source = source(data)?;
+                    Some(page(&source, shown(&source)?)?.orientation())
                 };
-                let Some(index) = shown(&source) else {
-                    return false;
-                };
-                // SAFETY: it asks nothing of the caller.
-                let status = unsafe { source.status_at_index(index) };
-                status == CGImageSourceStatus::StatusComplete
-                    && page(&source, index).is_some_and(|page| page.orientation() == 1)
+                is_whole(data) && orientation() == Some(1)
             })
         }
     }
@@ -481,6 +476,21 @@ mod tests {
         // A TIFF keeps how it is turned, which not every app follows in a PNG.
         let tiff = written(&image, TIFF, Some(&properties)).unwrap();
         assert_eq!(Mac.png(&tiff), None);
+    }
+
+    #[test]
+    fn tells_an_image_that_broke_off_from_a_whole_one() {
+        // One that macOS reads nothing of when half is missing, and one that it shows.
+        for (width, height) in [(20, 40), (1500, 1000)] {
+            let image = bitmap(width, height, &srgb()).CGImage().unwrap();
+            for form in [PNG, JPEG, "com.compuserve.gif"] {
+                let data = written(&image, form, None).expect(form);
+                assert!(Mac.is_whole_and_upright(&data), "{form}");
+                for length in [data.len() / 2, data.len() - 1] {
+                    assert!(!Mac.is_whole_and_upright(&data[..length]), "{form}");
+                }
+            }
+        }
     }
 
     #[test]

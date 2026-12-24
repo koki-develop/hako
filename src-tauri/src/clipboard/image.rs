@@ -93,6 +93,26 @@ pub trait Images {
     fn is_whole_and_upright(&self, data: &[u8]) -> bool;
 }
 
+/// Whether an image in a form that Claude takes has its end, as the specification of the
+/// form has it. One with more after that counts as broken off as well. ImageIO cannot tell:
+/// it says of any data it is given at once that all of it is there.
+#[cfg_attr(
+    not(all(target_os = "macos", feature = "bots")),
+    allow(dead_code, reason = "for the Bots, on a Mac")
+)]
+fn is_whole(data: &[u8]) -> bool {
+    match data {
+        [0x89, b'P', b'N', b'G', ..] => data.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82"),
+        [0xff, 0xd8, ..] => data.ends_with(&[0xff, 0xd9]),
+        [b'G', b'I', b'F', b'8', ..] => data.ends_with(b";"),
+        // A WebP says how much follows its first eight bytes.
+        [b'R', b'I', b'F', b'F', a, b, c, d, rest @ ..] => {
+            u32::try_from(rest.len()) == Ok(u32::from_le_bytes([*a, *b, *c, *d]))
+        }
+        _ => false,
+    }
+}
+
 /// The form to read an image in, of those an app gave, the best first. macOS
 /// and many apps add a TIFF, which holds nothing the others do not.
 pub fn best(forms: &[String]) -> Option<&String> {
@@ -197,6 +217,22 @@ mod tests {
         for data in ["org.webmproject.webp 3x2 a cat", "public.png", ""] {
             assert_eq!(read(&Fake, data.into()), None, "{data}");
         }
+    }
+
+    #[test]
+    fn knows_the_end_of_each_form_that_claude_takes() {
+        for whole in [
+            &b"\x89PNG\r\n\x1a\n...\0\0\0\0IEND\xae\x42\x60\x82"[..],
+            b"\xff\xd8\xff\xe1...\xff\xd9",
+            b"GIF89a...;",
+            b"RIFF\x08\0\0\0WEBPVP8 ",
+        ] {
+            assert!(is_whole(whole), "{whole:?}");
+            for length in 0..whole.len() {
+                assert!(!is_whole(&whole[..length]), "{:?}", &whole[..length]);
+            }
+        }
+        assert!(!is_whole(b"II*\0"));
     }
 
     #[test]
