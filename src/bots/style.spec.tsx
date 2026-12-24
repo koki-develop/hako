@@ -36,11 +36,10 @@ const cursorOf = (element: Element | null) => getComputedStyle(element!).cursor;
 
 test("the pointer turns into a hand over a button, and not over one that cannot be pressed", () => {
   render(<Make ref={null} mark={0} onMake={() => {}} />);
-  const make = screen.getByRole("button", { name: "Bot を作る" });
+  // It makes the Bot, once the Bot has a name.
+  const make = document.querySelector('button[type="submit"]');
   expect(cursorOf(make)).toBe("default");
-  fireEvent.change(screen.getByRole("textbox", { name: "名前" }), {
-    target: { value: "調べもの" },
-  });
+  fireEvent.change(document.querySelector("input")!, { target: { value: "調べもの" } });
   expect(cursorOf(make)).toBe("pointer");
 });
 
