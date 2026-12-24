@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { keysOf } from "./keys";
+import { keysOf } from "./hotkey";
 
 test.each([
   ["⌥ Space", ["option"], "Space"],

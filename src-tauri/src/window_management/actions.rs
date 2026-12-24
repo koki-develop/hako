@@ -7,7 +7,7 @@ use std::thread;
 use tauri::AppHandle;
 
 use super::{NEEDED, Place, move_window};
-use crate::items::{Item, Listed, Outcome, Report, Source};
+use crate::items::{self, Item, Listed, Outcome, Report, Source};
 use crate::search::Rank;
 use crate::system::on_main_thread;
 use crate::{keyboard, launcher};
@@ -127,6 +127,12 @@ impl Source for Actions {
         thread::spawn(move || run(&app, place, report));
         outcome
     }
+}
+
+/// The id of the item that moves a window there.
+pub fn item(place: Place) -> Option<String> {
+    let action = ACTIONS.iter().find(|action| action.place == place)?;
+    Some(items::id(KIND, action.key))
 }
 
 fn find(key: &str) -> Option<Place> {

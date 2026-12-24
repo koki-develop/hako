@@ -256,6 +256,11 @@ impl<M: Mac, A: Purpose, T: Clone> Listener<M, A, T> {
         self.held_by(action).map(|hold| hold.hotkey)
     }
 
+    /// Each action that has one, with its hotkey.
+    pub fn hotkeys(&self) -> impl Iterator<Item = (&A, Hotkey)> {
+        self.holds.iter().map(|hold| (&hold.action, hold.hotkey))
+    }
+
     /// Has the next key that can be one become the hotkey of the action. What
     /// was `asked` comes back with how it ended. One that is still choosing is
     /// stopped first ([`Listener::stop`]).

@@ -18,6 +18,20 @@ private enum Place: String, CaseIterable {
         }
     }
 
+    /// Its row in the launcher, which says its hotkey too while it is selected.
+    var row: String { "\(name) ウィンドウ" }
+    var selectedRow: String {
+        let key =
+            switch self {
+            case .leftHalf: "←"
+            case .rightHalf: "→"
+            case .topHalf: "↑"
+            case .bottomHalf: "↓"
+            case .maximized: "↩"
+            }
+        return "\(row) ⌃ ⌥ \(key)"
+    }
+
     func press() async throws {
         let key: Key =
             switch self {
@@ -197,9 +211,11 @@ extension Checks {
 
                 try await showLauncher(hako)
                 try await waitView(hako, "the ones used come first while nothing is typed") {
-                    $0.input == ""
-                        && Set($0.names.prefix(5))
-                            == Set(Place.allCases.map { "\($0.name) ウィンドウ" })
+                    view in
+                    let first = Place.allCases.first { $0.selectedRow == view.selected }
+                    let rows = Place.allCases.map { $0 == first ? $0.selectedRow : $0.row }
+                    return view.input == "" && view.first == view.selected
+                        && Set(view.names.prefix(5)) == Set(rows)
                 }
             }
         }
@@ -265,7 +281,7 @@ private func find(_ place: Place, _ hako: Hako, says: String = "") async throws 
     try await showLauncher(hako)
     try await Keyboard.paste(place.name, into: hako)
     try await waitView(hako, "\(place) is the first one") {
-        $0.input == place.name && $0.selected == "\(place.name) ウィンドウ\(says)"
+        $0.input == place.name && $0.selected == "\(place.selectedRow)\(says)"
     }
 }
 

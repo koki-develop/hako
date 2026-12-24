@@ -126,12 +126,34 @@ body,
   white-space: nowrap;
 }
 
-/* It has only the room the name leaves, so that the name is cut last. It is dark enough to read
-   at 4.5:1 on the glass and on the selected row. */
+/* It gets shorter before the name does by any part of a pixel, so that the name is cut last. It
+   is dark enough to read at 4.5:1 on the glass and on the selected row. */
 .hit-place {
-  flex: 1 1 0;
+  flex: 0 999999 auto;
   color: color-mix(in srgb, CanvasText 68%, transparent);
   font-size: 13px;
+}
+
+/* Never cut. Each key has a line around it and no surface, as it is not to be pressed here. */
+.hit-hotkey {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+
+.hit-hotkey kbd {
+  box-sizing: border-box;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, CanvasText var(--key-line), transparent);
+  border-radius: 5px;
+  color: color-mix(in srgb, CanvasText var(--key), transparent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+  text-align: center;
 }
 
 /* What cannot run until the user gives a permission is faint, and says so at the end of the row
@@ -160,7 +182,7 @@ body,
   opacity: 0.45;
 }
 
-.hit:has(.hit-lacks) :is(.hit-name, .hit-place) {
+.hit:has(.hit-lacks) :is(.hit-name, .hit-place, kbd) {
   color: color-mix(in srgb, CanvasText 60%, transparent);
 }
 
@@ -173,12 +195,15 @@ body,
 .launcher {
   --selected-row: 16%;
   --row-under-pointer: 10%;
+  --key: 68%;
+  --key-line: 26%;
 }
 
 @media (prefers-color-scheme: dark) {
   .launcher {
     --selected-row: 22%;
     --row-under-pointer: 11%;
+    --key: 80%;
   }
 }
 
@@ -196,10 +221,14 @@ body,
   background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
-/* With Increase Contrast, the line under the input and an outline of the
-   selected row stand out at 3:1 from what is next to them. macOS then makes
+/* With Increase Contrast, the line under the input, an outline of the
+   selected row and those of the keys in it stand out at 3:1 from what is next to them. macOS then makes
    the glass opaque as well. */
 @media (prefers-contrast: more) {
+  .launcher {
+    --key-line: 55%;
+  }
+
   .hits,
   .nothing-found {
     border-top-color: color-mix(in srgb, CanvasText 55%, transparent);

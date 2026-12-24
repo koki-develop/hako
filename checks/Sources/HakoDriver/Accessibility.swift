@@ -82,16 +82,6 @@ public enum Accessibility {
         return CGPoint(x: launcher.bounds.minX + 4, y: frame(row).midY)
     }
 
-    /// Whether the words are anywhere in the launcher, on their own or with others.
-    public static func launcher(of hako: Hako, says words: String) -> Bool {
-        func says(_ element: AXUIElement) -> Bool {
-            ["AXTitle", "AXValue", "AXDescription"].contains {
-                (attribute(element, $0) as? String)?.contains(words) == true
-            } || children(element).contains(where: says)
-        }
-        return window(of: hako).map(says) ?? false
-    }
-
     /// The texts the launcher draws, each by itself. The title of its page is none.
     public static func texts(in hako: Hako) -> [String] {
         func texts(_ element: AXUIElement) -> [String] {

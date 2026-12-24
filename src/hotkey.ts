@@ -1,6 +1,6 @@
-// The keys of a hotkey, one by one.
+// The keys of a hotkey, one by one, for a page that draws each by itself.
 
-import { type Modifier, modifiers, signs } from "../modifiers";
+import { type Modifier, modifiers, signs } from "./modifiers";
 
 export type Keys = { held: Modifier[]; last: string };
 
