@@ -1,3 +1,4 @@
+import CoreGraphics
 import HakoDriver
 import Testing
 
@@ -15,9 +16,14 @@ import Testing
     /// The rows without their icons.
     static let noIcons: Kind = (true, true, 600, 28)
 
-    static func look(_ time: Double, _ kind: Kind) -> ShowLook {
+    static let place = CGRect(x: 585, y: 200, width: 750, height: 474)
+
+    /// A frame that came as soon as the screen showed it, but where a test says
+    /// otherwise.
+    static func look(_ time: Double, _ kind: Kind, cameAt: Double? = nil) -> ShowLook {
         ShowLook(
-            time: time, top: kind.top, bottom: kind.bottom, edges: kind.edges, grey: kind.grey,
+            time: time, cameAt: cameAt ?? time, place: place, top: kind.top, bottom: kind.bottom,
+            edges: kind.edges, grey: kind.grey,
             picture: GreyPicture(width: 0, height: 0, pixels: []))
     }
 
@@ -100,6 +106,68 @@ import Testing
             Self.problems([Self.look(3, Self.whole), Self.look(1, Self.desktop)]).isEmpty)
     }
 
+    /// Some frames of a film of the welcome a Mac of CI made: macOS said the
+    /// screen showed the last one, which came after Hako had stopped, 2 seconds
+    /// before that.
+    @Test("says what the last frame is and when it came")
+    func saysTheLast() {
+        let welcome: Kind = (true, true, 1936, 61)
+        let failure = FirstShowVerdict([
+            Self.look(456, Self.desktop), Self.look(457.017, welcome),
+            Self.look(457.034, welcome), Self.look(458.601, Self.desktop, cameAt: 460.709),
+        ]).failure(of: "the welcome")
+        #expect(
+            failure == """
+                the last frame of the film is not the welcome with what it shows, so the film does \
+                not measure it (4 frames judged, the last: 458.601 (came 460.709) top false bottom \
+                false edges 0 grey 255; 2 with the welcome: 457.017 (came 457.017) top true bottom \
+                true edges 1936 grey 61
+                457.034 (came 457.034) top true bottom true edges 1936 grey 61)
+                """)
+    }
+
+    /// Where the check looked tells a window that never came from one that was
+    /// somewhere else.
+    @Test("says where it looked when no frame has the window")
+    func saysWhereItLooked() {
+        let failure = FirstShowVerdict([Self.look(1, Self.desktop)]).failure()
+        #expect(
+            failure?.contains("1 frames judged, the last: 1.000 (came 1.000) top false") == true)
+        #expect(
+            failure?.hasSuffix("; none with the launcher, looked for at \(Self.place))") == true)
+    }
+
+    @Test("says that no frame came")
+    func saysNoFrame() {
+        let failure = FirstShowVerdict([]).failure()
+        #expect(failure?.contains("does not measure it (no frame judged)") == true)
+    }
+
+    @Test("says the last frame too when an earlier one is wrong")
+    func saysTheWrongAndTheLast() {
+        let failure = FirstShowVerdict([Self.look(2, Self.empty), Self.look(3, Self.whole)])
+            .failure()
+        #expect(
+            failure?.contains("first at 2.000 (came 2.000) top true bottom true edges 40") == true)
+        #expect(
+            failure?.contains(
+                "the last: 3.000 (came 3.000) top true bottom true edges 1000 grey 30") == true)
+    }
+
+    @Test("says how many frames have the window when it leaves some of them out")
+    func saysHowMany() {
+        let looks = (1...13).map { Self.look(Double($0), Self.whole) }
+        let failure = FirstShowVerdict(looks + [Self.look(14, Self.desktop)]).failure()
+        #expect(failure?.contains("; 13 with the launcher, the first 12: 1.000 ") == true)
+        #expect(failure?.contains("\n12.000 ") == true)
+        #expect(failure?.contains("\n13.000 ") == false)
+    }
+
+    @Test("says nothing of a film with nothing wrong")
+    func saysNothing() {
+        #expect(FirstShowVerdict([Self.look(3, Self.whole)]).failure() == nil)
+    }
+
     /// The settings, drawn small: the buttons of the window, a side that gets
     /// lighter once they have the keyboard, the version on it, and the hotkey.
     static func settings(
@@ -118,7 +186,8 @@ import Testing
         // Each lacks so little that the edges alone do not tell.
         let edges = 1000 - (version ? 0 : 50) - (hotkey ? 0 : 100)
         return ShowLook(
-            time: time, top: true, bottom: true, edges: edges, grey: keyboard ? 48 : 43,
+            time: time, cameAt: time, place: place, top: true, bottom: true, edges: edges,
+            grey: keyboard ? 48 : 43,
             picture: GreyPicture(width: width, height: height, pixels: pixels))
     }
 
