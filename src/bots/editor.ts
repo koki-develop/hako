@@ -43,6 +43,8 @@ export type Editor = {
   text: () => string;
   // Begins with this text, with nothing to undo.
   begin: (text: string) => void;
+  // Puts this text above what is there. It is not undone with what the user wrote.
+  putAbove: (text: string) => void;
   focus: () => void;
   // Says this besides its label while it is empty.
   hint: (hint: string | null) => void;
@@ -52,12 +54,21 @@ export type Editor = {
 type EditorProps = {
   label: string;
   onText: (text: string) => void;
+  // Whether the user converts something.
+  onComposing: (composing: boolean) => void;
   onSend: () => void;
-  // The up arrow in the empty box.
-  onUp: () => void;
+  // On ⌘Return.
+  onNow: () => void;
+  // These answer with whether they did anything: on Escape, and on the key that goes
+  // to what is above.
+  onEscape: () => boolean;
+  onUp: () => boolean;
+  // On the up arrow in the empty box.
+  onAbove: () => void;
 };
 
-export function edit(place: HTMLElement, { label, onText, onSend, onUp }: EditorProps): Editor {
+export function edit(place: HTMLElement, props: EditorProps): Editor {
+  const { label, onText, onComposing, onSend, onNow, onEscape, onUp, onAbove } = props;
   const attributes: Record<string, string> = {
     role: "textbox",
     "aria-multiline": "true",
@@ -83,23 +94,53 @@ export function edit(place: HTMLElement, { label, onText, onSend, onUp }: Editor
   // Before ProseMirror, which leaves every Return right after a conversion to WebKit. One
   // that ends a conversion is no Return to send with, and one with ⌘ is for something else.
   const onKeyDown = (event: KeyboardEvent) => {
+    if (isComposing(event)) {
+      if (event.key === "Enter" && !event.shiftKey) event.stopPropagation();
+      return;
+    }
+    // A key held down may have closed something first.
+    if (event.key === "Escape" && !event.repeat && onEscape()) event.preventDefault();
+    if (event.key === "Tab" && event.shiftKey && onUp()) event.preventDefault();
     const isUp = event.key === "ArrowUp" && !event.metaKey && !event.altKey && !event.shiftKey;
-    if (isUp && textOf(view.state.doc) === "" && !isComposing(event)) {
+    if (isUp && textOf(view.state.doc) === "") {
       event.preventDefault();
-      onUp();
+      onAbove();
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.stopPropagation();
-    if (isComposing(event)) return;
     event.preventDefault();
-    if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) onSend();
+    if (event.repeat || event.ctrlKey || event.altKey) return;
+    if (event.metaKey) onNow();
+    else onSend();
   };
   place.addEventListener("keydown", onKeyDown, true);
+  // ProseMirror takes in what was converted a moment after it ended.
+  let ending: ReturnType<typeof setTimeout> | undefined;
+  const onEnd = () => {
+    if (view.composing) ending = setTimeout(onEnd, 10);
+    else onComposing(false);
+  };
+  const onStart = () => {
+    clearTimeout(ending);
+    onComposing(true);
+  };
+  place.addEventListener("compositionstart", onStart);
+  place.addEventListener("compositionend", onEnd);
   return {
     text: () => textOf(view.state.doc),
     begin(text) {
       view.updateState(stateOf(text));
       onText(text);
+    },
+    putAbove(text) {
+      const { doc } = view.state;
+      const tr = view.state.tr.setMeta("addToHistory", false);
+      if (textOf(doc).trim() === "") {
+        const all = tr.replaceWith(0, doc.content.size, linesOf(text));
+        view.dispatch(all.setSelection(Selection.atEnd(all.doc)).scrollIntoView());
+      } else {
+        view.dispatch(tr.insert(0, linesOf(text)));
+      }
     },
     focus() {
       view.focus();
@@ -111,7 +152,10 @@ export function edit(place: HTMLElement, { label, onText, onSend, onUp }: Editor
       view.setProps({ attributes: now });
     },
     destroy() {
+      clearTimeout(ending);
       place.removeEventListener("keydown", onKeyDown, true);
+      place.removeEventListener("compositionstart", onStart);
+      place.removeEventListener("compositionend", onEnd);
       view.destroy();
     },
   };

@@ -4,14 +4,19 @@ import { windowReady } from "../backend";
 import {
   answerBot,
   botsInFront,
+  chooseForBot,
   earlierWithBot,
   followBots,
   keepChoosing,
   keepDraft,
   type News,
   openBot,
+  readQueueNow,
+  type Returned,
   type Row,
   sayToBot,
+  stopBot,
+  takeOutOfQueue,
 } from "./backend";
 import type { Asked } from "./choosing";
 import { type Talk, told, withEarlier } from "./talk";
@@ -28,9 +33,21 @@ export type BotsNow = {
   drafts: Record<string, string>;
   // What is chosen of what they ask, by the IDs of the items.
   choosings: Record<string, Asked>;
+  // What goes back into the drafts, once the box to write in is there.
+  returned: Record<string, Returned[]>;
+  // The highest number that is in the draft of each.
+  took: Record<string, number>;
 };
 
-const NOTHING: BotsNow = { rows: [], open: null, talk: null, drafts: {}, choosings: {} };
+const NOTHING: BotsNow = {
+  rows: [],
+  open: null,
+  talk: null,
+  drafts: {},
+  choosings: {},
+  returned: {},
+  took: {},
+};
 
 // The Bots as Rust tells of them, and what the user does with them.
 export function useBots() {
@@ -60,13 +77,14 @@ export function useBots() {
         open: first,
         drafts,
         choosings,
+        returned,
       } = await followBots((news) => {
         waiting.push(news);
         if (!begun) return;
         if (!onlyWrites(news)) draw();
         else timer ??= setTimeout(draw, GATHERED);
       });
-      setNow((now) => ({ ...now, rows, drafts, choosings }));
+      setNow((now) => ({ ...now, rows, drafts, choosings, returned }));
       begun = true;
       draw();
       if (first !== null) await open(first);
@@ -104,9 +122,15 @@ export function useBots() {
     setNow((now) => ({ ...now, talk: withEarlier(now.talk, bot, first, earlier) }));
   }, []);
 
-  const draft = useCallback((id: string, text: string) => {
-    setNow((now) => ({ ...now, drafts: { ...now.drafts, [id]: text } }));
-    void keepDraft(id, text);
+  const draft = useCallback((id: string, text: string, took: number | null) => {
+    setNow((now) => {
+      const drafts = { ...now.drafts, [id]: text };
+      if (took === null) return { ...now, drafts };
+      const returned = (now.returned[id] ?? []).filter(({ number }) => number > took);
+      const all = { ...now.took, [id]: Math.max(took, now.took[id] ?? 0) };
+      return { ...now, drafts, returned: { ...now.returned, [id]: returned }, took: all };
+    });
+    void keepDraft(id, text, took);
   }, []);
 
   const choose = useCallback((item: string, asked: Asked) => {
@@ -115,14 +139,10 @@ export function useBots() {
   }, []);
 
   const say = useCallback(async (id: string, text: string, answers: boolean) => {
-    const said = await sayToBot(id, text, answers);
-    // Its box can be gone by now, and not empty itself.
-    if (said) {
-      setNow((now) =>
-        now.drafts[id] === text ? { ...now, drafts: { ...now.drafts, [id]: "" } } : now,
-      );
-    }
-    return said;
+    const said = await sayToBot(id, text, answers).catch(() => false);
+    // It goes back like what a Bot gives back, which Rust does not have.
+    const back = { bot: id, type: "returned", value: { number: 0, text } } as const;
+    if (!said) setNow((now) => after(now, back));
   }, []);
 
   return {
@@ -133,6 +153,10 @@ export function useBots() {
     onSay: say,
     onAnswer: answerBot,
     onChoosing: choose,
+    onStop: stopBot,
+    onNow: readQueueNow,
+    onTakeOut: takeOutOfQueue,
+    onChoose: chooseForBot,
   };
 }
 
@@ -144,6 +168,14 @@ function after(now: BotsNow, news: News): BotsNow {
   if (news.type === "row") {
     const rows = now.rows.map((row) => (row.id === news.bot ? news.value : row));
     return { ...now, rows };
+  }
+  if (news.type === "returned") {
+    const before = now.returned[news.bot] ?? [];
+    // It can be what the page began with.
+    const { number } = news.value;
+    const had = Math.max(now.took[news.bot] ?? 0, ...before.map((back) => back.number));
+    if (number > 0 && number <= had) return now;
+    return { ...now, returned: { ...now.returned, [news.bot]: [...before, news.value] } };
   }
   return { ...now, talk: told(now.talk, now.open, news) };
 }

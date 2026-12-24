@@ -16,15 +16,20 @@ const step = (id: string, ended: string | null) =>
   });
 
 function work(items: Item[], { writing = "", atWork = true, answered = 0 } = {}) {
-  const talk = {
-    bot: "a",
-    items,
-    writing,
-    state: { type: "idle" as const },
-    whole: true,
-    asking: [],
-  };
-  return workOf({ ...talk, answered }, atWork);
+  return workOf(
+    {
+      bot: "a",
+      items,
+      writing,
+      state: { type: "idle" },
+      queue: [],
+      runs: { chosen: { model: null, effort: null }, now: null, models: [] },
+      asking: [],
+      whole: true,
+      answered,
+    },
+    atWork,
+  );
 }
 
 test("says how long something took, the shorter the less it matters", () => {
