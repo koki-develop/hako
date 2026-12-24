@@ -28,7 +28,11 @@ export function Bots() {
         onDelete={bots.onDelete}
         onLeave={() => box.current?.focus()}
       />
-      <main data-empty={making || (talk?.items.length === 0 && talk.state.type !== "failed")}>
+      <main
+        data-empty={
+          making || (talk?.items.length === 0 && !["failed", "heldUp"].includes(talk.state.type))
+        }
+      >
         {making && (
           <Make
             ref={box}

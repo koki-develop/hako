@@ -28,6 +28,7 @@ use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
 use super::conversation::question::{About, Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
+use super::holdup::Holdup;
 use super::news::{self, News};
 use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
@@ -127,6 +128,8 @@ pub enum State {
     /// Hako gets Claude Code, which the first time is a download.
     Preparing,
     Working,
+    /// It waits for something other than the user, and goes on by itself.
+    HeldUp(Holdup),
     /// It waits for the answer to this.
     Asks(Question),
     /// It is tried again with the next thing the user says.
@@ -156,13 +159,15 @@ pub struct Row {
 }
 
 type Tell = Box<dyn Fn(&str, Told) + Send + Sync>;
+/// Is told how much of a download is there, and how much there will be.
+type ClaudeCode = dyn Fn(&dyn Fn(u64, u64)) -> Result<PathBuf, String> + Send + Sync;
 type Hear = Box<dyn Fn(Said) + Send>;
 type Asks = Box<dyn Fn(Request) + Send>;
 type Trash = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 /// What it takes to run a Claude Code.
 struct Means {
-    claude_code: Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>,
+    claude_code: Box<ClaudeCode>,
     path: Box<dyn Fn() -> Result<String, String> + Send + Sync>,
     hako_bots: Box<dyn Fn(Hear) -> Result<Asks, String> + Send + Sync>,
     /// Moves a folder to the Trash.
@@ -238,6 +243,7 @@ struct Talk {
     stage: Stage,
     failure: Option<Trouble>,
     busy: bool,
+    held_up: Option<Holdup>,
     /// Whether commands that it left running still do.
     background: bool,
     /// The workers of a Bot that said something, or broke off, which it did not hear of yet.
@@ -282,7 +288,7 @@ impl Talks {
     ) -> Talks {
         let (program_in, bots_in) = (data.to_path_buf(), data.to_path_buf());
         let means = Means {
-            claude_code: Box::new(move || claude_code::executable(&program_in)),
+            claude_code: Box::new(move |got| claude_code::executable(&program_in, got)),
             path: Box::new(login_shell::path),
             hako_bots: Box::new(move |hear| {
                 let hako_bots = hako_bots::start(&bots_in, hear)?;
@@ -892,9 +898,12 @@ impl Talks {
         let row = listed.row.clone();
         let conversation = talk.conversation.as_ref();
         let trouble = conversation.and_then(Conversation::trouble);
-        listed.row.says = match (talk.asks.first(), talk.failure.as_ref().or(trouble)) {
+        let trouble = talk.failure.as_ref().or(trouble);
+        let held_up = talk.held_up.as_ref().map(|holdup| holdup.short);
+        let short = held_up.or(trouble.map(|trouble| trouble.short));
+        listed.row.says = match (talk.asks.first(), short) {
             (Some(asks), _) => asks.sentence.clone(),
-            (None, Some(trouble)) => trouble.short.into(),
+            (None, Some(short)) => short.into(),
             (None, None) => conversation.map_or(String::new(), Conversation::last_words),
         };
         listed.row.at_work = talk.is_at_work() && talk.asks.is_empty();
@@ -957,7 +966,7 @@ impl Talks {
             let means = &talks.0.means;
             let (program, path) = thread::scope(|scope| {
                 let path = scope.spawn(|| (means.path)());
-                let program = (means.claude_code)();
+                let program = (means.claude_code)(&|got, whole| talks.downloads(got, whole));
                 (
                     program,
                     path.join().unwrap_or_else(|_| Err("it panicked".into())),
@@ -985,6 +994,21 @@ impl Talks {
                 }
             }
         });
+    }
+
+    /// Every Bot that is to start waits for the same download.
+    fn downloads(&self, got: u64, whole: u64) {
+        let holdup = Some(Holdup::download(got, whole));
+        let mut all = self.lock();
+        let is_new = |talk: &Talk| talk.stage == Stage::Preparing && talk.held_up != holdup;
+        let waits = all.talks.iter().filter(|(_, talk)| is_new(talk));
+        let ids: Vec<_> = waits.map(|(id, _)| id.clone()).collect();
+        for id in ids {
+            self.change(&mut all, &id, |talk, _| {
+                talk.held_up.clone_from(&holdup);
+                Vec::new()
+            });
+        }
     }
 
     fn run(&self, id: &str, program: PathBuf, path: String) -> Result<(), String> {
@@ -1067,6 +1091,7 @@ impl Talks {
             self.change(&mut all, &id, |talk, ask| {
                 if talk.stage != Stage::On {
                     talk.stage = Stage::On;
+                    talk.held_up = None;
                     talk.give(ask);
                 }
                 Vec::new()
@@ -1222,6 +1247,11 @@ impl Talks {
             }
             Event::Output { line } => {
                 let mut changes = Vec::new();
+                if let Some(holdup) = Holdup::read(&line) {
+                    talk.held_up = Some(holdup);
+                } else if talk.held_up.is_some() && Holdup::is_over(&line) {
+                    talk.held_up = None;
+                }
                 if let Some(commands) = claude::commands(&line) {
                     talk.commands = Arc::new(Commands::new(commands));
                 }
@@ -1323,6 +1353,7 @@ impl Talk {
             stage: Stage::Off,
             failure: None,
             busy: false,
+            held_up: None,
             background: false,
             asks: Vec::new(),
             unanswered: Vec::new(),
@@ -1344,8 +1375,9 @@ impl Talk {
         match (&self.failure, self.stage) {
             _ if self.is_over() => State::Stopped,
             (Some(failure), _) => State::Failed(failure.clone()),
-            (None, Stage::Preparing) => State::Preparing,
             (None, _) if let Some(question) = self.asks.first() => State::Asks(question.clone()),
+            (None, _) if let Some(holdup) = &self.held_up => State::HeldUp(holdup.clone()),
+            (None, Stage::Preparing) => State::Preparing,
             (None, _) if self.is_at_work() => State::Working,
             (None, _) => State::Idle,
         }
@@ -1408,6 +1440,7 @@ impl Talk {
         }
         self.failure = failure;
         self.busy = false;
+        self.held_up = None;
         self.background = false;
         self.unanswered = self.unanswered();
         self.asks.clear();
@@ -1561,12 +1594,12 @@ mod tests {
     }
 
     fn outside(sessions: &[&str], claude_code: Result<PathBuf, String>) -> Outside {
-        outside_that(sessions, move || claude_code.clone())
+        outside_that(sessions, move |_| claude_code.clone())
     }
 
     fn outside_that(
         sessions: &[&str],
-        claude_code: impl Fn() -> Result<PathBuf, String> + Send + Sync + 'static,
+        claude_code: impl Fn(&dyn Fn(u64, u64)) -> Result<PathBuf, String> + Send + Sync + 'static,
     ) -> Outside {
         let folder = Folder::new();
         let bots = Bots::new(folder.path());
@@ -2467,7 +2500,7 @@ mod tests {
     fn a_stop_while_claude_code_is_on_its_way_gives_all_back() {
         let (go, wait) = channel::<()>();
         let wait = Mutex::new(wait);
-        let hako = outside_that(&[], move || {
+        let hako = outside_that(&[], move |_| {
             let _ = wait.lock().unwrap().recv();
             Ok("/claude".into())
         });
@@ -2580,6 +2613,48 @@ mod tests {
         }
         assert!(hako.say("次"));
         assert_eq!(hako.start().runs, choice(Some("haiku"), None));
+    }
+
+    #[test]
+    fn says_how_far_the_download_is_until_claude_code_is_there() {
+        let (go_on, wait) = channel();
+        let wait = Mutex::new(wait);
+        let hako = outside_that(&[], move |got| {
+            // Many come for the same megabyte.
+            for so_far in [0, 1, 126_000_000, 126_000_001] {
+                got(so_far, 332_000_000);
+            }
+            let _ = wait.lock().unwrap().recv();
+            Ok("/claude".into())
+        });
+        hako.open();
+        hako.told();
+        let state = |so_far| Told::Now(State::HeldUp(Holdup::download(so_far, 332_000_000)));
+        assert_eq!(hako.told(), Told::Now(State::Preparing));
+        assert_eq!(hako.told(), state(0));
+        assert_eq!(hako.told(), state(126_000_000));
+        let rows = hako.talks.rows().unwrap();
+        assert_eq!(rows[0].says, "ダウンロードしています");
+        assert!(!rows[0].unread);
+        go_on.send(()).unwrap();
+        assert_eq!(hako.told(), Told::Now(State::Idle));
+    }
+
+    #[test]
+    fn says_what_claude_code_waits_for_until_it_got_through() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        hako.start();
+        hako.say("a");
+        hako.state(&hear, "running", "s");
+        while hako.told() != Told::Now(State::Working) {}
+        let retry = r#"{"type":"system","subtype":"api_retry","attempt":3,"error_status":null}"#;
+        hako.line(&hear, retry);
+        assert!(matches!(hako.told(), Told::Now(State::HeldUp(_))));
+        assert!(hako.talks.rows().unwrap()[0].at_work);
+        hako.line(&hear, &answer("a", "b"));
+        while hako.told() != Told::Now(State::Working) {}
     }
 
     #[test]

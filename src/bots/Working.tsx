@@ -1,11 +1,23 @@
 import { useEffect, useState } from "react";
 
+import type { Holdup } from "./backend";
 import { Spinner } from "./marks";
 import { duration, saying, type Work } from "./work";
 
 // How long something goes on before the line says it, in milliseconds. Many things take
 // less, and the line would flicker.
 const SHORT = 500;
+
+// In the place of that line, what the Bot waits for.
+export function HeldUp({ holdup: { says, soFar } }: { holdup: Holdup }) {
+  return (
+    <div className="working">
+      <Spinner />
+      <span>{says}</span>
+      {soFar && <span className="so-far">{soFar}</span>}
+    </div>
+  );
+}
 
 // The line below the conversation while the Bot is at work and writes nothing.
 export function Working({ work }: { work: Work }) {

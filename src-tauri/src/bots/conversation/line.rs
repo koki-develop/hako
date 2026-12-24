@@ -115,6 +115,21 @@ pub struct Status {
     pub written_at: Option<String>,
 }
 
+/// How much of the plan of the user is left.
+#[derive(Debug, Deserialize)]
+pub struct Limit {
+    #[serde(rename = "rate_limit_info")]
+    pub is: LimitIs,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LimitIs {
+    /// It is used up, and what goes on costs more. It says so of an answer that it did
+    /// not get either.
+    #[serde(rename = "isUsingOverage", default)]
+    pub pays: bool,
+}
+
 /// Claude knows only a summary of what is before it, which comes right after it.
 #[derive(Debug, Deserialize)]
 pub struct Boundary {

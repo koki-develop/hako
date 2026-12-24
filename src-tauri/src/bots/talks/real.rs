@@ -100,6 +100,12 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
         );
         return to.write_all(limited.as_bytes()).ok();
     }
+    let is_down = said.iter().any(|text| text.lines().last() == Some("down"));
+    let asked = questions.lock().unwrap().len();
+    if is_down && asked < 5 {
+        let down = "HTTP/1.1 529 Overloaded\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        return to.write_all(down.as_bytes()).ok();
+    }
     // Claude Code asks for a summary in many words of its own.
     let is_summary = said.iter().any(|text| text.contains("detailed summary"));
     if is_summary && question.to_string().contains("slowly") {
@@ -212,7 +218,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     let claude_code = claude_code.to_path_buf();
     let bin = folder.join("trash");
     let means = Means {
-        claude_code: Box::new(move || Ok(claude_code.clone())),
+        claude_code: Box::new(move |_| Ok(claude_code.clone())),
         path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
         hako_bots: Box::new(move |hear| {
             let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
@@ -595,6 +601,18 @@ fn the_queue_is_read_in_the_place_of_an_answer() {
     assert!(!file.exists());
     let last = questions.lock().unwrap().last().unwrap().clone();
     assert!(last.contains("Follow it.") && last.contains("next"));
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_so_while_claude_does_not_answer() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.send("down");
+    hako.until(|hako| matches!(hako.state, State::HeldUp(_)));
+    hako.until(|hako| hako.state == State::Working);
+    hako.until_idle();
+    assert_eq!(questions.lock().unwrap().len(), 5);
 }
 
 /// The user hears nothing of a Claude Code that is gone while only a worker is at work, and
