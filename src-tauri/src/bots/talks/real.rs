@@ -467,6 +467,27 @@ fn what_was_never_answered_was_not_done_when_it_is_stopped_or_hako_quits() {
     assert!(!file.exists());
 }
 
+#[test]
+#[ignore = "needs Claude Code"]
+fn the_queue_is_read_in_the_place_of_an_answer() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    settings(&folder, &json!({"permissions": {"ask": ["Bash(touch *)"]}}));
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let file = folder.join("file");
+    let input = json!({"command": format!("touch {}", file.display())});
+    hako.send(&format!("use Bash {input}"));
+    hako.until_idle_or_asks().unwrap();
+    hako.send("next");
+    hako.until(|hako| hako.queue.len() == 1);
+    hako.talks.read_now(&bot).unwrap();
+    hako.state = State::Working;
+    hako.until_idle();
+    assert_eq!(hako.shown()[1..], ["Refused", "next", "fine"]);
+    assert!(!file.exists());
+    let last = questions.lock().unwrap().last().unwrap().clone();
+    assert!(last.contains("Follow it.") && last.contains("next"));
+}
+
 /// Which wakes it up once the worker is done.
 #[test]
 #[ignore = "needs Claude Code"]

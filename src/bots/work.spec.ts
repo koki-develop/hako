@@ -50,6 +50,8 @@ test("says how long something took, the shorter the less it matters", () => {
 test("does not count how long the user took to allow it", () => {
   const answered = Date.parse(AT) + 60_000;
   expect(work([said, step("a", null)], { answered })).toMatchObject({ since: answered });
+  const plan = item("plan", { type: "plan", text: "", reply: "approved" });
+  expect(work([said, plan], { answered })).toMatchObject({ since: answered });
 });
 
 test("is the last thing that goes on, from when it began", () => {

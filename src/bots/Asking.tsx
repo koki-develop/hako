@@ -31,10 +31,11 @@ export function Asking({ question, frame, onAnswer, onRevise, onBack }: AskingPr
     since.current = performance.now();
   }, []);
 
-  // Claude Code can take the question back, or end, while the keyboard is in here.
-  const onGone = useEffectEvent(() => {
+  const leave = () => {
     if (frame.current?.contains(document.activeElement)) onBack();
-  });
+  };
+  // Claude Code can take the question back, or end, while the keyboard is in here.
+  const onGone = useEffectEvent(leave);
   useLayoutEffect(() => () => onGone(), []);
 
   const press = (act: () => void) => () => {
@@ -43,7 +44,7 @@ export function Asking({ question, frame, onAnswer, onRevise, onBack }: AskingPr
   const answer = (answer: "yes" | "no") =>
     press(() => {
       onAnswer(answer);
-      onBack();
+      leave();
     });
 
   const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
