@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Checks which runs of CI on main stop-ci.sh stops, and for which commits
-# caches-changed.sh has the caches made, on a repository made here and with a gh
-# that answers from the file runs. A run stopped by mistake leaves a commit of
-# main that nothing checked.
+# Checks which runs of CI on main stop-ci.sh stops, on a repository made here and
+# with a gh that answers from the file runs, and when the mark of a Rust cache
+# (rust-caches-made-key.sh) counts for what is checked out. A run stopped by
+# mistake leaves a commit of main that nothing checked, and a mark that counts by
+# mistake leaves the pull requests with an old cache.
 #
 # usage: check-main-ci.sh
 set -euo pipefail
@@ -161,7 +162,7 @@ RUNS
   stops older "$made" "$2" "$3"
 }
 in_between README.md "1 2" "a commit of code comes after one of documents"
-in_between src-tauri/Cargo.lock 1 "a commit comes after one that has the caches made"
+in_between src-tauri/Cargo.lock "1 2" "a commit comes after one that changes the crates"
 
 # A push that brings a commit for each pull request of a stack has one run, of
 # the last commit.
@@ -190,27 +191,43 @@ RUNS
   stops older "$made" "$2" "$3"
 }
 after_stack src/main.ts 2 "a commit comes after a stack"
-after_stack src-tauri/Cargo.lock - "a commit comes after a stack whose first has the caches made"
+after_stack src-tauri/Cargo.lock 2 "a commit comes after a stack whose first changes the crates"
 cat >../runs <<RUNS
 2 in_progress push main $checked
 RUNS
 git checkout --quiet "$newer"
 if "$scripts/stop-ci.sh" newer "$newer" >/dev/null 2>&1; then fail "it takes a word it does not know"; fi
 
-# usage: caches <changed|kept> <file>
-caches() {
-  local seen=kept
+key() { "$scripts/rust-caches-made-key.sh" "$1"; }
+git checkout --quiet "$newer"
+made_for="$(key test)"
+[[ "$made_for" =~ ^rust-cache-made-test-[0-9a-f]{40}$ ]] || fail "the key of the mark is \"$made_for\""
+[[ "$(key build-old)" != "$made_for" ]] || fail "the mark of one job counts for another"
+# usage: mark <counts|void> <file>: whether the mark counts after a change to it
+mark() {
+  local seen=counts
   git checkout --quiet "$newer"
   commit "$2"
-  if "$scripts/caches-changed.sh" "$newer" "$made"; then seen=changed; fi
-  [[ "$seen" == "$1" ]] || fail "the caches count as $seen, not $1, after a change to $2"
+  if [[ "$(key test)" != "$made_for" ]]; then seen=void; fi
+  [[ "$seen" == "$1" ]] || fail "the mark of a Rust cache is $seen, and not $1, after a change to $2"
 }
 for file in src-tauri/Cargo.toml src-tauri/Cargo.lock mise.toml .github/actions/setup/action.yml; do
-  caches changed "$file"
+  mark void "$file"
 done
-for file in src-tauri/src/main.rs src/main.ts checks/Checks.swift .github/workflows/ci.yml; do
-  caches kept "$file"
+for file in src-tauri/src/main.rs src/main.ts checks/Checks.swift .github/workflows/ci.yml README.md; do
+  mark counts "$file"
 done
-"$scripts/caches-changed.sh" "$root^" "$root" 2>/dev/null || fail "the caches count as kept without a commit to compare with"
+# A run that changes the crates saved nothing, and the next changes none.
+git checkout --quiet "$newer"
+commit src-tauri/Cargo.lock
+commit src/main.ts
+[[ "$(key test)" != "$made_for" ]] || fail "the mark of a Rust cache counts after a run that saved none"
+git revert --no-edit HEAD^ >/dev/null
+[[ "$(key test)" == "$made_for" ]] || fail "the mark of a Rust cache does not count once the crates are as they were"
 
-echo "ok: only what is checked elsewhere is stopped on main, and the caches are made when they change"
+# GitHub finds a mark by its key and by its path, as it is written.
+actions="$scripts/../actions"
+paths="$(sed -n 's/^ *path: //p' "$actions/rust-cache/action.yml" "$actions/rust-caches-made/action.yml" | sort | uniq -c)"
+[[ "$paths" =~ ^\ *3\ [^$'\n']+$ ]] || fail "the mark is not saved and looked for at one path: $paths"
+
+echo "ok: only what is checked elsewhere is stopped on main, and the mark of a Rust cache counts until what it is made from changes"
