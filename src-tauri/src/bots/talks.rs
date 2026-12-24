@@ -29,7 +29,7 @@ use serde_json::json;
 use super::attach::Found;
 use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
-use super::conversation::question::{About, Answer, Question};
+use super::conversation::question::{Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::holdup::Holdup;
 use super::news::{self, Came, News};
@@ -83,6 +83,7 @@ pub enum Told {
         queue: Vec<Text>,
         runs: Box<Runs>,
         asking: Vec<WorkerAsks>,
+        finished: Vec<Finished>,
     },
     Changed(Vec<Change>),
     Now(State),
@@ -98,6 +99,8 @@ pub enum Told {
     Asking(Vec<WorkerAsks>),
     /// The page is to open this one ([`Talks::go_to`]).
     GoTo,
+    /// The workers that it is done with are now these.
+    Finished(Vec<Finished>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -133,6 +136,17 @@ pub struct WorkerAsks {
     /// What it wants, after its title.
     pub wish: String,
     pub question: Question,
+}
+
+/// A worker that its Bot is done with.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Finished {
+    pub number: u64,
+    /// The ID of its conversation.
+    pub worker: String,
+    pub title: String,
+    /// How long it was at work, in milliseconds. That grows until the last of it ended.
+    pub worked: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -265,6 +279,7 @@ struct Listed {
     news: News,
     /// What its workers wait for answers to, the newest first.
     asking: Vec<WorkerAsks>,
+    finished: Vec<Finished>,
 }
 
 /// The conversation with a Bot or a worker.
@@ -489,6 +504,7 @@ impl Talks {
             queue: Vec::new(),
             runs: Box::default(),
             asking: Vec::new(),
+            finished: Vec::new(),
             compacting: None,
         };
         (self.0.tell)(id, opened);
@@ -500,7 +516,9 @@ impl Talks {
         let Some(conversation) = &talk.conversation else {
             return;
         };
-        let asking = all.list.get(id).map(|listed| listed.asking.clone());
+        let listed = all.list.get(id);
+        let of_workers = listed.map(|listed| (listed.asking.clone(), listed.finished.clone()));
+        let (asking, finished) = of_workers.unwrap_or_default();
         let opened = Told::Opened {
             items: conversation.items(None, PAGE).to_vec(),
             writing: conversation.writing().into(),
@@ -508,7 +526,8 @@ impl Talks {
             state: talk.state(),
             queue: talk.waiting.queue().to_vec(),
             runs: Box::new(talk.runs.clone()),
-            asking: asking.unwrap_or_default(),
+            asking,
+            finished,
         };
         (self.0.tell)(id, opened);
     }
@@ -1011,6 +1030,7 @@ impl Talks {
                 row: row(&self.bot(id)?),
                 news: News::new(words, bot.unread),
                 asking: Vec::new(),
+                finished: Vec::new(),
             });
             all.talks.insert(id.into(), talk);
             for worker in bot.workers {
@@ -1123,6 +1143,13 @@ impl Talks {
         let workers = workers::of(bot, talks);
         if workers::ask(&workers, &mut listed.asking) && view.shows(bot) {
             (self.0.tell)(bot, Told::Asking(listed.asking.clone()));
+        }
+        let finished = workers::finished(&workers);
+        if listed.finished != finished {
+            listed.finished = finished;
+            if view.shows(bot) {
+                (self.0.tell)(bot, Told::Finished(listed.finished.clone()));
+            }
         }
 
         let row = listed.row.clone();
@@ -1528,13 +1555,6 @@ impl Talks {
                     }
                     Some(Says::Dropped(said)) => changes = talk.never_began(Some(&said)),
                     Some(Says::Asks(id, _)) => match Question::read(id, &line) {
-                        // What is to be different in a plan is said to the worker, which
-                        // there is no way to do yet.
-                        Ok(question) if talk.worker.is_some() && question.about == About::Plan => {
-                            ask(Ask::Send {
-                                line: question.refusal(),
-                            });
-                        }
                         Ok(question) => talk.asks.push(question),
                         Err(line) => ask(Ask::Send { line }),
                     },
@@ -2432,6 +2452,7 @@ mod tests {
             queue: vec![],
             runs: Box::default(),
             asking: vec![],
+            finished: vec![],
         };
         assert_eq!(hako.told(), empty(State::Idle));
         assert_eq!(hako.told(), Told::Now(State::Preparing));
@@ -2645,9 +2666,12 @@ mod tests {
         assert!(asking().is_empty());
         assert_eq!(next(1), Some(Ask::Forget { through: 1 }));
 
-        // Nobody could say what is to be different.
+        // Also to go ahead with a plan.
         asks(1, "q4", "ExitPlanMode", r##"{"plan":"# a"}"##);
-        assert!(matches!(next(1), Some(Ask::Send { line }) if line.contains("deny")));
+        assert_eq!(asking(), ["一つ目 q4"]);
+        hako.talks.answer(&id(1), "q4", &Answer::Yes);
+        assert!(matches!(next(1), Some(Ask::Send { line }) if line.contains("allow")));
+        assert!(asking().is_empty());
         says(
             1,
             r#"{"type":"system","subtype":"session_state_changed","state":"idle","session_id":"s"}"#,

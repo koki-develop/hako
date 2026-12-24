@@ -34,7 +34,7 @@ use std::thread;
 
 use conversations::Conversations;
 use keep::Keeper;
-pub use mcp::is_tool;
+pub use mcp::{is_tool, stops};
 use messages::{Ask, Message, Request, Start, What};
 pub use outside::{HakoBots, Over, Said};
 use process::{Output, Processes};

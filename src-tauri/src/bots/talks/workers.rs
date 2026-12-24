@@ -17,7 +17,7 @@ use serde::Serialize;
 use super::super::conversation::{Change, Conversation};
 use super::super::waiting::Text;
 use super::super::words;
-use super::{All, Bot, Now, Runs, Stage, Talk, Talks, WorkerAsks};
+use super::{All, Bot, Finished, Now, Runs, Stage, Talk, Talks, WorkerAsks};
 
 /// What the list shows of a worker.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -109,6 +109,19 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
         }
     }
     is_other
+}
+
+/// The ones that the Bot is done with.
+pub fn finished(workers: &[(&str, &Hand, &Talk)]) -> Vec<Finished> {
+    let stopped = workers.iter().filter(|(_, hand, _)| hand.is.stopped);
+    stopped
+        .map(|(id, hand, _)| Finished {
+            number: hand.is.number,
+            worker: (*id).into(),
+            title: hand.is.title.clone(),
+            worked: hand.is.worked,
+        })
+        .collect()
 }
 
 pub fn rows(workers: &[(&str, &Hand, &Talk)]) -> Vec<WorkerRow> {
