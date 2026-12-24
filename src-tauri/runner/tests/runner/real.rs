@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use hako_runner::messages::{
-    Ask, Choice, Event, INITIALIZED, NotStarted, Session, Start, Worker, Workers,
+    Ask, Choice, Event, INITIALIZED, NotStarted, Session, Start, What, Worker, Workers,
 };
 use serde_json::{Value, json};
 
@@ -654,7 +654,7 @@ fn keeps_what_a_worker_said_when_the_bot_is_stopped() {
     host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a03", "/clear");
     host.line("bot", r#""num_turns":0"#);
     host.line("bot", r#""num_turns":0"#);
-    host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a04", "who is there?");
+    host.say(D, "who is there?");
     let (text, _) = asked_with(&asked, "cleared the conversation");
     assert!(
         text.contains("who is there?") && !text.contains("<worker id"),
@@ -720,6 +720,71 @@ fn hears_of_a_worker_that_was_stopped_before_it_began() {
     asked_with(&asked, "stopped by the user");
 }
 
+/// The user can open its conversation while it is at work, and write in it when it is
+/// long done.
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_the_user_talk_to_a_worker() {
+    let (host, mut start, asked) = team(false);
+    let workers = start.workers.as_mut().unwrap();
+    workers.arguments.push("--include-partial-messages".into());
+    host.ask(Ask::Start(start));
+    starts_worker(&host, A, "run sleep 1");
+    host.line("bot/w1", "content_block_delta");
+    host.line("bot/w1", r#""tool_use_id""#);
+    host.ask_in("bot/w1", Ask::CatchUp { after: 0 });
+    let kept = host.next_of("caught", |message| match &message.what {
+        What::CaughtUp {
+            kept, forgotten, ..
+        } => Some((format!("{kept:?}"), *forgotten)),
+        _ => None,
+    });
+    assert!(!kept.0.contains("content_block_delta"), "{}", kept.0);
+    assert!(kept.0.contains("sleep 1") && kept.1 == 0, "{}", kept.0);
+
+    let idle = |all: &[Worker]| !all[0].working && !all[0].unread;
+    host.workers(|all| all[0].begun && idle(all));
+    host.ask_in("bot/w1", Ask::Stop);
+    host.ended("bot/w1");
+    host.ask_in(
+        "bot/w1",
+        Ask::Choose(Choice {
+            model: Some("haiku".into()),
+            effort: None,
+        }),
+    );
+    host.say_to("bot/w1", B, "two");
+    asked_with(&asked, "The user wrote to it: two");
+    assert!(asked_as(&asked, "two").0.contains("haiku"));
+    let ran_with = |all: &[Worker]| all[0].ran_with.model.clone().unwrap_or_default();
+    host.workers(|all| idle(all) && ran_with(all).contains("haiku"));
+
+    // Before it runs, they take something back.
+    let line = |id: &str, request: Value| {
+        let line = json!({"type": "control_request", "request_id": id, "request": request});
+        line.to_string()
+    };
+    host.ask_in("bot/w1", Ask::Stop);
+    host.say_to("bot/w1", C, "three");
+    host.say_to("bot/w1", D, "run touch made");
+    let take_back = json!({"subtype": "cancel_async_message", "message_uuid": D});
+    let take_back = line("1", take_back);
+    host.ask_in("bot/w1", Ask::Send { line: take_back });
+    host.line("bot/w1", r#""cancelled":true"#);
+    asked_with(&asked, "The user wrote to it: three");
+    host.workers(idle);
+
+    // And they stop it, and get back what they said.
+    host.ask_in("bot/w1", Ask::Stop);
+    host.say_to("bot/w1", E, "run touch made");
+    let stop = line("2", json!({"subtype": "interrupt", "cancel_queued": true}));
+    host.ask_in("bot/w1", Ask::Send { line: stop });
+    let answer = host.line("bot/w1", r#""cancelled":["#);
+    assert_eq!(answer["response"]["response"]["cancelled"], json!([E]));
+    host.workers(idle);
+    assert!(!host.folder().join("a/made").exists());
+}
+
 #[test]
 #[ignore = "needs Claude Code"]
 fn says_so_when_there_is_no_worker_to_go_on_with() {
@@ -780,6 +845,8 @@ fn asked_as(asked: &Asked, said: &str) -> (String, Option<String>) {
 }
 
 const C: &str = "0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a03";
+const D: &str = "0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a04";
+const E: &str = "0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a05";
 
 /// It goes by the settings as they are now, just as a new conversation does, also
 /// after it had something else. Claude Code itself does neither.
@@ -825,13 +892,13 @@ fn runs_with_what_the_settings_say_unless_something_was_chosen() {
             model: Some("sonnet".into()),
             effort: None,
         }));
-        host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a04", "four");
+        host.say(D, "four");
         host.line_with(r#""state":"idle""#);
         host.ask(Ask::Stop);
         host.end();
         let (start, asked) = real(&host, Session::Resume(ID.into()));
         host.ask(Ask::Start(start));
-        host.say("0a8f5d3e-86a5-4a5f-9f43-1f6c2b0d7a05", "five");
+        host.say(E, "five");
         assert_eq!(runs(&host), expected, "{settings}");
         host.line_with(r#""state":"idle""#);
         assert_eq!(asked_as(&asked, "five"), expected, "{settings}");

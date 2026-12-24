@@ -12,13 +12,16 @@ import {
 
 import { isComposing } from "../keys";
 import { named } from "./asks";
-import type { Choice, Returned, Runs, Waiting } from "./backend";
+import type { Choice, Command, Returned, Runs, Waiting } from "./backend";
 import { ChoiceMenu } from "./ChoiceMenu";
 import { edit, type Editor } from "./editor";
 import { keepKeyboard } from "./keyboard";
 import { SendMark, StopMark } from "./marks";
+import { Offers } from "./Offers";
 import { Queue } from "./Queue";
 import { choicesOf } from "./runs";
+import type { Slash } from "./slash";
+import { useOffers } from "./useOffers";
 
 // Gives it the keyboard.
 export type Box = { focus: () => void };
@@ -39,6 +42,10 @@ type ComposerProps = {
   returned: Returned[];
   queue: Waiting[];
   runs: Runs;
+  // Another one each time that there is something else to find.
+  offers: number;
+  // Finds the commands and skills for what is typed after a slash.
+  onFind: (typed: string, first: boolean) => Promise<Command[]>;
   atWork: boolean;
   // Whether there is something to answer above it, which has a button of its own.
   asks: boolean;
@@ -62,6 +69,8 @@ export function Composer({
   returned,
   queue,
   runs,
+  offers,
+  onFind,
   atWork,
   asks,
   onSend,
@@ -94,6 +103,12 @@ export function Composer({
     onSend(written);
     editor.current!.begin("");
   };
+  const { list, shown, picked, pick, select, onSlash, onKey, onWritten } = useOffers({
+    editor,
+    onFind,
+    offers,
+    onSend: send,
+  });
   // What the button does can have changed by the second press.
   const again = () => performance.now() - pressed.current < TWICE;
   const onClick = ({ detail }: MouseEvent) => {
@@ -114,6 +129,8 @@ export function Composer({
   const onEnter = useEffectEvent(() => {
     if (!again()) send();
   });
+  const onWord = useEffectEvent((now: Slash | null) => onSlash(now));
+  const onWordKey = useEffectEvent((event: KeyboardEvent, now: Slash) => onKey(event, now));
   const onReadNow = useEffectEvent(() => {
     if (empty && queue.length > 0) onNow();
   });
@@ -134,6 +151,7 @@ export function Composer({
   });
   const onText = useEffectEvent((now: string) => {
     if (took.current === null) pressed.current = -TWICE;
+    onWritten();
     if (now !== draft || took.current !== null) onDraft(now, took.current);
     took.current = null;
   });
@@ -142,6 +160,8 @@ export function Composer({
     const made = edit(place.current!, {
       label,
       onText,
+      onSlash: onWord,
+      onSlashKey: onWordKey,
       onComposing: setComposing,
       onSend: onEnter,
       onNow: onReadNow,
@@ -229,12 +249,23 @@ export function Composer({
         />
       )}
       <div className="box">
+        {shown && (
+          <Offers
+            id={list}
+            commands={shown.commands}
+            selected={shown.selected}
+            onSelect={select}
+            // What is converted would be left in the middle.
+            onPick={composing ? undefined : pick}
+          />
+        )}
         <div className="written" ref={place}>
           {draft === "" && (
             <span className="placeholder" aria-hidden="true">
               {hint ?? label}
             </span>
           )}
+          <Wants picked={picked} written={draft} />
         </div>
         <div className="controls">
           {model && (
@@ -259,5 +290,17 @@ export function Composer({
         </div>
       </div>
     </div>
+  );
+}
+
+// What to write after the command that was picked, until something is. Only what the text
+// starts with takes something.
+function Wants({ picked, written }: { picked: Command | null; written: string }) {
+  if (!picked?.hint || written !== `/${picked.name} `) return null;
+  return (
+    <span className="wants" aria-hidden="true">
+      <span>{written}</span>
+      {picked.hint}
+    </span>
   );
 }

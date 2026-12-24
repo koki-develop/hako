@@ -13,9 +13,9 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { sentence, wish } from "./asks";
 import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
+import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
 import { Markdown } from "./Markdown";
 import { plain } from "./markup";
@@ -24,7 +24,7 @@ import { Steps } from "./Steps";
 import { lastAnswer, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
 import { workOf } from "./work";
-import { Working } from "./Working";
+import { HeldUp, Working } from "./Working";
 
 // How far from the bottom still counts as at the bottom, in pixels.
 const NEAR = 4;
@@ -175,8 +175,12 @@ export function Conversation({
   // Another page is not as high.
   const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
-  const work = workOf(talk, atWork);
-  const trouble = talk.state.type === "failed" ? talk.state.value : null;
+  const goOn = () => {
+    onGoOn();
+    onBack();
+  };
+  // What came last is what the user can do something about.
+  const last = talk.state.type === "idle" ? talk.items[talk.items.length - 1]?.id : undefined;
   return (
     <div
       className="conversation"
@@ -192,10 +196,12 @@ export function Conversation({
           part.type === "item" ? (
             <Shown
               key={part.id}
+              bot={talk.bot}
               item={part.item}
               name={name}
               asked={choosings[part.id]}
               onOpened={stay}
+              onGoOn={part.id === last ? goOn : undefined}
             />
           ) : (
             <Steps
@@ -212,17 +218,7 @@ export function Conversation({
             <Markdown text={talk.writing} unfinished />
           </div>
         )}
-        {work && <Working work={work} />}
-        {trouble && (
-          <Trouble
-            trouble={trouble}
-            onOpenFile={onOpenFile}
-            onGoOn={() => {
-              onGoOn();
-              onBack();
-            }}
-          />
-        )}
+        <Now talk={talk} atWork={atWork} onOpenFile={onOpenFile} onGoOn={goOn} />
         {asking.length > 0 && (
           <div className="asked" ref={frames}>
             {question && (
@@ -237,11 +233,11 @@ export function Conversation({
                 onBack={onBack}
               />
             )}
-            {talk.asking.map(({ worker, title, question }) => (
+            {talk.asking.map(({ worker, title, wish, question }) => (
               <Asking
                 key={question.id}
                 question={question}
-                worker={title}
+                worker={{ title, wish }}
                 order={order}
                 onAnswer={(answer) => onAnswer(worker, question.id, answer)}
                 onBack={onBack}
@@ -250,14 +246,7 @@ export function Conversation({
           </div>
         )}
       </div>
-      <ReadOut text={plain(lastAnswer(talk.items))} />
-      <ReadOut text={question ? sentence(question.about) : ""} />
-      <ReadOut text={(trouble ?? lastTrouble(talk.items))?.says ?? ""} />
-      <div className="read-out" role="log">
-        {[...talk.asking].reverse().map(({ title, question }) => (
-          <p key={question.id}>{`「${title}」${wish(question.about)}`}</p>
-        ))}
-      </div>
+      <ReadOuts talk={talk} />
     </div>
   );
 }
@@ -275,18 +264,58 @@ const ReadOut = memo(function ReadOut({ text }: { text: string }) {
   );
 });
 
+// What VoiceOver says of the Bot, as it comes.
+function ReadOuts({ talk }: { talk: Talk }) {
+  const { state, items, asking } = talk;
+  const now = {
+    asks: state.type === "asks" ? state.value.sentence : "",
+    trouble: (state.type === "failed" ? state.value : lastTrouble(items))?.says ?? "",
+    holdup: state.type === "heldUp" ? state.value.says : "",
+  };
+  return (
+    <>
+      <ReadOut text={plain(lastAnswer(items))} />
+      <ReadOut text={now.asks} />
+      <ReadOut text={now.trouble} />
+      <ReadOut text={now.holdup} />
+      <div className="read-out" role="log">
+        {[...asking].reverse().map(({ title, wish, question }) => (
+          <p key={question.id}>{`「${title}」${wish}`}</p>
+        ))}
+      </div>
+    </>
+  );
+}
+
+type NowProps = Pick<ConversationProps, "talk" | "atWork" | "onOpenFile" | "onGoOn">;
+
+// What the Bot does now, waits for, or cannot go on without.
+function Now({ talk, atWork, onOpenFile, onGoOn }: NowProps) {
+  const { state } = talk;
+  if (state.type === "heldUp") return <HeldUp holdup={state.value} />;
+  if (state.type === "failed") {
+    return <Trouble trouble={state.value} onOpenFile={onOpenFile} onGoOn={onGoOn} />;
+  }
+  const work = workOf(talk, atWork);
+  return work && <Working work={work} />;
+}
+
 type ShownProps = {
+  bot: string;
   item: Item;
   name: string;
   asked: Asked | undefined;
   onOpened: () => void;
+  onGoOn: (() => void) | undefined;
 };
 
 const Shown = memo(function Shown({
-  item: { what },
+  bot,
+  item: { id, what },
   name,
   asked,
   onOpened,
+  onGoOn,
 }: ShownProps): ReactNode {
   switch (what.type) {
     case "said":
@@ -308,7 +337,9 @@ const Shown = memo(function Shown({
         </div>
       );
     case "cleared":
-      return <hr className="cleared" />;
+      return <p className="cleared">会話をクリアしました</p>;
+    case "compacted":
+      return <Compacted bot={bot} id={id} took={what.took} onOpened={onOpened} />;
     case "step":
     case "plan":
       return <Decided what={what} chosen={undefined} onOpened={onOpened} />;
@@ -328,7 +359,7 @@ const Shown = memo(function Shown({
         />
       );
     case "trouble":
-      return <Trouble trouble={what} />;
+      return <Trouble trouble={what} onGoOn={onGoOn} />;
   }
 });
 

@@ -2,20 +2,14 @@ import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "re
 
 import { isComposing } from "../keys";
 import { Question } from "../Question";
-import { sentence } from "./asks";
 import type { Row } from "./backend";
 import { keepKeyboard } from "./keyboard";
 import { BotMark, PlusMark, Spinner } from "./marks";
-import { plain } from "./markup";
 import { Menu } from "./Menu";
 import { NameField } from "./NameField";
 
 // How much room a menu needs at the pointer.
 const MENU = { width: 158, height: 95 };
-
-function says({ asks, last }: Row): string {
-  return asks ? sentence(asks) : plain(last ?? "");
-}
 
 type SidebarProps = {
   rows: Row[];
@@ -91,7 +85,7 @@ export function Sidebar(props: SidebarProps) {
                 <BotMark mark={row.mark} />
                 <span className="words">
                   <strong onDoubleClick={() => setRenamed(row.id)}>{row.name}</strong>
-                  {says(row) && <small>{says(row)}</small>}
+                  {row.says && <small>{row.says}</small>}
                 </span>
                 <span className="sign">
                   {row.unread ? (

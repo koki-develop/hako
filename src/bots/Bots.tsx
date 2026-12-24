@@ -44,7 +44,11 @@ export function Bots() {
         onDelete={bots.onDelete}
         onLeave={() => box.current?.focus()}
       />
-      <main data-empty={making || (talk?.items.length === 0 && talk.state.type !== "failed")}>
+      <main
+        data-empty={
+          making || (talk?.items.length === 0 && !["failed", "heldUp"].includes(talk.state.type))
+        }
+      >
         {making && (
           <Make
             ref={box}
@@ -92,6 +96,8 @@ export function Bots() {
               returned={returned[bot.id] ?? NONE}
               queue={talk.queue}
               runs={talk.runs}
+              offers={talk.offers}
+              onFind={(typed, first) => bots.onFind(bot.id, typed, first)}
               // Its question can be stopped too.
               atWork={bot.atWork || asks}
               asks={question !== null || talk.asking.length > 0}

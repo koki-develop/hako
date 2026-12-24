@@ -11,7 +11,8 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub struct Trouble {
     pub says: &'static str,
-    /// In the list, where the name of the Bot is above it.
+    /// In the list, where the name of the Bot is above it. Empty when that says nothing
+    /// of it.
     #[serde(skip)]
     pub short: &'static str,
     /// In the words of Claude Code or of macOS.
@@ -40,6 +41,7 @@ pub struct Error {
 
 const AGAIN: Option<&str> = Some("再試行");
 const GO_ON: Option<&str> = Some("再開");
+const SIGN_IN: Option<&str> = Some("サインイン");
 
 impl Trouble {
     /// There is no Claude Code to run.
@@ -113,9 +115,48 @@ impl Trouble {
         }
     }
 
+    /// Claude Code could not make the conversation shorter. It says why in one text, which
+    /// also says that it could not, and has no other sign of a plan that is used up.
+    pub fn not_compacted(why: &str) -> Trouble {
+        let why = why
+            .strip_prefix("Error during compaction: ")
+            .or_else(|| why.strip_prefix("Error: "))
+            .unwrap_or(why);
+        if why.starts_with("You've hit your ") || why.starts_with("You're out of ") {
+            return Trouble::used_up();
+        }
+        Trouble {
+            says: "コンテキストを圧縮できませんでした。",
+            short: "コンテキストを圧縮できませんでした。",
+            why: said(why.into()),
+            ..Trouble::default()
+        }
+    }
+
+    /// The plan is used up, and the user has Claude go on for more.
+    pub fn pays() -> Trouble {
+        Trouble {
+            says: "プランの上限に達しました。追加料金で続けています。",
+            ..Trouble::default()
+        }
+    }
+
+    fn used_up() -> Trouble {
+        Trouble {
+            says: "Claude のプランの上限に達しました。",
+            short: "プランの上限に達しました。",
+            ..Trouble::default()
+        }
+    }
+
     /// Whether the Bot was at something, which it does not go on with by itself.
     pub fn is_in_the_middle(&self) -> bool {
         self.goes_on == GO_ON
+    }
+
+    /// Whether the user has to sign in to Claude, before what they said gets there.
+    pub fn is_signed_out(&self) -> bool {
+        self.goes_on == SIGN_IN
     }
 
     /// What Claude Code says in the place of an answer, with the name that it has for it.
@@ -124,8 +165,10 @@ impl Trouble {
             "authentication_failed" | "no_credential" => Trouble {
                 says: "Claude へのサインインが必要です。",
                 short: "サインインが必要です。",
+                goes_on: SIGN_IN,
                 ..Trouble::default()
             },
+            "usage_limit_reached" => Trouble::used_up(),
             _ => Trouble {
                 says: "Claude からエラーが返りました。",
                 short: "エラーが返りました。",

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
-import { NEW, sentence, wish } from "./asks";
-import type { Answer, Question } from "./backend";
+import { NEW } from "./asks";
+import type { Answer, Question, WorkerAsks } from "./backend";
 import { Choices } from "./Choices";
 import { answersOf, begin, type Choosing } from "./choosing";
 import { go } from "./frames";
@@ -10,8 +10,8 @@ import { Whole } from "./Whole";
 
 type AskingProps = {
   question: Question;
-  // The title of the worker that asks, and not the Bot.
-  worker?: string;
+  // The worker that asks, and not the Bot.
+  worker?: Pick<WorkerAsks, "title" | "wish">;
   // Is another one as soon as the frames move.
   order: string;
   onAnswer: (answer: Answer) => void;
@@ -36,7 +36,7 @@ export function Asking({
   onRevise,
   onBack,
 }: AskingProps) {
-  const { about, description, shown } = question;
+  const { sentence, description, shown } = question;
   const since = useRef(Infinity);
   const page = choosing?.page ?? 0;
   useEffect(() => {
@@ -60,15 +60,15 @@ export function Asking({
     leave();
   };
 
-  const isPlan = about.type === "plan";
-  const title = shown.type === "choices" ? shown.questions[page].question : sentence(about);
+  const isPlan = shown.type === "plan";
+  const title = shown.type === "choices" ? shown.questions[page].question : sentence;
 
   return (
     <form
       className="asking"
       data-plan={isPlan}
       ref={frame}
-      aria-label={worker === undefined ? title : `「${worker}」${wish(about)}`}
+      aria-label={worker === undefined ? title : `「${worker.title}」${worker.wish}`}
       onKeyDown={(event) => go(event, onBack)}
       onSubmit={(event) => event.preventDefault()}
     >
@@ -76,7 +76,7 @@ export function Asking({
         <h2>{title}</h2>
       ) : (
         <p className="who">
-          「<strong>{worker}</strong>」{wish(about)}
+          「<strong>{worker.title}</strong>」{worker.wish}
         </p>
       )}
       {description && <p className="for">{description}</p>}

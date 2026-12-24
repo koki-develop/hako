@@ -33,7 +33,8 @@ type Questions = Arc<Mutex<Vec<String>>>;
 
 /// Stands in for the server of Anthropic. The model says "fine" to everything, but
 /// to `use <tool> <input>`, which it does. To `long` it says more until it is stopped,
-/// and once `use it up` was said the plan of the user is used up.
+/// after `much` there is no room for more, a summary takes a while where `slowly` was
+/// said, and once `use it up` was said the plan of the user is used up.
 fn serve() -> (String, Questions) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -99,6 +100,19 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
         );
         return to.write_all(limited.as_bytes()).ok();
     }
+    let is_down = said.iter().any(|text| text.lines().last() == Some("down"));
+    let asked = questions.lock().unwrap().len();
+    if is_down && asked < 5 {
+        let down = "HTTP/1.1 529 Overloaded\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        return to.write_all(down.as_bytes()).ok();
+    }
+    // Claude Code asks for a summary in many words of its own.
+    let is_summary = said.iter().any(|text| text.contains("detailed summary"));
+    if is_summary && question.to_string().contains("slowly") {
+        thread::sleep(Duration::from_secs(3));
+    }
+    let is_much = !is_summary && said.iter().any(|text| text.lines().last() == Some("much"));
+    let read = if is_much { 990_000 } else { 1 };
     let (block, delta, reason) = match to_use {
         Some((id, tool, input)) => (
             json!({"type": "tool_use", "id": id, "name": tool, "input": {}}),
@@ -119,7 +133,7 @@ fn answer(stream: TcpStream, questions: &Questions) -> Option<()> {
         json!({"type": "message_start", "message": {
             "id": "msg_1", "type": "message", "role": "assistant", "model": "claude", "content": [],
             "stop_reason": null, "stop_sequence": null,
-            "usage": {"input_tokens": 1, "output_tokens": 1},
+            "usage": {"input_tokens": read, "output_tokens": 1},
         }}),
         json!({"type": "content_block_start", "index": 0,
             "content_block": block}),
@@ -164,6 +178,7 @@ struct Hako {
     items: Vec<Item>,
     state: State,
     is_writing: bool,
+    is_compacting: bool,
     asking: Vec<WorkerAsks>,
     queue: Vec<Text>,
     returned: Vec<String>,
@@ -203,13 +218,24 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     let claude_code = claude_code.to_path_buf();
     let bin = folder.join("trash");
     let means = Means {
-        claude_code: Box::new(move || Ok(claude_code.clone())),
+        claude_code: Box::new(move |_| Ok(claude_code.clone())),
         path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
         hako_bots: Box::new(move |hear| {
             let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
             Ok(Box::new(move |request| hako_bots.ask(request)))
         }),
         trash: Box::new(move |folder| fs::rename(folder, &bin).map_err(|error| error.to_string())),
+        // What Claude Code keeps of someone who signed in, where there is no Keychain.
+        sign_in: Box::new({
+            let kept = folder.join("home/.claude/.credentials.json");
+            move |_| {
+                let scopes = ["user:inference", "user:profile"];
+                let is = json!({"claudeAiOauth": {"accessToken": "none", "refreshToken": "none",
+                    "expiresAt": 9_999_999_999_999_u64, "scopes": scopes, "subscriptionType": "max"}});
+                fs::write(&kept, is.to_string()).unwrap();
+                Ok((Box::new(()), Box::new(|| true)))
+            }
+        }),
         home: folder.join("home"),
         logs: folder.join("home/.claude/projects"),
         worktrees: folder.join("home/.hako/worktrees"),
@@ -226,6 +252,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         items: Vec::new(),
         state: State::Preparing,
         is_writing: false,
+        is_compacting: false,
         asking: Vec::new(),
         queue: Vec::new(),
         returned: Vec::new(),
@@ -263,11 +290,14 @@ impl Hako {
         match self.told.recv_timeout(LIMIT).unwrap() {
             Told::Row(_) | Told::Gone => {}
             Told::Asking(asking) => self.asking = asking,
-            Told::Opened { items, .. } => self.items = items,
+            Told::Opened {
+                items, compacting, ..
+            } => (self.items, self.is_compacting) = (items, compacting.is_some()),
             Told::Now(state) => self.state = state,
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
             Told::Queue(queue) => self.queue = queue,
             Told::Runs(runs) => self.runs = runs,
+            Told::Commands => {}
             Told::Returned(back) => self.returned.push(back.text),
         }
     }
@@ -283,6 +313,7 @@ impl Hako {
             Change::Remove(id) => items.retain(|item| item.id != id),
             Change::Writes(_) => self.is_writing = true,
             Change::Written => self.is_writing = false,
+            Change::Compacts(since) => self.is_compacting = since.is_some(),
             other => panic!("{other:?}"),
         }
     }
@@ -326,7 +357,7 @@ impl Hako {
     fn shown(&self) -> Vec<String> {
         let words = |item: &Item| match &item.what {
             Shown::Said { parts } => match &parts[..] {
-                [Part::Text(text) | Part::Command(text)] => text.clone(),
+                [Part::Text(text) | Part::Command(text), ..] => text.clone(),
                 other => panic!("{other:?}"),
             },
             Shown::Answer { cut: true, .. } => "…".into(),
@@ -334,7 +365,11 @@ impl Hako {
             Shown::Step { end: Some(end), .. } => format!("{:?}", end.outcome),
             Shown::Asked { reply, .. } => format!("{reply:?}"),
             Shown::Step { .. } => "step".into(),
-            Shown::Trouble(_) => "!".into(),
+            Shown::Trouble(trouble) => trouble.says.into(),
+            Shown::Compacted { took } => {
+                assert!(took.is_some());
+                "shorter".into()
+            }
             Shown::Cleared => "---".into(),
             other => panic!("{other:?}"),
         };
@@ -362,7 +397,7 @@ fn ready() -> (Folder, Questions, Bots, String, PathBuf) {
             "#!/bin/sh
             export HOME='{}/home' ANTHROPIC_BASE_URL='{address}' CLAUDE_CODE_OAUTH_TOKEN=none
             export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE
+            unset CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_REMOTE CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST
             echo $$ >'{}/pid'
             exec '{program}' \"$@\"",
             folder.path().display(),
@@ -556,6 +591,43 @@ fn the_queue_is_read_in_the_place_of_an_answer() {
     assert!(!file.exists());
     let last = questions.lock().unwrap().last().unwrap().clone();
     assert!(last.contains("Follow it.") && last.contains("next"));
+}
+
+/// The one that runs gets to know of it by itself.
+#[test]
+#[ignore = "needs Claude Code"]
+#[cfg(not(target_os = "macos"))]
+fn goes_on_by_itself_once_the_user_signed_in() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let script = fs::read_to_string(&claude_code).unwrap();
+    let signed_out = script.replace("CLAUDE_CODE_OAUTH_TOKEN=none", "");
+    fs::write(&claude_code, signed_out).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say("text-1");
+    assert_eq!(
+        hako.shown(),
+        ["text-1", "Claude へのサインインが必要です。"]
+    );
+    assert!(questions.lock().unwrap().is_empty());
+
+    hako.talks.go_on(&bot).unwrap();
+    hako.until(|hako| hako.state == State::Working);
+    hako.until_idle();
+    assert_eq!(hako.shown(), ["text-1", "fine"]);
+    let items = hako.quit();
+    assert_eq!(self::hako(&folder, &bot, &claude_code).items, items);
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn says_so_while_claude_does_not_answer() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.send("down");
+    hako.until(|hako| matches!(hako.state, State::HeldUp(_)));
+    hako.until(|hako| hako.state == State::Working);
+    hako.until_idle();
+    assert_eq!(questions.lock().unwrap().len(), 5);
 }
 
 /// The user hears nothing of a Claude Code that is gone while only a worker is at work, and
@@ -817,7 +889,8 @@ fn the_queue_is_part_of_the_conversation_when_the_plan_is_used_up() {
     hako.send("text-1");
     hako.until_idle();
     assert!(hako.queue.is_empty());
-    assert_eq!(hako.shown(), ["use it up", "!", "text-1", "!"]);
+    let over = "Claude のプランの上限に達しました。";
+    assert_eq!(hako.shown(), ["use it up", over, "text-1", over]);
 }
 
 #[test]
@@ -911,6 +984,70 @@ fn reads_what_is_left_of_the_queue_once_a_command_is_done() {
     assert!(!questions.lock().unwrap().last().unwrap().contains("text-2"));
 }
 
+/// The lines are the same when Hako starts again, also after each way that it can end.
+#[test]
+#[ignore = "needs Claude Code"]
+fn makes_the_conversation_shorter_and_says_so_or_why_not() {
+    let (folder, _, _, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    for text in ["/compact", "one", "/compact now", "/compact", "two"] {
+        hako.say(text);
+    }
+    let failed = "コンテキストを圧縮できませんでした。";
+    let mut expected = vec![
+        "/compact", failed, "one", "fine", "/compact", "shorter", "/compact", failed, "two", "fine",
+    ];
+    assert_eq!(hako.shown(), expected);
+    let summary = |hako: &Hako, at: usize| hako.talks.output(&bot, &hako.items[at].id);
+    assert_eq!(summary(&hako, 5), Some(Output::Text("fine".into())));
+
+    // It is stopped, and made way for something else. That leaves no line.
+    hako.send("/compact slowly");
+    hako.until(|hako| hako.is_compacting);
+    hako.talks.stop(&bot).unwrap();
+    hako.until_idle();
+    hako.send("/compact slowly");
+    hako.until(|hako| hako.is_compacting);
+    hako.send("three");
+    hako.until(|hako| hako.queue.len() == 1);
+    hako.talks.read_now(&bot).unwrap();
+    hako.until(|hako| hako.shown().last() == Some(&"fine".into()));
+    assert!(!hako.is_compacting && hako.returned.is_empty());
+    expected.extend(["/compact", "/compact", "three", "fine"]);
+    assert_eq!(hako.shown(), expected);
+
+    hako.say("use it up");
+    hako.say("/compact");
+    let over = "Claude のプランの上限に達しました。";
+    expected.extend(["use it up", over, "/compact", over]);
+    assert_eq!(hako.shown(), expected);
+
+    let items = hako.quit();
+    let next = self::hako(&folder, &bot, &claude_code);
+    assert_eq!(next.items, items);
+    assert_eq!(summary(&next, 5), Some(Output::Text("fine".into())));
+}
+
+/// Claude Code does it on its own once there is too much for Claude, before the answer.
+/// What is said meanwhile waits for that answer.
+#[test]
+#[ignore = "needs Claude Code"]
+fn makes_the_conversation_shorter_on_its_own() {
+    let (folder, _, _, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say("much");
+    hako.send("slowly");
+    hako.until(|hako| hako.is_compacting);
+    hako.send("two");
+    hako.until_idle();
+    let shown = ["much", "fine", "slowly", "shorter", "fine", "two", "fine"];
+    assert_eq!(hako.shown(), shown);
+
+    let items = hako.quit();
+    let next = self::hako(&folder, &bot, &claude_code);
+    assert_eq!(next.items, items);
+}
+
 #[test]
 #[ignore = "needs Claude Code"]
 fn the_queue_waits_while_the_conversation_is_made_shorter() {
@@ -923,8 +1060,8 @@ fn the_queue_waits_while_the_conversation_is_made_shorter() {
     hako.until(|hako| hako.queue.len() == 2);
     hako.until_idle();
     assert!(hako.queue.is_empty() && hako.returned.is_empty());
-    let shown = hako.shown();
-    assert_eq!(shown[shown.len() - 3..], ["two", "three", "fine"]);
+    let shown = ["one", "fine", "/compact", "shorter", "two", "three", "fine"];
+    assert_eq!(hako.shown(), shown);
 
     hako.send("/compact");
     hako.send("four");
@@ -1031,4 +1168,34 @@ fn runs_with_the_model_that_the_user_chose_also_after_hako_quit() {
     assert_eq!(next.runs.chosen, choice);
     next.say("two");
     asked("opus");
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn offers_the_commands_and_skills_there_are_also_new_ones() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    let skill = |name: &str| {
+        let skill = folder.join(format!("home/.claude/skills/{name}/SKILL.md"));
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        fs::write(
+            skill,
+            format!("---\ndescription: 書く\n---\nThis is {name}."),
+        )
+        .unwrap();
+    };
+    skill("first");
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let offers = |hako: &Hako, typed: &str| -> Vec<String> {
+        let commands = hako.talks.commands(&hako.bot);
+        let names = commands.find(typed, true).into_iter();
+        names.map(|offer| offer.name.clone()).collect()
+    };
+    hako.until(|hako| offers(hako, "").starts_with(&["first".into()]));
+    assert_eq!(hako.talks.commands(&bot).missing(), Vec::<&str>::new());
+
+    skill("another");
+    hako.until(|hako| offers(hako, "").starts_with(&["another".into(), "first".into()]));
+    hako.say("/another 0.6.0");
+    let question = questions.lock().unwrap().last().unwrap().clone();
+    assert!(question.contains("This is another."), "{question}");
 }

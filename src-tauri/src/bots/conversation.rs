@@ -15,12 +15,10 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use super::markdown;
 use super::trouble::Trouble;
-use line::{Block, Content, Kind, Line, Message};
+use line::{Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Status};
 pub use tool::{Outcome, Output, PlanReply, Tool};
-
-/// Of the last answer, the list of the Bots shows no more than fits one line.
-const LAST_ANSWER: usize = 300;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,10 +55,26 @@ pub enum What {
     },
     /// What a command of Claude Code itself printed, such as `/context`.
     Printed { text: String },
+    /// Claude Code made the conversation shorter for Claude, which knows a summary
+    /// ([`Conversation::output`]) of what is above it.
+    Compacted {
+        /// How long that took, in milliseconds.
+        took: Option<u64>,
+    },
     /// Claude knows nothing of what is above it.
     Cleared,
     /// Claude Code could not go on, for the reason it gives.
     Trouble(Trouble),
+}
+
+impl What {
+    /// Whether it tells the user something.
+    fn is_words(&self) -> bool {
+        matches!(
+            self,
+            What::Answer { .. } | What::Printed { .. } | What::Trouble(_)
+        )
+    }
 }
 
 /// What the user says is in parts, as not all of it is text.
@@ -111,24 +125,34 @@ pub enum Change {
     Writes(String),
     /// That answer is no more: it is an item now, or was given up.
     Written,
+    /// Since when Claude Code makes the conversation shorter, if it does.
+    Compacts(Option<String>),
 }
 
 #[derive(Default)]
 pub struct Conversation {
     items: Vec<Item>,
+    /// How many of the items there ever were are words ([`What::is_words`]).
+    words: usize,
     /// The IDs of the items.
     ids: HashSet<String>,
     /// The ID of the item of a tool, by the one of its line.
     steps: HashMap<String, String>,
-    /// What came out of each step, by its ID. The items go to the page without
-    /// it, as it can be long and few are looked at.
+    /// What came out of each step, and each summary, by the ID of the item. The items
+    /// go to the page without it, as it can be long and few are looked at.
     outputs: HashMap<String, Output>,
     /// The answer that is on its way.
     writing: String,
     /// The start of the next thing said, which was said and shown on its own.
     said: Said,
-    /// The ID of what a command printed whose name is yet to come.
+    /// The ID of what came of a command whose name is yet to come.
     printed: Option<String>,
+    /// Since when Claude Code makes the conversation shorter.
+    compacting: Option<String>,
+    /// How it did that, until the summary comes.
+    compaction: Option<Compaction>,
+    /// Whether it goes on for more than the plan costs, and whether that was said.
+    pays: Option<bool>,
     /// What was said and is not read yet, as Claude Code notes it down in what it
     /// keeps. It keeps texts that waited together as one, and here they are apart.
     waited: Vec<String>,
@@ -185,18 +209,24 @@ impl Conversation {
         &self.items[end.saturating_sub(count)..end]
     }
 
-    /// The start of the last thing Claude said, in Markdown.
-    pub fn last_answer(&self) -> Option<String> {
-        self.items.iter().rev().find_map(|item| match &item.what {
-            What::Answer { text, .. } => Some(text.chars().take(LAST_ANSWER).collect()),
+    /// How often something was said to the user, which is only ever more.
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    /// The last thing that was said to the user, in one line. Not what went wrong.
+    pub fn last_words(&self) -> String {
+        let last = self.items.iter().rev().find_map(|item| match &item.what {
+            What::Answer { text, .. } | What::Printed { text } => Some(text),
             _ => None,
-        })
+        });
+        last.map(|text| markdown::line(text)).unwrap_or_default()
     }
 
     /// What came in the place of an answer, when that is the last thing there is.
     pub fn trouble(&self) -> Option<&Trouble> {
         match &self.items.last()?.what {
-            What::Trouble(trouble) => Some(trouble),
+            What::Trouble(trouble) if !trouble.short.is_empty() => Some(trouble),
             _ => None,
         }
     }
@@ -206,7 +236,13 @@ impl Conversation {
         &self.writing
     }
 
-    /// What came out of the step with this ID, unless there is nothing to show.
+    /// Since when Claude Code makes the conversation shorter, if it does.
+    pub fn compacting(&self) -> Option<&str> {
+        self.compacting.as_deref()
+    }
+
+    /// What came out of the step with this ID, or the summary with it, unless there is
+    /// nothing to show.
     pub fn output(&self, id: &str) -> Option<&Output> {
         self.outputs.get(id)
     }
@@ -217,6 +253,7 @@ impl Conversation {
     pub fn end_all(&mut self, unanswered: &[String]) -> Vec<Change> {
         let mut changes = Vec::new();
         self.give_up_writing(&mut changes);
+        self.compacts(None, &mut changes);
         for item in &mut self.items {
             match &mut item.what {
                 // It is there when Claude Code has noted it down.
@@ -280,31 +317,55 @@ impl Conversation {
     pub fn take(&mut self, text: &str) -> Vec<Change> {
         let mut changes = Vec::new();
         let kind = serde_json::from_str::<Kind>(text);
-        let line = kind.and_then(|kind| {
-            Ok(match (kind.r#type.as_str(), kind.subtype.as_deref()) {
+        let read = kind.and_then(|kind| {
+            match (kind.r#type.as_str(), kind.subtype.as_deref()) {
                 (
                     "user" | "assistant" | "stream_event" | "attachment" | "queue-operation"
                     | "result",
                     _,
                 )
                 | ("system", Some("local_command")) => {
-                    Some((kind.r#type, serde_json::from_str::<Line>(text)?))
+                    self.read(&kind.r#type, serde_json::from_str(text)?, &mut changes);
                 }
-                _ => None,
-            })
+                ("system", Some("status")) => {
+                    let status: Status = serde_json::from_str(text)?;
+                    let compacts = status.status.as_deref() == Some("compacting");
+                    self.compacts(status.written_at.filter(|_| compacts), &mut changes);
+                }
+                ("rate_limit_event", _) => {
+                    let pays = serde_json::from_str::<Limit>(text)?.is.pays;
+                    self.pays = pays.then(|| self.pays.unwrap_or(false));
+                }
+                ("system", Some("compact_boundary")) => {
+                    self.compaction = Some(serde_json::from_str::<Boundary>(text)?.compaction);
+                }
+                _ => {}
+            }
+            Ok(())
         });
-        match line {
-            Ok(Some((kind, line))) => self.read(&kind, line, &mut changes),
-            Ok(None) => {}
-            // The error can quote the line, which the record may not have.
-            Err(error) => log::error!(
+        // The error can quote the line, which the record may not have.
+        if let Err(error) = read {
+            log::error!(
                 "a line of Claude Code is not as expected ({:?}, at {} of {} bytes)",
                 error.classify(),
                 error.column(),
                 text.len()
-            ),
+            );
         }
         changes
+    }
+
+    /// Once, and only when Claude did go on. Claude Code does not keep it, so it is only
+    /// there until the conversation is read again.
+    fn says_that_it_pays(&mut self, kind: &str, line: &Line, changes: &mut Vec<Change>) {
+        if line.is_api_error_message {
+            self.pays = None;
+        } else if self.pays == Some(false) && ["assistant", "result"].contains(&kind) {
+            self.pays = Some(true);
+            let id = line.uuid.as_ref().map(|id| format!("{id}-pays"));
+            let what = What::Trouble(Trouble::pays());
+            self.add(id, line.timestamp.clone(), what, changes);
+        }
     }
 
     fn read(&mut self, kind: &str, mut line: Line, changes: &mut Vec<Change>) {
@@ -314,6 +375,7 @@ impl Conversation {
         for id in line.retracted.iter().chain(&line.supersedes) {
             self.remove(id, changes);
         }
+        self.says_that_it_pays(kind, &line, changes);
         match (kind, line.message.take()) {
             ("user", Some(message)) => self.user(&line, message, changes),
             ("assistant", Some(message)) => self.assistant(line, message, changes),
@@ -326,11 +388,11 @@ impl Conversation {
                     let parts = command(name, arguments);
                     let what = What::Said { parts };
                     self.add(line.submitted, line.timestamp, what, changes);
-                } else {
+                } else if line.is_of_command() {
                     let text = between(&text, "local-command-stdout")
                         .or_else(|| between(&text, "local-command-stderr"))
                         .unwrap_or_default();
-                    self.printed(line.uuid, line.timestamp, text, changes);
+                    self.printed(&line, text, changes);
                 }
             }
             ("result", _) => {
@@ -339,8 +401,8 @@ impl Conversation {
                 self.said = Said::default();
                 // What a skill with an agent of its own says is nowhere else.
                 if line.local_command.as_deref() == Some("custom") {
-                    let text = line.result.unwrap_or_default().0;
-                    self.printed(line.uuid, line.timestamp, &text, changes);
+                    let text = line.result.take().unwrap_or_default().0;
+                    self.printed(&line, &text, changes);
                 }
             }
             ("attachment", _) => {
@@ -383,6 +445,13 @@ impl Conversation {
                 return;
             }
         }
+        // The next thing that Claude Code says to Claude is the summary.
+        if (line.meta || line.summary)
+            && let Some(compaction) = self.compaction.take()
+        {
+            self.compacted(line, &compaction, &message.content.text(), changes);
+            return;
+        }
         // Whatever Claude Code says to Claude is a `user` too.
         if line.meta
             || line.summary
@@ -403,6 +472,39 @@ impl Conversation {
             }
         }
         self.said(line, message.content, changes);
+    }
+
+    /// The conversation is shorter from here on, for Claude.
+    fn compacted(
+        &mut self,
+        line: &Line,
+        compaction: &Compaction,
+        text: &str,
+        changes: &mut Vec<Change>,
+    ) {
+        let took = compaction.took;
+        self.add(
+            line.uuid.clone(),
+            line.timestamp.clone(),
+            What::Compacted { took },
+            changes,
+        );
+        if let Some(id) = &line.uuid {
+            let summary = Output::Text(summary(text).into());
+            self.outputs.insert(id.clone(), summary);
+            // The name of the command comes after what came of it.
+            if compaction.trigger == "manual" {
+                self.printed = Some(id.clone());
+            }
+        }
+    }
+
+    fn compacts(&mut self, since: Option<String>, changes: &mut Vec<Change>) {
+        // Claude Code can say so again while it does.
+        if since.is_some() != self.compacting.is_some() {
+            self.compacting = since.clone();
+            changes.push(Change::Compacts(since));
+        }
     }
 
     fn said(&mut self, line: &Line, content: Content, changes: &mut Vec<Change>) {
@@ -486,15 +588,18 @@ impl Conversation {
             let text = message.content.text();
             if line.is_api_error_message {
                 self.give_up_writing(changes);
+                let why = line.error_params.and_then(|params| params.compaction_error);
                 let error = line.api_error.or(line.error).unwrap_or_default();
-                let what = What::Trouble(Trouble::answer(&error, text));
+                let what = What::Trouble(match why {
+                    Some(why) => Trouble::not_compacted(&why),
+                    None => Trouble::answer(&error, text),
+                });
                 self.add(line.uuid, line.timestamp, what, changes);
-            } else if line.command.is_some() || line.no_command.is_some() {
-                let id = line.uuid.clone();
-                let is_new = self.printed(line.uuid, line.timestamp, &text, changes);
+            } else if line.is_of_command() {
+                let is_new = self.printed(&line, &text, changes);
                 // The name of one that is not there does not come.
                 if is_new && line.command.is_some() {
-                    self.printed = id;
+                    self.printed = line.uuid;
                 }
             }
             // Any other is there for Claude alone.
@@ -577,18 +682,18 @@ impl Conversation {
     /// A command of Claude Code itself printed something. The line breaks at the
     /// end are there only in what is kept. False when there is no new item: it was
     /// nothing, or Claude Code says it again, as it does after `/compact`.
-    fn printed(
-        &mut self,
-        id: Option<String>,
-        at: Option<String>,
-        text: &str,
-        changes: &mut Vec<Change>,
-    ) -> bool {
+    fn printed(&mut self, line: &Line, text: &str, changes: &mut Vec<Change>) -> bool {
         let text = text.trim_end();
         let count = self.items.len();
         if !text.is_empty() {
-            let text = text.into();
-            self.add(id, at, What::Printed { text }, changes);
+            let command = line.command.as_ref().and_then(|run| run.command.as_deref());
+            // It prints nothing when it went well, as there is a summary then.
+            let what = if command == Some("compact") {
+                What::Trouble(Trouble::not_compacted(text))
+            } else {
+                What::Printed { text: text.into() }
+            };
+            self.add(line.uuid.clone(), line.timestamp.clone(), what, changes);
         }
         self.items.len() > count
     }
@@ -680,16 +785,63 @@ impl Conversation {
         if !self.ids.insert(item.id.clone()) {
             return;
         }
+        if before.is_none() {
+            self.signed_in(&item.what, changes);
+        }
+        if item.what.is_words() {
+            self.words += 1;
+        }
         let position = before.as_deref().and_then(|id| self.position(id));
         self.items
             .insert(position.unwrap_or(self.items.len()), item.clone());
         changes.push(Change::Add { item, before });
     }
 
+    /// Something comes after the line that says that the user is not signed in, which is
+    /// not worth a line any more. What is said again right after it is there only once.
+    fn signed_in(&mut self, next: &What, changes: &mut Vec<Change>) {
+        if !self.trouble().is_some_and(Trouble::is_signed_out) {
+            return;
+        }
+        let from = self.items.len() - 1;
+        let is_again = |last: &Item| matches!(next, What::Said { .. }) && last.what == *next;
+        let from = match from.checked_sub(1) {
+            Some(before) if is_again(&self.items[before]) => before,
+            _ => from,
+        };
+        for item in self.items.split_off(from) {
+            changes.push(Change::Remove(item.id));
+        }
+    }
+
+    /// What the user said right before the last item. Claude has what they said before
+    /// that too, and sees that there is no answer to it.
+    pub fn unread(&self) -> Option<String> {
+        let last = self.items.len().checked_sub(2)?;
+        let What::Said { parts } = &self.items[last].what else {
+            return None;
+        };
+        let parts = parts.iter().map(|part| match part {
+            Part::Text(text) | Part::Command(text) => text.as_str(),
+        });
+        Some(parts.collect::<Vec<_>>().join(" "))
+    }
+
     /// Where the item with this ID is. The ones asked for are near the end.
     fn position(&self, id: &str) -> Option<usize> {
         self.items.iter().rposition(|item| item.id == id)
     }
+}
+
+/// The summary in what Claude Code tells Claude of what was said before, which has words
+/// for Claude alone around it.
+fn summary(text: &str) -> &str {
+    let text = text
+        .split_once("</system-reminder>\n")
+        .map_or(text, |(_, text)| text);
+    let text = text.strip_prefix("Summary:\n").unwrap_or(text);
+    text.rsplit_once("\n\nIf you need specific details from before compaction")
+        .map_or(text, |(text, _)| text)
 }
 
 /// What Claude Code says as the user when the user stops it.
@@ -801,6 +953,7 @@ mod tests {
         let mut conversation = Conversation::default();
         let mut page: Vec<Item> = Vec::new();
         let mut writing = String::new();
+        let mut compacting = None;
         for line in lines {
             for change in conversation.take(line) {
                 let at = |id: &str| page.iter().position(|item| item.id == id).unwrap();
@@ -818,9 +971,11 @@ mod tests {
                     }
                     Change::Writes(text) => writing.push_str(&text),
                     Change::Written => writing.clear(),
+                    Change::Compacts(since) => compacting = since,
                 }
             }
             assert_eq!(writing, conversation.writing());
+            assert_eq!(compacting.as_deref(), conversation.compacting());
         }
         (conversation, page)
     }
@@ -859,6 +1014,7 @@ mod tests {
                 What::Printed { text } => {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }
+                What::Compacted { took } => format!("compacted {took:?}"),
                 What::Cleared => "---".into(),
                 What::Trouble(trouble) => {
                     format!("! {} {:?}", trouble.says, trouble.why.as_deref())
@@ -875,6 +1031,7 @@ mod tests {
             ("plan.live", &["plan.kept"]),
             ("queue.live", &["queue.kept"]),
             ("clear.live", &["clear-1.kept", "clear-2.kept"]),
+            ("compact.live", &["compact.kept"]),
         ] {
             let (conversation, page) = said(lines);
             let kept = kept(files);
@@ -1088,6 +1245,7 @@ mod tests {
             "> あと",
             "はい、終わりました。",
             "> [/compact]",
+            "compacted Some(104)",
             "> 圧縮のあと",
             "はい、終わりました。",
         ];
@@ -1105,6 +1263,179 @@ mod tests {
         assert_eq!(words(&Conversation::kept(&files).unwrap().items), after);
         let files = [Some(fixture("clear-1.kept")), None];
         assert_eq!(Conversation::kept(&files).unwrap().items.len(), 2);
+    }
+
+    #[test]
+    fn has_nothing_twice_that_was_said_again_after_signing_in() {
+        let mut number = 0;
+        let mut said = |text: &str| {
+            number += 1;
+            let id = number.to_string();
+            (id, text.to_string())
+        };
+        let out = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","message":{{"role":"assistant","model":"<synthetic>","content":[{{"type":"text","text":"a"}}]}},"is_api_error_message":true,"error":"authentication_failed"}}"#
+            )
+        };
+        let answer = r#"{"type":"assistant","uuid":"b","message":{"role":"assistant","content":[{"type":"text","text":"b"}]}}"#;
+        let mut talk = Conversation::default();
+        let mut say = |talk: &mut Conversation, text: &str| {
+            let (id, text) = said(text);
+            talk.say(&id, &text)
+        };
+        say(&mut talk, "/a 一 二");
+        say(&mut talk, "三");
+        talk.take(&out("o1"));
+        assert_eq!(talk.unread().as_deref(), Some("三"));
+        let changes = say(&mut talk, "三");
+        assert_eq!(changes.len(), 3, "{changes:?}");
+        assert_eq!(words(&talk.items), ["> [/a] 一 二", "> 三"]);
+        // Something else was said instead, also what was said before.
+        talk.take(&out("o2"));
+        say(&mut talk, "/a 一 二");
+        let shown = ["> [/a] 一 二", "> 三", "> [/a] 一 二"];
+        assert_eq!(words(&talk.items), shown);
+        // Claude Code tried once more by itself.
+        talk.take(&out("o3"));
+        talk.take(&out("o4"));
+        assert_eq!(talk.items.len(), 4);
+        assert_eq!(talk.unread().as_deref(), Some("/a 一 二"));
+        // It was in the middle of something.
+        talk.take(answer);
+        talk.take(&out("o5"));
+        assert_eq!(talk.unread(), None);
+        say(&mut talk, "続けて");
+        assert_eq!(words(&talk.items)[3..], ["b", "> 続けて"]);
+    }
+
+    #[test]
+    fn says_once_that_it_goes_on_for_more_than_the_plan() {
+        let limit = |pays: bool| {
+            format!(
+                r#"{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected","isUsingOverage":{pays}}}}}"#
+            )
+        };
+        let answer = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","message":{{"role":"assistant","content":[{{"type":"text","text":"{id}"}}]}}}}"#
+            )
+        };
+        let over = r#"{"type":"assistant","uuid":"e","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"a"}]},"is_api_error_message":true,"api_error":"usage_limit_reached"}"#;
+        let ends = |id: &str| format!(r#"{{"type":"result","uuid":"{id}"}}"#);
+        let mut talk = Conversation::default();
+        for line in [
+            // It got no answer.
+            limit(true),
+            over.into(),
+            ends("r0"),
+            answer("a"),
+            limit(true),
+            ends("r1"),
+            limit(true),
+            answer("b"),
+            ends("r2"),
+            limit(false),
+            answer("c"),
+        ] {
+            talk.take(&line);
+        }
+        let pays = "! プランの上限に達しました。追加料金で続けています。 None";
+        let over = "! Claude のプランの上限に達しました。 None";
+        assert_eq!(words(&talk.items), [over, "a", pays, "b", "c"]);
+        talk.take(&limit(true));
+        talk.take(&ends("r3"));
+        assert_eq!(talk.items.len(), 6);
+        assert_eq!(talk.trouble(), None);
+    }
+
+    #[test]
+    fn shows_that_the_conversation_was_made_shorter_or_why_not() {
+        let compact = kept(&["compact.kept"]);
+        let shown = words(&compact.items);
+        let shown: Vec<_> = shown
+            .iter()
+            .filter(|words| *words != "はい、終わりました。")
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "> [/compact]",
+                r#"! コンテキストを圧縮できませんでした。 Some("No messages to compact")"#,
+                "> まえ",
+                "> [/compact] 名前を残して",
+                "compacted Some(4219)",
+                "> [/compact]",
+                r#"! コンテキストを圧縮できませんでした。 Some("Not enough messages to compact.")"#,
+                "> つづき",
+                "> [/compact]",
+                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
+                // The plan is used up, and then what was paid for besides.
+                "> [/compact]",
+                "! Claude のプランの上限に達しました。 None",
+                "> [/compact]",
+                "! Claude のプランの上限に達しました。 None",
+                // It was stopped.
+                "> [/compact]",
+                "> MID 1",
+                // From here on, Claude Code does it on its own.
+                "> 自動",
+                "compacted Some(4213)",
+                "> [/note] 0.6.0",
+                "> MID TOOL",
+                r#"Run { command: "echo hi" } Some((Done, 0, 0))"#,
+                "compacted Some(4214)",
+                "> MID 2",
+                // It could not, and Claude went on without it.
+                "> 続く",
+                "> BIG 1",
+                "> 止まる",
+                r#"! コンテキストを圧縮できませんでした。 Some("API Error: 400 bad thing")"#,
+                "> 上限",
+                "! Claude のプランの上限に達しました。 None",
+                "> 長すぎる",
+                "compacted Some(4212)",
+                r#"! Claude からエラーが返りました。 Some("Prompt is too long")"#,
+                "> おわり",
+            ]
+        );
+
+        let summary = "1. Primary Request and Intent:\n   設定画面のアプリ一覧を名前順にする。\n\n\
+            2. Key Technical Concepts:\n   - Tauri 2\n   - `launcher.rs`\n\n\
+            3. Next Step:\n   テストを足す。";
+        let summaries: Vec<_> = compact
+            .items
+            .iter()
+            .filter(|item| matches!(item.what, What::Compacted { .. }))
+            .map(|item| compact.output(&item.id).unwrap().clone())
+            .collect();
+        assert_eq!(summaries, vec![Output::Text(summary.into()); 4]);
+        // One without the word that the others begin with.
+        let clear = kept(&["clear-2.kept"]);
+        let summary = clear.items.iter().find_map(|item| clear.output(&item.id));
+        assert_eq!(summary, Some(&Output::Text("はい、終わりました。".into())));
+    }
+
+    #[test]
+    fn says_since_when_the_conversation_is_being_made_shorter() {
+        let status = |status: &str, at: &str| {
+            format!(
+                r#"{{"type":"system","subtype":"status","status":{status},"written_at":"{at}"}}"#
+            )
+        };
+        let begins = status(r#""compacting""#, "1");
+        let (mut conversation, _) = followed([begins.as_str(), &status(r#""compacting""#, "2")]);
+        assert_eq!(conversation.compacting(), Some("1"));
+        assert_eq!(
+            conversation.take(&status("null", "3")),
+            [Change::Compacts(None)]
+        );
+        assert_eq!(conversation.take(&status(r#""requesting""#, "4")), []);
+
+        // Claude Code ends in the middle of it, and says nothing of that.
+        conversation.take(&begins);
+        assert_eq!(conversation.end_all(&[]), [Change::Compacts(None)]);
+        assert_eq!(conversation.compacting(), None);
     }
 
     #[test]
@@ -1347,7 +1678,7 @@ mod tests {
 
     #[test]
     fn shows_what_a_command_printed_when_it_failed_and_what_a_skill_said() {
-        let failed = r#"{"type":"system","subtype":"local_command","uuid":"1","content":"<local-command-stderr>a</local-command-stderr>"}"#;
+        let failed = r#"{"type":"system","subtype":"local_command","uuid":"1","commandRun":{"command":"context"},"commandOutcome":{"kind":"failed"},"content":"<local-command-stderr>a</local-command-stderr>"}"#;
         let result = |command| {
             format!(r#"{{"type":"result","uuid":"2","local_command":"{command}","result":"b"}}"#)
         };

@@ -10,14 +10,12 @@ export type Row = {
   id: string;
   name: string;
   mark: number;
-  // The start of the last thing it said, in Markdown.
-  last: string | null;
+  // What it asks, or else the last thing it said, in one line. Empty when there is nothing.
+  says: string;
   unread: boolean;
   atWork: boolean;
   // Whether one of its workers is at work.
   workers: boolean;
-  // What it waits for an answer to.
-  asks: About | null;
 };
 
 export type Tool =
@@ -59,6 +57,8 @@ export type What =
     }
   | { type: "plan"; text: string; reply: "approved" | "replied" | "stopped" | "failed" | null }
   | { type: "printed"; text: string }
+  // Claude knows a summary of what is above it. `took` is in milliseconds.
+  | { type: "compacted"; took: number | null }
   | { type: "cleared" }
   | ({ type: "trouble" } & Trouble);
 
@@ -70,7 +70,12 @@ export type Change =
   | { type: "replace"; value: Item }
   | { type: "remove"; value: string }
   | { type: "writes"; value: string }
-  | { type: "written" };
+  | { type: "written" }
+  // Since when Claude Code makes the conversation shorter, if it does.
+  | { type: "compacts"; value: string | null };
+
+// What a Bot waits for that goes on by itself. `soFar` is how far it is.
+export type Holdup = { says: string; soFar: string | null };
 
 // What keeps a Bot from going on.
 export type Trouble = {
@@ -83,16 +88,6 @@ export type Trouble = {
   goesOn: string | null;
 };
 
-// What a Bot wants to do.
-export type About =
-  | { type: "run" }
-  | { type: "edit" }
-  | { type: "plan" }
-  // To use the tool with this name.
-  | { type: "use"; value: string }
-  // To know this, and maybe more.
-  | { type: "ask"; value: string };
-
 export type ChoiceQuestion = {
   question: string;
   // Whether more than one can be chosen.
@@ -104,7 +99,8 @@ export type Question = {
   id: string;
   // The ID of the item that it is about.
   item: string | null;
-  about: About;
+  // All that it asks, in one sentence.
+  sentence: string;
   // What Claude says that it is for.
   description: string | null;
   shown:
@@ -115,8 +111,9 @@ export type Question = {
     | { type: "choices"; questions: ChoiceQuestion[] };
 };
 
-// What a worker waits for an answer to, which goes to its conversation.
-export type WorkerAsks = { worker: string; title: string; question: Question };
+// What a worker waits for an answer to, which goes to its conversation. The wish is what it
+// wants, after its title.
+export type WorkerAsks = { worker: string; title: string; wish: string; question: Question };
 
 export type Answer =
   | { type: "yes" }
@@ -128,6 +125,7 @@ export type State =
   | { type: "idle" }
   | { type: "preparing" }
   | { type: "working" }
+  | { type: "heldUp"; value: Holdup }
   | { type: "asks"; value: Question }
   | { type: "failed"; value: Trouble };
 
@@ -146,6 +144,9 @@ export type Runs = {
   models: { value: string; id: string; name: string; efforts: string[] }[];
 };
 
+// A command or a skill. The hint says what to write after it.
+export type Command = { name: string; description: string; hint: string | null };
+
 // What the user gets back in the box to write in: the Bot was stopped before it read it,
 // or it was taken out of the queue. The number is higher each time.
 export type Returned = { number: number; text: string };
@@ -162,6 +163,7 @@ export type News = { bot: string } &
         value: {
           items: Item[];
           writing: string;
+          compacting: string | null;
           state: State;
           queue: Waiting[];
           runs: Runs;
@@ -173,6 +175,8 @@ export type News = { bot: string } &
     | { type: "queue"; value: Waiting[] }
     | { type: "returned"; value: Returned }
     | { type: "runs"; value: Runs }
+    // There may be something else to offer after a slash.
+    | { type: "commands" }
     // The newest first.
     | { type: "asking"; value: WorkerAsks[] }
   );
@@ -240,6 +244,11 @@ export function answerBot(id: string, question: string, answer: Answer): Promise
 // The items before the one with the ID `before`, none when it is the first.
 export function earlierWithBot(id: string, before: string): Promise<Item[]> {
   return invoke("earlier_with_bot", { id, before });
+}
+
+// The commands and skills to offer for what is `typed` after a slash, the best first.
+export function commandsOfBot(id: string, typed: string, first: boolean): Promise<Command[]> {
+  return invoke("commands_of_bot", { id, typed, first });
 }
 
 export function outputOfStep(id: string, step: string): Promise<Output | null> {
