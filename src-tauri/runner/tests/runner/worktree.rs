@@ -207,7 +207,7 @@ fn copies_what_git_ignores_and_the_repository_lists() {
     );
     clone.write(
         "hako/.worktreeinclude",
-        "# These\n.env\n*.local\nwhole/\npart/*.json\n!part/y.json\n**/.claude/skills/*.md\n\
+        "# These\n.env\n*.local\nwhole/\npart/*.json  \n!part/y.json\n**/.claude/skills/*.md\n\
          link\nnot-ignored\n",
     );
     symlink("/etc/hosts", clone.at("hako/link")).unwrap();
@@ -327,6 +327,25 @@ fn takes_the_name_of_the_branch_for_nothing_else() {
     assert_eq!(clone.subject(&made), "two");
 }
 
+/// Its `.git` is a file that leads elsewhere.
+#[test]
+fn makes_one_of_a_submodule() {
+    let clone = Clone::new();
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let what = ["add", "--name", "other", "../origin", "libs/thing"];
+    clone.git("hako", &[&add[..], &what[..]].concat());
+    for (file, text) in [
+        (".env", ""),
+        (".gitignore", ".env\n"),
+        (".worktreeinclude", ".env\n"),
+    ] {
+        clone.write(&format!("hako/libs/thing/{file}"), text);
+    }
+    let made = clone.make("hako/libs/thing", "a1");
+    assert_eq!(made, "worktrees/thing/a1");
+    assert!(clone.at("worktrees/thing/a1/.env").exists());
+}
+
 /// A bare one has no files of the user to copy.
 #[test]
 fn makes_one_of_a_bare_repository() {
@@ -339,8 +358,14 @@ fn makes_one_of_a_bare_repository() {
 #[test]
 fn runs_no_hook_of_the_repository() {
     let clone = Clone::new();
-    clone.write("hako/.git/hooks/post-checkout", "#!/bin/sh\nexit 1\n");
-    let hook = clone.at("hako/.git/hooks/post-checkout");
-    fs::set_permissions(hook, Permissions::from_mode(0o755)).unwrap();
+    let ran = clone.at("ran");
+    for hook in ["post-checkout", "reference-transaction"] {
+        let hook = format!("hako/.git/hooks/{hook}");
+        let script = format!("#!/bin/sh\ntouch {}\nexit 1\n", ran.display());
+        clone.write(&hook, &script);
+        fs::set_permissions(clone.at(&hook), Permissions::from_mode(0o755)).unwrap();
+    }
+    clone.commit("origin", "two");
     clone.make("hako", "a1");
+    assert!(!ran.exists());
 }

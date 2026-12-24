@@ -78,25 +78,45 @@ fn make(worktrees: &Path, name: &str) -> Result<PathBuf, String> {
     if matches!(&*name, "" | "." | "..") {
         return Err(format!("this cannot be the name of a worktree: {name:?}"));
     }
-    // The first one is the repository itself, also from within another one.
-    let all = git(&["worktree", "list", "--porcelain", "-z"])?;
-    let (repository, folder) = all
-        .split(|byte| *byte == 0)
-        .next()
-        .and_then(|line| line.strip_prefix(b"worktree "))
-        .map(|path| Path::new(OsStr::from_bytes(path)))
-        .and_then(|path| Some((path, path.file_name()?)))
-        .ok_or("git does not say where the repository is")?;
+    let repository = repository()?;
+    let folder = repository
+        .file_name()
+        .ok_or("the repository is in no folder")?;
     let path = worktrees.join(folder).join(&name);
 
-    let mut add = command(&["-c", "core.hooksPath=/dev/null", "worktree", "add"]);
+    let mut add = command(&["worktree", "add"]);
     add.args(["--quiet", "--no-track", "-b"])
         .arg(format!("worktree-{name}"))
         .arg(&path)
         .arg(newest());
     output(add)?;
-    include(repository, &path);
+    include(&repository, &path);
     Ok(path)
+}
+
+/// The folder that the user has the repository in, also from within a worktree.
+fn repository() -> Result<PathBuf, String> {
+    let path = |bytes: &[u8]| PathBuf::from(OsStr::from_bytes(bytes.trim_ascii_end()));
+    let dirs = git(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-dir",
+        "--git-common-dir",
+    ])?;
+    let mut dirs = dirs.split(|byte| *byte == b'\n');
+    if dirs.next() == dirs.next()
+        && let Ok(top) = git(&["rev-parse", "--show-toplevel"])
+    {
+        return Ok(path(&top));
+    }
+    // The first one is the repository, or where a bare one is. Of a submodule it
+    // would be the folder in `.git`.
+    git(&["worktree", "list", "--porcelain", "-z"])?
+        .split(|byte| *byte == 0)
+        .next()
+        .and_then(|line| line.strip_prefix(b"worktree "))
+        .map(path)
+        .ok_or_else(|| "git does not say where the repository is".into())
 }
 
 /// The commit to begin from: the default branch of the remote, or the current one
@@ -122,11 +142,20 @@ fn newest() -> &'static str {
     if !is_new() {
         // In full, as the remote can name it like an option or a tag.
         let branch = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
-        reach(&["fetch", "--quiet", "origin", &branch], until);
+        let fetch = [
+            "fetch",
+            "--quiet",
+            "--no-auto-maintenance",
+            "origin",
+            &branch,
+        ];
+        reach(&fetch, until);
     }
     DEFAULT
 }
 
+/// One that failed counts as well, and one that is still under way, as with Claude
+/// Code.
 fn is_new() -> bool {
     git(&["rev-parse", "--git-path", "FETCH_HEAD"])
         .ok()
@@ -223,7 +252,9 @@ fn included(top: &Path, list: &str) -> Result<Vec<Vec<u8>>, String> {
             continue;
         }
         let means = list.lines().filter(|line| means(line, Path::new(folder)));
-        let mut arguments: Vec<String> = means.map(|line| format!("--exclude={line}")).collect();
+        let mut arguments: Vec<String> = means
+            .map(|line| format!("--exclude={}", line.trim_end()))
+            .collect();
         if !arguments.is_empty() {
             arguments.push("--".into());
             let mut arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
@@ -251,10 +282,20 @@ fn git(arguments: &[&str]) -> Result<Vec<u8>, String> {
 
 fn command(arguments: &[&str]) -> Command {
     let mut git = Command::new("git");
+    // A command can have put these into the repository, and Claude Code does not
+    // run them here either.
+    git.args([
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+    ])
+    .args(arguments)
     // Nobody is there to answer.
-    git.args(arguments)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null());
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .env("GIT_ASKPASS", "")
+    .env("GCM_INTERACTIVE", "never")
+    .stdin(Stdio::null());
     git
 }
 
