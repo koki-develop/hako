@@ -17,6 +17,7 @@ const talk: Talk = {
   queue: [],
   runs: RUNS,
   whole: false,
+  asking: [],
   answered: 0,
 };
 
@@ -54,6 +55,7 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
     state: { type: "working" },
     queue: [{ id: "8", text: "う" }],
     runs: RUNS,
+    asking: [],
   };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);

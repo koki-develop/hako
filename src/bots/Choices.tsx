@@ -1,37 +1,23 @@
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type RefObject,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "react";
 
 import { isComposing } from "../keys";
 import type { ChoiceQuestion } from "./backend";
 import { choose, type Choosing, isAnswered, isDone, next, write } from "./choosing";
+import { hasLine } from "./frames";
 import { Chevron, DoneMark } from "./marks";
 
 type ChoicesProps = {
   questions: ChoiceQuestion[];
   choosing: Choosing;
   onChoosing: (choosing: Choosing) => void;
-  frame: RefObject<HTMLFormElement | null>;
   // Whether a press now is for what shows, and not for what was there before.
   isMeant: () => boolean;
   onSend: () => void;
-  onBack: () => void;
 };
 
 // The questions of a Bot, one at a time, each with its options and a line for other words.
-export function Choices({
-  questions,
-  choosing,
-  onChoosing,
-  frame,
-  isMeant,
-  onSend,
-  onBack,
-}: ChoicesProps) {
+export function Choices({ questions, choosing, onChoosing, isMeant, onSend }: ChoicesProps) {
+  const all = useRef<HTMLDivElement>(null);
   const { page, chosen } = choosing;
   const question = questions[page];
   const now = chosen[page];
@@ -43,12 +29,12 @@ export function Choices({
   const goesTo = useRef<"question" | "send" | null>(null);
   useLayoutEffect(() => {
     if (goesTo.current === null) return;
-    const rows = rowsOf(frame.current!);
+    const rows = rowsOf(all.current!);
     (goesTo.current === "send" ? rows[rows.length - 1] : rows[0]).focus();
     goesTo.current = null;
-  }, [choosing, frame]);
+  }, [choosing]);
   const change = (to: Choosing) => {
-    if (frame.current!.contains(document.activeElement)) {
+    if (all.current!.contains(document.activeElement)) {
       if (to.page !== page) goesTo.current = "question";
       else if (isDone(to) && !question.several) goesTo.current = "send";
     }
@@ -69,19 +55,22 @@ export function Choices({
     if (step === undefined) return;
     // The keys go through the lines of what is written first.
     if (at instanceof HTMLTextAreaElement && hasLine(at, step)) return;
+    const rows = rowsOf(all.current!);
+    // The buttons that turn the page are next to the last line.
+    const from = rows.includes(at as HTMLElement) ? rows.indexOf(at as HTMLElement) : rows.length;
+    const to = rows[from + step];
+    // Else it goes out of the frame.
+    if (!to) return;
     event.preventDefault();
     event.stopPropagation();
-    const rows = rowsOf(frame.current!);
-    const to = rows.indexOf(at as HTMLElement) + step;
-    if (to >= rows.length) onBack();
-    else rows[Math.max(to, 0)].focus();
+    to.focus();
   };
 
   const isLast = page === questions.length - 1;
   // Choosing one goes on by itself. This does not.
   const waits = isAnswered(now) && !done && (question.several || now.writes);
   return (
-    <div onKeyDown={onKeyDown}>
+    <div ref={all} onKeyDown={onKeyDown}>
       <div
         className="options"
         role={question.several ? "group" : "radiogroup"}
@@ -160,12 +149,6 @@ export function Choices({
       </div>
     </div>
   );
-}
-
-// Whether there is another line in this direction from where the user writes.
-function hasLine({ value, selectionStart, selectionEnd }: HTMLTextAreaElement, step: number) {
-  const beyond = step < 0 ? value.slice(0, selectionStart) : value.slice(selectionEnd);
-  return beyond.includes("\n");
 }
 
 // What the arrow keys go through.

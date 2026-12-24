@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type { Returned } from "./backend";
 import { type Box, Composer } from "./Composer";
 import { Conversation } from "./Conversation";
+import { enter } from "./frames";
 import { Sidebar } from "./Sidebar";
 import { useBots } from "./useBots";
 import { useQuestion } from "./useQuestion";
@@ -23,7 +24,7 @@ export function Bots() {
   // The plan that the user wants to be different.
   const [revised, setRevised] = useState("");
   const box = useRef<Box>(null);
-  const frame = useRef<HTMLFormElement>(null);
+  const frames = useRef<HTMLDivElement>(null);
 
   const send = (id: string, text: string) => {
     setSent((sent) => sent + 1);
@@ -45,8 +46,8 @@ export function Bots() {
               covered={height + AROUND}
               onNearTop={() => void bots.onMore(talk)}
               question={question}
-              frame={frame}
-              onAnswer={(question, answer) => void bots.onAnswer(bot.id, question, answer)}
+              frames={frames}
+              onAnswer={(id, question, answer) => void bots.onAnswer(id, question, answer)}
               choosings={choosings}
               onChoosing={({ id, item, shown }, choosing) => {
                 if (shown.type !== "choices") return;
@@ -73,19 +74,14 @@ export function Bots() {
               runs={talk.runs}
               // Its question can be stopped too.
               atWork={bot.atWork || asks}
-              asks={question !== null}
+              asks={question !== null || talk.asking.length > 0}
               onSend={(text) => send(bot.id, text)}
               onStop={() => void bots.onStop(bot.id)}
               onNow={() => void bots.onNow(bot.id)}
               onTakeOut={(id, back) => void bots.onTakeOut(bot.id, id, back)}
               onChoose={(choice) => void bots.onChoose(bot.id, choice)}
               onHeight={setHeight}
-              onAbove={() => {
-                // The one that is the closest: the answers, or what can be written.
-                const { current } = frame;
-                const yes = current?.querySelector<HTMLElement>(".yes:enabled");
-                (yes ?? current?.querySelector("textarea"))?.focus();
-              }}
+              onAbove={() => enter(frames.current?.lastElementChild)}
             />
           </>
         )}

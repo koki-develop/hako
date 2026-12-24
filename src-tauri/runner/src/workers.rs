@@ -38,6 +38,8 @@ const NOT_FOR_WORKERS: &str = "ScheduleWakeup,CronCreate,AskUserQuestion";
 const CUT_OFF: &str = "cut off";
 const REFUSED: &str = "usage limit or signed out";
 const STOPPED: &str = "stopped by the user";
+/// Of something it asked for. It does nothing until it is told what else to do.
+const NOT_ALLOWED: &str = "not allowed by the user";
 
 /// How much may go with the answer of a tool, in characters. Claude Code cuts the
 /// answer when it is too long, at some tens of thousands.
@@ -84,6 +86,10 @@ struct Hand {
     owes: bool,
     /// How its answers ended, until it is done for now.
     answers: Vec<Answered>,
+    /// What it waits for the user with, by the ID of the question.
+    asks: Vec<(String, String)>,
+    /// What the user did not allow since the Bot heard of it.
+    not_allowed: Vec<String>,
     /// What the user said to it since the Bot heard of it, and what the Bot said
     /// and it has not got to.
     said: Vec<Words>,
@@ -224,6 +230,14 @@ impl Team {
         let Some(id) = said else {
             if let Some(question) = claude::answered(&line) {
                 self.forget_question(number, Some(&question));
+                let asks = &mut self.workers[at].asks;
+                // Answered once, as it is by the conversation too.
+                if let Some(asked) = asks.iter().position(|(id, _)| *id == question) {
+                    let (_, what) = asks.remove(asked);
+                    if claude::refuses(&line) {
+                        self.workers[at].not_allowed.push(what);
+                    }
+                }
             }
             return conversations.send(&name, line);
         };
@@ -797,15 +811,18 @@ impl Team {
             News::Says(Says::Answered(answered)) => hand.answers.push(answered),
             News::Says(Says::Asks(id, what)) => {
                 let what: String = what.chars().take(ENOUGH).collect();
+                hand.asks.push((id.clone(), what.clone()));
+                let note = "The user is asked in this conversation.".to_string();
                 self.replies.push(Reply {
                     worker: hand.is.number,
                     question: Some(id),
-                    text: self.element(at, "waiting for the user", &[], &what),
+                    text: self.element(at, "waiting for the user", &[note], &what),
                     wakes: false,
                     cut_off: false,
                 });
             }
             News::Says(Says::TakesBack(id)) => {
+                hand.asks.retain(|(asked, _)| *asked != id);
                 let number = hand.is.number;
                 self.forget_question(number, Some(&id));
             }
@@ -824,6 +841,10 @@ impl Team {
             Some(Answered::Done(_)) => ("done", true),
             Some(Answered::Failed(_)) => ("failed", true),
             Some(Answered::Refused(_)) => (REFUSED, false),
+            Some(Answered::Stopped) if !hand.not_allowed.is_empty() => {
+                text = mem::take(&mut hand.not_allowed).join("\n");
+                (NOT_ALLOWED, true)
+            }
             Some(Answered::Stopped) => (STOPPED, false),
             // The Bot waits for it, and there will be no more: the user took back
             // what the Bot said, or it did not get to the model.
@@ -844,6 +865,8 @@ impl Team {
         hand.is_at_work(false);
         let answers = mem::take(&mut hand.answers);
         let calls = mem::take(&mut hand.calls);
+        hand.asks.clear();
+        hand.not_allowed.clear();
         let number = hand.is.number;
         self.forget_question(number, None);
         let hand = &mut self.workers[at];
@@ -898,6 +921,10 @@ impl Team {
         let mut notes = Vec::new();
         if [CUT_OFF, REFUSED].contains(&state) {
             notes.push("Ask the user before it goes on.".to_string());
+        }
+        // It went on with something else that was said to it.
+        for what in hand.not_allowed.drain(..) {
+            notes.push(format!("The user did not allow this: {what}"));
         }
         if background {
             notes.push("A command it started still runs.".to_string());
@@ -1012,6 +1039,8 @@ impl Hand {
             since: None,
             owes: false,
             answers: Vec::new(),
+            asks: Vec::new(),
+            not_allowed: Vec::new(),
             said: Vec::new(),
             waiting: Vec::new(),
             calls: Vec::new(),

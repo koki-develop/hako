@@ -13,7 +13,7 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { sentence } from "./asks";
+import { sentence, wish } from "./asks";
 import { type Answer, type Item, outputOfStep, type Part, type Question } from "./backend";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Decided } from "./Decided";
@@ -42,8 +42,10 @@ type ConversationProps = {
   covered: number;
   onNearTop: () => void;
   question: Question | null;
-  frame: RefObject<HTMLFormElement | null>;
-  onAnswer: (question: string, answer: Answer) => void;
+  // Has a frame for each thing that waits for an answer: of the Bot, and then of its workers.
+  frames: RefObject<HTMLDivElement | null>;
+  // `id` is of the Bot or of the worker.
+  onAnswer: (id: string, question: string, answer: Answer) => void;
   // What the user chose of what was asked, by the ID of the item.
   choosings: Record<string, Asked>;
   onChoosing: (question: Question, choosing: Choosing) => void;
@@ -60,7 +62,7 @@ export function Conversation({
   covered,
   onNearTop,
   question,
-  frame,
+  frames,
   onAnswer,
   choosings,
   onChoosing,
@@ -74,13 +76,31 @@ export function Conversation({
   // `rest` is how far there was to go down.
   const seen = useRef({ first: "", height: 0, top: 0, rest: 0 });
 
+  const own = question?.id;
+  const workers = talk.asking.map(({ question }) => question.id);
+  // Which workers waited when the Bot began to ask, and whether others came since. Those
+  // come below what the user answers, without a move.
+  const waited = useRef({ own, workers });
+  const cameLater = useRef(false);
+  useLayoutEffect(() => {
+    if (waited.current.own !== own) waited.current = { own, workers };
+    const isNew = (id: string) => !waited.current.workers.includes(id);
+    cameLater.current = own !== undefined && workers.some(isNew);
+  });
+
   // How far there is to go down: to the end, or to a question that would not show as it
   // goes further. Less than nothing where the user reads on below that.
   const restOf = useCallback(() => {
     const { scrollTop, scrollHeight, clientHeight } = view.current!;
-    const top = frame.current ? frame.current.offsetTop - OVER : Infinity;
-    return Math.min(scrollHeight - clientHeight, top) - scrollTop;
-  }, [frame]);
+    let to = scrollHeight - clientHeight;
+    const all = frames.current?.children;
+    if (all) {
+      const [first, last] = [all[0], all[all.length - 1]] as HTMLElement[];
+      if (cameLater.current) to -= bottomOf(last) - bottomOf(first);
+      to = Math.min(to, (own === undefined ? last : first).offsetTop - OVER);
+    }
+    return to - scrollTop;
+  }, [frames, own]);
   const goDown = useCallback(() => {
     const rest = restOf();
     if (rest > 0) view.current!.scrollTop += rest;
@@ -145,6 +165,10 @@ export function Conversation({
     if (output) onOpened((opened) => openedOne(opened, step, output));
   };
 
+  const asking = [...(question ? [question] : []), ...talk.asking.map(({ question }) => question)];
+  const chosen = question ? choosings[question.item ?? question.id]?.choosing : undefined;
+  // Another page is not as high.
+  const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
   const work = workOf(talk, atWork);
   return (
@@ -183,23 +207,46 @@ export function Conversation({
           </div>
         )}
         {work && <Working work={work} />}
-        {question && (
-          <Asking
-            key={question.id}
-            question={question}
-            frame={frame}
-            onAnswer={(answer) => onAnswer(question.id, answer)}
-            choosing={choosings[question.item ?? question.id]?.choosing}
-            onChoosing={(choosing) => onChoosing(question, choosing)}
-            onRevise={() => onRevise(question.id)}
-            onBack={onBack}
-          />
+        {asking.length > 0 && (
+          <div className="asked" ref={frames}>
+            {question && (
+              <Asking
+                key={question.id}
+                question={question}
+                order={order}
+                onAnswer={(answer) => onAnswer(talk.bot, question.id, answer)}
+                choosing={chosen}
+                onChoosing={(choosing) => onChoosing(question, choosing)}
+                onRevise={() => onRevise(question.id)}
+                onBack={onBack}
+              />
+            )}
+            {talk.asking.map(({ worker, title, question }) => (
+              <Asking
+                key={question.id}
+                question={question}
+                worker={title}
+                order={order}
+                onAnswer={(answer) => onAnswer(worker, question.id, answer)}
+                onBack={onBack}
+              />
+            ))}
+          </div>
         )}
       </div>
       <ReadOut text={plain(lastAnswer(talk.items))} />
       <ReadOut text={question ? sentence(question.about) : ""} />
+      <div className="read-out" role="log">
+        {[...talk.asking].reverse().map(({ title, question }) => (
+          <p key={question.id}>{`「${title}」${wish(question.about)}`}</p>
+        ))}
+      </div>
     </div>
   );
+}
+
+function bottomOf({ offsetTop, offsetHeight }: HTMLElement): number {
+  return offsetTop + offsetHeight;
 }
 
 // VoiceOver reads each answer out once it is there whole, and what the Bot asks.

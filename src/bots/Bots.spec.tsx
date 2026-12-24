@@ -16,6 +16,7 @@ import type {
   Tool,
   Waiting,
   What,
+  WorkerAsks,
 } from "./backend";
 import { Bots } from "./Bots";
 import type { Asked } from "./choosing";
@@ -104,7 +105,14 @@ function tell(bot: string, type: "opened", items: Item[]) {
   news.onmessage({
     bot,
     type,
-    value: { items, writing: "", state: { type: "idle" }, queue: [], runs: begins },
+    value: {
+      items,
+      writing: "",
+      state: { type: "idle" },
+      queue: [],
+      runs: begins,
+      asking: [],
+    },
   });
 }
 
@@ -1124,6 +1132,44 @@ test("shows what was answered, and what was not with what was chosen by then", a
   expect(screen.getByRole("group", { name: "自分" }).textContent).toBe("色は？青形は？丸、三角");
 });
 
+test("shows what the workers wait for below all else, each answered on its own", async () => {
+  const waits = (number: number): WorkerAsks => ({
+    worker: `a/w${number}`,
+    title: `仕事${number}`,
+    question: { ...command, id: `w${number}` },
+  });
+  await start();
+  await asks(command);
+  news.onmessage({ bot: "a", type: "asking", value: [waits(2), waits(1)] });
+  await settle();
+  const names = () => screen.getAllByRole("form").map((form) => form.getAttribute("aria-label"));
+  expect(names()).toEqual([
+    "このコマンドの実行を許可しますか？",
+    "「仕事2」のワーカーがコマンドの実行の許可を求めています",
+    "「仕事1」のワーカーがコマンドの実行の許可を求めています",
+  ]);
+  await later();
+  const yes = () => screen.getAllByRole("button", { name: "許可" });
+  fireEvent.keyDown(box(), { key: "ArrowUp" });
+  expect(document.activeElement).toBe(yes()[2]);
+  // It can be behind the box to write in.
+  expect(scrollIntoView.mock.contexts).toEqual([screen.getAllByRole("form")[2], yes()[2]]);
+  fireEvent.keyDown(yes()[2], { key: "ArrowUp" });
+  expect(document.activeElement).toBe(yes()[1]);
+  fireEvent.keyDown(yes()[1], { key: "ArrowDown" });
+  fireEvent.keyDown(yes()[2], { key: "ArrowDown" });
+  expect(document.activeElement).toBe(box());
+
+  fireEvent.click(yes()[2]);
+  news.onmessage({ bot: "a", type: "asking", value: [waits(2)] });
+  await settle();
+  // The next one is in its place, and was not meant.
+  fireEvent.click(yes()[1]);
+  await settle();
+  const answer = { type: "yes" };
+  expect(callsOf("answer_bot")).toEqual([{ id: "a/w1", question: "w1", answer }]);
+});
+
 test("has what was chosen when the window opens again", async () => {
   await start();
   await asks(choices);
@@ -1200,3 +1246,52 @@ test("goes through the lines of what is written before it leaves it", async () =
   fireEvent.keyDown(free(), { key: "ArrowDown" });
   expect(document.activeElement).toBe(box());
 });
+
+test("the keys stay in what is written while a worker waits below it", async () => {
+  await start();
+  await asks(choices);
+  const question = { ...command, id: "w1" };
+  news.onmessage({
+    bot: "a",
+    type: "asking",
+    value: [{ worker: "a/w1", title: "仕事", question }],
+  });
+  await settle();
+  free().focus();
+  fireEvent.change(free(), { target: { value: "一\n二" } });
+  free().setSelectionRange(0, 0);
+  fireEvent.keyDown(free(), { key: "ArrowDown" });
+  expect(document.activeElement).toBe(free());
+  free().setSelectionRange(3, 3);
+  fireEvent.keyDown(free(), { key: "ArrowDown", isComposing: true });
+  expect(document.activeElement).toBe(free());
+  fireEvent.keyDown(free(), { key: "ArrowDown" });
+  expect(active()).toBe("許可");
+  // The pointer answers it, and the user goes on writing.
+  free().focus();
+  await later();
+  fireEvent.click(pressed("許可"));
+  await settle();
+  expect(callsOf("answer_bot")).toMatchObject([{ id: "a/w1" }]);
+  expect(document.activeElement).toBe(free());
+  pressed("許可").focus();
+  // It ends, and nothing is left to answer there.
+  news.onmessage({ bot: "a", type: "asking", value: [] });
+  await settle();
+  expect(document.activeElement).toBe(box());
+});
+
+test("chooses and sends at once, as nothing moved", async () => {
+  await start();
+  const one = { ...choices, shown: { ...choices.shown, questions: [question("色は？")] } };
+  await asks(one as Question);
+  await later();
+  fireEvent.click(screen.getByRole("radio", { name: "青" }), { detail: 1 });
+  fireEvent.click(screen.getAllByRole("button", { name: "送信" })[0], { detail: 1 });
+  await settle();
+  expect(callsOf("answer_bot")).toMatchObject([{ answer: { value: [["青"]] } }]);
+});
+
+function question(question: string) {
+  return { question, several: false, options: [{ label: "青", description: null }] };
+}

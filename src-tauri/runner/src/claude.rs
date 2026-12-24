@@ -538,6 +538,25 @@ impl Says {
     }
 }
 
+/// Whether a line answers a question with the no of the user, which also stops it.
+/// Hako says no by itself to what it cannot ask, and that does not.
+pub fn refuses(line: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Answer {
+        response: Response,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        response: Behavior,
+    }
+    #[derive(Deserialize)]
+    struct Behavior {
+        #[serde(default)]
+        interrupt: bool,
+    }
+    read::<Answer>(line).is_some_and(|answer| answer.response.response.interrupt)
+}
+
 fn runs(line: &str) -> Option<Runs> {
     let AllSettings {
         applied: Applied { model, effort },

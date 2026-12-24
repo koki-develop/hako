@@ -164,6 +164,7 @@ struct Hako {
     items: Vec<Item>,
     state: State,
     is_writing: bool,
+    asking: Vec<WorkerAsks>,
     queue: Vec<Text>,
     returned: Vec<String>,
     runs: Runs,
@@ -222,6 +223,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         items: Vec::new(),
         state: State::Preparing,
         is_writing: false,
+        asking: Vec::new(),
         queue: Vec::new(),
         returned: Vec::new(),
         runs: Runs::default(),
@@ -257,6 +259,7 @@ impl Hako {
     fn hears(&mut self) {
         match self.told.recv_timeout(LIMIT).unwrap() {
             Told::Row(_) => {}
+            Told::Asking(asking) => self.asking = asking,
             Told::Opened { items, .. } => self.items = items,
             Told::Now(state) => self.state = state,
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
@@ -580,6 +583,47 @@ fn has_a_worker_work_and_is_told_what_it_said() {
     while !bots.all().unwrap().unwrap()[0].workers.iter().any(is_done) {
         assert!(since.elapsed() < LIMIT);
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+#[ignore = "needs Claude Code"]
+fn a_worker_waits_for_what_the_user_answers_and_the_bot_is_told_of_a_no() {
+    let (folder, questions, _, bot, claude_code) = ready();
+    settings(&folder, &json!({"permissions": {"ask": ["Bash(touch *)"]}}));
+    fs::create_dir(folder.join("a")).unwrap();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    for (name, answer) in [("yes", Answer::Yes), ("refused", Answer::No)] {
+        let file = folder.join(name);
+        let input = json!({"command": format!("touch {}", file.display())});
+        let prompt = format!("use Bash {input}");
+        let task = json!({"title": name, "folder": folder.join("a"), "prompt": prompt});
+        hako.send(&format!("use mcp__hako__start_worker {task}"));
+        hako.until(|hako| !hako.asking.is_empty());
+        let asks = hako.asking[0].clone();
+        assert_eq!(
+            (asks.title.as_str(), &asks.question.about),
+            (name, &About::Run)
+        );
+        assert!(!file.exists());
+        hako.talks.answer(&asks.worker, &asks.question.id, &answer);
+        hako.until(|hako| hako.asking.is_empty());
+
+        // The Bot hears of it.
+        let state = match answer {
+            Answer::Yes => "done",
+            _ => "not allowed by the user",
+        };
+        let since = Instant::now();
+        let is_told = |question: &String| {
+            question.contains(&format!("title=\\\"{name}\\\"")) && question.contains(state)
+        };
+        while !questions.lock().unwrap().iter().any(is_told) {
+            assert!(since.elapsed() < LIMIT, "{state}");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(file.exists(), answer == Answer::Yes);
+        hako.until_idle();
     }
 }
 
