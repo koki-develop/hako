@@ -1,6 +1,6 @@
 //! Which screen the launcher's page shows, and when the window may show it. The
-//! page has one screen for the items, one for the clipboard history and one for an app
-//! to uninstall, in the same window. macOS shows a window with what its page drew last, so a window
+//! page has one screen for the items, one for the clipboard history, one for an app to
+//! uninstall and one for an extension, in the same window. macOS shows a window with what its page drew last, so a window
 //! asked for with another screen shows only once the page has turned to that
 //! screen, and has drawn it. The history is never left in a hidden window: hiding it turns
 //! the page back to the items. From a screen the user chose in the items they go back to
@@ -15,6 +15,7 @@ pub enum Screen {
     Items,
     Clipboard,
     Uninstall,
+    Extension,
 }
 
 /// A turn of the page to a screen. The page says the number back once it has

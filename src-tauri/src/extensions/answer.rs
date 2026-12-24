@@ -98,7 +98,7 @@ fn can_run(run: &[String]) -> bool {
 }
 
 /// The address as macOS takes it, if it is one of the web.
-fn address(written: &str) -> Option<String> {
+pub fn address(written: &str) -> Option<String> {
     let address = Url::parse(written).ok()?;
     matches!(address.scheme(), "http" | "https").then(|| address.into())
 }

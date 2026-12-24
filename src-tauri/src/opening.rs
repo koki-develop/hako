@@ -17,6 +17,12 @@ use crate::launcher;
 pub enum Target {
     App(PathBuf),
     Address(String),
+    /// A page of the web that an extension found, and the name of that. The record has
+    /// the name alone, as the address can hold what was typed.
+    Page {
+        address: String,
+        of: String,
+    },
 }
 
 /// Opens what was found and hides the launcher, or records why there is nothing to
@@ -70,14 +76,19 @@ fn ask(app: &AppHandle, target: Target, done: impl FnOnce(Result<(), String>) + 
     let shown = match &target {
         Target::App(path) => path.display().to_string(),
         Target::Address(address) => address.clone(),
+        Target::Page { of, .. } => format!("a page of the extension {of}"),
     };
-    let done = move |result| {
+    let done = move |result: Result<(), String>| {
         record(&app, &shown, &result);
         done(result);
     };
     match target {
         Target::App(path) => platform::open_app(&path, done),
         Target::Address(address) => platform::open_address(&address, done),
+        Target::Page { address, of } => platform::open_address(&address, move |result| {
+            // What macOS says can have the address in it.
+            done(result.map_err(|_| format!("macOS could not open a page of the extension {of}")));
+        }),
     }
 }
 

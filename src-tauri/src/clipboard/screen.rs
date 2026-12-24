@@ -107,7 +107,8 @@ pub fn is_writing(app: &AppHandle) -> bool {
 }
 
 /// The user asks for the history: shows it, or hides it when it is showing. Over the
-/// items of the launcher it opens in a window of its own, and they stay.
+/// items of the launcher, and over an extension, it opens in a window of its own, and they
+/// stay.
 /// Without the permissions their window opens in its place, and it goes once they
 /// are given: Hako would be the app that what they take is pasted into. Where it
 /// goes is decided once the permissions are read, which takes a moment: pressed
@@ -123,7 +124,7 @@ pub fn toggle(app: &AppHandle) {
             permitted: permissions::are_given(app, &NEEDED),
             over: over::is_up(app),
             asking: permissions::is_open(app),
-            at_the_items: launcher::rests_at_the_items(app),
+            at_an_input: launcher::rests_at_an_input(app),
         };
         match over::way(pressed) {
             Way::Ask => permissions::open(app, &NEEDED),
