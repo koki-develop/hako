@@ -27,8 +27,8 @@ enum HideWay: String, CaseIterable, CustomTestStringConvertible {
         try TextEdit.openEmptyDocument()
         try await TextEdit.wait(toHold: "", "TextEdit has an empty document")
         try await TextEdit.waitInFront()
-        let area = try await Desktop.usableArea()
-        try TextEdit.place(CGRect(x: area.minX, y: area.maxY - 40, width: 300, height: 200))
+        let area = try Desktop.usableArea()
+        try await TextEdit.place(CGRect(x: area.minX, y: area.maxY - 40, width: 300, height: 200))
         try Desktop.activateFinder()
         try await wait(for: "the Finder is in front") { Desktop.isInFront("Finder") }
     }
@@ -109,24 +109,20 @@ private func checkReopen(_ way: HideWay, look: MacLook? = nil) async throws {
             let verdict = ReopenVerdict(
                 frames, hidingAt: times.hiding, pictureAt: times.picture, pressedAt: times.pressed,
                 whileHidden: try Look.measure(picture: hidden, left: left, top: top, width: width))
-            let problems = verdict.problems(hiddenBy: name)
-            if !problems.isEmpty {
+            if let failure = verdict.failure(hiddenBy: name) {
                 let text =
                     frames.map(String.init(describing:)).joined(separator: "\n") + "\n"
                 let file = FileManager.default.temporaryDirectory.appending(
                     path: "frames-\(way).txt")
-                try text.write(to: file, atomically: true, encoding: .utf8)
-                await attach([file, hidden])
+                await attach([file]) {
+                    try text.write(to: file, atomically: true, encoding: .utf8)
+                }
+                await attach([hidden])
+                throw CheckFailure(failure)
             }
-            try check(
-                problems.isEmpty,
-                problems.joined(separator: "; ")
-                    + " (brightness and edges, frame by frame: "
-                    + ReopenVerdict.summary(frames) + ")")
             say(
                 "ok: the launcher shown again after \(name) has an empty input from its"
-                    + " first frame (\(verdict.shownAgain) frames recorded; brightness and edges,"
-                    + " frame by frame: \(ReopenVerdict.summary(frames)))")
+                    + " first frame (\(verdict.shownAgain) frames of it; \(verdict.recording))")
         }
     }
 }

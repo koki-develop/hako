@@ -1,14 +1,11 @@
-// Writes the table of the casks of Homebrew (table.ts) to src-tauri/target/casks, the
-// folder `tauri build` puts in the app, with the license of Homebrew/homebrew-cask. The
-// casks, and the formulae they are compared with, are those of the commits in
-// commits.txt, which Renovate moves on.
-//
-// With --compare <file>, it writes nothing, and prints what is in the table since the
-// commits in that file and what is not any more, for whoever is to merge the change.
-import { mkdir, rm } from "node:fs/promises";
+// Writes the table of the casks of Homebrew (table.ts) to casks.json beside this file,
+// and the license of Homebrew/homebrew-cask to LICENSE. The casks, and the formulae they
+// are compared with, are those of the commits in commits.txt, which Renovate moves on.
+// What it writes is in the repository, so that a build of the app needs nothing from
+// GitHub, which does not always answer. AGENTS.md says when to run it.
 import { basename, join } from "node:path";
 
-import { type Cask, read, type Row, table } from "./table";
+import { read, type Row, table } from "./table";
 
 // Fewer than this means that the casks are written otherwise than they were: there were
 // 2,890 places in December 2026.
@@ -37,46 +34,32 @@ const SHARED = [
 // GitHub does not answer now and then.
 const TRIES = 4;
 
-type Made = { rows: Row[]; license: string };
-
 const here = import.meta.dir;
-const commits = join(here, "commits.txt");
+const { rows, license } = await make();
+check(rows);
+// A cask on each line, for a diff that says of which app a change is.
+const lines = rows.map((row) => JSON.stringify(row)).join(",\n");
+await Bun.write(join(here, "casks.json"), `[\n${lines}\n]\n`);
+await Bun.write(join(here, "LICENSE"), license);
 
-const [flag, before] = Bun.argv.slice(2);
-if (flag === "--compare") {
-  const [old, now] = await Promise.all([make(before), make(commits)]);
-  compare(old.rows, now.rows);
-} else {
-  const { rows, license } = await make(commits);
-  check(rows);
-  const folder = join(here, "../target/casks");
-  await rm(folder, { recursive: true, force: true });
-  await mkdir(folder, { recursive: true });
-  await Bun.write(join(folder, "casks.json"), JSON.stringify(rows));
-  await Bun.write(join(folder, "LICENSE"), license);
-}
-
-// The table of the commits in the file.
-async function make(file: string): Promise<Made> {
-  const lines = (await Bun.file(file).text()).trim().split("\n");
+async function make(): Promise<{ rows: Row[]; license: string }> {
+  const commits = (await Bun.file(join(here, "commits.txt")).text()).trim().split("\n");
   const [casksIn, formulaeIn] = await Promise.all(
     ["Homebrew/homebrew-cask", "Homebrew/homebrew-core"].map((repository) => {
-      const commit = lines.find((line) => line.startsWith(`${repository} `))?.split(" ")[1];
-      if (!commit) throw new Error(`${file} has no commit of ${repository}`);
+      const commit = commits.find((line) => line.startsWith(`${repository} `))?.split(" ")[1];
+      if (!commit) throw new Error(`commits.txt has no commit of ${repository}`);
       return fetchFiles(repository, commit);
     }),
   );
 
-  const casks: Cask[] = [];
-  let license = "";
-  for (const [path, file] of casksIn) {
-    if (/^[^/]+\/Casks\/.+\.rb$/.test(path)) {
-      casks.push(read(basename(path, ".rb"), await file.text()));
-    } else if (/^[^/]+\/LICENSE$/.test(path)) {
-      license = await file.text();
-    }
-  }
-  if (license === "") throw new Error("homebrew-cask has no LICENSE");
+  const files = Array.from(casksIn);
+  const license = await files.find(([path]) => /^[^/]+\/LICENSE$/.test(path))?.[1].text();
+  if (!license) throw new Error("homebrew-cask has no LICENSE");
+  const casks = await Promise.all(
+    files
+      .filter(([path]) => /^[^/]+\/Casks\/.+\.rb$/.test(path))
+      .map(async ([path, file]) => read(basename(path, ".rb"), await file.text())),
+  );
   casks.sort((one, two) => (one.token < two.token ? -1 : 1));
 
   const commands = new Set(
@@ -119,31 +102,4 @@ function check(rows: Row[]) {
     .filter((place) => SHARED.some((one) => place === one || place.startsWith(`${one}/`)));
   if (shared.length > 0) throw new Error(`the table has what others use: ${shared.join(", ")}`);
   console.log(`the table has ${count} places of ${rows.length} casks`);
-}
-
-function compare(old: Row[], now: Row[]) {
-  // The identifiers count too: Hako leaves a place while an edition is installed.
-  const [had, has] = [old, now].map(
-    (rows) =>
-      new Set(
-        rows.flatMap(({ app, identifiers, places, editions }) => [
-          ...places.map((place) => `${app}: ${place}`),
-          ...identifiers.map((one) => `${app}: is ${one}`),
-          ...editions.flatMap(({ apps, identifiers }) =>
-            identifiers.map((one) => `${app}: shares with ${one} (${apps.join(", ")})`),
-          ),
-        ]),
-      ),
-  );
-  const print = (sign: string, lines: string[]) =>
-    lines.sort().forEach((line) => console.log(`${sign} ${line}`));
-  print(
-    "+",
-    [...has].filter((line) => !had.has(line)),
-  );
-  print(
-    "-",
-    [...had].filter((line) => !has.has(line)),
-  );
-  console.log(`${had.size} lines before, ${has.size} now`);
 }

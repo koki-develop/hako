@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.11.0](https://github.com/koki-develop/hako/compare/v0.10.0...v0.11.0) (2026-12-24)
+
+
+### Features
+
+* move the window in front from the search of the launcher ([#171](https://github.com/koki-develop/hako/issues/171)) ([0c23264](https://github.com/koki-develop/hako/commit/0c23264c5022cc276e3565bfc6c8d0da3ead10da))
+
+
+### Bug Fixes
+
+* uninstall an app without macOS saying that it stopped Hako ([#179](https://github.com/koki-develop/hako/issues/179)) ([15ceaa9](https://github.com/koki-develop/hako/commit/15ceaa9624ed2d473469ab1df1632b3f7744b8ab))
+
+## [0.10.0](https://github.com/koki-develop/hako/compare/v0.9.0...v0.10.0) (2026-12-24)
+
+
+### Features
+
+* go back in the first start, and show how far it is ([#152](https://github.com/koki-develop/hako/issues/152)) ([15b0243](https://github.com/koki-develop/hako/commit/15b0243f553c7e99746c3b09f6aa322ebc6ad837))
+* move the window in front to a half of the display with a hotkey ([#139](https://github.com/koki-develop/hako/issues/139)) ([4b21132](https://github.com/koki-develop/hako/commit/4b211324613ef56766b9db094cd5493ee6ca0d27))
+* remove a hotkey without choosing one, and show the keys held ([#151](https://github.com/koki-develop/hako/issues/151)) ([ff8db04](https://github.com/koki-develop/hako/commit/ff8db048ee4267d1d6cf1186bee98ca7045dca48))
+* switch between windows with Option+Tab ([#136](https://github.com/koki-develop/hako/issues/136)) ([9c36b0f](https://github.com/koki-develop/hako/commit/9c36b0f69d931f7a00261f06629a38a9168762f6))
+
+## [0.9.0](https://github.com/koki-develop/hako/compare/v0.8.0...v0.9.0) (2026-12-24)
+
+
+### Features
+
+* always list the apps in the settings by name ([#149](https://github.com/koki-develop/hako/issues/149)) ([03443a3](https://github.com/koki-develop/hako/commit/03443a3e70fadab455d90c622de64d8d100b7c46))
+* give an app a hotkey from the launcher ([#133](https://github.com/koki-develop/hako/issues/133)) ([996bb58](https://github.com/koki-develop/hako/commit/996bb58287be42f29a9b2dcce4d13ba041c95372))
+* let the user choose how long the clipboard history is kept ([#143](https://github.com/koki-develop/hako/issues/143)) ([746574b](https://github.com/koki-develop/hako/commit/746574b7fe30ad72d78fa7a05c195160ef821653))
+* make a file of the log from the settings ([#137](https://github.com/koki-develop/hako/issues/137)) ([d941298](https://github.com/koki-develop/hako/commit/d941298fbfdd6de3000ba3b7f2aa08d9b5dba8e6))
+* paste the answer to a calculation with Command+Enter ([#129](https://github.com/koki-develop/hako/issues/129)) ([6336b58](https://github.com/koki-develop/hako/commit/6336b589ef5c8337c1bfa49fa60c16f262616abd))
+* show the actions outside the launcher, and its keys at the bottom ([#146](https://github.com/koki-develop/hako/issues/146)) ([f5fd5e1](https://github.com/koki-develop/hako/commit/f5fd5e1b9997bfef31d416a5b1aa88b3b23c6f4c))
+* uninstall an app from the launcher with Command+K ([#128](https://github.com/koki-develop/hako/issues/128)) ([20eb620](https://github.com/koki-develop/hako/commit/20eb6206d8876af34831219c952a32919e2e9a4c))
+
+
+### Bug Fixes
+
+* answer a calculation however busy the Mac is ([#153](https://github.com/koki-develop/hako/issues/153)) ([1f3c316](https://github.com/koki-develop/hako/commit/1f3c3168c204e63f773249dee5619b5c0f6d2841))
+* calculate powers with decimals in a few milliseconds ([#157](https://github.com/koki-develop/hako/issues/157)) ([4831e07](https://github.com/koki-develop/hako/commit/4831e079c1e2354c37a9526577b94ff019a2e55e))
+* quit an app that runs from its own folder ([#144](https://github.com/koki-develop/hako/issues/144)) ([b92bcdb](https://github.com/koki-develop/hako/commit/b92bcdb1530c603ad15669afe7b46332a3c6781d))
+* remove the settings of Hako with `brew uninstall --zap` ([#155](https://github.com/koki-develop/hako/issues/155)) ([7cc03f6](https://github.com/koki-develop/hako/commit/7cc03f60c70f085d75990efd0f76e37555c83e86))
+* say what to do at each step to a permission, and close once it is given ([#150](https://github.com/koki-develop/hako/issues/150)) ([80e01b3](https://github.com/koki-develop/hako/commit/80e01b31966ff330aa1b8856f0431e7331037e6c))
+
 ## [0.8.0](https://github.com/koki-develop/hako/compare/v0.7.0...v0.8.0) (2026-12-23)
 
 

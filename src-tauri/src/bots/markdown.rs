@@ -48,10 +48,19 @@ fn write<'a>(node: &'a AstNode<'a>, line: &mut String) {
             line.push_str(&code.literal);
             true
         }
-        // A line break in a table is written as one.
-        NodeValue::HtmlInline(_) => {
+        // The one way to have a line break in a table.
+        NodeValue::HtmlInline(html) if html.starts_with("<br") => {
             line.push(' ');
             false
+        }
+        // It is shown as it is written, as `Vec<String>` is too.
+        NodeValue::HtmlInline(html) => {
+            line.push_str(html);
+            false
+        }
+        NodeValue::HtmlBlock(html) => {
+            line.push_str(&html.literal);
+            true
         }
         value => value.block(),
     };
@@ -87,7 +96,9 @@ mod tests {
                 "| 名前 | 数 |\n| --- | --- |\n| a<br>b | 1 |\n\n終わり",
                 "名前 数 a b 1 終わり",
             ),
-            ("![絵](a.png)\n\n---\n\n- [x] 済み\n\n<!-- a -->", "絵 済み"),
+            ("![絵](a.png)\n\n---\n\n- [x] 済み", "絵 済み"),
+            ("Vec<String> を返す", "Vec<String> を返す"),
+            ("<details>\na\n</details>", "<details> a </details>"),
             ("一行目\n二行目", "一行目 二行目"),
             ("", ""),
         ] {
