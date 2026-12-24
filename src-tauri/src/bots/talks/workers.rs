@@ -102,6 +102,8 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
 }
 
 pub fn rows(workers: &[(&str, &Hand, &Talk)]) -> Vec<WorkerRow> {
+    // Its Bot can be done with one, and one can have failed to start.
+    let is_there = |is: &Worker| !is.stopped && (is.begun || is.working);
     let there = workers.iter().filter(|(_, hand, _)| is_there(&hand.is));
     there
         .map(|(id, hand, talk)| WorkerRow {
@@ -115,20 +117,15 @@ pub fn rows(workers: &[(&str, &Hand, &Talk)]) -> Vec<WorkerRow> {
 
 /// The same before the Bot was read. Nothing runs then, whatever its file says.
 pub fn rows_before(bot: &str, workers: &[Worker]) -> Vec<WorkerRow> {
-    let mut there: Vec<_> = workers.iter().filter(|worker| is_there(worker)).collect();
-    there.sort_by_key(|worker| worker.number);
-    let row = |worker: &Worker| WorkerRow {
-        id: name(bot, worker),
-        title: worker.title.clone(),
-        runs: false,
-        at_work: false,
-    };
-    there.into_iter().map(row).collect()
-}
-
-/// Not when its Bot is done with it, or it never got to do anything.
-fn is_there(worker: &Worker) -> bool {
-    !worker.stopped && (worker.begun || worker.working)
+    let there = workers.iter().filter(|is| !is.stopped && is.begun);
+    there
+        .map(|worker| WorkerRow {
+            id: name(bot, worker),
+            title: worker.title.clone(),
+            runs: false,
+            at_work: false,
+        })
+        .collect()
 }
 
 impl Hand {
@@ -319,11 +316,11 @@ impl Talks {
     }
 
     /// The Bot has these workers now.
-    pub(super) fn have(&self, all: &mut All, bot: &str, workers: Vec<Worker>) {
+    pub(super) fn have(&self, all: &mut All, bot: &str, workers: &[Worker]) {
         let Some(models) = all.talks.get(bot).map(|talk| talk.runs.models.clone()) else {
             return;
         };
-        for worker in &workers {
+        for worker in workers {
             let id = name(bot, worker);
             if !all.talks.contains_key(&id) {
                 let (_, mut talk) = Talk::of_worker(bot, worker.clone(), &[]);
@@ -343,7 +340,7 @@ impl Talks {
                 }
             });
         }
-        self.write(bot, |bot| bot.workers = workers);
+        self.write(bot, |bot| bot.workers = workers.to_vec());
     }
 
     /// What there is to choose is the same for the workers, which can all be at rest.

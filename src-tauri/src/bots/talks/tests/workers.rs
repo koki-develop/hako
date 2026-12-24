@@ -408,6 +408,12 @@ fn says_in_the_list_which_workers_there_are_and_which_run() {
     hako.talks.answer(&hako.worker(), "q", &Answer::Yes);
     assert_eq!(rows()[0], row("一", true, true));
 
+    // One that is about to begin.
+    workers[3].working = true;
+    tell(&workers);
+    assert_eq!(rows()[2], row("三", true, false));
+    workers[3].working = false;
+
     // The Bot is done with it.
     workers[0].stopped = true;
     tell(&workers);
@@ -588,4 +594,14 @@ fn a_worker_runs_with_what_the_user_chose_for_it() {
     );
     assert!(matches!(&hako.asked_of_worker()[..], [.., Ask::Choose(chosen)] if *chosen == opus));
     assert!(matches!(hako.told(), Told::Runs(runs) if runs.now.is_some()));
+}
+
+#[test]
+fn shows_what_claude_code_keeps_when_hako_bots_is_gone_before_it_tells_the_rest() {
+    let (hako, hear) = running();
+    hako.log("s1", &(answer("a1", "前") + "\n"));
+    hako.open_worker();
+    assert_eq!(hako.asked_of_worker(), [Ask::CatchUp { after: 0 }]);
+    hear(Said::Over(hako_runner::Over::UnknownMessage));
+    assert_eq!(hako.opened().0, ["前"]);
 }

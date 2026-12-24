@@ -813,8 +813,7 @@ impl Talks {
                 Vec::new()
             });
         }
-        let id = bot;
-        let (talks, id) = (self.clone(), id.to_string());
+        let (talks, id) = (self.clone(), bot.to_string());
         thread::spawn(move || {
             let means = &talks.0.means;
             let (program, path) = thread::scope(|scope| {
@@ -944,17 +943,18 @@ impl Talks {
                             _ => Vec::new(),
                         }
                     });
+                    // There will be no answer to that any more.
+                    self.caught_up(&mut all, &id, Vec::new());
                 }
             }
             Said::Message(Message {
                 conversation: id,
                 what: What::Happened(happened),
             }) => {
-                if let Event::Workers(workers) = happened.event {
+                if let Event::Workers(workers) = &happened.event {
                     self.have(&mut all, &id, workers);
-                } else {
-                    self.happened(&mut all, &id, happened);
                 }
+                self.happened(&mut all, &id, happened);
             }
             Said::Message(Message {
                 conversation: id,
@@ -1098,7 +1098,7 @@ impl Talks {
                 Vec::new()
             }
             Event::Said { id, text } => talk.told(id, text),
-            // It is of the Bot and all of them.
+            // It is of all of them ([`Talks::have`]).
             Event::Workers(_) => Vec::new(),
         }
     }
