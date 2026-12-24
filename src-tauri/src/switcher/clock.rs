@@ -66,11 +66,16 @@ mod tests {
     #[test]
     fn does_not_come_back_once_no_time_is_set() {
         let (tell, told) = channel();
-        let clock = Clock::start(move || {
-            let _ = tell.send(());
-        });
-        clock.set(Some(Instant::now() + Duration::from_millis(100)));
+        let (set, times) = channel();
+        let clock = Clock(set);
+        // The time has come already, and both are there before the clock looks.
+        clock.set(Some(Instant::now()));
         clock.set(None);
+        std::thread::spawn(move || {
+            wait(&times, || {
+                let _ = tell.send(());
+            });
+        });
         let came = told.recv_timeout(Duration::from_millis(200));
         assert_eq!(came, Err(RecvTimeoutError::Timeout));
     }

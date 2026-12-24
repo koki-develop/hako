@@ -310,8 +310,13 @@ impl Shown {
     /// What the page shows first, for the turn `round`: it waits for the history
     /// to be read, but not for long.
     pub fn first(&self, round: u64) -> Answer {
-        let until = Instant::now() + WAIT;
-        let mut now = self.now();
+        self.first_within(WAIT, self.now(), round)
+    }
+
+    /// Nothing changes what the page shows between when `now` was taken and the
+    /// wait, which lets go of it.
+    fn first_within(&self, limit: Duration, mut now: MutexGuard<'_, Now>, round: u64) -> Answer {
+        let until = Instant::now() + limit;
         while let Now::Open {
             round: at,
             clips,
@@ -438,6 +443,8 @@ mod tests {
 
     const NOW: i64 = 1_797_000_000_000;
 
+    const PATIENCE: Duration = Duration::from_secs(20);
+
     const HOME: Option<&str> = Some("/Users/koki");
 
     fn read(id: i64, kind: Kind, text: &str, what: What) -> Read {
@@ -487,6 +494,19 @@ mod tests {
         shown.open(1, Appearance::Light);
         assert!(!shown.put(1, Some(read)));
         shown
+    }
+
+    /// What the page shows first when `act` comes while it waits for the history:
+    /// `act` cannot take the lock before the wait lets go of it.
+    fn first_when(shown: &Shown, act: impl FnOnce() + Send) -> Answer {
+        let started = Instant::now();
+        let now = shown.now();
+        let answer = std::thread::scope(|scope| {
+            scope.spawn(act);
+            shown.first_within(PATIENCE, now, 1)
+        });
+        assert!(started.elapsed() < PATIENCE, "nothing ended the wait");
+        answer
     }
 
     fn rows(answer: Answer) -> Vec<RowOf> {
@@ -779,12 +799,8 @@ mod tests {
         let shown = Shown::default();
         shown.open(1, Appearance::Light);
 
-        std::thread::scope(|scope| {
-            let first = scope.spawn(|| shown.first(1));
-            std::thread::sleep(Duration::from_millis(20));
-            assert!(!shown.put(1, copied(&["one"])));
-            assert_eq!(lines(first.join().unwrap()), ["one"]);
-        });
+        let answer = first_when(&shown, || assert!(!shown.put(1, copied(&["one"]))));
+        assert_eq!(lines(answer), ["one"]);
 
         // From then on the page is to be told of what is read anew.
         assert!(shown.put(1, copied(&["two", "one"])));
@@ -831,13 +847,6 @@ mod tests {
         let shown = Shown::default();
         shown.open(1, Appearance::Light);
 
-        std::thread::scope(|scope| {
-            let started = Instant::now();
-            let first = scope.spawn(|| shown.first(1));
-            std::thread::sleep(Duration::from_millis(20));
-            shown.close();
-            first.join().unwrap();
-            assert!(started.elapsed() < WAIT);
-        });
+        assert_eq!(first_when(&shown, || shown.close()), Answer::Reading);
     }
 }
