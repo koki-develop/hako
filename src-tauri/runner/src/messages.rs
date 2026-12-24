@@ -1,4 +1,4 @@
-//! All that goes between Hako Bot and Hako, each as a line of JSON.
+//! All that goes between Hako Bots and Hako, each as a line of JSON.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -41,7 +41,7 @@ pub fn write(mut to: impl Write, message: &impl Serialize) -> io::Result<()> {
     to.flush()
 }
 
-/// Something Hako Bot is asked to do.
+/// Something Hako Bots is asked to do.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     /// The name of the conversation. Whoever asks chooses it, and it stays the
@@ -94,7 +94,7 @@ pub enum Session {
     Resume(String),
 }
 
-/// Something Hako Bot says.
+/// Something Hako Bots says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub conversation: String,

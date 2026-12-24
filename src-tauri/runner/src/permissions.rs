@@ -8,8 +8,8 @@ use std::path::Path;
 pub use platform::Permissions;
 
 /// Whether the app of this process, as in
-/// `Hako Bot.app/Contents/MacOS/hako-bot`, is in another one: macOS takes it for
-/// that one, whoever let go of it. When nobody knows, it is.
+/// `Hako Bots.app/Contents/MacOS/hako-bots`, is in another one: macOS takes it
+/// for that one, whoever let go of it. When nobody knows, it is.
 pub fn inside_an_app() -> bool {
     platform::executable().is_none_or(|path| path.ancestors().skip(4).any(is_app))
 }

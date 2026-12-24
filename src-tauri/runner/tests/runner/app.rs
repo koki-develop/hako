@@ -1,4 +1,4 @@
-//! How Hako Bot starts and ends as a process, with a fake Claude Code.
+//! How Hako Bots starts and ends as a process, with a fake Claude Code.
 
 use std::fs::{self, Permissions};
 use std::io::Write;
@@ -17,7 +17,7 @@ use crate::host::{Folder, Host, INSIDE, LIMIT, one_at_a_time};
 /// A Claude Code that does not stop when it is asked to.
 const STAYS: &str = "trap '' TERM; echo $$ >pid; settings; while :; do sleep 0.05; done";
 
-/// The six seconds Hako Bot may take to end, and what a busy Mac takes besides.
+/// The six seconds Hako Bots may take to end, and what a busy Mac takes besides.
 const AT_MOST: Duration = Duration::from_secs(15);
 
 /// Whether the Claude Code runs that wrote its ID to the file `pid`.
@@ -142,7 +142,7 @@ fn leaves_no_claude_code_that_was_to_start_as_it_ended() {
 fn started(host: &Host) -> Child {
     one_at_a_time(|| {
         Command::new(INSIDE)
-            .arg(host.folder().join("Hako Bot.app/Contents/MacOS/hako-bot"))
+            .arg(host.folder().join("Hako Bots.app/Contents/MacOS/hako-bots"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -216,7 +216,7 @@ fn write_executable(path: &Path, text: &str) {
 
 /// Hako hears of it however it ends, and can start the next one.
 #[test]
-fn says_that_all_is_over_when_hako_bot_ended() {
+fn says_that_all_is_over_when_hako_bots_ended() {
     let request = r#"{"conversation":"bot","what":"NotRunning"}"#;
     for (what, script, expected) in [
         (
@@ -274,7 +274,7 @@ fn does_no_work_without_a_copy() {
     write_executable(&broken, "#!/nowhere\n");
     let not_to_run = folder.path().join("not-to-run");
     fs::write(&not_to_run, "#!/bin/sh\n").unwrap();
-    for copy in [Path::new("/nowhere/hako-bot"), &broken, &not_to_run] {
+    for copy in [Path::new("/nowhere/hako-bots"), &broken, &not_to_run] {
         let host = Host::of(Folder::new(), copy);
         assert_eq!(host.over(), Over::Itself(Why::NoCopy), "{copy:?}");
     }
@@ -286,15 +286,15 @@ fn does_no_work_inside_another_app() {
     let host = Host::new();
     let folder = Folder::new();
     let hako = folder.path().join("Hako.app/Contents");
-    let inside = folder.copy("Hako.app/Contents/Helpers/Hako Bot.app");
+    let inside = folder.copy("Hako.app/Contents/Helpers/Hako Bots.app");
     fs::write(hako.join("Info.plist"), "").unwrap();
     symlink(hako.join("Helpers"), folder.path().join("linked")).unwrap();
     let linked = folder
         .path()
-        .join("linked/Hako Bot.app/Contents/MacOS/hako-bot");
-    symlink(&inside, folder.path().join("hako-bot")).unwrap();
+        .join("linked/Hako Bots.app/Contents/MacOS/hako-bots");
+    symlink(&inside, folder.path().join("hako-bots")).unwrap();
 
-    for inside in [&inside, &linked, &folder.path().join("hako-bot")] {
+    for inside in [&inside, &linked, &folder.path().join("hako-bots")] {
         for arguments in [&[] as &[&Path], &[inside]] {
             assert_eq!(
                 started_by_anyone(inside, arguments, &request(&host, "echo x >started")),
@@ -336,7 +336,7 @@ mod macos {
         let folder = Folder::new();
         assert_eq!(
             started_by_anyone(
-                &folder.copy("Hako Bot.app"),
+                &folder.copy("Hako Bots.app"),
                 &[],
                 &request(&host, "echo x >started")
             ),
@@ -346,7 +346,7 @@ mod macos {
     }
 
     #[test]
-    fn claude_code_has_the_permissions_of_hako_bot() {
+    fn claude_code_has_the_permissions_of_hako_bots() {
         let host = Host::new();
         host.start("echo $$ >pid; echo $PPID >bot; settings; stay");
         host.happens();

@@ -1,4 +1,4 @@
-//! The executable of the app Hako Bot (`app.rs`).
+//! The executable of the app Hako Bots (`app.rs`).
 
 use std::process::ExitCode;
 

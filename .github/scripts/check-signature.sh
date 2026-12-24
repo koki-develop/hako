@@ -3,7 +3,7 @@
 # given to an app by the app's designated requirement (DR), and grants it to a
 # later build only if that build satisfies the same DR. Every build of Hako is
 # signed with the Developer ID of one team, so they all carry the same DR and
-# a permission given to one build carries over to the next. So does Hako Bot,
+# a permission given to one build carries over to the next. So does Hako Bots,
 # the app inside it, whose permissions are its own.
 #
 # A release is notarized as well, and then NOTARIZED is "true": the app and the
@@ -44,7 +44,7 @@ fail() {
 developer_id="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\""
 diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg" >/dev/null
 app="$mountpoint/Hako.app"
-bot="$app/Contents/Helpers/Hako Bot.app"
+bot="$app/Contents/Helpers/Hako Bots.app"
 
 if codesign --verify --deep --strict "$app"; then
   echo "ok: the signature of the app is intact"
@@ -110,9 +110,9 @@ check_app() {
 
 # The entitlements of Hako give it its place in the keychain, where the key of
 # the clipboard history is: a build without it could not read the history of the
-# one before. Those of Hako Bot do not, so that no Bot can.
+# one before. Those of Hako Bots do not, so that no Bot can.
 check_app "the app" "$app" me.koki.hako "$signing/Hako.entitlements"
-check_app "Hako Bot" "$bot" me.koki.hako.bot "$signing/HakoBot.entitlements"
+check_app "Hako Bots" "$bot" me.koki.hako.bots "$signing/HakoBots.entitlements"
 if cmp "$signing/Hako.provisionprofile" "$app/Contents/embedded.provisionprofile"; then
   echo "ok: the app has the profile of Hako"
 else
@@ -146,7 +146,7 @@ if [[ "$notarized" == true ]]; then
   fi
   notarized_by_gatekeeper "the app" --type execute "$app"
   # It has no ticket of its own. The one of Hako is for it too.
-  notarized_by_gatekeeper "Hako Bot" --type execute "$bot"
+  notarized_by_gatekeeper "Hako Bots" --type execute "$bot"
 fi
 
 diskutil eject "$mountpoint" >/dev/null

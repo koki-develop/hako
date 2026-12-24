@@ -1,4 +1,4 @@
-//! Stands in for Hako, and has Hako Bot in a process of its own as Hako has it.
+//! Stands in for Hako, and has Hako Bots in a process of its own as Hako has it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -9,7 +9,7 @@ use std::time::Duration;
 use hako_runner::messages::{
     Ask, Ended, Event, Message, NotStarted, Numbered, Request, Session, Start, What,
 };
-use hako_runner::{HakoBot, Over, Said};
+use hako_runner::{HakoBots, Over, Said};
 
 /// Longer than anything here takes, on a slow Mac too.
 pub const LIMIT: Duration = Duration::from_secs(30);
@@ -17,7 +17,7 @@ pub const LIMIT: Duration = Duration::from_secs(30);
 pub const ID: &str = "6f0c3a0e-3f57-4d2f-8f0e-0f1f3f0c9a11";
 
 /// The one that is in Hako.app.
-pub const INSIDE: &str = env!("CARGO_BIN_EXE_hako-bot");
+pub const INSIDE: &str = env!("CARGO_BIN_EXE_hako-bots");
 
 /// A folder for one test, which goes with it.
 pub struct Folder(PathBuf);
@@ -39,12 +39,12 @@ impl Folder {
         &self.0
     }
 
-    /// Puts Hako Bot in the app `app` in here, and gives its executable.
+    /// Puts Hako Bots in the app `app` in here, and gives its executable.
     pub fn copy(&self, app: &str) -> PathBuf {
         let folder = self.0.join(app).join("Contents/MacOS");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("../Info.plist"), "").unwrap();
-        let copy = folder.join("hako-bot");
+        let copy = folder.join("hako-bots");
         std::fs::copy(INSIDE, &copy).unwrap();
         copy
     }
@@ -67,7 +67,7 @@ pub fn one_at_a_time<T>(start: impl FnOnce() -> T) -> T {
 
 /// Hako with one conversation.
 pub struct Host {
-    bot: Option<HakoBot>,
+    bot: Option<HakoBots>,
     said: Receiver<Said>,
     folder: Folder,
 }
@@ -75,15 +75,15 @@ pub struct Host {
 impl Host {
     pub fn new() -> Host {
         let folder = Folder::new();
-        let copy = folder.copy("Hako Bot.app");
+        let copy = folder.copy("Hako Bots.app");
         Host::of(folder, &copy)
     }
 
-    /// With the Hako Bot that becomes `copy`.
+    /// With the Hako Bots that becomes `copy`.
     pub fn of(folder: Folder, copy: &Path) -> Host {
         let (tell, said) = channel();
         let bot = one_at_a_time(|| {
-            HakoBot::start(Path::new(INSIDE), copy, move |what| {
+            HakoBots::start(Path::new(INSIDE), copy, move |what| {
                 let _ = tell.send(what);
             })
         })
@@ -120,12 +120,12 @@ impl Host {
         });
     }
 
-    /// Lets go of Hako Bot, as Hako does when it quits.
+    /// Lets go of Hako Bots, as Hako does when it quits.
     pub fn close(&mut self) {
         self.bot = None;
     }
 
-    /// How Hako Bot ends, after whatever else it says.
+    /// How Hako Bots ends, after whatever else it says.
     pub fn over(&self) -> Over {
         loop {
             if let Said::Over(over) = self.said() {
@@ -137,7 +137,7 @@ impl Host {
     pub fn said(&self) -> Said {
         self.said
             .recv_timeout(LIMIT)
-            .expect("Hako Bot says something")
+            .expect("Hako Bots says something")
     }
 
     /// What the file `name` has in it, once it is there.
@@ -181,7 +181,7 @@ impl Host {
         });
     }
 
-    /// What Hako Bot says next, of whichever conversation.
+    /// What Hako Bots says next, of whichever conversation.
     pub fn message(&self) -> Message {
         match self.said() {
             Said::Message(message) => message,

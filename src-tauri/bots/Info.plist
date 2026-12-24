@@ -5,12 +5,12 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ja</string>
 	<key>CFBundleExecutable</key>
-	<string>hako-bot</string>
+	<string>hako-bots</string>
 	<key>CFBundleIconFile</key>
 	<string>icon.icns</string>
 	<!-- macOS keeps the permissions of the Bots under it. -->
 	<key>CFBundleIdentifier</key>
-	<string>me.koki.hako.bot</string>
+	<string>me.koki.hako.bots</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleLocalizations</key>
@@ -19,7 +19,7 @@
 		<string>ja</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>Hako Bot</string>
+	<string>Hako Bots</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<!-- make.sh fills in this and the next two. -->
@@ -34,7 +34,7 @@
 	<!-- What macOS says as it asks the user. Without one of these, it refuses and
 	     asks nothing. A Bot has no other permissions, such as for the camera:
 	     each needs its text here, and most a key in the entitlements too
-	     (signing/HakoBot.entitlements). -->
+	     (signing/HakoBots.entitlements). -->
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Bot の作業に使います。</string>
 	<key>NSDesktopFolderUsageDescription</key>

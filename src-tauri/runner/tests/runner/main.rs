@@ -1,4 +1,4 @@
-//! Hako Bot, asked as Hako asks it: the one in Hako.app is started, becomes its
+//! Hako Bots, asked as Hako asks it: the one in Hako.app is started, becomes its
 //! copy, and gets and says messages alone.
 
 mod app;
@@ -6,8 +6,8 @@ mod fake;
 mod host;
 mod real;
 
-/// Hako Bot is to go on while Hako updates, later, and so has only what it cannot
-/// do without. Tauri is not among it.
+/// Hako Bots is to go on while Hako updates, later, and so has only what it
+/// cannot do without. Tauri is not among it.
 #[test]
 fn depends_on_nothing_of_hako_and_three_libraries() {
     let manifest = include_str!("../../Cargo.toml");

@@ -1,4 +1,4 @@
-# Hako Bot, which runs Claude Code, and how Hako talks to it. A package of its
+# Hako Bots, which runs Claude Code, and how Hako talks to it. A package of its
 # own, so that it cannot call Hako or Tauri. See src/lib.rs.
 [package]
 name = "hako-runner"
@@ -8,14 +8,14 @@ edition = "2024"
 publish = false
 
 [[bin]]
-name = "hako-bot"
+name = "hako-bots"
 path = "src/main.rs"
 
 # These three alone, which a test holds (src/lib.rs).
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-# The signal that asks Claude Code to stop, and the start of Hako Bot.
+# The signal that asks Claude Code to stop, and the start of Hako Bots.
 libc = { workspace = true }
 
 [lints]

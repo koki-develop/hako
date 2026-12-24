@@ -1,4 +1,4 @@
-//! What runs in the app Hako Bot.
+//! What runs in the app Hako Bots.
 //!
 //! The one inside Hako.app only becomes the copy of it outside, whose path it is
 //! given. That copy does the work: macOS takes whatever runs inside Hako.app for
@@ -18,7 +18,7 @@ use crate::messages::{self, Rest};
 use crate::permissions::{self, Permissions};
 use crate::process::PATIENCE;
 
-/// Why Hako Bot ended, which it says with the code it exits with.
+/// Why Hako Bots ended, which it says with the code it exits with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u8)]
 pub enum Why {

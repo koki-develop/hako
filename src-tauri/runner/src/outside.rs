@@ -1,4 +1,4 @@
-//! Hako Bot as Hako has it: started, asked, and heard.
+//! Hako Bots as Hako has it: started, asked, and heard.
 
 use std::fmt;
 use std::io;
@@ -11,7 +11,7 @@ use crate::app::Why;
 use crate::messages::{self, Message, Request, Rest};
 
 /// It runs until this is dropped, which stops every Bot.
-pub struct HakoBot {
+pub struct HakoBots {
     to_write: Sender<Write>,
 }
 
@@ -23,7 +23,7 @@ enum Write {
 #[derive(Debug, PartialEq)]
 pub enum Said {
     Message(Message),
-    /// The last there is. No conversation runs any more, and a new Hako Bot is
+    /// The last there is. No conversation runs any more, and a new Hako Bots is
     /// needed for the next one.
     Over(Over),
 }
@@ -39,14 +39,14 @@ pub enum Over {
     Otherwise(String),
 }
 
-impl HakoBot {
+impl HakoBots {
     /// `inside` is the executable in Hako.app, and `copy` the one it becomes
     /// (`app.rs`). `tell` gets all that it says, in order, on another thread.
     pub fn start(
         inside: &Path,
         copy: &Path,
         tell: impl Fn(Said) + Send + 'static,
-    ) -> io::Result<HakoBot> {
+    ) -> io::Result<HakoBots> {
         let mut child = Command::new(inside)
             .arg(copy)
             .stdin(Stdio::piped())
@@ -83,17 +83,17 @@ impl HakoBot {
             }));
         });
 
-        Ok(HakoBot { to_write })
+        Ok(HakoBots { to_write })
     }
 
-    /// Does not wait for it to be done. When Hako Bot is over, nothing comes of
+    /// Does not wait for it to be done. When Hako Bots is over, nothing comes of
     /// it.
     pub fn ask(&self, request: Request) {
         let _ = self.to_write.send(Write::Request(request));
     }
 }
 
-impl Drop for HakoBot {
+impl Drop for HakoBots {
     fn drop(&mut self) {
         // The thread that reads has a sender too, so that it would not be closed
         // by itself.

@@ -2,11 +2,11 @@
 //! feature `bots` (`Cargo.toml`), so all that is for them alone is in here. No
 //! Tauri types.
 //!
-//! They run in an app of their own, Hako Bot, which is a package of its own,
+//! They run in an app of their own, Hako Bots, which is a package of its own,
 //! `runner/`.
 
 pub mod claude_code;
-pub mod hako_bot;
+pub mod hako_bots;
 pub mod login_shell;
 
 use std::fs::File;

@@ -1,11 +1,11 @@
-//! Hako Bot, which runs the Claude Code of the Bots: it starts it, hands it
+//! Hako Bots, which runs the Claude Code of the Bots: it starts it, hands it
 //! lines of JSON, hands on its own, and stops it.
 //!
 //! It is an app of its own, so that macOS gives the Bots permissions of their
-//! own and none of Hako's. The app is made in `src-tauri/bot/`. In here is what
+//! own and none of Hako's. The app is made in `src-tauri/bots/`. In here is what
 //! runs in it (`app.rs`), and how Hako starts it and talks to it (`outside.rs`).
 //!
-//! Hako Bot is to go on while Hako updates, later. So two things stay true:
+//! Hako Bots is to go on while Hako updates, later. So two things stay true:
 //!
 //! - It says and hears nothing but the messages in [`messages`]. It cannot call
 //!   Hako or Tauri, being a package of its own, and has no other way in or out.
@@ -28,7 +28,7 @@ use std::thread;
 
 use conversation::Conversation;
 use messages::{Ask, Message, Request, Start, What};
-pub use outside::{HakoBot, Over, Said};
+pub use outside::{HakoBots, Over, Said};
 use process::{Output, Processes};
 
 /// Takes requests, from any thread.

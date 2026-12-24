@@ -1,11 +1,11 @@
-//! Hako Bot, the app the Bots work in (`runner/`, `bot/`). Hako comes with it,
+//! Hako Bots, the app the Bots work in (`runner/`, `bots/`). Hako comes with it,
 //! and keeps a copy outside: macOS takes whatever runs inside Hako.app for Hako,
 //! and the Bots are to have permissions of their own. No Tauri types.
 //!
-//! The copy is in `hako-bot` of Hako's data folder:
+//! The copy is in `hako-bots` of Hako's data folder:
 //!
-//! - `Hako Bot.app`: the same as the one in Hako.app, or it is made again before
-//!   it is used.
+//! - `Hako Bots.app`: the same as the one in Hako.app, or it is made again
+//!   before it is used.
 //! - `new`: one that is on its way, or was when Hako quit.
 //! - `lock`: whoever holds it changes the others.
 
@@ -16,19 +16,19 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use hako_runner::app::Why;
-use hako_runner::{HakoBot, Over, Said};
+use hako_runner::{HakoBots, Over, Said};
 
 use super::lock;
 use crate::{backup, bundle};
 
-const APP: &str = "Hako Bot.app";
-const EXECUTABLE: &str = "Contents/MacOS/hako-bot";
+const APP: &str = "Hako Bots.app";
+const EXECUTABLE: &str = "Contents/MacOS/hako-bots";
 
-/// Starts Hako Bot, for all the Bots there are. `tell` gets what it says, on
+/// Starts Hako Bots, for all the Bots there are. `tell` gets what it says, on
 /// another thread. After [`Said::Over`] this is to be called again.
 ///
 /// `data` is Hako's data folder.
-pub fn start(data: &Path, tell: impl Fn(Said) + Send + 'static) -> Result<HakoBot, String> {
+pub fn start(data: &Path, tell: impl Fn(Said) + Send + 'static) -> Result<HakoBots, String> {
     let inside = bundle::path()?.join("Contents/Helpers").join(APP);
     start_from(&inside, data, tell)
 }
@@ -37,9 +37,9 @@ fn start_from(
     inside: &Path,
     data: &Path,
     tell: impl Fn(Said) + Send + 'static,
-) -> Result<HakoBot, String> {
-    let copy = copy(inside, &data.join("hako-bot"))?;
-    HakoBot::start(
+) -> Result<HakoBots, String> {
+    let copy = copy(inside, &data.join("hako-bots"))?;
+    HakoBots::start(
         &inside.join(EXECUTABLE),
         &copy.join(EXECUTABLE),
         move |said| {
@@ -49,13 +49,13 @@ fn start_from(
             tell(said);
         },
     )
-    .map_err(|error| format!("could not start Hako Bot: {error}"))
+    .map_err(|error| format!("could not start Hako Bots: {error}"))
 }
 
 fn record(over: &Over) {
     match over {
-        Over::Itself(Why::Closed) => log::info!("Hako Bot ended"),
-        _ => log::error!("Hako Bot ended: {over}"),
+        Over::Itself(Why::Closed) => log::info!("Hako Bots ended"),
+        _ => log::error!("Hako Bots ended: {over}"),
     }
 }
 
@@ -65,7 +65,7 @@ fn copy(app: &Path, folder: &Path) -> Result<PathBuf, String> {
     // It can be made again.
     backup::make_folder_left_out(folder)?;
     let _lock =
-        lock(folder).map_err(|error| format!("could not lock the copy of Hako Bot: {error}"))?;
+        lock(folder).map_err(|error| format!("could not lock the copy of Hako Bots: {error}"))?;
     let copy = folder.join(APP);
     if !is_same(app, &copy) {
         let new = folder.join("new");
@@ -73,8 +73,8 @@ fn copy(app: &Path, folder: &Path) -> Result<PathBuf, String> {
             .and_then(|()| copy_folder(app, &new))
             .and_then(|()| remove(&copy))
             .and_then(|()| fs::rename(&new, &copy))
-            .map_err(|error| format!("could not copy Hako Bot to {}: {error}", copy.display()))?;
-        log::info!("copied Hako Bot");
+            .map_err(|error| format!("could not copy Hako Bots to {}: {error}", copy.display()))?;
+        log::info!("copied Hako Bots");
     }
     Ok(copy)
 }
@@ -194,12 +194,12 @@ cat >/dev/null
     fn makes_a_copy_and_leaves_it_while_it_is_the_same() {
         let folder = Folder::new();
         let app = make_app(&folder);
-        let made = copy(&app, &folder.join("hako-bot")).unwrap();
-        assert_eq!(made, folder.join("hako-bot/Hako Bot.app"));
+        let made = copy(&app, &folder.join("hako-bots")).unwrap();
+        assert_eq!(made, folder.join("hako-bots/Hako Bots.app"));
         assert!(is_same(&app, &made));
         let first = inode(&made);
 
-        copy(&app, &folder.join("hako-bot")).unwrap();
+        copy(&app, &folder.join("hako-bots")).unwrap();
         assert_eq!(inode(&made), first);
     }
 
@@ -243,13 +243,13 @@ cat >/dev/null
         for (what, change) in changes {
             let folder = Folder::new();
             let app = make_app(&folder);
-            let made = copy(&app, &folder.join("hako-bot")).unwrap();
+            let made = copy(&app, &folder.join("hako-bots")).unwrap();
             change(&made);
             assert!(!is_same(&app, &made), "{what}");
 
-            copy(&app, &folder.join("hako-bot")).unwrap();
+            copy(&app, &folder.join("hako-bots")).unwrap();
             assert!(is_same(&app, &made), "{what}");
-            assert!(!folder.join("hako-bot/new").exists(), "{what}");
+            assert!(!folder.join("hako-bots/new").exists(), "{what}");
         }
     }
 
@@ -258,12 +258,12 @@ cat >/dev/null
         let folder = Folder::new();
         let app = make_app(&folder);
         write(&folder.join("theirs/file"), "theirs", 0o644);
-        fs::create_dir(folder.join("hako-bot")).unwrap();
+        fs::create_dir(folder.join("hako-bots")).unwrap();
         for name in ["new", APP] {
-            symlink(folder.join("theirs"), folder.join("hako-bot").join(name)).unwrap();
+            symlink(folder.join("theirs"), folder.join("hako-bots").join(name)).unwrap();
         }
-        symlink(folder.join("theirs/file"), folder.join("hako-bot/lock")).unwrap();
-        copy(&app, &folder.join("hako-bot")).unwrap();
+        symlink(folder.join("theirs/file"), folder.join("hako-bots/lock")).unwrap();
+        copy(&app, &folder.join("hako-bots")).unwrap();
         assert_eq!(fs::read(folder.join("theirs/file")).unwrap(), b"theirs");
     }
 
@@ -274,7 +274,7 @@ cat >/dev/null
         thread::scope(|scope| {
             for _ in 0..8 {
                 scope.spawn(|| {
-                    let made = copy(&app, &folder.join("hako-bot")).unwrap();
+                    let made = copy(&app, &folder.join("hako-bots")).unwrap();
                     assert!(is_same(&app, &made));
                 });
             }
@@ -287,8 +287,8 @@ cat >/dev/null
         let error = start_from(&folder.join("none"), folder.path(), |_| {})
             .err()
             .unwrap();
-        assert!(error.starts_with("could not copy Hako Bot to "), "{error}");
-        assert!(error.contains("hako-bot/Hako Bot.app: "), "{error}");
+        assert!(error.starts_with("could not copy Hako Bots to "), "{error}");
+        assert!(error.contains("hako-bots/Hako Bots.app: "), "{error}");
         // The tests do not run in an app.
         assert!(start(folder.path(), |_| {}).is_err());
     }
@@ -339,13 +339,13 @@ cat >/dev/null
             .unwrap();
         assert!(marked.success() && has("com.apple.quarantine", &app.join(EXECUTABLE)));
 
-        let made = copy(&app, &folder.join("hako-bot")).unwrap();
+        let made = copy(&app, &folder.join("hako-bots")).unwrap();
         for path in [&made, &made.join(EXECUTABLE)] {
             assert!(!has("com.apple.quarantine", path));
         }
         assert!(has(
             "com.apple.metadata:com_apple_backup_excludeItem",
-            &folder.join("hako-bot")
+            &folder.join("hako-bots")
         ));
     }
 }

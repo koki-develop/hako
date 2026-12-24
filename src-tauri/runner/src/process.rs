@@ -53,7 +53,7 @@ impl Processes {
     ) -> Result<Process, io::Error> {
         let mut all = lock(&self.0);
         if all.ending {
-            return Err(io::Error::other("Hako Bot is about to end"));
+            return Err(io::Error::other("Hako Bots is about to end"));
         }
         let process = Process::start(start, tell)?;
         all.children.retain(runs);

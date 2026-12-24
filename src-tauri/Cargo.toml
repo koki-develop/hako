@@ -15,7 +15,7 @@ description = "Everyday tools in one box for macOS"
 authors = ["Koki Sato"]
 edition = "2024"
 publish = false
-# Not hako-bot, which the workspace has too.
+# Not hako-bots, which the workspace has too.
 default-run = "hako"
 
 [lib]
@@ -29,13 +29,13 @@ harness = false
 
 # Whether Hako has the Bots, which run on Claude Code. Without this, Hako has
 # nothing of them. When it may not have them, take it out of the default, and
-# with it the app Hako Bot, which it comes with:
+# with it the app Hako Bots, which it comes with:
 #
 # - runner in the workspace and default-run, above, and the steps in
 #   .github/workflows that name hako-runner or runner
-# - bot/ and signing/HakoBot.entitlements, and what has to do with them in
+# - bots/ and signing/HakoBots.entitlements, and what has to do with them in
 #   tauri.conf.json and package.json
-# - Hako Bot in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
+# - Hako Bots in .github/scripts/sign.sh, check-signature.sh and check-bundle.sh
 [features]
 default = ["bots"]
 bots = ["dep:hako-runner", "dep:reqwest", "dep:rustls"]
