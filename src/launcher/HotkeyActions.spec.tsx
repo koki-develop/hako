@@ -7,9 +7,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { How, InUse } from "../backend";
 import { heard, seen } from "../testing";
 import Launcher from "./Launcher";
+import { alone, itemOf } from "./testing";
 
 // The hotkey of an app, chosen from its actions. What else the actions do is in
-// Launcher.spec.tsx.
+// EntryActions.spec.tsx.
 
 const slack = "app:/Applications/Slack.app";
 const mail = "app:/System/Applications/Mail.app";
@@ -32,17 +33,9 @@ beforeEach(() => {
       calls.push({ command, args: args as Record<string, unknown> });
       const { id, inUse } = args as { id: string; inUse: Channel<InUse> };
       if (command === "search_items") {
-        const hits = Object.entries(names).map(([id, name]) => ({
-          id,
-          name,
-          icon: `icon://localhost/${name}`,
-          place: null,
-          inside: false,
-          lacksPermission: false,
-          opens: true,
-          hasActions: true,
-          hotkey: null,
-        }));
+        const hits = Object.entries(names).map(([id, name]) =>
+          itemOf({ id, name, icon: `icon://localhost/${name}`, ...alone }),
+        );
         return { hits, complete: true, calculation: { state: "other" } };
       }
       if (command === "item_actions") return actions.map((action) => ({ action, permitted: true }));
