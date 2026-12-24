@@ -13,14 +13,10 @@ import {
 import { flushSync } from "react-dom";
 
 import { onItemsChanged } from "../backend";
-import { inWords, keysOf } from "../hotkey";
 import { isComposing, selectionStep } from "../keys";
-import { signs } from "../modifiers";
-import { Spoken } from "../Spoken";
 import { usePointAt } from "../usePointAt";
 import {
   type Answer,
-  type Hit,
   hideLauncher,
   launcherDrawn,
   onLauncherDraw,
@@ -33,6 +29,7 @@ import {
 } from "./backend";
 import { Caret } from "./Caret";
 import { EntryActions } from "./EntryActions";
+import { EntryRow } from "./EntryRow";
 import { Footer } from "./Footer";
 import { isModifier, isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
 import { placeOfActions } from "./list";
@@ -47,6 +44,7 @@ import {
   type Results,
   selectedEntry,
 } from "./results";
+import { SearchInput } from "./SearchInput";
 import { useCovered } from "./useCovered";
 import { hasActions, useEntryActions } from "./useEntryActions";
 import { useKeepFocus } from "./useKeepFocus";
@@ -66,9 +64,7 @@ export type LauncherHandle = { empty: () => void; closeActions: () => Promise<vo
 // The input and the list under it. It searches as the text changes and as Rust
 // says the items changed, does what the row chosen is for or opens what else can be
 // done with it, sizes the window to what it shows, and keeps the keyboard in the
-// input. The input is a combobox to assistive technology, which hears of the
-// selected row through it:
-// https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
+// input.
 //
 // While the page shows another screen (`showing` is false), this one stays in it
 // out of sight, so that it is there at once with its list and its icons when the
@@ -296,22 +292,17 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
       data-pointer={pointerMoved ? "" : undefined}
       data-actions={open && placeOfActions(results.view)}
     >
-      <input
+      <SearchInput
         ref={inputRef}
-        className="search"
-        type="text"
-        role="combobox"
-        aria-label="検索"
-        aria-autocomplete="list"
-        aria-expanded={expanded}
-        aria-controls={count > 0 ? LIST_ID : undefined}
-        placeholder="検索"
+        label="検索"
+        expanded={expanded}
+        list={count > 0 ? LIST_ID : undefined}
         value={query}
-        onChange={(event) => {
+        onType={(text) => {
           close();
           stop();
-          setQuery(event.target.value);
-          search(event.target.value);
+          setQuery(text);
+          search(text);
         }}
         onCompositionStart={() => {
           composing.current = true;
@@ -322,13 +313,6 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           search(event.currentTarget.value);
         }}
         onKeyDown={handleKeyDown}
-        // The launcher exists to type into this input.
-        // react-doctor-disable-next-line react-doctor/no-autofocus
-        autoFocus
-        spellCheck={false}
-        autoCorrect="off"
-        autoComplete="off"
-        autoCapitalize="off"
       />
       <Caret of={inputRef} text={query} shown={covered} />
       {count > 0 && (
@@ -341,13 +325,11 @@ function Launcher({ showing = true, ref }: { showing?: boolean; ref?: Ref<Launch
           onScroll={() => see()}
           row={(index) => {
             const entry = results.entries[index];
-            const content =
-              entry.kind === "item" ? (
-                <Item hit={entry.hit} selected={entry === selected} />
-              ) : (
-                <Calculated shown={entry.shown} />
-              );
-            return { id: rowId(entry), onClick: () => run(entry), content };
+            return {
+              id: rowId(entry),
+              onClick: () => run(entry),
+              content: <EntryRow entry={entry} selected={entry === selected} />,
+            };
           }}
         />
       )}
@@ -397,71 +379,6 @@ function Keys({ entry, visible, open, onEnter, onToggle }: KeysProps) {
       enter={{ name: enterOn(entry), run: () => onEnter(entry) }}
       actions={hasActions(entry) ? { open, toggle: () => onToggle(entry) } : undefined}
     />
-  );
-}
-
-// The name beside the icon says all the icon does, and a row is not for dragging.
-// An icon at a new address keeps its image: WebKit shows the picture it had until
-// the new one has loaded, which can take macOS seconds after the icon style
-// changes, and an empty row would say less.
-function Item({ hit, selected }: { hit: Hit; selected: boolean }) {
-  return (
-    <>
-      <img
-        className={hit.inside ? "hit-icon inside" : "hit-icon"}
-        src={hit.icon}
-        alt=""
-        draggable={false}
-      />
-      <span className="hit-name">{hit.name}</span>
-      {hit.place !== null && (
-        <>
-          {/* Drawn as nothing, and read as the space between the two. */}{" "}
-          <span className="hit-place">{hit.place}</span>
-        </>
-      )}
-      {selected && hit.hotkey !== null && <Hotkey hotkey={hit.hotkey} />}
-      {hit.lacksPermission && (
-        <>
-          {/* Drawn as nothing, and read as the space between the two. */}{" "}
-          <span className="hit-lacks">
-            許可が必要
-            <svg viewBox="0 0 8 12" aria-hidden="true">
-              <path d="M2 2l4 4-4 4" />
-            </svg>
-          </span>
-        </>
-      )}
-    </>
-  );
-}
-
-// The hotkey that does the same, key by key.
-function Hotkey({ hotkey }: { hotkey: string }) {
-  const { held, last } = keysOf(hotkey);
-  return (
-    <>
-      {/* Drawn as nothing, and read as the space between the two. */}{" "}
-      <Spoken className="hit-hotkey" words={inWords(hotkey)}>
-        {held.map((modifier) => (
-          <kbd key={modifier}>{signs[modifier]}</kbd>
-        ))}
-        <kbd>{last}</kbd>
-      </Spoken>
-    </>
-  );
-}
-
-// What a calculation comes to, as large as the text it was typed as. The sign is
-// where the other rows have their icon.
-function Calculated({ shown }: { shown: string }) {
-  return (
-    <>
-      <span className="equals" aria-hidden="true">
-        =
-      </span>
-      <span className="calculated">{shown}</span>
-    </>
   );
 }
 

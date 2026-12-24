@@ -1,6 +1,28 @@
 :root {
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  /* Text beside what the user looks for. */
+  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
+  /* Between two parts of a screen. */
+  --line: color-mix(in srgb, CanvasText 12%, transparent);
+  /* What cannot be taken back or went wrong, as text and as what white text is on. */
+  --danger: #b8001c;
+  --danger-fill: #c9252d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --danger: #ff8a8a;
+  }
+}
+
+/* With Increase Contrast a line stands out at 3:1 from what is next to it. macOS then makes the
+   glass opaque as well. */
+@media (prefers-contrast: more) {
+  :root {
+    --line: color-mix(in srgb, CanvasText 55%, transparent);
+  }
 }
 
 /* The window itself draws the glass, so the page stays see-through. */
@@ -18,9 +40,6 @@ body,
 }
 
 .launcher {
-  /* Text beside what the user looks for. */
-  --quiet: color-mix(in srgb, CanvasText 74%, transparent);
-
   position: relative;
   display: flex;
   flex-direction: column;
@@ -55,7 +74,7 @@ body,
 .hits {
   max-height: var(--list-height);
   overflow-y: auto;
-  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  border-top: 1px solid var(--line);
 }
 
 /* The page sets the padding below and the margin above each row, which is where the rows it
@@ -72,7 +91,7 @@ body,
   height: var(--row-height);
   margin: 0;
   padding: var(--list-padding-top) 20px 0;
-  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  border-top: 1px solid var(--line);
   color: var(--quiet);
   font-size: 15px;
   line-height: var(--row-height);
@@ -260,17 +279,11 @@ body,
   box-shadow: none;
 }
 
-/* With Increase Contrast, the line under the input, an outline of the
-   selected row and those of the keys in it stand out at 3:1 from what is next to them. macOS then makes
-   the glass opaque as well. */
+/* With Increase Contrast, an outline of the selected row and those of the keys in it stand out as
+   the lines do. */
 @media (prefers-contrast: more) {
   .launcher {
     --key-line: 55%;
-  }
-
-  .hits,
-  .nothing-found {
-    border-top-color: color-mix(in srgb, CanvasText 55%, transparent);
   }
 
   .launcher:not([data-actions], [data-covered]) .hit[aria-selected="true"] {

@@ -16,6 +16,7 @@ import {
 import { Footer } from "../Footer";
 import { ENTER, isModifier, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "../keys";
 import { Listbox } from "../Listbox";
+import { SearchInput } from "../SearchInput";
 import { useAnnounce } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
 import { usePointerMoved } from "../usePointerMoved";
@@ -75,7 +76,7 @@ type Props = {
 
 // The clipboard history: what was copied on the left, the whole of the selected
 // one on the right. Nothing of it stays in the page once the page turns away, as
-// this is then taken out of it. The input is a combobox, as the launcher's is.
+// this is then taken out of it.
 export function Clipboard({
   first,
   changes,
@@ -204,7 +205,7 @@ export function Clipboard({
   }
 
   function toggleActions() {
-    touched.current = true;
+    touch();
     stop();
     if (open) close();
     else if (selected) setOpen({ of: "clip", clip: selected, styled: whole?.styled ?? false });
@@ -212,7 +213,7 @@ export function Clipboard({
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     settle();
-    touched.current = true;
+    touch();
     if (isComposing(event.nativeEvent)) return;
 
     const pressed = TAKES_INTO[into].find(({ shortcut }) => isPressed(event, shortcut));
@@ -270,33 +271,21 @@ export function Clipboard({
       data-actions={open && "over"}
     >
       {back && <Back visible={visible} onClick={onEscape} />}
-      <input
+      <SearchInput
         ref={inputRef}
-        className="search"
-        type="text"
-        role="combobox"
-        aria-label="クリップボード履歴"
-        aria-autocomplete="list"
-        aria-expanded={visible && clips.length > 0}
-        aria-controls={clips.length > 0 ? LIST_ID : undefined}
-        placeholder="クリップボード履歴"
+        label="クリップボード履歴"
+        expanded={visible && clips.length > 0}
+        list={clips.length > 0 ? LIST_ID : undefined}
         value={query}
-        onChange={(event) => {
-          touched.current = true;
+        onType={(text) => {
+          touch();
           stop();
-          setQuery(event.target.value);
-          void search(event.target.value);
+          setQuery(text);
+          void search(text);
         }}
         onCompositionStart={() => setComposing(true)}
         onCompositionEnd={() => setComposing(false)}
         onKeyDown={handleKeyDown}
-        // The history is searched by typing into this input.
-        // react-doctor-disable-next-line react-doctor/no-autofocus
-        autoFocus
-        spellCheck={false}
-        autoCorrect="off"
-        autoComplete="off"
-        autoCapitalize="off"
       />
       <div className="clipboard-body" aria-hidden={!visible}>
         {nothing && <p className="nothing">{nothing}</p>}
@@ -309,13 +298,13 @@ export function Clipboard({
               view={listed.view}
               listRef={listRef}
               onScroll={() => {
-                touched.current = true;
+                touch();
                 see();
               }}
               row={(index) => ({
                 id: rowId(clips[index]),
                 onClick: () => {
-                  touched.current = true;
+                  touch();
                   stop();
                   see(index - listed.view.selected);
                 },
