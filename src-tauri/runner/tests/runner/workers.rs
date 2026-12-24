@@ -1298,24 +1298,29 @@ fn keeps_what_a_bot_got_that_ended_at_once() {
     }
 }
 
-/// It is to answer to that once it was started again.
+/// It answers to that once it was started again, or to what the user says then.
 #[test]
 fn keeps_what_a_bot_that_ended_did_not_hear() {
-    let host = Hako::with(
-        &[("a", "settings; hears; awaits ../go; answers done; stay")],
-        "exit 1",
-    );
-    host.ended("bot");
-    host.write("go", "");
-    host.workers(|all| all[0].unread);
+    for says in [false, true] {
+        let host = Hako::with(
+            &[("a", "settings; hears; awaits ../go; answers done; stay")],
+            "exit 1",
+        );
+        host.ended("bot");
+        host.write("go", "");
+        host.workers(|all| all[0].unread);
 
-    host.ask(Ask::Start(bot(
-        &host,
-        &format!("settings; {LISTENS}"),
-        Vec::new(),
-    )));
-    let (text, wakes) = host.letter();
-    assert!(text.contains("\ndone\n") && wakes, "{text}");
+        host.ask(Ask::Start(bot(
+            &host,
+            &format!("settings; {LISTENS}"),
+            Vec::new(),
+        )));
+        if says {
+            host.say("u2", "more");
+        }
+        let (text, wakes) = host.letter();
+        assert!(text.contains("\ndone\n") && wakes != says, "{text}");
+    }
 }
 
 #[test]

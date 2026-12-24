@@ -100,6 +100,7 @@ mod imp {
 /// macOS, and have nothing to open an address with.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    #[cfg(feature = "bots")]
     use std::path::Path;
 
     use crate::system::Version;
@@ -112,6 +113,7 @@ mod imp {
         Ok(())
     }
 
+    #[cfg(feature = "bots")]
     pub fn open_file(_path: &Path) -> Result<(), String> {
         Ok(())
     }
