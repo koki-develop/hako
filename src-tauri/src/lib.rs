@@ -10,6 +10,7 @@ mod clipboard;
 mod commands;
 mod dialog;
 mod displays;
+mod extensions;
 mod hotkey;
 mod icon;
 mod icons;
@@ -86,6 +87,8 @@ fn remember(app: &AppHandle, usage: &usage::Usage) {
 }
 
 pub fn run() {
+    // First of all: what the user typed is among what such a process is started with.
+    extensions::become_script_if_asked(std::env::args_os());
     // Before anything of an app: this process is there to read the clipboard, to
     // convert an image from it, or to look for files.
     if clipboard::read_if_asked(std::env::args())
@@ -131,6 +134,7 @@ pub fn run() {
         .manage(apps::uninstall::State::default())
         .manage(clipboard::screen::State::default())
         .manage(clipboard::take::State::default())
+        .manage(extensions::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
         .manage(permissions::AfterClosing::default())
@@ -199,6 +203,9 @@ pub fn run() {
             clipboard::take::take_clip,
             clipboard::take::take_answer,
             clipboard::take::stop_taking,
+            extensions::search_extension,
+            extensions::run_extension_action,
+            extensions::leave_extension,
             items::search_items,
             items::run_item,
             items::item_actions,
