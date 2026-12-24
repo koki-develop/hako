@@ -71,11 +71,14 @@ mod tests {
         // The time has come already, and both are there before the clock looks.
         clock.set(Some(Instant::now()));
         clock.set(None);
+        let (begin, begun) = channel();
         std::thread::spawn(move || {
+            begin.send(()).unwrap();
             wait(&times, || {
                 let _ = tell.send(());
             });
         });
+        begun.recv().unwrap();
         let came = told.recv_timeout(Duration::from_millis(200));
         assert_eq!(came, Err(RecvTimeoutError::Timeout));
     }

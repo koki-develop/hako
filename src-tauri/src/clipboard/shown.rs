@@ -310,13 +310,13 @@ impl Shown {
     /// What the page shows first, for the turn `round`: it waits for the history
     /// to be read, but not for long.
     pub fn first(&self, round: u64) -> Answer {
-        self.first_within(WAIT, self.now(), round)
+        let until = Instant::now() + WAIT;
+        self.first_by(until, self.now(), round)
     }
 
     /// Nothing changes what the page shows between when `now` was taken and the
     /// wait, which lets go of it.
-    fn first_within(&self, limit: Duration, mut now: MutexGuard<'_, Now>, round: u64) -> Answer {
-        let until = Instant::now() + limit;
+    fn first_by(&self, until: Instant, mut now: MutexGuard<'_, Now>, round: u64) -> Answer {
         while let Now::Open {
             round: at,
             clips,
@@ -499,13 +499,13 @@ mod tests {
     /// What the page shows first when `act` comes while it waits for the history:
     /// `act` cannot take the lock before the wait lets go of it.
     fn first_when(shown: &Shown, act: impl FnOnce() + Send) -> Answer {
-        let started = Instant::now();
+        let until = Instant::now() + PATIENCE;
         let now = shown.now();
         let answer = std::thread::scope(|scope| {
             scope.spawn(act);
-            shown.first_within(PATIENCE, now, 1)
+            shown.first_by(until, now, 1)
         });
-        assert!(started.elapsed() < PATIENCE, "nothing ended the wait");
+        assert!(Instant::now() < until, "nothing ended the wait");
         answer
     }
 
