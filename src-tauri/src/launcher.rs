@@ -430,8 +430,19 @@ pub fn resize_launcher(app: AppHandle, height: f64, below: f64) {
     resize(&app, height, below);
 }
 
+// A trial: the window takes its size a second late.
 fn resize(app: &AppHandle, height: f64, below: f64) {
-    if let Err(error) = PANEL.set_height(height, below) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let late = app.clone();
+        let _ = app.run_on_main_thread(move || resize_now(&late, height, below));
+    });
+}
+
+fn resize_now(app: &AppHandle, height: f64, below: f64) {
+    // A trial: the window stays 20 points too short.
+    if let Err(error) = PANEL.set_height(height - 20.0, below) {
         log::error!("failed to resize the launcher: {error}");
         return;
     }
