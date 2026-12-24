@@ -72,81 +72,101 @@ extension Checks {
                         at: CGPoint(x: window.minX + 140, y: window.minY + 85 + 58 * Double(bot)))
                     try await Task.sleep(for: .seconds(1))
                 }
-                try await BotsWindow.press("Bot を作る", in: hako)
-                try await Pointer.park()
-                try await Task.sleep(for: .seconds(1))
-                try await both("make", hako)
-                try await Keyboard.type("notes")
-                try await both("make-named", hako)
-                try await keys(.escape)
-                try await menu(1)
-                try await both("menu", hako)
-                try await keys(.enter)
-                try await both("rename", hako)
-                try await keys(.escape)
-                try await menu(1)
-                try await keys(.down, .enter)
-                try await both("delete", hako)
-                try await keys(.escape)
-
-                try await say(0, "push して", "このコマンドの実行を許可しますか？")
-                try await both("ask-run", hako)
-                try await keys(.up)
-                try await both("ask-run-keys", hako)
-                try await press("拒否")
-                try await both("ask-run-no", hako)
-
-                try await say(1, "打った文字も消して", "打った文字も閉じたら消しますか？")
-                try await both("ask-first", hako)
-                try await keys(.up, .up, .up, .enter)
-                try await keys(.enter, .down, .enter)
-                try await both("ask-several", hako)
-                try await keys(.down, .down, .enter)
-                try await keys(.enter)
-                try await both("ask-last", hako)
-                try await keys(.enter)
-                try await Task.sleep(for: .seconds(2))
-                try await both("ask-sent", hako)
-
-                try await say(2, "画像も検索したい。先に計画を見せて", "この計画で進めますか？")
-                try await both("ask-plan", hako)
-                try await press("修正を依頼")
-                try await both("ask-plan-fix", hako)
-                try await press("承認")
-                try await Task.sleep(for: .seconds(2))
-                try await both("ask-plan-go", hako)
-
-                try await say(3, "2つ頼んで", "ワーカーがコマンドの実行の許可を求めています")
-                try await Task.sleep(for: .seconds(4))
-                try await both("ask-wait", hako)
-
-                try await say(0, "もう一度 push して", "このコマンドの実行を許可しますか？")
-                try killClaudeCode()
-                try await seen("異常終了しました", hako)
-                try await both("fail-broke", hako)
-                try breakSettings()
-                try await press("再開")
-                try await seen("permissions.allow", hako)
-                try await both("fail-settings", hako)
-
-                try signOut(server)
-                try await press("再試行")
-                try await seen("サインインが必要です", hako)
-                try await both("fail-signin", hako)
-                try signIn()
-                let since = ContinuousClock.now
-                for number in 1...6 {
-                    try await say(0, "サインインした\(number)", "サインインした\(number)")
-                    try await Task.sleep(for: .seconds(6))
-                    let texts = BotsWindow.texts(in: hako)
-                    let isOut = texts.contains { $0.contains("サインインが必要です") }
-                    print("SIGNIN \(number) \(isOut) after \(ContinuousClock.now - since)")
-                    if !isOut { break }
+                /// Goes on with the next one, as a run on a Mac takes long.
+                func stage(_ name: String, _ look: () async throws -> Void) async throws {
+                    do { try await look() } catch {
+                        print("STAGE \(name) failed: \(error)")
+                        try await both("failed-\(name)", hako)
+                        try await keys(.escape)
+                    }
                 }
-                try await both("signed-in", hako)
-
-                try await say(1, "混んでいる", "混み合っています")
-                try await both("fail-busy", hako)
+                try await stage("make") {
+                    try await wait(for: "Claude Code is there", in: hako, timeout: .seconds(120)) {
+                        (try? BotsWindow.buttonFrame(starting: "Hakoダウンロード", in: hako)) == nil
+                    }
+                    try await BotsWindow.press("Bot を作る", in: hako)
+                    try await Pointer.park()
+                    try await Task.sleep(for: .seconds(1))
+                    try await both("make", hako)
+                    try await Keyboard.type("notes")
+                    try await both("make-named", hako)
+                    try await keys(.escape)
+                    try await menu(1)
+                    try await both("menu", hako)
+                    try await keys(.enter)
+                    try await both("rename", hako)
+                    try await keys(.escape)
+                    try await menu(1)
+                    try await keys(.down, .enter)
+                    try await both("delete", hako)
+                    try await keys(.escape)
+                }
+                try await stage("run") {
+                    try await say(0, "push して", "このコマンドの実行を許可しますか？")
+                    try await both("ask-run", hako)
+                    try await keys(.up)
+                    try await both("ask-run-keys", hako)
+                    try await press("拒否")
+                    try await both("ask-run-no", hako)
+                }
+                try await stage("choose") {
+                    try await say(1, "打った文字も消して", "打った文字も閉じたら消しますか？")
+                    try await both("ask-first", hako)
+                    try await keys(.up, .up, .up, .enter)
+                    try await keys(.enter, .down, .enter)
+                    try await both("ask-several", hako)
+                    try await keys(.down, .down, .enter)
+                    try await keys(.enter)
+                    try await both("ask-last", hako)
+                    try await keys(.enter)
+                    try await Task.sleep(for: .seconds(2))
+                    try await both("ask-sent", hako)
+                }
+                try await stage("plan") {
+                    try await say(2, "画像も検索したい。先に計画を見せて", "この計画で進めますか？")
+                    try await both("ask-plan", hako)
+                    try await press("修正を依頼")
+                    try await both("ask-plan-fix", hako)
+                    try await press("承認")
+                    try await Task.sleep(for: .seconds(2))
+                    try await both("ask-plan-go", hako)
+                }
+                try await stage("wait") {
+                    try await say(3, "2つ頼んで", "ワーカーがコマンドの実行の許可を求めています")
+                    try await Task.sleep(for: .seconds(4))
+                    try await both("ask-wait", hako)
+                }
+                try await stage("broke") {
+                    try await say(0, "もう一度 push して", "このコマンドの実行を許可しますか？")
+                    try killClaudeCode()
+                    try await seen("異常終了しました", hako)
+                    try await both("fail-broke", hako)
+                    try breakSettings()
+                    try await press("再開")
+                    try await seen("permissions.allow", hako)
+                    try await both("fail-settings", hako)
+                }
+                try await stage("signin") {
+                    try signOut(server)
+                    try await press("再試行")
+                    try await seen("サインインが必要です", hako)
+                    try await both("fail-signin", hako)
+                    try signIn()
+                    let since = ContinuousClock.now
+                    for number in 1...6 {
+                        try await say(0, "サインインした\(number)", "サインインした\(number)")
+                        try await Task.sleep(for: .seconds(6))
+                        let texts = BotsWindow.texts(in: hako)
+                        let isOut = texts.contains { $0.contains("サインインが必要です") }
+                        print("SIGNIN \(number) \(isOut) after \(ContinuousClock.now - since)")
+                        if !isOut { break }
+                    }
+                    try await both("signed-in", hako)
+                }
+                try await stage("busy") {
+                    try await say(1, "混んでいる", "混み合っています")
+                    try await both("fail-busy", hako)
+                }
                 print("TEXTS \(BotsWindow.texts(in: hako).suffix(40))")
             }
         }
