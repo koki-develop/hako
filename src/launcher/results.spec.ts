@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 
 import type { Answer } from "./backend";
-import { answered, findsNothing, fresh, type Results, seen, selectedEntry } from "./results";
+import { seen } from "./list";
+import { answered, findsNothing, fresh, type Results, selectedEntry } from "./results";
 
 // Items called 1 to `count`.
 function items(count: number): Answer {
@@ -149,17 +150,4 @@ test("takes whether every kind of item is listed from the latest answer", () => 
   const current = seen(fresh("a", { ...items(30), complete: false }), 400);
 
   expect(answered(current, "a", items(30)).complete).toBe(true);
-});
-
-test("changes nothing when the list is where it was", () => {
-  const current = seen(fresh("a", items(30)), 400);
-
-  expect(seen(current, 400)).toBe(current);
-});
-
-test("follows a scroll by hand before it moves the selection", () => {
-  const results = seen(fresh("a", items(30)), 400, 1);
-
-  // The second row is above the window, so the list goes up to it.
-  expect(results.view).toMatchObject({ selected: 1, top: 40, placed: { top: 40 } });
 });

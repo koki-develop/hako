@@ -69,6 +69,18 @@ export function moved(view: View, step: number): View {
   return { ...view, selected, top, placed: top === view.top ? view.placed : { top } };
 }
 
+// What a screen shows, with its list scrolled to `top` by hand and then, with a step,
+// the selection moved by that many rows.
+export function seen<Shown extends { view: View }>(
+  current: Shown,
+  top: number,
+  step?: number,
+): Shown {
+  const followed = scrolled(current.view, top);
+  const view = step === undefined ? followed : moved(followed, step);
+  return view === current.view ? current : { ...current, view };
+}
+
 // The rows near the window, and the selected one however far a scroll by hand
 // left it: Enter still opens it, and the input still points assistive
 // technology at it, which takes a row that is in the page.
