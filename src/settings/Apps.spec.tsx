@@ -274,11 +274,11 @@ test("keys the launcher has cannot be taken", async () => {
 test("a hotkey is removed while its row waits, and only one there is", async () => {
   await start();
   press(button("Safari"));
-  expect(within(row("Safari")).queryByRole("button", { name: "なしにする" })).toBeNull();
+  expect(within(row("Safari")).queryByRole("button", { name: "ホットキーを解除" })).toBeNull();
   await end("stopped");
 
   press(button("Slack"));
-  press(screen.getByRole("button", { name: "なしにする" }));
+  press(screen.getByRole("button", { name: "ホットキーを解除" }));
   expect(callsOf("remove_hotkey")).toHaveLength(1);
   find = () => [app("Zoom"), app("Slack"), app("Safari")];
   await end();
@@ -291,7 +291,7 @@ test("a hotkey is removed while its row waits, and only one there is", async () 
 test("a hotkey is removed without its row waiting", async () => {
   await start();
   find = () => [app("Safari"), app("Slack"), app("Zoom")];
-  press(within(row("Slack")).getByRole("button", { name: "なしにする" }));
+  press(within(row("Slack")).getByRole("button", { name: "ホットキーを解除" }));
   await settle();
   expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Slack") }]);
   expect(callsOf("choose_hotkey")).toHaveLength(0);
@@ -310,7 +310,7 @@ test("an app that is gone says so, and can only lose its hotkey, with which its 
   expect(callsOf("choose_hotkey")).toHaveLength(0);
 
   find = () => [app("Safari"), app("Slack", "⌥ S")];
-  press(within(row("Zoom")).getByRole("button", { name: "なしにする" }));
+  press(within(row("Zoom")).getByRole("button", { name: "ホットキーを解除" }));
   await settle();
   expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Zoom") }]);
   expect(listed()).toEqual(["Safariなし", "Slack⌥ S"]);
@@ -321,10 +321,12 @@ test("a double click on the button of an app that is gone leaves the hotkey of t
   find = () => [gone("Figma", "⌥ F"), app("Slack", "⌥ S")];
   await start();
   find = () => [app("Slack", "⌥ S")];
-  press(within(row("Figma")).getByRole("button", { name: "なしにする" }));
+  press(within(row("Figma")).getByRole("button", { name: "ホットキーを解除" }));
   await settle();
   // The row of the next app is where the first click was.
-  fireEvent.click(within(row("Slack")).getByRole("button", { name: "なしにする" }), { detail: 2 });
+  fireEvent.click(within(row("Slack")).getByRole("button", { name: "ホットキーを解除" }), {
+    detail: 2,
+  });
   expect(callsOf("remove_hotkey_of")).toEqual([{ action: idOf("Figma") }]);
 });
 

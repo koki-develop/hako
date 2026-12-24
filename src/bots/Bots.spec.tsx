@@ -259,7 +259,7 @@ test("a notice closes what was open in the list, and the place to make a Bot", a
     await act(async () => news.onmessage({ bot, type: "goTo" }));
     await settle();
   };
-  await menuOf(/ghasec/, "名前を変える");
+  await menuOf(/ghasec/, "名前を変更");
   expect(nameField().value).toBe("ghasec");
   await goTo("a");
   expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
@@ -1483,7 +1483,7 @@ test("makes a Bot, and goes to it", async () => {
   expect(submit.textContent).toBe("Bot を作成");
   expect(submit.disabled).toBe(true);
   fireEvent.change(nameField(), { target: { value: "調べもの" } });
-  const task = screen.getByRole("textbox", { name: "任せること" });
+  const task = screen.getByRole("textbox", { name: "この Bot の役割、ルール、返答のスタイルなど" });
   fireEvent.change(task, { target: { value: "比べる。\n短く。" } });
   const shown = form.querySelector(".bot-mark")!.innerHTML;
   fireEvent.submit(form);
@@ -1605,7 +1605,9 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   await start();
   await menuOf(/ghasec停止中/, "削除…");
   expect(dialog()!.textContent).toContain("「ghasec」を削除しますか？");
-  expect(dialog()!.textContent).toContain("動いているワーカーも止まります。");
+  expect(dialog()!.textContent).toContain(
+    "会話とメモリーが削除されます。\nこの操作は取り消せません。\n動いているワーカーも止まります。",
+  );
   // Return is for no button, and Escape does not stop the Bot too.
   expect(document.activeElement).toBe(dialog());
   fireEvent.keyDown(dialog()!, { key: "Escape" });
@@ -1709,7 +1711,7 @@ test("leaves what is open when another Bot is deleted, which can come back", asy
 
 async function rename(name: string) {
   fireEvent.contextMenu(screen.getByRole("button", { name }), { button: 2 });
-  fireEvent.click(screen.getByRole("menuitem", { name: "名前を変える" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "名前を変更" }));
   await settle();
 }
 
@@ -1842,7 +1844,7 @@ test("says what the Bot waits for in the place of what it does", async () => {
 
 const DEV: Command = { name: "dev-flow", description: "開発の流れ", hint: null };
 const NOTE: Command = { name: "release-note", description: "下書きを書く", hint: "[バージョン]" };
-const CLEAR: Command = { name: "clear", description: "会話を最初からやり直す", hint: null };
+const CLEAR: Command = { name: "clear", description: "会話をリセット", hint: null };
 const ALL = [DEV, NOTE, CLEAR];
 
 // Finds those whose names have it, and the ones of the user inside a text.
@@ -2374,7 +2376,7 @@ test("a Bot goes with the worker that is open, and keeps its workers under anoth
   await start();
   await has([LOGIN]);
   await openWorker(LOGIN.title);
-  await menuOf(/^Hako$/, "名前を変える");
+  await menuOf(/^Hako$/, "名前を変更");
   expect(screen.getByRole("textbox", { name: "名前" })).toBeTruthy();
   expect(current()).toBe(LOGIN.title);
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });

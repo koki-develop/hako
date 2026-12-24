@@ -283,7 +283,7 @@ private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
     let row = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
     let point = CGPoint(x: row.minX + 80, y: row.midY)
     try await Pointer.rightClick(at: point)
-    try await waitFocused("名前を変える", hako)
+    try await waitFocused("名前を変更", hako)
     // The first one lights the row that has the keyboard.
     try await Keyboard.press(.down, times: 2)
     try await waitFocused("削除…", hako)
