@@ -155,3 +155,12 @@ stream.wait()
 for one, label, page in everything:
     print(f"WEBKIT {one:03} {label}: {' '.join(f'{when} {what}' for when, what in of_the_page(page))}", flush=True)
 print(f"took {(time.monotonic() - began_all) / 60:.1f} minutes", flush=True)
+# What each process did when it was sampled: the start of its main thread, and what it ended in most.
+for name in sorted(os.listdir(found)):
+    if not name.endswith(".txt"):
+        continue
+    lines = read(f"{found}/{name}").split("\n")
+    graph = next((at for at, line in enumerate(lines) if line.startswith("Call graph")), 0)
+    top = next((at for at, line in enumerate(lines) if line.startswith("Sort by top of stack")), len(lines))
+    print(f"SAMPLE {name}", flush=True)
+    print("\n".join(line[:210] for line in lines[graph:min(graph + 70, top)] + ["  ..."] + lines[top:top + 14]), flush=True)
