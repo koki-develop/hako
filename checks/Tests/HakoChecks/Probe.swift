@@ -26,14 +26,46 @@ extension Checks {
                     latest = try await start(count: 2 * index + 2)
                     try await checkSettings(latest)
                     try await checkHistory(latest)
+                    if index == 0 { try await checkAsksForTheScreen(latest) }
+                    try await checkWindows(latest)
 
                     try await quit(latest)
                     latest = try await start(count: 2 * index + 3)
                     try await checkHistory(latest)
+                    try await checkWindows(latest)
                     try checkNobodyIsAsked("after Hako is opened again")
                     say("ok: build \(index + 1) has the settings and the history, also reopened")
                 }
                 try await quit(latest)
+            }
+        }
+
+        /// An app that has the keys of a new action keeps them.
+        @Test("taken keys") func takenKeys() async throws {
+            let build = named("PROBE_BUILDS").split(separator: ":").map(String.init)[0]
+            let taken = Pressed(
+                key: .left, held: [.maskControl, .maskAlternate], name: "⌃ ⌥ ←")
+            try await withFirst(named("PROBE_LAST")) { hako in
+                try await waitReady(hako, count: 1)
+                try await WayIn.menuBar.open(hako)
+                try await chooseForTextEdit(taken, hako)
+                hako.stop()
+                try put(build)
+                let new = try await start(count: 2)
+                defer { new.stop() }
+                try await WayIn.menuBar.open(new)
+                try await SettingsWindow.show(.windows, in: new)
+                try await waitHotkey("なし", new, of: .leftHalf)
+                try await waitHotkey("⌃ ⌥ →", new, of: .rightHalf)
+                try await SettingsWindow.show(.apps, in: new)
+                try await Keyboard.type("textedit")
+                try await waitAppHotkey(taken.name, new)
+                try await Keyboard.press(.w, .maskCommand)
+                try await SettingsWindow.waitClosed(new, "Command+W closes the settings")
+                try Desktop.activateFinder()
+                try await taken.press()
+                try await TextEdit.waitInFront(in: new)
+                say("ok: the app keeps its hotkey, and the new action has none")
             }
         }
 
@@ -48,10 +80,13 @@ extension Checks {
                 try await waitReady(hako, count: 2)
                 try await checkSettings(hako)
                 try await checkHistory(hako)
+                try await checkAsksForTheScreen(hako)
+                try await checkWindows(hako)
                 try await quit(hako)
                 let again = try await start(count: 3)
                 try await checkSettings(again)
                 try await checkHistory(again)
+                try await checkWindows(again)
                 try checkNobodyIsAsked("after Hako is opened again")
                 try await quit(again)
             }
@@ -162,8 +197,8 @@ private func withBrewed(_ body: (Hako) async throws -> Void) async throws {
     try brew("brew uninstall --cask --force koki-develop/tap/hako; true")
     try brewInstall()
     try StartAtLogin.remove()
-    try Permission.give()
-    defer { try? Permission.forget() }
+    try Permission.control.give()
+    defer { for permission in Permission.allCases { try? permission.forget() } }
     try await withHako(["--login"], start: .opened) { hako in
         try await waitReady(hako, count: 1)
         try await body(hako)
@@ -172,6 +207,8 @@ private func withBrewed(_ body: (Hako) async throws -> Void) async throws {
 
 private let launcherKeys = Pressed.controlOptionK
 private let appKeys = Pressed.f5
+/// What a hotkey says in the last release while it waits for keys.
+private let lastWaiting = "キーを押してください"
 private let copiedText = "text-copied"
 private let oldText = "old-copied"
 
@@ -198,9 +235,11 @@ private func withFirst(_ app: String, _ body: (Hako) async throws -> Void) async
     try? Hako.killAll()
     try put(app)
     try StartAtLogin.remove()
-    try Permission.give()
-    defer { try? Permission.forget() }
-    try await withHako(["--login"], start: .opened, body)
+    try Permission.control.give()
+    defer { for permission in Permission.allCases { try? permission.forget() } }
+    try Permission.seeScreen.forget()
+    try await withHako(
+        ["--login"], start: .opened, before: { try Remembered.forgetAskedAboutPictures() }, body)
 }
 
 private func start(count: Int) async throws -> Hako {
@@ -259,11 +298,21 @@ private func checkNobodyIsAsked(_ when: String) throws {
 private func chooseSettings(_ hako: Hako) async throws {
     // An open window holds an update back.
     try await WayIn.menuBar.open(hako)
-    try await startChoosing(hako)
+    try await SettingsWindow.pressHotkey(in: hako)
+    try await waitHotkey(lastWaiting, hako)
     try await launcherKeys.press()
     try await waitHotkey(launcherKeys.name, hako)
     try await SettingsWindow.pressLaunchAtLogin(in: hako)
     try await waitLaunchAtLogin(true, hako, "the switch is pressed")
+    try await chooseForTextEdit(appKeys, hako)
+    try await Keyboard.press(.w, .maskCommand)
+    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+    let kept = try run("/usr/bin/defaults", ["read", try HakoApp.identifier()])
+    say("--- kept:\n\(kept)")
+}
+
+/// Leaves the settings open.
+private func chooseForTextEdit(_ keys: Pressed, _ hako: Hako) async throws {
     try await SettingsWindow.show(.apps, in: hako)
     try await Keyboard.type("textedit")
     try await wait(
@@ -272,13 +321,9 @@ private func chooseSettings(_ hako: Hako) async throws {
         SettingsWindow.apps(in: hako).first?.hasPrefix("TextEdit ") == true
     }
     try await SettingsWindow.pressApp("TextEdit", in: hako)
-    try await waitAppHotkey(waiting, hako)
-    try await appKeys.press()
-    try await waitAppHotkey(appKeys.name, hako)
-    try await Keyboard.press(.w, .maskCommand)
-    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
-    let kept = try run("/usr/bin/defaults", ["read", try HakoApp.identifier()])
-    say("--- kept:\n\(kept)")
+    try await waitAppHotkey(lastWaiting, hako)
+    try await keys.press()
+    try await waitAppHotkey(keys.name, hako)
 }
 
 private func waitAppHotkey(_ name: String, _ hako: Hako) async throws {
@@ -309,6 +354,77 @@ private func checkSettings(_ hako: Hako) async throws {
     try await Keyboard.press(.w, .maskCommand)
     try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
     say("ok: the settings stayed")
+}
+
+/// The first Option+Tab after the update, by someone whose Hako may control other apps
+/// already, asks for the screen alone, and macOS asks the rest at once.
+private func checkAsksForTheScreen(_ hako: Hako) async throws {
+    let app = try WindowsApp([.red, .green])
+    defer { app.quit() }
+    try await app.activate(.red)
+    try await app.activate(.green)
+    try await Keyboard.chord(.tab, .maskAlternate)
+    try await PermissionsWindow.waitInFront(hako, "Option+Tab shows the permissions")
+    try await wait(for: "it asks for the screen alone", in: hako) {
+        PermissionsWindow.switches(of: hako) == [false]
+    }
+    try Permission.seeScreen.give(asked: false)
+    try await Permission.waitAskingAboutPictures(hako, "macOS asks about pictures")
+    try Permission.allowPictures()
+    try await wait(for: "the switch of the screen turns on", in: hako) {
+        PermissionsWindow.switches(of: hako) == [true]
+    }
+    try PermissionsWindow.close(hako)
+    try await PermissionsWindow.waitClosed(hako, "the permissions are closed")
+    say("ok: the first Option+Tab asks for the screen, which is given")
+}
+
+/// The new hotkeys are those the design has, one moves a window, and Option+Tab goes to
+/// another.
+private func checkWindows(_ hako: Hako) async throws {
+    try await WayIn.menuBar.open(hako)
+    try await SettingsWindow.show(.windows, in: hako)
+    try await waitHotkey("⌥ ⇥", hako, of: .switcher)
+    try await waitHotkey("⌃ ⌥ ←", hako, of: .leftHalf)
+    try await waitHotkey("⌃ ⌥ →", hako, of: .rightHalf)
+    try await Keyboard.press(.w, .maskCommand)
+    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+
+    try await TextEdit.typeInEmptyDocument("1")
+    for (key, isRight) in [(Key.left, false), (.right, true)] {
+        try await Keyboard.press(key, [.maskControl, .maskAlternate])
+        try await wait(
+            for: "TextEdit goes to the \(isRight ? "right" : "left") half", in: hako,
+            seen: "\(String(describing: try? TextEdit.frame()))"
+        ) {
+            let (frame, area) = (try TextEdit.frame(), try Desktop.usableArea())
+            return abs(frame.width - area.width / 2) <= 1
+                && abs(frame.minX - (isRight ? area.midX : area.minX)) <= 1
+                && abs(frame.height - area.height) <= 4
+        }
+    }
+
+    let app = try WindowsApp([.red, .green])
+    defer { app.quit() }
+    try await app.activate(.red)
+    try await app.activate(.green)
+    try await Keyboard.hold(.maskAlternate) {
+        try await Keyboard.press(.tab, .maskAlternate)
+        try await wait(
+            for: "the list has the windows, and the one before is chosen", in: hako,
+            seen: "\(Switcher.titles(in: hako)), chosen: \(Switcher.chosen(in: hako))"
+        ) {
+            Switcher.window(of: hako) != nil
+                && Switcher.titles(in: hako).starts(with: ["green-window", "red-window"])
+                && Switcher.titles(in: hako).count > 2
+                && Switcher.chosen(in: hako) == ["red-window"]
+        }
+        try await Task.sleep(for: .seconds(1))
+        try check(!Permission.isAskingAboutPictures(), "macOS asks something over the list")
+        try check(Switcher.window(of: hako) != nil, "the list went away")
+    }
+    try await app.type("1", into: .red, in: hako)
+    say("ok: the new hotkeys move a window and go to another one")
 }
 
 private func png() throws -> Data {
