@@ -4,23 +4,22 @@
 
 ## Rules
 
-- **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays in those files, `system.rs`, `testing.rs`, and `process.rs` and `permissions.rs` in `runner/`, and each use says why it is sound.
+- **What only macOS can do** goes in a `platform.rs` (or `panel/material.rs`), behind `#[cfg(target_os = "macos")]`, or in a folder `platform/` beside it, with a stand-in for Linux, so that the code compiles and its tests run there. Crates for Apple alone go under `[target.'cfg(target_os = "macos")'.dependencies]`. `unsafe` stays there, in `system.rs`, in `runner/` and in tests, and each use says why it is sound.
 - **What can be decided without a window** goes in a module of its own without Tauri types, with unit tests, as `placement.rs`, `search.rs` and `updates/status.rs` do.
-- **A class or method macOS may not have** is looked up before it is used, or Hako stops there. Some are not public, as nothing public does it: `once_drawn` in `windows/platform.rs`, and `switcher/platform/private.rs`.
+- **A class or method macOS may not have** is looked up before it is used, or Hako stops there. `once_drawn` in `windows/platform.rs` does so.
 - **The launcher, the history over it (`clipboard/over.rs`), the switcher and the notice of a copy** (`toast.rs`) are panels (`panel.rs`). Tauri's window for one never shows, so its position, size, visibility and focus say nothing.
 - **A window besides these and the steps to a permission** (`permissions/steps.rs`) is declared in `tauri.conf.json` with `create`, `visible` and `focus` false, or Tauri makes it at the start, and opened through `windows::open`, which has Hako in the Dock first and shows the window once its page has drawn. What its page may ask of Tauri is in `capabilities/`, a file for each window. Hako's own commands are not limited by it: any page can call them.
-- **An app is launched, never opened as a location** (`openURL`): macOS takes that for Hako changing the app and stops it. clippy forbids it. The address of a pane of System Settings is no app, and is opened so.
 - **What is on the clipboard** is read in a process of its own (`clipboard/read.rs`), never in Hako: the app it was copied in can hang, and would take Hako with it for minutes. Three exceptions: macOS asks the user (`clipboard::ask_by_reading`), files pasted for a Bot (`bots/attach/platform.rs`), and a paste into the launcher of what Hako put there (`launcher::paste`).
-- **A file copied on this Mac** is never opened, as macOS would ask the user first. Its disk is asked only in a process of its own too (`clipboard/files.rs`, `bots/attach.rs`).
-- **Hako quits and reopens itself** to update while nobody uses it. Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`.
+- **A file copied on this Mac** is never opened, as macOS would ask the user first, and its disk is asked only in a process of its own too (`clipboard/files.rs`). One the user gives a Bot is opened, in such a process alone (`bots/attach.rs`).
+- **Hako quits and reopens itself** to update while nobody uses it. Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`. Nothing calls Tauri's `restart` (`quit.rs`).
+- **The keys that other apps have** are unknown: macOS does not say.
 - **Settings** are read from where they are kept each time. One that macOS keeps itself, such as the start at login, is asked of macOS, and any other goes in the user defaults through `preferences.rs`, not in `hako.db`.
-- **A hotkey** is an `Action` in `hotkey.rs`. While one is chosen, Hako registers the shortcuts of macOS to hear of them, and macOS acts on them too (`hotkey/listener.rs`). macOS does not say which keys other apps have.
-- **The content security policy** (`tauri.conf.json`) allows only what the pages load today. Something new needs its own allowance there. `bun run tauri dev` runs without the policy, so only the built app shows a mistake, in the record.
 
 ## The record
 
 `log::error!` for a failure, `log::info!` for an event worth knowing about later. The file is `~/Library/Logs/me.koki.hako/hako.log`, and it is how a problem on someone's Mac is found.
 
+- An error in it fails the checks of the built app (`checks/`), so what is to be expected is no `log::error!`.
 - Paths, counts, times and the text of errors go in. What the user typed, the content they work with and the path of a file they copied never do, and Hako's own errors do not put them in their text.
 - The home folder is written as `~`, as it has the name of the user (`src/logging/home.rs`).
 - The keys of items are recorded and stored, so a key never holds that content (`src/items.rs`).
@@ -28,15 +27,13 @@
 
 ## The databases
 
-`hako.db` and the clipboard history, `clipboard/history.db`, in `~/Library/Application Support/me.koki.hako/`. Both are opened by `src/store.rs`. A migration that has shipped is never edited: a change is a new one at the end of the list. What a part of Hako needs when it starts is read as the file is opened, so that damage found there makes a new file.
+`hako.db` and the clipboard history, `clipboard/history.db`, in `~/Library/Application Support/me.koki.hako/`. Both are opened by `src/store.rs`, and each has its own list of migrations (`src/store.rs`, `src/clipboard/history.rs`). One that has shipped is never edited: a change is a new one at the end. What a part of Hako needs when it starts is read as the file is opened, so that damage found there makes a new file. When the keychain refuses the key of the history, there is no history: no way around it.
 
 `fixtures/` has what an earlier Hako made of each. When a new version of SQLCipher cannot read one, do not make it again: that version would delete the history of everyone who updates.
 
-The key of the history is in the data protection keychain, with no way around it when that refuses: there is no history then.
-
 ## Tests
 
-Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs on a Mac alone. `check-rust.yml` runs them all there, as its first lines say. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
+Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs on a Mac alone. `check-rust.yml` runs them there, but for those that need Claude Code: CI runs these when a pull request that is ready changes `src/bots/` or `runner/`, and every morning. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
 
 ## Licenses
 
