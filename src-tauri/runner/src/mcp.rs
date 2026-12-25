@@ -4,7 +4,7 @@
 //!
 //! In here is how it is asked and answered. What the tools do is in
 //! `workers.rs`, which knows nothing of MCP, so that a command could be another
-//! way to it.
+//! way to it, and for the Bots in Hako.
 
 use std::path::PathBuf;
 
@@ -176,7 +176,7 @@ fn tools() -> Value {
     let worker = text("Its number, as in w3.");
     // Kept to what a Bot cannot do without: what else it is to know, the answers
     // and the errors say when it matters.
-    json!([
+    let mut tools = json!([
         tool(
             START,
             "Starts a worker, a Claude Code of its own, and returns at once. Its reply comes to \
@@ -232,5 +232,9 @@ fn tools() -> Value {
             }),
             &["bot"],
         ),
-    ])
+    ]);
+    // Longer than it is without this, Claude Code keeps it in a file, and the Bot sees only
+    // the start of it. This is the most that there can be.
+    tools[3]["_meta"]["anthropic/maxResultSizeChars"] = 500_000.into();
+    tools
 }

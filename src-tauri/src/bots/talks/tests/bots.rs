@@ -161,17 +161,18 @@ fn does_not_write_over_what_a_bot_did_not_see() {
         assert_eq!(did, None);
         let why = done.unwrap_err();
         assert!(why.contains("Nothing was changed"), "{why}");
-        why
     };
 
-    assert!(refused(&hako).ends_with("人が書いた"));
+    refused(&hako);
+    refused(&hako);
     assert_eq!(hako.bots.task(&id).unwrap(), "人が書いた");
-    // Now it did.
+    hako.list(&hear);
     assert!(hako.wants(&hear, new()).0.is_ok());
     // The user is in the middle of it, which its name has nothing to do with.
     hako.write_task(&id, "人が直した");
     assert!(hako.wants(&hear, update(&id, Some("b"), None)).0.is_ok());
-    assert!(refused(&hako).ends_with("人が直した"));
+    refused(&hako);
+    hako.list(&hear);
 
     // Claude knows nothing of it any more.
     let compacted = [
@@ -188,6 +189,7 @@ fn does_not_write_over_what_a_bot_did_not_see() {
     hako.log("t", "");
     hako.state(&hear, "running", "t");
     refused(&hako);
+    hako.list(&hear);
     assert!(hako.wants(&hear, new()).0.is_ok());
 }
 
@@ -209,7 +211,7 @@ fn says_why_it_did_nothing_with_a_bot() {
     }
     for gone in ["none", "../bots", "a"] {
         let why = nothing(update(gone, Some("c"), None)).unwrap_err();
-        assert!(why.contains(&id), "{why}");
+        assert!(why.contains("no Bot with this ID"), "{why}");
     }
     assert_eq!(hako.others().len(), 1);
     assert_eq!(hako.bots.task(&id).unwrap(), "b");
@@ -218,8 +220,8 @@ fn says_why_it_did_nothing_with_a_bot() {
     // While it is deleted, it is in no list, and another one can have its mark.
     let going = deleting::Going::default();
     hako.talks.lock().deleting.insert(id.clone(), going);
-    let why = nothing(update(&id, Some("c"), None)).unwrap_err();
-    assert!(!why.contains(&id), "{why}");
+    assert!(nothing(update(&id, Some("c"), None)).is_err());
+    assert_eq!(hako.list(&hear).as_array().unwrap().len(), 1);
     assert_eq!(hako.talks.free_mark().unwrap(), 1);
 }
 

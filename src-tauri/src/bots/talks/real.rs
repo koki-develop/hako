@@ -749,8 +749,12 @@ fn makes_and_changes_bots_and_shows_it_the_same_after_hako_quit() {
     // It is for Hako alone.
     assert!(!last().contains(hako_runner::META));
 
+    // All of it, also when it is long.
+    let long = |_: &mut Bot, task: &mut String| *task = "長".repeat(60_000);
+    let other = bots.make("a", 0, "").unwrap().id;
+    bots.set_up(&other, long).unwrap();
     hako.say(&uses("list_bots", &json!({})));
-    assert!(last().contains(r#"\"you\":true"#));
+    assert!(last().contains(r#"\"you\":true"#) && last().contains(&"長".repeat(60_000)));
     let changed = json!({"bot": made, "name": "調べもの", "instructions": "短く。\n厳しく。"});
     hako.say(&uses("update_bot", &changed));
     assert_eq!(bots.task(&made).unwrap(), "短く。\n厳しく。");

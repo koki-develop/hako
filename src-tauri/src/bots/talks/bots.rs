@@ -12,6 +12,12 @@ use super::{All, Bot, Row, Talks, Told, bot, row};
 
 const NO_NAME: &str = "The name is empty, or nothing in it can be seen.";
 
+/// The list is not in these two: Claude Code cuts the middle out of a long error, and the
+/// Bot would count as having seen all of it.
+const NO_BOT: &str = "There is no Bot with this ID. list_bots has them.";
+const NOT_SEEN: &str = "Nothing was changed, as its instructions are not what you last saw. \
+                        list_bots has them.";
+
 /// What the Bot is told, or why nothing was done.
 type Done = Result<String, String>;
 
@@ -103,9 +109,7 @@ impl Talks {
         }
         match self.is_there(&id) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let list = self.list_for(asker)?;
-                let why = format!("There is no Bot with this ID. These are there:\n{list}");
-                return Ok((Err(why), None));
+                return Ok((Err(NO_BOT.into()), None));
             }
             is_there => is_there?,
         }
@@ -119,14 +123,14 @@ impl Talks {
             // It writes all of it, and can have missed what the user changed.
             let is_known = task.is_empty() || seen.as_ref() == Some(task);
             match instructions {
-                Some(new) if !is_known && new != *task => return Err(task.clone()),
+                Some(new) if !is_known && new != *task => return false,
                 Some(new) => *task = new,
                 None => {}
             }
             if let Some(name) = name {
                 bot.name = name;
             }
-            Ok(())
+            true
         })?;
         let Put {
             done,
@@ -134,13 +138,8 @@ impl Talks {
             after,
             ..
         } = put;
-        if let Err(task) = done {
-            let why = format!(
-                "Nothing was changed, as its instructions are not what you last saw. \
-                 They are now:\n{task}"
-            );
-            self.lock().saw(asker, id, task);
-            return Ok((Err(why), None));
+        if !done {
+            return Ok((Err(NOT_SEEN.into()), None));
         }
         if before == after {
             return Ok((Ok("It is so already.".into()), None));
