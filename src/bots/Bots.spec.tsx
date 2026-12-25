@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { named } from "./asks";
 import type {
+  Did,
   Begin,
   Change,
   Changes,
@@ -169,7 +170,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
       queue: [],
       runs: begins,
       asking: [],
-      finished: [],
+      known: [],
     },
   });
 }
@@ -2630,9 +2631,66 @@ test("the conversation has the keyboard once a worker stops that nothing is writ
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "ワーカー" }));
 });
 
+test("a line says what the Bot and a worker said, and opens it", async () => {
+  const did = (id: string, did: Did, output = true): Item => ({
+    id,
+    at: null,
+    what: { type: "worker", worker: 1, did, output },
+  });
+  kept.a = [
+    did("s", "started"),
+    did("m", "messaged"),
+    did("d", "done"),
+    did("e", "done", false),
+    did("f", "failed"),
+    did("n", "notAllowed", false),
+  ];
+  outputs.f = { type: "text", value: "# Fatal *a* in /b/__c__/d\n  at e <f>" };
+  outputs.d = { type: "text", value: "**直しました**" };
+  outputs.s = { type: "text", value: "直して\nテストも" };
+  await start();
+  const worker = { number: 1, worker: "a/w1", title: LOGIN.title, worked: 0 };
+  news.onmessage({ bot: "a", type: "known", value: [worker] });
+  await settle();
+  const lines = () => [...document.querySelectorAll(".of-worker .line")];
+  const of = `「${LOGIN.title}」のワーカー`;
+  expect(lines().map((line) => line.textContent)).toEqual([
+    `${of}を起動しました`,
+    `${of}にメッセージを送信しました`,
+    `${of}からメッセージが届きました`,
+    `${of}からメッセージが届きました`,
+    `${of}でエラーが発生しました`,
+    `${of}が停止しました`,
+  ]);
+  // There is nothing in the others.
+  const opens = lines().map(({ tagName }) => tagName === "BUTTON");
+  expect(opens).toEqual([true, true, true, false, true, false]);
+  const red = lines().map((line) => line.closest(".failed") !== null);
+  expect(red).toEqual([false, false, false, false, true, false]);
+
+  const text = () => document.querySelector(".of-worker .answer");
+  fireEvent.click(lines()[2]);
+  await settle();
+  expect(lines()[2].getAttribute("aria-expanded")).toBe("true");
+  expect(text()!.innerHTML).toContain("<strong>直しました</strong>");
+  fireEvent.click(lines()[2]);
+  await settle();
+  expect(text()).toBeNull();
+  // Each line that the Bot wrote stays one.
+  fireEvent.click(lines()[0]);
+  await settle();
+  expect(text()!.querySelector("br")).toBeTruthy();
+  fireEvent.click(lines()[0]);
+  await settle();
+  fireEvent.click(lines()[4]);
+  await settle();
+  // It is no Markdown.
+  expect(text()!.textContent).toBe("# Fatal *a* in /b/__c__/d\n  at e <f>");
+});
+
 test("a line says that the Bot is done with a worker, and opens it", async () => {
   kept.a = [
-    { id: "f", at: null, what: { type: "finished", worker: 1 } },
+    { id: "f", at: null, what: { type: "worker", worker: 1, did: "finished", output: false } },
     answer("1", "直しました"),
   ];
   kept["a/w1"] = [answer("2", "見つけました")];
@@ -2642,15 +2700,15 @@ test("a line says that the Bot is done with a worker, and opens it", async () =>
   expect(line()).toBeNull();
   const finished = (worked: number) => ({
     bot: "a",
-    type: "finished" as const,
+    type: "known" as const,
     value: [{ number: 1, worker: "a/w1", title: LOGIN.title, worked }],
   });
   news.onmessage(finished(38_000));
   await settle();
-  expect(line()!.textContent).toBe("ログインを直す 38秒");
+  expect(line()!.textContent).toBe("「ログインを直す」のワーカーを終了しました 38秒");
   news.onmessage(finished(72_000));
   await settle();
-  expect(line()!.textContent).toBe("ログインを直す 1分");
+  expect(line()!.textContent).toBe("「ログインを直す」のワーカーを終了しました 1分");
 
   fireEvent.click(line()!);
   await settle();
@@ -2749,6 +2807,11 @@ test("has the user sign in from the line that says so, as long as that came last
   await settle();
   expect(callsOf("go_on_with_bot")).toEqual([{ id: "a" }, { id: "a" }]);
   expect(document.activeElement).toBe(box());
+  // What came of a worker since is no answer to it.
+  const done: Item["what"] = { type: "worker", worker: 1, did: "done", output: true };
+  const item: Item = { id: "w", at: null, what: done };
+  await changes({ type: "add", value: { item, before: null } });
+  expect(signIn()).toBeTruthy();
   await now({ type: "working" }, true);
   expect(signIn()).toBeNull();
   await now({ type: "idle" }, false);

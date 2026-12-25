@@ -115,8 +115,8 @@ beforeEach(() => {
     }
     if (command === "open_bot") {
       const value = { items, writing: "", compacting: null, state, queue, runs };
-      const finished = [{ number: 1, worker: "a/9", title: "調べた", worked: 1000 }];
-      tell({ bot: id, type: "opened", value: { ...value, asking, finished } });
+      const known = [{ number: 1, worker: "a/9", title: "調べた", worked: 1000 }];
+      tell({ bot: id, type: "opened", value: { ...value, asking, known } });
     }
     if (command === "setup_of_bot") {
       return { task: "", memories: [{ file: "a.md", about: "短く", text: "短く。", at: 0 }] };

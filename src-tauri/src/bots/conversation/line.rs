@@ -118,6 +118,13 @@ pub struct Status {
     pub written_at: Option<String>,
 }
 
+/// When a line was said, which one that is kept too has in another place.
+#[derive(Debug, Deserialize)]
+pub struct When {
+    pub timestamp: Option<String>,
+    pub written_at: Option<String>,
+}
+
 /// How much of the plan of the user is left.
 #[derive(Debug, Deserialize)]
 pub struct Limit {

@@ -1086,12 +1086,6 @@ button.line {
   transform: none;
 }
 
-.finished .title {
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .line .did {
   display: flex;
   flex: 0 1 auto;
@@ -1121,6 +1115,34 @@ button.line {
 
 .did > span + code {
   margin-left: 2px;
+}
+
+/* What is short is the title alone. */
+.of-worker .did {
+  gap: 0;
+}
+
+.of-worker .did > span:nth-child(2) {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.of-worker.failed .did {
+  color: var(--failed);
+}
+
+.of-worker.failed button.line:hover .did {
+  color: color-mix(in srgb, var(--failed) 75%, var(--ink));
+}
+
+.of-worker.failed .answer {
+  white-space: pre-wrap;
+}
+
+/* The room in a 「 is not the start of the text. */
+.of-worker .did > span:first-child {
+  margin-left: -6px;
 }
 
 .lines {
@@ -1168,6 +1190,11 @@ button.line {
   margin: 2px 0 10px 22px;
   overflow: hidden;
   color: var(--ink);
+}
+
+/* It is where the text around it is. */
+.steps .answer .code {
+  margin-left: 0;
 }
 
 .output p {

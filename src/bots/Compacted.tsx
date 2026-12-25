@@ -1,8 +1,6 @@
-import { useState } from "react";
-
-import { outputOfStep } from "./backend";
 import { Line } from "./Line";
 import { Markdown } from "./Markdown";
+import { useText } from "./useText";
 import { duration } from "./work";
 
 type CompactedProps = {
@@ -15,12 +13,7 @@ type CompactedProps = {
 
 // From here on, Claude knows a summary of what is above, which the line opens.
 export function Compacted({ bot, id, took, onOpened }: CompactedProps) {
-  const [summary, setSummary] = useState<string | null>(null);
-  const toggle = async () => {
-    const output = summary === null ? await outputOfStep(bot, id) : null;
-    onOpened();
-    setSummary(output?.type === "text" ? output.value : null);
-  };
+  const [summary, toggle] = useText(bot, id, onOpened);
   const long = took === null ? null : duration(took);
   return (
     <div className="steps compacted">

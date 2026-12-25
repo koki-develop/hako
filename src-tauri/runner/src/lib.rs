@@ -24,6 +24,7 @@ pub mod messages;
 mod outside;
 mod permissions;
 mod process;
+pub mod reports;
 mod runs;
 mod workers;
 pub mod worktree;
@@ -34,10 +35,11 @@ use std::thread;
 
 use conversations::Conversations;
 use keep::Keeper;
-pub use mcp::{is_tool, stops};
+pub use mcp::{Tool, is_tool, number, tool};
 use messages::{Ask, Message, Request, Start, What};
 pub use outside::{HakoBots, Over, Said};
 use process::{Output, Processes};
+pub use workers::started;
 use workers::{Look, Team};
 
 /// Takes requests, from any thread.

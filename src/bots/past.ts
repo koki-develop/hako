@@ -38,6 +38,11 @@ function didSomething(item: Item): item is Step {
 // Words, where the name of something is `code`.
 export type Words = ({ code: string } | { text: string })[];
 
+// What happened with a worker.
+export function ofWorker(title: string, says: string): Words {
+  return [{ text: "「" }, { text: title }, { text: `」のワーカー${says}` }];
+}
+
 type Verb = { and: string; done: string };
 const EDIT = { and: "を編集し", done: "を編集しました" };
 const CREATE = { and: "を作成し", done: "を作成しました" };
