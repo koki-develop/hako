@@ -82,7 +82,7 @@ select:focus-visible {
   width: 100%;
   height: 32px;
   padding: 0 9px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
 }
 
 .category[aria-current] {
@@ -127,7 +127,7 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   color: var(--link);
   cursor: pointer;
 }
@@ -164,7 +164,7 @@ select:focus-visible {
   width: 170px;
   height: 28px;
   padding: 0 6px 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, CanvasText 7%, transparent);
 }
 
@@ -211,7 +211,7 @@ select:focus-visible {
 }
 
 .group {
-  border-radius: 12px;
+  border-radius: var(--radius-frame);
   background: light-dark(#f6f6f6, #282828);
 }
 
@@ -296,7 +296,7 @@ select:focus-visible {
   box-sizing: border-box;
   width: 130px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, CanvasText 9%, transparent);
   white-space: nowrap;
   word-spacing: -2px;
@@ -352,7 +352,7 @@ select:focus-visible {
   margin: 0;
   padding: 0 24px 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   appearance: none;
   background: color-mix(in srgb, CanvasText 9%, transparent);
   color: inherit;
@@ -373,12 +373,11 @@ select:focus-visible {
   pointer-events: none;
 }
 
-/* Rounder than a hotkey, as it does something at once. */
 .push {
   flex: none;
   height: 24px;
   padding: 0 13px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
@@ -404,7 +403,7 @@ select:focus-visible {
   flex: none;
   height: 20px;
   padding: 0 9px;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, CanvasText 9%, transparent);
   color: CanvasText;
 }
@@ -420,15 +419,15 @@ select:focus-visible {
 }
 
 .app:first-child {
-  border-radius: 12px 12px 0 0;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
 }
 
 .app:last-child {
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--radius-frame) var(--radius-frame);
 }
 
 .app:only-child {
-  border-radius: 12px;
+  border-radius: var(--radius-frame);
 }
 
 .app[data-selected="true"] {
@@ -533,7 +532,7 @@ svg.app-icon rect {
   width: 36px;
   height: 16px;
   padding: 1.5px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, CanvasText 18%, transparent);
 }
 
@@ -549,7 +548,7 @@ svg.app-icon rect {
   display: block;
   width: 21px;
   height: 13px;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   background: #fff;
   box-shadow: 0 0.5px 2px rgb(0 0 0 / 25%);
   transition: transform 0.15s;
@@ -574,7 +573,7 @@ svg.app-icon rect {
   box-sizing: border-box;
   min-width: 320px;
   padding: 20px 18px 16px;
-  border-radius: 18px;
+  border-radius: var(--radius-float);
   outline: 0;
   background: light-dark(#fff, #2c2c2e);
   box-shadow:
@@ -606,7 +605,7 @@ svg.app-icon rect {
 .answers button {
   flex: 1;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
