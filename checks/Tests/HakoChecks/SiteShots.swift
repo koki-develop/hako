@@ -36,7 +36,7 @@ extension Checks {
 
                 try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
                 try await pause(.seconds(5))
-                try await TextEdit.place(CGRect(x: 800, y: 190, width: 560, height: 620))
+                try await TextEdit.place(CGRect(x: 800, y: 150, width: 560, height: 720))
                 try await pause(.seconds(1))
                 try await Keyboard.press(.down, .maskCommand)
                 try await pause(.seconds(1))
@@ -77,7 +77,6 @@ extension Checks {
 
                 try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
                 try await pause(.seconds(4))
-                try alone(name("window-preview"), of: ["プレビュー", "Preview"])
                 try await Keyboard.press(.right, [.maskControl, .maskAlternate])
                 try await pause(.seconds(1))
                 try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
@@ -103,38 +102,71 @@ extension Checks {
             try speakJapanese()
             let display = try await SharpDisplay.start()
             defer { display.terminate() }
-            try await Appearance.setMode(mode)
-            _ = try? run("/usr/bin/open", ["-a", "Calendar"])
-            try await pause(.seconds(8))
-            let script = """
-                with timeout of 15 seconds
-                tell application "Calendar"
-                    set theirs to calendar 1
-                    repeat with c in calendars
-                        if writable of c then set theirs to c
-                    end repeat
-                    set d to current date
-                    set hours of d to 0
-                    set minutes of d to 0
-                    set seconds of d to 0
-                    make new event at end of events of theirs with properties ¬
-                        {summary:"荷造り", start date:d - 3 * days + 20 * hours, end date:d - 3 * days + 21 * hours}
-                    make new event at end of events of theirs with properties ¬
-                        {summary:"ヨセミテ", start date:d + 3 * days, end date:d + 6 * days, allday event:true}
-                    try
-                        repeat with c in calendars
-                            say name of c
-                        end repeat
-                    end try
-                end tell
-                end timeout
-                """.replacing("say name of c", with: "log (name of c as text)")
-            do { say(try osascript(script)) } catch { say("no events: \(error)") }
-            try await pause(.seconds(3))
-            try shot("calendar-desk-\(mode.rawValue)")
-            try alone("window-calendar-\(mode.rawValue)", of: ["カレンダー", "Calendar"])
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                _ = try? run("/usr/bin/open", ["-a", "Calendar"])
+                try await pause(.seconds(8))
+                for (place, key) in [
+                    ("", nil), ("left", Key.left), ("right", .right), ("up", .up), ("down", .down),
+                    ("full", .enter),
+                ] {
+                    if let key { try await Keyboard.press(key, [.maskControl, .maskAlternate]) }
+                    try await pause(.seconds(2))
+                    try alone(
+                        "calendar\(place)-\(mode.rawValue)", of: ["カレンダー", "Calendar"],
+                        shadow: false)
+                }
+            }
             _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
-            try await Appearance.restore()
+        }
+
+        @Test(arguments: [MacLook.Mode.light, .dark]) func bots(_ mode: MacLook.Mode) async throws {
+            try speakJapanese()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let server = try ModelServer(saying: "はい")
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore(
+                    [
+                        """
+                        マーセド川の近くは朝がすいています。
+
+                        | 時刻 | 場所 |
+                        | --- | --- |
+                        | 7:00 | ハッピーアイルズ |
+                        | 8:30 | バーナル滝 |
+                        | 11:00 | ネバダ滝 |
+                        """,
+                        "雨具と替えの靴下を足しました。バーナル滝の手前の階段は、水しぶきで濡れます。",
+                    ],
+                    did: [], server: server,
+                    asked: ["2日目に歩く道を、時刻つきで表にして", "持ち物で足りないものは？"])
+            }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), before: start
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await Keyboard.type("bots")
+                try await pause(.seconds(1))
+                try await Keyboard.press(.enter)
+                try await pause(.seconds(40))
+                try alone(
+                    "bots-\(mode.rawValue)", of: ["Hako", "Hako Bots", "hako"], shadow: false)
+            }
         }
 
         @Test func icons() async throws {
@@ -213,7 +245,7 @@ private struct Trip {
         try run(
             "/usr/bin/sips",
             [
-                "-s", "format", "png", "-s", "dpiWidth", "230", "-s", "dpiHeight", "230",
+                "-s", "format", "png", "-s", "dpiWidth", "341", "-s", "dpiHeight", "341",
                 river.path, "--out", png.path,
             ])
         try run("/usr/bin/sips", ["-s", "format", "pdf", river.path, "--out", map.path])
@@ -224,12 +256,17 @@ private struct Trip {
             <p><b>ヨセミテ 2日目</b></p><p><br></p>
             <p>7:00 ハッピーアイルズから歩く</p>
             <p>往復 5.4マイル、登り 2,000フィート</p><p>昼はネバダ滝の上で</p><p><br></p>
-            <p>・雨具</p><p>・水 2リットル</p><p>・軽食</p><p><br></p>
+            <p>・雨具</p><p>・水 2リットル</p><p><br></p>
             """
         let source = files.temporaryDirectory.appending(path: "note.html")
         try Data(html.utf8).write(to: source)
+        let plain = files.temporaryDirectory.appending(path: "note.rtf")
+        try run("/usr/bin/textutil", ["-convert", "rtf", source.path, "-output", plain.path])
+        let rtf = String(decoding: try Data(contentsOf: plain), as: UTF8.self)
+            .replacing("\\pard", with: "\\pard\\li360\\ri360")
+        try Data(rtf.utf8).write(to: plain)
         try run(
-            "/usr/bin/textutil", ["-convert", "rtfd", source.path, "-output", note.path])
+            "/usr/bin/textutil", ["-convert", "rtfd", plain.path, "-output", note.path])
     }
 }
 
@@ -283,8 +320,8 @@ enum SharpDisplay {
                 d.queue = dispatch_get_main_queue();
                 d.name = @"Sharp";
                 d.maxPixelsWide = 2880;
-                d.maxPixelsHigh = 1800;
-                d.sizeInMillimeters = CGSizeMake(330, 206);
+                d.maxPixelsHigh = 2020;
+                d.sizeInMillimeters = CGSizeMake(330, 231);
                 d.serialNum = 1;
                 d.productID = 0x1234;
                 d.vendorID = 0x3456;
@@ -293,7 +330,7 @@ enum SharpDisplay {
                 CGVirtualDisplaySettings *s = [NSClassFromString(@"CGVirtualDisplaySettings") new];
                 s.hiDPI = 1;
                 Class M = NSClassFromString(@"CGVirtualDisplayMode");
-                s.modes = @[ [[M alloc] initWithWidth:1440 height:900 refreshRate:60] ];
+                s.modes = @[ [[M alloc] initWithWidth:1440 height:1010 refreshRate:60] ];
                 BOOL ok = [v applySettings:s];
                 CGDirectDisplayID now = v.displayID;
                 printf("applied %d, display %u, before %u\\n", ok, now, old);
@@ -348,13 +385,15 @@ enum SiteFiles {
 }
 
 /// Prints a picture of the largest window of an app, on nothing, with its shadow.
-func alone(_ name: String, of owners: [String]) throws {
+func alone(_ name: String, of owners: [String], shadow: Bool = true) throws {
     let windows = ScreenWindow.onScreen().filter { owners.contains($0.owner) && $0.layer == 0 }
     guard let window = windows.max(by: { $0.frame.width < $1.frame.width }) else {
         throw CheckFailure("no window of \(owners): \(ScreenWindow.onScreen().map(\.owner))")
     }
     let file = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
-    try run("/usr/sbin/screencapture", ["-x", "-l", "\(window.id)", file.path])
+    try run(
+        "/usr/sbin/screencapture",
+        ["-x"] + (shadow ? [] : ["-o"]) + ["-l", "\(window.id)", file.path])
     say("WINDOW \(name) \(window.frame)")
     try log(name, try Data(contentsOf: file))
 }
