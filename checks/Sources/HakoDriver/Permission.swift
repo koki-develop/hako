@@ -102,7 +102,7 @@ public enum Permission: String, CaseIterable, Sendable {
 
 /// The window with the permissions of macOS that something needs.
 public enum PermissionsWindow: OrdinaryWindow {
-    public static let title = "macOS の許可を設定"
+    public static let title = "macOS の権限を設定"
     public static let label = "permissions"
 
     public static func isWhole(_ hako: Hako) -> Bool {
@@ -145,7 +145,7 @@ public enum PermissionsWindow: OrdinaryWindow {
 public enum StepsWindow {
     public static func isShown(_ hako: Hako) -> Bool {
         ScreenWindow.onScreen().contains {
-            $0.pid == hako.pid && $0.layer > 0 && $0.title == "Hako の許可"
+            $0.pid == hako.pid && $0.layer > 0 && $0.title == "Hako の権限"
         }
     }
 }

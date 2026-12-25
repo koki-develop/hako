@@ -174,7 +174,7 @@ test("says that it needs a permission, which Rust leads to as it is chosen", asy
     "開く ↵",
     "終了",
     "強制終了",
-    "アンインストール…許可が必要",
+    "アンインストール…権限が必要",
   ]);
 
   for (let step = 0; step < 3; step++) await press({ key: "ArrowDown" });
@@ -419,6 +419,17 @@ test("offers no way to call it off once the files go", async () => {
   await changeTo({ stage: "moving" });
   expect(title()).toBe("Slack をゴミ箱に入れています…");
   expect(buttons()).toEqual(["ゴミ箱に入れる"]);
+});
+
+test("has VoiceOver say how far it is each time that changes", async () => {
+  await open();
+  expect(callsOf("announce")).toEqual([]);
+  await changeTo({ stage: "quitting" });
+  await changeTo({ stage: "asking" });
+  expect(callsOf("announce").map(({ text }) => text)).toEqual([
+    "Slack を終了しています…",
+    "Slack を終了してアンインストールしますか？",
+  ]);
 });
 
 test("offers to force an app to quit that does not", async () => {

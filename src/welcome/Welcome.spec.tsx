@@ -168,7 +168,7 @@ test("a permission that is missing has a screen before the hotkey, which can wai
   await start();
   await press("はじめる");
   await press("起動しない");
-  expect(heading()).toBe("macOS の許可を設定");
+  expect(heading()).toBe("macOS の権限を設定");
   expect(lastShown()).toEqual({ asksForHotkey: false });
   fireEvent.click(screen.getByRole("switch", { name: "コピーした内容の読み取り" }));
   expect(callsOf("press_permission")).toEqual([{ permission: "readClipboard" }]);
@@ -185,7 +185,7 @@ test("the screen stays when what is missing is given before it shows", async () 
   await press("はじめる");
   permissions = () => having(true);
   await press("起動しない");
-  expect(heading()).toBe("macOS の許可を設定");
+  expect(heading()).toBe("macOS の権限を設定");
   expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
   await pressEnter();
   expect(heading()).toBe("ホットキーで Hako を開く");
@@ -211,7 +211,7 @@ test("each screen but the first leads back to the one before it", async () => {
   expect(lastShown()).toEqual({ asksForHotkey: true });
 
   await press("戻る");
-  expect(heading()).toBe("macOS の許可を設定");
+  expect(heading()).toBe("macOS の権限を設定");
   expect(document.activeElement).toBe(screen.getByRole("heading"));
   expect(lastShown()).toEqual({ asksForHotkey: false });
   await press("戻る");
@@ -237,27 +237,27 @@ test("the bar has a part for each screen after the first", async () => {
   await start();
   expect(progress()).toBeNull();
   await press("はじめる");
-  expect(progress()).toEqual(["3つ中1つ目", "now", "left", "left"]);
+  expect(progress()).toEqual(["ステップ 1 / 3", "now", "left", "left"]);
   await press("起動しない");
   permissions = () => having(true);
   await new Promise((resolve) => setTimeout(resolve, 600));
   await settle();
-  expect(progress()).toEqual(["3つ中2つ目", "done", "now", "left"]);
+  expect(progress()).toEqual(["ステップ 2 / 3", "done", "now", "left"]);
   await press("次へ");
-  expect(progress()).toEqual(["3つ中3つ目", "done", "done", "now"]);
+  expect(progress()).toEqual(["ステップ 3 / 3", "done", "done", "now"]);
   await press("ホットキーを変更");
-  expect(progress()).toEqual(["3つ中3つ目", "done", "done", "now"]);
+  expect(progress()).toEqual(["ステップ 3 / 3", "done", "done", "now"]);
   expect(screen.queryByRole("button", { name: "戻る" })).toBeNull();
   await press("キャンセル");
   await press("戻る");
-  expect(progress()).toEqual(["3つ中2つ目", "done", "now", "left"]);
+  expect(progress()).toEqual(["ステップ 2 / 3", "done", "now", "left"]);
 });
 
 test("with every permission given the bar has two parts, which are done at the end", async () => {
   await goToHotkey();
-  expect(progress()).toEqual(["2つ中2つ目", "done", "now"]);
+  expect(progress()).toEqual(["ステップ 2 / 2", "done", "now"]);
   await act(() => emit("welcome-finish"));
-  expect(progress()).toEqual(["2つ中2つ目", "done", "done"]);
+  expect(progress()).toEqual(["ステップ 2 / 2", "done", "done"]);
   expect(document.querySelector(".back")?.closest("[inert]")).not.toBeNull();
 });
 

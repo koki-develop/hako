@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { ignoreRightClicks } from "./rightClick";
 import { recordUncaught } from "./uncaught";
 
+import "./radius.css";
+
 // Starts the page of a window, with what no page goes without.
 export function start(page: ReactNode) {
   // Before the first render, so that a failure in it is recorded too.

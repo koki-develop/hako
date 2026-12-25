@@ -108,7 +108,7 @@ impl Trouble {
 
     pub fn no_conversation(why: String) -> Trouble {
         Trouble {
-            says: "会話の記録を読めませんでした。",
+            says: "会話の履歴を読み込めませんでした。",
             why: said(why),
             goes_on: AGAIN,
             ..Trouble::default()
@@ -118,7 +118,7 @@ impl Trouble {
     /// A worker cannot go on, as the folder that it worked in is gone.
     pub fn no_folder() -> Trouble {
         Trouble {
-            says: "作業フォルダがないため再開できません。",
+            says: "作業フォルダが見つからないため再開できません。",
             ..Trouble::default()
         }
     }
@@ -126,7 +126,7 @@ impl Trouble {
     /// Nor without what Claude Code kept of it, which it deletes after a month.
     pub fn no_log() -> Trouble {
         Trouble {
-            says: "会話の記録がないため再開できません。",
+            says: "会話の履歴が見つからないため再開できません。",
             ..Trouble::default()
         }
     }

@@ -12,7 +12,7 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-control);
   color: var(--ink);
 }
 
@@ -39,7 +39,7 @@
 .steps > * {
   flex: 1;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--rule);
   transition: background 0.24s;
 }
@@ -137,7 +137,7 @@
 
 .any-modifier .hole {
   height: auto;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
 }
 
 .sign {
@@ -158,7 +158,7 @@
 .caret {
   width: 2px;
   height: 30px;
-  border-radius: 1px;
+  border-radius: var(--radius-pill);
   background: var(--ink);
   animation: blink 1.06s step-end infinite;
 }

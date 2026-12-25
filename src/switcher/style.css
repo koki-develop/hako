@@ -20,7 +20,7 @@ body,
   height: 100%;
   overflow: hidden;
   /* That of the glass, in `tauri.conf.json`: a row cut at an edge stays within it. */
-  border-radius: 22px;
+  border-radius: var(--radius-window);
 }
 
 .rows {
@@ -33,7 +33,7 @@ body,
   position: absolute;
   box-sizing: border-box;
   padding: 10px 10px 0;
-  border-radius: 12px;
+  border-radius: var(--radius-frame);
   color: CanvasText;
   cursor: default;
 }
@@ -64,7 +64,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, CanvasText 8%, transparent);
   filter: none;
 }
