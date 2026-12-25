@@ -96,6 +96,7 @@ func withTidyDesktop(_ body: () async throws -> Void) async throws {
     tidyDesktop()
     defer { tidyDesktop() }
     do {
+        try await Desktop.waitBare()
         try await body()
     } catch {
         say("FAILED: \(error)")

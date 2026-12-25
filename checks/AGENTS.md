@@ -34,6 +34,8 @@ gh api repos/koki-develop/hako/actions/workflows/check-named.yml/dispatches \
 
 - A test starts Hako afresh through `withHako`, or goes through `withTidyDesktop` when it does without a running Hako, and does not depend on another test: the jobs of CI share the tests out among them. A new one needs no entry in `times.json`. It has 3 minutes at most.
 - An error in the record fails a test with `withHako`. One that the test brings about goes in `hako.expectedErrors`, and the few that are the Mac's own are in `errorsOfTheMac` (`Hako.swift`).
+- A window that a test leaves open fails the next one at its start, with the name of its app. `tidyDesktop` quits TextEdit, System Settings and the browser, and a test closes what else it opens.
+- To tell whether an app runs, look for its processes with pgrep (`Tool.swift`), not with `NSRunningApplication`, whose list grows old in a process that polls.
 - What a test changes of how the Mac looks is put back at its end and at the start of the next, as `Appearance` and `InputSource` do.
 - Wait for what is expected with `wait`, and check that something stays as it is with `holds` (`Check.swift`). The next key comes 0.15 seconds after, so wait for all that it needs, such as the app it goes to being in front.
 - What macOS, not Hako, fails at now and then goes through `allowing`, which tries it again and says so in the log. What Hako fails at never does.

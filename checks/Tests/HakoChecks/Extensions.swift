@@ -81,7 +81,9 @@ extension Checks {
                 try await search("wordthree", hako)
                 try await Keyboard.press(.enter)
                 try await Launcher.waitHidden(hako, "opening a page hides the launcher")
-                try await wait(for: "the browser is in front", in: hako) { Browser.isInFront() }
+                try await wait(for: "the browser is in front", in: hako) {
+                    try Browser.isInFront()
+                }
                 try await Record.wait(
                     for: "the record says that a page opened", in: hako,
                     lines: "opened a page of the extension \(TestExtension.name)")

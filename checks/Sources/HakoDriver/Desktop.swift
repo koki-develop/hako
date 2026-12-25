@@ -106,12 +106,7 @@ public enum Desktop {
     /// is gone: asked to open something while it quits, an app takes it along.
     /// An AppleScript that quits the app if it is running starts one that is not.
     static func quit(_ identifier: String) throws {
-        let appKit = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-            .map(\.processIdentifier)
-        let running = processes(of: identifier)
-        say(
-            "PROBE\(!running.isEmpty && appKit.isEmpty ? " MISSED" : "") quit \(identifier): AppKit \(appKit), pgrep \(running)"
-        )
+        let running = try processes(of: identifier)
         guard !running.isEmpty else { return }
         try osascript("tell application id \"\(identifier)\" to quit")
         let end = Date().addingTimeInterval(10)
@@ -121,28 +116,27 @@ public enum Desktop {
         }
     }
 
-    /// The processes of the app with the bundle identifier. AppKit tells this process
-    /// only what it knew when its run loop last turned, and may leave out an app that
-    /// has been there for long, so a new process asks.
-    static func processes(of identifier: String) -> [pid_t] {
+    /// The processes of the app with the bundle identifier.
+    static func processes(of identifier: String) throws -> [pid_t] {
         guard
             let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
             let program = Bundle(url: app)?.executableURL?.lastPathComponent
-        else { return [] }
+        else { throw CheckFailure("macOS has no app \(identifier)") }
         // From the name of the app on: macOS may run it from another path than it says.
         let path = NSRegularExpression.escapedPattern(
             for: "/\(app.lastPathComponent)/Contents/MacOS/\(program)")
-        // pgrep fails when it finds none.
-        let found = (try? run("/usr/bin/pgrep", ["-f", "\(path)( |$)"])) ?? ""
-        return found.split(separator: "\n").compactMap { pid_t($0) }
+        return try HakoDriver.processes(matching: "\(path)( |$)").map(\.pid)
     }
 
-    /// Waits until no app has a window on the screen, as one left there is behind those
-    /// of Hako, in its films, and in the list of windows.
+    /// Waits until no app has a window on the screen. One left there by the check
+    /// before is behind those of Hako, in its films and in the list of windows, and
+    /// looks like a fault of Hako.
     public static func waitBare() async throws {
-        func left() -> [ScreenWindow] { ScreenWindow.onScreen().filter { $0.layer == 0 } }
+        func left() -> [ScreenWindow] {
+            ScreenWindow.onScreen().filter { $0.layer == 0 && $0.alpha > 0 }
+        }
         try await wait(
-            for: "no window is left on the desktop",
+            for: "no window is left on the desktop", timeout: .seconds(10),
             seen: left().map { "\($0.owner) has \"\($0.title)\" at \($0.frame)" }
                 .joined(separator: ", ")
         ) { left().isEmpty }

@@ -86,27 +86,18 @@ public final class Hako {
             return try await opened(standardError)
         case .launchd:
             try OldLoginItem.start(arguments)
-            var started: pid_t?
-            try await wait(for: "launchd starts Hako") {
-                started = try apps().first
-                return started != nil
-            }
-            guard let pid = started else { throw CheckFailure("Hako has no process") }
-            return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
+            return try await opened(standardError)
         }
     }
 
-    /// The Hako macOS was asked to open, once it runs.
+    /// The Hako macOS was asked to start, once it runs.
     private static func opened(_ standardError: URL) async throws -> Hako {
-        let identifier = try HakoApp.identifier()
-        var opened: NSRunningApplication?
+        var opened: pid_t?
         try await wait(for: "Hako runs once it is opened") {
-            opened =
-                NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-                .first { !$0.isTerminated }
+            opened = try apps().first
             return opened != nil
         }
-        guard let pid = opened?.processIdentifier else {
+        guard let pid = opened else {
             throw CheckFailure("Hako was opened and has no process")
         }
         return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
@@ -145,12 +136,7 @@ public final class Hako {
     /// The processes that run the app under check, each with its arguments.
     private static func processes() throws -> [(pid: pid_t, command: Substring)] {
         let path = NSRegularExpression.escapedPattern(for: try HakoApp.executable().path)
-        // pgrep fails when it finds none.
-        let found = (try? run("/usr/bin/pgrep", ["-lf", "^\(path)"])) ?? ""
-        return found.split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: " ", maxSplits: 1)
-            return pid_t(parts[0]).map { ($0, parts.last ?? "") }
-        }
+        return try HakoDriver.processes(matching: "^\(path)")
     }
 
     /// Kills whatever runs the app under check, so that the app can be put there

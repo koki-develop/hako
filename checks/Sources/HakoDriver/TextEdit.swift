@@ -55,7 +55,7 @@ public enum TextEdit {
             for: "TextEdit is in front", in: hako,
             seen: "in front: \((try? Desktop.frontmostApp()) ?? "?")"
         ) {
-            guard isOnScreen(), let pid = process() else { return false }
+            guard isOnScreen(), let pid = try process() else { return false }
             return (try? Desktop.isInFront(pid)) == true
         }
     }
@@ -70,8 +70,8 @@ public enum TextEdit {
     }
 
     /// The process of TextEdit, or nil while it does not run.
-    public static func process() -> pid_t? {
-        Desktop.processes(of: identifier).first
+    public static func process() throws -> pid_t? {
+        try Desktop.processes(of: identifier).first
     }
 
     public static func quit() throws {
@@ -127,7 +127,7 @@ public enum TextEdit {
     }
 
     private static func app() -> AXUIElement? {
-        process().map(AXUIElementCreateApplication)
+        (try? process()).map(AXUIElementCreateApplication)
     }
 
     private static func window() throws -> AXUIElement {

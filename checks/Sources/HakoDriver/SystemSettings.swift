@@ -246,7 +246,7 @@ public enum SystemSettings {
 
     /// The process of System Settings, while it runs.
     private static func process() -> pid_t? {
-        Desktop.processes(of: identifier).first
+        (try? Desktop.processes(of: identifier))?.first
     }
 
     private static func isIconStyleHeading(_ element: AXUIElement) -> Bool {

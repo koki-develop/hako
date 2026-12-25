@@ -3,8 +3,11 @@ import AppKit
 /// The browser macOS opens a web page in.
 public enum Browser {
     /// Whether it is running, and in front of the other apps.
-    public static func isInFront() -> Bool {
-        processes().contains { (try? Desktop.isInFront($0)) == true }
+    public static func isInFront() throws -> Bool {
+        guard let identifier = identifier() else { return false }
+        return try Desktop.processes(of: identifier).contains {
+            (try? Desktop.isInFront($0)) == true
+        }
     }
 
     /// Opens the page in it, and waits until the page has the keyboard, which it
@@ -15,7 +18,7 @@ public enum Browser {
         try Data(html.utf8).write(to: file)
         try open(file)
         try await wait(for: "the page in the browser has the keyboard") {
-            isInFront() && ScreenWindow.onScreen().contains { $0.title == title }
+            try isInFront() && ScreenWindow.onScreen().contains { $0.title == title }
         }
     }
 
@@ -29,7 +32,7 @@ public enum Browser {
         try await wait(for: "the browser shows the image") {
             // The size of the image is in the title as well.
             window = ScreenWindow.onScreen().first { $0.title.hasPrefix(name) }
-            return isInFront() && window != nil
+            return try isInFront() && window != nil
         }
         if let frame = window?.frame {
             try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
@@ -48,10 +51,6 @@ public enum Browser {
     public static func quit() throws {
         guard let identifier = identifier() else { return }
         try Desktop.quit(identifier)
-    }
-
-    private static func processes() -> [pid_t] {
-        identifier().map(Desktop.processes(of:)) ?? []
     }
 
     private static func identifier() -> String? {

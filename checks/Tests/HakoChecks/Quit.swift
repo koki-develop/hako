@@ -168,7 +168,8 @@ func openActions(
 
 private func waitGone(_ hako: Hako, _ what: String) async throws {
     try await Launcher.waitHidden(hako, "choosing an action hides the launcher")
-    try await wait(for: what, in: hako, seen: "TextEdit runs as \(TextEdit.process() ?? 0)") {
-        TextEdit.process() == nil
+    try await wait(for: what, in: hako, seen: "TextEdit runs as \((try? TextEdit.process()) ?? 0)")
+    {
+        try TextEdit.process() == nil
     }
 }

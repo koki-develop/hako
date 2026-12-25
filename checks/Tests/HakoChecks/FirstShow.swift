@@ -34,20 +34,6 @@ extension Checks {
                 }
             }
         }
-
-        @Test("PROBE a window that was left stops the check")
-        func probeLeft() async throws {
-            let app = try WindowsApp([.red])
-            defer { app.quit() }
-            try await wait(for: "the window is there") {
-                ScreenWindow.onScreen().contains { $0.title == "red-window" }
-            }
-            do {
-                try await withHako(["--login"]) { _ in say("PROBE GUARD did not stop it") }
-            } catch {
-                say("PROBE GUARD: \(error)")
-            }
-        }
     }
 }
 
