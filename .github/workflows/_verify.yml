@@ -30,7 +30,11 @@ on:
         type: boolean
         default: true
       check-app:
-        description: Check the app that is built, and not only build and sign it
+        description: Check the app that is built by driving it, and run the Rust tests
+        type: boolean
+        default: true
+      check-package:
+        description: Check the disk image that is built, and that an old Hako updates to it
         type: boolean
         default: true
       caches:
@@ -77,6 +81,7 @@ jobs:
       - run: .github/scripts/check-agents.sh
       - run: .github/scripts/check-delete-stale-branches.sh
       - run: .github/scripts/check-passed-in-pull-request.sh
+      - run: .github/scripts/check-passed-before-release.sh
       - run: .github/scripts/check-casks-table.sh
       - run: .github/scripts/check-macos-plan.sh
       - run: .github/scripts/check-main-ci.sh
@@ -144,7 +149,7 @@ jobs:
     uses: $/.github/workflows/_app.yml
     with:
       notarize: ${{ inputs.notarize }}
-      old: ${{ inputs.check-app || inputs.caches }}
+      old: ${{ inputs.check-package || inputs.caches }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -155,8 +160,9 @@ jobs:
   # checks of the app, which compile only on macOS. They are built once, before
   # there is an app to check with them, for the Macs that check it. The version
   # of Xcode they are built with is pinned, as macos-latest moves to new ones.
+  # check-update needs the Swift checks even when the Rust tests are not to run.
   test:
-    if: inputs.macos && (inputs.check-app || inputs.caches)
+    if: inputs.macos && (inputs.check-app || inputs.check-package || inputs.caches)
     permissions:
       contents: read
     runs-on: macos-latest
@@ -165,13 +171,14 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: swift build --package-path checks -c release --build-tests
+      - if: inputs.check-app || inputs.check-package
+        run: swift build --package-path checks -c release --build-tests
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      - if: inputs.check-app
+      - if: inputs.check-app || inputs.check-package
         run: tar -czf hako-checks.tar.gz -C checks .build
       - uses: actions/upload-artifact@v7.0.2
-        if: inputs.check-app
+        if: inputs.check-app || inputs.check-package
         with:
           name: hako-checks
           path: hako-checks.tar.gz
@@ -183,10 +190,14 @@ jobs:
           # As long as the jobs of a run can be run again.
           retention-days: 30
       - uses: $/.github/actions/setup
+        if: inputs.check-app || inputs.caches
       - uses: $/.github/actions/rust-cache
-      - run: cargo clippy --all-targets -- -D warnings
+        if: inputs.check-app || inputs.caches
+      - if: inputs.check-app || inputs.caches
+        run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
-      - run: cargo test
+      - if: inputs.check-app || inputs.caches
+        run: cargo test
         working-directory: src-tauri
       - if: inputs.claude-code
         run: cargo test bots::claude_code -- --ignored
@@ -207,7 +218,7 @@ jobs:
   # What the app and the disk image are: how they are signed (and notarized,
   # when they were), what the app holds, and the cask that installs it.
   package:
-    if: inputs.check-app
+    if: inputs.check-package
     needs: app
     permissions:
       contents: read
@@ -289,7 +300,7 @@ jobs:
   # would carry, and checks what it does when that fails.
   check-update:
     # It waits for test as check does, for what it builds.
-    if: ${{ !cancelled() && inputs.check-app && needs.app.result == 'success' }}
+    if: ${{ !cancelled() && inputs.check-package && needs.app.result == 'success' }}
     needs: [app, test]
     permissions:
       contents: read

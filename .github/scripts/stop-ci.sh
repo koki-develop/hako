@@ -14,7 +14,8 @@
 # runs in a group, so with two merges in a row the older could stop the newer.
 #
 # same: the run of <commit> itself, for release.yml to call once it has a
-# release to make, as it then runs the same checks on the same commit.
+# release to make, as it then runs the same checks on the same commit, or knows
+# that what is in it passed already (passed-before-release.sh).
 #
 # A run that is saving a cache is stopped only once it has. Stopped halfway, it
 # leaves the key of the cache taken with nothing under it, and the runs after it

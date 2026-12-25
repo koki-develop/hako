@@ -52,7 +52,7 @@ jobs:
   # Puts the status "mac" on the pull request of the next release, as report in
   # ci.yml does on others. CI does not run on that one unless someone approves
   # it, as the token of a workflow opens it. It changes the version and the
-  # changelog alone, and the jobs below check the release in full. It is done
+  # changelog alone, and the jobs below check what is released. It is done
   # only when release-please has just made the commit, so that none added to it
   # later gets the status, and in a job of its own, so that no release stops when
   # it fails.
@@ -68,12 +68,46 @@ jobs:
       - run: |
           head="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq .head.sha)"
           gh api "repos/$GITHUB_REPOSITORY/statuses/$head" -f state=success -f context=mac \
-            -f description="Checked when it is released" --jq '"\(.context): \(.state)"'
+            -f description="Only the version and the changelog change" --jq '"\(.context): \(.state)"'
         env:
           GH_TOKEN: ${{ github.token }}
           PULL: ${{ needs.release-please.outputs.pull }}
 
-  # Stops the run of CI on the same commit, as verify checks all that it would.
+  # Whether what is released passed already, so that verify leaves out the checks
+  # that drive the app and the Rust tests. The build is new even so: the version
+  # is in it, and it is notarized. A job of its own, as the one above can write to
+  # the repository. Running the failed jobs again keeps what it said.
+  decide:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+      actions: read # for the runs of the pull request and of the morning
+      pull-requests: read # for the one a commit was merged from
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+      caches-made: ${{ steps.caches.outputs.made }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          # All of main, as documents can come between the code and the release.
+          fetch-depth: 0
+      - id: passed
+        run: |
+          if .github/scripts/passed-before-release.sh "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "passed=true" >>"$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # Nothing else makes them for this commit, as its CI is stopped.
+      - id: caches
+        uses: $/.github/actions/rust-caches-made
+
+  # Stops the run of CI on the same commit, as verify checks all that it would, or
+  # all that decide does not find to have passed.
   # Only now is it known that verify runs: when release-please fails or makes no
   # release, CI goes on and checks the commit. verify checks the app once Apple
   # has notarized it: when that fails, this run fails and nothing is published,
@@ -96,16 +130,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   # The checks of CI, on the commit release-please released, with the app and
-  # the disk image notarized: what goes in the release is built here. Every job
-  # below runs for a release alone.
+  # the disk image notarized: what goes in the release is built here. The Rust
+  # tests and the checks that drive the app are left out when the code passed
+  # already. Every job below runs for a release alone.
   verify:
-    needs: release-please
+    needs: [release-please, decide]
     if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: read
     uses: $/.github/workflows/_verify.yml
     with:
       notarize: true
+      check-app: ${{ needs.decide.outputs.passed != 'true' }}
+      caches: ${{ needs.decide.outputs.passed != 'true' || needs.decide.outputs.caches-made != 'true' }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
