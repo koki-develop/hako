@@ -118,6 +118,11 @@ public enum Desktop {
         say(
             "PROBE\(miss ? " MISSED" : "") quit \(name): AppKit \(listed), pgrep \(real),"
                 + " windows \(windows), main thread \(Thread.isMainThread)")
+        if miss {
+            Thread.sleep(forTimeInterval: 0.5)
+            let later = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            say("PROBE half a second later AppKit \(later.map(\.processIdentifier))")
+        }
         guard !running.isEmpty else { return }
         try osascript("tell application id \"\(identifier)\" to quit")
         let end = Date().addingTimeInterval(10)

@@ -34,6 +34,44 @@ extension Checks {
                 }
             }
         }
+
+        // PROBE: the same films with a document of TextEdit left open.
+        @Test("PROBE the launcher over a document that was left")
+        func probeLauncher() async throws {
+            try await withHako(
+                ["--login"], look: Self.look,
+                before: leaveADocument
+            ) { hako in
+                try await Record.wait(
+                    for: "the page draws out of sight after a start at login", in: hako,
+                    lines: "the launcher's page has drawn")
+                let looks = try await ShowLook.film { _ in
+                    try await pause(.seconds(1))
+                    try await Keyboard.optionSpace()
+                    try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                    return try await settled(hako)
+                }
+                say("PROBE LEFT launcher: \(FirstShowVerdict(looks).failure() ?? "whole")")
+                say("PROBE LEFT TextEdit at \((try? TextEdit.frame()) ?? .null)")
+            }
+        }
+
+        @Test("PROBE the settings over a document that was left")
+        func probeSettings() async throws {
+            try await withHako(
+                ["--login"] + japanese, look: Self.look,
+                before: leaveADocument
+            ) { hako in
+                try await Record.waitStarted(hako)
+                let looks = try await ShowLook.film { _ in
+                    try await WayIn.menuBar.open(hako)
+                    try await pause(.seconds(2), while: "the settings settle")
+                    return try SettingsWindow.frame(of: hako)
+                }
+                let verdict = FirstShowVerdict(looks, still: true)
+                say("PROBE LEFT settings: \(verdict.failure(of: "the settings") ?? "whole")")
+            }
+        }
     }
 }
 
@@ -85,3 +123,7 @@ private func checkDrawn(_ hako: Hako) async throws {
 }
 
 private let letGo = "the page of launcher is no longer kept running"
+
+private func leaveADocument() async throws {
+    try await TextEdit.typeInEmptyDocument("1")
+}
