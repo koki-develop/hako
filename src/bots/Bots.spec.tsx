@@ -2645,7 +2645,7 @@ test("a line says what the Bot and a worker said, and opens it", async () => {
     did("f", "failed"),
     did("n", "notAllowed", false),
   ];
-  outputs.f = { type: "text", value: "API Error: 500\nInternal server error" };
+  outputs.f = { type: "text", value: "# Fatal *a* in /b/__c__/d\n  at e <f>" };
   outputs.d = { type: "text", value: "**直しました**" };
   outputs.s = { type: "text", value: "直して\nテストも" };
   await start();
@@ -2684,8 +2684,8 @@ test("a line says what the Bot and a worker said, and opens it", async () => {
   await settle();
   fireEvent.click(lines()[4]);
   await settle();
-  expect(text()!.textContent).toContain("API Error: 500");
-  expect(text()!.querySelector("br")).toBeTruthy();
+  // It is no Markdown.
+  expect(text()!.textContent).toBe("# Fatal *a* in /b/__c__/d\n  at e <f>");
 });
 
 test("a line says that the Bot is done with a worker, and opens it", async () => {

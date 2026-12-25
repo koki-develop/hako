@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 
-import type { Change, Item, News, Runs } from "./backend";
-import { type Talk, told, withEarlier } from "./talk";
+import type { Change, Did, Item, News, Runs } from "./backend";
+import { lastItem, type Talk, told, withEarlier } from "./talk";
 
 const item = (id: string, text = id): Item => ({
   id,
@@ -89,4 +89,18 @@ test("puts what came earlier above, unless something else is open by then", () =
   expect(withEarlier(more, "a", "0", [])?.whole).toBe(true);
   expect(withEarlier(talk, "b", "1", [item("0")])).toBe(talk);
   expect(withEarlier(more, "a", "1", [item("0")])).toBe(more);
+});
+
+test("only what came from a worker does not count as the last thing", () => {
+  const did = (did: Did): Item => ({
+    id: did,
+    at: null,
+    what: { type: "worker", worker: 1, did, output: false },
+  });
+  const last = (...items: Item[]) => lastItem(items)?.id;
+  const others = [did("done"), did("failed"), did("notAllowed")];
+  for (const item of [did("started"), did("messaged"), did("finished")]) {
+    expect(last(did("done"), item, ...others)).toBe(item.id);
+  }
+  expect(last(...others)).toBeUndefined();
 });

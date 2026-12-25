@@ -1132,6 +1132,14 @@ button.line {
   color: var(--failed);
 }
 
+.of-worker.failed button.line:hover .did {
+  color: color-mix(in srgb, var(--failed) 75%, var(--ink));
+}
+
+.of-worker.failed .answer {
+  white-space: pre-wrap;
+}
+
 /* The room in a 「 is not the start of the text. */
 .of-worker .did > span:first-child {
   margin-left: -6px;

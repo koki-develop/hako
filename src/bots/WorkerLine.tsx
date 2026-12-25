@@ -40,8 +40,12 @@ export function WorkerLine({ bot, id, title, did, output, onOpened }: WorkerLine
       />
       {text !== null && (
         <div className="answer plan">
-          {/* What the Bot says is written as a message is, and an error as lines. */}
-          <Markdown text={text} lines={did !== "done"} />
+          {did === "failed" ? (
+            <p>{text}</p>
+          ) : (
+            // What the Bot says is written as a message is.
+            <Markdown text={text} lines={did !== "done"} />
+          )}
         </div>
       )}
     </div>
