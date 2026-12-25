@@ -31,6 +31,7 @@ type WorkersProps = {
 };
 
 export function Workers({ name, workers, open, onOpen }: WorkersProps) {
+  if (workers.length === 0) return <p className="no-workers">ワーカーはありません</p>;
   return (
     <ul className="workers" aria-label={`${named(name)}のワーカー`}>
       {workers.map(({ id, title, runs }) => (
