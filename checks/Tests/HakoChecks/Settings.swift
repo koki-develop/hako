@@ -92,6 +92,16 @@ extension Checks {
     /// The window of the settings: opening it, what it does with the keys, the
     /// switch for starting Hako at login, and how it looks.
     @Suite struct Settings {
+        /// What the record has of a click on the item in the menu bar, up to the window
+        /// it shows. The first line that is missing tells where such a click was lost.
+        private static let fromTheMenuBar = [
+            "macOS runs the item chosen in a menu",
+            "an item of a menu was chosen: settings",
+            "the window of settings is asked for",
+            "made the window of settings",
+            "showed the window of settings",
+        ]
+
         @Test(
             "every way in shows the settings, and Command+W closes them", arguments: WayIn.allCases)
         func opens(_ way: WayIn) async throws {
@@ -103,6 +113,12 @@ extension Checks {
                     abs(frame.midX - display.midX) <= 1 && abs(frame.midY - display.midY) <= 1,
                     "the settings, at \(frame), are in the middle of the display, \(display)")
                 try await wait(for: "Hako is in the Dock", in: hako) { isInDock() }
+                if way == .menuBar {
+                    for line in Self.fromTheMenuBar {
+                        try await Record.wait(
+                            for: "the record says \(line)", in: hako, lines: line)
+                    }
+                }
                 try await holds(
                     "the settings stay, without the launcher", in: hako, for: .seconds(1)
                 ) {

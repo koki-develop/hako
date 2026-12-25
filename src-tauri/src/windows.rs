@@ -47,6 +47,7 @@ pub struct State {
 /// sight would count as open: opening Hako again would bring that forward and
 /// not show the launcher.
 pub fn open(app: &AppHandle, label: &str) -> bool {
+    log::info!("the window of {label} is asked for");
     launcher::hide(app);
     // The lock is let go before a window is touched, which can come back here.
     let ask = with_opening(app, label, Opening::ask);
@@ -90,6 +91,7 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
         with_opening(app, label, Opening::closed);
         return false;
     }
+    log::info!("made the window of {label}");
     let handle = app.clone();
     let label = label.to_owned();
     std::thread::spawn(move || {
