@@ -855,7 +855,7 @@ fn runs_with_what_the_settings_say_unless_something_was_chosen() {
     for settings in [
         json!({}),
         json!({"model": "opus", "effortLevel": "low"}),
-        json!({"model": "opus", "modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}),
+        json!({"model": "opus", "modelSettings": {"claude-opus-5-6": {"effortLevel": "low"}}}),
         json!({"model": "opus", "env": {"ANTHROPIC_MODEL": "haiku"}}),
         json!({"env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"}}),
     ] {
@@ -864,6 +864,10 @@ fn runs_with_what_the_settings_say_unless_something_was_chosen() {
         let (start, asked) = real(&host, Session::New(ID.into()));
         host.ask(Ask::Start(start));
         let expected = runs(&host);
+        // The model that is `opus` changes with Claude Code.
+        if settings["modelSettings"].is_object() {
+            assert_eq!(expected.1.as_deref(), Some("low"), "{settings}");
+        }
         host.say(A, "one");
         host.line_with(r#""state":"idle""#);
         assert_eq!(asked_as(&asked, "one"), expected, "{settings}");
