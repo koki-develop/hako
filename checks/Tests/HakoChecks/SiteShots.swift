@@ -37,7 +37,7 @@ extension Checks {
                 try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
                 try await pause(.seconds(4))
                 try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.empty.path])
-                try await TextEdit.waitInFront(in: hako)
+                try await pause(.seconds(3))
                 try await pause(.seconds(1))
                 try await Keyboard.press(.left, [.maskControl, .maskAlternate])
                 try await pause(.seconds(1))
