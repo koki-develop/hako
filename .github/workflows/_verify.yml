@@ -37,6 +37,10 @@ on:
         description: Check the disk image that is built, and that an old Hako updates to it
         type: boolean
         default: true
+      update-checks:
+        description: The names of the checks of the update to run, with spaces between, or none to run them all
+        type: string
+        default: ""
       caches:
         description: Run every job that keeps a cache, even when the app is not checked
         type: boolean
@@ -78,6 +82,8 @@ jobs:
       - run: .github/scripts/check-named-checks.sh
       - run: .github/scripts/check-find-app.sh
       - run: .github/scripts/check-update-settings.sh
+      - run: .github/scripts/check-update-names.sh
+      - run: .github/scripts/check-bundle-again.sh
       - run: .github/scripts/check-agents.sh
       - run: .github/scripts/check-delete-stale-branches.sh
       - run: .github/scripts/check-passed-in-pull-request.sh
@@ -326,9 +332,12 @@ jobs:
           path: built
       - uses: $/.github/actions/setup
       - name: Check that an old Hako updates itself to this one
-        run: .github/scripts/check-update.sh old/*.dmg old/update.key update/*.app.tar.gz
+        run: |
+          read -ra names <<<"$UPDATE_CHECKS"
+          .github/scripts/check-update.sh old/*.dmg old/update.key update/*.app.tar.gz ${names[@]+"${names[@]}"}
         timeout-minutes: 20
         env:
+          UPDATE_CHECKS: ${{ inputs.update-checks }}
           HAKO_CHECKS_BUILT: built/hako-checks.tar.gz
       # What the screen and Hako looked like when a check failed.
       - uses: actions/upload-artifact@v7.0.2

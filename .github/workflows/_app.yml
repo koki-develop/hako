@@ -54,7 +54,8 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - uses: $/.github/actions/rust-cache
-      - run: bun run tauri build --no-sign
+      - run: bun run tauri build --no-sign --no-bundle
+      - run: .github/scripts/bundle.sh
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: hako-unsigned
@@ -87,7 +88,8 @@ jobs:
           mkdir old
           bun run tauri signer generate --ci -w old/update.key >/dev/null
           key="$(jq -n --rawfile key old/update.key.pub '{plugins: {updater: {pubkey: $key}}}')"
-          bun run tauri build --no-sign --config checks/old-hako.json --config "$key"
+          bun run tauri build --no-sign --no-bundle --config checks/old-hako.json --config "$key"
+          .github/scripts/bundle.sh --config checks/old-hako.json --config "$key"
           mv src-tauri/target/release/bundle/dmg/*.dmg old/
       - uses: actions/upload-artifact@v7.0.2
         with:

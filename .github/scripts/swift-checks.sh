@@ -60,10 +60,20 @@ list_tests() {
   LC_ALL=C sort <<<"$list" | sed '/^$/d'
 }
 
-# The tests that update Hako, which check-update.sh runs, and all the others.
+# The tests that update Hako, which check-update.sh runs: all of them, or those
+# named, as in: list_update_tests byItself
 list_update_tests() {
-  list_tests | grep /Update/
+  local tests name
+  tests="$(list_tests | grep /Update/)" || fail "swift test list lists no tests of the update"
+  if (($# == 0)); then
+    echo "$tests"
+    return
+  fi
+  for name in "$@"; do
+    grep -F "/Update/$name(" <<<"$tests" || fail "no check of the update is named $name"
+  done
 }
+# All the others.
 list_app_tests() {
   list_tests | grep -v /Update/
 }
