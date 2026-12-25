@@ -86,6 +86,70 @@ extension Checks {
                 try await deletes(hako, try #require(talked))
             }
         }
+
+        /// For one run: what is under the pointer and what is chosen.
+        @Test func picturesForOnce() async throws {
+            let question =
+                #"{"questions":[{"question":"テストはどこに追加しますか？","header":"テスト","multiSelect":false,"options":[{"label":"既存の spec に追加","description":"Launcher.spec.tsx に2件"},{"label":"新しい spec を作成","description":"hide.spec.tsx"},{"label":"Mac のチェックに追加","description":"checks/ に1件"}]}]}"#
+            let server = try ModelServer(
+                saying: "Fine, **thanks**.",
+                uses: [.init(when: "ask me", tool: "AskUserQuestion", input: question)])
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore(["足します。"], did: [], server: server)
+                try moreBots()
+            }
+            let looks = [
+                ("light", MacLook(.light, .white)), ("dark", MacLook(.dark, .black)),
+                (
+                    "light-contrast",
+                    MacLook(.light, .white, reduceTransparency: true, increaseContrast: true)
+                ),
+                (
+                    "dark-contrast",
+                    MacLook(.dark, .black, reduceTransparency: true, increaseContrast: true)
+                ),
+            ]
+            try await withHako(japanese + ["--login"], look: looks[0].1, before: start) { hako in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
+                try await openBots(hako)
+                try await waitText("足します。", hako, "it shows what was said before")
+                try await wait(for: "the box is there", in: hako, timeout: .seconds(120)) {
+                    (try? BotsWindow.boxFrame(in: hako)) != nil
+                }
+                let other = try BotsWindow.buttonFrame(starting: "ghasec", in: hako)
+                for (name, look) in looks {
+                    try await Appearance.set(look)
+                    try await Pointer.move(to: CGPoint(x: other.minX + 190, y: other.midY + 8))
+                    try await Task.sleep(for: .seconds(2))
+                    try shoot("list-\(name)", hako)
+                }
+                try await Appearance.set(looks[0].1)
+                try await click(try BotsWindow.boxFrame(in: hako))
+                try await Keyboard.type("ask me")
+                try await Keyboard.press(.enter)
+                try await wait(for: "it asks", in: hako, timeout: .seconds(60)) {
+                    (try? BotsWindow.optionFrame("新しい spec", in: hako)) != nil
+                }
+                try await Task.sleep(for: .seconds(2))
+                let first = try BotsWindow.optionFrame("既存の spec", in: hako)
+                try await Pointer.click(at: CGPoint(x: first.midX, y: first.midY))
+                try await Task.sleep(for: .seconds(1))
+                let second = try BotsWindow.optionFrame("新しい spec", in: hako)
+                for (name, look) in looks {
+                    try await Appearance.set(look)
+                    try await Pointer.move(to: CGPoint(x: second.midX, y: second.midY + 6))
+                    try await Task.sleep(for: .seconds(2))
+                    try shoot("ask-\(name)", hako)
+                }
+                say("NAMES \(BotsWindow.texts(in: hako).suffix(20))")
+            }
+        }
     }
 }
 
@@ -404,4 +468,25 @@ func waitText(
 private func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
+}
+
+private func moreBots() throws {
+    let bots = try Remembered.folder().appending(path: "bots")
+    for (number, name) in ["ghasec", "調べもの", "ブログ"].enumerated() {
+        let id = "b0000000000\(number)"
+        try FileManager.default.createDirectory(
+            at: bots.appending(path: id), withIntermediateDirectories: true)
+        let bot: [String: Any] = ["name": name, "mark": number + 1, "sessions": [String]()]
+        try JSONSerialization.data(withJSONObject: bot)
+            .write(to: bots.appending(path: "\(id).json"))
+    }
+}
+
+/// For one run: prints a picture of the window to the log, with the pointer.
+private func shoot(_ name: String, _ hako: Hako) throws {
+    let frame = try BotsWindow.frame(of: hako)
+    let file = FileManager.default.temporaryDirectory.appending(path: "hako-once-\(name).jpg")
+    let region = "\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
+    try run("/usr/sbin/screencapture", ["-x", "-C", "-t", "jpg", "-R", region, file.path])
+    say("PICTURE \(name) \(try Data(contentsOf: file).base64EncodedString())")
 }

@@ -32,6 +32,15 @@ public enum BotsWindow: OrdinaryWindow {
         return Accessibility.frame(button)
     }
 
+    /// For one run: where the option of a question is.
+    public static func optionFrame(_ words: String, in hako: Hako) throws -> CGRect {
+        let options = window(of: hako).map { all("AXRadioButton", in: $0) } ?? []
+        guard let option = options.first(where: { Accessibility.name($0).hasPrefix(words) }) else {
+            throw CheckFailure("no option \(words): \(options.map { Accessibility.name($0) })")
+        }
+        return Accessibility.frame(option)
+    }
+
     /// What is written in the box to write in, without the end of the last line, which
     /// WebKit reads out too.
     public static func written(in hako: Hako) -> String? {
