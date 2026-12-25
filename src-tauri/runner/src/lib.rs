@@ -11,7 +11,7 @@
 //!   Hako or Tauri, being a package of its own, and has no other way in or out.
 //! - What happens has a number, and stays here until whoever asks says that it
 //!   can go. After it was away, it asks for what came after the last number it
-//!   had.
+//!   had. What a Bot has Hako do ([`messages::What::Asks`]) has none, and the Bot waits.
 
 pub mod app;
 pub mod claude;
@@ -35,7 +35,7 @@ use std::thread;
 
 use conversations::Conversations;
 use keep::Keeper;
-pub use mcp::{Tool, is_tool, number, tool};
+pub use mcp::{META, Tool, is_tool, number, tool};
 use messages::{Ask, Message, Request, Start, What};
 pub use outside::{HakoBots, Over, Said};
 use process::{Output, Processes};
@@ -164,6 +164,16 @@ impl All {
                 Some((team, worker)) => team.send(&mut self.conversations, worker, line),
                 None => self.conversations.send(name, line),
             },
+            Ask::Answer {
+                question,
+                done,
+                meta,
+            } => {
+                if let Some((team, None)) = team {
+                    team.did(&mut self.conversations, &question, done, meta);
+                }
+                true
+            }
             Ask::Choose(choice) => match team {
                 Some((team, worker)) => team.choose(&mut self.conversations, worker, choice),
                 None => self.conversations.choose(name, choice),

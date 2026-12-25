@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::{Component, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
+use super::OfBot;
 use super::line::{self, Block, Content, Decision, Line, Text, Texts};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -110,7 +112,7 @@ pub const QUESTION: &str = "AskUserQuestion";
 pub const PLAN: &str = "ExitPlanMode";
 
 /// Whether nothing is said of a `tool_use`: the window shows the workers and the plans
-/// in ways of their own.
+/// in ways of their own, and what is done with the Bots.
 pub fn is_quiet(name: &str, call: &Block) -> bool {
     let is_plan = |path: &str| of_claude_code(path).is_some_and(|path| path.starts_with("plans"));
     hako_runner::is_tool(name)
@@ -151,9 +153,22 @@ struct Input {
     url: Option<Text>,
 }
 
-/// What a `tool_use` has done with a worker, if it is for that.
-pub fn of_worker(name: &str, call: &Block) -> Option<hako_runner::Tool> {
+/// What a `tool_use` has done with a worker or a Bot, if it is for that.
+pub fn of_hako(name: &str, call: &Block) -> Option<hako_runner::Tool> {
     hako_runner::tool(name, call.input.as_deref()?.get())
+}
+
+/// What the Bot did with a Bot, with the answer of the tool. That is in one place while
+/// Claude Code works, and in another in what it keeps.
+pub fn of_bot(line: &Line) -> Option<OfBot> {
+    #[derive(Deserialize)]
+    struct Given {
+        _meta: HashMap<String, Box<RawValue>>,
+    }
+    let given = [&line.mcp_meta, &line.tool_use_result];
+    let mut given = given.into_iter().filter_map(line::read::<Given>);
+    let did = given.find_map(|mut given| given._meta.remove(hako_runner::META))?;
+    serde_json::from_str(did.get()).ok()
 }
 
 /// The tool of a `tool_use`.

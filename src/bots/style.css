@@ -1206,6 +1206,42 @@ button.line {
   white-space: pre-wrap;
 }
 
+.of-bot .did {
+  gap: 0;
+}
+
+/* The names in it. */
+.of-bot .did > span:nth-child(even) {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.of-bot .head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.of-bot .line {
+  min-width: 0;
+}
+
+.to-setup {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
+  color: var(--quiet);
+}
+
+.to-setup svg {
+  width: 14px;
+  height: 14px;
+}
+
 /* The room in a 「 is not the start of the text. */
 .of-worker .did > span:first-child {
   margin-left: -6px;
@@ -1351,19 +1387,19 @@ button.line {
   text-align: right;
 }
 
-.row[data-sign="+"] {
+:is(.row, .task-lines div)[data-sign="+"] {
   background: var(--added);
 }
 
-.row[data-sign="+"] b {
+:is(.row, .task-lines div)[data-sign="+"] b {
   color: var(--done);
 }
 
-.row[data-sign="-"] {
+:is(.row, .task-lines div)[data-sign="-"] {
   background: var(--removed);
 }
 
-.row[data-sign="-"] b {
+:is(.row, .task-lines div)[data-sign="-"] b {
   color: var(--failed);
 }
 
@@ -1372,6 +1408,28 @@ button.line {
   padding-left: 17px;
   border-left: 1px solid var(--line);
   color: var(--ink);
+}
+
+/* What a Bot is to do is no code. */
+.steps .task-lines {
+  margin-top: 6px;
+  padding: 8px 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.task-lines .hunk > div {
+  display: flex;
+  padding: 1px 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.task-lines b {
+  flex: none;
+  width: 20px;
+  font-weight: 450;
 }
 
 /* What the Bot waits for an answer to. It is as wide as the box to write in. */

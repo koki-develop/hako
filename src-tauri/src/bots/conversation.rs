@@ -4,6 +4,7 @@
 //! same after Hako was opened again. Nothing of a line that Hako does not know
 //! or does not show gets out of here. No Tauri types.
 
+pub mod diff;
 mod line;
 pub mod question;
 mod tool;
@@ -14,7 +15,7 @@ use std::io::{self, BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::markdown;
 use super::picture::{About, Line as Where, Place};
@@ -24,7 +25,7 @@ use hako_runner::reports::{self, How};
 use line::{
     Block, Boundary, Compaction, Content, Kind, Limit, Line, Message, Origin, Status, When,
 };
-pub use tool::{Outcome, Output, PlanReply, Tool};
+pub use tool::{Hunk, Outcome, Output, PlanReply, Tool};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +79,20 @@ pub enum What {
         /// Whether there is a text to it ([`Conversation::output`]).
         output: bool,
     },
+    /// The Bot made a Bot, or changed one.
+    Bot {
+        /// Its ID.
+        bot: String,
+        name: String,
+        /// The one it had, if that is another one.
+        before: Option<String>,
+        created: bool,
+        /// The lines of what it is to do that are new, and that are no more.
+        added: usize,
+        removed: usize,
+        /// Whether there are any ([`Conversation::output`]).
+        output: bool,
+    },
     /// Claude Code could not go on, for the reason it gives.
     Trouble(Trouble),
 }
@@ -102,6 +117,17 @@ impl What {
             }
         )
     }
+}
+
+/// What a Bot did with a Bot. Claude Code keeps it for Hako with the answer of the tool
+/// ([`hako_runner::META`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OfBot {
+    pub bot: String,
+    pub name: String,
+    pub before: Option<String>,
+    pub created: bool,
+    pub hunks: Vec<Hunk>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -164,6 +190,14 @@ pub enum Change {
     Compacts(Option<String>),
 }
 
+impl Change {
+    /// Whether Claude knows only a summary of all before it.
+    pub fn is_shorter(&self) -> bool {
+        let is = |item: &Item| matches!(item.what, What::Compacted { .. });
+        matches!(self, Change::Add { item, .. } if is(item))
+    }
+}
+
 #[derive(Default)]
 pub struct Conversation {
     items: Vec<Item>,
@@ -173,11 +207,11 @@ pub struct Conversation {
     ids: HashSet<String>,
     /// The ID of the item of a tool, by the one of its line.
     steps: HashMap<String, String>,
-    /// What the Bot is about to have done with a worker, by the ID of the tool.
+    /// What the Bot is about to have done with a worker or a Bot, by the ID of the tool.
     calls: HashMap<String, hako_runner::Tool>,
-    /// What came out of each step, each summary, and what was said to a worker and by it,
-    /// by the ID of the item. The items go to the page without it, as it can be long and
-    /// few are looked at.
+    /// What came out of each step, each summary, what was said to a worker and by it, and
+    /// what changed in what a Bot is to do, by the ID of the item. The items go to the page
+    /// without it, as it can be long and few are looked at.
     outputs: HashMap<String, Output>,
     /// The answer that is on its way.
     writing: String,
@@ -321,8 +355,8 @@ impl Conversation {
         self.compacting.as_deref()
     }
 
-    /// What came out of the step with this ID, the summary with it, or what a worker or
-    /// its Bot said there, unless there is nothing to show.
+    /// What came out of the step with this ID, the summary with it, what a worker or its Bot
+    /// said there, or what changed in what a Bot is to do, unless there is nothing to show.
     pub fn output(&self, id: &str) -> Option<&Output> {
         self.outputs.get(id)
     }
@@ -419,18 +453,47 @@ impl Conversation {
         at: Option<String>,
         changes: &mut Vec<Change>,
     ) {
-        let output = !text.trim().is_empty();
+        let output = (!text.trim().is_empty()).then_some(Output::Text(text));
         let what = What::Worker {
             worker,
             did,
-            output,
+            output: output.is_some(),
         };
+        self.did(id, at, what, output, changes);
+    }
+
+    fn of_bot(&mut self, did: OfBot, id: String, at: Option<String>, changes: &mut Vec<Change>) {
+        let created = did.created;
+        let hunks = did.hunks;
+        let output = Output::Changes { created, hunks };
+        let what = What::Bot {
+            bot: did.bot,
+            name: did.name,
+            before: did.before,
+            created,
+            added: output.count('+'),
+            removed: output.count('-'),
+            output: output.shows(),
+        };
+        let output = Some(output).filter(Output::shows);
+        self.did(id, at, what, output, changes);
+    }
+
+    /// What the Bot had done, or what became of that.
+    fn did(
+        &mut self,
+        id: String,
+        at: Option<String>,
+        what: What,
+        output: Option<Output>,
+        changes: &mut Vec<Change>,
+    ) {
         // Hako shows what the user says before Claude gets to it, and it gets to this first.
         let is_unread = |item: &&Item| self.sent.contains(&item.id);
         let unread = self.items.iter().rev().take_while(is_unread).last();
         let before = unread.map(|item| item.id.clone());
-        if output {
-            self.outputs.insert(id.clone(), Output::Text(text));
+        if let Some(output) = output {
+            self.outputs.insert(id.clone(), output);
         }
         self.insert(Some(id), at, what, before, changes);
     }
@@ -799,7 +862,7 @@ impl Conversation {
                 "tool_use" => {
                     self.give_up_writing(changes);
                     let name = block.name.as_deref().unwrap_or_default();
-                    if let (Some(call), Some(id)) = (tool::of_worker(name, &block), &block.id) {
+                    if let (Some(call), Some(id)) = (tool::of_hako(name, &block), &block.id) {
                         self.calls.insert(id.clone(), call);
                     }
                     if tool::is_quiet(name, &block) {
@@ -983,7 +1046,8 @@ impl Conversation {
         changes.push(Change::Replace(item.clone()));
     }
 
-    /// The Bot had something done with a worker, and can be told of any of them with it.
+    /// The Bot had something done with a worker or a Bot, and can be told of any worker with
+    /// it.
     fn called(
         &mut self,
         line: &Line,
@@ -994,8 +1058,19 @@ impl Conversation {
     ) {
         let at = &line.timestamp;
         let answer = result.content.as_ref().map(Content::text);
-        let answer = answer.unwrap_or_default();
+        let mut answer = answer.unwrap_or_default();
         let of = match call {
+            hako_runner::Tool::ListBots {}
+            | hako_runner::Tool::CreateBot(_)
+            | hako_runner::Tool::UpdateBot(_) => {
+                // What the Bots are to do is in the first, and can have anything in it.
+                let rest = result.content.as_ref().map(Content::rest);
+                answer = rest.unwrap_or_default();
+                if let Some(did) = tool::of_bot(line) {
+                    self.of_bot(did, id.into(), at.clone(), changes);
+                }
+                None
+            }
             _ if result.is_error => None,
             hako_runner::Tool::Start(task) => {
                 hako_runner::started(&answer).map(|worker| (worker, Did::Started, task.prompt))
@@ -1244,6 +1319,7 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
+    mod bots;
     mod workers;
 
     use super::super::picture::Pictures;
@@ -1335,6 +1411,14 @@ mod tests {
                 What::Asked { questions, reply } => format!("{questions:?} {reply:?}"),
                 What::Plan { text, reply } => format!("plan {text:?} {reply:?}"),
                 What::Worker { worker, did, .. } => format!("w{worker} {did:?}"),
+                What::Bot {
+                    name,
+                    before,
+                    created,
+                    added,
+                    removed,
+                    ..
+                } => format!("{name} {before:?} {created} +{added} -{removed}"),
                 What::Printed { text } => {
                     format!("printed {}", text.lines().next().unwrap_or_default())
                 }

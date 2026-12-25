@@ -317,6 +317,13 @@ pub async fn expand_bot(app: AppHandle, id: String, expanded: bool) -> Result<()
     Ok(())
 }
 
+/// The mark that the next Bot gets, when the user chooses no other.
+#[tauri::command]
+pub async fn free_mark_for_bot(app: AppHandle) -> Result<usize, String> {
+    let mark = talks(&app)?.free_mark();
+    mark.map_err(|error| record(format!("failed to read the marks of the Bots: {error}")))
+}
+
 /// Makes a Bot, unless there is nothing to see in its name. The `task` is what the user
 /// has it do, and can be empty.
 #[tauri::command]

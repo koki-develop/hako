@@ -7,6 +7,9 @@ pub fn sentence(about: &About) -> String {
         About::Run => "このコマンドの実行を許可しますか？".into(),
         About::Edit => "このファイルの編集を許可しますか？".into(),
         About::Plan => "この計画で進めますか？".into(),
+        About::MakeBot(name) => format!("Bot「{name}」の作成を許可しますか？"),
+        About::ChangeBot(name) => format!("Bot「{name}」の更新を許可しますか？"),
+        About::RenameBot(name) => format!("Bot「{name}」の名前の変更を許可しますか？"),
         About::Use(tool) => format!("{}の使用を許可しますか？", named(tool)),
         About::Ask(question) => question.clone(),
     }
@@ -18,6 +21,9 @@ pub fn wish(about: &About) -> String {
         About::Run => "コマンドの実行の許可".into(),
         About::Edit => "ファイルの編集の許可".into(),
         About::Plan => "計画の確認".into(),
+        About::MakeBot(_) => "Bot の作成の許可".into(),
+        About::ChangeBot(_) => "Bot の更新の許可".into(),
+        About::RenameBot(_) => "Bot の名前の変更の許可".into(),
         About::Use(tool) => format!("{}の使用の許可", named(tool)),
         About::Ask(_) => "質問への回答".into(),
     };
@@ -45,6 +51,18 @@ mod tests {
             (About::Run, "このコマンドの実行を許可しますか？"),
             (About::Edit, "このファイルの編集を許可しますか？"),
             (About::Plan, "この計画で進めますか？"),
+            (
+                About::MakeBot("レビュー".into()),
+                "Bot「レビュー」の作成を許可しますか？",
+            ),
+            (
+                About::ChangeBot("レビュー".into()),
+                "Bot「レビュー」の更新を許可しますか？",
+            ),
+            (
+                About::RenameBot("レビュー".into()),
+                "Bot「レビュー」の名前の変更を許可しますか？",
+            ),
             (uses("WebFetch"), "WebFetch の使用を許可しますか？"),
             (uses("検索"), "検索の使用を許可しますか？"),
             (About::Ask("色は？".into()), "色は？"),

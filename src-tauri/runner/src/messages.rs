@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The ID of the question that a conversation begins with (`initialize`), which
 /// the runner asks. The answer is an [`Event::Output`] after each
@@ -72,6 +73,13 @@ pub enum Ask {
     /// the next `Start` too. A worker takes it also while it does not run, and has it
     /// in [`Worker::chosen`].
     Choose(Choice),
+    /// What came of [`What::Asks`] with this question. The model is told what was done, or
+    /// why it was not, and `meta` is kept with that for Hako alone.
+    Answer {
+        question: String,
+        done: Result<String, String>,
+        meta: Option<Value>,
+    },
     /// All that came after this number once more, and what comes from now on.
     CatchUp { after: u64 },
     /// What came up to this number is not asked for again.
@@ -188,6 +196,13 @@ pub struct Message {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum What {
     Happened(Numbered),
+    /// A Bot waits for Hako to do this, which keeps the Bots, and for an [`Ask::Answer`].
+    /// It has no number, as it is not to be done again when what happened is told once
+    /// more.
+    Asks {
+        question: String,
+        what: OfBots,
+    },
     /// The answer to [`Ask::CatchUp`]. What happens after it comes by itself,
     /// from the number after `newest`.
     CaughtUp {
@@ -214,6 +229,29 @@ pub enum What {
 pub struct Numbered {
     pub number: u64,
     pub event: Event,
+}
+
+/// What a Bot has done with the Bots.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum OfBots {
+    List,
+    Create(NewBot),
+    Update(ChangedBot),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NewBot {
+    pub name: String,
+    pub instructions: Option<String>,
+}
+
+/// What is left out stays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChangedBot {
+    /// Its ID.
+    pub bot: String,
+    pub name: Option<String>,
+    pub instructions: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
