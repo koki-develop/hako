@@ -20,7 +20,7 @@ extension Checks {
                 try await waitHotkey(waiting, of: textEdit, hako)
                 try await pressed.press()
                 try await waitHotkey(pressed.name, of: textEdit, hako)
-                try check(TextEdit.process() == nil, "choosing the hotkey opens no app")
+                try check(try TextEdit.process() == nil, "choosing the hotkey opens no app")
 
                 try await pressed.press()
                 try await waitFrontmost("TextEdit", hako, "it is started from the settings")

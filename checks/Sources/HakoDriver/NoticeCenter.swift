@@ -76,8 +76,7 @@ public enum NoticeCenter {
     }
 
     private static func app() -> AXUIElement? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: agent)
-            .first.map { AXUIElementCreateApplication($0.processIdentifier) }
+        (try? Desktop.processes(of: agent))?.first.map(AXUIElementCreateApplication)
     }
 
     private static func saying(_ words: String) -> [AXUIElement] {
