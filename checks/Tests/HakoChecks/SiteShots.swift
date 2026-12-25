@@ -1,42 +1,189 @@
 // For taking pictures on a branch of its own. Never merged.
+import AppKit
 import CoreGraphics
 import Foundation
 import HakoDriver
 import Testing
 
+extension MacLook.Mode: CustomTestStringConvertible {
+    public var testDescription: String { rawValue }
+}
+
 extension Checks {
     /// Takes pictures of Hako for a web page. Never merged.
     @Suite struct SiteShots {
-        @Test func probe() async throws {
-            try await withTidyDesktop {
-                say(try run("/usr/bin/sw_vers", []))
-                let modes =
-                    CGDisplayCopyAllDisplayModes(
-                        CGMainDisplayID(),
-                        [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary)
-                    as? [CGDisplayMode] ?? []
-                for mode in modes {
-                    say("MODE \(mode.width)x\(mode.height) \(mode.pixelWidth)x\(mode.pixelHeight)")
+        @Test(arguments: [MacLook.Mode.light, .dark]) func desk(_ mode: MacLook.Mode) async throws {
+            try speakJapanese()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let trip = try Trip()
+            try Permission.control.give()
+            try Permission.seeScreen.give()
+            defer {
+                try? Permission.control.forget()
+                try? Permission.seeScreen.forget()
+            }
+            func name(_ what: String) -> String { "\(what)-\(mode.rawValue)" }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try osascript(
+                    "tell application \"System Events\" to tell every desktop"
+                        + " to set picture to \"\(trip.wallpaper.path)\"")
+
+                try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
+                try await pause(.seconds(4))
+                try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.empty.path])
+                try await TextEdit.waitInFront(in: hako)
+                try await pause(.seconds(1))
+                try await Keyboard.press(.left, [.maskControl, .maskAlternate])
+                try await pause(.seconds(1))
+                try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
+                try await pause(.seconds(2))
+                try await Keyboard.press(.right, [.maskControl, .maskAlternate])
+                try await pause(.seconds(1))
+                try await Keyboard.press(.down, .maskCommand)
+                try await pause(.seconds(1))
+                try shot(name("note"))
+
+                for text in ["軽食、水 2リットル、雨具", "https://www.nps.gov/yose/"] {
+                    try await copy(text)
                 }
-                for folder in ["/System/Applications", "/Applications"] {
-                    say(try run("/bin/ls", [folder]).replacing("\n", with: ", "))
-                }
-                let display = try await SharpDisplay.start()
-                defer { display.terminate() }
-                let bounds = CGDisplayBounds(CGMainDisplayID())
-                let mode = CGDisplayCopyDisplayMode(CGMainDisplayID())
-                say("MAIN \(bounds) \(mode?.pixelWidth ?? 0)")
-                try run("/usr/bin/open", ["/System/Applications"])
-                try await pause(.seconds(4), while: "the Finder shows it")
-                try shot("probe")
-                for number in [
-                    "002", "003", "005", "008", "009", "011", "012", "013", "016", "018",
+                try await copy { [trip.map as NSURL] }
+                try await copy("Happy Isles Loop Road")
+                try await copy("5.4マイル")
+                try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
+                try await copy("滝のそばは濡れるので雨具を持っていく")
+                try await pressHistory()
+                try await Launcher.waitShown(hako, "the history shows")
+                try await Keyboard.press(.down)
+                try await pause(.seconds(2))
+                try shot(name("history"))
+                try await Keyboard.press(.enter)
+                try await pause(.seconds(2))
+                try shot(name("pasted"))
+
+                for (what, text) in [
+                    ("list", ""), ("half", "はんぶん"), ("left", "ひだり"), ("calendar", "かれんだー"),
+                    ("miles", "5.4マイルは何km"),
                 ] {
-                    let file = try photo(number, width: 640)
-                    try log("photo-\(number)", try Data(contentsOf: file))
+                    try await Keyboard.optionSpace()
+                    try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                    if !text.isEmpty { try await Keyboard.paste(text, into: hako) }
+                    try await pause(.seconds(1))
+                    try shot(
+                        name("launcher-\(what)"), CGRect(x: 245, y: 60, width: 950, height: 640))
+                    try await Keyboard.press(.escape)
+                    try await pause(.seconds(1))
+                    if Launcher.window(of: hako) != nil { try await Keyboard.press(.escape) }
+                    try await Launcher.waitHidden(hako, "Escape hides it")
                 }
+
+                try run("/usr/bin/open", [trip.folder.path])
+                try await pause(.seconds(3))
+                try await Keyboard.hold(.maskAlternate) {
+                    try await Keyboard.press(.tab, .maskAlternate)
+                    try await pause(.seconds(2))
+                    try shot(name("switcher"))
+                    try await Keyboard.press(.escape, .maskAlternate)
+                }
+                try? run("/usr/bin/open", ["-a", "Calendar"])
+                try await pause(.seconds(5))
+                try shot(name("calendar"))
+            }
+            for app in ["Calendar", "Preview"] {
+                _ = try? run("/usr/bin/pkill", ["-x", app])
             }
         }
+
+        @Test func icons() async throws {
+            try await withTidyDesktop {
+                for app in [
+                    "Calendar", "Notes", "Reminders", "Preview", "TextEdit", "Maps", "Music",
+                    "Photos", "Mail", "System Settings", "Calculator", "Weather",
+                ] {
+                    try icon("/System/Applications/\(app).app", app)
+                }
+                try icon("/Applications/Safari.app", "Safari")
+                try icon(try HakoApp.bundle().bundlePath, "Hako")
+            }
+        }
+    }
+}
+
+private func icon(_ path: String, _ name: String) throws {
+    let icon = NSWorkspace.shared.icon(forFile: path)
+    let side = 128
+    guard
+        let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0)
+    else { throw CheckFailure("no bitmap") }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    icon.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+    NSGraphicsContext.restoreGraphicsState()
+    let png = bitmap.representation(using: .png, properties: [:]) ?? Data()
+    try log("icon-\(name.replacing(" ", with: ""))", png)
+}
+
+/// Has the apps that start after this speak Japanese, with the Dock out of the way.
+private func speakJapanese() throws {
+    for setting in [
+        ["-g", "AppleLanguages", "-array", "ja", "en"], ["-g", "AppleLocale", "ja_JP"],
+        ["-g", "AppleShowScrollBars", "WhenScrolling"],
+        ["com.apple.dock", "autohide", "-bool", "true"],
+        ["com.apple.finder", "CreateDesktop", "-bool", "false"],
+    ] {
+        try run("/usr/bin/defaults", ["write"] + setting)
+    }
+    _ = try? run("/usr/bin/sudo", ["/usr/sbin/systemsetup", "-settimezone", "Asia/Tokyo"])
+    for app in ["Dock", "Finder", "ControlCenter", "SystemUIServer"] {
+        _ = try? run("/usr/bin/killall", [app])
+    }
+}
+
+/// What someone has of a trip they get ready for.
+private struct Trip {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "ヨセミテ")
+    let wallpaper: URL
+    var photo: URL { folder.appending(path: "マーセド川.jpg") }
+    var png: URL { FileManager.default.temporaryDirectory.appending(path: "river.png") }
+    var map: URL { folder.appending(path: "バレーの地図.pdf") }
+    var note: URL { folder.appending(path: "ヨセミテ 2日目.rtfd") }
+    var empty: URL { folder.appending(path: "Hako.txt") }
+
+    init() throws {
+        let files = FileManager.default
+        try? files.removeItem(at: folder)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        wallpaper = try SiteFiles.photo("003", width: 2880)
+        let river = try SiteFiles.photo("012", width: 1280)
+        try files.copyItem(at: river, to: photo)
+        for (number, name) in [("016", "草原"), ("013", "橋の上"), ("005", "北の壁")] {
+            try files.copyItem(
+                at: try SiteFiles.photo(number, width: 1280),
+                to: folder.appending(path: "\(name).jpg"))
+        }
+        try run("/usr/bin/sips", ["-s", "format", "png", river.path, "--out", png.path])
+        try run("/usr/bin/sips", ["-s", "format", "pdf", river.path, "--out", map.path])
+        try Data().write(to: empty)
+        let html = """
+            <meta charset="utf-8"><style>body { font: 17px "Hiragino Sans" }
+            p { margin: 0 0 7px } b { font-size: 24px }</style>
+            <p><b>ヨセミテ 2日目</b></p><p><br></p>
+            <p>7:00 ハッピーアイルズから歩く</p>
+            <p>往復 5.4マイル、登り 2,000フィート</p><p>昼はネバダ滝の上で</p><p><br></p>
+            <p>・雨具</p><p>・水 2リットル</p><p>・軽食</p><p><br></p>
+            """
+        let source = files.temporaryDirectory.appending(path: "note.html")
+        try Data(html.utf8).write(to: source)
+        try run(
+            "/usr/bin/textutil", ["-convert", "rtfd", source.path, "-output", note.path])
     }
 }
 
@@ -137,18 +284,21 @@ func shot(_ name: String, _ part: CGRect? = nil, as type: String = "jpg") throws
     try log(name, try Data(contentsOf: file))
 }
 
-/// A photo of Yosemite that its photographer gave to the public domain (CC0).
-func photo(_ number: String, width: Int) throws -> URL {
-    let file = FileManager.default.temporaryDirectory.appending(
-        path: "photo-\(number)-\(width).jpg")
-    let name = "Yosemite_National_Park_-_HCP_-_October_07,_2022_-_\(number).jpg"
-    try run(
-        "/usr/bin/curl",
-        [
-            "-sSfL", "--retry", "3", "-A", "web-page-pictures/1.0", "-o", file.path,
-            "https://commons.wikimedia.org/wiki/Special:FilePath/\(name)?width=\(width)",
-        ])
-    return file
+enum SiteFiles {
+    /// A photo of Yosemite that its photographer gave to the public domain (CC0).
+    static func photo(_ number: String, width: Int) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appending(
+            path: "photo-\(number)-\(width).jpg")
+        let name = "Yosemite_National_Park_-_HCP_-_October_07,_2022_-_\(number).jpg"
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        try run(
+            "/usr/bin/curl",
+            [
+                "-sSfL", "--retry", "3", "-A", "web-page-pictures/1.0", "-o", file.path,
+                "https://commons.wikimedia.org/wiki/Special:FilePath/\(name)?width=\(width)",
+            ])
+        return file
+    }
 }
 
 /// Prints a file to the log, in lines short enough for it.
