@@ -45,6 +45,7 @@ use workers::{Hand, Heard, WorkerRow};
 
 pub use workers::bot_of;
 
+mod bots;
 mod deleting;
 mod workers;
 
@@ -103,6 +104,8 @@ pub enum Told {
     GoTo,
     /// The workers that it ever had are now these.
     Known(Vec<Known>),
+    /// What any of the Bots is to do is now this.
+    Task(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -321,6 +324,8 @@ struct Talk {
     /// Whether its Claude Code goes by something that is not so any more: it reads the
     /// name of the Bot, its `CLAUDE.md` and what it remembers only when it starts.
     is_outdated: bool,
+    /// What each Bot was to do when this one last got to see that, by their IDs.
+    seen: HashMap<String, String>,
     /// Whether its Claude Code was asked to stop, so that the next one gets what waits.
     makes_way: bool,
     /// What it waits for an answer to, the oldest first. Another agent that Claude
@@ -427,6 +432,12 @@ impl Talks {
         Ok(bots.into_iter().filter(is_there).map(row).collect())
     }
 
+    /// The mark that the next Bot gets, when the user chooses no other.
+    pub fn free_mark(&self) -> io::Result<usize> {
+        let taken: Vec<_> = self.rows()?.iter().map(|row| row.mark).collect();
+        Ok(bot::free_mark(&taken))
+    }
+
     /// Makes a Bot with this name, which is to do the `task`. None when there is
     /// nothing to see in the name.
     pub fn make(&self, name: &str, mark: usize, task: &str) -> io::Result<Option<Row>> {
@@ -466,41 +477,14 @@ impl Talks {
     /// user wrote.
     pub fn set_up(&self, id: &str, changes: Changes) -> io::Result<Row> {
         self.is_there(id)?;
-        let mut is_outdated = false;
-        let write = || {
-            let name = changes.name.map(|name| bot::name(&name));
-            let name = name.filter(|name| !name.is_empty());
-            if name.is_some() || changes.mark.is_some() {
-                self.0.bots.change(id, |bot| {
-                    if let Some(name) = name {
-                        is_outdated = bot.name != name;
-                        bot.name = name;
-                    }
-                    bot.mark = changes.mark.unwrap_or(bot.mark);
-                })?;
-            }
-            if let Some(task) = changes.task {
-                self.0.bots.set_task(id, &task)?;
-                is_outdated = true;
-            }
-            Ok(())
-        };
-        let changed: io::Result<()> = write();
-        let bot = self.bot(id)?;
-        let mut all = self.lock();
-        if is_outdated {
-            all.outdate(id);
-        }
-        let row = match all.list.get_mut(id) {
-            Some(listed) => {
-                listed.row.name = bot.name;
-                listed.row.mark = bot.mark;
-                listed.row.clone()
-            }
-            None => row(&bot),
-        };
-        (self.0.tell)(id, Told::Row(row.clone()));
-        changed.map(|()| row)
+        let name = changes.name.map(|name| bot::name(&name));
+        let name = name.filter(|name| !name.is_empty());
+        let put = self.put(id, |bot, task| {
+            bot.name = name.unwrap_or_else(|| bot.name.clone());
+            bot.mark = changes.mark.unwrap_or(bot.mark);
+            *task = changes.task.unwrap_or_else(|| task.clone());
+        });
+        put.map(|put| put.row)
     }
 
     /// Has Claude Code not delete the conversations of the Bots that nobody talked to
@@ -1516,6 +1500,23 @@ impl Talks {
                 conversation: id,
                 what: What::CaughtUp { kept, .. },
             }) => self.caught_up(&mut all, &id, kept),
+            Said::Message(Message {
+                conversation: id,
+                what: What::Asks { question, what },
+            }) => {
+                drop(all);
+                let (done, did) = self.do_for(&id, what);
+                let meta = did.map(|did| json!(did));
+                let all = self.lock();
+                if let Some((_, ask)) = all.hako_bots.as_ref().filter(|bots| is_it(bots)) {
+                    let answer = Ask::Answer {
+                        question,
+                        done,
+                        meta,
+                    };
+                    ask(request(&id, answer));
+                }
+            }
             // What there is of it is what Claude Code keeps.
             Said::Message(Message {
                 conversation: id,
@@ -1641,10 +1642,12 @@ impl Talks {
                         };
                     }
                     Some(Says::Dropped(said)) => changes = talk.never_began(Some(&said)),
-                    Some(Says::Asks(id, _)) => match Question::read(id, &line) {
-                        Ok(question) => talk.asks.push(question),
-                        Err(line) => ask(Ask::Send { line }),
-                    },
+                    Some(Says::Asks(id, _)) => {
+                        match Question::read(id, &line, &|id| self.look_of(id)) {
+                            Ok(question) => talk.asks.push(question),
+                            Err(line) => ask(Ask::Send { line }),
+                        }
+                    }
                     Some(Says::TakesBack(id)) => talk.asks.retain(|asks| asks.id != id),
                     None => match claude::answered(&line) {
                         Some(asked) if asked == INITIALIZED => {
@@ -1662,6 +1665,9 @@ impl Talks {
                 changes.extend(talk.get_back(back));
                 if let Some(conversation) = &mut talk.conversation {
                     changes.extend(conversation.take(&line));
+                }
+                if changes.iter().any(Change::is_shorter) {
+                    talk.seen.clear();
                 }
                 changes
             }
@@ -1682,6 +1688,11 @@ impl Talks {
         }
     }
 
+    /// The name of the Bot with this ID, and what it is to do.
+    fn look_of(&self, id: &str) -> Option<(String, String)> {
+        Some((self.bot(id).ok()?.name, self.0.bots.task(id).ok()?))
+    }
+
     /// Whether a worker has a conversation, and Claude Code did not keep it.
     fn is_log_gone(&self, talk: &Talk) -> bool {
         let hand = talk.worker.as_ref().filter(|hand| hand.is.begun);
@@ -1698,6 +1709,7 @@ impl Talks {
             return;
         }
         talk.sessions.push(session);
+        talk.seen.clear();
         let sessions = talk.sessions.clone();
         self.write(id, |bot| bot.sessions = sessions);
     }
@@ -1764,6 +1776,7 @@ impl Talk {
             is_needed: false,
             is_signed_in: false,
             is_outdated: false,
+            seen: HashMap::new(),
             makes_way: false,
             stopped: false,
             waiting: Waiting::default(),
@@ -2016,6 +2029,7 @@ mod tests {
     use crate::bots::conversation::{Outcome, What as Shown};
     use crate::testing::Folder;
 
+    mod bots;
     mod workers;
 
     const LIMIT: Duration = Duration::from_secs(30);

@@ -145,12 +145,14 @@ function Shown({ shown }: { shown: Question["shown"] }): ReactNode {
   }
 }
 
-function Changed({ path, lines }: { path: string; lines: string[] }) {
+function Changed({ path, lines }: { path: string | null; lines: string[] }) {
   return (
     <>
-      <p className="for">
-        <code>{path}</code>
-      </p>
+      {path !== null && (
+        <p className="for">
+          <code>{path}</code>
+        </p>
+      )}
       <figure className="code changes whole">
         {lines.map((line, at) => (
           <div key={at} className="row" data-sign={line[0]}>

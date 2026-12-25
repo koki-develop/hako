@@ -84,6 +84,9 @@ pub struct Line {
     /// What a tool gave back, for programs.
     #[serde(alias = "toolUseResult")]
     pub tool_use_result: Raw,
+    /// What an MCP server gave back for programs, as it is kept.
+    #[serde(rename = "mcpMeta")]
+    pub mcp_meta: Raw,
     #[serde(rename = "toolDenialKind")]
     pub denial: Option<String>,
     #[serde(rename = "toolCallEnded")]
@@ -249,11 +252,15 @@ impl Content {
     pub fn text(&self) -> String {
         match self {
             Content::Text(text) => text.clone(),
-            Content::Blocks(blocks) => blocks
-                .iter()
-                .filter_map(|block| block.text.as_ref())
-                .map(|text| text.0.as_str())
-                .collect(),
+            Content::Blocks(blocks) => texts(blocks.iter()),
+        }
+    }
+
+    /// Without the first of what makes it up.
+    pub fn rest(&self) -> String {
+        match self {
+            Content::Text(_) => String::new(),
+            Content::Blocks(blocks) => texts(blocks.iter().skip(1)),
         }
     }
 
@@ -265,6 +272,11 @@ impl Content {
         };
         blocks.iter().filter_map(Block::image)
     }
+}
+
+fn texts<'a>(blocks: impl Iterator<Item = &'a Block>) -> String {
+    let texts = blocks.filter_map(|block| block.text.as_ref());
+    texts.map(|text| text.0.as_str()).collect()
 }
 
 impl Block {

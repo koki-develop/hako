@@ -13,7 +13,8 @@ import {
 
 import { Answers } from "./Answers";
 import { Asking } from "./Asking";
-import { type Answer, type Item, outputOfStep, type Question, type Row } from "./backend";
+import { type Answer, outputOfStep, type Question, type Row, type What } from "./backend";
+import { BotLine } from "./BotLine";
 import { answersOf, type Asked, type Choosing } from "./choosing";
 import { Compacted } from "./Compacted";
 import { Decided } from "./Decided";
@@ -39,6 +40,8 @@ const OVER = 64;
 
 type ConversationProps = {
   talk: Talk;
+  // The ones there are.
+  bots: Row[];
   // The Bot, also when it is the conversation with a worker of it.
   bot: Row;
   // Of whom the conversation is with.
@@ -62,6 +65,7 @@ type ConversationProps = {
   // `id` is as with `onAnswer`.
   onRevise: (id: string, question: string) => void;
   onOpenWorker: (id: string) => void;
+  onSetup: (bot: string) => void;
   onOpenFile: () => void;
   onGoOn: () => void;
   // Gives the keyboard back to the box to write in.
@@ -70,6 +74,7 @@ type ConversationProps = {
 
 export function Conversation({
   talk,
+  bots,
   bot,
   name,
   atWork,
@@ -84,6 +89,7 @@ export function Conversation({
   onChoosing,
   onRevise,
   onOpenWorker,
+  onSetup,
   onOpenFile,
   onGoOn,
   onBack,
@@ -245,11 +251,25 @@ export function Conversation({
               />
             );
           }
+          if (what.type === "bot") {
+            const isThere = bots.some((bot) => bot.id === what.bot);
+            return (
+              <BotLine
+                key={id}
+                talk={talk.bot}
+                id={id}
+                of={what}
+                onSetup={isThere ? () => onSetup(what.bot) : undefined}
+                onOpened={stay}
+              />
+            );
+          }
           return (
             <Shown
               key={id}
               talk={talk.bot}
-              item={part.item}
+              id={id}
+              what={what}
               name={name}
               by={bot.name}
               mark={bot.mark}
@@ -350,7 +370,8 @@ function Now({ talk, atWork, onOpenFile, onGoOn }: NowProps) {
 type ShownProps = {
   // The ID of the conversation.
   talk: string;
-  item: Item;
+  id: string;
+  what: Exclude<What, { type: "worker" | "bot" }>;
   name: string;
   // The Bot.
   by: string;
@@ -362,7 +383,8 @@ type ShownProps = {
 
 const Shown = memo(function Shown({
   talk,
-  item: { id, what },
+  id,
+  what,
   name,
   by,
   mark,
@@ -392,8 +414,6 @@ const Shown = memo(function Shown({
           <Markdown text={what.text} />
         </div>
       );
-    case "worker":
-      return null;
     case "cleared":
       return <p className="cleared">会話をリセットしました</p>;
     case "compacted":

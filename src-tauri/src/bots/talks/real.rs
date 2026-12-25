@@ -331,7 +331,7 @@ impl Hako {
             Told::Changed(changes) => changes.into_iter().for_each(|change| self.take(change)),
             Told::Queue(queue) => self.queue = queue,
             Told::Runs(runs) => self.runs = runs,
-            Told::Commands | Told::GoTo => {}
+            Told::Commands | Told::GoTo | Told::Task(_) => {}
             Told::Returned(back) => self.returned.push(said::text(&back.parts)),
         }
     }
@@ -411,6 +411,13 @@ impl Hako {
             }
             Shown::Cleared => "---".into(),
             Shown::Worker { worker, did, .. } => format!("w{worker} {did:?}"),
+            Shown::Bot {
+                name,
+                before,
+                added,
+                removed,
+                ..
+            } => format!("{name} {before:?} +{added} -{removed}"),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -724,13 +731,77 @@ fn is_talked_to_again_after_its_claude_code_was_killed_at_the_first_words() {
     assert_eq!(next.shown(), ["text-2", "fine"]);
 }
 
+/// The user has Claude Code not look into it, as nobody does so here.
+#[test]
+#[ignore = "needs Claude Code"]
+fn makes_and_changes_bots_and_shows_it_the_same_after_hako_quit() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    let allow = ["mcp__hako__create_bot", "mcp__hako__update_bot"];
+    settings(&folder, &json!({ "permissions": { "allow": allow } }));
+    let last = || questions.lock().unwrap().last().unwrap().clone();
+    let uses = |tool: &str, input: &Value| format!("use mcp__hako__{tool} {input}");
+
+    let mut hako = hako(&folder, &bot, &claude_code);
+    let new = json!({"name": "レビュー", "instructions": "短く。\nやさしく。"});
+    hako.say(&uses("create_bot", &new));
+    let made = bots.all().unwrap().unwrap().pop().unwrap().id;
+    assert!(last().contains(&format!("Made. Its ID is {made}.")));
+    // It is for Hako alone.
+    assert!(!last().contains(hako_runner::META));
+
+    hako.say(&uses("list_bots", &json!({})));
+    assert!(last().contains(r#"\"you\":true"#));
+    let changed = json!({"bot": made, "name": "調べもの", "instructions": "短く。\n厳しく。"});
+    hako.say(&uses("update_bot", &changed));
+    assert_eq!(bots.task(&made).unwrap(), "短く。\n厳しく。");
+    let shown = hako.shown();
+    let of_bots: Vec<_> = shown.iter().filter(|shown| shown.contains('+')).collect();
+    let before = Some("レビュー");
+    let expected = [
+        format!("レビュー {:?} +2 -0", None::<&str>),
+        format!("調べもの {before:?} +1 -1"),
+    ];
+    assert_eq!(of_bots, [&expected[0], &expected[1]]);
+
+    let outputs = |hako: &Hako| -> Vec<_> {
+        let items = hako.items.iter();
+        items
+            .map(|item| hako.talks.output(&bot, &item.id))
+            .collect()
+    };
+    let came_out = outputs(&hako);
+    assert_eq!(came_out.iter().flatten().count(), 2);
+    let items = hako.quit();
+    let hako = self::hako(&folder, &bot, &claude_code);
+    assert_eq!((&hako.items, outputs(&hako)), (&items, came_out));
+    drop(hako.quit());
+
+    let mut hako = self::hako(&folder, &made, &claude_code);
+    hako.say("いち");
+    assert!(last().contains("厳しく。") && last().contains("調べもの"));
+}
+
+/// Here the check of auto mode has nobody to ask, and what it did not let through is not
+/// done.
+#[test]
+#[ignore = "needs Claude Code"]
+fn makes_no_bot_that_claude_code_did_not_look_into() {
+    let (folder, _, bots, bot, claude_code) = ready();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say(r#"use mcp__hako__create_bot {"name":"a"}"#);
+    assert_eq!(bots.all().unwrap().unwrap().len(), 1);
+    assert_eq!(hako.shown().last().unwrap(), "fine");
+    assert!(!hako.shown().iter().any(|shown| shown.contains('+')));
+}
+
 /// With what it reads only when it starts, also right after a `/clear`, which leaves
 /// nothing said to go on with.
 #[test]
 #[ignore = "needs Claude Code"]
 fn has_its_new_name_and_instructions_for_what_is_said_next() {
     let (folder, questions, bots, bot, claude_code) = ready();
-    bots.set_task(&bot, "first rule").unwrap();
+    let rule = |_: &mut Bot, task: &mut String| *task = "first rule".into();
+    bots.set_up(&bot, rule).unwrap();
     let last = || questions.lock().unwrap().last().unwrap().clone();
     let set_up = |hako: &Hako, name: &str, task: &str| {
         let changes = Changes {

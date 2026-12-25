@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::*;
 
 /// What the Bot is told of a worker.
-fn report(number: u64, state: &str, text: &str) -> String {
+pub fn report(number: u64, state: &str, text: &str) -> String {
     let worker = Worker {
         number,
         title: "ログイン \"a\" > b".into(),
@@ -28,12 +28,12 @@ fn report(number: u64, state: &str, text: &str) -> String {
     reports::write(&worker, state, &["/log".into()], &notes, text)
 }
 
-fn answer(id: &str) -> String {
+pub fn answer(id: &str) -> String {
     let content = json!([{"type": "text", "text": id}]);
     json!({"type": "assistant", "uuid": id, "message": {"content": content}}).to_string()
 }
 
-fn called(id: &str, name: &str, input: &Value) -> String {
+pub fn called(id: &str, name: &str, input: &Value) -> String {
     let name = format!("mcp__hako__{name}");
     let content = json!([{"type": "tool_use", "id": id, "name": name, "input": input}]);
     json!({"type": "assistant", "uuid": format!("{id}-call"), "message": {"content": content}})
@@ -73,7 +73,7 @@ fn trouble(id: &str, error: &str) -> String {
     .to_string()
 }
 
-fn read(lines: &[String]) -> Conversation {
+pub fn read(lines: &[String]) -> Conversation {
     let mut conversation = Conversation::default();
     for line in lines {
         conversation.take(line);

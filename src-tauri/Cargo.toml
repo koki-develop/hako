@@ -58,6 +58,7 @@ bots = [
   "dep:reqwest",
   "dep:rustls",
   "dep:serde-saphyr",
+  "dep:similar",
   "dep:unicode-segmentation",
 ]
 
@@ -106,6 +107,8 @@ rustls = { version = "=0.23.49", default-features = false, features = ["ring"], 
 comrak = { version = "=1.4.0", default-features = false, optional = true }
 # The length of the name of a Bot.
 unicode-segmentation = { version = "=1.14.0", optional = true }
+# The lines that changed.
+similar = { version = "=3.3.0", default-features = false, features = ["std"], optional = true }
 # What a file of the memory of a Bot begins with.
 serde-saphyr = { version = "=3.1.0", default-features = false, features = [
   "deserialize",

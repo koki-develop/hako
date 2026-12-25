@@ -11,12 +11,25 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::messages::{ChangedBot, NewBot};
+
 /// The name of the server. Claude Code puts it before the name of each tool.
 pub const NAME: &str = "hako";
+
+/// What Hako has for itself in the answer of a tool, in its `_meta`.
+pub const META: &str = "hako/did";
 
 const START: &str = "start_worker";
 const MESSAGE: &str = "message_worker";
 const STOP: &str = "stop_worker";
+const LIST: &str = "list_bots";
+const CREATE: &str = "create_bot";
+const UPDATE: &str = "update_bot";
+
+/// The ones that Claude Code does not look into before it uses them. A Bot can have read
+/// something that wants it to make or change one, so those two are not among them: the
+/// check of auto mode has to find nothing wrong first.
+const ALLOWED: [&str; 4] = [START, MESSAGE, STOP, LIST];
 
 /// The error that JSON-RPC has for what is not there.
 const NO_METHOD: i64 = -32601;
@@ -42,6 +55,12 @@ pub enum Tool {
     Message { worker: String, message: String },
     #[serde(rename = "stop_worker")]
     Stop { worker: String },
+    #[serde(rename = "list_bots")]
+    ListBots {},
+    #[serde(rename = "create_bot")]
+    CreateBot(NewBot),
+    #[serde(rename = "update_bot")]
+    UpdateBot(ChangedBot),
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -53,16 +72,15 @@ pub struct Task {
     pub in_place: bool,
 }
 
-/// The names of all tools as Claude Code has them, for its arguments.
-pub fn names() -> String {
-    [START, MESSAGE, STOP]
-        .map(|name| format!("mcp__{NAME}__{name}"))
-        .join(",")
+/// The names of the ones that are [`ALLOWED`] as Claude Code has them, for its arguments.
+pub fn allowed() -> String {
+    ALLOWED.map(|name| format!("mcp__{NAME}__{name}")).join(",")
 }
 
 /// Whether this is one of them, as Claude Code has it.
 pub fn is_tool(name: &str) -> bool {
-    names().split(',').any(|tool| tool == name)
+    let name = name.strip_prefix(&format!("mcp__{NAME}__"));
+    name.is_some_and(|name| ALLOWED.contains(&name) || [CREATE, UPDATE].contains(&name))
 }
 
 /// What a Bot has done with this, if it is one of them.
@@ -111,11 +129,24 @@ pub fn read(message: &Value) -> Asks {
 }
 
 /// The answer to a tool: what it did, or why it could not, which the model can
-/// do something about.
-pub fn did(id: &Value, what: &Result<String, String>) -> Value {
+/// do something about, and what else it is told `with` it. Claude Code keeps the `meta`
+/// for programs, and the model does not get it.
+pub fn did(
+    id: &Value,
+    what: &Result<String, String>,
+    with: &[&str],
+    meta: Option<&Value>,
+) -> Value {
     let (Ok(text) | Err(text)) = what;
-    let content = json!([{ "type": "text", "text": text }]);
-    answer(id, json!({ "content": content, "isError": what.is_err() }))
+    let texts = [text.as_str()].into_iter().chain(with.iter().copied());
+    let content: Vec<_> = texts
+        .map(|text| json!({ "type": "text", "text": text }))
+        .collect();
+    let mut result = json!({ "content": content, "isError": what.is_err() });
+    if let Some(meta) = meta {
+        result["_meta"] = json!({ META: meta });
+    }
+    answer(id, result)
 }
 
 /// The answer to what needs none.
@@ -175,6 +206,31 @@ fn tools() -> Value {
             "Ends a worker that is done or no longer needed.",
             json!({ "worker": worker }),
             &["worker"],
+        ),
+        tool(
+            LIST,
+            "Lists the Bots, with what each is to do.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            CREATE,
+            "Makes a Bot, which the user talks to in a conversation of its own.",
+            json!({
+                "name": { "type": "string" },
+                "instructions": text("What it is to do, in its CLAUDE.md."),
+            }),
+            &["name"],
+        ),
+        tool(
+            UPDATE,
+            "Changes a Bot. What is left out stays.",
+            json!({
+                "bot": text("Its ID."),
+                "name": { "type": "string" },
+                "instructions": text("All of them, as they are to be."),
+            }),
+            &["bot"],
         ),
     ])
 }

@@ -104,7 +104,21 @@ export type What =
   // Something between the Bot and the worker with this number. `output` is whether there is
   // a text to it.
   | { type: "worker"; worker: number; did: Did; output: boolean }
+  | ({ type: "bot" } & OfBot)
   | ({ type: "trouble" } & Trouble);
+
+// The Bot made a Bot, `bot` being its ID, or changed one. `before` is the name that it had,
+// if that was another one. `added` and `removed` are the lines of what it is to do, and
+// `output` is whether there are any.
+export type OfBot = {
+  bot: string;
+  name: string;
+  before: string | null;
+  created: boolean;
+  added: number;
+  removed: number;
+  output: boolean;
+};
 
 export type Did = "started" | "messaged" | "done" | "failed" | "notAllowed" | "finished";
 
@@ -151,8 +165,8 @@ export type Question = {
   description: string | null;
   shown:
     | { type: "code"; text: string }
-    // Each line starts with a plus, a minus or a space.
-    | { type: "change"; path: string; lines: string[] }
+    // Of a file, or of what a Bot is to do. Each line starts with a plus, a minus or a space.
+    | { type: "change"; path: string | null; lines: string[] }
     | { type: "plan"; text: string }
     | { type: "choices"; questions: ChoiceQuestion[] };
 };
@@ -233,6 +247,7 @@ export type News = { bot: string } &
     | { type: "asking"; value: WorkerAsks[] }
     // The user pressed something outside the window that is of it, as a notice.
     | { type: "goTo" }
+    | { type: "task"; value: string }
     | { type: "known"; value: Known[] }
   );
 
@@ -266,6 +281,11 @@ export function openBot(id: string): Promise<void> {
 // Shows the workers of a Bot in the list, or hides them, also the next time.
 export function expandBot(id: string, expanded: boolean): Promise<void> {
   return inTurn("expand_bot", { id, expanded });
+}
+
+// The mark that the next Bot gets, when the user chooses no other.
+export function freeMark(): Promise<number> {
+  return invoke("free_mark_for_bot");
 }
 
 // Makes a Bot that is to do the `task`. Nothing when there is nothing to see in the name.

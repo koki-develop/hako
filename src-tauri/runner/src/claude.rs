@@ -69,7 +69,7 @@ pub fn arguments(start: &Start) -> Vec<String> {
         start
             .workers
             .iter()
-            .flat_map(|_| ["--allowedTools".into(), mcp::names()]),
+            .flat_map(|_| ["--allowedTools".into(), mcp::allowed()]),
     )
     .chain(option_of("--model", start.runs.model.as_ref()))
     .chain(option_of("--effort", start.runs.effort.as_ref()))

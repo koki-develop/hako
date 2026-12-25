@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use super::diff::whole;
 use super::line::Text;
 use super::tool::{PLAN, QUESTION};
-use crate::bots::words;
+use crate::bots::{bot, words};
 
 /// It asks whether it may use a tool, or what the user wants.
 #[derive(Clone, Debug, Serialize)]
@@ -43,6 +44,13 @@ pub enum About {
     Edit,
     /// To go ahead with a plan.
     Plan,
+    /// To make a Bot with this name.
+    MakeBot(String),
+    /// To change the Bot with this name, and to give it another one maybe.
+    ChangeBot {
+        name: String,
+        new: Option<String>,
+    },
     /// To use the tool with this name.
     Use(String),
     /// To know this, and maybe more.
@@ -55,9 +63,10 @@ pub enum Shown {
     Code {
         text: String,
     },
-    /// Lines of a file, each with a `-`, a `+` or a space before it.
+    /// Lines of a file or of what a Bot is to do, each with a `-`, a `+` or a space before
+    /// it.
     Change {
-        path: String,
+        path: Option<String>,
         lines: Vec<String>,
     },
     /// In Markdown.
@@ -124,10 +133,13 @@ struct Input {
     questions: Option<Vec<Choice>>,
 }
 
+type LookUp<'a> = dyn Fn(&str) -> Option<(String, String)> + 'a;
+
 impl Question {
     /// Reads the `control_request` with this ID. When it is none for the user, this is
-    /// the line to answer it with, as Claude Code waits for that one too.
-    pub fn read(id: String, line: &str) -> Result<Question, String> {
+    /// the line to answer it with, as Claude Code waits for that one too. `bot` gives the
+    /// name of the Bot with an ID, and what it is to do.
+    pub fn read(id: String, line: &str, bot: &LookUp) -> Result<Question, String> {
         let Request {
             subtype,
             tool_name,
@@ -136,7 +148,9 @@ impl Question {
         } = serde_json::from_str::<Line>(line)
             .map_or_else(|_| Request::default(), |line| line.request);
         match (subtype.as_str(), tool_name, input) {
-            ("can_use_tool", Some(tool), Some(input)) => Ok(Question::new(id, item, tool, input)),
+            ("can_use_tool", Some(tool), Some(input)) => {
+                Ok(Question::new(id, item, tool, input, bot))
+            }
             // A form of an MCP server.
             ("elicitation", ..) => Err(response(&id, json!({ "action": "cancel" }))),
             _ => Err(json!({
@@ -151,13 +165,20 @@ impl Question {
         }
     }
 
-    fn new(id: String, item: Option<String>, tool: String, input: Box<RawValue>) -> Question {
+    fn new(
+        id: String,
+        item: Option<String>,
+        tool: String,
+        input: Box<RawValue>,
+        bot: &LookUp,
+    ) -> Question {
         let known: Input = serde_json::from_str(input.get()).unwrap_or_default();
         let (about, shown) = match (tool.as_str(), known.command, known.file_path, known.plan) {
             ("Bash", Some(Text(text)), ..) => (About::Run, Shown::Code { text }),
             ("Edit" | "Write", _, Some(Text(path)), _) => {
                 let text = |text: Option<Text>| text.unwrap_or_default().0;
-                let lines = change(&text(known.old_string), &text(known.new_string));
+                let lines = whole(&text(known.old_string), &text(known.new_string));
+                let path = Some(path);
                 (About::Edit, Shown::Change { path, lines })
             }
             (PLAN, .., Some(Text(text))) => (About::Plan, Shown::Plan { text }),
@@ -167,8 +188,8 @@ impl Question {
                 (about, Shown::Choices { questions })
             }
             // Its cells can also go, and move.
-            ("NotebookEdit", ..) => (About::Edit, whole(&input)),
-            _ => (About::Use(tool), whole(&input)),
+            ("NotebookEdit", ..) => (About::Edit, all_of(&input)),
+            _ => of_bot(&tool, &input, bot).unwrap_or_else(|| (About::Use(tool), all_of(&input))),
         };
         // Another tool can have something else by this name.
         let description = known.description.filter(|_| about == About::Run);
@@ -241,8 +262,30 @@ fn allowed(id: &str, input: &Value) -> String {
     response(id, json!({ "behavior": "allow", "updatedInput": input }))
 }
 
+/// What it wants to do with a Bot, if it is that.
+fn of_bot(tool: &str, input: &RawValue, bot: &LookUp) -> Option<(About, Shown)> {
+    let change = |old: &str, new: Option<String>| Shown::Change {
+        path: None,
+        lines: whole(old, new.as_deref().unwrap_or(old)),
+    };
+    match hako_runner::tool(tool, input.get())? {
+        hako_runner::Tool::CreateBot(new) => {
+            let about = About::MakeBot(bot::name(&new.name));
+            Some((about, change("", new.instructions)))
+        }
+        hako_runner::Tool::UpdateBot(changed) => {
+            let (name, task) = bot(&changed.bot)?;
+            let new = changed.name.map(|name| bot::name(&name));
+            let new = new.filter(|new| *new != name);
+            let about = About::ChangeBot { name, new };
+            Some((about, change(&task, changed.instructions)))
+        }
+        _ => None,
+    }
+}
+
 /// All of what a tool gets.
-fn whole(input: &RawValue) -> Shown {
+fn all_of(input: &RawValue) -> Shown {
     let text = serde_json::from_str::<serde_json::Value>(input.get())
         .and_then(|input| serde_json::to_string_pretty(&input))
         .unwrap_or_else(|_| input.get().into());
@@ -262,27 +305,6 @@ fn response(id: &str, response: serde_json::Value) -> String {
     .to_string()
 }
 
-/// The lines of `old` and `new`, with the ones that are the same at the start and at
-/// the end there once.
-fn change(old: &str, new: &str) -> Vec<String> {
-    let (old, new): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
-    let same = |pairs: &mut dyn Iterator<Item = (&&str, &&str)>| {
-        pairs.take_while(|(old, new)| old == new).count()
-    };
-    let start = same(&mut old.iter().zip(&new));
-    let end = same(&mut old[start..].iter().rev().zip(new[start..].iter().rev()));
-    let with = |sign: char, lines: &[&str]| -> Vec<String> {
-        lines.iter().map(|line| format!("{sign}{line}")).collect()
-    };
-    [
-        with(' ', &old[..start]),
-        with('-', &old[start..old.len() - end]),
-        with('+', &new[start..new.len() - end]),
-        with(' ', &old[old.len() - end..]),
-    ]
-    .concat()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,7 +316,8 @@ mod tests {
     }
 
     fn read(line: &str) -> Result<Question, String> {
-        Question::read("1".into(), line)
+        let bot = |id: &str| (id == "a1").then(|| ("レビュー".into(), "a\nb".into()));
+        Question::read("1".into(), line, &bot)
     }
 
     fn json(line: &str) -> Value {
@@ -319,7 +342,7 @@ mod tests {
                 About::Edit,
                 None,
                 Shown::Change {
-                    path: "/a".into(),
+                    path: Some("/a".into()),
                     lines: [" a", "-b", "+d", "+e", " c"].map(String::from).into(),
                 },
             ),
@@ -329,7 +352,7 @@ mod tests {
                 About::Edit,
                 None,
                 Shown::Change {
-                    path: "/a".into(),
+                    path: Some("/a".into()),
                     lines: ["+a", "+b"].map(String::from).into(),
                 },
             ),
@@ -346,6 +369,50 @@ mod tests {
                 About::Edit,
                 None,
                 code("{\n  \"edit_mode\": \"delete\",\n  \"notebook_path\": \"/a.ipynb\"\n}"),
+            ),
+            (
+                "mcp__hako__create_bot",
+                r#"{"name":" レビュー","instructions":"a\nb"}"#,
+                About::MakeBot("レビュー".into()),
+                None,
+                Shown::Change {
+                    path: None,
+                    lines: ["+a", "+b"].map(String::from).into(),
+                },
+            ),
+            (
+                "mcp__hako__update_bot",
+                r#"{"bot":"a1","instructions":"a\nc"}"#,
+                About::ChangeBot {
+                    name: "レビュー".into(),
+                    new: None,
+                },
+                None,
+                Shown::Change {
+                    path: None,
+                    lines: [" a", "-b", "+c"].map(String::from).into(),
+                },
+            ),
+            (
+                "mcp__hako__update_bot",
+                r#"{"bot":"a1","name":"調べもの"}"#,
+                About::ChangeBot {
+                    name: "レビュー".into(),
+                    new: Some("調べもの".into()),
+                },
+                None,
+                Shown::Change {
+                    path: None,
+                    lines: [" a", " b"].map(String::from).into(),
+                },
+            ),
+            // One that is not there.
+            (
+                "mcp__hako__update_bot",
+                r#"{"bot":"a2"}"#,
+                About::Use("mcp__hako__update_bot".into()),
+                None,
+                code("{\n  \"bot\": \"a2\"\n}"),
             ),
             (
                 "mcp__a__b",

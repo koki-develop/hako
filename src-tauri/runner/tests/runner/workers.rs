@@ -21,7 +21,7 @@ const ECHO: &str = r#"settings; echo "$@" >>arguments; pwd >>started
     while hears; do n=$((n + 1)); answers "answer $n"; done"#;
 
 /// The rest of a Bot, which only listens.
-const LISTENS: &str = "while hears; do answers ok; done";
+pub const LISTENS: &str = "while hears; do answers ok; done";
 
 /// Starts a worker in the folder of this name.
 fn starts(host: &Host, folder: &str) -> String {
@@ -30,7 +30,7 @@ fn starts(host: &Host, folder: &str) -> String {
 }
 
 /// One that has workers has a conversation to go on with too.
-fn bot(host: &Host, script: &str, known: Vec<Worker>) -> Start {
+pub fn bot(host: &Host, script: &str, known: Vec<Worker>) -> Start {
     let session = if known.is_empty() {
         Session::New(ID.into())
     } else {
@@ -142,14 +142,15 @@ impl Hako {
         of_bot.any(|message| format!("{message:?}").contains("isSynthetic"))
     }
 
-    /// The answer of the next tool, and whether it is an error.
+    /// The answer of the next tool, with all that comes with it, and whether it is an error.
     pub fn told(&self) -> (String, bool) {
         let told = self.event("tools", "bot", |event| {
             line(event).filter(|line| line["type"] == "told")
         });
         let result = &told["answer"]["response"]["response"]["mcp_response"]["result"];
-        let text = result["content"][0]["text"].as_str().unwrap().to_string();
-        (text, result["isError"] == true)
+        let texts = result["content"].as_array().unwrap().iter();
+        let texts: Vec<_> = texts.map(|part| part["text"].as_str().unwrap()).collect();
+        (texts.join("\n\n"), result["isError"] == true)
     }
 
     /// The workers once this is so of them.
@@ -187,7 +188,7 @@ impl Hako {
     }
 }
 
-fn line(event: &Event) -> Option<Value> {
+pub fn line(event: &Event) -> Option<Value> {
     let Event::Output { line } = event else {
         return None;
     };
@@ -270,7 +271,17 @@ fn answers_for_the_tools_and_tells_nobody() {
             tool["name"].as_str().unwrap()
         })
         .collect();
-    assert_eq!(names, ["start_worker", "message_worker", "stop_worker"]);
+    assert_eq!(
+        names,
+        [
+            "start_worker",
+            "message_worker",
+            "stop_worker",
+            "list_bots",
+            "create_bot",
+            "update_bot"
+        ]
+    );
     assert_eq!((&ping["id"], &ping["result"]), (&json!("p"), &json!({})));
     assert_eq!(
         (&called["id"], &called["result"]["isError"]),
@@ -305,8 +316,9 @@ fn starts_a_worker_with_what_the_bot_has_and_what_is_for_workers() {
     );
     assert!(!of_worker.contains("mcp__hako"), "{of_worker}");
     let of_bot = host.written("arguments");
+    // What it does with the Bots besides listing them is for the check of auto mode.
     assert!(
-        of_bot.contains("--allowedTools mcp__hako__start_worker,mcp__hako__message_worker,mcp__hako__stop_worker"),
+        of_bot.trim_end().ends_with("--allowedTools mcp__hako__start_worker,mcp__hako__message_worker,mcp__hako__stop_worker,mcp__hako__list_bots"),
         "{of_bot}"
     );
     assert!(!of_bot.contains("--disallowedTools"), "{of_bot}");

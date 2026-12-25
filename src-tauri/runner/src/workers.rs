@@ -25,7 +25,9 @@ use crate::conversation::{Conversation, News};
 use crate::conversations::Conversations;
 use crate::keep;
 use crate::mcp::{self, Asks, Task, Tool};
-use crate::messages::{Choice, Ended, Event, NotStarted, Session, Start, Worker, Workers};
+use crate::messages::{
+    Choice, Ended, Event, NotStarted, OfBots, Session, Start, What, Worker, Workers,
+};
 use crate::reports::{self, CUT_OFF, DONE, FAILED, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED};
 use crate::worktree;
 
@@ -60,6 +62,8 @@ pub struct Team {
     attached: Vec<(Call, Vec<Reply>)>,
     /// Workers to start once their folders were looked at.
     tasks: Vec<(Call, Task)>,
+    /// The tools that wait for Hako.
+    asked: Vec<Call>,
     /// The ID of the conversation of the Bot. `/clear` makes another one, which
     /// knows nothing of the workers.
     session: String,
@@ -168,6 +172,7 @@ impl Team {
             letters: Vec::new(),
             attached: Vec::new(),
             tasks: Vec::new(),
+            asked: Vec::new(),
             session: String::new(),
             cleared: false,
             refused: false,
@@ -394,6 +399,7 @@ impl Team {
             News::Started | News::Runs(_) => return,
             News::Over(_) => {
                 self.tasks.clear();
+                self.asked.clear();
                 for hand in &mut self.workers {
                     hand.drop_waiting(|words| words.of_bot);
                     hand.calls.clear();
@@ -449,6 +455,7 @@ impl Team {
     /// The Bot no longer waits for a tool, and drops its answer.
     fn give_up(&mut self, id: &Value) {
         self.tasks.retain(|(call, _)| call.id != *id);
+        self.asked.retain(|call| call.id != *id);
         for hand in &mut self.workers {
             hand.drop_waiting(|words| words.call.as_ref().is_some_and(|call| call.id == *id));
             hand.calls.retain(|call| call.id != *id);
@@ -531,6 +538,31 @@ impl Team {
                 let done = self.find(&worker).map(|at| self.end(conversations, at));
                 self.answer(conversations, call, done);
             }
+            Tool::ListBots {} => self.ask(conversations, call, OfBots::List),
+            Tool::CreateBot(bot) => self.ask(conversations, call, OfBots::Create(bot)),
+            Tool::UpdateBot(bot) => self.ask(conversations, call, OfBots::Update(bot)),
+        }
+    }
+
+    /// Has Hako do something with the Bots.
+    fn ask(&mut self, conversations: &Conversations, call: Call, what: OfBots) {
+        let question = call.question.clone();
+        conversations.tell(&self.bot, What::Asks { question, what });
+        self.asked.push(call);
+    }
+
+    /// Hako did what this question asked for, unless nobody waits for it any more.
+    pub fn did(
+        &mut self,
+        conversations: &mut Conversations,
+        question: &str,
+        done: Result<String, String>,
+        meta: Option<Value>,
+    ) {
+        let asked = self.asked.iter().position(|call| call.question == question);
+        if let Some(at) = asked {
+            let call = self.asked.remove(at);
+            self.answer_with(conversations, call, done, meta);
         }
     }
 
@@ -801,26 +833,38 @@ impl Team {
         &mut self,
         conversations: &mut Conversations,
         call: Call,
-        mut done: Result<String, String>,
+        done: Result<String, String>,
     ) {
-        if let Ok(text) = &mut done {
+        self.answer_with(conversations, call, done, None);
+    }
+
+    fn answer_with(
+        &mut self,
+        conversations: &mut Conversations,
+        call: Call,
+        done: Result<String, String>,
+        meta: Option<Value>,
+    ) {
+        let mut with = Vec::new();
+        if done.is_ok() {
             let mut room = ROOM;
-            let with: Vec<Reply> = self
+            with = self
                 .replies
                 .extract_if(.., |reply| {
                     let fits = reply.text.chars().count();
                     room.checked_sub(fits).map(|left| room = left).is_some()
                 })
                 .collect();
-            for reply in &with {
-                text.push_str("\n\n");
-                text.push_str(&reply.text);
-            }
-            if !with.is_empty() {
-                self.attached.push((call.clone(), with));
-            }
         }
-        self.say_answer(conversations, call.question, &mcp::did(&call.id, &done));
+        let texts: Vec<_> = with
+            .iter()
+            .map(|reply: &Reply| reply.text.as_str())
+            .collect();
+        let answer = mcp::did(&call.id, &done, &texts, meta.as_ref());
+        self.say_answer(conversations, call.question.clone(), &answer);
+        if !with.is_empty() {
+            self.attached.push((call, with));
+        }
     }
 
     fn say_answer(&self, conversations: &mut Conversations, question: String, answer: &Value) {

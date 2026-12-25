@@ -2,7 +2,7 @@
 // Nothing here draws or asks anything.
 
 import { decided } from "./asks";
-import type { End, Hunk, Item, Output, Tool, What } from "./backend";
+import type { End, Hunk, Item, OfBot, Output, Tool, What } from "./backend";
 import { fileName, siteOf, time } from "./work";
 
 // One that has ended.
@@ -41,6 +41,14 @@ export type Words = ({ code: string } | { text: string })[];
 // What happened with a worker.
 export function ofWorker(title: string, says: string): Words {
   return [{ text: "「" }, { text: title }, { text: `」のワーカー${says}` }];
+}
+
+// What was done with a Bot.
+export function ofBot({ name, before, created }: OfBot): Words {
+  const words = (...texts: string[]) => texts.map((text) => ({ text }));
+  if (created) return words("Bot「", name, "」を作成しました");
+  if (before === null) return words("Bot「", name, "」を更新しました");
+  return words("Bot「", before, "」の名前を「", name, "」に変更しました");
 }
 
 type Verb = { and: string; done: string };
