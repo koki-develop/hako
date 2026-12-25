@@ -4,7 +4,7 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 
 ## Rules
 
-- How round a corner is comes from the names in `radius.css`, by what the part is for. Only the logo has its own (`--corner`).
+- Before you change what a window, a menu or a dialog shows or asks, read `DESIGN.md`.
 - What a page asks of Rust and hears from it is in its `backend.ts`, or in `src/backend.ts` when other pages ask it too, and the names of commands and events are written nowhere else.
 - Tauri gives an event sent to one window to every page that listens for it without a `target`. A page does not listen for the names of another window's events.
 - What can be worked out without React goes in a file of its own, as `launcher/list.ts` and `launcher/results.ts` do.
@@ -26,7 +26,6 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for the one Hako has.
 - Someone who sees a screen for the first time can tell what it is about and what a button does. Add a sentence only where they could not without it, and a 「、」 only where it is needed.
 - Name a thing as its screen does. Where a field is not labelled CLAUDE.md, no message about it says so.
-- Ask only before harm that cannot be undone, not where the answer is always the same: who pressed 「保存」 is not asked 「上書きしますか？」.
 
 | Not                        | But                              |
 | -------------------------- | -------------------------------- |
