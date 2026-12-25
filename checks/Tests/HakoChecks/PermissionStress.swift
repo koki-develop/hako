@@ -12,7 +12,7 @@ extension Checks {
             asking.executableURL = URL(fileURLWithPath: "/bin/sh")
             asking.arguments = [
                 "-c",
-                "end=$(($(date +%s) + 130)); while [ $(date +%s) -lt $end ]; do osascript -l JavaScript -e \"ObjC.import('ApplicationServices'); $.AXIsProcessTrusted()\" >/dev/null 2>&1; done",
+                "end=$(($(date +%s) + 130)); for n in 1 2 3; do while [ $(date +%s) -lt $end ]; do osascript -l JavaScript -e \"ObjC.import('ApplicationServices'); $.AXIsProcessTrusted()\" >/dev/null 2>&1; done & done; wait",
             ]
             try asking.run()
             defer { asking.terminate() }
