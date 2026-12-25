@@ -13,6 +13,9 @@ public final class Film<Shot: Sendable>: @unchecked Sendable {
     /// What was kept of each frame so far.
     public var shots: [Shot] { lock.withLock { taken } }
 
+    /// Whether it keeps no more frames.
+    var hasEnded: Bool { lock.withLock { ended } }
+
     /// Keeps no more frames, for a `body` that goes on to change what was filmed.
     /// The time of a frame does not tell it from those before the change (see
     /// `ScreenFrame`).

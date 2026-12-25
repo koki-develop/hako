@@ -62,7 +62,7 @@ extension Checks {
                     try await WelcomeWindow.waitInFront(hako, "the window shows")
                     try await pause(.seconds(2), while: "the window settles")
                     frame = try WelcomeWindow.frame(of: hako)
-                    film.end()
+                    try await film.end(showing: frame)
                 }
                 return frame
             }.filter { $0.time >= from }

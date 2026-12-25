@@ -68,7 +68,7 @@ public enum Switcher {
         try await HakoDriver.wait(
             for: what, in: hako,
             seen: "shows: \(window(of: hako) != nil), \(titles(in: hako)),"
-                + " chosen: \(self.chosen(in: hako))"
+                + " chosen: \(self.chosen(in: hako))\n" + Evidence.onScreenWindows()
         ) {
             window(of: hako) != nil && titles(in: hako) == windows.map(\.title)
                 && self.chosen(in: hako) == [chosen.title]

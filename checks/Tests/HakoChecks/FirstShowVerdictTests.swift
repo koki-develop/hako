@@ -163,6 +163,43 @@ import Testing
         #expect(failure?.contains("\n13.000 ") == false)
     }
 
+    /// The files with the pictures are not at hand to all who read the log.
+    @Test("draws the first wrong frame and the last in letters")
+    func sketches() {
+        func look(_ time: Double, dark rows: Int) -> ShowLook {
+            let pixels = (0..<32).flatMap { row in
+                [UInt8](repeating: row < rows ? 0 : 255, count: 60)
+            }
+            return ShowLook(
+                time: time, cameAt: time, place: Self.place, top: true, bottom: rows == 32,
+                edges: 10, grey: 30, picture: GreyPicture(width: 60, height: 32, pixels: pixels))
+        }
+        let (dark, light) = (String(repeating: "@", count: 60), String(repeating: " ", count: 60))
+        let half = [String](repeating: dark, count: 8) + [String](repeating: light, count: 8)
+        let whole = [String](repeating: dark, count: 16)
+        let failure = FirstShowVerdict([look(2, dark: 16), look(3, dark: 32)]).failure()
+        #expect(
+            failure?.hasSuffix(
+                "\nthe first wrong one:\n" + half.joined(separator: "\n")
+                    + "\nthe last:\n" + whole.joined(separator: "\n")) == true)
+    }
+
+    /// The frame, when the film was asked for the window, and when it is looked at.
+    @Test(
+        "has come to the window once a frame of it is new, or was the last for a second",
+        arguments: [
+            (nil, false), (look(9, desktop), false), (look(12, desktop), false),
+            // The first frame of the window, and more may be on their way.
+            (look(9, whole, cameAt: 11.5), false),
+            // One of a window that is still says a time that is too early.
+            (look(9, whole, cameAt: 11), true), (look(8, whole), true),
+            // One of a caret that blinks.
+            (look(10.4, whole, cameAt: 11.9), true),
+        ] as [(ShowLook?, Bool)])
+    func catchesUp(_ last: ShowLook?, _ has: Bool) {
+        #expect(ShowLook.hasCaughtUp(last, since: 10, now: 12) == has)
+    }
+
     @Test("says nothing of a film with nothing wrong")
     func saysNothing() {
         #expect(FirstShowVerdict([Self.look(3, Self.whole)]).failure() == nil)

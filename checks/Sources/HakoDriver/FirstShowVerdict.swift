@@ -28,6 +28,28 @@ public struct Still: Sendable {
     }
 }
 
+extension Film where Shot == Still {
+    /// Keeps no more frames once those of the window as it is now have come. A Mac that
+    /// is busy hands them over seconds after the screen showed them, and a film that
+    /// ends before that lacks the window. When they never come, it ends all the same,
+    /// for the verdict to say so.
+    public func end(showing window: CGRect) async throws {
+        if hasEnded { return }
+        let asked = Frame.now()
+        let limit = 10.0
+        while !ShowLook.hasCaughtUp(
+            shots.last.map { ShowLook.measure($0, in: window) }, since: asked, now: Frame.now())
+        {
+            if Frame.now() - asked >= limit {
+                say("the film has not come to the window as it is after \(limit) seconds")
+                break
+            }
+            try await pause(.milliseconds(50), while: "the film comes to the window as it is")
+        }
+        end()
+    }
+}
+
 /// What a window looks like in one frame of the film, in grey.
 public struct GreyPicture: Sendable {
     /// How far a pixel is from that of another picture to be unlike it. The
@@ -61,6 +83,27 @@ public struct GreyPicture: Sendable {
             }
         }
         return unlike
+    }
+
+    /// The picture in letters, the darker the denser, for a log: its files are not at
+    /// hand to all who read that. Empty when there is no picture.
+    var sketch: String {
+        let (columns, rows) = (60, 16)
+        guard width >= columns, height >= rows else { return "" }
+        let shades = Array("@#*+=-:. ")
+        return (0..<rows).map { row in
+            String(
+                (0..<columns).map { column in
+                    var (sum, count) = (0, 0)
+                    for y in row * height / rows..<(row + 1) * height / rows {
+                        for x in column * width / columns..<(column + 1) * width / columns {
+                            sum += Int(pixels[y * width + x])
+                            count += 1
+                        }
+                    }
+                    return shades[sum / count * (shades.count - 1) / 255]
+                })
+        }.joined(separator: "\n")
     }
 
     /// Writes it as a PNG.
@@ -123,16 +166,31 @@ public struct ShowLook: Sendable, CustomStringConvertible, FilmedFrame {
 
     /// Films the screen while `body` runs, and measures each frame that changed
     /// where `body` says the launcher is, in points. Where it shows is not known
-    /// beforehand, so whole frames are kept until then.
+    /// beforehand, so whole frames are kept until then. A `body` that goes on to change
+    /// what was filmed ends the film itself before that (`end(showing:)`).
     public static func film(
         while body: (Film<Still>) async throws -> CGRect
     ) async throws -> [ShowLook] {
         let (stills, launcher) = try await Film.take(
-            "the film", scale: Still.scale, keep: Still.init, while: body)
+            "the film", scale: Still.scale, keep: Still.init
+        ) { film in
+            let launcher = try await body(film)
+            try await film.end(showing: launcher)
+            return launcher
+        }
         return stills.map { measure($0, in: launcher) }
     }
 
-    private static func measure(_ still: Still, in launcher: CGRect) -> ShowLook {
+    /// Whether a film whose last frame is this one has the window as it was at `since`,
+    /// when it had settled: the frame has the window, and either the screen showed it
+    /// after that, or no other has come for a second. Frames come only of what changes, so
+    /// a window that is still has none after that, and one with a caret has many.
+    public static func hasCaughtUp(_ last: ShowLook?, since: Double, now: Double) -> Bool {
+        guard let last, last.shown else { return false }
+        return last.time >= since || now - last.cameAt >= 1
+    }
+
+    static func measure(_ still: Still, in launcher: CGRect) -> ShowLook {
         let scale = Still.scale
         let left = Int(launcher.minX) / scale + 4
         let right = Int(launcher.maxX) / scale - 4
@@ -263,7 +321,11 @@ public struct FirstShowVerdict {
         } else if let place = looks.last?.place {
             film += "; none with \(window), looked for at \(place)"
         }
-        return problems.joined(separator: "; ") + " (\(film))"
+        let sketches = [("the first wrong one", partial.first), ("the last", looks.last)]
+            .compactMap { which, look in
+                look.map(\.picture.sketch).flatMap { $0.isEmpty ? nil : "\n\(which):\n\($0)" }
+            }
+        return problems.joined(separator: "; ") + " (\(film))" + sketches.joined()
     }
 
     /// Each frame, one a line.

@@ -93,7 +93,7 @@ public enum SystemSettings {
     ) async throws {
         try run(
             "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
-        try await wait(for: "System Settings shows a switch for \(name)") {
+        try await wait(for: "System Settings shows a switch for \(name)", seen: seen()) {
             isOn(backgroundSwitch(name)) != nil
         }
         let clock = ContinuousClock()
@@ -120,6 +120,16 @@ public enum SystemSettings {
             sayAllowed("macOS did not keep press \(press) on the switch for \(name)")
         }
         try quit()
+    }
+
+    /// The pane it shows, and the switches it has, by their identifiers.
+    private static func seen() -> String {
+        guard let app = process() else { return "System Settings does not run" }
+        let switches = all(in: AXUIElementCreateApplication(app)) {
+            Accessibility.attribute($0, "AXSubrole") as? String == "AXSwitch"
+        }.map { Accessibility.attribute($0, "AXIdentifier") as? String ?? "?" }
+        return
+            "it shows \(title().map { "\"\($0)\"" } ?? "no window") with the switches \(switches)"
     }
 
     private static func isOn(_ element: AXUIElement?) -> Bool? {
@@ -240,14 +250,22 @@ public enum SystemSettings {
     private static func find(in element: AXUIElement, where holds: (AXUIElement) -> Bool)
         -> AXUIElement?
     {
+        all(in: element, most: 1, where: holds).first
+    }
+
+    /// The elements under `element` that hold, `most` of them, looking breadth first.
+    private static func all(
+        in element: AXUIElement, most: Int = .max, where holds: (AXUIElement) -> Bool
+    ) -> [AXUIElement] {
         var queue = [element]
         var looked = 0
-        while !queue.isEmpty, looked < 5000 {
+        var found: [AXUIElement] = []
+        while !queue.isEmpty, looked < 5000, found.count < most {
             let next = queue.removeFirst()
             looked += 1
-            if holds(next) { return next }
+            if holds(next) { found.append(next) }
             queue.append(contentsOf: Accessibility.children(next))
         }
-        return nil
+        return found
     }
 }
