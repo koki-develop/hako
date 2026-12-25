@@ -53,6 +53,12 @@ public enum SettingsWindow: OrdinaryWindow {
         }
     }
 
+    /// What is typed in the search of the apps.
+    public static func searched(in hako: Hako) -> String? {
+        window(of: hako).flatMap { all("AXTextField", in: $0).first }
+            .flatMap { Accessibility.attribute($0, "AXValue") as? String }
+    }
+
     /// The rows of the apps, from the top, each as its name and what its hotkey
     /// reads as. Empty while another category shows.
     public static func apps(in hako: Hako) -> [String] {

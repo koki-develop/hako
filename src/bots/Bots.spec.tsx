@@ -490,6 +490,38 @@ test("a press beside the text gives the box the keyboard", async () => {
   expect(document.activeElement).toBe(box());
 });
 
+test("a press on empty space leaves the keyboard where the user writes", async () => {
+  begin.rows = [row("a", "Hako", { expanded: true }), row("b", "ghasec")];
+  kept.a = [answer("a1", "一つ目")];
+  await start();
+  // jsdom moves no keyboard with a press: whether the browser would is what it gets back.
+  const list = screen.getByRole("list", { name: "Bot" });
+  const sidebar = screen.getByRole("complementary");
+  for (const space of [list, screen.getByText("ワーカーはありません"), sidebar]) {
+    expect(fireEvent.mouseDown(space)).toBe(false);
+  }
+  // Where the user selects what was said, and scrolls with the keys.
+  for (const place of [".answer", ".conversation"]) {
+    expect(fireEvent.mouseDown(document.querySelector(place)!)).toBe(true);
+  }
+
+  fireEvent.click(screen.getByRole("button", { name: "Bot を作成" }));
+  await settle();
+  expect(fireEvent.mouseDown(screen.getByRole("main"))).toBe(false);
+  expect(fireEvent.mouseDown(nameField())).toBe(true);
+});
+
+test("so does one in the setup of a Bot, but for the text of what it remembers", async () => {
+  memories = [memory("a.md", "一")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  for (const space of [document.querySelector(".setup")!, screen.getByText("メモリー")]) {
+    expect(fireEvent.mouseDown(space)).toBe(false);
+  }
+  fireEvent.click(screen.getByRole("button", { name: "一 2025/12/24" }));
+  expect(fireEvent.mouseDown(screen.getByText("Why:"))).toBe(true);
+});
+
 test("a press on who is open already gives the box the keyboard back", async () => {
   await start();
   await has([LOGIN]);
@@ -2062,9 +2094,11 @@ test("leaves the name with Escape, and takes it with a press elsewhere", async (
   fireEvent.doubleClick(screen.getByText("ghasec"));
   await settle();
   fireEvent.change(nameField(), { target: { value: "" } });
-  fireEvent.mouseDown(screen.getByRole("complementary"));
+  // The box has the keyboard after it too.
+  expect(fireEvent.mouseDown(screen.getByRole("list", { name: "Bot" }))).toBe(false);
   await settle();
   expect(callsOf("set_up_bot")).toEqual([{ id: "b", changes: { name: "" } }]);
+  expect(document.activeElement).toBe(box());
   expect(screen.getByText("ghasec")).toBeTruthy();
 });
 
