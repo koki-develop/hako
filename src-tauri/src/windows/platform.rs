@@ -1,13 +1,37 @@
-//! What only macOS can do for the windows: tell when a page has drawn.
+//! What only macOS can do for the windows: tell when a page has drawn, and keep a page
+//! running before anyone has seen it.
 
+use tauri::WebviewWindow;
+
+pub use imp::{keep_running, once_drawn};
+
+/// The event that a page kept running is let go with.
+const LET_GO: &str = "hako-let-go";
+
+/// Has macOS treat the page as any other again. Nothing happens to one that is not kept
+/// running.
+pub fn let_go(window: &WebviewWindow) -> tauri::Result<()> {
+    window.eval(let_go_script())
+}
+
+/// What lets the page go when it runs there.
+pub fn let_go_script() -> String {
+    format!("dispatchEvent(new Event({LET_GO:?}))")
+}
+
+// `tests/kept_running.rs` keeps pages of its own running.
 #[cfg(target_os = "macos")]
-mod imp {
+pub mod imp {
     use std::cell::Cell;
 
     use block2::RcBlock;
-    use objc2::runtime::{NSObject, NSObjectProtocol};
-    use objc2::{msg_send, sel};
-    use tauri::WebviewWindow;
+    use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
+    use objc2::{MainThreadOnly, msg_send, sel};
+    use objc2_foundation::{NSError, NSString};
+    use objc2_web_kit::{WKContentWorld, WKWebView};
+    use tauri::{Webview, WebviewWindow};
+
+    use super::LET_GO;
 
     /// Calls `then` on the main thread once the page has drawn what it holds
     /// now, also while its window is hidden. What the page itself hears of its
@@ -39,12 +63,69 @@ mod imp {
             let () = unsafe { msg_send![webview, _doAfterNextPresentationUpdate: &*block] };
         })
     }
+
+    /// Keeps the page that has just begun to load running until `let_go`, or until it
+    /// is gone.
+    ///
+    /// WebKit takes a page that nobody has seen yet for one in the background: within
+    /// seconds its process comes after every other one, so that on a busy Mac it does
+    /// not run at all, and then macOS stops it. A page that shows once it is ready would
+    /// never show. While WebKit waits for the answer of a script, the process of the page
+    /// has the priority of one in sight and is not stopped, and the script here answers
+    /// when it is let go. WebKit does so from macOS 13.3 on.
+    ///
+    /// It has to be let go: until then macOS never stops the page, also when nobody
+    /// sees it.
+    pub fn keep_running(webview: &Webview) -> tauri::Result<()> {
+        let label = webview.label().to_owned();
+        webview.with_webview(move |webview| {
+            // SAFETY: Tauri hands out its WKWebView, on the main thread.
+            let webview = unsafe { &*webview.inner().cast() };
+            keep(webview, move |end| match end {
+                Ok(()) => log::info!("the page of {label} is no longer kept running"),
+                Err(error) => {
+                    log::error!("WebKit stopped keeping the page of {label} running: {error}");
+                }
+            });
+        })
+    }
+
+    /// Calls `ended` once the page is let go, or cannot be kept running any longer.
+    pub fn keep(webview: &WKWebView, ended: impl Fn(Result<(), String>) + 'static) {
+        // What waits for the event keeps the promise: WebKit fails a script whose
+        // promise nothing on the page holds.
+        let script = NSString::from_str(&format!(
+            "await new Promise((letGo) => addEventListener({LET_GO:?}, letGo, {{ once: true }}))"
+        ));
+        let answered = RcBlock::new(move |_: *mut AnyObject, error: *mut NSError| {
+            // SAFETY: WebKit gives the error of a script that failed, or null.
+            let error = unsafe { error.as_ref() };
+            ended(error.map_or(Ok(()), |error| {
+                Err(error.localizedDescription().to_string())
+            }));
+        });
+        // SAFETY: the script takes no arguments, and WebKit keeps the block, and calls
+        // it on the main thread.
+        unsafe {
+            webview.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                &script,
+                None,
+                None,
+                &WKContentWorld::pageWorld(webview.mtm()),
+                Some(&answered),
+            );
+        }
+    }
 }
 
 /// Linux builds are for checking and testing the code, and do not wait.
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use tauri::WebviewWindow;
+    use tauri::{Webview, WebviewWindow};
+
+    pub fn keep_running(_webview: &Webview) -> tauri::Result<()> {
+        Ok(())
+    }
 
     pub fn once_drawn(
         _window: &WebviewWindow,
@@ -54,5 +135,3 @@ mod imp {
         Ok(())
     }
 }
-
-pub use imp::once_drawn;
