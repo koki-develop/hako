@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.0](https://github.com/koki-develop/hako/compare/v0.18.0...v0.19.0) (2026-12-25)
+
+
+### Features
+
+* say above the conversation with a worker whose it is ([#301](https://github.com/koki-develop/hako/issues/301)) ([9d67a07](https://github.com/koki-develop/hako/commit/9d67a07f943989c96c613eb60eca9e9b34dbe217))
+* show what goes between a Bot and its workers in its conversation ([#299](https://github.com/koki-develop/hako/issues/299)) ([a7d273f](https://github.com/koki-develop/hako/commit/a7d273f7fe870faa8b3516ac7994443bd3271eb3))
+
 ## [0.18.0](https://github.com/koki-develop/hako/compare/v0.17.0...v0.18.0) (2026-12-25)
 
 
