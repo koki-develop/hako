@@ -246,14 +246,27 @@ extension Checks {
             }
         }
 
-        @Test("アップデート in the answer to who asked updates Hako")
+        @Test("アップデート in the answer to who asked from the launcher updates Hako")
         func fromTheAnswer() async throws {
             try await withOldHako { hako, server in
                 try await waitFound(hako, server.version)
-                try await ask(hako, isTold: "Hako v\(server.version) があります", "アップデート", "あとで")
+                try await chooseInLauncher("アップデートを確認", hako)
+                try await waitAlert(
+                    hako, ["Hako v\(server.version) があります", "アップデート", "あとで"])
                 try await press("アップデート", hako)
                 try await hako.waitReplaced("アップデート in the dialog updates Hako")
                 try checkVersion(server.version)
+            }
+        }
+
+        @Test("the item in the launcher updates Hako, and the app before has the keyboard")
+        func fromTheLauncher() async throws {
+            try await withOldHako { hako, server in
+                try await waitFound(hako, server.version)
+                try await TextEdit.typeInEmptyDocument("1")
+                try await chooseInLauncher(updateItem(server.version), typing: "アップデート", hako)
+                try await hako.waitReplaced("アップデート in the launcher updates Hako")
+                try await checkGoesOn(hako, server.version)
             }
         }
 
@@ -431,6 +444,21 @@ private func checkStillOld(_ hako: Hako) throws {
 private func ask(_ hako: Hako, isTold words: String...) async throws {
     try await MenuBar.choose("アップデートを確認…", in: hako)
     try await waitAlert(hako, words)
+}
+
+/// Types the name in the launcher, or what else finds it first, and presses Enter.
+private func chooseInLauncher(_ name: String, typing typed: String? = nil, _ hako: Hako)
+    async throws
+{
+    let typed = typed ?? name
+    try await Keyboard.optionSpace()
+    try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+    try await Keyboard.paste(typed, into: hako)
+    try await waitView(hako, "\(name) is the first found") {
+        $0.input == typed && $0.selected == "\(name) Hako"
+    }
+    try await Keyboard.press(.enter)
+    try await Launcher.waitHidden(hako, "the launcher hides")
 }
 
 /// A picture of the screen, and where the icon in the menu bar is on it.
