@@ -16,7 +16,7 @@
 - Merge a pull request into main only once the status `mac` of its last commit is a success. A job that is green says less, as a skipped one looks the same.
 - Pull requests that build on each other go in one stack, which takes one run on macOS for all of them:
   1. Open each as a draft into the branch of the one below it, the lowest into main, and put them in a stack: `gh api repos/{owner}/{repo}/stacks -F 'pull_requests[]=1' -F 'pull_requests[]=2'`. `stacks/<number>/add` adds to its top.
-  2. Merge main into the lowest, and each branch into the one above. After a new commit, do so from there up; when main moves, into the top alone.
+  2. Merge main into the lowest, and each branch into the one above: step 4 is refused otherwise, even with `mac`. After a new commit, do so from there up; when main moves, into the top alone.
   3. Mark them ready, the top last: its run checks all of them, and puts `mac` on each.
   4. Merge the top, which merges all (one below alone was never checked without it): `gh api -X PUT repos/{owner}/{repo}/pulls/2/merge-async -f merge_method=squash`.
 
