@@ -1,0 +1,386 @@
+:root {
+  color-scheme: light dark;
+  --background: #fff;
+  --text: #111;
+  --button: #111;
+  --button-text: #fff;
+  --quiet: #63676c;
+  --line: rgb(0 0 0 / 0.14);
+  --window: #fff;
+  --pane: #f1f2f3;
+
+  /* The ground of each feature. That of the history is also in its picture. */
+  --history: #dee4e9;
+  --history-text: #111;
+  --windows: #aebdc9;
+  --windows-text: #111;
+  --bots: #41566b;
+
+  --width: min(1200px, 100vw - 48px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e;
+    --text: #f5f5f7;
+    --button: #f5f5f7;
+    --button-text: #111;
+    --quiet: #a1a1a6;
+    --line: rgb(255 255 255 / 0.16);
+    --window: #141415;
+    --pane: #1f1f21;
+
+    --history: #262c31;
+    --history-text: #fff;
+    --windows: #344350;
+    --windows-text: #fff;
+    --bots: #15212c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+body {
+  background: var(--background);
+  color: var(--text);
+  font-family: -apple-system, "SF Pro Text", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+img,
+svg {
+  display: block;
+  height: auto;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+a:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+/* Each picture goes on below its section, which cuts it off. */
+section {
+  overflow: hidden;
+  padding-top: 120px;
+}
+
+.text,
+figure,
+footer > div {
+  position: relative;
+  width: var(--width);
+  margin-inline: auto;
+}
+
+.text {
+  z-index: 1;
+}
+
+figure {
+  display: flow-root;
+  margin-top: 56px;
+}
+
+h1 {
+  margin-left: -0.06em;
+  font-size: 200px;
+  font-weight: 700;
+  line-height: 0.8;
+  letter-spacing: -0.06em;
+}
+
+h2 {
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.lead {
+  margin-top: 12px;
+  font-size: 24px;
+  line-height: 1.5;
+}
+
+.lead span {
+  display: inline-block;
+}
+
+.launcher {
+  padding-top: 72px;
+}
+
+.launcher .icon {
+  width: 112px;
+  margin: 0 0 28px -10px;
+}
+
+.launcher .lead {
+  margin-top: 40px;
+  font-size: 32px;
+}
+
+.links {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-top: 26px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.download {
+  padding: 17px 26px;
+  border-radius: 12px;
+  background: var(--button);
+  color: var(--button-text);
+}
+
+.github {
+  padding: 17px 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+/* These two pictures have 100 pixels of ground around the window, which is 1500 wide. */
+.launcher figure,
+.history figure {
+  --window-width: var(--width);
+  height: calc(var(--window-width) * 636 / 1500);
+}
+
+.launcher figure {
+  margin-top: 64px;
+}
+
+.history figure {
+  height: calc(var(--window-width) * 616 / 1500);
+}
+
+.launcher figure img,
+.history figure img {
+  width: calc(var(--window-width) * 1700 / 1500);
+  margin: calc(var(--window-width) * -100 / 1500);
+}
+
+.history {
+  background: var(--history);
+  color: var(--history-text);
+}
+
+.windows {
+  background: var(--windows);
+  color: var(--windows-text);
+}
+
+.windows svg {
+  width: 100%;
+  filter: drop-shadow(0 14px 30px rgb(0 0 0 / 0.16));
+}
+
+.screen {
+  fill: color-mix(in srgb, var(--window) 55%, var(--windows));
+}
+
+.window {
+  fill: var(--window);
+  stroke: var(--line);
+}
+
+.pane {
+  fill: var(--pane);
+}
+
+.keys path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Hako Bots is an app of its own, so its window is beside the text and not below it. */
+.bots {
+  position: relative;
+  background: var(--bots);
+  color: #fff;
+}
+
+.bots .text {
+  height: 476px;
+}
+
+.bots .lead {
+  max-width: 340px;
+}
+
+.bots figure {
+  position: absolute;
+  top: 120px;
+  right: calc(50% - var(--width) / 2);
+  width: calc(var(--width) - 390px);
+  margin: 0;
+}
+
+.bots figure img {
+  width: 100%;
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 14px 36px rgb(0 0 0 / 0.24);
+}
+
+footer {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+footer > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 36px 0;
+}
+
+nav {
+  display: flex;
+  align-items: baseline;
+  gap: 28px;
+}
+
+nav a {
+  padding: 8px 0;
+}
+
+nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 1000px) {
+  h1 {
+    font-size: 150px;
+  }
+
+  h2 {
+    font-size: 48px;
+  }
+
+  .launcher .lead {
+    font-size: 28px;
+  }
+
+  .bots .text {
+    height: auto;
+  }
+
+  .bots .lead {
+    max-width: none;
+  }
+
+  .bots figure {
+    position: static;
+    width: var(--width);
+    height: 58vw;
+    margin: 48px auto 0;
+  }
+}
+
+@media (max-width: 700px) {
+  :root {
+    --width: calc(100vw - 40px);
+  }
+
+  section {
+    padding-top: 72px;
+  }
+
+  figure {
+    margin-top: 32px;
+  }
+
+  h1 {
+    font-size: 120px;
+  }
+
+  h2 {
+    font-size: 34px;
+  }
+
+  .lead {
+    margin-top: 6px;
+    font-size: 16px;
+  }
+
+  .launcher {
+    padding-top: 48px;
+  }
+
+  .launcher .icon {
+    width: 84px;
+    margin: 0 0 22px -8px;
+  }
+
+  .launcher .lead {
+    margin-top: 26px;
+    font-size: 20px;
+  }
+
+  .links {
+    gap: 22px;
+    margin-top: 22px;
+    font-size: 16px;
+  }
+
+  /* The windows stay large enough to read, and the screen cuts them off on the right. */
+  .launcher figure {
+    --window-width: 720px;
+    height: 334px;
+    margin-top: 36px;
+  }
+
+  .history figure {
+    --window-width: 520px;
+    height: 214px;
+  }
+
+  .keys path {
+    stroke-width: 9;
+  }
+
+  .bots figure {
+    height: 372px;
+    margin-top: 32px;
+  }
+
+  .bots figure img {
+    border-radius: 14px 14px 0 0;
+  }
+
+  footer > div {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 28px 0 32px;
+  }
+
+  nav {
+    gap: 24px;
+  }
+}
