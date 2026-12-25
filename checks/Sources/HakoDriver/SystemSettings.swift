@@ -79,22 +79,31 @@ public enum SystemSettings {
         say("ok: chose the icon style \(name), \(variant)")
     }
 
-    /// Turns the switch with the name under App Background Activity, in the Login
-    /// Items pane, on or off, until `isSet` says that macOS has it so, and quits
-    /// System Settings. macOS keeps what the switch was even when what it is for
-    /// is gone.
+    /// Turns a switch under App Background Activity, in the Login Items pane, on or
+    /// off, until `isSet` says that macOS has it so, and quits System Settings. macOS
+    /// keeps what the switch was even when what it is for is gone.
+    ///
+    /// macOS names the switch after the developer who signed what it starts, and now and
+    /// then after the program instead. So `names` has both, the usual one first.
     ///
     /// Now and then macOS takes a press back: the switch shows it for a second,
     /// and nothing was set. So what the switch shows is not enough, and a switch
     /// that is not turned five seconds after a press is pressed again, up to three
     /// presses in all. One that turns does so in about a second.
     public static func setBackground(
-        _ name: String, _ on: Bool, until isSet: () -> Bool
+        _ names: [String], _ on: Bool, until isSet: () -> Bool
     ) async throws {
         try run(
             "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
-        try await wait(for: "System Settings shows a switch for \(name)") {
-            isOn(backgroundSwitch(name)) != nil
+        var given: String?
+        let either = names.joined(separator: " or ")
+        try await wait(for: "System Settings shows a switch for \(either)", seen: seen()) {
+            given = names.first { isOn(backgroundSwitch($0)) != nil }
+            return given != nil
+        }
+        guard let name = given else { return }
+        if name != names.first {
+            sayAllowed("macOS names the switch \(name), and not \(names[0])")
         }
         let clock = ContinuousClock()
         var presses = 0
@@ -120,6 +129,16 @@ public enum SystemSettings {
             sayAllowed("macOS did not keep press \(press) on the switch for \(name)")
         }
         try quit()
+    }
+
+    /// The pane it shows, and the switches it has, by their identifiers.
+    private static func seen() -> String {
+        guard let app = process() else { return "System Settings does not run" }
+        let switches = all(in: AXUIElementCreateApplication(app)) {
+            Accessibility.attribute($0, "AXSubrole") as? String == "AXSwitch"
+        }.map { Accessibility.attribute($0, "AXIdentifier") as? String ?? "?" }
+        return
+            "it shows \(title().map { "\"\($0)\"" } ?? "no window") with the switches \(switches)"
     }
 
     private static func isOn(_ element: AXUIElement?) -> Bool? {
@@ -240,14 +259,22 @@ public enum SystemSettings {
     private static func find(in element: AXUIElement, where holds: (AXUIElement) -> Bool)
         -> AXUIElement?
     {
+        all(in: element, most: 1, where: holds).first
+    }
+
+    /// The elements under `element` that hold, `most` of them, looking breadth first.
+    private static func all(
+        in element: AXUIElement, most: Int = .max, where holds: (AXUIElement) -> Bool
+    ) -> [AXUIElement] {
         var queue = [element]
         var looked = 0
-        while !queue.isEmpty, looked < 5000 {
+        var found: [AXUIElement] = []
+        while !queue.isEmpty, looked < 5000, found.count < most {
             let next = queue.removeFirst()
             looked += 1
-            if holds(next) { return next }
+            if holds(next) { found.append(next) }
             queue.append(contentsOf: Accessibility.children(next))
         }
-        return nil
+        return found
     }
 }

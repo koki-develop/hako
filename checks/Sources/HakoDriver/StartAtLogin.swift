@@ -73,7 +73,8 @@ public enum OldLoginItem {
         }
         let wanted: SMAppService.Status = on ? .enabled : .requiresApproval
         if status != wanted {
-            try await SystemSettings.setBackground(developer, on) { status == wanted }
+            let names = [developer, try HakoApp.executable().lastPathComponent]
+            try await SystemSettings.setBackground(names, on) { status == wanted }
         }
         say("ok: macOS says the file of an older Hako is \(on ? "on" : "off")")
     }

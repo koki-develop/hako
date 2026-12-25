@@ -196,7 +196,15 @@ impl Flow {
         match heard {
             Heard::Given(_) => going.counted.given += 1,
             Heard::Tapped(_) => going.counted.tapped += 1,
-            Heard::Opened | Heard::LetGo { .. } | Heard::Time => {}
+            // What the list took to begin is no time the key was held. While it began,
+            // macOS can have stood still too, and then says that a key is down which was let
+            // go long before.
+            Heard::Opened => {
+                if let Some((_, at)) = &mut going.down {
+                    *at = now + going.repeat.after;
+                }
+            }
+            Heard::LetGo { .. } | Heard::Time => {}
         }
         let mut inputs = Vec::new();
         for did in going.keys.on(heard, now) {
@@ -520,14 +528,15 @@ mod tests {
         let start = Instant::now();
         let mut flow = flow(9, start);
         let _ = flow.press(TAB, || begin(9, 10), start);
+        let _ = flow.heard(Heard::Opened, start + ms(10));
         let mut hold = |until_ms, comes: &[Do]| {
             let came = until(&mut flow, start + ms(until_ms), true);
             assert_eq!(came, comes, "until {until_ms}");
         };
-        hold(499, &[]);
-        hold(500, &[Do::Choose(3)]);
-        hold(579, &[]);
-        hold(580, &[Do::Choose(4)]);
+        hold(509, &[]);
+        hold(510, &[Do::Choose(3)]);
+        hold(589, &[]);
+        hold(590, &[Do::Choose(4)]);
         assert_eq!(until(&mut flow, start + ms(1000), false), []);
 
         // The same with another key.
@@ -537,6 +546,22 @@ mod tests {
         assert_eq!(until(&mut flow, start + ms(1499), true), []);
         let came = until(&mut flow, start + ms(1500), true);
         assert_eq!(came, [Do::Choose(6)]);
+    }
+
+    /// As it was on a Mac of CI that stood still while the first list began. The key was
+    /// let go after a tenth of a second.
+    #[test]
+    fn what_a_list_takes_to_begin_is_no_time_the_key_is_held() {
+        let start = Instant::now();
+        let mut flow = flow(3, start);
+        let _ = flow.press(TAB, || begin(3, 10), start);
+        let _ = flow.heard(Heard::Opened, start + ms(253));
+        let macos_says_it_is_down = |at| at < start + ms(574);
+        while let Some(at) = flow.wakes_at() {
+            let _ = flow.time(at, |_| macos_says_it_is_down(at));
+        }
+        assert_eq!(flow.heard(LET_GO, start + ms(800)), [Do::SwitchTo(2)]);
+        assert_eq!(flow.counted().unwrap().repeated, 0);
     }
 
     #[test]
