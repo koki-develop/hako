@@ -2390,7 +2390,7 @@ mod tests {
             }
         }
 
-        /// It is to run again, as the user signed in, and has ended for that.
+        /// It is to run again, and has ended for that.
         fn make_way(&self, hear: &Hear, conversation: &str) {
             loop {
                 let asked = self.asked.recv_timeout(LIMIT).unwrap();
@@ -3363,6 +3363,24 @@ mod tests {
         hako.state(&hear, "idle", "s");
         hako.say("c");
         assert_eq!(hako.sent().1, "c");
+        hako.asks_nothing();
+    }
+
+    #[test]
+    fn is_not_started_again_when_it_had_yet_to_start() {
+        let (go_on, wait) = channel();
+        let wait = Mutex::new(wait);
+        let hako = outside_that(&[], move |_| {
+            let _ = wait.lock().unwrap().recv();
+            Ok("/claude".into())
+        });
+        hako.open();
+        while hako.told() != Told::Now(State::Preparing) {}
+        hako.talks.rename(&hako.bot.id, "一").unwrap();
+        hako.say("a");
+        go_on.send(()).unwrap();
+        assert!(hako.start().arguments.concat().contains("\"一\""));
+        assert_eq!(hako.sent().1, "a");
         hako.asks_nothing();
     }
 
