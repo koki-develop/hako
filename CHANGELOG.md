@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/koki-develop/hako/compare/v0.19.0...v0.20.0) (2026-12-25)
+
+
+### Features
+
+* have a Bot make and change Bots ([#303](https://github.com/koki-develop/hako/issues/303)) ([eac5d49](https://github.com/koki-develop/hako/commit/eac5d497ec5feefaf05ac27a38f438cbf1aa131e))
+
 ## [0.19.0](https://github.com/koki-develop/hako/compare/v0.18.0...v0.19.0) (2026-12-25)
 
 
