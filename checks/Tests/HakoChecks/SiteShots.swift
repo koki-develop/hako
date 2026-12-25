@@ -136,6 +136,61 @@ extension Checks {
             _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
         }
 
+        /// Each window alone, at the places that Hako moves windows to.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func parts(_ mode: MacLook.Mode) async throws
+        {
+            try speakJapanese()
+            let trip = try Trip()
+            defer { try? FileManager.default.removeItem(at: trip.folder) }
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try osascript(
+                    "tell application \"System Events\" to tell every desktop"
+                        + " to set picture to \"\(trip.wallpaper.path)\"")
+                try await pause(.seconds(3))
+                try shot("wall-\(mode.rawValue)")
+
+                func each(_ what: String, _ owners: [String]) async throws {
+                    for (place, key) in [("half", Key.left), ("wide", .up), ("full", .enter)] {
+                        try await Keyboard.press(key, [.maskControl, .maskAlternate])
+                        try await pause(.seconds(2))
+                        try alone("\(what)-\(place)-\(mode.rawValue)", of: owners, shadow: false)
+                    }
+                }
+                let editor = ["テキストエディット", "TextEdit"]
+                let free = CGRect(x: 200, y: 200, width: 560, height: 520)
+                try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
+                try await pause(.seconds(5))
+                try await Keyboard.press(.r, .maskCommand)
+                try await Keyboard.press(.down, .maskCommand)
+                try await TextEdit.place(free)
+                try await pause(.seconds(2))
+                try alone("note-free-\(mode.rawValue)", of: editor, shadow: false)
+                try await each("note", editor)
+                try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
+                try await Keyboard.press(.v, .maskCommand)
+                try await TextEdit.place(free)
+                try await pause(.seconds(2))
+                try alone("photo-free-\(mode.rawValue)", of: editor, shadow: false)
+                try await each("photo", editor)
+
+                try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
+                try await pause(.seconds(5))
+                let preview = ["プレビュー", "Preview"]
+                try alone("preview-free-\(mode.rawValue)", of: preview, shadow: false)
+                try await each("preview", preview)
+            }
+            _ = try? run("/usr/bin/pkill", ["-x", "Preview"])
+        }
+
         @Test(arguments: [MacLook.Mode.light, .dark]) func bots(_ mode: MacLook.Mode) async throws {
             try speakJapanese()
             let display = try await SharpDisplay.start()
