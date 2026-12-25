@@ -107,6 +107,15 @@ path = "LICENSE-UNICODE"
 license = "Unicode-DFS-2016"
 checksum = "361d7912957842f2ce61c774b14afba41ae91df84882982e6f7e749e01c07c91"
 
+# Under MIT or Apache-2.0. Its file has the notices of all who wrote it, and leaves the
+# text of the license itself to the other crates.
+[granit-parser.clarify]
+license = "Apache-2.0"
+
+[[granit-parser.clarify.files]]
+path = "LICENSE"
+checksum = "1af262e6647807eecaec988ecf2b783fb8fdbdecba396d582c1aab90615f6845"
+
 # The plugins of Tauri name the file LICENSE_MIT, which cargo-about does not
 # look for.
 [tauri-plugin-log.clarify]
