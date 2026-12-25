@@ -25,7 +25,7 @@ use super::conversation::{Item, Output};
 use super::notices::{self, Notices};
 use super::picture::asked_at;
 use super::said::Part;
-use super::talks::{Returned, Row, Talks, Told, bot_of};
+use super::talks::{Changes, Returned, Row, Setup, Talks, Told, bot_of};
 use crate::beep::beep;
 use crate::{bundle, clipboard, launcher, preferences, system, windows};
 
@@ -331,11 +331,18 @@ pub async fn make_bot(
         .map_err(|error| record(format!("failed to make a Bot: {error}")))
 }
 
-/// Gives a Bot another name, unless there is nothing to see in it.
+/// What there is to change about a Bot, besides what its row shows.
 #[tauri::command]
-pub async fn rename_bot(app: AppHandle, id: String, name: String) -> Result<(), String> {
-    let renamed = talks(&app)?.rename(&id, &name);
-    renamed.map_err(|error| record(format!("failed to give a Bot another name: {error}")))
+pub async fn setup_of_bot(app: AppHandle, id: String) -> Result<Setup, String> {
+    let setup = talks(&app)?.setup(&id);
+    setup.map_err(|error| record(format!("failed to read what a Bot is to do: {error}")))
+}
+
+/// Changes what the user changed about a Bot, and answers with its row.
+#[tauri::command]
+pub async fn set_up_bot(app: AppHandle, id: String, changes: Changes) -> Result<Row, String> {
+    let row = talks(&app)?.set_up(&id, changes);
+    row.map_err(|error| record(format!("failed to change something about a Bot: {error}")))
 }
 
 /// Deletes a Bot. It is gone for the page at once, and the rest takes some seconds.

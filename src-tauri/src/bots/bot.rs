@@ -150,13 +150,35 @@ impl Bots {
             unanswered: Vec::new(),
             rest: Map::new(),
         };
-        let folder = self.folder(&bot.id);
-        fs::create_dir_all(&folder)?;
-        if !task.trim().is_empty() {
-            fs::write(folder.join("CLAUDE.md"), task)?;
-        }
+        fs::create_dir_all(self.folder(&bot.id))?;
+        self.set_task(&bot.id, task)?;
         self.write(&bot)?;
         Ok(bot)
+    }
+
+    /// What the user has the Bot with this ID do, which can be empty.
+    pub fn task(&self, id: &str) -> io::Result<String> {
+        match fs::read_to_string(self.task_file(id)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            read => read,
+        }
+    }
+
+    /// There is no file when there is nothing to do.
+    pub fn set_task(&self, id: &str, task: &str) -> io::Result<()> {
+        let file = self.task_file(id);
+        if !task.trim().is_empty() {
+            return write_whole(&file, task.as_bytes());
+        }
+        match fs::remove_file(file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            removed => removed,
+        }
+    }
+
+    /// Claude Code reads it when it starts, and can write it too.
+    fn task_file(&self, id: &str) -> PathBuf {
+        self.folder(id).join("CLAUDE.md")
     }
 
     /// Changes something of the Bot with this ID, and nothing that changed since
@@ -178,15 +200,18 @@ impl Bots {
         self.folder.join(format!("{id}.json"))
     }
 
-    /// The file is always whole: the old one, or the new one.
     fn write(&self, bot: &Bot) -> io::Result<()> {
-        let path = self.file(&bot.id);
-        let new = path.with_extension("new");
-        let mut file = File::create(&new)?;
-        file.write_all(&serde_json::to_vec_pretty(bot)?)?;
-        file.sync_all()?;
-        fs::rename(new, path)
+        write_whole(&self.file(&bot.id), &serde_json::to_vec_pretty(bot)?)
     }
+}
+
+/// The file is always whole: the old one, or the new one.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let new = path.with_extension("new");
+    let mut file = File::create(&new)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(new, path)
 }
 
 /// The error says where, and not what is there, which can be the name of the Bot.
@@ -259,8 +284,17 @@ mod tests {
         let data = Folder::new();
         let bots = Bots::new(data.path());
         let bot = bots.make("調べもの", 1, "ライブラリを比べる。\n").unwrap();
-        let task = fs::read_to_string(bots.folder(&bot.id).join("CLAUDE.md"));
-        assert_eq!(task.unwrap(), "ライブラリを比べる。\n");
+        let file = bots.folder(&bot.id).join("CLAUDE.md");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "ライブラリを比べる。\n");
+        assert_eq!(bots.task(&bot.id).unwrap(), "ライブラリを比べる。\n");
+
+        bots.set_task(&bot.id, "短く。").unwrap();
+        assert_eq!(bots.task(&bot.id).unwrap(), "短く。");
+        for _ in 0..2 {
+            bots.set_task(&bot.id, " \n").unwrap();
+            assert!(!file.exists());
+            assert_eq!(bots.task(&bot.id).unwrap(), "");
+        }
     }
 
     #[test]
