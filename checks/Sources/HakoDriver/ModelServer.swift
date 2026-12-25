@@ -24,11 +24,17 @@ public final class ModelServer: Sendable {
     private let answer: String
     private let uses: [Use]
     private let delay: Double
+    /// What it says to a body, and how many seconds later, in the place of the rest.
+    private let says: (@Sendable (String) -> (String, Double)?)?
     private let failure = Mutex<String?>(nil)
 
     /// It answers `delay` seconds after a question, as for one that the user does not
     /// wait for.
-    public init(saying answer: String, uses: [Use] = [], after delay: Double = 0) throws {
+    public init(
+        saying answer: String, uses: [Use] = [], after delay: Double = 0,
+        says: (@Sendable (String) -> (String, Double)?)? = nil
+    ) throws {
+        self.says = says
         self.delay = delay
         self.answer = answer
         self.uses = uses
@@ -107,7 +113,8 @@ public final class ModelServer: Sendable {
             ? "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
                 + events(for: request.body)
             : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-        queue.asyncAfter(deadline: .now() + (isQuestion ? delay : 0)) {
+        let later = says?(request.body)?.1 ?? delay
+        queue.asyncAfter(deadline: .now() + (isQuestion ? later : 0)) {
             connection.send(
                 content: Data(text.utf8), completion: .contentProcessed { _ in connection.cancel() }
             )
@@ -116,8 +123,9 @@ public final class ModelServer: Sendable {
 
     private func events(for body: String) -> String {
         // The questions that Claude Code asks for itself have no tools.
+        let said = says?(body)?.0
         let use = uses.enumerated().first { number, use in
-            body.contains(#""tools":[{"#) && body.contains(use.when)
+            said == nil && body.contains(#""tools":[{"#) && body.contains(use.when)
                 && !body.contains("toolu_use\(number)")
         }
         let block: String
@@ -128,7 +136,7 @@ public final class ModelServer: Sendable {
             delta = #"{"type":"input_json_delta","partial_json":\#(quoted(use.input))}"#
         } else {
             block = #"{"type":"text","text":""}"#
-            delta = #"{"type":"text_delta","text":\#(quoted(answer))}"#
+            delta = #"{"type":"text_delta","text":\#(quoted(said ?? answer))}"#
         }
         let reason = use == nil ? "end_turn" : "tool_use"
         let usage = #""usage":{"input_tokens":1,"output_tokens":1}"#

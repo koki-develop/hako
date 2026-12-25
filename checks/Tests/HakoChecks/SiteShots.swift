@@ -256,6 +256,80 @@ extension Checks {
             }
         }
 
+        /// A Bot at work with a worker, from what it is asked to what it answers.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func work(_ mode: MacLook.Mode) async throws {
+            try speakJapanese()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let ask = "ダウンロードにある請求書を、月ごとに分けて合計を出して"
+            let task = "日付のない請求書を2件読んで、発行日を教えて"
+            let found = "2件とも12月の発行でした。"
+            let server = try ModelServer(
+                saying: "日付のない2件は、ワーカーが中を読んでいます。",
+                uses: [
+                    .init(
+                        when: ask, tool: "Bash",
+                        input: #"{"command":"echo 12","description":"請求書を探す"}"#),
+                    .init(
+                        when: ask, tool: "mcp__hako__start_worker",
+                        input: #"{"title":"日付のない2件を読む","prompt":"\#(task)"}"#),
+                ], after: 2.5,
+                says: { body in
+                    let isBot = body.contains(ask)
+                    if isBot && body.contains(found) {
+                        return (
+                            """
+                            12件を3つのフォルダに分けました。
+
+                            | フォルダ | 件数 | 合計 |
+                            | --- | --- | --- |
+                            | 2026-10 | 4件 | 96,800円 |
+                            | 2026-11 | 5件 | 121,300円 |
+                            | 2026-12 | 3件 | 84,700円 |
+                            """, 3
+                        )
+                    }
+                    return !isBot && body.contains(task) ? (found, 9) : nil
+                })
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore(
+                    [], did: [], server: server,
+                    others: [
+                        ("b1b2c3d4e5f6", "献立", 0, "木曜は鮭が余るので、混ぜごはんにしました。"),
+                        ("c1b2c3d4e5f6", "レビュー", 5, "直したほうがいい所が2つあります。"),
+                    ])
+            }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), before: start
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await Keyboard.type("bots")
+                try await pause(.seconds(1))
+                try await Keyboard.press(.enter)
+                try await pause(.seconds(40))
+                let bots = ["Hako", "Hako Bots", "hako"]
+                try alone("work-00-\(mode.rawValue)", of: bots, shadow: false)
+                try await Keyboard.paste(ask, into: hako)
+                try await pause(.seconds(1))
+                try alone("work-01-\(mode.rawValue)", of: bots, shadow: false)
+                try await Keyboard.press(.enter)
+                for number in 2..<26 {
+                    try await pause(.milliseconds(1100))
+                    try alone(
+                        "work-\(String(format: "%02d", number))-\(mode.rawValue)", of: bots,
+                        shadow: false)
+                }
+            }
+        }
+
         @Test func icons() async throws {
             try await withTidyDesktop {
                 for app in [
