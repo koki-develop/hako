@@ -1,0 +1,52 @@
+# Puts the web page of Hako (site/) on GitHub Pages as it is, at
+# https://koki-develop.github.io/hako/. It has nothing to do with the releases of
+# the app: a change to site/ alone makes no new version (release-please-config.json)
+# and runs no job on macOS (documents.sh).
+name: Pages
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - .github/workflows/pages.yml
+
+# One at a time, and never stopped halfway. Of those that wait, only the last runs.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: site
+
+  # A job of its own, as it alone can write to Pages.
+  deploy:
+    needs: upload
+    permissions:
+      pages: write
+      id-token: write # for Pages to see which workflow this is
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/deploy-pages@v5.0.1
+        id: deploy
