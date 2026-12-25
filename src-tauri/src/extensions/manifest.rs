@@ -31,6 +31,18 @@ pub struct Extension {
 /// Reads the extension in the folder at `place`, which is called like it. What is wrong with
 /// it is said in words that go in the record.
 pub fn read(place: &Path) -> Result<Extension, String> {
+    let extension = read_as_it_is(place)?;
+    if place
+        .file_name()
+        .is_none_or(|called| called != extension.name.as_str())
+    {
+        return Err("its folder is not called like it".to_owned());
+    }
+    Ok(extension)
+}
+
+/// The same, whatever the folder is called.
+pub fn read_as_it_is(place: &Path) -> Result<Extension, String> {
     let folder = place
         .canonicalize()
         .map_err(|error| format!("its folder cannot be read: {error}"))?;
@@ -43,9 +55,6 @@ pub fn read(place: &Path) -> Result<Extension, String> {
     let name = text(&fields, "name")?;
     if !is_name(name) {
         return Err("its name has more than small letters, digits and hyphens".to_owned());
-    }
-    if place.file_name().is_none_or(|called| called != name) {
-        return Err("its folder is not called like it".to_owned());
     }
     let title = text(&fields, "title")?.trim();
     let icon = file(&folder, text(&fields, "icon")?).ok_or("its icon is not in its folder")?;
@@ -142,6 +151,12 @@ mod tests {
         let mut says = npm();
         says[field] = value;
         says
+    }
+
+    #[test]
+    fn reads_the_extension_for_npm_of_this_repository() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/npm");
+        assert!(read(&path).unwrap().script.ends_with("npm/search.sh"));
     }
 
     #[test]

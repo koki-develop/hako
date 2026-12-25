@@ -15,7 +15,7 @@ use tauri::{AppHandle, UriSchemeResponder};
 
 use super::manifest::{self, Extension};
 use crate::icons::{self, Changed, Subject};
-use crate::items::{self, Item, Listed, Outcome, Source};
+use crate::items::{self, Action, Item, Listed, Outcome, Source};
 
 /// The kind of the items the extensions are listed as. The key of one is its name.
 const KIND: &str = "extension";
@@ -55,6 +55,13 @@ impl Extensions {
         let listing = self.listing()?;
         let found = listing.extensions.iter().find(|found| found.name == name);
         found.cloned()
+    }
+
+    /// Lists what is in their folder now, and answers once it did.
+    pub fn list_now(&self, app: &AppHandle, folder: &Path) {
+        if self.0.list(read(folder)) {
+            items::changed(app);
+        }
     }
 
     /// The file with the icon of an extension in the list, if that is what the part of an
@@ -116,6 +123,26 @@ impl Source for Extensions {
             return Outcome::now(Err("no such extension".to_owned()));
         };
         super::open(app, extension)
+    }
+
+    fn has_actions(&self) -> bool {
+        true
+    }
+
+    fn actions(&self, name: &str) -> Vec<Action> {
+        match self.find(name) {
+            Some(_) => vec![Action::UninstallExtension],
+            None => Vec::new(),
+        }
+    }
+
+    /// Asks the user about the one thing there is to do.
+    fn act(&self, app: &AppHandle, name: &str, _action: Action) -> Outcome {
+        let Some(extension) = self.find(name) else {
+            log::error!("failed to act on an extension, as it is not listed");
+            return Outcome::now(Err("no such extension".to_owned()));
+        };
+        super::uninstall::ask(app, extension, self.clone())
     }
 }
 
@@ -194,19 +221,24 @@ fn places(folder: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(places)
 }
 
-/// It is found by its title, and by its name, which can be in other letters.
-fn item(extension: &Extension) -> Item {
+/// The address a page asks for the icon at.
+pub fn icon_of(extension: &Extension) -> String {
     let modified = fs::metadata(&extension.icon).and_then(|icon| icon.modified());
     let changed = Changed {
         folder: modified.unwrap_or(SystemTime::UNIX_EPOCH),
         ..Changed::NEVER
     };
+    icons::address(&Subject::File(extension.icon.clone()), changed, 0)
+}
+
+/// It is found by its title, and by its name, which can be in other letters.
+fn item(extension: &Extension) -> Item {
     Item::new(
         KIND,
         &extension.name,
         extension.title.clone(),
         std::slice::from_ref(&extension.name),
-        icons::address(&Subject::File(extension.icon.clone()), changed, 0),
+        icon_of(extension),
     )
 }
 
@@ -333,6 +365,18 @@ mod tests {
         assert!(!catalog.list(read(folder.path())));
         write(&folder.join("npm"), "npm", "npm パッケージを検索");
         assert!(catalog.list(read(folder.path())));
+    }
+
+    #[test]
+    fn offers_to_uninstall_what_is_listed_alone() {
+        let folder = Folder::new();
+        write(&folder.join("npm"), "npm", "npm");
+        let extensions = Extensions::default();
+        assert!(extensions.has_actions());
+        assert!(extensions.actions("npm").is_empty());
+        extensions.0.list(read(folder.path()));
+        assert_eq!(extensions.actions("npm"), [Action::UninstallExtension]);
+        assert!(extensions.actions("brew").is_empty());
     }
 
     #[test]

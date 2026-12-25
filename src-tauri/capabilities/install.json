@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "install",
+  "description": "What the page that installs an extension may ask of Tauri",
+  "windows": ["install"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

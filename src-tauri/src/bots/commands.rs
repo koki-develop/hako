@@ -27,15 +27,15 @@ const HIDDEN: [&str; 10] = [
 /// What Hako says of the ones that come with Claude Code. It shows the others as Claude
 /// Code describes them.
 const JAPANESE: [(&str, &str); 9] = [
-    ("clear", "会話を最初からやり直す"),
-    ("compact", "会話を要約してコンテキストを空ける"),
-    ("context", "コンテキストの使用量を見る"),
-    ("usage", "使用量を見る"),
-    ("code-review", "変更をレビューする"),
-    ("security-review", "変更の安全性を確認する"),
-    ("simplify", "変更したコードを整理する"),
-    ("init", "CLAUDE.md を作る"),
-    ("reload-skills", "スキルを読み込み直す"),
+    ("clear", "会話をリセット"),
+    ("compact", "会話を要約してコンテキストを圧縮"),
+    ("context", "コンテキストの使用量を表示"),
+    ("usage", "使用量を表示"),
+    ("code-review", "変更をレビュー"),
+    ("security-review", "変更をセキュリティレビュー"),
+    ("simplify", "変更したコードを整理"),
+    ("init", "CLAUDE.md を作成"),
+    ("reload-skills", "スキルを再読み込み"),
 ];
 
 /// All that there are, in the order they show before anything is typed.
@@ -319,6 +319,9 @@ mod tests {
             ("れびゅ", "code-review"),
             ("整理", "simplify"),
             ("使用量", "context"),
+            ("表示", "context"),
+            ("圧縮", "compact"),
+            ("セキュリティ", "security-review"),
             ("ＣＬＡＵＤＥ．ＭＤ", "init"),
         ] {
             assert_eq!(names(&commands, typed, true)[0], expected, "{typed}");
@@ -397,7 +400,7 @@ mod tests {
             {"name": "front:build", "description": "(front) Build it"},
             {"name": "mine", "description": "(front) Build it (user)", "descriptionEnding": " (user)"},
         ]));
-        assert_eq!(said(&commands, "clear"), "会話を最初からやり直す");
+        assert_eq!(said(&commands, "clear"), "会話をリセット");
         assert_eq!(said(&commands, "explain"), "Explain $ARGUMENTS");
         assert_eq!(said(&commands, "front:build"), "Build it");
         assert_eq!(said(&commands, "mine"), "(front) Build it");

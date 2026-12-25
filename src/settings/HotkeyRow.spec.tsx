@@ -83,7 +83,7 @@ test("an action without a hotkey says so, and can be given one", async () => {
 
 test("the hotkey can be removed without waiting for keys", async () => {
   const onChosen = show("clipboardHistory", "⇧ ⌘ V");
-  await act(async () => press(button("なしにする")!));
+  await act(async () => press(button("ホットキーを解除")!));
   expect(calls).toEqual(["remove_hotkey_of"]);
   expect(onChosen).toHaveBeenCalledWith({ ...firstHotkeys, clipboardHistory: null });
   expect(document.activeElement).toBe(field());
@@ -95,7 +95,7 @@ test("the hotkey can be removed without waiting for keys", async () => {
 test("the hotkey can be removed while it waits for keys", () => {
   show("clipboardHistory", "⇧ ⌘ V");
   press(field());
-  press(button("なしにする")!);
+  press(button("ホットキーを解除")!);
   expect(calls).toEqual(["choose_hotkey", "remove_hotkey"]);
   expect(document.activeElement).toBe(field());
 });
@@ -103,7 +103,7 @@ test("the hotkey can be removed while it waits for keys", () => {
 test("the second click of a double click on the button does not choose again", async () => {
   show("clipboardHistory", "⇧ ⌘ V");
   press(field());
-  press(button("なしにする")!);
+  press(button("ホットキーを解除")!);
   await end({ ...firstHotkeys, clipboardHistory: null });
   fireEvent.click(field(), { detail: 2 });
   expect(calls).toEqual(["choose_hotkey", "remove_hotkey"]);
@@ -114,9 +114,9 @@ test.each<[string, string | null, boolean]>([
   ["the action always has one", "⇧ ⌘ V", true],
 ])("no hotkey can be removed when %s", (_when, hotkey, required) => {
   show("clipboardHistory", hotkey, required);
-  expect(button("なしにする")).toBeNull();
+  expect(button("ホットキーを解除")).toBeNull();
   press(field());
-  expect(button("なしにする")).toBeNull();
+  expect(button("ホットキーを解除")).toBeNull();
 });
 
 test("keys that are in use can be taken from the action that has them", async () => {
@@ -163,7 +163,7 @@ test("keys held down while it does not wait leave the hotkey shown", () => {
 // Tab ends the waiting, and what is there only meanwhile would go with the keyboard on it.
 test("Tab reaches the button that removes the hotkey, but none while it waits", () => {
   show("launcher", "⌥ H");
-  expect(button("なしにする")!.tabIndex).toBe(0);
+  expect(button("ホットキーを解除")!.tabIndex).toBe(0);
   press(field());
   refuse(taken);
   expect(button("置き換える")).not.toBeNull();

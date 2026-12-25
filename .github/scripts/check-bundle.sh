@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks what the app in the disk image holds: that it hides its Dock icon,
-# says it is in Japanese and what it controls the Finder for, has its icon,
-# needs nothing that macOS does not come with, and comes with the licenses of
-# its libraries, and with Hako Bots, which starts.
+# says it is in Japanese and what it controls the Finder for, opens the files
+# of extensions, has its icon, needs nothing that macOS does not come with, and
+# comes with the licenses of its libraries, and with Hako Bots, which starts.
 #
 # usage: check-bundle.sh <path to the .dmg>
 set -euo pipefail
@@ -32,6 +32,12 @@ echo "ok: the app says it is in Japanese"
 [[ -n "$(plutil -extract NSAppleEventsUsageDescription raw "$plist" 2>/dev/null)" ]] ||
   fail "the app does not say what it controls the Finder for"
 echo "ok: the app says what it controls the Finder for"
+
+# Without it nothing happens when the user opens the file of an extension.
+[[ "$(plutil -extract CFBundleDocumentTypes.0.LSItemContentTypes.0 raw "$plist")" == \
+  "$(plutil -extract UTExportedTypeDeclarations.0.UTTypeIdentifier raw "$plist")" ]] ||
+  fail "the app does not open the files of extensions"
+echo "ok: the app opens the files of extensions"
 
 # Tauri only logs it when it cannot make Assets.car, which macOS 26 and later
 # draw the icon from, light, dark and tinted.

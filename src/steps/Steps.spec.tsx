@@ -46,7 +46,7 @@ function steps(): string[] {
 }
 
 const add = [
-  "＋を押してHako を選ぶ",
+  "＋を押してHako を選択",
   "システム保護を上書きを押す",
   "5つの項目のOKをすべて押す",
   "システムとアプリの保護の上書きを許可を押す",
@@ -75,9 +75,9 @@ test("has the user add Hako again when some apps alone are allowed", async () =>
   await start();
   to = "addAgain";
   await tell("steps-changed");
-  expect(heading()).toBe("Hako を追加し直す");
+  expect(heading()).toBe("Hako を再追加");
   expect(screen.getByText("一部のアプリしか許可されていません。")).toBeTruthy();
-  expect(steps()).toEqual(["Hako を選んで−を押す", ...add]);
+  expect(steps()).toEqual(["Hako を選択して−を押す", ...add]);
   expect(heights).toBe(2);
 });
 

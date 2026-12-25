@@ -38,7 +38,7 @@ const taken = () => callsOf("take_clip");
 
 test("shows what Enter does with a clip, and does it on a click", async () => {
   await openHistory();
-  const paste = () => screen.queryByRole("button", { name: /貼り付け/ });
+  const paste = () => screen.queryByRole("button", { name: /ペースト/ });
   await press(COMMAND_K);
   expect(paste()).toBeNull();
   await press({ key: "Escape" });
@@ -388,8 +388,8 @@ test("opens the actions on Command+K, with the first chosen", async () => {
   await openHistory();
   await press(COMMAND_K);
 
-  expect(actions()).toEqual(["貼り付け ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
-  expect(chosen()).toBe("貼り付け ↵");
+  expect(actions()).toEqual(["ペースト ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
+  expect(chosen()).toBe("ペースト ↵");
 });
 
 // Opens the actions and goes down to one.
@@ -416,15 +416,15 @@ test("offers to paste the text alone only of a text with styles", async () => {
   await press(COMMAND_K);
 
   expect(actions()).toEqual([
-    "貼り付け ↵",
-    "文字だけ貼り付け ⇧↵",
+    "ペースト ↵",
+    "プレーンテキストでペースト ⇧↵",
     "コピー ⌘↵",
     "削除 ⌘X",
     "すべて削除…",
   ]);
   expect(screen.queryAllByRole("menuitem").map(heard)).toEqual([
-    "貼り付け リターン",
-    "文字だけ貼り付け シフト リターン",
+    "ペースト リターン",
+    "プレーンテキストでペースト シフト リターン",
     "コピー コマンド リターン",
     "削除 コマンド X",
     "すべて削除…",
@@ -493,7 +493,7 @@ test("chooses an action by the keys that move a selection, and stops at the ends
   await press(COMMAND_K);
 
   await press({ key: "ArrowUp" });
-  expect(chosen()).toBe("貼り付け ↵");
+  expect(chosen()).toBe("ペースト ↵");
   await press({ key: "ArrowDown" });
   await press({ key: "ArrowDown" });
   await press({ key: "n", ctrlKey: true });
@@ -721,8 +721,8 @@ test("goes back to the actions from the question on Escape or by its answer", as
     await openActionsAt("すべて削除…");
     await press({ key: "Enter" });
     await goBack();
-    expect(actions()).toEqual(["貼り付け ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
-    expect(chosen()).toBe("貼り付け ↵");
+    expect(actions()).toEqual(["ペースト ↵", "コピー ⌘↵", "削除 ⌘X", "すべて削除…"]);
+    expect(chosen()).toBe("ペースト ↵");
     await press({ key: "Escape" });
   }
   expect(callsOf("delete_all_clips")).toEqual([]);

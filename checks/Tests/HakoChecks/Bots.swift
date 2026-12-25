@@ -232,11 +232,13 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
     }
 }
 
-/// A worker is below its Bot in the list, and is talked to in the same way.
+/// A worker is below its Bot in the list, once there is one, and is talked to in the same way.
 private func talksToWorker(_ hako: Hako) async throws {
+    try await click(try await waitButton("Hakoのワーカーを表示", hako))
+    try await waitText("ワーカーはありません", hako, "it says that there are no workers")
+    // The press left the keyboard in the box.
     try await Keyboard.type("ask a worker")
     try await Keyboard.press(.enter)
-    try await click(try await waitButton("Hakoのワーカーを表示", hako))
     let bot = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
     let worker = try await waitButton("ログイン", hako)
     try check(worker.minY >= bot.maxY, "the worker is at \(worker), and the Bot at \(bot)")
@@ -257,10 +259,19 @@ private func talksToWorker(_ hako: Hako) async throws {
     try await waitText("ask a worker", hako, "the Bot is there again")
 }
 
-/// With the keyboard alone once the place to make one is there.
+/// With the keyboard once the place to make one is there, but for the press that shows
+/// the marks.
 private func makesAnother(_ hako: Hako) async throws {
-    try await BotsWindow.press("Bot を作る", in: hako)
+    try await BotsWindow.press("Bot を作成", in: hako)
     try await waitFocused("名前", hako)
+    // The mark is the first that no Bot has, and the keyboard chooses another.
+    try await click(try BotsWindow.buttonFrame(starting: "アイコン郵便ポスト", in: hako))
+    try await waitFocused("郵便ポスト", hako)
+    try await Keyboard.press(.right)
+    try await waitFocused("宝箱", hako)
+    try await Keyboard.press(.enter)
+    try await waitFocused("名前", hako)
+    try await waitButton("アイコン宝箱", hako)
     try await Keyboard.type("notes")
     try await Keyboard.press(.enter)
     try await waitButton("notes", hako)
@@ -274,7 +285,7 @@ private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
     let row = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
     let point = CGPoint(x: row.minX + 80, y: row.midY)
     try await Pointer.rightClick(at: point)
-    try await waitFocused("名前を変える", hako)
+    try await waitFocused("名前を変更", hako)
     // The first one lights the row that has the keyboard.
     try await Keyboard.press(.down, times: 2)
     try await waitFocused("削除…", hako)
@@ -352,7 +363,7 @@ func openBots(_ hako: Hako) async throws {
     try await showLauncher(hako)
     try await Keyboard.type("hako bots")
     try await waitView(hako, "the launcher finds the Bots") {
-        $0.input == "hako bots" && $0.selected == "Hako Bots Hako"
+        $0.input == "hako bots" && $0.selected == "Bots Hako"
     }
     try await Keyboard.press(.enter)
     try await BotsWindow.waitInFront(hako, "the window of the Bots shows, with the keyboard")
