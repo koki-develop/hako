@@ -118,8 +118,8 @@ pub fn is_quiet(name: &str, call: &Block) -> bool {
         || matches!(tool(name, call), Tool::Edit { path } | Tool::Write { path } if is_plan(&path))
 }
 
-/// Where `path` is in the folder that Claude Code has for itself. Claude is told of it
-/// as `~/.claude`, and can write it so.
+/// Where `path` is in the folder that Claude Code has for itself. Claude can write it
+/// with a `~`, which Claude Code takes too.
 fn of_claude_code(path: &str) -> Option<PathBuf> {
     let home = std::env::home_dir()?;
     let path = match path.strip_prefix("~/") {
