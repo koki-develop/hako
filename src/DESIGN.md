@@ -25,7 +25,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 ## Colour and depth
 
 - Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each shade for light and for dark apart, and look at both.
-- Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter, such as a button that cannot be pressed yet or a feature that lacks a permission.
+- Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter, such as a button that cannot be pressed yet or a feature that lacks a permission or is not turned on.
 - The font is that of macOS, and bold is 600, in an `h1` too.
 - Red is for the name or button of what deletes or forces, before anyone presses it, for what failed, and for the lines a change removed. A sentence is red as a whole or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.
@@ -53,7 +53,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 - What cannot be undone has no button chosen at first, so that an Enter too many does nothing: `src/Question.tsx`, not `dialog.rs`, where Enter accepts. What goes to the Trash goes ahead on Enter (`src/launcher/uninstall/`), but not on one pressed as the question comes up (`src/useSeen.ts`).
 - Say what goes: which, how many, how large, in the names macOS or Hako shows for it. Leave out what stays. When something else than 「削除」 was pressed, say first what is so, then ask.
 - Of two buttons side by side, キャンセル is on the left and faint, the act on the right.
-- A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission, and pressing it leads to where that is given.
+- A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission or is not turned on, and pressing it leads to where the user does that.
 - What is over within a second or less shows no sign of waiting (`src/launcher/extension/useSlow.ts`). When it can go on for long, a spinner alone looks stuck: after about three seconds, say beside it what is being done (`src/bots/Working.tsx`).
 - What failed says so in one line where it happened, with the button to try again by it, and the cause when the user can act on it. Do not only refuse: offer the way on, as 「置き換える」 does for a hotkey in use.
 - Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice that takes neither keys nor clicks.
@@ -65,7 +65,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 
 - The pointer stays an arrow over buttons and rows, and is a hand over links alone. Whether a button changes its shade under it goes by those beside it.
 - In the list of the launcher the row under the pointer is lit more faintly than the selected one, and not selected. What can be done with a row is in ⌘K. A menu without room goes outside the window, which does not grow for it.
-- In the settings, a feature with something to set has a page of its own, and 「一般」 is for Hako itself. A long list is in the order of the names.
+- In the settings, a feature with something to set has a page of its own, and 「一般」 is for Hako itself and what several features share. A long list is in the order of the names.
 
 ## The window of the Bots
 

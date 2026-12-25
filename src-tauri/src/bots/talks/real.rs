@@ -223,7 +223,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
     let claude_code = claude_code.to_path_buf();
     let bin = folder.join("trash");
     let means = Means {
-        claude_code: Box::new(move |_| Ok(claude_code.clone())),
+        claude_code: Box::new(move |_| Ok(Got::at(&claude_code))),
         path: Box::new(|| Ok(std::env::var("PATH").unwrap())),
         hako_bots: Box::new(move |hear| {
             let hako_bots = HakoBots::start(&hako_bots, &copy, hear).unwrap();
@@ -1491,7 +1491,7 @@ fn a_stop_ends_a_command_that_was_left_running_for_the_queue() {
     assert!(hako.talks.lock().talks[&bot].background);
     hako.talks.stop(&bot).unwrap();
     let since = Instant::now();
-    while hako.talks.is_any_at_work() {
+    while hako.talks.is_any_busy() {
         assert!(since.elapsed() < Duration::from_secs(10));
         thread::sleep(Duration::from_millis(20));
     }

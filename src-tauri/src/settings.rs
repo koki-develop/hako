@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
+use crate::ai;
 use crate::autostart::{self, Status};
 use crate::clipboard::period::{self, Period};
 use crate::hotkey;
@@ -25,6 +26,9 @@ pub struct Settings {
     hotkeys: hotkey::Names,
     /// Whether macOS starts Hako at login. macOS keeps it.
     launch_at_login: bool,
+    /// Whether the AI features are on, and nothing when this Hako has none. `ai.rs` changes
+    /// it.
+    ai_features: Option<bool>,
     /// How long the clipboard history is kept. `clipboard/screen.rs` changes it.
     keep_clips_for: Period,
 }
@@ -40,6 +44,7 @@ pub struct Change {
 trait Kept {
     fn hotkeys(&self) -> hotkey::Names;
     fn launches_at_login(&self) -> bool;
+    fn has_ai_on(&self) -> Option<bool>;
     fn keeps_clips_for(&self) -> Period;
     /// Gives what macOS says of it then, which may not be what was asked.
     fn set_launch_at_login(&self, on: bool) -> Result<Status, String>;
@@ -52,6 +57,10 @@ impl Kept for AppHandle {
 
     fn launches_at_login(&self) -> bool {
         autostart::is_enabled()
+    }
+
+    fn has_ai_on(&self) -> Option<bool> {
+        ai::chosen(self)
     }
 
     fn keeps_clips_for(&self) -> Period {
@@ -79,6 +88,7 @@ fn read(kept: &impl Kept) -> Settings {
     Settings {
         hotkeys: kept.hotkeys(),
         launch_at_login: kept.launches_at_login(),
+        ai_features: kept.has_ai_on(),
         keep_clips_for: kept.keeps_clips_for(),
     }
 }
@@ -145,6 +155,10 @@ mod tests {
             *self.launch_at_login.borrow()
         }
 
+        fn has_ai_on(&self) -> Option<bool> {
+            Some(true)
+        }
+
         fn keeps_clips_for(&self) -> Period {
             Period::ThreeMonths
         }
@@ -172,6 +186,7 @@ mod tests {
             serde_json::json!({
                 "hotkeys": { "launcher": "⌥ Space", "clipboardHistory": null },
                 "launchAtLogin": false,
+                "aiFeatures": true,
                 "keepClipsFor": "threeMonths",
             })
         );

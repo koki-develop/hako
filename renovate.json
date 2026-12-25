@@ -5,7 +5,7 @@
     {
       "description": "The Claude Code that Hako gets for the Bots",
       "customType": "regex",
-      "managerFilePatterns": ["src-tauri/src/bots/claude_code.rs"],
+      "managerFilePatterns": ["src-tauri/src/ai/claude_code.rs"],
       "matchStrings": ["const VERSION: &str = \"(?<currentValue>[^\"]+)\";"],
       "depNameTemplate": "@anthropic-ai/claude-code",
       "datasourceTemplate": "npm"
@@ -26,7 +26,7 @@
       "matchPackageNames": ["@anthropic-ai/claude-code"],
       "minimumReleaseAge": "2 days",
       "prBodyNotes": [
-        "Before merging, read what the comment on `VERSION` in `src-tauri/src/bots/claude_code.rs` names."
+        "Before merging, read what the comment on `VERSION` in `src-tauri/src/ai/claude_code.rs` names."
       ]
     },
     {

@@ -9,6 +9,7 @@ test("the hotkeys show as they are once one was chosen, also the one it was take
   mockIPC(() => ({
     hotkeys: firstHotkeys,
     launchAtLogin: true,
+    aiFeatures: false,
   }));
   const { result } = renderHook(useSettings);
   await waitFor(() => expect(result.current.read).toBe(true));
@@ -18,5 +19,6 @@ test("the hotkeys show as they are once one was chosen, also the one it was take
   expect(result.current.values).toEqual({
     hotkeys: { ...firstHotkeys, launcher: "⇧ ⌘ V", clipboardHistory: null },
     launchAtLogin: true,
+    aiFeatures: false,
   });
 });

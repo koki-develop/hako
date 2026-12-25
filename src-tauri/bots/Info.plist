@@ -7,7 +7,9 @@
 	<key>CFBundleExecutable</key>
 	<string>hako-bots</string>
 	<key>CFBundleIconFile</key>
-	<string>icon.icns</string>
+	<string>HakoBots</string>
+	<key>CFBundleIconName</key>
+	<string>HakoBots</string>
 	<!-- macOS keeps the permissions of the Bots under it. -->
 	<key>CFBundleIdentifier</key>
 	<string>me.koki.hako.bots</string>

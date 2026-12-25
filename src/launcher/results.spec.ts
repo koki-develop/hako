@@ -14,7 +14,7 @@ function items(count: number): Answer {
       icon: "",
       place: null,
       inside: false,
-      lacksPermission: false,
+      lacks: null,
       opens: true,
       hasActions: true,
       hotkey: null,

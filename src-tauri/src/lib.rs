@@ -1,3 +1,4 @@
+mod ai;
 mod apps;
 mod autostart;
 mod backup;
@@ -17,6 +18,8 @@ mod icons;
 mod items;
 mod keyboard;
 mod launcher;
+#[cfg(feature = "bots")]
+mod lock;
 mod logging;
 mod menu;
 mod opening;
@@ -117,6 +120,11 @@ pub fn run() {
     // database is open, in setup.
     let usage = Arc::new(usage::Usage::default());
     let remembered = Arc::clone(&usage);
+    // Every feature that works in Claude Code is registered here.
+    let ai_features: Vec<Box<dyn ai::Feature>> = vec![
+        #[cfg(feature = "bots")]
+        Box::new(bots::screen::Feature),
+    ];
     let builder = tauri::Builder::default();
     #[cfg(feature = "bots")]
     let builder = builder.manage(bots::screen::State::default());
@@ -134,6 +142,7 @@ pub fn run() {
             ],
             usage,
         ))
+        .manage(ai::State::new(ai_features))
         .manage(apps::uninstall::State::default())
         .manage(clipboard::over::State::default())
         .manage(clipboard::screen::State::default())
@@ -242,6 +251,10 @@ pub fn run() {
             logging::record_page_error,
             logging::export::show_log_file,
             windows::window_ready,
+            ai::ask_for_ai,
+            ai::turn_ai_on,
+            ai::leave_ai,
+            ai::turn_ai_off,
             settings::read_settings,
             settings::change_settings,
             settings::open_repository,
@@ -332,6 +345,7 @@ pub fn run() {
             welcome::on_window_event(window, event);
             permissions::on_window_event(window, event);
             extensions::install::on_window_event(window, event);
+            ai::on_window_event(window, event);
             switcher::on_window_event(window, event);
             #[cfg(feature = "bots")]
             bots::screen::on_window_event(window, event);

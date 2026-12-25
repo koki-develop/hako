@@ -206,13 +206,13 @@ jobs:
         run: cargo test
         working-directory: src-tauri
       - if: inputs.claude-code
-        run: cargo test bots::claude_code -- --ignored
+        run: cargo test ai::claude_code -- --ignored
         working-directory: src-tauri
       # The same one, for the messages between it and Hako. The tests above
       # leave none behind.
       - if: inputs.claude-code
         run: |
-          version="$(sed -n 's/^const VERSION: &str = "\(.*\)";$/\1/p' src/bots/claude_code.rs)"
+          version="$(sed -n 's/^const VERSION: &str = "\(.*\)";$/\1/p' src/ai/claude_code.rs)"
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/claude" \
             "https://downloads.claude.ai/claude-code-releases/$version/darwin-arm64/claude"
           chmod +x "$RUNNER_TEMP/claude"

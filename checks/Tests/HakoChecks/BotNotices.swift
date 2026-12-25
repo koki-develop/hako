@@ -20,7 +20,9 @@ extension Checks {
             var talked: TalkedBefore?
             defer { try? talked?.restore() }
             let start: () async throws -> Void = {
+                try AiFeatures.write(on: true)
                 talked = try TalkedBefore(["Said before."], did: [], server: server)
+                try TalkedBefore.addBot(named: "Other")
             }
             try await NoticeCenter.on {
                 try await withInstalled {
@@ -49,6 +51,33 @@ extension Checks {
                             try Record.count("rebuilt the list of apps") == lists,
                             "the launcher stays away")
                         try await waitText("again", hako, "it shows the conversation")
+
+                        // One that is left once the AI features are off. It is of another
+                        // Bot than the one that was open last.
+                        try await say("once more", hako)
+                        try await waitText("once more", hako, "what is said shows")
+                        let other = try BotsWindow.buttonFrame(starting: "Other", in: hako)
+                        try await Pointer.click(at: CGPoint(x: other.midX, y: other.midY))
+                        try await wait(for: "the other Bot is open", in: hako) {
+                            !BotsWindow.texts(in: hako).contains("once more")
+                        }
+                        try BotsWindow.close(hako)
+                        try await waitNotice(answer, hako)
+                        try await MenuBar.choose("設定…", in: hako)
+                        try await SettingsWindow.waitInFront(hako, "the settings show")
+                        try await SettingsWindow.pressAiFeatures(in: hako)
+                        try await waitSwitch(on: false, hako)
+                        try await waitNothingRuns(hako)
+                        try SettingsWindow.close(hako)
+                        try await NoticeCenter.toggleList()
+                        try await pressNotice(answer, hako)
+                        try await AiWindow.waitAsks(hako)
+                        try check(
+                            try Record.count("rebuilt the list of apps") == lists,
+                            "the launcher stays away for the question too")
+                        try await Keyboard.press(.enter)
+                        try await BotsWindow.waitInFront(hako, "the Bot opens after all")
+                        try await waitText("once more", hako, "it shows the conversation")
 
                         try await say("make a file", hako)
                         try Desktop.activateFinder()

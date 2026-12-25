@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
 import { heard } from "../testing";
+import type { Lack } from "./backend";
 import {
   calculate,
   calendar,
@@ -116,19 +117,22 @@ const history: Hit = {
   hotkey: "⇧ ⌘ V",
 };
 
-test("an item that lacks a permission says so, and running it is left to Rust", async () => {
-  const lacking = { ...history, hotkey: null, lacksPermission: true };
+test.each<[Lack, string]>([
+  ["permission", "権限が必要"],
+  ["ai", "有効化が必要"],
+])("an item that lacks %s says so, and running it is left to Rust", async (lacks, says) => {
+  const lacking: Hit = { ...history, hotkey: null, lacks };
   rust.answer = () => [lacking, notes];
   await start();
-  expect(listed()).toEqual(["クリップボード履歴 Hako 権限が必要", "メモ"]);
+  expect(listed()).toEqual([`クリップボード履歴 Hako ${says}`, "メモ"]);
 
   press({ key: "Enter" });
   expect(rust.calls.filter(({ command }) => command === "run_item")).toEqual([
     { command: "run_item", args: { id: history.id } },
   ]);
 
-  // The user gave it, and Rust says that the items changed.
-  rust.answer = () => [{ ...lacking, lacksPermission: false }, notes];
+  // It has it now, and Rust says that the items changed.
+  rust.answer = () => [{ ...lacking, lacks: null }, notes];
   await act(() => emit("items-changed"));
   expect(listed()).toEqual(["クリップボード履歴 Hako", "メモ"]);
 });
@@ -181,7 +185,7 @@ test.each([
 });
 
 test("has the hotkey between where an item is and that it lacks a permission", async () => {
-  rust.answer = () => [{ ...history, lacksPermission: true }];
+  rust.answer = () => [{ ...history, lacks: "permission" }];
   await start();
   expect(read()).toEqual(["クリップボード履歴 Hako シフト コマンド V 権限が必要"]);
 });

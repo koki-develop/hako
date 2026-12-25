@@ -227,11 +227,13 @@ extension Checks {
                 try await Pressed.controlOptionK.press()
                 try await waitHotkey(Pressed.controlOptionK.name, hako)
 
-                try await Keyboard.press(.tab)
-                try await waitFocused("ログ Finder に表示", hako, "Tab is pressed")
+                for name in ["AI 機能", "ログ Finder に表示"] {
+                    try await Keyboard.press(.tab)
+                    try await waitFocused(name, hako, "Tab is pressed")
+                }
                 for name in [
-                    "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub", "ウィンドウ",
-                    "クリップボード履歴",
+                    "AI 機能", "ランチャーを開く \(Pressed.controlOptionK.name)", "ログイン時に起動", "GitHub",
+                    "ウィンドウ", "クリップボード履歴",
                 ] {
                     try await Keyboard.press(.tab, .maskShift)
                     try await waitFocused(name, hako, "Shift+Tab is pressed")
