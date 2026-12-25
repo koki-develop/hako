@@ -36,10 +36,10 @@ const LIST_ID = "clips";
 const DELETE: Shortcut = { key: "x" };
 // What takes a clip out of the history, in the order the actions list it.
 const TAKES: { how: How; name: string; shortcut: Shortcut }[] = [
-  { how: "paste", name: "ペースト", shortcut: ENTER },
+  { how: "paste", name: "貼り付け", shortcut: ENTER },
   {
     how: "pasteTextAlone",
-    name: "プレーンテキストでペースト",
+    name: "書式なしで貼り付け",
     shortcut: { key: "enter", held: "shift" },
   },
   { how: "copy", name: "コピー", shortcut: WITH_COMMAND },

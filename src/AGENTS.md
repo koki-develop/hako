@@ -20,21 +20,21 @@ Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Libra
 
 ## The words Hako shows
 
-For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri/` too. These rules win over the apps named at the end, and over older text of Hako.
+For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri/` too. They win over the apps named at the end and older text of Hako.
 
-- Use the words engineers see in their apps: 作成, 変更, 削除, and not the softer 作る, 変える, 消す, which read as if written for children. What names an action ends on such a word: 「名前を変更」, 「スキルを再読み込み」.
+- Use the words engineers see in their apps: 作成, 変更, 削除, not the softer 作る, 変える, 消す, which read as if written for children. What names an action ends on such a word: 「名前を変更」, 「スキルを再読み込み」.
 - Verbs macOS itself uses in its menus stay verbs, such as 開く, 閉じる, 隠す, 取り消す, やり直す, 切り替える, 置き換える, 戻す, 書き出す, 読み込む and ゴミ箱に入れる. So does 押す, for buttons and keys.
 - One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for the one Hako has.
-- Someone who sees the screen for the first time can tell what it is about, and what a button will do. Add a sentence only where they could not without it, and a 「、」 only where the sentence needs it.
+- Who sees a screen for the first time can tell what it is about and what a button does. Add a sentence only where they could not without it, and a 「、」 only where it is needed.
 - Name a thing as its screen does. Where a field is not labelled CLAUDE.md, no message about it says so.
-- Ask before an act only where it does harm that cannot be undone, and not where the answer is always the same: who typed a text and pressed 「保存」 is not asked 「上書きしますか？」.
+- Ask only before harm that cannot be undone, not where the answer is always the same: who pressed 「保存」 is not asked 「上書きしますか？」.
 
 | Not                        | But                              |
 | -------------------------- | -------------------------------- |
 | 選ぶ, 見る                 | 選択, 表示                       |
 | 動いている, 止まる         | 実行中, 停止                     |
 | 〜し直す                   | 再〜: 再起動, 再読み込み, 再追加 |
-| 貼り付け                   | ペースト                         |
+| ペースト, プレーンテキスト | 貼り付け, 書式なし               |
 | 書き換え (of a file)       | 編集                             |
 | クリア (of a conversation) | リセット                         |
 | なしにする (a hotkey)      | 解除                             |
@@ -44,8 +44,9 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 | 拡張機能を追加, 削除       | インストール, アンインストール   |
 
 - 権限 is what macOS grants Hako. 許可 is to allow: 「Hako を許可」, or a command a Bot asks to run.
+- macOS's own ペースト stays: 「ほかのアプリからペースト」, and in the 編集 menu.
 - キャンセル closes a question, 取り消す takes back what was done.
-- What failed: 「〜できませんでした」, 「エラーが発生しました」. What should be there and is not: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
+- What failed: 「〜できませんでした」, 「エラーが発生しました」. What is missing: 「〜が見つかりません」. A list with nothing in it: 「〜はありません」, and a search that finds nothing: 「見つかりません」.
 - Before something is deleted: 「〜を削除しますか？」.
 
 For another word, see how apps written in Japanese, not translated, say it: [CotEditor](https://raw.githubusercontent.com/coteditor/CotEditor/main/CotEditor/Localizables/Application/Localizable.xcstrings), [Misskey](https://raw.githubusercontent.com/misskey-dev/misskey/develop/locales/ja-JP.yml), [Clipy](https://raw.githubusercontent.com/Clipy/Clipy/develop/Clipy/Resources/Localizable.xcstrings).
