@@ -220,7 +220,10 @@ jobs:
               exit 1
             fi
           done
-          gh release upload "$TAG_NAME" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          # The disk image again, under a name that no version changes: a web page can
+          # link to releases/latest/download/Hako.dmg, which is always the latest one.
+          cp "assets/Hako_${VERSION}_aarch64.dmg" assets/Hako.dmg
+          gh release upload "$TAG_NAME" "${assets[@]}" assets/Hako.dmg --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$TAG_NAME" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
