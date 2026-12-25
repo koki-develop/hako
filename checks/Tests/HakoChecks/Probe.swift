@@ -500,7 +500,7 @@ private func openAnyBots(_ hako: Hako) async throws {
 private func makeBot(_ hako: Hako) async throws {
     try await openAnyBots(hako)
     try await waitBot("Hako", hako)
-    try await BotsWindow.press("Bot を作る", in: hako)
+    try await BotsWindow.press("Bot を作成", in: hako)
     try await wait(
         for: "the keyboard is on the name of the new Bot", in: hako,
         seen: BotsWindow.focused(in: hako)
