@@ -14,8 +14,8 @@ const SLOWEST = 40;
 const HIDDEN = 1000;
 
 export type Coming = {
-  // Another one for each answer.
-  key: string;
+  // Which answer it is.
+  answer: number;
   // As much of it as has its place.
   text: string;
   // The item it became, once all of it has arrived.
@@ -84,7 +84,7 @@ export function useComing({ answers, arrived, writing, items }: Talk): Coming | 
 
   if (!isComing) return null;
   return {
-    key: `answer-${answers}`,
+    answer: answers,
     text: text.slice(0, end),
     item: isWhole ? arrived : null,
     ref,

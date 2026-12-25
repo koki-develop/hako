@@ -4,7 +4,8 @@ import { expect, test } from "vitest";
 import { further, type Flow, NOWHERE, placeOf } from "./flow";
 import { Markdown } from "./Markdown";
 
-const ANSWER = `原因は、\`tray.rs\` が**起動の直後に**アイコンを読むことでした。
+const ANSWERS = [
+  `原因は、\`tray.rs\` が**起動の直後に**アイコンを読むことでした。
 
 1. \`bun install\` を実行する（「一度だけ」でよい）。
 2. [説明](https://a.example/b_(c)) を読む
@@ -18,9 +19,8 @@ const ANSWER = `原因は、\`tray.rs\` が**起動の直後に**アイコンを
   - snake_case と don't、「引用」。
 - [x] 済み
 
-> 引用の中の **太字** と \`code\`、⚠️ 1️⃣ café 👨‍👩‍👧 です。
-
-~~~swift
+> 引用の中の **太字** と \`code\`、⚠️ 1️⃣ café 👨‍👩‍👧 です。`,
+  `~~~swift
 let a = b -> c
 
 func to(_ x: Int) { "日本語" }
@@ -30,9 +30,8 @@ func to(_ x: Int) { "日本語" }
 
   \`\`\`sh
   echo "\`x\`" # | y |
-  \`\`\`
-
-## 見出し
+  \`\`\``,
+  `## 見出し
 
 ---
 
@@ -41,7 +40,8 @@ a | b です。1998 年。
 Typed values are checked, too. 次は [確認済みの項目] で、配列 [1, 2, 3] と区間 [0, 10) です。
 - [修正] ⌘K と A→B、x≥3、25℃、￥500、数は３０％
 
-終わり`;
+終わり`,
+];
 
 // Each letter that shows, with all it is in.
 function lettersOf(text: string, unfinished: boolean): string[] {
@@ -66,14 +66,14 @@ function lettersOf(text: string, unfinished: boolean): string[] {
   return letters;
 }
 
-test("shows nothing that looks different once more arrives", () => {
-  const all = lettersOf(ANSWER, false);
+test.each(ANSWERS)("shows nothing that looks different once more arrives (%#)", (answer) => {
+  const all = lettersOf(answer, false);
   const ends = new Set<number>();
-  for (let to = 1; to < ANSWER.length; to++) {
-    const { end } = placeOf(ANSWER.slice(0, to), to);
+  for (let to = 1; to < answer.length; to++) {
+    const { end } = placeOf(answer.slice(0, to), to);
     if (ends.has(end)) continue;
     ends.add(end);
-    const letters = lettersOf(ANSWER.slice(0, end), true);
+    const letters = lettersOf(answer.slice(0, end), true);
     expect(letters).toEqual(all.slice(0, letters.length));
   }
 });

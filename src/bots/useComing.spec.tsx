@@ -65,7 +65,7 @@ function Shown({ talk }: { talk: Talk }) {
   if (coming === null) return <p>nothing</p>;
   if (coming.text.trim() === "") return null;
   return (
-    <div key={coming.key} data-item={coming.item} ref={coming.ref}>
+    <div key={coming.answer} data-item={coming.item} ref={coming.ref}>
       <Markdown text={coming.text} unfinished runs />
     </div>
   );

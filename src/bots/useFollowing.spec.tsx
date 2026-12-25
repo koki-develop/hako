@@ -208,6 +208,33 @@ test("sees that the user went up before the page hears of it", () => {
   expect(view.scrollTop).toBe(scrollTop);
 });
 
+// WebKit lays out a page without them for a moment.
+test("nothing an answer is drawn in is new as it becomes an item, or is all in sight", () => {
+  const { view, changes } = start();
+  changes(writes("これは **太字** で、その次の文。"));
+  pass(900);
+  const all = () => [...view.querySelectorAll(".answer")[1].querySelectorAll("*")];
+  const before = all();
+  expect(before).toHaveLength(5);
+  const item = answer("1", "これは **太字** で、その次の文。");
+  changes({ type: "written" }, { type: "add", value: { item, before: null } });
+  pass(1500);
+  expect(view.querySelector(".arriving")).toBeNull();
+  expect(all().every((element, at) => element === before[at])).toBe(true);
+  changes(writes("次"));
+  pass(300);
+  expect(all().every((element, at) => element === before[at])).toBe(true);
+});
+
+test("that something is new is not the user", () => {
+  const { view, changes } = start();
+  changes(writes(LINES));
+  pass(3000);
+  view.scrollTop -= 300;
+  changes({ type: "add", value: { item: command, before: null } });
+  expect(rest(view)).toBeLessThan(1);
+});
+
 test("less than there was is not the user", () => {
   const { view, changes } = start();
   changes(writes(LINES));
@@ -262,7 +289,7 @@ test("what is done next shows below an answer that still comes in sight", () => 
   expect(view.querySelector(".working")).toBeNull();
   pass(900);
   expect(view.querySelector(".arriving")).toBeNull();
-  expect(view.querySelectorAll(".answer")[1].innerHTML).toBe("<p>これから見ます。</p>");
+  expect(view.querySelectorAll(".answer")[1].textContent).toBe("これから見ます。");
   pass(600);
   expect(view.querySelector(".working")?.textContent).toContain("ls");
 });

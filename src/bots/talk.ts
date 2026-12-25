@@ -24,6 +24,8 @@ export type Talk = {
   // became, if it did.
   answers: number;
   arrived: string | null;
+  // Which of those answers an item was.
+  came: Record<string, number>;
   // Since when Claude Code makes the conversation shorter, if it does.
   compacting: string | null;
   state: State;
@@ -48,10 +50,16 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "opened") {
     const opened = { bot: news.bot, ...news.value, offers: 0, whole: false, wentOn: 0 };
     // The same one can be opened again while an answer still comes in sight.
-    const { answers, arrived } = talk?.bot === news.bot ? talk : { answers: 0, arrived: null };
+    const { answers, arrived, came } =
+      talk?.bot === news.bot ? talk : { answers: 0, arrived: null, came: {} };
     const goesOn = talk !== null && talk.writing !== "" && opened.writing.startsWith(talk.writing);
     const begins = opened.writing !== "" && !goesOn;
-    return { ...opened, answers: begins ? answers + 1 : answers, arrived: begins ? null : arrived };
+    return {
+      ...opened,
+      answers: begins ? answers + 1 : answers,
+      arrived: begins ? null : arrived,
+      came,
+    };
   }
   if (talk?.bot !== news.bot) return talk;
   if (news.type === "now") {
@@ -78,7 +86,8 @@ function withChanges(talk: Talk, changes: Change[]): Talk {
     if (change.type !== "add" || before?.type !== "written") return now;
     // One that was stopped does not go on to come in sight.
     const { id, what } = change.value.item;
-    return what.type === "answer" && !what.cut ? { ...now, arrived: id } : now;
+    if (what.type !== "answer" || what.cut) return now;
+    return { ...now, arrived: id, came: { ...now.came, [id]: now.answers } };
   }, talk);
 }
 

@@ -144,11 +144,7 @@ export function Conversation({
     >
       <div className="column" ref={column} style={{ "--covered": `${covered}px` } as CSSProperties}>
         {[...parts, ...(coming?.item === null ? [null] : [])].map((part) => {
-          if (coming !== null && (part === null || part.id === coming.item)) {
-            // It is the same element before and after it is an item.
-            return <Arriving key={coming.key} coming={coming} name={name} />;
-          }
-          if (part === null) return null;
+          if (part === null) return coming && <Came key={keyOf(coming.answer)} coming={coming} />;
           if (part.type === "steps") {
             return (
               <Steps
@@ -189,6 +185,18 @@ export function Conversation({
                 of={what}
                 onSetup={isThere ? () => onSetup(what.bot) : undefined}
                 onOpened={stay}
+              />
+            );
+          }
+          const came = talk.came[id];
+          if (came !== undefined && what.type === "answer") {
+            const isComing = coming?.item === id;
+            return (
+              <Came
+                key={keyOf(came)}
+                coming={isComing ? coming : null}
+                text={what.text}
+                name={name}
               />
             );
           }
@@ -273,16 +281,34 @@ function ReadOuts({ talk }: { talk: Talk }) {
   );
 }
 
-// The answer that comes in sight.
-function Arriving({ coming: { text, item, ref }, name }: { coming: Coming; name: string }) {
-  if (text.trim() === "") return null;
-  const said = item === null ? {} : { role: "group", "aria-label": name };
+// Of an answer that has no ID yet, or had none.
+const keyOf = (answer: number) => `answer-${answer}`;
+
+type CameProps = {
+  // Until all of it is in sight.
+  coming: Coming | null;
+  // Both once it is an item.
+  text?: string;
+  name?: string;
+};
+
+// An answer that came in sight here. All in it stays the same element when it is there whole
+// and becomes an item: WebKit lays a new one out only after it took it for empty, as `main`
+// is a container, and what the user reads would be gone from its place.
+const Came = memo(function Came({ coming, text = "", name }: CameProps) {
+  const shown = coming ? coming.text : text;
+  if (shown.trim() === "") return null;
   return (
-    <div className="answer arriving" ref={ref} {...said}>
-      <Markdown text={text} unfinished runs />
+    <div
+      className={coming ? "answer arriving" : "answer"}
+      ref={coming?.ref}
+      role={name && "group"}
+      aria-label={name}
+    >
+      <Markdown text={shown} unfinished={coming !== null} runs />
     </div>
   );
-}
+});
 
 type NowProps = Pick<ConversationProps, "talk" | "atWork" | "onOpenFile" | "onGoOn"> & {
   // Whether an answer comes in sight.

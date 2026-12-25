@@ -139,9 +139,10 @@ extension Checks {
                     try BotsWindow.textFrame(line, in: hako) == before
                 }
                 try await waitText(lines[59], hako, "all of it arrives", timeout: .seconds(60))
-                try check(
-                    try BotsWindow.textFrame(line, in: hako) == before,
-                    "\(line) moved from \(before) as more came")
+                // Also once all of it is in sight, a moment later.
+                try await holds("\(line) did not move", in: hako, for: .seconds(2)) {
+                    try BotsWindow.textFrame(line, in: hako) == before
+                }
 
                 try await Pointer.wheel(at: place, pixels: -5000)
                 try await wait(for: "its end is above the box at \(box)", in: hako) {

@@ -80,16 +80,11 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     [restOf],
   );
   const goDown = useCallback(() => {
-    // The page can hear of that only after more came.
-    if (wentUp()) {
-      follows.current = false;
-      return;
-    }
     const box = view.current!;
     const rest = restOf() - behind.current;
     if (rest > 0) box.scrollTop += rest;
     seen.current.top = topOf();
-  }, [restOf, wentUp, topOf]);
+  }, [restOf, topOf]);
 
   useLayoutEffect(() => {
     follows.current = true;
@@ -103,25 +98,28 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     if (follows.current) isOpened.current = false;
   }, [talk]);
 
-  const grown = useRef({ key: "", height: 0 });
-  const key = coming?.key ?? "";
+  const grown = useRef<{ answer: number | null; height: number }>({ answer: null, height: 0 });
+  const answer = coming?.answer ?? null;
   const arriving = coming?.ref;
   const isAsked = own !== undefined || workers.length > 0;
   useLayoutEffect(() => {
     const height = arriving?.current?.offsetHeight ?? 0;
     const before = grown.current;
-    grown.current = { key: height === 0 ? "" : key, height };
+    grown.current = { answer: height === 0 ? null : answer, height };
     // The first line takes the place of the one that said what the Bot does. A button to
     // answer with stays where it is, as the user may be about to press it.
-    if (key === "" || isStill || isAsked) behind.current = 0;
-    else if (before.key === key) behind.current += Math.max(0, height - before.height);
+    if (answer === null || isStill || isAsked) behind.current = 0;
+    else if (before.answer === answer) behind.current += Math.max(0, height - before.height);
   });
   const glide = useEffectEvent((passed: number) => {
+    // The page can hear of that only after more came. As something changes it is no sign of
+    // the user: WebKit can take what is new for empty at first, and goes up for that.
+    if (wentUp()) follows.current = false;
     behind.current = follows.current ? behind.current * Math.exp(-passed / GLIDES) : 0;
     if (follows.current) goDown();
   });
   useEffect(() => {
-    if (key === "" || isStill) return;
+    if (answer === null || isStill) return;
     let last = performance.now();
     const step = () => {
       const now = performance.now();
@@ -131,7 +129,7 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     };
     let id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
-  }, [key, isStill]);
+  }, [answer, isStill]);
 
   // What was there stays where it is when something comes above it.
   const first = talk.items[0]?.id ?? "";

@@ -843,6 +843,12 @@ button.chip {
   padding-block: 4px;
 }
 
+/* The last letter leans out of it. */
+.arriving em > span[data-run] {
+  padding-right: 3px;
+  margin-right: -3px;
+}
+
 /* What is around text that comes letter by letter, as `ink.ts` says: as faint as the first
    letter in it. */
 .arriving li::before,

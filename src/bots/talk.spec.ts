@@ -16,6 +16,7 @@ const talk: Talk = {
   writing: "",
   answers: 0,
   arrived: null,
+  came: {},
   state: { type: "idle" },
   queue: [],
   runs: RUNS,
@@ -67,12 +68,13 @@ test("counts the answers, and knows what the last one became", () => {
   const wrote = after({ type: "writes", value: "あ" }, { type: "writes", value: "い" });
   expect(wrote).toMatchObject({ answers: 1, arrived: null });
   const arrived = now(wrote, { type: "written" }, add(item("3")));
-  expect(arrived).toMatchObject({ answers: 1, arrived: "3" });
+  expect(arrived).toMatchObject({ answers: 1, arrived: "3", came: { "3": 1 } });
   const removed = now(wrote, { type: "written" }, { type: "remove", value: "1" }, add(item("3")));
   expect(removed.arrived).toBe("3");
   expect(now(arrived, { type: "writes", value: "う" })).toMatchObject({
     answers: 2,
     arrived: null,
+    came: { "3": 1 },
   });
   // Neither was one to its end.
   const cut: Item = { ...item("3"), what: { type: "answer", text: "あい", cut: true } };
@@ -96,17 +98,18 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
   const now = { bot: "b", type: "now", value: { type: "working" } } as const;
   expect(told(talk, "a", now)).toBe(talk);
   expect(told(null, "b", now)).toBeNull();
-  const value: Omit<Talk, "bot" | "answers" | "arrived" | "offers" | "whole" | "wentOn"> = {
-    title: "ログイン",
-    items: [item("9")],
-    writing: "い",
-    compacting: null,
-    state: { type: "working" },
-    queue: [{ id: "8", parts: [{ type: "text", value: "う" }] }],
-    runs: RUNS,
-    asking: [],
-    known: [],
-  };
+  const value: Omit<Talk, "bot" | "answers" | "arrived" | "came" | "offers" | "whole" | "wentOn"> =
+    {
+      title: "ログイン",
+      items: [item("9")],
+      writing: "い",
+      compacting: null,
+      state: { type: "working" },
+      queue: [{ id: "8", parts: [{ type: "text", value: "う" }] }],
+      runs: RUNS,
+      asking: [],
+      known: [],
+    };
   const opened: News = { bot: "b", type: "opened", value };
   expect(told(talk, "a", opened)).toBe(talk);
   expect(told(null, "b", opened)).toEqual({
@@ -114,6 +117,7 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
     ...value,
     answers: 1,
     arrived: null,
+    came: {},
     offers: 0,
     whole: false,
     wentOn: 0,

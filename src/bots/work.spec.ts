@@ -30,6 +30,7 @@ function work(
       writing: "",
       answers: 0,
       arrived: null,
+      came: {},
       compacting,
       state: { type: "idle" },
       queue: [],
