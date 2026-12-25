@@ -166,10 +166,11 @@ extension Checks {
                     }
                 }
                 let editor = ["テキストエディット", "TextEdit"]
-                let free = CGRect(x: 200, y: 200, width: 560, height: 520)
+                let free = CGRect(x: 200, y: 200, width: 560, height: 440)
                 try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
                 try await pause(.seconds(5))
-                try await Keyboard.press(.r, .maskCommand)
+                // The choice stays for the dark one.
+                if mode == .light { try await Keyboard.press(.r, .maskCommand) }
                 try await Keyboard.press(.down, .maskCommand)
                 try await TextEdit.place(free)
                 try await pause(.seconds(2))
