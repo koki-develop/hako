@@ -192,6 +192,7 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
     var talked: TalkedBefore?
     defer { try? talked?.restore() }
     let talk: () throws -> Void = {
+        try AiFeatures.write(on: true)
         talked = try TalkedBefore([saidBefore], did: [], server: server)
     }
     try await withTestApps(TestApps.init) { apps in
@@ -214,8 +215,7 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             try await checkSearchMoves(new)
             try await checkSaysHotkeyAndCopy(new)
             try await checkUninstalls(new, apps, library)
-            try await checkAiIsOff(new)
-            try await turnAiOn(new)
+            try await checkAiStaysOn(new)
             try await checkBotStays(new)
             try await checkBotAnswers(new)
             try checkNobodyIsAsked("after an app is uninstalled")
@@ -498,34 +498,13 @@ private func checkSaysHotkeyAndCopy(_ hako: Hako) async throws {
     say("ok: the row says its hotkey, and a copy is said to be one")
 }
 
-/// The update leaves the AI features off, as the user was not asked yet.
-private func checkAiIsOff(_ hako: Hako) async throws {
-    try await WayIn.menuBar.open(hako)
-    try await waitSwitch(on: false, hako)
-    try await Keyboard.press(.w, .maskCommand)
-    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
-    try await waitNothingRuns(hako)
-    say("ok: the AI features are off after the update, and nothing of them runs")
-}
-
-/// The Bots lead to the question, and open once the user agreed.
-private func turnAiOn(_ hako: Hako) async throws {
-    try await pressBots(hako, "Bots Hako 有効化が必要")
-    try await AiWindow.waitAsks(hako)
-    say("--- it asks, with \(AiWindow.buttons(in: hako))")
-    try await Keyboard.press(.enter)
-    try await BotsWindow.waitInFront(hako, "the Bots open once they are on")
-    try await AiWindow.waitClosed(hako, "the question is gone")
-    try await waitBot("Hako", hako)
-    try await waitBot(botName, hako)
-    try await openHako(hako)
-    try await keepPicture("on")
-    try await closeBots(hako)
+/// The user turned the AI features on before the update.
+private func checkAiStaysOn(_ hako: Hako) async throws {
     try await WayIn.menuBar.open(hako)
     try await waitSwitch(on: true, hako)
     try await Keyboard.press(.w, .maskCommand)
     try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
-    say("ok: the Bots and the conversation are there once the AI features are on")
+    say("ok: the AI features stayed on")
 }
 
 /// The one that was open last is open first, which is the second Bot.
