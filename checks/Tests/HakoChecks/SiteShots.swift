@@ -86,6 +86,16 @@ extension Checks {
                 try shot(name("halves"))
                 try run("/usr/bin/open", [trip.folder.path])
                 try await pause(.seconds(3))
+                do {
+                    try osascript(
+                        """
+                        tell application "Finder"
+                            set sidebar width of front window to 0
+                            set bounds of front window to {260, 200, 860, 560}
+                        end tell
+                        """)
+                } catch { say("the Finder stays: \(error)") }
+                try await pause(.seconds(1))
                 try await Keyboard.hold(.maskAlternate) {
                     try await Keyboard.press(.tab, .maskAlternate)
                     try await pause(.seconds(2))
@@ -160,6 +170,14 @@ extension Checks {
                     lines: "registered the global hotkeys")
                 try await Keyboard.optionSpace()
                 try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await Keyboard.paste("ひだり", into: hako)
+                try await pause(.seconds(1))
+                try shot("plain-left-\(mode.rawValue)")
+                try await Keyboard.press(.a, .maskCommand)
+                try await Keyboard.paste("5.4マイルは何km", into: hako)
+                try await pause(.seconds(1))
+                try shot("plain-miles-\(mode.rawValue)")
+                try await Keyboard.press(.a, .maskCommand)
                 try await Keyboard.type("bots")
                 try await pause(.seconds(1))
                 try await Keyboard.press(.enter)
@@ -208,6 +226,8 @@ private func speakJapanese() throws {
         ["-g", "AppleShowScrollBars", "WhenScrolling"],
         ["com.apple.TextEdit", "ShowRuler", "-bool", "false"],
         ["com.apple.finder", "CreateDesktop", "-bool", "false"],
+        ["com.apple.finder", "ShowPathbar", "-bool", "false"],
+        ["com.apple.finder", "ShowSidebar", "-bool", "false"],
     ] {
         try run("/usr/bin/defaults", ["write"] + setting)
     }
@@ -228,7 +248,6 @@ private struct Trip {
     var png: URL { FileManager.default.temporaryDirectory.appending(path: "river.png") }
     var map: URL { folder.appending(path: "バレーの地図.pdf") }
     var note: URL { folder.appending(path: "ヨセミテ 2日目.rtfd") }
-    var empty: URL { folder.appending(path: "Hako.txt") }
 
     init() throws {
         let files = FileManager.default
@@ -249,7 +268,6 @@ private struct Trip {
                 river.path, "--out", png.path,
             ])
         try run("/usr/bin/sips", ["-s", "format", "pdf", river.path, "--out", map.path])
-        try Data().write(to: empty)
         let html = """
             <meta charset="utf-8"><style>body { font: 17px "Hiragino Sans" }
             p { margin: 0 0 7px 22px } b { font-size: 24px }</style>
@@ -263,7 +281,7 @@ private struct Trip {
         let plain = files.temporaryDirectory.appending(path: "note.rtf")
         try run("/usr/bin/textutil", ["-convert", "rtf", source.path, "-output", plain.path])
         let rtf = String(decoding: try Data(contentsOf: plain), as: UTF8.self)
-            .replacing("\\pard", with: "\\pard\\li360\\ri360")
+            .replacing("\\pardeftab720", with: "\\pardeftab720\\li360\\ri360")
         try Data(rtf.utf8).write(to: plain)
         try run(
             "/usr/bin/textutil", ["-convert", "rtfd", plain.path, "-output", note.path])
