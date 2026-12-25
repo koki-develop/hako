@@ -61,7 +61,7 @@ CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo clippy --target 
 These files hold what an agent needs before it starts and cannot find in the code: commands, rules, traps, and decisions with their reasons.
 
 - What a file does is in the comment at its top or on its main item, and why a line is as it is, beside the line. A rule is here only when someone can break it without opening the file that says it.
-- A rule for one folder goes in the `AGENTS.md` of that folder.
+- A rule for one folder goes in the `AGENTS.md` of that folder, and one for how things look or act in `src/DESIGN.md`.
 - Each file is 6,000 bytes at most, which the hooks and CI check. When one is full, move something out rather than write more densely.
 - A pull request that adds a feature usually changes none of these files. When it makes a line in one of them untrue, it fixes the line: read this file and those of the folders you changed again at the end, and search the others for the files you changed.
 - A rule of the owner that holds for later changes too goes in with the first pull request that follows it, unless it is private.

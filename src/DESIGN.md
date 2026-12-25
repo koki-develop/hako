@@ -2,11 +2,11 @@
 
 Read this before you add or change what a window, a menu or a dialog shows. The values are in the CSS, and the words are in `AGENTS.md`.
 
-All of Hako has one look, its words and corners included, and the rules here hold for every window. Only how things act may differ: Hako itself does what someone expects of an app of the Mac, as with the pointer, and the window of the Bots is nearly an app of its own. The two parts near the end say what holds for one of them alone.
+All of Hako has one look, its words and corners included, and the rules here hold for every window. What may differ is how things act, and a few points that suit only one of them: Hako itself does what someone expects of an app of the Mac, and the window of the Bots is nearly an app of its own. The two parts near the end name these.
 
 Some windows are glass and the others plain: use the parts and the variables of the one you are in.
 
-Older parts differ here and there: take a size or a shade from the part beside yours, and the rest from this file. The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`) look as macOS has them: there, only what is asked and said counts.
+Older parts differ here and there: take a size or a shade from the part beside yours where that keeps to this file, and the rest from here. The menu of the menu bar and the dialogs macOS draws (`src-tauri/src/dialog.rs`) look as macOS has them: there, only what is asked and said counts.
 
 ## Leave out
 
@@ -21,17 +21,17 @@ Older parts differ here and there: take a size or a shade from the part beside y
 
 - Choose a corner by what the part is for, not by its size: `radius.css` has the names, and `radius.spec.ts` fails on a number. Only the logo has its own (`--corner`). A corner that lies on a line or on the next part is not round, and what lights a row between lines is as wide as they. A control in a frame is less round than the frame.
 - Nothing jumps when a state changes: a sign that comes and goes keeps its room, a field its width, and text its place. Only a line that says what failed may push down what is below.
-- Names start at one place in every row, with a picture or without. Text in a frame starts where the text above the frame does.
+- Names start at one place in every row. In a frame that asks something, the text starts where that above the frame does.
 - Cut a long text on one line with 「…」, but never what the user decides by: a command to allow, a question, keys.
 
 ## Colour and depth
 
-- Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each strength for light and for dark apart, and look at both.
+- Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each shade for light and for dark apart, and look at both.
 - Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter, such as a button that cannot be pressed yet or a feature that lacks a permission.
 - The font is that of macOS, and bold is 600, in an `h1` too.
 - Red is for the name or button of what deletes or forces, before anyone presses it, for what failed, and for the lines a change removed. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.
-- Only what floats in a page has a shadow: a menu, a dialog, the box to write in. Outside its window, macOS draws the shadow.
+- Only what floats in a page has a shadow: a menu, a dialog, the box to write in.
 - With Increase Contrast (`prefers-contrast: more`), what stands out by a faint surface or line alone gets an edge, as in `settings/style.css`.
 
 ## Pointer and keys
@@ -51,12 +51,12 @@ Older parts differ here and there: take a size or a shade from the part beside y
 
 ## Asking, waiting, failing
 
-- Ask before an act only where it cannot be undone or weighs much, as uninstalling an app does, and not where the answer is always the same: who typed a text and pressed 「保存」 is not asked 「上書きしますか？」. So one thing that is easily there again, such as a hotkey or a clip, goes without a question, and a Bot or all the clips at once do not.
-- What cannot be undone has no button chosen at first, so that an Enter too many does nothing (`src/Question.tsx`). What goes to the Trash goes ahead on Enter (`src/launcher/uninstall/`), but not on one pressed as the question comes up (`src/useSeen.ts`).
+- Ask before an act only where it cannot be undone or weighs much, as uninstalling an app does, and not where the answer is always the same: who typed a text and pressed 「保存」 is not asked 「上書きしますか？」. So one hotkey or one clip goes without a question, and a Bot or all the clips do not.
+- What cannot be undone has no button chosen at first, so that an Enter too many does nothing: `src/Question.tsx`, not `dialog.rs`, where Enter accepts. What goes to the Trash goes ahead on Enter (`src/launcher/uninstall/`), but not on one pressed as the question comes up (`src/useSeen.ts`).
 - Say what goes: which, how many, how large, in the names macOS or Hako shows for it. Leave out what stays. When something else than 「削除」 was pressed, say first what is so, then ask.
 - Of two buttons side by side, キャンセル is on the left and faint, the act on the right.
 - A button that cannot be pressed yet is there and faint. So is a feature that lacks a permission, and pressing it leads to where that is given.
-- What is over within a second shows no sign of waiting (`src/launcher/extension/useSlow.ts`). When it can go on for long, a spinner alone looks stuck: after about three seconds, say beside it what is being done.
+- What is over within a second or less shows no sign of waiting (`src/launcher/extension/useSlow.ts`). When it can go on for long, a spinner alone looks stuck: after about three seconds, say beside it what is being done (`src/bots/Working.tsx`).
 - What failed says so in one line where it happened, with the button to try again by it, and the cause when the user can act on it. Do not only refuse: offer the way on, as 「置き換える」 does for a hotkey in use.
 - Say that something worked only where the result is out of sight: with a ✓ in what was pressed, or, once the window is gone, in a notice that takes neither keys nor clicks.
 - An empty list says so in one quiet line in its place, and not how to fill it.
@@ -65,8 +65,8 @@ Older parts differ here and there: take a size or a shade from the part beside y
 
 ## Hako itself, without the Bots
 
-- The pointer stays an arrow over buttons and rows, and is a hand over links alone.
-- In the list of the launcher the row under the pointer is lit, more faintly than the selected one, and is not selected by it. What can be done with a row is in ⌘K. A menu without room goes outside the window, which does not grow for it.
+- The pointer stays an arrow over buttons and rows, and is a hand over links alone. Whether a button changes its shade under it goes by those beside it.
+- In the list of the launcher the row under the pointer is lit more faintly than the selected one, and not selected. What can be done with a row is in ⌘K. A menu without room goes outside the window, which does not grow for it.
 - In the settings, a feature with something to set has a page of its own, and 「一般」 is for Hako itself. A long list is in the order of the names.
 
 ## The window of the Bots
