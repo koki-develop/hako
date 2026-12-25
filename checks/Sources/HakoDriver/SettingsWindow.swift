@@ -25,7 +25,7 @@ public enum SettingsWindow: OrdinaryWindow {
     }
 
     /// The name of the button that leaves an action or an app without its hotkey.
-    public static let removesHotkey = "なしにする"
+    public static let removesHotkey = "ホットキーを解除"
 
     public static func isWhole(_ hako: Hako) -> Bool {
         Category.allCases.contains { shows($0, in: hako) }

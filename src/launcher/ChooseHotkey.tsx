@@ -102,7 +102,7 @@ export function ChooseHotkey(props: Props) {
           </svg>
         )}
         {!chosen && hotkey && (
-          <CrossButton tabIndex={-1} aria-label="なしにする" onClick={onRemove} />
+          <CrossButton tabIndex={-1} aria-label="ホットキーを解除" onClick={onRemove} />
         )}
       </div>
       {!chosen && inUse && <Used inUse={inUse} onReplace={onReplace} />}

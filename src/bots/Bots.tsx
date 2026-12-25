@@ -75,7 +75,7 @@ export function Bots() {
           <Make
             ref={box}
             mark={bots.nextMark}
-            onMake={(name, task) => void bots.onMake(name, task)}
+            onMake={(name, mark, task) => void bots.onMake(name, mark, task)}
             onCancel={open !== null ? () => bots.onAsk(false) : undefined}
           />
         )}
