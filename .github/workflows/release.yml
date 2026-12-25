@@ -74,8 +74,8 @@ jobs:
           PULL: ${{ needs.release-please.outputs.pull }}
 
   # Whether what is released passed already, so that verify leaves out the checks
-  # that drive the app and the Rust tests. The build is new even so: the version
-  # is in it, and it is notarized. A job of its own, as the one above can write to
+  # that drive the app, the Rust tests and most checks of the update. The build is
+  # new even so: the version is in it, and it is notarized. A job of its own, as the one above can write to
   # the repository. Running the failed jobs again keeps what it said.
   decide:
     needs: release-please
@@ -131,8 +131,8 @@ jobs:
 
   # The checks of CI, on the commit release-please released, with the app and
   # the disk image notarized: what goes in the release is built here. The Rust
-  # tests and the checks that drive the app are left out when the code passed
-  # already. Every job below runs for a release alone.
+  # tests, the checks that drive the app and most of those of the update are left
+  # out when the code passed already. Every job below runs for a release alone.
   verify:
     needs: [release-please, decide]
     if: needs.release-please.outputs.release_created == 'true'
@@ -142,6 +142,10 @@ jobs:
     with:
       notarize: true
       check-app: ${{ needs.decide.outputs.passed != 'true' }}
+      # What is built here is new and notarized, so an old Hako still updates to
+      # it, once from the menu bar and once by itself. The other checks are of
+      # what Hako does around an update.
+      update-checks: ${{ needs.decide.outputs.passed == 'true' && 'fromTheMenuBar byItself' || '' }}
       caches: ${{ needs.decide.outputs.passed != 'true' || needs.decide.outputs.caches-made != 'true' }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

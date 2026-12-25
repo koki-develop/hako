@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Succeeds when what is in <commit>, the commit of a release, passed before it
-# was released, so that the checks that drive the app do not have to run again.
-# What it says goes on the page of the run. It is so when all of this holds:
+# was released, so that the checks that drive the app, but for some of the
+# update, do not have to run again. What it says goes on the page of the run.
+# It is so when all of this holds:
 #
 # - The release changes the version and the changelog alone, as release-please
 #   does. Someone can have added a commit to its pull request.
