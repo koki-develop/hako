@@ -103,7 +103,7 @@ const finder: Step[] = [
 const says: Record<StepsTo, Said> = {
   add: { heading: "システム設定で Hako を許可", steps: add },
   addAgain: {
-    heading: "Hako を追加し直す",
+    heading: "Hako を再追加",
     line: "一部のアプリしか許可されていません。",
     steps: [remove, ...add],
   },
