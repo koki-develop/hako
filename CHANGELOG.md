@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.16.0](https://github.com/koki-develop/hako/compare/v0.15.0...v0.16.0) (2026-12-25)
+
+
+### Features
+
+* change the name, the mark and the CLAUDE.md of a Bot in its settings ([#287](https://github.com/koki-develop/hako/issues/287)) ([cc1c515](https://github.com/koki-develop/hako/commit/cc1c5150260c07ba2af635f61e675e5d556dafec))
+* choose the mark of a new Bot ([#267](https://github.com/koki-develop/hako/issues/267)) ([5dd53ec](https://github.com/koki-develop/hako/commit/5dd53ecd3e5082dcfc64b133b7d68ec40a6b4bcb))
+* give the corners of the windows five sizes, by what each part is for ([#282](https://github.com/koki-develop/hako/issues/282)) ([87aa587](https://github.com/koki-develop/hako/commit/87aa587a3419d5f2c7673940efadd24d3aa85e49))
+* install an extension from the file it comes in ([#273](https://github.com/koki-develop/hako/issues/273)) ([076ed07](https://github.com/koki-develop/hako/commit/076ed07832973fc7b57e2177c16b2f256ae15f21))
+* open and close every Bot in the list, and say when one has no workers ([#281](https://github.com/koki-develop/hako/issues/281)) ([4f648d1](https://github.com/koki-develop/hako/commit/4f648d1f91f89d87619ddcd6cb1db4ffea9da9ff))
+* say that a Bot updated its memory ([#277](https://github.com/koki-develop/hako/issues/277)) ([7f94d26](https://github.com/koki-develop/hako/commit/7f94d26fdb6962a29856e7b1613a081ba391de6e))
+* show what a Bot remembers in its settings, and delete it there ([#288](https://github.com/koki-develop/hako/issues/288)) ([55a8dce](https://github.com/koki-develop/hako/commit/55a8dce55537da1023b62f924359ba251eded696))
+* uninstall an extension from the launcher ([#270](https://github.com/koki-develop/hako/issues/270)) ([e27ad4f](https://github.com/koki-develop/hako/commit/e27ad4fa6b2a380e1578be48e41e5adfd059e54e))
+
+
+### Bug Fixes
+
+* have a Bot know its new name from the next message on ([#278](https://github.com/koki-develop/hako/issues/278)) ([274ad9f](https://github.com/koki-develop/hako/commit/274ad9f83a72fc7e1cb29434cafe1702339473c5))
+* have the launcher show by itself after a slow start ([#275](https://github.com/koki-develop/hako/issues/275)) ([bcec012](https://github.com/koki-develop/hako/commit/bcec012949c2ee469a2b0e87d7043c8f41871ccc))
+* name pasting 貼り付け and 書式なしで貼り付け ([#291](https://github.com/koki-develop/hako/issues/291)) ([ac68d4d](https://github.com/koki-develop/hako/commit/ac68d4da1e705d0c5343b2bbb4dfa22400423cea))
+* reword eight labels and descriptions in the words Mac apps use ([#268](https://github.com/koki-develop/hako/issues/268)) ([46a883e](https://github.com/koki-develop/hako/commit/46a883eec40561de52f128354474be76774c7671))
+* say the rest of the labels and messages in the words Mac apps use ([#274](https://github.com/koki-develop/hako/issues/274)) ([0925c83](https://github.com/koki-develop/hako/commit/0925c839a95fe34ed80a432950da63e40c5fd1b4))
+* show the Bots as Bots in the launcher ([#272](https://github.com/koki-develop/hako/issues/272)) ([858a1a8](https://github.com/koki-develop/hako/commit/858a1a8f6a70796af7855f44e7faed01092dc239))
+* show the hand over all that can be pressed in the window of the Bots ([#271](https://github.com/koki-develop/hako/issues/271)) ([0e8ab12](https://github.com/koki-develop/hako/commit/0e8ab121a7ad4c7fc83fdf5b5b41b75551a01e10))
+
 ## [0.15.0](https://github.com/koki-develop/hako/compare/v0.14.1...v0.15.0) (2026-12-24)
 
 
