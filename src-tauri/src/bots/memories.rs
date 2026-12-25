@@ -10,6 +10,8 @@ use std::time::UNIX_EPOCH;
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 
+use super::bot::write_whole;
+
 const INDEX: &str = "MEMORY.md";
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -42,6 +44,12 @@ pub fn all(folder: &Path) -> io::Result<Vec<Memory>> {
 /// Deletes the one in this file, and the line that `MEMORY.md` has for it. It can be gone
 /// already, as the Bot can delete it too.
 pub fn forget(folder: &Path, file: &str) -> io::Result<()> {
+    // Nothing goes when this cannot be read, as the line would stay.
+    let index = folder.join(INDEX);
+    let lines = match fs::read_to_string(&index) {
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        read => read?,
+    };
     // Nothing else, wherever the name leads.
     if files(folder)?.iter().any(|is| is == file) {
         match fs::remove_file(folder.join(file)) {
@@ -49,11 +57,6 @@ pub fn forget(folder: &Path, file: &str) -> io::Result<()> {
             _ => {}
         }
     }
-    let index = folder.join(INDEX);
-    let lines = match fs::read_to_string(&index) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        read => read?,
-    };
     let left: String = lines
         .split_inclusive('\n')
         .filter(|line| linked(line).as_deref() != Some(file))
@@ -61,7 +64,7 @@ pub fn forget(folder: &Path, file: &str) -> io::Result<()> {
     if left == lines {
         return Ok(());
     }
-    fs::write(index, left)
+    write_whole(&index, left.as_bytes())
 }
 
 /// The names of the files that have something each.
@@ -76,7 +79,8 @@ fn files(folder: &Path) -> io::Result<Vec<String>> {
         let Ok(file) = entry.file_name().into_string() else {
             continue;
         };
-        if file.ends_with(".md") && file != INDEX && entry.path().is_file() {
+        // Most disks of a Mac take `memory.md` for the same file.
+        if file.ends_with(".md") && !file.eq_ignore_ascii_case(INDEX) && entry.path().is_file() {
             files.push(file);
         }
     }
@@ -121,8 +125,16 @@ fn about(head: &str) -> Option<String> {
     struct Head {
         description: Option<String>,
     }
-    let head: Head = serde_saphyr::from_str(head).ok()?;
-    let words = head.description?;
+    // Claude Code leaves what it cannot read as YAML the way that Claude wrote it, such as
+    // words that start with one in quotes.
+    let as_it_is = || {
+        let mut lines = head.lines();
+        lines.find_map(|line| line.strip_prefix("description:").map(String::from))
+    };
+    let words = match serde_saphyr::from_str::<Head>(head) {
+        Ok(head) => head.description?,
+        Err(_) => as_it_is()?,
+    };
     let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
     (!line.is_empty()).then_some(line)
 }
@@ -160,8 +172,8 @@ mod tests {
             .collect()
     }
 
-    /// As Claude Code 2.1.352 writes them, which puts the words in quotes when YAML needs
-    /// that, and leaves a file without a head as it is.
+    /// As Claude Code 2.1.352 writes them, which puts most words in quotes when YAML needs
+    /// that, and leaves a file as it is that it cannot read or that has no head.
     #[test]
     fn has_what_each_is_about_and_says_the_newest_first() {
         let folder = Folder::new();
@@ -178,7 +190,7 @@ mod tests {
         let quoted = r#""タグは: \"v1\"\n の形""#;
         write(&folder, "quoted.md", &head(quoted), 0);
         write(&folder, "empty.md", &head(r#""""#), 2);
-        write(&folder, "broken.md", &head("[a"), 3);
+        write(&folder, "broken.md", &head(r#""v1" のタグを使う"#), 3);
         write(&folder, "none.md", "見出しなし\n---\n", 4);
         write(&folder, "open.md", "---\ndescription: a\n", 5);
         write(
@@ -187,7 +199,7 @@ mod tests {
             "---\r\ndescription: b\r\n---\r\nc\r\n",
             6,
         );
-        for other in ["MEMORY.md", "notes.txt"] {
+        for other in ["MEMORY.md", "Memory.md", "notes.txt"] {
             write(&folder, other, "- [a](plain.md)\n", 0);
         }
         fs::create_dir(folder.join("folder.md")).unwrap();
@@ -197,7 +209,7 @@ mod tests {
             ("quoted.md", r#"タグは: "v1" の形"#, text),
             ("plain.md", "actionlint は使わない", text),
             ("empty.md", "empty.md", text),
-            ("broken.md", "broken.md", text),
+            ("broken.md", r#""v1" のタグを使う"#, text),
             ("none.md", "none.md", "見出しなし\n---"),
             ("open.md", "open.md", "---\ndescription: a"),
             ("windows.md", "b", "c"),
@@ -242,6 +254,9 @@ mod tests {
         write(&folder, "new.md", "text", 0);
         forget(folder.path(), "new.md").unwrap();
         assert_eq!(index(), [lines[0], lines[2]].concat());
+        assert_eq!(there(), ["xa.md"]);
+        fs::write(folder.join(INDEX), b"\xff").unwrap();
+        assert!(forget(folder.path(), "xa.md").is_err());
         assert_eq!(there(), ["xa.md"]);
         fs::remove_file(folder.join(INDEX)).unwrap();
         forget(folder.path(), "xa.md").unwrap();

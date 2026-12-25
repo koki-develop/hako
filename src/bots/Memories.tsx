@@ -16,30 +16,35 @@ type MemoriesProps = {
 export function Memories({ memories, onForget }: MemoriesProps) {
   const [asked, setAsked] = useState<string | null>(null);
   const deleted = memories.find(({ file }) => file === asked);
-  const list = useRef<HTMLUListElement>(null);
+  const section = useRef<HTMLElement>(null);
   const heading = useId();
 
-  // Where the one that is to go was. The keyboard goes to the one that is there then, or
-  // to the one above.
+  // Where the one that is to go was, if the keyboard was in the list and not where the
+  // user writes. It goes to the one that is there then, or to the one above.
   const place = useRef<number | null>(null);
+  const ask = (at: number) => {
+    place.current = section.current!.contains(document.activeElement) ? at : null;
+    setAsked(memories[at].file);
+  };
   useEffect(() => {
-    if (place.current === null) return;
-    const rows = list.current?.querySelectorAll<HTMLElement>("button.memory");
-    if (rows?.length) rows[Math.min(place.current, rows.length - 1)].focus();
+    // It can have it elsewhere by now.
+    if (place.current === null || document.activeElement !== document.body) return;
+    const rows = section.current!.querySelectorAll<HTMLElement>("button.memory");
+    (rows[Math.min(place.current, rows.length - 1)] ?? section.current).focus();
     place.current = null;
   }, [memories]);
 
   return (
-    <section className="memories" aria-labelledby={heading}>
+    <section ref={section} className="memories" aria-labelledby={heading} tabIndex={-1}>
       <h2 id={heading}>メモリー</h2>
       {memories.length === 0 ? (
         <p>メモリーはありません</p>
       ) : (
         // Safari takes a list without marks for none.
         // oxlint-disable-next-line jsx-a11y/no-redundant-roles
-        <ul ref={list} role="list">
-          {memories.map((memory) => (
-            <OneMemory key={memory.file} memory={memory} onDelete={() => setAsked(memory.file)} />
+        <ul role="list">
+          {memories.map((memory, at) => (
+            <OneMemory key={memory.file} memory={memory} onDelete={() => ask(at)} />
           ))}
         </ul>
       )}
@@ -49,7 +54,6 @@ export function Memories({ memories, onForget }: MemoriesProps) {
           question="この操作は取り消せません。"
           action="削除"
           onAct={() => {
-            place.current = memories.indexOf(deleted);
             setAsked(null);
             onForget(deleted.file);
           }}
@@ -89,7 +93,7 @@ function OneMemory({ memory, onDelete }: { memory: Memory; onDelete: () => void 
       </div>
       {isOpen && (
         <div className="answer">
-          <Markdown text={memory.text} />
+          <Markdown text={memory.text} lines />
         </div>
       )}
     </li>

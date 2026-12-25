@@ -1946,7 +1946,7 @@ test("a notice closes the setup of a Bot, and so does deleting that one", async 
 const memory = (file: string, about: string, at = new Date(2025, 11, 24).getTime()): Memory => ({
   file,
   about,
-  text: `${about}。\n\n**Why:** 遅い`,
+  text: `${about}。\n\n**Why:** 遅い  \n**How to apply:** 足さない\n使わない\n\n- 一\n  二`,
   at,
 });
 const remembered = () => {
@@ -1967,6 +1967,9 @@ test("shows what a Bot remembers, and opens each on its own", async () => {
   fireEvent.click(first);
   expect(first.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("Why:").tagName).toBe("STRONG");
+  // Each line is on one of its own, as in the file.
+  const shown = [...document.querySelectorAll(".memories .answer :is(p, li)")];
+  expect(shown.map((it) => it.querySelectorAll("br").length)).toEqual([0, 2, 1]);
   expect(remembered()).toEqual(["b.md 2025/12/24"]);
   fireEvent.click(first);
   expect(screen.queryByText("Why:")).toBeNull();
@@ -1989,6 +1992,17 @@ test("asks before it deletes something that a Bot remembers", async () => {
   expect(document.activeElement).toBe(row("二"));
   expect(callsOf("forget_memory")).toEqual([]);
 
+  // The pointer leaves the keyboard where the user writes.
+  taskField().focus();
+  expect(fireEvent.mouseDown(screen.getByRole("button", { name: "「二」を削除" }))).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await settle();
+  expect(document.activeElement).toBe(taskField());
+  memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
+  await menuOf(/ghasec/, "設定");
+  calls = [];
+
   // What is written above stays, and the keyboard goes to the one that is there now.
   fireEvent.change(taskField(), { target: { value: "x" } });
   for (const [name, key, next] of [
@@ -2009,6 +2023,7 @@ test("asks before it deletes something that a Bot remembers", async () => {
 
   keeps = false;
   const forgetLast = async () => {
+    row("一").focus();
     fireEvent.keyDown(row("一"), { key: "Delete" });
     fireEvent.click(screen.getByRole("button", { name: "削除" }));
     await settle();
@@ -2019,6 +2034,7 @@ test("asks before it deletes something that a Bot remembers", async () => {
   await forgetLast();
   expect(remembered()).toEqual([]);
   expect(screen.getByText("メモリーはありません")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "メモリー" }));
 });
 
 test("opens the menu of a Bot with the keyboard too", async () => {

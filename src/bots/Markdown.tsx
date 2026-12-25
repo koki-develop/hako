@@ -4,11 +4,12 @@ import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 
 import { openLink } from "./backend";
 import { CodeBlock } from "./CodeBlock";
-import { blocksOf, remarkGithub, remarkText } from "./markup";
+import { blocksOf, remarkGithub, remarkLines, remarkText } from "./markup";
 
 // No HTML is ever made of the text: react-markdown makes elements of React, and shows the
 // HTML in it as it is written.
 const plugins = [remarkGithub, remarkCjkFriendly, remarkText];
+const pluginsForLines = [...plugins, remarkLines];
 
 const components: Components = {
   a: ({ href, children }) => <Address href={href}>{children}</Address>,
@@ -45,18 +46,25 @@ function Address({ href = "", children }: { href?: string; children?: ReactNode 
   );
 }
 
-const Block = memo(function Block({ text }: { text: string }) {
+const Block = memo(function Block({ text, lines }: { text: string; lines: boolean }) {
   return (
-    <ReactMarkdown remarkPlugins={plugins} components={components}>
+    <ReactMarkdown remarkPlugins={lines ? pluginsForLines : plugins} components={components}>
       {text}
     </ReactMarkdown>
   );
 });
 
-export function Markdown({ text, unfinished = false }: { text: string; unfinished?: boolean }) {
+type MarkdownProps = {
+  text: string;
+  unfinished?: boolean;
+  // Whether each line in it is on a line of its own, as it is in the file.
+  lines?: boolean;
+};
+
+export function Markdown({ text, unfinished = false, lines = false }: MarkdownProps) {
   return blocksOf(text, unfinished).map((block, at) => (
     // They only grow at the end.
     // oxlint-disable-next-line react/no-array-index-key
-    <Block key={at} text={block} />
+    <Block key={at} text={block} lines={lines} />
   ));
 }
