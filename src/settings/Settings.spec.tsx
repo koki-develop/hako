@@ -18,6 +18,7 @@ let kept: Values;
 let version: () => string | Promise<string>;
 let read: () => Values | Promise<Values>;
 let change: (change: Partial<Values>) => Values | Promise<Values>;
+let turnOff: (mayStop: boolean) => string | null;
 type Ended = { how: How; hotkeys: Hotkeys };
 let choose: (onInUse: (inUse: InUse) => void) => Promise<Ended>;
 
@@ -30,6 +31,10 @@ beforeEach(() => {
     kept = { ...kept, ...wanted };
     return kept;
   };
+  turnOff = () => {
+    kept = { ...kept, aiFeatures: false };
+    return null;
+  };
   choose = () => new Promise(() => {});
   mockIPC(
     async (command, args) => {
@@ -38,6 +43,7 @@ beforeEach(() => {
       if (command === "read_settings") return read();
       if (command === "change_settings")
         return change((args as { change: Partial<Values> }).change);
+      if (command === "turn_ai_off") return turnOff((args as { mayStop: boolean }).mayStop);
       if (command === "search_app_hotkeys") return { rows: [], complete: true };
       if (command === "choose_hotkey") {
         const { inUse } = args as { inUse: Channel<InUse> };
@@ -49,7 +55,7 @@ beforeEach(() => {
 });
 
 function values(launchAtLogin: boolean): Values {
-  return { hotkeys: firstHotkeys, launchAtLogin, keepClipsFor: "month" };
+  return { hotkeys: firstHotkeys, launchAtLogin, aiFeatures: false, keepClipsFor: "month" };
 }
 
 async function settle() {
@@ -75,7 +81,7 @@ function launchAtLogin(): HTMLButtonElement {
 // The names of the settings, from the top.
 function settingsShown(): (string | null)[] {
   return [...document.querySelectorAll(".row > :first-child")].map(
-    (name) => (name.querySelector("label") ?? name).textContent,
+    (name) => (name.querySelector("label, span") ?? name).textContent,
   );
 }
 
@@ -128,11 +134,11 @@ test("says which category is shown, in the list and over its settings", async ()
 
 test("opens with the general settings, and shows those of the category that is pressed", async () => {
   await start();
-  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "AI 機能", "ログ"]);
   await show("クリップボード履歴");
   expect(settingsShown()).toEqual(["保存期間", "履歴を開く"]);
   await show("一般");
-  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "AI 機能", "ログ"]);
 });
 
 test("a heading is of the rows under it, and not of the group after them", async () => {
@@ -277,6 +283,7 @@ test("the keyboard reaches everything there is to press, in the order it is read
     "GitHub",
     "switch",
     "⌥ Space",
+    "switch",
     "Finder に表示",
   ]);
   for (const button of pressed) {
@@ -505,4 +512,71 @@ test("the hotkey to switch between windows is there only where macOS lets Hako d
   expect(hotkeys.getAllByRole("button", { name: /オプション/ })).toHaveLength(6);
   fireEvent.click(screen.getByRole("button", { name: "ウィンドウを切り替える オプション タブ" }));
   expect(callsOf("choose_hotkey").map((call) => call.args.action)).toEqual(["switcher"]);
+});
+
+const aiFeatures = () => screen.getByRole<HTMLButtonElement>("switch", { name: "AI 機能" });
+const hasAiOn = () => aiFeatures().getAttribute("aria-checked") === "true";
+const question = () => screen.queryByRole("alertdialog");
+
+test("turns the AI features on in a window of their own, and not by the switch", async () => {
+  await start();
+  const said = aiFeatures().getAttribute("aria-describedby");
+  expect(document.getElementById(said!)?.textContent).toBe("Claude Code を使用します");
+  fireEvent.click(aiFeatures());
+  await settle();
+  expect(callsOf("ask_for_ai")).toHaveLength(1);
+  expect(callsOf("change_settings")).toEqual([]);
+  expect(hasAiOn()).toBe(false);
+
+  // The user left it, and then agreed.
+  for (const agreed of [false, true]) {
+    kept = { ...kept, aiFeatures: agreed };
+    fireEvent.focus(window);
+    await settle();
+    expect(hasAiOn()).toBe(agreed);
+  }
+});
+
+test("turns the AI features off without a question while none is at work", async () => {
+  kept = { ...kept, aiFeatures: true };
+  await start();
+  fireEvent.click(aiFeatures());
+  await settle();
+  expect(callsOf("turn_ai_off").map(({ args }) => args)).toEqual([{ mayStop: false }]);
+  expect(question()).toBeNull();
+  expect(hasAiOn()).toBe(false);
+});
+
+test("asks before it stops an AI feature that is at work", async () => {
+  kept = { ...kept, aiFeatures: true };
+  const stopped = turnOff;
+  turnOff = (mayStop) => (mayStop ? stopped(true) : "実行中の Bot があります");
+  await start();
+  const ask = async () => {
+    fireEvent.click(aiFeatures());
+    await settle();
+    expect(question()?.textContent).toBe(
+      "実行中の Bot があります停止して AI 機能を無効にしますか？キャンセル停止して無効化",
+    );
+    expect(hasAiOn()).toBe(true);
+  };
+  await ask();
+  fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+  await settle();
+  expect(question()).toBeNull();
+  expect(hasAiOn()).toBe(true);
+
+  await ask();
+  fireEvent.click(screen.getByRole("button", { name: "停止して無効化" }));
+  await settle();
+  const asked = callsOf("turn_ai_off").map(({ args }) => args.mayStop);
+  expect(asked).toEqual([false, false, true]);
+  expect(question()).toBeNull();
+  expect(hasAiOn()).toBe(false);
+});
+
+test("says nothing of AI features in a Hako that has none", async () => {
+  kept = { ...kept, aiFeatures: null };
+  await start();
+  expect(settingsShown()).toEqual(["ログイン時に起動", "ランチャーを開く", "ログ"]);
 });

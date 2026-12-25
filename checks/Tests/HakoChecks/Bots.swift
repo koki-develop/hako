@@ -24,6 +24,7 @@ extension Checks {
             var talked: TalkedBefore?
             defer { try? talked?.restore() }
             let start: () async throws -> Void = {
+                try AiFeatures.write(on: true)
                 talked = try TalkedBefore(answersBefore, did: didBefore, server: server)
             }
             try await withHako(japanese + ["--login"], before: start) { hako in

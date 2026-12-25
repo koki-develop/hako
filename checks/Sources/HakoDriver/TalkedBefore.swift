@@ -57,12 +57,12 @@ public struct TalkedBefore {
         ]
         // The user is asked before this one alone.
         let permissions = ["ask": ["Bash(touch *)"]]
-        try write(
+        try Self.write(
             ["env": environment, "permissions": permissions],
             to: claude.appending(path: "settings.json"))
 
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        try write(
+        try Self.write(
             ["name": "Hako", "mark": 0, "sessions": [Self.session]],
             to: bots.appending(path: "\(Self.bot).json"))
 
@@ -105,6 +105,17 @@ public struct TalkedBefore {
         try Data(text.joined().utf8).write(to: kept)
     }
 
+    /// Adds a Bot that nobody talked to. Called before Hako starts.
+    public static func addBot(named name: String) throws {
+        let bots = try Remembered.folder().appending(path: "bots")
+        let id = "b2c3d4e5f6a7"
+        try FileManager.default.createDirectory(
+            at: bots.appending(path: id), withIntermediateDirectories: true)
+        try write(
+            ["name": name, "mark": 1, "sessions": [String]()],
+            to: bots.appending(path: "\(id).json"))
+    }
+
     /// What there still is of the Bot, by the names.
     public func left() -> [String] {
         all.filter { FileManager.default.fileExists(atPath: $0.path) }.map(\.lastPathComponent)
@@ -119,7 +130,7 @@ public struct TalkedBefore {
         }
     }
 
-    private func write(_ value: [String: Any], to file: URL) throws {
+    private static func write(_ value: [String: Any], to file: URL) throws {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: value).write(to: file)

@@ -22,6 +22,7 @@ beforeEach(() => {
   kept = {
     hotkeys: firstHotkeys,
     launchAtLogin: false,
+    aiFeatures: false,
     keepClipsFor: "month",
   };
   asked = [];

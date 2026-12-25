@@ -1,0 +1,49 @@
+.linked {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  height: 100%;
+  padding-top: 3px;
+}
+
+figure {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 92px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+/* The picture has a margin of 25 in 256 around it, for its shadow. */
+figure img {
+  width: 84px;
+  height: 84px;
+  margin: -8px;
+}
+
+.terminal {
+  width: 68px;
+  height: 68px;
+}
+
+.terminal rect {
+  fill: light-dark(#1f1f22, #111113);
+}
+
+.terminal path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.link {
+  width: 56px;
+  margin-bottom: 24px;
+  border-top: 3px dotted color-mix(in srgb, var(--ink) 45%, transparent);
+}

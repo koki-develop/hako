@@ -166,7 +166,7 @@ body,
 }
 
 /* Never cut. WebKit puts a space between two parts of what VoiceOver reads only where one of them
-   is a block, which what lacks a permission is not, so this one is, and its keys are laid out in
+   is a block, which what cannot run yet is not, so this one is, and its keys are laid out in
    it. */
 .hit-hotkey {
   flex: none;
@@ -193,7 +193,7 @@ body,
   text-align: center;
 }
 
-/* What cannot run until the user gives a permission is faint, and says so at the end of the row
+/* What cannot run until the user gives a permission or turns it on is faint, and says so at the end of the row
    in text that is not: at 4.5:1 or more, on the selected row too. */
 .hit-lacks {
   display: flex;

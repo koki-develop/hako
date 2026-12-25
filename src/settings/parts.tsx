@@ -70,22 +70,32 @@ function Headed({ heading, className, children }: HeadedProps) {
 
 type SwitchRowProps = {
   name: string;
+  description?: string;
   // Nothing when it is not known: the switch cannot be pressed then.
   on: boolean | undefined;
   onChange: (on: boolean) => void;
 };
 
-export function SwitchRow({ name, on, onChange }: SwitchRowProps) {
+export function SwitchRow({ name, description, on, onChange }: SwitchRowProps) {
   const id = useId();
+  const descriptionId = useId();
   return (
     <div className="row">
-      <span id={id}>{name}</span>
+      <span>
+        <span id={id}>{name}</span>
+        {description && (
+          <small id={descriptionId} className="description">
+            {description}
+          </small>
+        )}
+      </span>
       <button
         type="button"
         role="switch"
         className="switch"
         aria-checked={on ?? false}
         aria-labelledby={id}
+        aria-describedby={description && descriptionId}
         disabled={on === undefined}
         onClick={() => onChange(!on)}
       >

@@ -66,7 +66,7 @@ beforeEach(() => {
                 icon: "icon://localhost/npm",
                 place: null,
                 inside: false,
-                lacksPermission: false,
+                lacks: null,
                 opens: true,
                 hasActions: false,
                 hotkey: null,
