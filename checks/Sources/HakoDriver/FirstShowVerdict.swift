@@ -31,14 +31,16 @@ public struct Still: Sendable {
 extension Film where Shot == Still {
     /// Keeps no more frames once those of the window as it is now have come. A Mac that
     /// is busy hands them over seconds after the screen showed them, and a film that
-    /// ends before that lacks the window. When they never come, it ends all the same,
-    /// for the verdict to say so.
+    /// ends before that lacks the window, or ends with one that is not whole yet. When
+    /// they never come, it ends all the same, for the verdict to say so.
     public func end(showing window: CGRect) async throws {
         if hasEnded { return }
+        let settled = ShowLook.measure(try await Self.asItIs(), in: window)
         let asked = Frame.now()
         let limit = 10.0
         while !ShowLook.hasCaughtUp(
-            shots.last.map { ShowLook.measure($0, in: window) }, since: asked, now: Frame.now())
+            shots.last.map { ShowLook.measure($0, in: window) }, with: settled, since: asked,
+            now: Frame.now())
         {
             if Frame.now() - asked >= limit {
                 say("the film has not come to the window as it is after \(limit) seconds")
@@ -47,6 +49,17 @@ extension Film where Shot == Still {
             try await pause(.milliseconds(50), while: "the film comes to the window as it is")
         }
         end()
+    }
+
+    /// The screen as it is, which a film that begins now has first.
+    private static func asItIs() async throws -> Still {
+        let (stills, _) = try await take(
+            "the screen as it is", scale: Still.scale, keep: Still.init
+        ) { film in
+            try await wait(for: "the screen as it is comes") { !film.shots.isEmpty }
+        }
+        guard let still = stills.first else { throw CheckFailure("the screen has no picture") }
+        return still
     }
 }
 
@@ -182,12 +195,21 @@ public struct ShowLook: Sendable, CustomStringConvertible, FilmedFrame {
     }
 
     /// Whether a film whose last frame is this one has the window as it was at `since`,
-    /// when it had settled: the frame has the window, and either the screen showed it
-    /// after that, or no other has come for a second. Frames come only of what changes, so
-    /// a window that is still has none after that, and one with a caret has many.
-    public static func hasCaughtUp(_ last: ShowLook?, since: Double, now: Double) -> Bool {
-        guard let last, last.shown else { return false }
+    /// when it had settled as `settled` has it: the frame looks like that, and either the
+    /// screen showed it after that, or no other has come for a second. Frames come only of
+    /// what changes, so a window that is still has none after that, and one with a caret
+    /// has many.
+    public static func hasCaughtUp(
+        _ last: ShowLook?, with settled: ShowLook, since: Double, now: Double
+    ) -> Bool {
+        guard let last, last.isLike(settled) else { return false }
         return last.time >= since || now - last.cameAt >= 1
+    }
+
+    /// Whether both have the same on them, but for a caret.
+    private func isLike(_ other: ShowLook) -> Bool {
+        top == other.top && bottom == other.bottom && abs(grey - other.grey) <= 5
+            && Double(abs(edges - other.edges)) <= Double(other.edges) * 0.05
     }
 
     static func measure(_ still: Still, in launcher: CGRect) -> ShowLook {
