@@ -79,22 +79,31 @@ public enum SystemSettings {
         say("ok: chose the icon style \(name), \(variant)")
     }
 
-    /// Turns the switch with the name under App Background Activity, in the Login
-    /// Items pane, on or off, until `isSet` says that macOS has it so, and quits
-    /// System Settings. macOS keeps what the switch was even when what it is for
-    /// is gone.
+    /// Turns a switch under App Background Activity, in the Login Items pane, on or
+    /// off, until `isSet` says that macOS has it so, and quits System Settings. macOS
+    /// keeps what the switch was even when what it is for is gone.
+    ///
+    /// macOS names the switch after the developer who signed what it starts, and now and
+    /// then after the program instead. So `names` has both, the usual one first.
     ///
     /// Now and then macOS takes a press back: the switch shows it for a second,
     /// and nothing was set. So what the switch shows is not enough, and a switch
     /// that is not turned five seconds after a press is pressed again, up to three
     /// presses in all. One that turns does so in about a second.
     public static func setBackground(
-        _ name: String, _ on: Bool, until isSet: () -> Bool
+        _ names: [String], _ on: Bool, until isSet: () -> Bool
     ) async throws {
         try run(
             "/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])
-        try await wait(for: "System Settings shows a switch for \(name)", seen: seen()) {
-            isOn(backgroundSwitch(name)) != nil
+        var given: String?
+        let either = names.joined(separator: " or ")
+        try await wait(for: "System Settings shows a switch for \(either)", seen: seen()) {
+            given = names.first { isOn(backgroundSwitch($0)) != nil }
+            return given != nil
+        }
+        guard let name = given else { return }
+        if name != names.first {
+            sayAllowed("macOS names the switch \(name), and not \(names[0])")
         }
         let clock = ContinuousClock()
         var presses = 0

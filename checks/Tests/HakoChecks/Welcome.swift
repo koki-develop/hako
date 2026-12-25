@@ -47,16 +47,19 @@ extension Checks {
         }
 
         /// Dark, on a white desktop, as an empty window stands out there, and with
-        /// motion, as the words of the next screens fade in.
+        /// motion, as the words of the next screens fade in. That has macOS open the
+        /// window from a smaller picture of it, which a busy Mac holds for seconds: Hako is
+        /// started without that, to be judged by what its page shows.
         @Test("the window shows with all of it from the first frame")
         func firstShown() async throws {
             let look = MacLook(.dark, .white, reduceMotion: false)
+            let arguments = japanese + ["-NSAutomaticWindowAnimationsEnabled", "NO"]
             // The film begins before Hako runs, with the desktop as it was.
             var from = 0.0
             let looks = try await ShowLook.film { film in
                 var frame = CGRect.zero
                 try await withHako(
-                    japanese, first: true, look: look, start: .opened,
+                    arguments, first: true, look: look, start: .opened,
                     before: { from = Frame.now() }
                 ) { hako in
                     try await WelcomeWindow.waitInFront(hako, "the window shows")
