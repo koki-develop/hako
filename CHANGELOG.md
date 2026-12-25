@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/koki-develop/hako/compare/v0.16.0...v0.17.0) (2026-12-25)
+
+
+### Features
+
+* change the shade of all that can be pressed in the window of the Bots ([#294](https://github.com/koki-develop/hako/issues/294)) ([8b7ac83](https://github.com/koki-develop/hako/commit/8b7ac8389d5f22417ff64f361a8d6789abeda4e3))
+
 ## [0.16.0](https://github.com/koki-develop/hako/compare/v0.15.0...v0.16.0) (2026-12-25)
 
 
