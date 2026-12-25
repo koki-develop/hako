@@ -87,7 +87,7 @@ public enum MenuBar {
     }
 
     /// The separators have no title.
-    private static func items(of hako: Hako) -> [Item] {
+    public static func items(of hako: Hako) -> [Item] {
         guard let menu = icon(of: hako).flatMap({ Accessibility.children($0).first }) else {
             return []
         }
