@@ -246,8 +246,7 @@ public enum SystemSettings {
 
     /// The process of System Settings, while it runs.
     private static func process() -> pid_t? {
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-        return running.first?.processIdentifier
+        Desktop.processes(of: identifier).first
     }
 
     private static func isIconStyleHeading(_ element: AXUIElement) -> Bool {

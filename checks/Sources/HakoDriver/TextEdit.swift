@@ -71,8 +71,7 @@ public enum TextEdit {
 
     /// The process of TextEdit, or nil while it does not run.
     public static func process() -> pid_t? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-            .map(\.processIdentifier).first(where: Desktop.isAlive)
+        Desktop.processes(of: identifier).first
     }
 
     public static func quit() throws {

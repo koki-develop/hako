@@ -106,23 +106,12 @@ public enum Desktop {
     /// is gone: asked to open something while it quits, an app takes it along.
     /// An AppleScript that quits the app if it is running starts one that is not.
     static func quit(_ identifier: String) throws {
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-            .map(\.processIdentifier).filter(isAlive)
-        // PROBE: what AppKit says here beside what a new process sees.
-        let listed = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-            .map { "\($0.processIdentifier) terminated \($0.isTerminated)" }
-        let name = identifier == "com.apple.TextEdit" ? "TextEdit" : "System Settings"
-        let real = (try? run("/usr/bin/pgrep", ["-x", name])) ?? "none"
-        let windows = ScreenWindow.onScreen().filter { $0.owner == name }.map { "\($0.frame)" }
-        let miss = running.isEmpty && real != "none"
+        let appKit = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .map(\.processIdentifier)
+        let running = processes(of: identifier)
         say(
-            "PROBE\(miss ? " MISSED" : "") quit \(name): AppKit \(listed), pgrep \(real),"
-                + " windows \(windows), main thread \(Thread.isMainThread)")
-        if miss {
-            Thread.sleep(forTimeInterval: 0.5)
-            let later = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-            say("PROBE half a second later AppKit \(later.map(\.processIdentifier))")
-        }
+            "PROBE\(!running.isEmpty && appKit.isEmpty ? " MISSED" : "") quit \(identifier): AppKit \(appKit), pgrep \(running)"
+        )
         guard !running.isEmpty else { return }
         try osascript("tell application id \"\(identifier)\" to quit")
         let end = Date().addingTimeInterval(10)
@@ -130,6 +119,33 @@ public enum Desktop {
             try check(Date() < end, "\(identifier) did not quit")
             Thread.sleep(forTimeInterval: 0.1)
         }
+    }
+
+    /// The processes of the app with the bundle identifier. AppKit tells this process
+    /// only what it knew when its run loop last turned, and may leave out an app that
+    /// has been there for long, so a new process asks.
+    static func processes(of identifier: String) -> [pid_t] {
+        guard
+            let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
+            let program = Bundle(url: app)?.executableURL?.lastPathComponent
+        else { return [] }
+        // From the name of the app on: macOS may run it from another path than it says.
+        let path = NSRegularExpression.escapedPattern(
+            for: "/\(app.lastPathComponent)/Contents/MacOS/\(program)")
+        // pgrep fails when it finds none.
+        let found = (try? run("/usr/bin/pgrep", ["-f", "\(path)( |$)"])) ?? ""
+        return found.split(separator: "\n").compactMap { pid_t($0) }
+    }
+
+    /// Waits until no app has a window on the screen, as one left there is behind those
+    /// of Hako, in its films, and in the list of windows.
+    public static func waitBare() async throws {
+        func left() -> [ScreenWindow] { ScreenWindow.onScreen().filter { $0.layer == 0 } }
+        try await wait(
+            for: "no window is left on the desktop",
+            seen: left().map { "\($0.owner) has \"\($0.title)\" at \($0.frame)" }
+                .joined(separator: ", ")
+        ) { left().isEmpty }
     }
 
     /// An app without a process has the identifier -1, which stands for every

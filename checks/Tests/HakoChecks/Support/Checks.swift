@@ -36,6 +36,7 @@ func withHako(
         try await Appearance.restore()
         try await InputSource.restore()
         tidyDesktop()
+        try await Desktop.waitBare()
         if !remembering {
             try Remembered.clear()
             if !first {
@@ -127,7 +128,7 @@ func attach(_ files: [URL], writing write: () throws -> Void = {}) async {
 func tidyDesktop() {
     let steps: [() throws -> Void] = [
         { try Desktop.closeAlerts() }, Desktop.closeDialogs, Desktop.closeFinderWindows,
-        TextEdit.quit, SystemSettings.quit, StartAtLogin.remove,
+        TextEdit.quit, SystemSettings.quit, Browser.quit, StartAtLogin.remove,
     ]
     for step in steps {
         do {
@@ -136,7 +137,6 @@ func tidyDesktop() {
             say("could not tidy the desktop: \(error)")
         }
     }
-    Browser.quit()
 }
 
 /// Starts Hako as at login, without the launcher, and once it listens for

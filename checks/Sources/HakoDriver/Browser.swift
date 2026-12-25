@@ -4,7 +4,7 @@ import AppKit
 public enum Browser {
     /// Whether it is running, and in front of the other apps.
     public static func isInFront() -> Bool {
-        running().contains(where: \.isActive)
+        processes().contains { (try? Desktop.isInFront($0)) == true }
     }
 
     /// Opens the page in it, and waits until the page has the keyboard, which it
@@ -45,14 +45,13 @@ public enum Browser {
         try run("/usr/bin/open", ["-b", identifier, file.path])
     }
 
-    public static func quit() {
-        for browser in running() {
-            browser.terminate()
-        }
+    public static func quit() throws {
+        guard let identifier = identifier() else { return }
+        try Desktop.quit(identifier)
     }
 
-    private static func running() -> [NSRunningApplication] {
-        identifier().map(NSRunningApplication.runningApplications(withBundleIdentifier:)) ?? []
+    private static func processes() -> [pid_t] {
+        identifier().map(Desktop.processes(of:)) ?? []
     }
 
     private static func identifier() -> String? {
