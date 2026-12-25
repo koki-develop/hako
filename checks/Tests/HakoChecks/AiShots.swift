@@ -42,7 +42,7 @@ private func take(_ mode: MacLook.Mode) async throws {
         try await Launcher.waitShown(hako, "Option+Space shows the launcher")
         try await Keyboard.type("bots")
         try await pause(.seconds(1))
-        try await around(try Launcher.frame(hako), "launcher")
+        try await around(try Launcher.frame(of: hako), "launcher")
         try await Keyboard.press(.enter)
         try await AiWindow.waitAsks(hako)
         try await around(try AiWindow.frame(of: hako), "confirm")
