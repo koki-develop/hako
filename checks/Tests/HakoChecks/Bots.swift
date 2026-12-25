@@ -86,6 +86,58 @@ extension Checks {
                 try await deletes(hako, try #require(talked))
             }
         }
+
+        /// For one run: the lines of the Bots that a Bot made and changed.
+        @Test func picturesForOnce() async throws {
+            let server = try ModelServer(saying: "Fine, **thanks**.", uses: [])
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore(
+                    ["レビューの Bot を作って、少し直しました。"], did: didToBots, server: server)
+                try moreBots()
+            }
+            let looks = [
+                ("light", MacLook(.light, .white)), ("dark", MacLook(.dark, .black)),
+            ]
+            try await withHako(japanese + ["--login"], look: looks[0].1, before: start) { hako in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
+                try await openBots(hako)
+                try await waitText(
+                    "レビューの Bot を作って、少し直しました。", hako, "it shows what was said before")
+                try await wait(for: "the box is there", in: hako, timeout: .seconds(120)) {
+                    (try? BotsWindow.boxFrame(in: hako)) != nil
+                }
+                try await Task.sleep(for: .seconds(2))
+                for (name, look) in looks {
+                    try await Appearance.set(look)
+                    try await Pointer.park()
+                    try await Task.sleep(for: .seconds(2))
+                    try shoot("closed-\(name)", hako)
+                }
+                for line in ["Bot「レビュー」を更新しました", "Bot「調べもの」の名前を"] {
+                    try await click(try BotsWindow.buttonFrame(starting: line, in: hako))
+                    try await Task.sleep(for: .seconds(1))
+                }
+                for (name, look) in looks {
+                    try await Appearance.set(look)
+                    try await Pointer.park()
+                    try await Task.sleep(for: .seconds(2))
+                    try shoot("open-\(name)", hako)
+                }
+                let gear = try BotsWindow.buttonFrame(starting: "「レビュー」の設定", in: hako)
+                try await Pointer.move(to: CGPoint(x: gear.midX, y: gear.midY))
+                try await Task.sleep(for: .seconds(1))
+                try shoot("over-dark", hako)
+                try await click(gear)
+                try await Task.sleep(for: .seconds(2))
+                try shoot("setup-dark", hako)
+            }
+        }
     }
 }
 
@@ -404,4 +456,60 @@ func waitText(
 private func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
+}
+
+/// For one run: what a Bot did with the Bots, as Hako has Claude Code keep it.
+private var didToBots: [TalkedBefore.Did] {
+    let hunk: ([String]) -> [[String: Any]] = {
+        [["oldStart": 1, "newStart": 1, "lines": $0]]
+    }
+    func did(_ tool: String, _ of: [String: Any]) -> TalkedBefore.Did {
+        TalkedBefore.Did(
+            "mcp__hako__\(tool)", ["name": "a", "bot": "a"], told: "Changed.",
+            kept: ["_meta": ["hako/did": of]])
+    }
+    return [
+        did(
+            "create_bot",
+            [
+                "bot": "b00000000000", "name": "レビュー", "created": true,
+                "hunks": hunk(["+PR の差分をレビューする。", "+指摘は重い順に3つまで。"]),
+            ]),
+        did(
+            "update_bot",
+            [
+                "bot": "b00000000000", "name": "レビュー", "created": false,
+                "hunks": hunk([
+                    " PR の差分をレビューする。", "-指摘は重い順に3つまで。", "+指摘は重い順に5つまで。",
+                    "+言い回しの指摘はしない。",
+                ]),
+            ]),
+        did(
+            "update_bot",
+            [
+                "bot": "b00000000001", "name": "リサーチ", "before": "調べもの", "created": false,
+                "hunks": hunk([" 公式の資料から調べる。", "+出典を書く。"]),
+            ]),
+    ]
+}
+
+private func moreBots() throws {
+    let bots = try Remembered.folder().appending(path: "bots")
+    for (number, name) in ["レビュー", "リサーチ"].enumerated() {
+        let id = "b0000000000\(number)"
+        try FileManager.default.createDirectory(
+            at: bots.appending(path: id), withIntermediateDirectories: true)
+        let bot: [String: Any] = ["name": name, "mark": number + 1, "sessions": [String]()]
+        try JSONSerialization.data(withJSONObject: bot)
+            .write(to: bots.appending(path: "\(id).json"))
+    }
+}
+
+/// For one run: prints a picture of the window to the log, with the pointer.
+private func shoot(_ name: String, _ hako: Hako) throws {
+    let frame = try BotsWindow.frame(of: hako)
+    let file = FileManager.default.temporaryDirectory.appending(path: "hako-once-\(name).png")
+    let region = "\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
+    try run("/usr/sbin/screencapture", ["-x", "-C", "-t", "png", "-R", region, file.path])
+    say("PICTURE \(name) \(try Data(contentsOf: file).base64EncodedString())")
 }
