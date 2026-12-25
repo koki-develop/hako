@@ -257,7 +257,9 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::make_bot,
             #[cfg(feature = "bots")]
-            bots::screen::rename_bot,
+            bots::screen::setup_of_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::set_up_bot,
             #[cfg(feature = "bots")]
             bots::screen::delete_bot,
             #[cfg(feature = "bots")]

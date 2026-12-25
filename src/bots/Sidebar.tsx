@@ -10,7 +10,7 @@ import { NameField } from "./NameField";
 import { Fold, Runs, Workers } from "./Workers";
 
 // How much room a menu needs at the pointer.
-const MENU = { width: 158, height: 95 };
+const MENU = { width: 158, height: 126 };
 
 type SidebarProps = {
   rows: Row[];
@@ -22,13 +22,15 @@ type SidebarProps = {
   onExpand: (id: string, expanded: boolean) => void;
   onMake: () => void;
   onRename: (id: string, name: string) => void;
+  onSetup: (id: string) => void;
   onDelete: (id: string) => void;
   // Gives the keyboard back to what the user writes in.
   onLeave: () => void;
 };
 
 export function Sidebar(props: SidebarProps) {
-  const { rows, open, making, onOpen, onExpand, onMake, onRename, onDelete, onLeave } = props;
+  const { rows, open, making, onOpen, onExpand, onMake, onRename, onSetup, onDelete, onLeave } =
+    props;
   const [menu, setMenu] = useState<{
     id: string;
     byKey: boolean;
@@ -109,7 +111,7 @@ export function Sidebar(props: SidebarProps) {
         <Menu
           key={menu.id}
           label="Bot"
-          rows={[{ name: "名前を変更" }, { name: "削除…", danger: true }]}
+          rows={[{ name: "名前を変更" }, { name: "設定" }, { name: "削除…", danger: true }]}
           byKey={menu.byKey}
           place={{ left: menu.left, top: menu.top }}
           onClose={() => {
@@ -119,6 +121,7 @@ export function Sidebar(props: SidebarProps) {
           onChoose={(at) => {
             setMenu(null);
             if (at === 0) setRenamed(menu.id);
+            else if (at === 1) onSetup(menu.id);
             else setAsked(menu.id);
           }}
         />

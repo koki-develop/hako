@@ -5,6 +5,7 @@ import {
   answerBot,
   botOf,
   botsInFront,
+  type Changes,
   chooseForBot,
   commandsOfBot,
   deleteBot,
@@ -20,10 +21,12 @@ import {
   openSettingsOfBot,
   type Part,
   readQueueNow,
-  renameBot,
   type Returned,
   type Row,
   sayToBot,
+  type Setup,
+  setUpBot,
+  setupOfBot,
   stopBot,
   takeOutOfQueue,
 } from "./backend";
@@ -70,9 +73,13 @@ const NOTHING: BotsNow = {
 export function useBots() {
   const [now, setNow] = useState(NOTHING);
 
-  // Whether the user asked for the place to make a Bot.
-  const [asks, setAsks] = useState(false);
-  const making = asks || (now.begun && now.open === null);
+  // What the user asked for in the place of the conversation: to make a Bot, or to see
+  // what one is.
+  const [asks, setAsks] = useState<"make" | ({ bot: string } & Setup) | null>(null);
+  const making = asks === "make" || (now.begun && now.open === null);
+  const shown = asks === null || making ? null : (asks as { bot: string } & Setup);
+  const row = now.rows.find(({ id }) => id === shown?.bot);
+  const setup = shown && row ? { row, task: shown.task } : null;
 
   const show = useCallback(async (id: string) => {
     // What comes of the one before is of no use from here on.
@@ -81,7 +88,7 @@ export function useBots() {
   }, []);
   const open = useCallback(
     (id: string) => {
-      setAsks(false);
+      setAsks(null);
       return show(id);
     },
     [show],
@@ -127,6 +134,9 @@ export function useBots() {
     return () => clearTimeout(timer);
   }, [show]);
 
+  // Whether the conversation is in sight, if there is one.
+  const isTalking = !making && setup === null;
+
   // The conversation comes after the answer to what opened it.
   const drawn = now.talk !== null || making;
   useEffect(() => {
@@ -134,8 +144,7 @@ export function useBots() {
   }, [drawn]);
 
   useEffect(() => {
-    // No conversation is in sight while the user makes a Bot.
-    const onFocus = () => void botsInFront(!making);
+    const onFocus = () => void botsInFront(isTalking);
     const onBlur = () => void botsInFront(false);
     if (document.hasFocus()) onFocus();
     window.addEventListener("focus", onFocus);
@@ -144,7 +153,7 @@ export function useBots() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
-  }, [making]);
+  }, [isTalking]);
 
   // The mark that the next Bot gets, when the user chooses no other.
   const nextMark = freeMark(now.rows.map(({ mark }) => mark));
@@ -163,9 +172,24 @@ export function useBots() {
   );
 
   const rename = useCallback((id: string, name: string) => {
-    const named = (row: Row) => (row.id === id && name.trim() !== "" ? { ...row, name } : row);
-    setNow((now) => ({ ...now, rows: now.rows.map(named) }));
-    void renameBot(id, name);
+    if (name.trim() !== "") setNow((now) => withLook(now, id, { name }));
+    void setUpBot(id, { name });
+  }, []);
+
+  const askMake = useCallback(() => setAsks("make"), []);
+  const back = useCallback(() => setAsks(null), []);
+  const askSetup = useCallback(async (id: string) => {
+    const setup = await setupOfBot(id);
+    setAsks({ bot: id, ...setup });
+  }, []);
+  const setUp = useCallback(async (id: string, changes: Changes) => {
+    const row = await setUpBot(id, changes).catch(() => null);
+    if (row === null) return false;
+    setNow((now) => withLook(now, id, { name: row.name, mark: row.mark }));
+    const { task } = changes;
+    if (task !== undefined)
+      setAsks((asks) => (asks !== "make" && asks?.bot === id ? { ...asks, task } : asks));
+    return true;
   }, []);
 
   const expand = useCallback((id: string, expanded: boolean) => {
@@ -182,6 +206,7 @@ export function useBots() {
       // It takes a moment, and nothing can be done with the Bot from here on. Its row
       // comes again when it could not be deleted.
       setNow((now) => without(now, id));
+      setAsks((asks) => (asks !== "make" && asks?.bot === id ? null : asks));
       void deleteBot(id);
       if (opened !== null && botOf(opened) === id && next) void show(next.id);
     },
@@ -232,9 +257,15 @@ export function useBots() {
     ...now,
     nextMark,
     making,
+    setup,
+    isTalking,
     onOpen: open,
     onExpand: expand,
-    onAsk: setAsks,
+    onAskMake: askMake,
+    onAskSetup: askSetup,
+    // To the conversation that was open.
+    onBack: back,
+    onSetUp: setUp,
     onMake: make,
     onRename: rename,
     onDelete: remove,
@@ -261,6 +292,10 @@ function onlyWrites(news: News): boolean {
 function withRow(rows: Row[], row: Row): Row[] {
   if (rows.some(({ id }) => id === row.id)) return rows.map((is) => (is.id === row.id ? row : is));
   return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
+}
+
+function withLook(now: BotsNow, id: string, look: Partial<Pick<Row, "name" | "mark">>): BotsNow {
+  return { ...now, rows: now.rows.map((row) => (row.id === id ? { ...row, ...look } : row)) };
 }
 
 function without(now: BotsNow, bot: string): BotsNow {

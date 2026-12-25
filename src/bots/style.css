@@ -115,7 +115,8 @@ aside {
 }
 
 /* Makes another one. */
-.new {
+.new,
+.close {
   position: absolute;
   top: 12px;
   right: 16px;
@@ -131,7 +132,8 @@ aside {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
-.new svg {
+.new svg,
+.close svg {
   width: 16px;
   height: 16px;
 }
@@ -1771,14 +1773,40 @@ main[data-empty="true"] .composer::before {
   content: none;
 }
 
-/* Where a Bot is made, in the place of the box to write in. */
-.make {
+/* What the user gives a Bot. */
+.bot-form {
+  position: relative;
+  padding: 20px 20px 70px;
+}
+
+/* Where one is made, it is in the place of the box to write in. */
+main > .bot-form {
   position: absolute;
   top: calc(50% - 35px);
   left: 50%;
   width: min(720px, 100% - 40px);
-  padding: 20px 20px 70px;
   transform: translate(-50%, -50%);
+}
+
+/* What a Bot is, in the place of the conversation. */
+.setup {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 44px 20px 40px;
+  scrollbar-width: thin;
+  overflow-y: auto;
+}
+
+.setup > :not(.close) {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* It scrolls along, as what is below would show through it. */
+.close {
+  top: 14px;
+  right: 18px;
 }
 
 .named {
@@ -1834,6 +1862,10 @@ main[data-empty="true"] .composer::before {
   margin-top: 14px;
   overflow-y: auto;
   cursor: text;
+}
+
+.setup .task {
+  min-height: 54px;
 }
 
 .do {

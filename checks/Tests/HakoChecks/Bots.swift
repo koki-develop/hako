@@ -82,6 +82,7 @@ extension Checks {
                 try await waitText("thanks", hako, "the window that is opened again has the answer")
 
                 try await makesAnother(hako)
+                try await setsUp(hako)
                 try await deletes(hako, try #require(talked))
             }
         }
@@ -278,6 +279,27 @@ private func makesAnother(_ hako: Hako) async throws {
     }
 }
 
+/// The new Bot, from its menu. Escape goes back to the conversation.
+private func setsUp(_ hako: Hako) async throws {
+    let row = try BotsWindow.buttonFrame(starting: "notes", in: hako)
+    try await Pointer.rightClick(at: CGPoint(x: row.minX + 80, y: row.midY))
+    try await waitFocused("名前を変更", hako)
+    // The first one lights the row that has the keyboard.
+    try await Keyboard.press(.down, times: 2)
+    try await waitFocused("設定", hako)
+    try await Keyboard.press(.enter)
+    try await waitFocused("名前", hako)
+    try await waitButton("保存", hako)
+    try await Keyboard.type("2")
+    try await Keyboard.press(.enter)
+    try await waitButton("notes2", hako)
+    try await Keyboard.press(.escape)
+    try await wait(for: "the conversation is back", in: hako) {
+        (try? BotsWindow.boxFrame(in: hako)) != nil
+            && (try? BotsWindow.buttonFrame(starting: "保存", in: hako)) == nil
+    }
+}
+
 /// Nothing is left of it, neither in the folder of Hako nor in the one of Claude Code.
 private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
     let row = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
@@ -285,7 +307,7 @@ private func deletes(_ hako: Hako, _ bot: TalkedBefore) async throws {
     try await Pointer.rightClick(at: point)
     try await waitFocused("名前を変更", hako)
     // The first one lights the row that has the keyboard.
-    try await Keyboard.press(.down, times: 2)
+    try await Keyboard.press(.down, times: 3)
     try await waitFocused("削除…", hako)
     try await Keyboard.press(.enter)
     try await waitText("「Hako」を削除しますか？", hako, "it asks before it deletes the Bot")

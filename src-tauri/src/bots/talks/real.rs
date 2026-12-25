@@ -729,15 +729,21 @@ fn is_talked_to_again_after_its_claude_code_was_killed_at_the_first_words() {
 #[ignore = "needs Claude Code"]
 fn has_its_new_name_and_instructions_for_what_is_said_next() {
     let (folder, questions, bots, bot, claude_code) = ready();
-    let file = bots.folder(&bot).join("CLAUDE.md");
-    fs::write(&file, "first rule").unwrap();
+    bots.set_task(&bot, "first rule").unwrap();
     let last = || questions.lock().unwrap().last().unwrap().clone();
+    let set_up = |hako: &Hako, name: &str, task: &str| {
+        let changes = Changes {
+            name: Some(name.into()),
+            mark: None,
+            task: Some(task.into()),
+        };
+        hako.talks.set_up(&bot, changes).unwrap();
+    };
     let mut hako = hako(&folder, &bot, &claude_code);
     hako.say("いち");
     assert!(last().contains("first rule"));
 
-    fs::write(&file, "second rule").unwrap();
-    hako.talks.rename(&bot, "新").unwrap();
+    set_up(&hako, "新", "second rule");
     hako.say("に回目");
     let question = last();
     for part in ["second rule", "いち", r#"You are \"新\""#] {
@@ -746,8 +752,7 @@ fn has_its_new_name_and_instructions_for_what_is_said_next() {
     assert_eq!(hako.shown(), ["いち", "fine", "に回目", "fine"]);
 
     hako.say("/clear");
-    fs::write(&file, "third rule").unwrap();
-    hako.talks.rename(&bot, "次").unwrap();
+    set_up(&hako, "次", "third rule");
     hako.say("よん");
     let question = last();
     assert!(question.contains("third rule") && question.contains("よん"));
