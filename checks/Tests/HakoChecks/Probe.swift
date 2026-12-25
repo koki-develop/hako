@@ -484,10 +484,21 @@ private func checkSaysHotkeyAndCopy(_ hako: Hako) async throws {
     say("ok: the row says its hotkey, and a copy is said to be one")
 }
 
+/// As `openBots`, also in the last release, where the row had another name.
+private func openAnyBots(_ hako: Hako) async throws {
+    try await showLauncher(hako)
+    try await Keyboard.type("hako bots")
+    try await waitView(hako, "the launcher finds the Bots") {
+        $0.input == "hako bots" && ["Bots Hako", "Hako Bots Hako"].contains($0.selected)
+    }
+    try await Keyboard.press(.enter)
+    try await BotsWindow.waitInFront(hako, "the window of the Bots shows, with the keyboard")
+}
+
 /// The user makes a second Bot in the last release, without a sign-in to Claude. The first
 /// one is there from the start.
 private func makeBot(_ hako: Hako) async throws {
-    try await openBots(hako)
+    try await openAnyBots(hako)
     try await waitBot("Hako", hako)
     try await BotsWindow.press("Bot を作る", in: hako)
     try await wait(
@@ -502,7 +513,7 @@ private func makeBot(_ hako: Hako) async throws {
 
 /// The Bots from before are there and can be written to, and macOS asks nothing.
 private func checkBotStays(_ hako: Hako) async throws {
-    try await openBots(hako)
+    try await openAnyBots(hako)
     try await waitBot("Hako", hako)
     try await waitBot(botName, hako)
     try await wait(for: "the Bot has the box to write in", in: hako) {

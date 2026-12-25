@@ -21,20 +21,19 @@ jobs:
   update:
     permissions:
       actions: read # for the apps of other runs
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       LAST: 0.15.0
-      PROBE_NEW: 0.15.0
+      PROBE_NEW: 0.16.0
       # The tap with the last release.
       PROBE_TAP: b18dc2778bb4e9c486d23bfd390c5f90799e32b7
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_ANALYTICS: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       # The same files as main has.
-      RUNS: "51662920479"
-      PROBES: menuToSettings menuToSettings menuToSettings
-      PROBE_ROUNDS: 50
+      RUNS: "51701911032"
+      PROBES: byHand windowsByHand
     steps:
       - name: Get the checks
         run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
