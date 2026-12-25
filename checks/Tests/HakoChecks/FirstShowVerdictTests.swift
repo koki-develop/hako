@@ -186,9 +186,11 @@ import Testing
 
     /// The frame, when the film was asked for the window, and when it is looked at.
     @Test(
-        "has come to the window once a frame of it is new, or was the last for a second",
+        "has come to the window once a frame like it is new, or was the last for a second",
         arguments: [
             (nil, false), (look(9, desktop), false), (look(12, desktop), false),
+            // Not whole yet, however long no other comes.
+            (look(8, empty), false), (look(8, input), false), (look(12, empty), false),
             // The first frame of the window, and more may be on their way.
             (look(9, whole, cameAt: 11.5), false),
             // One of a window that is still says a time that is too early.
@@ -197,7 +199,8 @@ import Testing
             (look(10.4, whole, cameAt: 11.9), true),
         ] as [(ShowLook?, Bool)])
     func catchesUp(_ last: ShowLook?, _ has: Bool) {
-        #expect(ShowLook.hasCaughtUp(last, since: 10, now: 12) == has)
+        let settled = Self.look(10, Self.whole)
+        #expect(ShowLook.hasCaughtUp(last, with: settled, since: 10, now: 12) == has)
     }
 
     @Test("says nothing of a film with nothing wrong")
