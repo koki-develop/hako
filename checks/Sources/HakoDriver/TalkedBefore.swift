@@ -67,7 +67,7 @@ public struct TalkedBefore {
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         try write(
             [
-                "name": others.isEmpty ? "Hako" : "経理", "mark": others.isEmpty ? 0 : 2,
+                "name": others.isEmpty ? "Hako" : "整理", "mark": others.isEmpty ? 0 : 2,
                 "sessions": [Self.session],
             ],
             to: bots.appending(path: "\(Self.bot).json"))
@@ -113,7 +113,7 @@ public struct TalkedBefore {
         try Data(text.joined().utf8).write(to: kept)
         if !others.isEmpty {
             for number in 1...12 {
-                try Data().write(to: folder.appending(path: "請求書_\(number).pdf"))
+                try Data().write(to: folder.appending(path: "sample_\(number).png"))
             }
         }
         for other in others {

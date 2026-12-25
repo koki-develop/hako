@@ -466,6 +466,47 @@ extension Checks {
             _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
         }
 
+        /// The clipboard history with things that anyone takes for samples, on the ground of
+        /// its band.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func samples(_ mode: MacLook.Mode)
+            async throws
+        {
+            try speakJapanese()
+            try hideDock()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let trip = try Trip()
+            defer { try? FileManager.default.removeItem(at: trip.folder) }
+            let sample = trip.folder.appending(path: "sample.pdf")
+            try FileManager.default.copyItem(at: trip.map, to: sample)
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try await copy("#3B82F6")
+                try await copy("user@example.com")
+                try await copy { [sample as NSURL] }
+                try await copy("Lorem ipsum dolor sit amet")
+                try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
+                try await copy("Hello, world!")
+                try ground(mode == .light ? 0xDDE4E8 : 0x262C31)
+                try await pause(.seconds(3))
+                try await Pointer.park()
+                try await pressHistory()
+                try await Launcher.waitShown(hako, "the history shows")
+                try await Keyboard.press(.down)
+                try await pause(.seconds(2))
+                try shot(
+                    "samples-\(mode.rawValue)",
+                    CGRect(x: 245, y: 150, width: 950, height: 620), as: "png")
+                try await Keyboard.press(.escape)
+            }
+        }
+
         /// The halves on a small screen, whose words can be read on a phone.
         @Test(arguments: [MacLook.Mode.light, .dark]) func small(_ mode: MacLook.Mode) async throws
         {
@@ -600,27 +641,27 @@ extension Checks {
                 talked = try TalkedBefore(
                     [
                         """
-                        12件を3つのフォルダに分けました。
+                        12個のファイルを3つのフォルダに分けました。
 
-                        | フォルダ | 件数 | 合計 |
-                        | --- | --- | --- |
-                        | 2026-10 | 4件 | 96,800円 |
-                        | 2026-11 | 5件 | 121,300円 |
-                        | 2026-12 | 3件 | 84,700円 |
+                        | フォルダ | 件数 |
+                        | --- | --- |
+                        | 画像 | 6件 |
+                        | 書類 | 4件 |
+                        | その他 | 2件 |
                         """
                     ],
                     did: [
                         TalkedBefore.Did(
-                            "Bash", ["command": "ls ~/Downloads/*.pdf"], told: "12",
+                            "Bash", ["command": "ls ~/Desktop"], told: "12",
                             kept: ["stdout": "12", "stderr": ""]),
                         TalkedBefore.Did(
-                            "Bash", ["command": "mv 請求書_*.pdf 2026-12/"], told: "",
+                            "Bash", ["command": "mv ~/Desktop/*.png ~/Desktop/画像/"], told: "",
                             kept: ["stdout": "", "stderr": ""]),
                     ], server: server,
-                    asked: ["請求書を月ごとに分けて、合計を出して"],
+                    asked: ["デスクトップを片付けて"],
                     others: [
-                        ("b1b2c3d4e5f6", "献立", 0, "木曜は鮭が余るので、混ぜごはんにしました。"),
-                        ("c1b2c3d4e5f6", "レビュー", 5, "直したほうがいい所が2つあります。"),
+                        ("b1b2c3d4e5f6", "翻訳", 0, "sample.txt を翻訳しました。"),
+                        ("c1b2c3d4e5f6", "レビュー", 5, "問題はありませんでした。"),
                     ])
             }
             try await withHako(
