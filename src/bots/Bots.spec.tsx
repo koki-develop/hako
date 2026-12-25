@@ -2637,7 +2637,15 @@ test("a line says what the Bot and a worker said, and opens it", async () => {
     at: null,
     what: { type: "worker", worker: 1, did, output },
   });
-  kept.a = [did("s", "started"), did("m", "messaged"), did("d", "done"), did("e", "done", false)];
+  kept.a = [
+    did("s", "started"),
+    did("m", "messaged"),
+    did("d", "done"),
+    did("e", "done", false),
+    did("f", "failed"),
+    did("n", "notAllowed", false),
+  ];
+  outputs.f = { type: "text", value: "API Error: 500\nInternal server error" };
   outputs.d = { type: "text", value: "**直しました**" };
   outputs.s = { type: "text", value: "直して\nテストも" };
   await start();
@@ -2651,9 +2659,14 @@ test("a line says what the Bot and a worker said, and opens it", async () => {
     `${of}にメッセージを送信しました`,
     `${of}からメッセージが届きました`,
     `${of}からメッセージが届きました`,
+    `${of}でエラーが発生しました`,
+    `${of}が停止しました`,
   ]);
-  // There is nothing in the last one.
-  expect(lines().map(({ tagName }) => tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "DIV"]);
+  // There is nothing in the others.
+  const opens = lines().map(({ tagName }) => tagName === "BUTTON");
+  expect(opens).toEqual([true, true, true, false, true, false]);
+  const red = lines().map((line) => line.closest(".failed") !== null);
+  expect(red).toEqual([false, false, false, false, true, false]);
 
   const text = () => document.querySelector(".of-worker .answer");
   fireEvent.click(lines()[2]);
@@ -2666,6 +2679,12 @@ test("a line says what the Bot and a worker said, and opens it", async () => {
   // Each line that the Bot wrote stays one.
   fireEvent.click(lines()[0]);
   await settle();
+  expect(text()!.querySelector("br")).toBeTruthy();
+  fireEvent.click(lines()[0]);
+  await settle();
+  fireEvent.click(lines()[4]);
+  await settle();
+  expect(text()!.textContent).toContain("API Error: 500");
   expect(text()!.querySelector("br")).toBeTruthy();
 });
 

@@ -1128,6 +1128,10 @@ button.line {
   text-overflow: ellipsis;
 }
 
+.of-worker.failed .did {
+  color: var(--failed);
+}
+
 /* The room in a 「 is not the start of the text. */
 .of-worker .did > span:first-child {
   margin-left: -6px;

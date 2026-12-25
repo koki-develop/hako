@@ -208,6 +208,8 @@ fn shows_what_a_bot_is_told_the_same_while_it_works_and_after_hako_was_opened_ag
     );
     assert_eq!(ids(&live), ids(&kept));
     assert_eq!(live.outputs, kept.outputs);
+    // The user knows what they did not allow.
+    assert_eq!(kept.output("1/2"), None);
 }
 
 /// Hako shows what the user says at once, and Claude Code gets to what it was told before.

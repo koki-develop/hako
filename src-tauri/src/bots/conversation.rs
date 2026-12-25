@@ -398,13 +398,14 @@ impl Conversation {
             return;
         }
         for report in reports::read(text) {
-            let did = match report.how {
-                How::Done => Did::Done,
-                How::Failed => Did::Failed,
-                How::NotAllowed => Did::NotAllowed,
+            let (did, text) = match report.how {
+                How::Done => (Did::Done, report.text),
+                How::Failed => (Did::Failed, report.text),
+                // The user knows what that was.
+                How::NotAllowed => (Did::NotAllowed, String::new()),
             };
             let id = format!("{id}/{}", report.at);
-            self.of(report.worker, did, report.text, id, at.clone(), changes);
+            self.of(report.worker, did, text, id, at.clone(), changes);
         }
     }
 
