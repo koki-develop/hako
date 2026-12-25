@@ -32,6 +32,7 @@ use super::commands::Commands;
 use super::conversation::question::{Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::holdup::Holdup;
+use super::memories::{self, Memory};
 use super::news::{self, Came, News};
 use super::notices::{self, Notice};
 use super::picture::{About as Size, Pictures};
@@ -351,6 +352,8 @@ enum Stage {
 pub struct Setup {
     /// What the user has it do.
     task: String,
+    /// What it remembers, the newest first.
+    memories: Vec<Memory>,
 }
 
 /// What the user changed about a Bot. The rest can have changed since they saw it.
@@ -435,17 +438,31 @@ impl Talks {
         self.bot(id)?;
         Ok(Setup {
             task: self.0.bots.task(id)?,
+            memories: memories::all(&self.memory_of(id))?,
         })
+    }
+
+    /// Deletes what a Bot remembers in the file with this name.
+    pub fn forget(&self, id: &str, file: &str) -> io::Result<()> {
+        self.is_there(id)?;
+        memories::forget(&self.memory_of(id), file)?;
+        self.lock().outdate(id);
+        Ok(())
+    }
+
+    /// Fails for a Bot that nothing can be asked of any more.
+    fn is_there(&self, id: &str) -> io::Result<()> {
+        if self.lock().deleting.contains_key(id) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        self.bot(id).map(|_| ())
     }
 
     /// Changes what the user changed about a Bot. A name with nothing to see in it stays
     /// what it was. The row is told either way, as the name can be another one than the
     /// user wrote.
     pub fn set_up(&self, id: &str, changes: Changes) -> io::Result<Row> {
-        if self.lock().deleting.contains_key(id) {
-            return Err(io::ErrorKind::NotFound.into());
-        }
-        self.bot(id)?;
+        self.is_there(id)?;
         let mut is_outdated = false;
         let write = || {
             let name = changes.name.map(|name| bot::name(&name));
@@ -843,6 +860,11 @@ impl Talks {
     fn kept_of(&self, id: &str) -> PathBuf {
         let folder = self.0.bots.folder(id);
         self.0.means.logs.join(keep::project_of(&folder))
+    }
+
+    /// Where it keeps what the Bot remembers.
+    fn memory_of(&self, id: &str) -> PathBuf {
+        self.kept_of(id).join("memory")
     }
 
     /// Has the Bot read all of the queue at once, and leave what it does for that.
@@ -1398,7 +1420,7 @@ impl Talks {
                         // Else it can be the one of a git repository above the folder, and
                         // what the Bot remembers mixes with what is the user's.
                         json!({
-                            "autoMemoryDirectory": self.kept_of(id).join("memory"),
+                            "autoMemoryDirectory": self.memory_of(id),
                             KEEPS_ALL.0: KEEPS_ALL.1,
                         })
                         .to_string(),
@@ -2237,7 +2259,10 @@ mod tests {
     fn changes_only_what_the_user_changed_about_a_bot() {
         let hako = ready(&[]);
         let id = &hako.bot.id;
-        let setup = |task: &str| Setup { task: task.into() };
+        let setup = |task: &str| Setup {
+            task: task.into(),
+            memories: vec![],
+        };
         assert_eq!(hako.talks.setup(id).unwrap(), setup(""));
         let set_up = |changes| {
             let row = hako.talks.set_up(id, changes).unwrap();
@@ -2273,6 +2298,7 @@ mod tests {
         for id in ["none", "../bots"] {
             let is = |error: io::Error| error.kind() == io::ErrorKind::NotFound;
             assert!(hako.talks.setup(id).is_err_and(is));
+            assert!(hako.talks.forget(id, "a.md").is_err_and(is));
             assert!(hako.talks.set_up(id, task("a")).is_err_and(is));
         }
     }
@@ -3389,9 +3415,9 @@ mod tests {
         hako.asks_nothing();
     }
 
-    /// It reads that when it starts, and the mark is only for the user to see.
+    /// What it is to do and what it remembers. The mark is only for the user to see.
     #[test]
-    fn is_started_again_when_there_is_something_else_to_do_but_not_for_a_mark() {
+    fn is_started_again_for_all_that_it_reads_then_but_not_for_a_mark() {
         let hako = ready(&[]);
         let (hear, _) = busy(&hako, &["a"]);
         hako.state(&hear, "idle", "s");
@@ -3414,7 +3440,23 @@ mod tests {
         hako.say("c");
         hako.make_way(&hear, &hako.bot.id);
         hako.start();
-        assert_eq!(hako.sent().1, "c");
+        let (said, text) = hako.sent();
+        assert_eq!(text, "c");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&said));
+        hako.state(&hear, "idle", "s");
+
+        let memories = hako.talks.memory_of(&hako.bot.id);
+        fs::create_dir_all(&memories).unwrap();
+        fs::write(memories.join("a.md"), "").unwrap();
+        let remembered = || hako.talks.setup(&hako.bot.id).unwrap().memories.len();
+        assert_eq!(remembered(), 1);
+        hako.talks.forget(&hako.bot.id, "a.md").unwrap();
+        assert_eq!(remembered(), 0);
+        hako.say("d");
+        hako.make_way(&hear, &hako.bot.id);
+        hako.start();
+        assert_eq!(hako.sent().1, "d");
         hako.asks_nothing();
     }
 

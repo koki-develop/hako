@@ -1,6 +1,6 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { named } from "./asks";
@@ -10,6 +10,7 @@ import type {
   Changes,
   Command,
   Item,
+  Memory,
   News,
   Output,
   Part,
@@ -72,6 +73,7 @@ let takes: boolean | Promise<boolean>;
 // What the Bots are to do, and whether changes to them are kept.
 let tasks: Record<string, string>;
 let keeps: boolean;
+let memories: Memory[];
 // When what there is to change is there.
 let answers: Promise<void> | undefined;
 let opens: Promise<void> | undefined;
@@ -98,6 +100,7 @@ beforeEach(() => {
   takes = true;
   tasks = { b: "短く。" };
   keeps = true;
+  memories = [];
   answers = undefined;
   opens = undefined;
   outputs = {};
@@ -139,9 +142,10 @@ beforeEach(() => {
       return name === "\u200b" ? null : row("c", name, { mark });
     }
     if (command === "setup_of_bot") {
-      const setup = { task: tasks[id] ?? "" };
+      const setup = { task: tasks[id] ?? "", memories };
       return answers ? answers.then(() => setup) : setup;
     }
+    if (command === "forget_memory" && !keeps) throw new Error("no permission");
     if (command === "set_up_bot") {
       if (!keeps) throw new Error("no room");
       const { name = "", mark } = (args as { changes: Changes }).changes;
@@ -1937,6 +1941,97 @@ test("a notice closes the setup of a Bot, and so does deleting that one", async 
   news.onmessage({ bot: "a", type: "row", value: row("a", "Hako") });
   await settle();
   expect(box("ghasec")).toBeTruthy();
+});
+
+const memory = (file: string, about: string, at = new Date(2025, 11, 24).getTime()): Memory => ({
+  file,
+  about,
+  text: `${about}。\n\n**Why:** 遅い  \n**How to apply:** 足さない\n使わない\n\n- 一\n  二`,
+  at,
+});
+const remembered = () => {
+  const list = within(screen.getByRole("region", { name: "メモリー" }));
+  return list.queryAllByRole("button", { expanded: false }).map(({ textContent }) => textContent);
+};
+
+test("shows what a Bot remembers, and opens each on its own", async () => {
+  memories = [memory("a.md", "短く書く"), memory("b.md", "b.md")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  expect(screen.getByRole("region", { name: "メモリー" })).toBeTruthy();
+  expect(remembered()).toEqual(["短く書く 2025/12/24", "b.md 2025/12/24"]);
+  const first = screen.getByRole("button", { name: "短く書く 2025/12/24" });
+  fireEvent.click(first);
+  expect(first.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Why:").tagName).toBe("STRONG");
+  // Each line is on one of its own, as in the file.
+  const shown = [...document.querySelectorAll(".memories .answer :is(p, li)")];
+  expect(shown.map((it) => it.querySelectorAll("br").length)).toEqual([0, 2, 1]);
+  expect(remembered()).toEqual(["b.md 2025/12/24"]);
+  fireEvent.click(first);
+  expect(screen.queryByText("Why:")).toBeNull();
+  expect(screen.queryByText("メモリーはありません")).toBeNull();
+});
+
+test("asks before it deletes something that a Bot remembers", async () => {
+  memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
+  await start();
+  await menuOf(/^ghasec$/, "設定");
+  const row = (name: string) => screen.getByRole("button", { name: `${name} 2025/12/24` });
+  fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
+  expect(dialog()!.textContent).toContain("「二」を削除しますか？この操作は取り消せません。");
+  fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+  row("二").focus();
+  fireEvent.keyDown(row("二"), { key: "Backspace" });
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(dialog()).toBeNull();
+  // Escape closed that alone.
+  expect(document.activeElement).toBe(row("二"));
+  expect(callsOf("forget_memory")).toEqual([]);
+
+  // The pointer leaves the keyboard where the user writes.
+  taskField().focus();
+  expect(fireEvent.mouseDown(screen.getByRole("button", { name: "「二」を削除" }))).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "「二」を削除" }));
+  fireEvent.click(screen.getByRole("button", { name: "削除" }));
+  await settle();
+  expect(document.activeElement).toBe(taskField());
+  memories = [memory("a.md", "一"), memory("b.md", "二"), memory("c.md", "三")];
+  await menuOf(/^ghasec$/, "設定");
+  calls = [];
+
+  // What is written above stays, and the keyboard goes to the one that is there now.
+  fireEvent.change(taskField(), { target: { value: "x" } });
+  for (const [name, key, next] of [
+    ["二", "Backspace", "三"],
+    ["三", "Delete", "一"],
+  ]) {
+    row(name).focus();
+    fireEvent.keyDown(row(name), { key });
+    fireEvent.click(screen.getByRole("button", { name: "削除" }));
+    await settle();
+    expect(document.activeElement).toBe(row(next));
+  }
+  expect(callsOf("forget_memory")).toEqual([
+    { id: "b", file: "b.md" },
+    { id: "b", file: "c.md" },
+  ]);
+  expect(taskField().value).toBe("x");
+
+  keeps = false;
+  const forgetLast = async () => {
+    row("一").focus();
+    fireEvent.keyDown(row("一"), { key: "Delete" });
+    fireEvent.click(screen.getByRole("button", { name: "削除" }));
+    await settle();
+  };
+  await forgetLast();
+  expect(remembered()).toHaveLength(1);
+  keeps = true;
+  await forgetLast();
+  expect(remembered()).toEqual([]);
+  expect(screen.getByText("メモリーはありません")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "メモリー" }));
 });
 
 test("opens the menu of a Bot with the keyboard too", async () => {

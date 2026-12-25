@@ -12,6 +12,7 @@ import {
   earlierWithBot,
   expandBot,
   followBots,
+  forgetMemory,
   goOnWithBot,
   keepChoosing,
   keepDraft,
@@ -81,7 +82,7 @@ export function useBots() {
   const making = asks === "make" || (now.begun && now.open === null);
   const shown = asks === "make" || making ? null : asks;
   const row = now.rows.find(({ id }) => id === shown?.bot);
-  const setup = shown && row ? { row, task: shown.task } : null;
+  const setup = shown && row ? { ...shown, row } : null;
   // What the user asked for last, as the answer can come after they went on.
   const turn = useRef(0);
   const askFor = useCallback((asks: Asks) => {
@@ -197,9 +198,17 @@ export function useBots() {
     setNow((now) => withLook(now, id, { name: row.name, mark: row.mark }));
     // Without a text, there is no file.
     const task = changes.task?.trim() === "" ? "" : changes.task;
-    if (task !== undefined)
-      setAsks((asks) => (asks !== "make" && asks?.bot === id ? { ...asks, task } : asks));
+    if (task !== undefined) setAsks((asks) => withSetup(asks, id, () => ({ task })));
     return true;
+  }, []);
+  const forget = useCallback(async (id: string, file: string) => {
+    const forgot = await forgetMemory(id, file).then(
+      () => true,
+      () => false,
+    );
+    if (!forgot) return;
+    const left = ({ memories }: Setup) => memories.filter((memory) => memory.file !== file);
+    setAsks((asks) => withSetup(asks, id, (setup) => ({ memories: left(setup) })));
   }, []);
 
   const expand = useCallback((id: string, expanded: boolean) => {
@@ -276,6 +285,7 @@ export function useBots() {
     // To the conversation that was open.
     onBack: back,
     onSetUp: setUp,
+    onForget: forget,
     onMake: make,
     onRename: rename,
     onDelete: remove,
@@ -302,6 +312,10 @@ function onlyWrites(news: News): boolean {
 function withRow(rows: Row[], row: Row): Row[] {
   if (rows.some(({ id }) => id === row.id)) return rows.map((is) => (is.id === row.id ? row : is));
   return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
+}
+
+function withSetup(asks: Asks, id: string, change: (setup: Setup) => Partial<Setup>): Asks {
+  return asks !== "make" && asks?.bot === id ? { ...asks, ...change(asks) } : asks;
 }
 
 function withLook(now: BotsNow, id: string, look: Partial<Pick<Row, "name" | "mark">>): BotsNow {
