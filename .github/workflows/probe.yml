@@ -26,6 +26,8 @@ jobs:
         include:
           - os: macos-latest
             xcode: Xcode_26.6
+          - os: xcode-27
+            xcode: Xcode
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env:
