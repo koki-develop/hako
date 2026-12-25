@@ -104,6 +104,53 @@ extension Checks {
             }
         }
 
+        /// A Hako from before the user could turn the AI features off had Bots running with
+        /// nothing said of it: the old Hako here has them, and then not the word that they
+        /// are on.
+        @Test("nothing of the Bots runs after an update until the user turned them on")
+        func leavesNoBotRunning() async throws {
+            let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
+            let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
+            let server = try ModelServer(
+                saying: "Fine, thanks.",
+                uses: [.init(when: "make a file", tool: "Bash", input: input)])
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let before: () async throws -> Void = {
+                try AiFeatures.write(on: true)
+                talked = try TalkedBefore(["Said before."], did: [], server: server)
+            }
+            try await withOldHako(before: before) { hako, updates in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
+                try await openBots(hako)
+                try await Keyboard.type("make a file")
+                try await Keyboard.press(.enter)
+                // Claude Code is downloaded first. It runs, and waits for the answer.
+                try await waitText(
+                    "このコマンドの実行を許可しますか？", hako, "the Bot asks", timeout: .seconds(100))
+                try check(!(try AiFeatures.processes().isEmpty), "Claude Code does not run")
+                try BotsWindow.close(hako)
+                try AiFeatures.forget()
+
+                try await update(hako, to: updates.version)
+                try await Record.wait(
+                    for: "the new Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys", count: 2)
+                try await waitNothingRuns(hako)
+                try check(
+                    !FileManager.default.fileExists(atPath: asked.path), "the command ran")
+                try await holds("nothing starts by itself", in: hako, for: .seconds(10)) {
+                    try AiFeatures.processes().isEmpty
+                }
+                try await pressBots(hako, "Bots Hako 有効化が必要")
+                try await AiWindow.waitAsks(hako)
+            }
+        }
+
         @Test("an update that fails by itself is told to nobody")
         func failsByItself() async throws {
             try await withOldHako(.newer, .altered) { hako, server in

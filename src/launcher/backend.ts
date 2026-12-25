@@ -11,13 +11,15 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AppId } from "../backend";
 import type { WindowSize } from "./windowSize";
 
+// What an item cannot run without: that the AI features are turned on, or a permission.
+export type Lack = "ai" | "permission";
+
 // An item as Rust lists it, whatever its kind. Its id tells it apart from every
 // other item, and the page passes it back as it came, reading nothing in it. Its
 // icon is the address the picture is asked for at, which Rust answers. Its place
 // says where it is when the name alone does not, and an item is inside when it is
 // a part of something that is listed too, as a setting is of its pane. One that
-// lacks a permission cannot run: running it has Rust ask the user for what is
-// missing. Most items open as they are run, and the others do something at once. Only
+// lacks something cannot run: running it has Rust ask the user for that. Most items open as they are run, and the others do something at once. Only
 // what has actions is asked for them. Its hotkey is what the one that does the same
 // reads as, such as "⌥ Space", or null without one.
 export type Hit = {
@@ -26,7 +28,7 @@ export type Hit = {
   icon: string;
   place: string | null;
   inside: boolean;
-  lacksPermission: boolean;
+  lacks: Lack | null;
   opens: boolean;
   hasActions: boolean;
   hotkey: string | null;

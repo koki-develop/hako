@@ -13,15 +13,11 @@ use std::io;
 use std::iter;
 use std::path::Path;
 use std::sync::PoisonError;
-use std::time::Duration;
 
 use hako_runner::keep;
 use hako_runner::messages::{Ask, Event, Numbered, What, Worker};
 
-use super::{Talks, Told, bot_of, notices, request, row};
-
-/// How long to wait for all to stop. Hako Bots kills what does not within some seconds.
-const PATIENCE: Duration = Duration::from_secs(30);
+use super::{PATIENCE, Talks, Told, bot_of, notices, request, row};
 
 /// A Bot that is being deleted. It is in no list any more, and nothing can be asked of it.
 #[derive(Default)]

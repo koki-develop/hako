@@ -35,6 +35,8 @@ struct Command {
     icon: &'static str,
     /// The permissions it cannot do without.
     needed: &'static [Permission],
+    /// Whether it is of an AI feature.
+    ai: bool,
     /// Whether it opens a window or a screen, or does something at once.
     opens: bool,
     /// Whether this macOS has what it takes.
@@ -50,6 +52,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Clipboard History"],
         icon: "/clipboard-history.svg",
         needed: &clipboard::NEEDED,
+        ai: false,
         is_there: || true,
         opens: true,
         // The launcher, which the user is in, turns to it.
@@ -62,6 +65,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Switch Windows"],
         icon: "/switch-windows.svg",
         needed: &switcher::NEEDED,
+        ai: false,
         is_there: switcher::is_there,
         opens: true,
         run: |app| on_main_thread(app, switcher::open_from_launcher),
@@ -76,6 +80,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Hako Settings", "Hako"],
         icon: "/settings.svg",
         needed: &[],
+        ai: false,
         is_there: || true,
         opens: true,
         run: |app| {
@@ -92,6 +97,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["ログ", "Log", "Logs", "Hako Logs"],
         icon: "/log.svg",
         needed: &[],
+        ai: false,
         is_there: || true,
         opens: false,
         run: logging::export::show_file,
@@ -104,6 +110,7 @@ const COMMANDS: &[Command] = &[
         other_names: &["Bots"],
         icon: "/bots.svg",
         needed: &[],
+        ai: true,
         is_there: || true,
         opens: true,
         run: |app| {
@@ -160,6 +167,7 @@ impl Commands {
             .shown_as(command.name.to_owned())
             .at(PLACE.to_owned())
             .needing(command.needed);
+            let item = if command.ai { item.of_ai() } else { item };
             if command.opens {
                 item
             } else {
@@ -256,6 +264,16 @@ mod tests {
             .map(|command| command.key)
             .collect();
         assert_eq!(done_at_once, ["log"]);
+    }
+
+    #[test]
+    fn only_what_works_in_claude_code_is_of_the_ai_features() {
+        let of_ai: Vec<_> = COMMANDS.iter().filter(|command| command.ai).collect();
+        let keys: Vec<_> = of_ai.iter().map(|command| command.key).collect();
+        #[cfg(feature = "bots")]
+        assert_eq!(keys, ["bots"]);
+        #[cfg(not(feature = "bots"))]
+        assert_eq!(keys, [""; 0]);
     }
 
     #[test]

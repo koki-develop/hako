@@ -348,7 +348,7 @@ fn opens_a_worker_of_a_bot_that_does_not_run_and_gives_it_what_was_said() {
     let failed = State::Failed(Trouble::no_folder());
     assert_eq!(hako.told(), Told::Now(failed));
     assert!(matches!(hako.told(), Told::Returned(back) if back.parts == ["続けて\nあと".into()]));
-    assert!(!hako.the_row().workers[0].runs && !hako.talks.is_any_at_work());
+    assert!(!hako.the_row().workers[0].runs && !hako.talks.is_any_busy());
     hako.settle(&hear);
 
     // The user tries again.
@@ -380,7 +380,7 @@ fn a_worker_goes_on_while_its_bot_does_not_run() {
 
     // Until Hako Bots is gone. Then its Bot is what is started.
     hear(OVER);
-    assert!(!hako.talks.is_any_at_work());
+    assert!(!hako.talks.is_any_busy());
     // It was stopped before it got to it.
     let returned = hako.talks.returned().remove(&hako.worker()).unwrap();
     assert_eq!(returned[0].parts, ["続けて".into()]);
@@ -419,7 +419,7 @@ fn says_in_the_list_which_workers_there_are_and_which_run() {
     tell(&workers);
     let rest = [row("二", true, false), row("十", false, false)];
     assert_eq!(rows(), [&[row("一", false, false)], &rest[..]].concat());
-    assert!(hako.talks.is_any_at_work());
+    assert!(hako.talks.is_any_busy());
 
     workers[0].working = true;
     tell(&workers);
@@ -476,7 +476,7 @@ fn a_worker_that_was_stopped_can_only_be_read() {
         error: String::new(),
     });
     hako.of_worker(&hear, 3, ended);
-    assert!(!hako.talks.is_any_at_work());
+    assert!(!hako.talks.is_any_busy());
     assert!(
         !hako
             .talks
@@ -738,7 +738,7 @@ fn a_worker_that_never_began_can_only_be_read() {
                 .say(&hako.worker(), &["まだ".into()], false)
                 .unwrap()
         );
-        assert!(!hako.talks.is_any_at_work());
+        assert!(!hako.talks.is_any_busy());
         // Its Bot hears of it, unless that was in Hako Bots alone.
         let returned = hako.talks.returned().remove(&hako.worker());
         let returned = returned.map(|mut back| said::text(&back.remove(0).parts));
@@ -922,7 +922,7 @@ fn says_so_when_there_is_nothing_that_a_worker_can_go_on_with() {
         let returned = hako.talks.returned().remove(&hako.worker()).unwrap();
         assert_eq!(returned.last().unwrap().parts, ["続けて".into()]);
         assert_eq!(trouble.goes_on, None);
-        assert!(!hako.talks.is_any_at_work());
+        assert!(!hako.talks.is_any_busy());
     }
 }
 

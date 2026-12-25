@@ -1,6 +1,201 @@
-//! What the features that work in Claude Code have in common: Claude Code itself, and
-//! signing in to Claude. Such a feature knows of this, and nothing in here of any feature.
-//! A build has it only with the feature `bots` (`Cargo.toml`), as nothing else needs it yet.
+//! The features that work in Claude Code, on the Claude account of the user. All of them
+//! are off until the user turns them on, once for all, in a window that says so. Nothing
+//! in here knows of any of them. One more is added like this:
+//!
+//! - It is told of in `lib.rs`, with what it is at and how it stops ([`Feature`]).
+//! - It gets Claude Code from [`claude_code`] alone, right before it starts it. There is
+//!   none while they are off.
+//! - Its items in the launcher say that they are of one ([`crate::items::Item::of_ai`]),
+//!   which has them lead to the window by themselves. What opens it otherwise looks whether
+//!   they are on ([`is_on`]) and has the user asked ([`ask`]).
 
-pub mod claude_code;
-pub mod sign_in;
+#[cfg(feature = "bots")]
+mod claude_code;
+#[cfg(feature = "bots")]
+mod sign_in;
+mod switch;
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::thread;
+
+use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
+
+use crate::{items, preferences, windows};
+use switch::Switch;
+#[cfg(feature = "bots")]
+pub use switch::{Got, No};
+
+/// The label `tauri.conf.json` gives the window that asks.
+const LABEL: &str = "ai";
+
+/// Whether the user turned them on. Nothing while they never did.
+const ON: &str = "aiFeatures";
+
+/// A feature that works in Claude Code.
+pub trait Feature: Send + Sync {
+    /// What the user is told before they turn it off while it is at work, in a sentence.
+    /// Nothing while it is not.
+    fn at_work(&self, app: &AppHandle) -> Option<&'static str>;
+
+    /// Whether quitting would cut something of it off, which holds up an update. It can be
+    /// more than what the user is told of.
+    fn is_busy(&self, app: &AppHandle) -> bool;
+
+    /// They are off: ends all that it has running, and comes back once nothing of it
+    /// does. What the user made with it stays, and none of it counts as gone wrong. Not
+    /// called on the main thread.
+    fn stop(&self, app: &AppHandle);
+}
+
+/// What the user was about to do as they were asked. Not on the main thread.
+type Next = Box<dyn FnOnce(&AppHandle) + Send>;
+
+pub struct State {
+    features: Vec<Box<dyn Feature>>,
+    switch: Arc<Switch>,
+    /// Held while they are turned on or off, and until all of them stopped.
+    turning: Mutex<()>,
+    next: Mutex<Option<Next>>,
+}
+
+impl State {
+    /// With each feature there is.
+    pub fn new(features: Vec<Box<dyn Feature>>) -> State {
+        State {
+            features,
+            switch: Arc::new(Switch::new(|| {
+                preferences::read::<bool>(ON).unwrap_or_default()
+            })),
+            turning: Mutex::default(),
+            next: Mutex::default(),
+        }
+    }
+}
+
+/// Whether the user turned them on. None when this Hako has no such feature.
+pub fn chosen(app: &AppHandle) -> Option<bool> {
+    let state = app.state::<State>();
+    (!state.features.is_empty()).then(|| state.switch.is_on())
+}
+
+pub fn is_on(app: &AppHandle) -> bool {
+    chosen(app) == Some(true)
+}
+
+/// Whether quitting would cut something of them off.
+pub fn is_any_busy(app: &AppHandle) -> bool {
+    let state = app.state::<State>();
+    state.features.iter().any(|feature| feature.is_busy(app))
+}
+
+/// The Claude Code to work in. The first time it is a download, of which `got` is told how
+/// much is there, and how much there will be. So it is not for the main thread.
+#[cfg(feature = "bots")]
+pub fn claude_code(app: &AppHandle, got: &dyn Fn(u64, u64)) -> Result<Got, No> {
+    app.state::<State>().switch.get(|goes_on| {
+        let data = app.path().app_data_dir();
+        let data = data.map_err(|error| format!("could not find Hako's data folder: {error}"))?;
+        claude_code::executable(&data, got, goes_on)
+    })
+}
+
+/// Asks the user whether to turn them on, and does `next` once they did. Only what they
+/// were about to do last counts, and nothing when they do not. On the main thread.
+pub fn ask(app: &AppHandle, next: impl FnOnce(&AppHandle) + Send + 'static) {
+    *lock(&app.state::<State>().next) = Some(Box::new(next));
+    if windows::open(app, LABEL) {
+        windows::hide_buttons(app, LABEL);
+    }
+}
+
+/// The window closed, and with it what the user was about to do.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == LABEL && matches!(event, WindowEvent::Destroyed) {
+        *lock(&window.state::<State>().next) = None;
+    }
+}
+
+/// The user wants them on, and is to say so in the window.
+#[tauri::command]
+pub fn ask_for_ai(app: AppHandle) {
+    ask(&app, |_| {});
+}
+
+/// The user agreed: they are on, what they were about to do goes on, and the window closes.
+#[tauri::command]
+pub async fn turn_ai_on(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<State>();
+        {
+            let _turning = lock(&state.turning);
+            turn(&app, &state, true)?;
+        }
+        let next = lock(&state.next).take();
+        // Before the window closes, so that there is one all the while and Hako stays in the
+        // Dock.
+        if let Some(next) = next {
+            next(&app);
+        }
+        close(&window);
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("they could not be turned on: {error}"))?
+}
+
+/// The user does not want them.
+#[tauri::command]
+pub fn leave_ai(window: WebviewWindow) {
+    close(&window);
+}
+
+fn close(window: &WebviewWindow) {
+    if let Err(error) = window.close() {
+        log::error!("failed to close the window of {LABEL}: {error}");
+    }
+}
+
+/// Turns them off, and answers before all of them stopped. Where one is at work and
+/// `may_stop` does not say that the user wants it stopped, they stay on, and this answers
+/// with what the user is to be told.
+#[tauri::command]
+pub async fn turn_ai_off(app: AppHandle, may_stop: bool) -> Result<Option<&'static str>, String> {
+    let (tell, told) = mpsc::channel();
+    thread::spawn(move || {
+        let state = app.state::<State>();
+        let _turning = lock(&state.turning);
+        let mut features = state.features.iter();
+        if !may_stop && let Some(says) = features.find_map(|feature| feature.at_work(&app)) {
+            let _ = tell.send(Ok(Some(says)));
+            return;
+        }
+        let turned = turn(&app, &state, false);
+        let is_off = turned.is_ok();
+        let _ = tell.send(turned.map(|()| None));
+        if is_off {
+            for feature in &state.features {
+                feature.stop(&app);
+            }
+            log::info!("nothing of the AI features runs any more");
+        }
+    });
+    tauri::async_runtime::spawn_blocking(move || told.recv())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?
+}
+
+/// Has them be on or off from now on.
+fn turn(app: &AppHandle, state: &State, on: bool) -> Result<(), String> {
+    state
+        .switch
+        .turn(|| preferences::write(ON, &on))
+        .inspect_err(|error| log::error!("failed to turn the AI features on or off: {error}"))?;
+    log::info!("turned the AI features on: {on}");
+    items::changed(app);
+    Ok(())
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
