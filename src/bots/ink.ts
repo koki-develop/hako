@@ -41,7 +41,7 @@ export class Ink {
   // Takes in what is drawn now. A letter that is new comes `pace` milliseconds after the one
   // before it, and is there at once with a pace of 0.
   take(root: HTMLElement, now: number, pace: number) {
-    if (root !== this.root) this.births = [];
+    if (root !== this.root) this.clear();
     this.root = root;
     this.runs = [];
     this.around = [];
@@ -60,6 +60,16 @@ export class Ink {
       const before = this.births[this.births.length - 1] ?? -Infinity;
       this.births.push(pace === 0 ? -Infinity : Math.max(now, before + pace));
     }
+  }
+
+  // Has all of it be there at once, as nothing draws it any more.
+  clear() {
+    for (const { element } of this.runs) element.style.removeProperty("mask-image");
+    for (const { element } of this.around) element.style.removeProperty("--shown");
+    this.root = null;
+    this.births = [];
+    this.runs = [];
+    this.around = [];
   }
 
   // Has what is not there yet come within `time` milliseconds.

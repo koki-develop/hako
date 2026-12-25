@@ -49,7 +49,8 @@ export function useComing({ answers, arrived, writing, items }: Talk): Coming | 
   useLayoutEffect(() => {
     Object.assign(drawn.current, { text, isWhole, end });
     const { ink } = drawn.current;
-    if (!moves || ref.current === null) return;
+    // An answer that is over at once, as the next one begins, stays where it is.
+    if (!moves || ref.current === null) return ink.clear();
     const now = performance.now();
     ink.take(ref.current, now, pace);
     if (isWhole) ink.end(now, REST);

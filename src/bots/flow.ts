@@ -130,7 +130,7 @@ function lettersOf(row: string): number {
     .replace(/^\s+/, "").length;
 }
 
-const DELIMITERS = /^[*_~`]+/;
+const DELIMITERS = /^(?:[*_~]+|`+)/;
 // A link or a picture, as long as it can still be one.
 const LINK =
   /^!?\[(?:[^\]\n]|\\\])*(?:\](?:\((?:[^()\s]|\([^()\s]*(?:\)|$))*(?:\s+"[^"\n]*"?)?\s*(\))?)?)?/;
@@ -140,10 +140,11 @@ function inLine(text: string, start: number, from: number, to: number): Place {
   // The last place where a line can break, which is at or before `to` until it returns.
   let end = start;
   let before = "";
-  let isCode = false;
+  // What closes the code that it is in.
+  let code = "";
   for (let at = from; at < text.length;) {
     const left = text.slice(at, at + 40);
-    if (!isCode && /^!?\[/.test(left)) {
+    if (code === "" && /^!?\[/.test(left)) {
       const newline = text.indexOf("\n", at);
       const rest = text.slice(at, newline < 0 ? undefined : newline);
       const link = LINK.exec(rest)!;
@@ -168,7 +169,8 @@ function inLine(text: string, start: number, from: number, to: number): Place {
     }
     const signs = DELIMITERS.exec(left)?.[0];
     if (signs) {
-      if (signs.includes("`")) isCode = !isCode;
+      if (signs === code) code = "";
+      else if (code === "" && signs[0] === "`") code = signs;
       at += signs.length;
       continue;
     }

@@ -177,6 +177,29 @@ test("the next answer begins anew, and has the one before it be there", () => {
   }
 });
 
+test("leaves nothing faint when it no longer draws it", () => {
+  const text = "- 一つ\n- 二つ\n\n終わりです。";
+  const end = (after: (now: (talk: Partial<Talk>) => void, over: Partial<Talk>) => void) => {
+    const { container, now } = show(NONE);
+    const over = { ...NONE, items: [answer("1", text)], answers: 1, arrived: "1" };
+    now(over);
+    pass(100);
+    const runs = [...container.querySelectorAll<HTMLElement>("[data-run]")];
+    const around = [...container.querySelectorAll<HTMLElement>("li")];
+    expect(runs.some((run) => maskOf(run) !== "")).toBe(true);
+    after(now, over);
+    expect(runs.map(maskOf)).toEqual(runs.map(() => ""));
+    expect(around.map(({ style }) => style.getPropertyValue("--shown"))).toEqual(["", ""]);
+  };
+  // The first letter of the next one can come later than that.
+  end((now, over) => now({ ...over, writing: "次", answers: 2, arrived: null }));
+  end((now, over) => now({ ...over, writing: "次の返答 ", answers: 2, arrived: null }));
+  end(() => {
+    setStill(true);
+    act(() => onStill());
+  });
+});
+
 test("what arrived while the window was hidden is there", () => {
   const { container, now } = show(NONE);
   now({ ...NONE, writing: "これは ", answers: 1 });
