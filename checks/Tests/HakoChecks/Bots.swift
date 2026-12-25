@@ -100,6 +100,9 @@ extension Checks {
             }
             let look = MacLook(.light, .black)
             try await withHako(japanese + ["--login"], look: look, before: start) { hako in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
                 try await openBots(hako)
                 try await waitText("hello", hako, "it shows what was said before")
                 try await wait(for: "the box is there", in: hako, timeout: .seconds(120)) {
