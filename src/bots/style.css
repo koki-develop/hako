@@ -21,6 +21,22 @@
   --failed: light-dark(#c4262c, #ff8f86);
   --added: light-dark(rgb(46 184 92 / 17%), rgb(63 185 80 / 15%));
   --removed: light-dark(rgb(240 72 72 / 11%), rgb(248 81 73 / 16%));
+
+  /* What is chosen or open, and more faintly what is under the pointer. */
+  --chosen: color-mix(in srgb, var(--ink) 11%, transparent);
+  --lit: color-mix(in srgb, var(--ink) 6%, transparent);
+  /* The grey buttons under the pointer, and the strong ones. */
+  --grey-lit: color-mix(in srgb, var(--ink) 17%, transparent);
+  --strong-lit: color-mix(in srgb, var(--strong) 88%, var(--paper));
+
+  --chosen-edge: none;
+}
+
+/* The shades of what is chosen and what is lit are near each other. */
+@media (prefers-contrast: more) {
+  :root {
+    --chosen-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  }
 }
 
 html,
@@ -63,6 +79,25 @@ button {
   cursor: pointer;
 }
 
+/* Every button changes under the pointer, unless it cannot be pressed. One with a background
+   of its own says beside it what that turns to, in `--over`, and one that shows it in another
+   way has `none` there. The ID lets this win over the background of any part, and `body` is
+   for the question before something is deleted, which is not in the root. */
+:is(#root, body) button:not(:disabled):hover {
+  background: var(--over, var(--lit));
+}
+
+/* What is paler than the text in one of these gets as dark as it. */
+#root
+  :is(.new, .close, .add, .marks > button, .choice > button):is(
+    :hover,
+    [aria-pressed="true"],
+    [aria-expanded="true"]
+  ),
+#root :is(.fold button, .queue li button, .forget, button.line):hover {
+  color: var(--ink);
+}
+
 input[type="text"],
 textarea {
   -webkit-user-select: text;
@@ -98,6 +133,20 @@ code,
 pre {
   font: 450 12.5px/1.7 var(--mono);
   font-variant-ligatures: none;
+}
+
+/* What is chosen or open looks the same under the pointer as beside it. */
+:is(
+  .bot:is([aria-current="true"], [data-current="true"]),
+  .worker[aria-current="true"],
+  .option:is([aria-checked="true"], [data-checked="true"]),
+  .new[aria-pressed="true"],
+  .marks > button[aria-expanded="true"],
+  .choice > button[aria-expanded="true"]
+) {
+  --over: var(--chosen);
+  background: var(--chosen);
+  box-shadow: var(--chosen-edge);
 }
 
 /* The Bots */
@@ -137,10 +186,6 @@ aside {
   color: color-mix(in srgb, var(--ink) 74%, transparent);
 }
 
-.new[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-}
-
 .new svg,
 .close svg {
   width: 16px;
@@ -159,13 +204,10 @@ aside {
   border-radius: var(--radius-control);
 }
 
-.bot[data-menu="true"] {
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-}
-
-.bot[aria-current="true"],
-.bot[data-current="true"] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+/* Lit while its menu is open too, and under the button that lies on it. */
+.bot[data-menu="true"],
+.bots > li:has(.fold button:hover) > .bot {
+  background: var(--over, var(--lit));
 }
 
 /* Its shapes say their own colours. */
@@ -235,6 +277,7 @@ aside {
   width: 18px;
   height: 18px;
   border-radius: var(--radius-small);
+  --over: none;
   color: color-mix(in srgb, var(--ink) 60%, transparent);
   pointer-events: auto;
 }
@@ -265,10 +308,6 @@ aside {
   border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 74%, transparent);
   font-size: 13px;
-}
-
-.worker[aria-current="true"] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
 .worker .title {
@@ -412,6 +451,7 @@ aside {
   flex: 1;
   height: 40px;
   border-radius: var(--radius-control);
+  --over: var(--grey-lit);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   font-size: 14px;
   font-weight: 600;
@@ -419,6 +459,7 @@ aside {
 }
 
 .question .answers .danger {
+  --over: color-mix(in srgb, var(--delete) 88%, black);
   background: var(--delete);
   color: #fff;
 }
@@ -544,8 +585,13 @@ main::before {
 }
 
 .images button {
+  --over: none;
   display: block;
   border-radius: var(--radius-frame);
+}
+
+.images button:hover {
+  filter: brightness(0.93);
 }
 
 .images .picture {
@@ -575,8 +621,8 @@ main::before {
   white-space: pre;
 }
 
-button.chip:hover {
-  background: color-mix(in srgb, var(--ink) 13%, transparent);
+button.chip {
+  --over: color-mix(in srgb, var(--ink) 13%, transparent);
 }
 
 .chip .picture {
@@ -734,6 +780,10 @@ button.chip:hover {
   text-underline-offset: 4px;
 }
 
+.answer a:hover {
+  text-decoration-color: currentColor;
+}
+
 :where(.answer :not(pre), .said, .working, .did) > code {
   padding: 2px 6px;
   border-radius: var(--radius-small);
@@ -791,6 +841,7 @@ th {
   width: 26px;
   height: 26px;
   border-radius: var(--radius-control);
+  --over: color-mix(in srgb, var(--ink) 11%, var(--paper));
   background: color-mix(in srgb, var(--ink) 3.5%, var(--paper));
   color: var(--quiet);
 }
@@ -801,7 +852,7 @@ th {
 }
 
 .copy:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--ink) 11%, var(--paper));
+  background: var(--over);
   color: var(--ink);
 }
 
@@ -974,6 +1025,7 @@ th {
 
 .ways button:first-child {
   border: 0;
+  --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
 }
@@ -1026,8 +1078,8 @@ th {
   transform: none;
 }
 
-button.line:hover {
-  color: var(--ink);
+button.line {
+  --over: none;
 }
 
 .finished .line svg {
@@ -1381,10 +1433,6 @@ button.line:hover {
   overflow-wrap: anywhere;
 }
 
-.option:is([aria-checked="true"], [data-checked="true"]) {
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
-
 .option strong {
   font-weight: 600;
 }
@@ -1432,6 +1480,14 @@ button.line:hover {
   padding: 8px 8px 9px;
   border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
   cursor: text;
+}
+
+.option.other:not([data-checked="true"]):hover {
+  border-color: color-mix(in srgb, var(--ink) 34%, transparent);
+}
+
+.option:not([aria-checked="true"], [data-checked="true"]):hover .mark {
+  border-color: color-mix(in srgb, var(--ink) 75%, transparent);
 }
 
 /* As high as what is written in it. */
@@ -1483,6 +1539,7 @@ button.line:hover {
   height: 28px;
   padding: 0;
   border-radius: var(--radius-control);
+  --over: var(--lit);
   background: none;
   color: var(--ink);
 }
@@ -1502,6 +1559,7 @@ button.line:hover {
 }
 
 .choices .page[data-waits="true"] {
+  --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
 }
@@ -1538,6 +1596,7 @@ button.line:hover {
   height: 36px;
   padding: 0 20px;
   border-radius: var(--radius-control);
+  --over: var(--grey-lit);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   font-size: 14px;
   font-weight: 600;
@@ -1546,6 +1605,7 @@ button.line:hover {
 }
 
 .choices .yes {
+  --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
 }
@@ -1686,6 +1746,7 @@ button.line:hover {
   height: 30px;
   padding: 0 12px;
   border-radius: var(--radius-control);
+  --over: var(--grey-lit);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   color: var(--ink);
   font-weight: 600;
@@ -1716,7 +1777,7 @@ button.line:hover {
 }
 
 .queue li:is(:hover, :focus-within) {
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  background: var(--lit);
   color: var(--ink);
 }
 
@@ -1739,17 +1800,17 @@ button.line:hover {
   color: color-mix(in srgb, var(--ink) 66%, transparent);
 }
 
+/* On a row that is lit. */
+:is(.queue li button, .forget) {
+  --over: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
 /* There for VoiceOver, and without a place of its own. */
 .queue li:not(:hover, :focus-within) button {
   position: absolute;
   right: 4px;
   opacity: 0;
   pointer-events: none;
-}
-
-.queue li button:hover {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-  color: var(--ink);
 }
 
 .queue li button svg {
@@ -1864,10 +1925,11 @@ main > .bot-form {
 }
 
 .memories .head:is(:hover, :has(:focus-visible)) {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: var(--lit);
 }
 
 .memory {
+  --over: none;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -1937,11 +1999,6 @@ main > .bot-form {
   opacity: 0;
 }
 
-.forget:hover {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-  color: var(--ink);
-}
-
 .forget > svg {
   width: 12px;
   height: 12px;
@@ -1977,10 +2034,6 @@ main > .bot-form {
   padding: 6px 8px 6px 6px;
   border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 60%, transparent);
-}
-
-.marks > button[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
 .marks > button > svg:not(.bot-mark) {
@@ -2021,6 +2074,7 @@ main > .bot-form {
   height: 36px;
   padding: 0 20px;
   border-radius: var(--radius-control);
+  --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
   font-size: 14px;
@@ -2058,7 +2112,8 @@ main > .bot-form {
 }
 
 :is([data-selected], .ProseMirror-selectednode) button.chip {
-  background: color-mix(in srgb, var(--ink) 24%, transparent);
+  --over: color-mix(in srgb, var(--ink) 24%, transparent);
+  background: var(--over);
 }
 
 /* Where what is dragged would go. */
@@ -2209,15 +2264,14 @@ main > .bot-form {
   line-height: 1;
 }
 
-.choice > button[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--ink) 13%, transparent);
-  color: var(--ink);
-}
-
 .choice > button svg {
   width: 10px;
   height: 10px;
   opacity: 0.6;
+}
+
+.choice > button:is(:hover, [aria-expanded="true"]) svg {
+  opacity: 1;
 }
 
 .menu {
@@ -2332,12 +2386,14 @@ main > .bot-form {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-control);
+  --over: var(--strong-lit);
   background: var(--strong);
   color: var(--on-strong);
 }
 
 /* The answers stand out more. */
 .send[data-quiet="true"] {
+  --over: var(--grey-lit);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   color: var(--ink);
 }
