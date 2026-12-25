@@ -43,7 +43,8 @@ harness = false
 #   .github/workflows that name hako-runner or runner
 # - bots/ and signing/HakoBots.entitlements, and what has to do with them in
 #   tauri.conf.json and package.json
-# - src/ai/, which only the Bots need, and src/lock.rs
+# - what is for Claude Code in src/ai.rs and src/ai/, as the Bots are all that works in
+#   it, and src/lock.rs
 # - bots.html, src/bots/ and public/bots.svg, and the window, the font-src and
 #   the picture: of the img-src in tauri.conf.json, capabilities/bots.json and
 #   vite.config.ts, and what Info.plist says of the folders of the user

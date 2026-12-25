@@ -20,6 +20,7 @@ extension Checks {
             var talked: TalkedBefore?
             defer { try? talked?.restore() }
             let start: () async throws -> Void = {
+                try AiFeatures.write(on: true)
                 talked = try TalkedBefore(["Said before."], did: [], server: server)
             }
             try await NoticeCenter.on {
@@ -49,6 +50,20 @@ extension Checks {
                             try Record.count("rebuilt the list of apps") == lists,
                             "the launcher stays away")
                         try await waitText("again", hako, "it shows the conversation")
+
+                        // One that is left from before the AI features were turned off.
+                        try await say("once more", hako)
+                        try BotsWindow.close(hako)
+                        try await waitNotice(answer, hako)
+                        try AiFeatures.write(on: false)
+                        try await pressNotice(answer, hako)
+                        try await AiWindow.waitAsks(hako)
+                        try check(
+                            try Record.count("rebuilt the list of apps") == lists,
+                            "the launcher stays away for the question too")
+                        try await Keyboard.press(.enter)
+                        try await BotsWindow.waitInFront(hako, "the Bot opens after all")
+                        try await waitText("once more", hako, "it shows the conversation")
 
                         try await say("make a file", hako)
                         try Desktop.activateFinder()

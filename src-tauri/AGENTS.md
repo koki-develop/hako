@@ -12,6 +12,7 @@
 - **What is on the clipboard** is read in a process of its own (`clipboard/read.rs`), never in Hako: the app it was copied in can hang, and would take Hako with it for minutes. Three exceptions: macOS asks the user (`clipboard::ask_by_reading`), files pasted for a Bot (`bots/attach/platform.rs`), and a paste into the launcher of what Hako put there (`launcher::paste`).
 - **A file copied on this Mac** is never opened, as macOS would ask the user first, and its disk is asked only in a process of its own too (`clipboard/files.rs`). One the user gives a Bot is opened, in such a process alone (`bots/attach.rs`).
 - **Hako quits and reopens itself** to update while nobody uses it. Work it does in the background for the user, which that would cut off, gets a field in `updates/in_use.rs`. Nothing calls Tauri's `restart` (`quit.rs`).
+- **What works in Claude Code** gets it from `ai::claude_code` alone, says what it is at and stops as an `ai::Feature`: the user turns all such features on and off at once, and nothing of them runs while they are off (`src/ai.rs`).
 - **The keys that other apps have** are unknown: macOS does not say.
 - **Settings** are read from where they are kept each time. One that macOS keeps itself, such as the start at login, is asked of macOS, and any other goes in the user defaults through `preferences.rs`, not in `hako.db`.
 

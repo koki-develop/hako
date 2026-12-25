@@ -110,6 +110,26 @@ public enum SettingsWindow: OrdinaryWindow {
         }
     }
 
+    /// Whether the switch for the AI features is on, or nil while there is none.
+    public static func aiFeatures(in hako: Hako) -> Bool? {
+        (aiSwitch(in: hako).flatMap { Accessibility.attribute($0, "AXValue") } as? NSNumber)?
+            .boolValue
+    }
+
+    /// Clicks the switch for the AI features.
+    public static func pressAiFeatures(in hako: Hako) async throws {
+        guard let control = aiSwitch(in: hako) else {
+            throw CheckFailure("the settings have no switch for the AI features")
+        }
+        try await click(Accessibility.frame(control))
+    }
+
+    private static func aiSwitch(in hako: Hako) -> AXUIElement? {
+        window(of: hako).flatMap { window in
+            all("AXCheckBox", in: window).first { words(of: $0) == "AI 機能" }
+        }
+    }
+
     private static func readSwitch(in hako: Hako) throws -> Bool {
         guard let control = control(in: hako) else {
             throw CheckFailure("there is none")

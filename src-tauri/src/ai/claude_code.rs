@@ -65,18 +65,27 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 const EXECUTABLE: &str = "claude";
 
+/// Why one is not there that was to go on no more.
+const STOPPED: &str = "nobody wants it any more";
+
 /// The path of the Claude Code to work in, which is there and checked. It takes
 /// a moment once it is there, but the first time it is a download of 330 MB, so
 /// it is not for the main thread, nor for a task that is not to block. Asked
 /// from several threads at once, one gets it and the others wait.
 ///
 /// `data` is Hako's data folder. `got` is told how much of a download is there, and how
-/// much there will be, in bytes.
-pub fn executable(data: &Path, got: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
+/// much there will be, in bytes. It fails soon after `goes_on` says no, and starts nothing
+/// that it got then, also not to ask for its version.
+pub fn executable(
+    data: &Path,
+    got: &dyn Fn(u64, u64),
+    goes_on: &dyn Fn() -> bool,
+) -> Result<PathBuf, String> {
     Copies {
         folder: data.join("claude-code"),
         releases: RELEASES,
         read_timeout: READ_TIMEOUT,
+        goes_on,
         mac: ThisMac,
     }
     .executable(got)
@@ -121,6 +130,7 @@ struct Copies<'a, M> {
     /// Where Anthropic has a folder for each version.
     releases: &'a str,
     read_timeout: Duration,
+    goes_on: &'a dyn Fn() -> bool,
     mac: M,
 }
 
@@ -170,6 +180,7 @@ impl<M: Mac> Copies<'_, M> {
     }
 
     fn get_into(&self, folder: &Path, got: &dyn Fn(u64, u64)) -> Result<(), String> {
+        self.go_on()?;
         let client = client(self.read_timeout)?;
         let release = format!("{}/{VERSION}", self.releases);
         let manifest = ask(&client, &format!("{release}/manifest.json"))?;
@@ -190,15 +201,17 @@ impl<M: Mac> Copies<'_, M> {
             }
         };
         let checksum = fs::create_dir(folder)
-            .and_then(|()| write_executable(&file, download, got))
+            .and_then(|()| write_executable(&file, download, got, self.goes_on))
             .map_err(|error| format!("the download failed: {error}"))?;
         if checksum != *expected {
             return Err(format!("its checksum is {checksum}, not {expected}"));
         }
+        self.go_on()?;
         // Only what Anthropic signed is started, even to ask for its version.
         self.mac
             .check_signature(&file)
             .map_err(|error| format!("its signature is not the one of Anthropic: {error}"))?;
+        self.go_on()?;
         let version = self
             .mac
             .version_of(&file)
@@ -207,6 +220,11 @@ impl<M: Mac> Copies<'_, M> {
             return Err(format!("it says that it is {:?}", version.trim()));
         }
         Ok(())
+    }
+
+    fn go_on(&self) -> Result<(), String> {
+        let goes_on = (self.goes_on)();
+        goes_on.then_some(()).ok_or_else(|| STOPPED.to_owned())
     }
 
     /// Removes every version but [`VERSION`] that no process runs: Claude Code
@@ -284,13 +302,22 @@ fn whole(error: &reqwest::Error) -> String {
 }
 
 /// Writes `content` to a new `file` that can be run, and gives its SHA-256 in
-/// hexadecimal. `got` is told how many bytes are there.
-fn write_executable(file: &Path, mut content: impl Read, got: impl Fn(u64)) -> io::Result<String> {
+/// hexadecimal. `got` is told how many bytes are there, and `goes_on` says whether it is to
+/// write more.
+fn write_executable(
+    file: &Path,
+    mut content: impl Read,
+    got: impl Fn(u64),
+    goes_on: impl Fn() -> bool,
+) -> io::Result<String> {
     let mut file = File::create_new(file)?;
     let mut digest = digest::Context::new(&digest::SHA256);
     let mut buffer = vec![0; 64 * 1024];
     let mut so_far = 0;
     loop {
+        if !goes_on() {
+            return Err(io::Error::other(STOPPED));
+        }
         got(so_far);
         let length = content.read(&mut buffer)?;
         if length == 0 {
@@ -323,7 +350,7 @@ fn remove(folder: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::io::{BufRead, BufReader};
     use std::net::{TcpListener, TcpStream};
     use std::sync::{Arc, Mutex};
@@ -512,6 +539,7 @@ mod tests {
             folder: folder.join("claude-code"),
             releases: &server.releases,
             read_timeout: SILENCE,
+            goes_on: &|| true,
             mac,
         }
     }
@@ -705,6 +733,29 @@ mod tests {
     }
 
     #[test]
+    fn one_that_nobody_wants_any_more_is_not_kept_at_any_point() {
+        let server = Server::new();
+        // Until all of it is there and checked.
+        for asked in 0.. {
+            let folder = Folder::new();
+            let left = Cell::new(asked);
+            let goes_on = || left.replace(left.get().max(1) - 1) > 0;
+            let got = Copies {
+                goes_on: &goes_on,
+                ..copies(&folder, &server, FakeMac::default())
+            }
+            .executable(&|_, _| {});
+            let Err(error) = got else {
+                // Before it asks for it, between what comes of it, and before each check.
+                assert!(asked >= 5, "{asked}");
+                break;
+            };
+            assert!(error.contains(STOPPED), "{error}");
+            assert_eq!(names(&folder), [""; 0]);
+        }
+    }
+
+    #[test]
     fn starts_again_after_hako_quit_in_a_download() {
         let (folder, server) = (Folder::new(), Server::new());
         put(&folder, "new");
@@ -788,9 +839,12 @@ mod tests {
         fn gets_the_real_one_and_keeps_the_one_that_runs() {
             let folder = Folder::new();
 
-            let path = executable(folder.path(), &|_, _| {}).unwrap();
+            let path = executable(folder.path(), &|_, _| {}, &|| true).unwrap();
             let made = fs::metadata(&path).unwrap().modified().unwrap();
-            assert_eq!(executable(folder.path(), &|_, _| {}).unwrap(), path);
+            assert_eq!(
+                executable(folder.path(), &|_, _| {}, &|| true).unwrap(),
+                path
+            );
             assert_eq!(
                 fs::metadata(&path).unwrap().modified().unwrap(),
                 made,
@@ -813,11 +867,11 @@ mod tests {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap();
-            executable(folder.path(), &|_, _| {}).unwrap();
+            executable(folder.path(), &|_, _| {}, &|| true).unwrap();
             assert_eq!(names(&folder), [OLDER, VERSION]);
             running.kill().unwrap();
             running.wait().unwrap();
-            executable(folder.path(), &|_, _| {}).unwrap();
+            executable(folder.path(), &|_, _| {}, &|| true).unwrap();
             assert_eq!(names(&folder), [VERSION]);
 
             // The last test, as it breaks the file.

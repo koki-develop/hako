@@ -32,9 +32,9 @@ pub struct Signs {
     /// copies without a pause could hold up an update, and the icon in the menu bar
     /// is marked once one has waited for a day.
     pub writing: bool,
-    /// Whether a Bot or a worker is at work: it answers, waits for an answer, or has
-    /// a command running, or Hako is getting Claude Code for it.
-    pub bots_at_work: bool,
+    /// Whether one of the AI features is at something: it works, waits for an answer of the
+    /// user, or Claude Code is got for it.
+    pub ai_busy: bool,
 }
 
 pub fn in_use(signs: &Signs) -> bool {
@@ -46,7 +46,7 @@ pub fn in_use(signs: &Signs) -> bool {
         || signs.untouched < REST
         || !signs.desktop_on_screen
         || signs.writing
-        || signs.bots_at_work
+        || signs.ai_busy
 }
 
 #[cfg(test)]
@@ -62,7 +62,7 @@ mod tests {
         untouched: REST,
         desktop_on_screen: true,
         writing: false,
-        bots_at_work: false,
+        ai_busy: false,
     };
 
     #[test]
@@ -106,7 +106,7 @@ mod tests {
                 ..LEFT_ALONE
             },
             Signs {
-                bots_at_work: true,
+                ai_busy: true,
                 ..LEFT_ALONE
             },
         ] {

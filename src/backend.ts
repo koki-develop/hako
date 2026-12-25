@@ -45,12 +45,18 @@ export type Hotkeys = Record<Exclude<Action, "switcher">, string | null> & {
 // How long the clipboard history keeps what was copied.
 export type Period = "day" | "week" | "month" | "threeMonths";
 
-// Everything the user can choose, as Rust gives it.
-export type Values = { hotkeys: Hotkeys; launchAtLogin: boolean; keepClipsFor: Period };
+// Everything the user can choose, as Rust gives it. The AI features are null in a Hako that
+// has none.
+export type Values = {
+  hotkeys: Hotkeys;
+  launchAtLogin: boolean;
+  aiFeatures: boolean | null;
+  keepClipsFor: Period;
+};
 
 // What can be changed by naming it: a hotkey is chosen by pressing it, and what a
-// shorter period deletes is asked about first.
-export type Change = Partial<Omit<Values, "hotkeys" | "keepClipsFor">>;
+// shorter period deletes is asked about first, as is turning the AI features on or off.
+export type Change = Partial<Pick<Values, "launchAtLogin">>;
 
 export function readSettings(): Promise<Values> {
   return invoke<Values>("read_settings");
