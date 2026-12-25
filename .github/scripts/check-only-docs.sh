@@ -29,6 +29,7 @@ commit() {
 
 mkdir -p .github checks src src-tauri docs
 echo '# Hako' | tee README.md AGENTS.md checks/AGENTS.md docs/README.md >/dev/null
+echo '# Design' | tee src/DESIGN.md docs/DESIGN.md >/dev/null
 echo '@AGENTS.md' | tee CLAUDE.md checks/CLAUDE.md >/dev/null
 echo 'code' | tee .github/ci.yml checks/Checks.swift src/main.ts src/old.ts src-tauri/main.rs >/dev/null
 commit
@@ -46,7 +47,7 @@ expect() {
 }
 
 expect documents "a change to each document" \
-  'echo more | tee -a README.md AGENTS.md CLAUDE.md checks/AGENTS.md checks/CLAUDE.md'
+  'echo more | tee -a README.md AGENTS.md CLAUDE.md checks/AGENTS.md checks/CLAUDE.md src/DESIGN.md'
 expect documents "a new AGENTS.md in a new folder" 'mkdir new && echo new >new/AGENTS.md'
 for file in .github/ci.yml checks/Checks.swift src/main.ts src-tauri/main.rs; do
   expect more "a change to a document and to $file" "echo more | tee -a README.md $file"
@@ -54,6 +55,7 @@ done
 expect more "code deleted along with a change to a document" 'rm src/old.ts && echo more >>README.md'
 expect more "code renamed to a document" 'mv src/old.ts src/AGENTS.md'
 expect more "a README.md in a folder" 'echo more >>docs/README.md'
+expect more "a DESIGN.md in a folder other than src" 'echo more >>docs/DESIGN.md'
 expect more "a file whose name ends like AGENTS.md" 'echo new >src/MY_AGENTS.md'
 expect more "a file whose name ends like CLAUDE.md" 'echo new >src/MY_CLAUDE.md'
 

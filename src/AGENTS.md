@@ -4,17 +4,16 @@ Each window has a page: an HTML file at the root of the repository, an entry in 
 
 ## Rules
 
-- How round a corner is comes from the names in `radius.css`, by what the part is for. Only the logo has its own (`--corner`).
+- Before you change what a window, a menu or a dialog shows or asks, read `DESIGN.md`.
 - What a page asks of Rust and hears from it is in its `backend.ts`, or in `src/backend.ts` when other pages ask it too, and the names of commands and events are written nowhere else.
 - Tauri gives an event sent to one window to every page that listens for it without a `target`. A page does not listen for the names of another window's events.
 - What can be worked out without React goes in a file of its own, as `launcher/list.ts` and `launcher/results.ts` do.
 - VoiceOver says nothing of a live region (`role="status"`, `aria-live`) in the launcher. What it is to say by itself goes through `launcher/useAnnounce.ts`.
 - The voice of VoiceOver passes over signs such as ⌘. What shows keys says them in words too, through `HotkeyText.tsx`, `ShortcutKey.tsx` or `Spoken.tsx`.
-- The content security policy of the built app blocks what it does not name: a new kind of picture, font, style or address needs its own allowance in `src-tauri/tauri.conf.json`. Neither jsdom nor `bun run tauri dev` shows a mistake, only the checks in CI do.
-- The launcher is shown with what it drew last. So it empties itself as it is hidden, and when it is shown only if text reached the input meanwhile.
+- The content security policy of the built app blocks what it does not name: a new kind of picture, font, style or address needs its own allowance in `src-tauri/tauri.conf.json`. Neither jsdom nor `bun run tauri dev` shows a mistake. The built app writes it in the record, which fails the checks in CI.
 - The launcher's window has more than one screen (`launcher/Screens.tsx`), and Rust says which is on. A new one says it has turned like the others do (`launcher_turned`), and leaves nothing of the user's in the page once the window hides.
 - The clipboard history over the launcher is a window of its own, and its page is in `launcher/over/`: it shows the screen the launcher's window has for the history (`launcher/clipboard/`), and asks Rust for it through `launcher/backend.ts` too.
-- A page tells Rust once it has what to show, and Rust shows the window once the page has drawn that out of sight: WebKit says when for an ordinary window (`window_ready`), the notice of a copy (`toast_ready`) and the clipboard history over the launcher (`over_opened`), and the page itself for the launcher (`launcher_ready`, `launcher_drawn`) and the switcher (`switcher_ready`, `switcher_drawn`).
+- A page tells Rust once it has what to show, and Rust shows the window once the page has drawn that out of sight. An ordinary window does so with `window_ready`, and each of the others with commands of its own, in its `backend.ts`.
 
 Specs sit beside what they cover (`*.spec.ts`, `*.spec.tsx`), with Testing Library in jsdom. jsdom lays nothing out: what depends on layout, focus between apps or the screen is checked in `checks/`.
 
@@ -27,7 +26,6 @@ For the menu, the dialogs, the messages and the `Info.plist` files in `src-tauri
 - One thing has one word everywhere. Search `src/`, `src-tauri/src/` and `checks/` for the one Hako has.
 - Someone who sees a screen for the first time can tell what it is about and what a button does. Add a sentence only where they could not without it, and a 「、」 only where it is needed.
 - Name a thing as its screen does. Where a field is not labelled CLAUDE.md, no message about it says so.
-- Ask only before harm that cannot be undone, not where the answer is always the same: who pressed 「保存」 is not asked 「上書きしますか？」.
 
 | Not                        | But                              |
 | -------------------------- | -------------------------------- |
