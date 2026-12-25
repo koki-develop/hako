@@ -75,75 +75,48 @@ extension Checks {
                 try await waitButton("two.log、ファイル", hako)
                 try await empty(hako)
 
-                let said = try BotsWindow.textFrame("Said before.", in: hako)
-                try await Pointer.click(at: CGPoint(x: said.midX, y: said.midY))
-                try await Pointer.park()
-                say("PROBE focused \(BotsWindow.focused(in: hako))")
-                try await Keyboard.press(.v, .maskCommand)
-                try await pause(.seconds(1), while: "PROBE")
-                say("PROBE by keys \(BotsWindow.written(in: hako) ?? "-")")
-                try await openHistory(hako, count: 3)
-                try await Keyboard.press(.down, times: 2)
-                try await Keyboard.press(.enter)
-                try await pause(.seconds(1), while: "PROBE")
-                say("PROBE no input \(BotsWindow.written(in: hako) ?? "-")")
-                try await click(try BotsWindow.boxFrame(in: hako))
-                if BotsWindow.written(in: hako)?.isEmpty == false { try await empty(hako) }
-
                 try await InputSource.withJapanese {
-                    // The box gets the keyboard anew.
-                    try await showLauncher(hako)
-                    try await Keyboard.press(.escape)
-                    try await Launcher.waitHidden(hako, "Escape hides the launcher")
-                    // n i h o n
-                    try await Keyboard.type(codes: [45, 34, 4, 31, 45])
-                    try await wait(for: "it is composed", in: hako) {
-                        BotsWindow.written(in: hako)?.hasPrefix("に") == true
-                    }
-                    say("PROBE composed \(BotsWindow.written(in: hako) ?? "-")")
-                    try await openHistory(hako, count: 3)
-                    say("PROBE under \(BotsWindow.written(in: hako) ?? "-")")
-                    try await Keyboard.press(.enter)
-                    try await pause(.seconds(2), while: "PROBE")
-                    say("PROBE after \(BotsWindow.written(in: hako) ?? "-")")
-                    try await Keyboard.type(codes: [40, 0])
-                    try await pause(.seconds(1), while: "PROBE")
-                    say("PROBE typed on \(BotsWindow.written(in: hako) ?? "-")")
-                }
-                // A window put away in the Dock takes nothing, and no error is recorded.
-                try await Keyboard.press(.m, .maskCommand)
-                try await pause(.seconds(2), while: "PROBE")
-                say("PROBE front \(try Desktop.frontmostApp())")
-                try await openHistory(hako, count: 3)
-                try await Keyboard.press(.enter)
-                try await Launcher.waitHidden(hako, "the launcher hides")
-                try await pause(.seconds(2), while: "PROBE")
-            }
-        }
-
-        @Test func probeTextEdit() async throws {
-            try await withHistory { hako in
-                try await copy("text-copied")
-                try await TextEdit.typeInEmptyDocument("1")
-                try await InputSource.withJapanese {
-                    try await showLauncher(hako)
-                    try await Keyboard.press(.escape)
-                    try await Launcher.waitHidden(hako, "Escape hides the launcher")
-                    try await Keyboard.type(codes: [45, 34, 4, 31, 45])
-                    try await pause(.seconds(1), while: "PROBE")
-                    say("PROBE te composed \(TextEdit.text() ?? "-")")
-                    try await openHistory(hako, count: 1)
-                    say("PROBE te under \(TextEdit.text() ?? "-")")
-                    try await Keyboard.press(.enter)
-                    try await pause(.seconds(2), while: "PROBE")
-                    say("PROBE te after \(TextEdit.text() ?? "-")")
-                    try await Keyboard.type(codes: [40, 0])
-                    try await pause(.seconds(1), while: "PROBE")
-                    say("PROBE te typed on \(TextEdit.text() ?? "-")")
+                    try await composes(hako)
                 }
             }
         }
     }
+}
+
+/// What an input method composes in the box is taken as typed once the launcher shows, as
+/// macOS sees to in another app: it is there once, and is not sent.
+private func composes(_ hako: Hako) async throws {
+    // The box gets the keyboard anew.
+    try await showLauncher(hako)
+    try await Keyboard.press(.escape)
+    try await Launcher.waitHidden(hako, "Escape hides the launcher")
+    // n i h o n
+    try await Keyboard.type(codes: [45, 34, 4, 31, 45])
+    try await wait(for: "it is composed in the box", in: hako) {
+        BotsWindow.written(in: hako)?.hasPrefix("に") == true
+    }
+    let composed = try #require(BotsWindow.written(in: hako))
+
+    try await showLauncher(hako)
+    try await Keyboard.press(.escape)
+    try await Launcher.waitHidden(hako, "Escape hides the launcher again")
+    try await holdsWritten(hako, composed)
+
+    // k a, composed in the box as the history shows.
+    try await Keyboard.type(codes: [40, 0])
+    try await waitWritten(hako, composed + "か")
+    try await openHistory(hako) { $0.names.first == "text-copied" }
+    try await Keyboard.press(.enter)
+    try await waitWritten(hako, composed + "かtext-copied")
+    try await holdsWritten(hako, composed + "かtext-copied")
+
+    // k a, in the history, which closes while that is composed.
+    try await openHistory(hako, count: 3)
+    try await Keyboard.type(codes: [40, 0])
+    try await waitView(hako, "it is composed in the history") { $0.input == "か" }
+    try await pressHistory()
+    try await Launcher.waitHidden(hako, "Shift+Command+V hides the history")
+    try await holdsWritten(hako, composed + "かtext-copied")
 }
 
 private func waitSearched(_ hako: Hako, _ text: String) async throws {
@@ -156,4 +129,10 @@ private func waitWritten(_ hako: Hako, _ text: String) async throws {
     try await wait(
         for: "the box has \(text)", in: hako, seen: BotsWindow.written(in: hako) ?? "nothing"
     ) { BotsWindow.written(in: hako) == text }
+}
+
+private func holdsWritten(_ hako: Hako, _ text: String) async throws {
+    try await holds("the box has \(text)", in: hako, for: .seconds(1)) {
+        BotsWindow.written(in: hako) == text
+    }
 }

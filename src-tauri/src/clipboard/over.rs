@@ -103,7 +103,6 @@ pub fn open(app: &AppHandle) {
     take::stop(app);
     let round = launcher::round_beside(app);
     let listens = showing(app).open(round);
-    launcher::end_composition();
     screen::turn_to(app, round);
     if listens {
         ask_the_page(app, round);
@@ -181,21 +180,13 @@ pub fn close_over(app: AppHandle) {
     close(&app);
 }
 
-/// What an input method composes in the page is taken as typed while the panel still
-/// has the keyboard: left alone, the input method could type it into the launcher.
 fn end(app: &AppHandle) -> Was {
     let was = showing(app).close();
     if was == Was::Closed {
         return was;
     }
     take::stop(app);
-    let hidden = match PANEL.has_keyboard() {
-        Ok(true) => PANEL.end_composition(),
-        Ok(false) => Ok(()),
-        Err(error) => Err(error),
-    }
-    .and_then(|()| PANEL.hide());
-    if let Err(error) = hidden {
+    if let Err(error) = PANEL.hide() {
         log::error!("failed to hide the history over the launcher: {error}");
     }
     screen::turn_away(app);

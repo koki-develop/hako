@@ -403,7 +403,7 @@ func waitText(
     }
 }
 
-func click(_ frame: CGRect) async throws {
+private func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
 }

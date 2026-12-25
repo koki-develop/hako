@@ -164,12 +164,6 @@ mod imp {
             then: Box::new(then),
         }));
         go_on_once_left();
-        log::info!(
-            "probe: gone on at once: {}, in front: {}, a window has the keyboard: {}",
-            LEAVING.with_borrow(Option::is_none),
-            is_frontmost(),
-            has_a_window_the_keyboard()
-        );
         Ok(number)
     }
 

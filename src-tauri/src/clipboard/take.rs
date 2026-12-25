@@ -1,6 +1,7 @@
 //! Taking something from the launcher, out of the history or the answer to a
-//! calculation: it goes on the clipboard, and into the app the user came from. What is
-//! taken out of the history over the launcher goes into the input of the launcher.
+//! calculation: it goes on the clipboard, and into the app the user came from, which can be
+//! a window of Hako. What is taken out of the history over the launcher goes into the input
+//! of the launcher.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -76,7 +77,7 @@ impl How {
 /// Where what is pasted goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Into {
-    /// The app the user came from, which the launcher hides for.
+    /// The app the user came from, or the window of Hako, which the launcher hides for.
     TheApp,
     /// The input of the launcher, under the history that was over it for `round`. Only
     /// the history closes.

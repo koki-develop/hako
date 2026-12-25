@@ -623,7 +623,7 @@ func openHistory(_ hako: Hako, count: Int) async throws {
     try await openHistory(hako) { $0.names.count == count }
 }
 
-private func openHistory(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
+func openHistory(_ hako: Hako, _ lists: (LauncherView) -> Bool) async throws {
     try await pressHistory()
     try await waitListed(hako, lists)
 }

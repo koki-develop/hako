@@ -365,14 +365,8 @@ pub fn leave(app: &AppHandle, then: impl FnOnce() + 'static) {
     let asked = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(LEAVE_WAIT);
-        let handle = asked.clone();
         let asked = asked.run_on_main_thread(move || {
-            if !platform::stop_leaving(wait) {
-                return;
-            }
-            if is_over_a_window(&handle) {
-                log::info!("no window of Hako takes the keyboard after the launcher");
-            } else {
+            if platform::stop_leaving(wait) {
                 log::error!(
                     "no app had the keyboard within {} ms after the launcher",
                     LEAVE_WAIT.as_millis()
@@ -443,15 +437,14 @@ pub fn round_beside(app: &AppHandle) -> u64 {
     turns(app).round_beside()
 }
 
-/// The clipboard history shows over the launcher from now on. What an input method was
-/// composing in the launcher is taken as typed, and a hotkey that was being chosen in it
-/// is not any more: the launcher hears no more keys. Called on the main thread.
+/// The clipboard history shows over the launcher from now on. A hotkey that was being
+/// chosen in the launcher is not any more: it hears no more keys. Called on the main
+/// thread.
 pub fn cover(app: &AppHandle) {
     hotkey::on_launcher_hidden(app);
     if let Err(error) = app.emit_to(WINDOW_LABEL, COVERED_EVENT, ()) {
         log::error!("failed to tell the webview the launcher is covered: {error}");
     }
-    end_composition();
 }
 
 /// The clipboard history over the launcher closed alone: the launcher has the keyboard
@@ -463,14 +456,6 @@ pub fn uncover(app: &AppHandle) {
     }
     if let Err(error) = app.emit_to(WINDOW_LABEL, UNCOVERED_EVENT, ()) {
         log::error!("failed to tell the webview the launcher is not covered: {error}");
-    }
-}
-
-/// Has the page take what an input method is composing in it as typed, while the
-/// launcher has the keyboard. Called on the main thread.
-pub fn end_composition() {
-    if let Err(error) = PANEL.end_composition() {
-        log::error!("failed to end what was being composed in the launcher: {error}");
     }
 }
 

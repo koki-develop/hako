@@ -110,7 +110,7 @@ pub fn is_writing(app: &AppHandle) -> bool {
 /// items of the launcher, and over an extension, it opens in a window of its own, and they
 /// stay.
 /// Without the permissions their window opens in its place, and it goes once they
-/// are given: Hako would be the app that what they take is pasted into. Where it
+/// are given: what they take would be pasted into it otherwise. Where it
 /// goes is decided once the permissions are read, which takes a moment: pressed
 /// twice at once, the second press takes back the first.
 pub fn toggle(app: &AppHandle) {
