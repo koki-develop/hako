@@ -1,4 +1,4 @@
-//! The Claude Code of the Bots, which Hako gets from Anthropic and keeps for
+//! The Claude Code that Hako works with, which it gets from Anthropic and keeps for
 //! itself. The one that someone installed on their Mac updates itself, and could
 //! change what it says at any time. This one is always of the version that Hako
 //! was made and checked with, and neither knows of the other. No Tauri types.
@@ -26,10 +26,10 @@ use reqwest::blocking::{Client, Response};
 use ring::digest;
 use serde::Deserialize;
 
-use super::lock;
 use crate::backup;
+use crate::lock::lock;
 
-/// The version the Bots work in. Renovate raises it to the newest one that has been
+/// The version that is worked in. Renovate raises it to the newest one that has been
 /// out for two days (`renovate.json`), and does not lower it: that is done here by
 /// hand.
 ///

@@ -33,7 +33,7 @@
 
 ## Tests
 
-Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs on a Mac alone. `check-rust.yml` runs them there, but for those that need Claude Code: CI runs these when a pull request that is ready changes `src/bots/` or `runner/`, and every morning. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
+Unit tests are at the bottom of the module they cover, and what they share is in `testing.rs`. A test that asks macOS something is `#[cfg(all(test, target_os = "macos"))]` and runs on a Mac alone. `check-rust.yml` runs them there, but for those that need Claude Code: CI runs these when a pull request that is ready changes `src/ai/`, `src/bots/` or `runner/`, and every morning. One that needs the main thread goes in `tests/`, as no `#[test]` runs there. What only a running app can show is checked in `checks/`.
 
 ## Licenses
 

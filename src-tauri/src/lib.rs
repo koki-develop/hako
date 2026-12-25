@@ -1,3 +1,5 @@
+#[cfg(feature = "bots")]
+mod ai;
 mod apps;
 mod autostart;
 mod backup;
@@ -17,6 +19,8 @@ mod icons;
 mod items;
 mod keyboard;
 mod launcher;
+#[cfg(feature = "bots")]
+mod lock;
 mod logging;
 mod menu;
 mod opening;

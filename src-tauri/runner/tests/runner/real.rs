@@ -2,7 +2,7 @@
 //! nobody has to be signed in and nothing is paid for. They notice when an update
 //! of Claude Code changes what the runner relies on, and what the Bots do: that it
 //! signs in with a token of a Claude plan, and reads the CLAUDE.md of the user. What
-//! a plan pays for they cannot see (`VERSION` in `src/bots/claude_code.rs`).
+//! a plan pays for they cannot see (`VERSION` in `src/ai/claude_code.rs`).
 //! `HAKO_CLAUDE_CODE` is the path of the one to try:
 //!
 //! ```sh
