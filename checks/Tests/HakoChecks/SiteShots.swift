@@ -490,6 +490,43 @@ extension Checks {
             _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
         }
 
+        /// The halves on a small screen, with the photo as wide as its window.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func filled(_ mode: MacLook.Mode) async throws
+        {
+            try speakJapanese()
+            try hideDock()
+            let display = try await SharpDisplay.start(width: 800, height: 620)
+            defer { display.terminate() }
+            let trip = try Trip()
+            defer { try? FileManager.default.removeItem(at: trip.folder) }
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try ground(mode == .light ? 0xFFFFFF : 0x1C1C1E)
+                try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
+                try await pause(.seconds(3))
+                try await Keyboard.press(.left, [.maskControl, .maskAlternate])
+                try await Keyboard.press(.down, .maskCommand)
+                try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
+                try await pause(.seconds(4))
+                try await Keyboard.press(.right, [.maskControl, .maskAlternate])
+                try await pause(.seconds(1))
+                try await Pointer.park()
+                for number in 1...4 {
+                    try osascript(
+                        "tell application \"System Events\" to keystroke \"+\" using command down")
+                    try await pause(.seconds(1))
+                    try shot("f-halves-\(number)-\(mode.rawValue)", as: "png")
+                }
+            }
+            _ = try? run("/usr/bin/pkill", ["-x", "Preview"])
+        }
+
         /// A Bot that did what it was asked, with what came out.
         @Test(arguments: [MacLook.Mode.light, .dark]) func done(_ mode: MacLook.Mode) async throws {
             try speakJapanese()
