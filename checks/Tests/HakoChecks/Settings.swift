@@ -95,9 +95,9 @@ extension Checks {
         /// What the record has of a click on the item in the menu bar, up to the window
         /// it shows. The first line that is missing tells where such a click was lost.
         private static let fromTheMenuBar = [
-            "macOS took a click for the choice of an item of a menu",
+            "macOS runs the item chosen in a menu",
             "an item of a menu was chosen: settings",
-            "the window of settings is asked for: Make",
+            "the window of settings is asked for",
             "made the window of settings",
             "showed the window of settings",
         ]

@@ -6,6 +6,8 @@
 //! launcher can neither be closed nor put away in the Dock, so in it ⌘W and ⌘M
 //! do nothing. It keeps ⌘Q and ⌘H from the menu itself (`panel.rs`).
 
+mod platform;
+
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
@@ -37,8 +39,9 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// Builds the menu. macOS treats the first submenu as the application's own.
+/// Builds the menu, once as Hako starts. macOS treats the first submenu as the application's own.
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    platform::record_choices();
     let application = Submenu::with_items(
         app,
         "Hako",
