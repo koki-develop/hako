@@ -152,7 +152,7 @@ function inLine(text: string, start: number, from: number, to: number): Place {
       // It can be a bracket that nothing closes, too.
       const isOpen = newline < 0 && link[0] === rest;
       const waits = rest.includes("](") || rest.length < LONGEST;
-      if (!isAll && isOpen && waits) return { at: Math.min(to, end), end };
+      if (!isAll && isOpen && waits) return { at: Math.min(to, end), end: trimmed(text, end) };
       if (isAll) {
         const said = /^!?\[([^\]]*)/.exec(link[0])![1];
         const first = said[0] ?? "";
