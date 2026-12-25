@@ -1482,7 +1482,7 @@ button.line {
   cursor: text;
 }
 
-.option.other:hover {
+.option.other:not([data-checked="true"]):hover {
   border-color: color-mix(in srgb, var(--ink) 34%, transparent);
 }
 
@@ -1798,6 +1798,11 @@ button.line {
   /* It fills the row but for 2px, and follows its corners. */
   border-radius: var(--radius-small);
   color: color-mix(in srgb, var(--ink) 66%, transparent);
+}
+
+/* On a row that is lit. */
+:is(.queue li button, .forget) {
+  --over: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 
 /* There for VoiceOver, and without a place of its own. */

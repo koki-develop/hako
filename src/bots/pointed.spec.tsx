@@ -3,7 +3,18 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Begin, Item, News, Part, Question, Row, Runs, State, Waiting } from "./backend";
+import type {
+  Begin,
+  Item,
+  News,
+  Part,
+  Question,
+  Row,
+  Runs,
+  State,
+  Waiting,
+  WorkerAsks,
+} from "./backend";
 import { Bots } from "./Bots";
 
 import css from "./style.css?raw";
@@ -53,6 +64,13 @@ const runs: Runs = {
     efforts: ["low", "high"],
   })),
 };
+const allows: Question = {
+  id: "w",
+  item: null,
+  sentence: "許可しますか？",
+  description: null,
+  shown: { type: "code", text: "ls" },
+};
 const asks = (shown: Question["shown"]): State => ({
   type: "asks",
   value: { id: "q", item: null, sentence: "進めますか？", description: null, shown },
@@ -65,10 +83,12 @@ sheet.textContent = css.replace(/:hover/g, "[data-pointed]");
 let root: HTMLElement;
 let state: State;
 let queue: Waiting[];
+let asking: WorkerAsks[];
 
 beforeEach(() => {
   state = { type: "idle" };
   queue = [];
+  asking = [];
   root = document.createElement("div");
   root.id = "root";
   document.body.replaceChildren(root);
@@ -96,7 +116,7 @@ beforeEach(() => {
     if (command === "open_bot") {
       const value = { items, writing: "", compacting: null, state, queue, runs };
       const finished = [{ number: 1, worker: "a/9", title: "調べた", worked: 1000 }];
-      tell({ bot: id, type: "opened", value: { ...value, asking: [], finished } });
+      tell({ bot: id, type: "opened", value: { ...value, asking, finished } });
     }
     if (command === "setup_of_bot") {
       return { task: "", memories: [{ file: "a.md", about: "短く", text: "短く。", at: 0 }] };
@@ -111,7 +131,7 @@ async function settle() {
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 }
 
-async function press(name: string) {
+async function press(name: string | RegExp) {
   fireEvent.click(screen.getByRole("button", { name }));
   await settle();
 }
@@ -122,10 +142,9 @@ async function choose(item: string) {
   await settle();
 }
 
-/** How something looks, with what is in it and the row that it is in. */
+/** How something looks, with what is in it and what it is in. */
 function look(element: Element): string {
-  return [element, ...element.querySelectorAll("*"), element.closest(".head, .bots > li > *")]
-    .filter((part) => part !== null)
+  return [element, ...element.querySelectorAll("*"), element.parentElement!]
     .map((part) => {
       const { backgroundColor, color, borderColor, textDecorationColor, filter, opacity } =
         getComputedStyle(part);
@@ -140,14 +159,20 @@ function solid(looks: string): number {
   return Number(share);
 }
 
-/** How it looks with the pointer on it. */
-function pointed(element: Element): string {
+/** How it looks with the pointer on it, or beside it in the same row. */
+function pointed(element: Element, at: Element = element): string {
   const under: Element[] = [];
-  for (let at: Element | null = element; at; at = at.parentElement) under.push(at);
-  for (const at of under) at.setAttribute("data-pointed", "");
+  for (let one: Element | null = at; one; one = one.parentElement) under.push(one);
+  for (const one of under) one.setAttribute("data-pointed", "");
   const looks = look(element);
-  for (const at of under) at.removeAttribute("data-pointed");
+  for (const one of under) one.removeAttribute("data-pointed");
   return looks;
+}
+
+/** How it looks before the pointer is on it. Some show only once it is in their row. */
+function before(element: Element): string {
+  const isThere = getComputedStyle(element).opacity !== "0";
+  return isThere ? look(element) : pointed(element, element.parentElement!);
 }
 
 const CHOSEN = [
@@ -155,17 +180,29 @@ const CHOSEN = [
   '[aria-checked="true"]',
   '[aria-pressed="true"]',
   '[aria-haspopup][aria-expanded="true"]',
-  // It is lit already, and the question is over it.
-  '[data-menu="true"]',
+  '[data-checked="true"]',
 ].join();
+// It is lit already, and the question is over it.
+const LIT = '[data-menu="true"]';
 
-test.each<{ has: string; state?: State; queue?: Waiting[]; act?: () => Promise<void> }>([
+test.each<{
+  has: string;
+  asking?: boolean;
+  state?: State;
+  queue?: Waiting[];
+  act?: () => Promise<void>;
+}>([
   { has: "コードをコピー" },
   {
     has: "次の質問",
     state: asks({ type: "choices", questions: ["一", "二"].map(question) }),
     // It goes on only with a press on this then.
-    act: async () => void fireEvent.click(screen.getByRole("checkbox", { name: "A" })),
+    act: async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: "A" }));
+      const free = screen.getByPlaceholderText("自由に入力");
+      fireEvent.change(free, { target: { value: "x" } });
+      await settle();
+    },
   },
   { has: "許可", state: asks({ type: "code", text: "ls" }) },
   { has: "承認", state: asks({ type: "plan", text: "進める" }) },
@@ -181,6 +218,7 @@ test.each<{ has: string; state?: State; queue?: Waiting[]; act?: () => Promise<v
       },
     },
   },
+  { has: "拒否", asking: true },
   { has: "今すぐ送信", state: { type: "working" }, queue: [{ id: "1", parts: said }] },
   {
     has: "保存",
@@ -191,24 +229,36 @@ test.each<{ has: string; state?: State; queue?: Waiting[]; act?: () => Promise<v
   },
   { has: "キャンセル", act: () => choose("削除…") },
   { has: "effort High", act: () => press("effort High") },
+  { has: "調べる 実行中", act: () => press("調べる 実行中") },
+  {
+    has: "Bot を作成",
+    act: async () => {
+      await press("Bot を作成");
+      await press(/^アイコン/);
+    },
+  },
 ])("what can be pressed changes under the pointer, beside 「$has」", async (scene) => {
   state = scene.state ?? state;
   queue = scene.queue ?? queue;
+  const wish = "がコマンドの実行の許可を求めています";
+  if (scene.asking) asking = [{ worker: "a/1", title: "調べる", wish, question: allows }];
   render(<Bots />, { container: root });
   await settle();
   await scene.act?.();
-  screen.getByRole("button", { name: scene.has });
+  expect(screen.queryAllByRole("button", { name: scene.has })).not.toEqual([]);
 
   const all = [...document.body.querySelectorAll<HTMLElement>("button, a[href], label.option")];
-  const [still, live] = [true, false].map((is) =>
-    all.filter((element) => element.matches(`:disabled, ${CHOSEN}`) === is),
-  );
-  const changes = (element: HTMLElement) => look(element) !== pointed(element);
-  expect(live.filter((element) => !changes(element)).map(outer)).toEqual([]);
-  expect(still.filter(changes).map(outer)).toEqual([]);
+  const stays = (element: HTMLElement) => element.matches(`:disabled, ${CHOSEN}, ${LIT}`);
+  const changes = (element: HTMLElement) => before(element) !== pointed(element);
+  expect(all.filter((element) => !stays(element) && !changes(element)).map(outer)).toEqual([]);
+  expect(all.filter((element) => stays(element) && changes(element)).map(outer)).toEqual([]);
   // Neither does a strong one turn pale.
-  const pales = (element: HTMLElement) => solid(pointed(element)) < solid(look(element));
-  expect(live.filter(pales).map(outer)).toEqual([]);
+  const pales = (element: HTMLElement) => solid(pointed(element)) < solid(before(element));
+  expect(all.filter(pales).map(outer)).toEqual([]);
+  // What is chosen stands out more than a row under the pointer.
+  const lit = solid(pointed(root.appendChild(document.createElement("button"))));
+  const chosen = all.filter((element) => element.matches(CHOSEN));
+  expect(chosen.filter((element) => solid(look(element)) <= lit).map(outer)).toEqual([]);
 });
 
 function question(question: string) {
