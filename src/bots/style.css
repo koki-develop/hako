@@ -1879,6 +1879,14 @@ button.line {
   }
 }
 
+/* The two surfaces are near each other, and a line alone parts them. */
+@media (prefers-contrast: more) {
+  .composer::after,
+  .box {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+}
+
 .queue {
   padding: 10px 12px 10px 20px;
 }
@@ -2317,7 +2325,7 @@ main > .bot-form {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  color: color-mix(in srgb, var(--quiet) 75%, transparent);
+  color: var(--quiet);
   font-variant-ligatures: none;
   text-overflow: ellipsis;
   pointer-events: none;
