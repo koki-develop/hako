@@ -311,8 +311,8 @@ fn put_and_leave(
     Ok(())
 }
 
-/// Pastes a text into the input of the launcher, which has the keyboard again. This once
-/// Hako itself reads what is on the clipboard: the text it has just put there. It asks at
+/// Pastes a text into the input of the launcher, which has the keyboard again. Hako
+/// itself reads what is on the clipboard here: the text it has just put there. It asks at
 /// once, as WebKit lets a page read only what was on the clipboard when it was asked to
 /// paste. Anything else stays on the clipboard alone.
 fn paste_into_the_launcher(put: &Put, name: &'static str) {

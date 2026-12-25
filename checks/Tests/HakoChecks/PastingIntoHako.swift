@@ -98,6 +98,7 @@ private func composes(_ hako: Hako) async throws {
 
     try await showLauncher(hako)
     let composed = try #require(BotsWindow.written(in: hako))
+    try check(composed.hasPrefix("にほ") && composed.count == 3, "it is in the box: \(composed)")
     try await Keyboard.press(.escape)
     try await Launcher.waitHidden(hako, "Escape hides the launcher again")
     try await holdsWritten(hako, composed)

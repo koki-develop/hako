@@ -300,8 +300,8 @@ mod imp {
 
         /// Hides the panel, also when it is there out of sight. The keyboard goes to the
         /// window of the app in front that had it. What an input method composes in the
-        /// page is taken as typed first: left alone, the input method could type it into a
-        /// window of Hako that gets the keyboard.
+        /// page is taken as typed first while it has the keyboard: left alone, the input
+        /// method could type it into a window of Hako that gets the keyboard.
         pub fn hide(self) -> Result<(), String> {
             self.with(|made| {
                 // Let go first: hiding the panel takes its keyboard, which calls

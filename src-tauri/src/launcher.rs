@@ -68,7 +68,7 @@ const SLOW_START: Duration = Duration::from_secs(10);
 /// cannot draw out of sight still does.
 const DRAW_WAIT: Duration = Duration::from_secs(2);
 
-/// How long after the launcher hid an app can get what was meant for it. It takes a
+/// How long after the launcher hid an app or a window of Hako can get what was meant for it. It takes a
 /// few milliseconds.
 const LEAVE_WAIT: Duration = Duration::from_secs(1);
 
