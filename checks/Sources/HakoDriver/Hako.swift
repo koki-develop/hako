@@ -93,12 +93,12 @@ public final class Hako {
     /// The Hako macOS was asked to start, once it runs.
     private static func opened(_ standardError: URL) async throws -> Hako {
         var opened: pid_t?
-        try await wait(for: "Hako runs once it is opened") {
+        try await wait(for: "Hako runs once macOS was asked to start it") {
             opened = try apps().first
             return opened != nil
         }
         guard let pid = opened else {
-            throw CheckFailure("Hako was opened and has no process")
+            throw CheckFailure("Hako was started and has no process")
         }
         return Hako(pid: pid, standardError: standardError) { kill(pid, 0) == 0 }
     }

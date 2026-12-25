@@ -29,8 +29,8 @@ public enum AiFeatures {
     /// the Claude Code of Hako.
     public static func processes() throws -> String {
         let copies = try Remembered.folder().appending(path: "claude-code").path
-        // pgrep fails when it finds none.
-        return (try? run("/usr/bin/pgrep", ["-lf", "Hako Bots.app|\(copies)"])) ?? ""
+        return try HakoDriver.processes(matching: "Hako Bots.app|\(copies)")
+            .map { "\($0.pid) \($0.command)" }.joined(separator: "\n")
     }
 
     /// Whether anything was got of Claude Code.
