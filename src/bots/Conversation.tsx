@@ -378,7 +378,7 @@ const Shown = memo(function Shown({
     case "finished":
       return null;
     case "cleared":
-      return <p className="cleared">会話をクリアしました</p>;
+      return <p className="cleared">会話をリセットしました</p>;
     case "compacted":
       return <Compacted bot={talk} id={id} took={what.took} onOpened={onOpened} />;
     case "step":

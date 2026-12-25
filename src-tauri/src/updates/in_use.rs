@@ -19,6 +19,8 @@ pub struct Signs {
     pub window_open: bool,
     /// Whether an app is being moved to the Trash with its files.
     pub uninstalling: bool,
+    /// Whether an extension is unpacked, asked about or installed.
+    pub installing: bool,
     /// How long the user has not touched the keyboard, the mouse or the
     /// trackpad, in any app.
     pub untouched: Duration,
@@ -40,6 +42,7 @@ pub fn in_use(signs: &Signs) -> bool {
         || signs.switching
         || signs.window_open
         || signs.uninstalling
+        || signs.installing
         || signs.untouched < REST
         || !signs.desktop_on_screen
         || signs.writing
@@ -55,6 +58,7 @@ mod tests {
         switching: false,
         window_open: false,
         uninstalling: false,
+        installing: false,
         untouched: REST,
         desktop_on_screen: true,
         writing: false,
@@ -83,6 +87,10 @@ mod tests {
             },
             Signs {
                 uninstalling: true,
+                ..LEFT_ALONE
+            },
+            Signs {
+                installing: true,
                 ..LEFT_ALONE
             },
             Signs {

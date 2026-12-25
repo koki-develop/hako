@@ -1,29 +1,17 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { selectionStep } from "../../keys";
 import {
   hideLauncher,
   type Leftover,
   leaveUninstall,
-  onLauncherShown,
   readUninstall,
-  resizeLauncher,
   uninstall,
   type Uninstalling,
 } from "../backend";
-import { ENTER, ESCAPE } from "../keys";
-import { ShortcutKey } from "../ShortcutKey";
-import { useKeepFocus } from "../useKeepFocus";
-import { sizeOf } from "../windowSize";
 import { bytes } from "./bytes";
-
-import "./uninstall.css";
+import { Question } from "./Question";
 
 const FILE_HEIGHT = 30;
-// A key pressed as something new shows was not for it: the screen comes a moment after the
-// user asked for it, and what stayed even shows by itself. Chrome gives its prompts the
-// same half a second.
-const UNSEEN = 500;
 
 // What Rust had of the app as the page turned to this screen, and how often that had
 // changed when it was asked.
@@ -33,11 +21,9 @@ type Props = { first: FirstUninstall; changes: number };
 
 // Uninstalling an app: what goes to the Trash, before it does, and what became of it.
 // Rust does it, and this shows how far it is. `changes` counts how often that has
-// changed. The keyboard is in the screen itself, where Enter goes on and Escape goes
-// back, and the arrows scroll the files.
+// changed. The arrows scroll the files.
 export function Uninstall({ first, changes }: Props) {
   const [app, setApp] = useState(first.read);
-  const rootRef = useRef<HTMLDivElement>(null);
   const filesRef = useRef<HTMLUListElement>(null);
   const { stage, files } = app;
   // Whether the user went on, until Rust says what came of it, so that a key pressed
@@ -56,30 +42,9 @@ export function Uninstall({ first, changes }: Props) {
     };
   }, [changes, first]);
 
-  // When the user could first see how far it is.
-  const seenAt = useRef(0);
   useEffect(() => {
     wentOn.current = false;
-    seenAt.current = performance.now();
   }, [stage, app.measured]);
-
-  useKeepFocus(rootRef, true);
-  useEffect(() => {
-    rootRef.current?.focus();
-    const listening = onLauncherShown(() => {
-      seenAt.current = performance.now();
-      rootRef.current?.focus();
-    });
-    return () => void listening.then((stop) => stop());
-  }, []);
-
-  // The window has the height of the first files with the turn (Screens.tsx).
-  const sizedFor = useRef(files.length);
-  useLayoutEffect(() => {
-    if (!rootRef.current || sizedFor.current === files.length) return;
-    sizedFor.current = files.length;
-    void resizeLauncher(sizeOf(rootRef.current));
-  }, [files.length]);
 
   // Whether there are files under the edge of the list.
   function see() {
@@ -89,45 +54,32 @@ export function Uninstall({ first, changes }: Props) {
   useLayoutEffect(see, [files.length]);
 
   function goOn() {
-    if (performance.now() - seenAt.current < UNSEEN) return;
     if (stage === "left") void hideLauncher();
-    if ((stage !== "asking" && stage !== "stuck") || !app.measured || wentOn.current) return;
+    if ((stage !== "asking" && stage !== "stuck") || wentOn.current) return;
     wentOn.current = true;
     void uninstall(stage === "stuck");
   }
 
-  function goBack() {
-    if (stage !== "left") void leaveUninstall();
-    else if (performance.now() - seenAt.current >= UNSEEN) void hideLauncher();
-  }
-
-  function handleKeyDown(event: KeyboardEvent) {
-    const step = selectionStep(event);
-    if (step !== 0) filesRef.current?.scrollBy(0, step * FILE_HEIGHT);
-    else if (event.key === "Escape") goBack();
-    else if (event.key !== "Enter") return;
-    else if (!event.repeat) goOn();
-    event.preventDefault();
-  }
-
-  const title = titleOf(app);
   const isBusy = stage === "quitting" || stage === "moving";
 
   return (
-    <div
-      ref={rootRef}
-      className="uninstall"
-      role="group"
-      aria-label={title}
-      tabIndex={-1}
-      onKeyDown={handleKeyDown}
+    <Question
+      icon={app.icon}
+      title={titleOf(app)}
+      failed={stage === "stuck" || stage === "left"}
+      about={`${stage} ${app.measured}`}
+      go={{
+        name: goOnBy(app),
+        danger: stage !== "left" && !isBusy,
+        isReady: !isBusy && app.measured,
+        isBusy,
+        run: goOn,
+      }}
+      onBack={stage === "left" ? undefined : () => void leaveUninstall()}
+      canCancel={stage !== "left" && stage !== "moving"}
+      onStep={(step) => filesRef.current?.scrollBy(0, step * FILE_HEIGHT)}
+      foot={<p className="total">{app.measured && stage !== "left" && <Total files={files} />}</p>}
     >
-      <header className="uninstall-head">
-        <img src={app.icon} alt="" draggable={false} />
-        <h1 aria-live="polite" data-failed={stage === "stuck" || stage === "left" ? "" : undefined}>
-          {title}
-        </h1>
-      </header>
       <ul ref={filesRef} className="leftovers" data-more={hasMore ? "" : undefined} onScroll={see}>
         {files.map(({ name, folder, size }, index) => (
           <li
@@ -143,26 +95,7 @@ export function Uninstall({ first, changes }: Props) {
           </li>
         ))}
       </ul>
-      <footer className="uninstall-foot">
-        <p className="total">{app.measured && stage !== "left" && <Total files={files} />}</p>
-        {stage !== "left" && stage !== "moving" && (
-          <button type="button" tabIndex={-1} onClick={goBack}>
-            キャンセル
-            <ShortcutKey shortcut={ESCAPE} />
-          </button>
-        )}
-        <button
-          type="button"
-          tabIndex={-1}
-          data-danger={stage === "left" || isBusy ? undefined : ""}
-          disabled={isBusy || !app.measured}
-          onClick={goOn}
-        >
-          {goOnBy(app)}
-          {!isBusy && <ShortcutKey shortcut={ENTER} />}
-        </button>
-      </footer>
-    </div>
+    </Question>
   );
 }
 

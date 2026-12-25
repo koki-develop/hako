@@ -23,7 +23,6 @@ pub mod said;
 pub mod screen;
 pub mod sign_in;
 pub mod talks;
-mod trash;
 pub mod trouble;
 mod waiting;
 mod words;

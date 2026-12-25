@@ -1382,6 +1382,7 @@ dependencies = [
  "objc2-service-management",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
+ "objc2-web-kit",
  "percent-encoding",
  "plist",
  "reqwest",
@@ -1398,6 +1399,7 @@ dependencies = [
  "tauri-plugin-updater",
  "unicode-normalization",
  "unicode-segmentation",
+ "zip",
 ]
 
 [[package]]
@@ -5100,6 +5102,7 @@ checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.4",
  "indexmap 2.14.2",
  "libc",

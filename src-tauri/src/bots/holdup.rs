@@ -57,11 +57,11 @@ impl Holdup {
         }
         let (says, short) = match retry.error_status {
             None => (
-                "Claude につながりません。つながったら再開します。",
-                "Claude につながりません。",
+                "Claude に接続できません。接続できたら再開します。",
+                "Claude に接続できません。",
             ),
             Some(500..) => (
-                "Claude が混み合っています。つながったら再開します。",
+                "Claude が混み合っています。接続できたら再開します。",
                 "Claude が混み合っています。",
             ),
             Some(_) => return None,
@@ -87,7 +87,7 @@ mod tests {
             Holdup::read(&line).map(|holdup| holdup.short)
         };
         assert_eq!(read(2, "null"), None);
-        assert_eq!(read(3, "null"), Some("Claude につながりません。"));
+        assert_eq!(read(3, "null"), Some("Claude に接続できません。"));
         assert_eq!(read(9, "529"), Some("Claude が混み合っています。"));
         assert_eq!(read(9, "429"), None);
         let other = r#"{"type":"system","subtype":"init","attempt":3}"#;

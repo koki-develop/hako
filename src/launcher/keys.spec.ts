@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 
-import { ENTER, isPressed, OPEN_ACTIONS, type Shortcut, WITH_COMMAND } from "./keys";
+import { ENTER, type Shortcut } from "../shortcuts";
+import { isPressed, OPEN_ACTIONS, WITH_COMMAND } from "./keys";
 
 function pressed(key: string, ...held: ("meta" | "shift" | "alt" | "ctrl")[]) {
   const holds = (modifier: (typeof held)[number]) => held.includes(modifier);

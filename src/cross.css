@@ -6,7 +6,7 @@
   height: 15px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, CanvasText 14%, transparent);
   color: CanvasText;
 }

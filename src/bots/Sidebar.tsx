@@ -82,7 +82,6 @@ export function Sidebar(props: SidebarProps) {
                 type="button"
                 className="bot"
                 data-unread={row.unread}
-                data-workers={row.workers.length > 0}
                 data-menu={row.id === (menu?.id ?? asked)}
                 aria-current={isIn(row, open)}
                 onClick={() => onOpen(row.id)}
@@ -98,10 +97,10 @@ export function Sidebar(props: SidebarProps) {
                 </span>
               </button>
             )}
-            {row.workers.length > 0 && row.id !== renamed && (
+            {row.id !== renamed && (
               <Fold row={row} onExpand={(expanded) => onExpand(row.id, expanded)} />
             )}
-            {row.expanded && row.workers.length > 0 && (
+            {row.expanded && (
               <Workers name={row.name} workers={row.workers} open={open} onOpen={onOpen} />
             )}
           </li>
@@ -131,7 +130,7 @@ export function Sidebar(props: SidebarProps) {
           fact={`「${deleted.name}」を削除しますか？`}
           question={`会話とメモリーが削除されます。\nこの操作は取り消せません。${
             deleted.workers.some(({ runs, asks }) => runs || asks)
-              ? "\n動いているワーカーも止まります。"
+              ? "\n実行中のワーカーも停止します。"
               : ""
           }`}
           action="削除"
@@ -158,7 +157,7 @@ function isIn({ id, workers, expanded }: Row, open: string | null): boolean {
 
 function Sign({ row: { unread, atWork, workers, expanded } }: { row: Row }) {
   if (unread) return <i className="dot" role="img" aria-label="未読" />;
-  if (atWork) return <Spinner label="動作中" />;
+  if (atWork) return <Spinner label="実行中" />;
   // Of the ones that do not show.
   if (expanded || workers.length === 0) return null;
   return <Runs runs={workers.some(({ runs }) => runs)} />;
