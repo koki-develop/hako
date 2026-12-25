@@ -232,11 +232,13 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
     }
 }
 
-/// A worker is below its Bot in the list, and is talked to in the same way.
+/// A worker is below its Bot in the list, once there is one, and is talked to in the same way.
 private func talksToWorker(_ hako: Hako) async throws {
+    try await click(try await waitButton("Hakoのワーカーを表示", hako))
+    try await waitText("ワーカーはありません", hako, "it says that there are no workers")
+    // The press left the keyboard in the box.
     try await Keyboard.type("ask a worker")
     try await Keyboard.press(.enter)
-    try await click(try await waitButton("Hakoのワーカーを表示", hako))
     let bot = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
     let worker = try await waitButton("ログイン", hako)
     try check(worker.minY >= bot.maxY, "the worker is at \(worker), and the Bot at \(bot)")

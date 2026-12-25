@@ -186,15 +186,13 @@ aside {
 
 .bot strong {
   display: block;
+  /* For the button after it, which shows the workers. */
+  margin-right: 20px;
   overflow: hidden;
   font-weight: 600;
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.bot[data-workers="true"] strong {
-  margin-right: 20px;
 }
 
 .bots > li {
@@ -277,6 +275,16 @@ aside {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* In the place of the workers. As high as one of them, so that nothing below moves as the
+   last one goes, but nearer to its Bot than to the next one. */
+.no-workers {
+  margin: -4px 0 0;
+  padding: 0 10px 14px 56px;
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 32px;
 }
 
 .bot small {
