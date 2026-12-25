@@ -108,6 +108,16 @@ public enum Desktop {
     static func quit(_ identifier: String) throws {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
             .map(\.processIdentifier).filter(isAlive)
+        // PROBE: what AppKit says here beside what a new process sees.
+        let listed = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .map { "\($0.processIdentifier) terminated \($0.isTerminated)" }
+        let name = identifier == "com.apple.TextEdit" ? "TextEdit" : "System Settings"
+        let real = (try? run("/usr/bin/pgrep", ["-x", name])) ?? "none"
+        let windows = ScreenWindow.onScreen().filter { $0.owner == name }.map { "\($0.frame)" }
+        let miss = running.isEmpty && real != "none"
+        say(
+            "PROBE\(miss ? " MISSED" : "") quit \(name): AppKit \(listed), pgrep \(real),"
+                + " windows \(windows), main thread \(Thread.isMainThread)")
         guard !running.isEmpty else { return }
         try osascript("tell application id \"\(identifier)\" to quit")
         let end = Date().addingTimeInterval(10)
