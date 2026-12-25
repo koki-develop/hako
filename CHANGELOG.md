@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.21.0](https://github.com/koki-develop/hako/compare/v0.20.0...v0.21.0) (2026-12-25)
+
+
+### Features
+
+* ask before Hako uses Claude Code, and add a switch for the AI features ([#312](https://github.com/koki-develop/hako/issues/312)) ([79661b6](https://github.com/koki-develop/hako/commit/79661b6c6091a0e11a4d8026800bb72184028043))
+* show the Bots with the cardboard box in the launcher and in macOS ([#311](https://github.com/koki-develop/hako/issues/311)) ([2c4b41c](https://github.com/koki-develop/hako/commit/2c4b41cd851b176a37b165a38b8b78c08707d93e))
+
+
+### Bug Fixes
+
+* do not go two windows on when a busy Mac is slow to begin the list ([#315](https://github.com/koki-develop/hako/issues/315)) ([e062769](https://github.com/koki-develop/hako/commit/e062769e306aa7e43ce2d32e03ea41e13bce1d6b))
+
 ## [0.20.0](https://github.com/koki-develop/hako/compare/v0.19.0...v0.20.0) (2026-12-25)
 
 
