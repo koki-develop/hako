@@ -2915,10 +2915,25 @@ test("asks whether a Bot may change another one with the lines that change", asy
     item: "i",
     sentence: "Bot「ghasec」の更新を許可しますか？",
     description: null,
-    shown: { type: "change", path: null, lines: [" 一", "+二"] },
+    shown: { type: "change", path: null, renamed: null, lines: [" 一", "+二"] },
   };
   await now({ type: "asks", value: question }, false);
   const form = screen.getByRole("form", { name: question.sentence });
   expect(form.textContent).toContain("+二");
   expect(form.querySelector("code")).toBeNull();
+});
+
+test("asks whether a Bot may get another name with both of them", async () => {
+  await start();
+  const question: Question = {
+    id: "q",
+    item: "i",
+    sentence: "Bot「ghasec」の名前の変更を許可しますか？",
+    description: null,
+    shown: { type: "change", path: null, renamed: ["ghasec", "調べもの"], lines: [] },
+  };
+  await now({ type: "asks", value: question }, false);
+  const form = screen.getByRole("form", { name: question.sentence });
+  expect(form.textContent).toContain("ghasec → 調べもの");
+  expect(form.querySelector("figure")).toBeNull();
 });

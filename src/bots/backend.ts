@@ -166,7 +166,7 @@ export type Question = {
   shown:
     | { type: "code"; text: string }
     // Of a file, or of what a Bot is to do. Each line starts with a plus, a minus or a space.
-    | { type: "change"; path: string | null; lines: string[] }
+    | { type: "change"; path: string | null; renamed: [string, string] | null; lines: string[] }
     | { type: "plan"; text: string }
     | { type: "choices"; questions: ChoiceQuestion[] };
 };

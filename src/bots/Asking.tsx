@@ -133,7 +133,7 @@ function Shown({ shown }: { shown: Question["shown"] }): ReactNode {
     case "code":
       return <Whole text={shown.text} />;
     case "change":
-      return <Changed path={shown.path} lines={shown.lines} />;
+      return <Changed {...shown} />;
     case "plan":
       return (
         <div className="answer plan">
@@ -145,7 +145,9 @@ function Shown({ shown }: { shown: Question["shown"] }): ReactNode {
   }
 }
 
-function Changed({ path, lines }: { path: string | null; lines: string[] }) {
+type Change = Extract<Question["shown"], { type: "change" }>;
+
+function Changed({ path, renamed, lines }: Change) {
   return (
     <>
       {path !== null && (
@@ -153,14 +155,17 @@ function Changed({ path, lines }: { path: string | null; lines: string[] }) {
           <code>{path}</code>
         </p>
       )}
-      <figure className="code changes whole">
-        {lines.map((line, at) => (
-          <div key={at} className="row" data-sign={line[0]}>
-            <b>{line[0] === "-" ? "−" : line[0]}</b>
-            <span>{line.slice(1) || "\n"}</span>
-          </div>
-        ))}
-      </figure>
+      {renamed && <p className="for">{renamed.join(" → ")}</p>}
+      {lines.length > 0 && (
+        <figure className="code changes whole">
+          {lines.map((line, at) => (
+            <div key={at} className="row" data-sign={line[0]}>
+              <b>{line[0] === "-" ? "−" : line[0]}</b>
+              <span>{line.slice(1) || "\n"}</span>
+            </div>
+          ))}
+        </figure>
+      )}
     </>
   );
 }

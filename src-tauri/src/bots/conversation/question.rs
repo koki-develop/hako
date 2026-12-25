@@ -46,11 +46,10 @@ pub enum About {
     Plan,
     /// To make a Bot with this name.
     MakeBot(String),
-    /// To change the Bot with this name, and to give it another one maybe.
-    ChangeBot {
-        name: String,
-        new: Option<String>,
-    },
+    /// To change the Bot with this name.
+    ChangeBot(String),
+    /// To give the Bot with this name another one, and to change nothing else.
+    RenameBot(String),
     /// To use the tool with this name.
     Use(String),
     /// To know this, and maybe more.
@@ -67,6 +66,8 @@ pub enum Shown {
     /// it.
     Change {
         path: Option<String>,
+        /// The name that a Bot has, and the one it is to get.
+        renamed: Option<(String, String)>,
         lines: Vec<String>,
     },
     /// In Markdown.
@@ -179,7 +180,15 @@ impl Question {
                 let text = |text: Option<Text>| text.unwrap_or_default().0;
                 let lines = whole(&text(known.old_string), &text(known.new_string));
                 let path = Some(path);
-                (About::Edit, Shown::Change { path, lines })
+                let renamed = None;
+                (
+                    About::Edit,
+                    Shown::Change {
+                        path,
+                        renamed,
+                        lines,
+                    },
+                )
             }
             (PLAN, .., Some(Text(text))) => (About::Plan, Shown::Plan { text }),
             (QUESTION, ..) if let Some([first, ..]) = known.questions.as_deref() => {
@@ -264,21 +273,29 @@ fn allowed(id: &str, input: &Value) -> String {
 
 /// What it wants to do with a Bot, if it is that.
 fn of_bot(tool: &str, input: &RawValue, bot: &LookUp) -> Option<(About, Shown)> {
-    let change = |old: &str, new: Option<String>| Shown::Change {
+    let change = |renamed, lines| Shown::Change {
         path: None,
-        lines: whole(old, new.as_deref().unwrap_or(old)),
+        renamed,
+        lines,
     };
     match hako_runner::tool(tool, input.get())? {
         hako_runner::Tool::CreateBot(new) => {
             let about = About::MakeBot(bot::name(&new.name));
-            Some((about, change("", new.instructions)))
+            let lines = whole("", &new.instructions.unwrap_or_default());
+            Some((about, change(None, lines)))
         }
         hako_runner::Tool::UpdateBot(changed) => {
             let (name, task) = bot(&changed.bot)?;
             let new = changed.name.map(|name| bot::name(&name));
-            let new = new.filter(|new| *new != name);
-            let about = About::ChangeBot { name, new };
-            Some((about, change(&task, changed.instructions)))
+            let renamed = new
+                .filter(|new| *new != name)
+                .map(|new| (name.clone(), new));
+            let new = changed.instructions.filter(|new| *new != task);
+            if renamed.is_some() && new.is_none() {
+                return Some((About::RenameBot(name), change(renamed, Vec::new())));
+            }
+            let lines = whole(&task, new.as_deref().unwrap_or(&task));
+            Some((About::ChangeBot(name), change(renamed, lines)))
         }
         _ => None,
     }
@@ -343,6 +360,7 @@ mod tests {
                 None,
                 Shown::Change {
                     path: Some("/a".into()),
+                    renamed: None,
                     lines: [" a", "-b", "+d", "+e", " c"].map(String::from).into(),
                 },
             ),
@@ -353,6 +371,7 @@ mod tests {
                 None,
                 Shown::Change {
                     path: Some("/a".into()),
+                    renamed: None,
                     lines: ["+a", "+b"].map(String::from).into(),
                 },
             ),
@@ -377,33 +396,41 @@ mod tests {
                 None,
                 Shown::Change {
                     path: None,
+                    renamed: None,
                     lines: ["+a", "+b"].map(String::from).into(),
                 },
             ),
             (
                 "mcp__hako__update_bot",
                 r#"{"bot":"a1","instructions":"a\nc"}"#,
-                About::ChangeBot {
-                    name: "レビュー".into(),
-                    new: None,
-                },
+                About::ChangeBot("レビュー".into()),
                 None,
                 Shown::Change {
                     path: None,
+                    renamed: None,
                     lines: [" a", "-b", "+c"].map(String::from).into(),
                 },
             ),
             (
                 "mcp__hako__update_bot",
                 r#"{"bot":"a1","name":"調べもの"}"#,
-                About::ChangeBot {
-                    name: "レビュー".into(),
-                    new: Some("調べもの".into()),
-                },
+                About::RenameBot("レビュー".into()),
                 None,
                 Shown::Change {
                     path: None,
-                    lines: [" a", " b"].map(String::from).into(),
+                    renamed: Some(("レビュー".into(), "調べもの".into())),
+                    lines: Vec::new(),
+                },
+            ),
+            (
+                "mcp__hako__update_bot",
+                r#"{"bot":"a1","name":"調べもの","instructions":"a"}"#,
+                About::ChangeBot("レビュー".into()),
+                None,
+                Shown::Change {
+                    path: None,
+                    renamed: Some(("レビュー".into(), "調べもの".into())),
+                    lines: [" a", "-b"].map(String::from).into(),
                 },
             ),
             // One that is not there.

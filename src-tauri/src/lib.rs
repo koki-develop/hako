@@ -268,6 +268,7 @@ pub fn run() {
             bots::screen::expand_bot,
             #[cfg(feature = "bots")]
             bots::screen::free_mark_for_bot,
+            #[cfg(feature = "bots")]
             bots::screen::make_bot,
             #[cfg(feature = "bots")]
             bots::screen::setup_of_bot,
