@@ -199,7 +199,7 @@ private func attaches(_ hako: Hako) async throws {
     try await empty(hako)
 }
 
-private func empty(_ hako: Hako) async throws {
+func empty(_ hako: Hako) async throws {
     try await Keyboard.press(.a, .maskCommand)
     try await Keyboard.press(.delete)
     try await wait(for: "the box is empty again", in: hako) {
@@ -333,7 +333,7 @@ private func waitFocused(_ name: String, _ hako: Hako) async throws {
 }
 
 @discardableResult
-private func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
+func waitButton(_ words: String, _ hako: Hako) async throws -> CGRect {
     try await wait(for: "there is \(words)", in: hako) {
         (try? BotsWindow.buttonFrame(starting: words, in: hako)) != nil
     }
@@ -403,7 +403,7 @@ func waitText(
     }
 }
 
-private func click(_ frame: CGRect) async throws {
+func click(_ frame: CGRect) async throws {
     try await Pointer.click(at: CGPoint(x: frame.midX, y: frame.midY))
     try await Pointer.park()
 }

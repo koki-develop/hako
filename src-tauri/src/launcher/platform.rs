@@ -1,6 +1,6 @@
 //! What only macOS can do for the launcher, besides its panel (`panel.rs`):
 //! tell whether Hako is in front, when it comes there and when it no longer is, tell
-//! when another app has the keyboard after it, take it out of hiding, and announce
+//! when another app or window has the keyboard after it, take it out of hiding, and announce
 //! something through assistive technology.
 
 #[cfg(target_os = "macos")]
@@ -17,8 +17,8 @@ mod imp {
         NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
         NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
         NSAccessibilityPriorityLevel, NSApplication, NSApplicationDidResignActiveNotification,
-        NSRunningApplication, NSWindowDidResignKeyNotification, NSWorkspace,
-        NSWorkspaceDidActivateApplicationNotification,
+        NSRunningApplication, NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
+        NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
     };
     use objc2_foundation::{
         NSDictionary, NSNotification, NSNotificationCenter, NSNotificationName, NSNumber, NSString,
@@ -61,7 +61,7 @@ mod imp {
         }
     }
 
-    /// Waiting for the app the user came from to have the keyboard.
+    /// Waiting for what the user came from to have the keyboard.
     struct Leaving {
         number: u64,
         _hears: Vec<Hearing>,
@@ -136,16 +136,17 @@ mod imp {
         hearing.replace(started);
     }
 
-    /// Calls `then` once another app has the keyboard after the launcher hid, which
-    /// is now unless Hako itself is in front, as when the user opened it from the
-    /// Finder: another app has to come there first then. Gives the number of the
-    /// wait.
+    /// Calls `then` once what the user came from has the keyboard after the launcher hid,
+    /// which is another app or a window of Hako. It is now unless Hako is in front with no
+    /// such window, as when the user opened it from the Finder: another app has to come
+    /// there first then. Gives the number of the wait.
     pub fn once_left(then: impl FnOnce() + 'static) -> Result<u64, String> {
         let panel = PANEL.window()?;
         // SAFETY: the names are constants of AppKit.
-        let (lost, came) = unsafe {
+        let (lost, given, came) = unsafe {
             (
                 NSWindowDidResignKeyNotification,
+                NSWindowDidBecomeKeyNotification,
                 NSWorkspaceDidActivateApplicationNotification,
             )
         };
@@ -156,22 +157,35 @@ mod imp {
         LEAVING.replace(Some(Leaving {
             number,
             _hears: vec![
-                Hearing::start(own, lost, Some(&panel), go_on_once_left),
+                Hearing::start(own.clone(), lost, Some(&panel), go_on_once_left),
+                Hearing::start(own, given, None, go_on_once_left),
                 Hearing::start(of_apps, came, None, go_on_once_left),
             ],
             then: Box::new(then),
         }));
         go_on_once_left();
+        log::info!(
+            "probe: gone on at once: {}, in front: {}, a window has the keyboard: {}",
+            LEAVING.with_borrow(Option::is_none),
+            is_frontmost(),
+            has_a_window_the_keyboard()
+        );
         Ok(number)
     }
 
     fn go_on_once_left() {
-        if PANEL.has_keyboard().unwrap_or(true) || is_frontmost() {
+        if PANEL.has_keyboard().unwrap_or(true) || (is_frontmost() && !has_a_window_the_keyboard())
+        {
             return;
         }
         if let Some(leaving) = LEAVING.take() {
             (leaving.then)();
         }
+    }
+
+    fn has_a_window_the_keyboard() -> bool {
+        MainThreadMarker::new()
+            .is_some_and(|mtm| NSApplication::sharedApplication(mtm).keyWindow().is_some())
     }
 
     /// Whether Hako is the app macOS has in front. Hako itself counts as active for

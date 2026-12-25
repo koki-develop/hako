@@ -350,8 +350,9 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
-/// Hides the launcher, and calls `then` once the app the user came from has the
-/// keyboard. It never does when that takes long, as the user has gone on by then.
+/// Hides the launcher, and calls `then` once the app the user came from, or the window of
+/// Hako, has the keyboard. It never does when that takes long, as the user has gone on by
+/// then.
 pub fn leave(app: &AppHandle, then: impl FnOnce() + 'static) {
     hide(app);
     let wait = match platform::once_left(then) {
@@ -364,8 +365,14 @@ pub fn leave(app: &AppHandle, then: impl FnOnce() + 'static) {
     let asked = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(LEAVE_WAIT);
+        let handle = asked.clone();
         let asked = asked.run_on_main_thread(move || {
-            if platform::stop_leaving(wait) {
+            if !platform::stop_leaving(wait) {
+                return;
+            }
+            if is_over_a_window(&handle) {
+                log::info!("no window of Hako takes the keyboard after the launcher");
+            } else {
                 log::error!(
                     "no app had the keyboard within {} ms after the launcher",
                     LEAVE_WAIT.as_millis()
