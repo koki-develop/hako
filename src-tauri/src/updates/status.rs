@@ -1,5 +1,5 @@
 //! What Hako knows about a newer version of itself, what it is doing about it,
-//! and what the menu bar shows of that. Pure, no Tauri types.
+//! and what the menu bar and the launcher show of that. Pure, no Tauri types.
 
 use std::time::{Duration, SystemTime};
 
@@ -75,7 +75,7 @@ pub enum Icon {
     Updating,
 }
 
-/// What the menu bar shows.
+/// What the menu bar shows. The launcher lists the items that can be pressed.
 #[derive(Debug, PartialEq)]
 pub struct Shown {
     pub icon: Icon,

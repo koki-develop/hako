@@ -354,7 +354,7 @@ extension Checks {
                 try await WayIn.launcherShortcut.open(hako)
                 try await SettingsWindow.pressRepository(in: hako)
                 try await wait(for: "GitHub opens in the browser", in: hako) {
-                    Browser.isInFront()
+                    try Browser.isInFront()
                 }
                 try check(
                     try !SettingsWindow.shownLaunchAtLogin(in: hako),
