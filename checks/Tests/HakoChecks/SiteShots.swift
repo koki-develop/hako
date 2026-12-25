@@ -318,8 +318,8 @@ extension Checks {
                 let bots = ["Hako", "Hako Bots", "hako"]
                 try BotsWindow.place(CGRect(x: 100, y: 100, width: 780, height: 660), in: hako)
                 try await pause(.seconds(1))
-                let arrow = try BotsWindow.buttonFrame(starting: "経理のワーカーを表示", in: hako)
-                try await Pointer.click(at: CGPoint(x: arrow.midX, y: arrow.midY))
+                // The arrow beside the name, which shows the workers.
+                try await Pointer.click(at: CGPoint(x: 204, y: 184))
                 try await Pointer.park()
                 try await pause(.seconds(1))
                 try alone("work-00-\(mode.rawValue)", of: bots, shadow: false)
