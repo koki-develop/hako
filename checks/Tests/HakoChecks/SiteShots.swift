@@ -336,6 +336,161 @@ extension Checks {
             }
         }
 
+        /// One moment of each thing Hako does, for a page that does not move. On plain colors.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func still(_ mode: MacLook.Mode) async throws
+        {
+            try speakJapanese()
+            try hideDock()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let trip = try Trip()
+            defer { try? FileManager.default.removeItem(at: trip.folder) }
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                for text in ["軽食、水 2リットル、雨具", "https://www.nps.gov/yose/"] {
+                    try await copy(text)
+                }
+                try await copy { [trip.map as NSURL] }
+                try await copy("Happy Isles Loop Road")
+                try await copy("5.4マイル")
+                try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
+                try await copy("滝の手前で雨具を着る")
+                let part = CGRect(x: 245, y: 150, width: 950, height: 620)
+                let page = mode == .light ? 0xFFFFFF : 0x1C1C1E
+                for (what, color) in [
+                    ("page", page), ("red", 0xFF4B2B), ("blue", 0x9CCBF5), ("green", 0x1F5A45),
+                    ("yellow", 0xF6C445),
+                ] {
+                    try ground(color)
+                    try await pause(.seconds(3))
+                    try await Pointer.park()
+                    if ["page", "red", "yellow"].contains(what) {
+                        let typed =
+                            what == "page"
+                            ? ["", "か", "め", "ぷ", "cal", "す", "ふ", "せってい", "ひだり"]
+                            : ["", "か", "cal", "ぷ"]
+                        for (number, text) in typed.enumerated() {
+                            try await Keyboard.optionSpace()
+                            try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                            if !text.isEmpty { try await Keyboard.paste(text, into: hako) }
+                            try await pause(.milliseconds(1200))
+                            try shot("s-\(what)-\(number)-\(mode.rawValue)", part, as: "png")
+                            try await Keyboard.press(.escape)
+                            try await Launcher.waitHidden(hako, "Escape hides it")
+                        }
+                    }
+                    if ["page", "green", "blue"].contains(what) {
+                        try await pressHistory()
+                        try await Launcher.waitShown(hako, "the history shows")
+                        try await Keyboard.press(.down)
+                        try await pause(.seconds(2))
+                        try shot("s-\(what)-history-\(mode.rawValue)", part, as: "png")
+                        try await Keyboard.press(.escape)
+                        try await pause(.milliseconds(500))
+                        try await Keyboard.press(.escape)
+                        try await pause(.milliseconds(500))
+                    }
+                }
+                try await halves("s-halves", trip, mode, hako)
+            }
+            _ = try? run("/usr/bin/pkill", ["-x", "Preview"])
+            _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
+        }
+
+        /// The halves on a small screen, whose words can be read on a phone.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func small(_ mode: MacLook.Mode) async throws
+        {
+            try speakJapanese()
+            try hideDock()
+            let display = try await SharpDisplay.start(width: 800, height: 620)
+            defer { display.terminate() }
+            let trip = try Trip()
+            defer { try? FileManager.default.removeItem(at: trip.folder) }
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try ground(mode == .light ? 0xFFFFFF : 0x1C1C1E)
+                try await halves("t-halves", trip, mode, hako)
+            }
+            _ = try? run("/usr/bin/pkill", ["-x", "Preview"])
+            _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
+        }
+
+        /// A Bot that did what it was asked, with what came out.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func done(_ mode: MacLook.Mode) async throws {
+            try speakJapanese()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let server = try ModelServer(saying: "はい")
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                talked = try TalkedBefore(
+                    [
+                        """
+                        12件を3つのフォルダに分けました。
+
+                        | フォルダ | 件数 | 合計 |
+                        | --- | --- | --- |
+                        | 2026-10 | 4件 | 96,800円 |
+                        | 2026-11 | 5件 | 121,300円 |
+                        | 2026-12 | 3件 | 84,700円 |
+                        """
+                    ],
+                    did: [
+                        TalkedBefore.Did(
+                            "Bash", ["command": "ls ~/Downloads/*.pdf"], told: "12",
+                            kept: ["stdout": "12", "stderr": ""]),
+                        TalkedBefore.Did(
+                            "Bash", ["command": "mv 請求書_*.pdf 2026-12/"], told: "",
+                            kept: ["stdout": "", "stderr": ""]),
+                    ], server: server,
+                    asked: ["請求書を月ごとに分けて、合計を出して"],
+                    others: [
+                        ("b1b2c3d4e5f6", "献立", 0, "木曜は鮭が余るので、混ぜごはんにしました。"),
+                        ("c1b2c3d4e5f6", "レビュー", 5, "直したほうがいい所が2つあります。"),
+                    ])
+            }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), before: start
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await Keyboard.type("bots")
+                try await pause(.seconds(1))
+                try await Keyboard.press(.enter)
+                try await pause(.seconds(40))
+                for (what, size) in [
+                    ("wide", CGSize(width: 960, height: 600)),
+                    ("low", CGSize(width: 760, height: 520)),
+                ] {
+                    try BotsWindow.place(
+                        CGRect(origin: CGPoint(x: 100, y: 100), size: size), in: hako)
+                    try await Pointer.park()
+                    try await pause(.seconds(2))
+                    try alone(
+                        "done-\(what)-\(mode.rawValue)", of: ["Hako", "Hako Bots", "hako"],
+                        shadow: false)
+                }
+            }
+        }
+
         @Test func icons() async throws {
             try await withTidyDesktop {
                 for app in [
@@ -349,6 +504,70 @@ extension Checks {
             }
         }
     }
+}
+
+/// The note in the left half, and something else in the right one.
+private func halves(_ name: String, _ trip: Trip, _ mode: MacLook.Mode, _ hako: Hako) async throws {
+    func left() async throws {
+        try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
+        try await pause(.seconds(3))
+        try await Keyboard.press(.left, [.maskControl, .maskAlternate])
+        try await pause(.seconds(1))
+        try await Keyboard.press(.down, .maskCommand)
+    }
+    for (what, open) in [
+        ("photo", ["-a", "Preview", trip.photo.path]), ("calendar", ["-a", "Calendar"]),
+        ("finder", [trip.folder.path]),
+    ] {
+        try run("/usr/bin/open", open)
+        try await pause(.seconds(what == "calendar" ? 9 : 4))
+        try await Keyboard.press(.right, [.maskControl, .maskAlternate])
+        try await pause(.seconds(1))
+        try await left()
+        try await Pointer.park()
+        try await pause(.seconds(1))
+        try shot("\(name)-\(what)-\(mode.rawValue)", as: "png")
+        if what == "photo" {
+            try await Keyboard.optionSpace()
+            try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+            try await Keyboard.paste("ひだり", into: hako)
+            try await pause(.seconds(1))
+            try shot("\(name)-launcher-\(mode.rawValue)", as: "png")
+            try await Keyboard.press(.escape)
+            try await Launcher.waitHidden(hako, "Escape hides it")
+        }
+    }
+}
+
+/// Fills the desktop with one color.
+private func ground(_ color: Int) throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "ground-\(color).png")
+    guard
+        let context = CGContext(
+            data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { throw CheckFailure("no picture of a color") }
+    context.setFillColor(
+        CGColor(
+            srgbRed: CGFloat(color >> 16) / 255, green: CGFloat(color >> 8 & 255) / 255,
+            blue: CGFloat(color & 255) / 255, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    guard let image = context.makeImage() else { throw CheckFailure("no picture of a color") }
+    try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+        .write(to: file)
+    try osascript(
+        "tell application \"System Events\" to tell every desktop"
+            + " to set picture to \"\(file.path)\"")
+}
+
+/// Keeps the Dock out of a picture for good.
+private func hideDock() throws {
+    for setting in [["autohide", "-bool", "true"], ["autohide-delay", "-float", "1000"]] {
+        try run("/usr/bin/defaults", ["write", "com.apple.dock"] + setting)
+    }
+    _ = try? run("/usr/bin/killall", ["Dock"])
+    Thread.sleep(forTimeInterval: 3)
 }
 
 private func icon(_ path: String, _ name: String) throws {
@@ -441,10 +660,12 @@ private struct Trip {
 /// A display of 1440 by 900 points with two pixels to each, in the place of that of the
 /// runner, for as long as its process runs.
 enum SharpDisplay {
-    static func start() async throws -> Process {
+    static func start(width: Int = 1440, height: Int = 1010) async throws -> Process {
         let folder = FileManager.default.temporaryDirectory
         let source = folder.appending(path: "display.m")
-        try Data(code.utf8).write(to: source)
+        let sized = code.replacing("1440", with: "\(width)").replacing("1010", with: "\(height)")
+            .replacing("2880", with: "\(width * 2)").replacing("2020", with: "\(height * 2)")
+        try Data(sized.utf8).write(to: source)
         let tool = folder.appending(path: "display")
         try run(
             "/usr/bin/clang",
