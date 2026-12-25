@@ -18,6 +18,21 @@ fail() {
   exit 1
 }
 
+# macOS 26 and later draw the icon of an app from its Assets.car, light, dark
+# and tinted.
+check_icon() { # <app>
+  local assets="$1/Contents/Resources/Assets.car" name looks look
+  [[ -f "$assets" ]] || fail "$(basename "$1") has no Assets.car, so macOS cannot draw its icon in dark or tinted"
+  name="$(plutil -extract CFBundleIconName raw "$1/Contents/Info.plist")" ||
+    fail "$(basename "$1") does not name the icon in its Assets.car"
+  looks="$(assetutil --info "$assets" |
+    jq -r --arg name "$name" '.[] | select(.AssetType == "IconImageStack" and .Name == $name) | .Appearance')"
+  for look in NSAppearanceNameAqua NSAppearanceNameDarkAqua ISAppearanceTintable; do
+    grep -qx "$look" <<<"$looks" || fail "Assets.car of $(basename "$1") has no icon named $name for $look"
+  done
+  echo "ok: $(basename "$1") has its icon for macOS 26 and later"
+}
+
 diskutil image attach --readOnly --nobrowse --mountPoint "$mountpoint" "$dmg"
 app="$mountpoint/Hako.app"
 plist="$app/Contents/Info.plist"
@@ -39,17 +54,8 @@ echo "ok: the app says what it controls the Finder for"
   fail "the app does not open the files of extensions"
 echo "ok: the app opens the files of extensions"
 
-# Tauri only logs it when it cannot make Assets.car, which macOS 26 and later
-# draw the icon from, light, dark and tinted.
-assets="$app/Contents/Resources/Assets.car"
-[[ -f "$assets" ]] || fail "the app has no Assets.car, so macOS cannot draw its icon in dark or tinted"
-icon_name="$(plutil -extract CFBundleIconName raw "$plist")" || fail "the app does not name the icon in its Assets.car"
-looks="$(assetutil --info "$assets" |
-  jq -r --arg name "$icon_name" '.[] | select(.AssetType == "IconImageStack" and .Name == $name) | .Appearance')"
-for look in NSAppearanceNameAqua NSAppearanceNameDarkAqua ISAppearanceTintable; do
-  grep -qx "$look" <<<"$looks" || fail "Assets.car has no icon named $icon_name for $look"
-done
-echo "ok: the app has its icon for macOS 26 and later"
+# Tauri only logs it when it cannot make Assets.car.
+check_icon "$app"
 # macOS 15 and earlier, the dialogs of an update and the disk image show this one.
 icns="$(plutil -extract CFBundleIconFile raw "$plist")"
 [[ "$icns" == "icon.icns" ]] || fail "the icon for macOS 15 and earlier is $icns, not icon.icns"
@@ -77,7 +83,10 @@ for key in CFBundleShortVersionString LSMinimumSystemVersion; do
   value="$(plutil -extract "$key" raw "$plist")"
   [[ "$bot_value" == "$value" ]] || fail "$key of Hako Bots is $bot_value, not $value"
 done
-cmp "$repo/src-tauri/icons/icon.icns" "$bot/Contents/Resources/icon.icns" || fail "Hako Bots has not the icon of Hako"
+check_icon "$bot"
+bot_icon="$bot/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$bot_plist").icns"
+[[ -s "$bot_icon" ]] || fail "Hako Bots has no icon for macOS 15 and earlier"
+! cmp -s "$repo/src-tauri/icons/icon.icns" "$bot_icon" || fail "Hako Bots has the icon of Hako"
 echo "ok: the app comes with Hako Bots"
 
 # As Hako starts it (src-tauri/runner/src/app.rs): the one inside becomes the
