@@ -45,11 +45,15 @@ export function plain(text: string): string {
 
 type Token = { type: string; text?: string; tokens?: Token[]; items?: Token[] };
 
-// Tables, struck out text and lists of tasks. `remark-gfm` has them too, but its links
+// Tables, struck out text and lists of tasks. One tilde is none, as in 3~5. `remark-gfm` has them too, but its links
 // are found with a lookbehind, which stops the whole page before macOS 13.3.
 export function remarkGithub(this: { data: () => object }) {
   const data: { micromarkExtensions?: unknown[]; fromMarkdownExtensions?: unknown[] } = this.data();
-  (data.micromarkExtensions ??= []).push(gfmTable(), gfmStrikethrough(), gfmTaskListItem());
+  (data.micromarkExtensions ??= []).push(
+    gfmTable(),
+    gfmStrikethrough({ singleTilde: false }),
+    gfmTaskListItem(),
+  );
   (data.fromMarkdownExtensions ??= []).push(
     gfmTableFromMarkdown(),
     gfmStrikethroughFromMarkdown(),

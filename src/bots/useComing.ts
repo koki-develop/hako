@@ -37,6 +37,8 @@ export function useComing({ answers, arrived, writing, items }: Talk): Coming | 
   const [placed, setPlaced] = useState(() => ({ answers, ...placeAll(writing) }));
   const [over, setOver] = useState<number | null>(null);
   const isOver = isWhole && (isStill || over === answers || arrived === begun);
+  // Also once the user has things move again.
+  if (isOver && over !== answers) setOver(answers);
   const isComing = text !== "" && !isOver;
   const moves = isComing && !isStill;
 

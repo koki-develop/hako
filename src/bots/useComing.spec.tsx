@@ -255,4 +255,7 @@ test("is all there once the user has less move", () => {
   setStill(true);
   act(() => onStill());
   expect(isOver()).toBe(true);
+  setStill(false);
+  act(() => onStill());
+  expect(isOver()).toBe(true);
 });

@@ -92,7 +92,7 @@ extension Checks {
         /// user looks at what is above. Then nothing moves by itself.
         @Test func followsAnAnswer() async throws {
             let lines = (1...60).map { "Line \($0) of it." }
-            let server = try ModelServer(saying: lines.joined(separator: "\n\n"), pace: 0.07)
+            let server = try ModelServer(saying: lines.joined(separator: "\n\n"), pace: 0.15)
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -123,7 +123,8 @@ extension Checks {
                     newest.minY < box.minY, "its end at \(newest) is behind the box at \(box)")
 
                 let place = CGPoint(x: box.midX, y: box.minY - 150)
-                try await Pointer.wheel(at: place, pixels: 2)
+                // One alone can come just as the window goes down.
+                for _ in 0..<3 { try await Pointer.wheel(at: place, pixels: 2) }
                 let line = lines[20]
                 var before = CGRect.null
                 // The answer goes on all the time, so that it stands still only once it stopped.
@@ -135,6 +136,8 @@ extension Checks {
                     defer { before = now }
                     return now == before
                 }
+                try check(
+                    !BotsWindow.texts(in: hako).contains(lines[59]), "all of the answer was there")
                 try await holds("it stays there", in: hako, for: .seconds(1)) {
                     try BotsWindow.textFrame(line, in: hako) == before
                 }
