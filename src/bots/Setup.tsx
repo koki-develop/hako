@@ -23,7 +23,8 @@ export function Setup({ ref, row, task, onSave, onClose }: SetupProps) {
   const now: Required<Changes> = { name: row.name, mark: row.mark, task };
   const shown = { ...now, ...written };
   const changes = without(written, now);
-  const write = (changes: Changes) => setWritten((written) => ({ ...written, ...changes }));
+  const write = (changes: Changes) =>
+    setWritten((written) => without({ ...written, ...changes }, now));
 
   const save = async () => {
     if (await onSave(changes)) setWritten((written) => without(written, shown));

@@ -2302,6 +2302,12 @@ mod tests {
         for id in [hako.bot.id.clone(), worker_of(&hako)] {
             assert!(hako.talks.open(&id).is_err());
         }
+        let changes = Changes {
+            task: Some("a".into()),
+            ..Changes::default()
+        };
+        assert!(hako.talks.set_up(&hako.bot.id, changes).is_err());
+        assert_eq!(hako.bots.task(&hako.bot.id).unwrap(), "");
         // It started one just before.
         hako.happens(&hear, Event::Workers(vec![first, worker(2, "二つ目")]));
         hako.happens(&hear, ENDED);
