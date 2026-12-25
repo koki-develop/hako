@@ -151,9 +151,9 @@ struct Input {
     url: Option<Text>,
 }
 
-/// The number of the worker that a `tool_use` stops, if it is for that.
-pub fn stops(name: &str, call: &Block) -> Option<u64> {
-    hako_runner::stops(name, call.input.as_deref()?.get())
+/// What a `tool_use` has done with a worker, if it is for that.
+pub fn of_worker(name: &str, call: &Block) -> Option<hako_runner::Tool> {
+    hako_runner::tool(name, call.input.as_deref()?.get())
 }
 
 /// The tool of a `tool_use`.

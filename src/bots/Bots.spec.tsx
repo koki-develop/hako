@@ -169,7 +169,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
       queue: [],
       runs: begins,
       asking: [],
-      finished: [],
+      known: [],
     },
   });
 }
@@ -2632,7 +2632,7 @@ test("the conversation has the keyboard once a worker stops that nothing is writ
 
 test("a line says that the Bot is done with a worker, and opens it", async () => {
   kept.a = [
-    { id: "f", at: null, what: { type: "finished", worker: 1 } },
+    { id: "f", at: null, what: { type: "worker", worker: 1, did: "finished", output: false } },
     answer("1", "直しました"),
   ];
   kept["a/w1"] = [answer("2", "見つけました")];
@@ -2642,7 +2642,7 @@ test("a line says that the Bot is done with a worker, and opens it", async () =>
   expect(line()).toBeNull();
   const finished = (worked: number) => ({
     bot: "a",
-    type: "finished" as const,
+    type: "known" as const,
     value: [{ number: 1, worker: "a/w1", title: LOGIN.title, worked }],
   });
   news.onmessage(finished(38_000));
@@ -2749,6 +2749,11 @@ test("has the user sign in from the line that says so, as long as that came last
   await settle();
   expect(callsOf("go_on_with_bot")).toEqual([{ id: "a" }, { id: "a" }]);
   expect(document.activeElement).toBe(box());
+  // What came of a worker since is no answer to it.
+  const done: Item["what"] = { type: "worker", worker: 1, did: "done", output: true };
+  const item: Item = { id: "w", at: null, what: done };
+  await changes({ type: "add", value: { item, before: null } });
+  expect(signIn()).toBeTruthy();
   await now({ type: "working" }, true);
   expect(signIn()).toBeNull();
   await now({ type: "idle" }, false);

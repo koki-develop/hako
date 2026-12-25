@@ -24,7 +24,7 @@ import { plain } from "./markup";
 import { NOTHING_OPEN, openedOne, type Opened, partsOf } from "./past";
 import { Bubble } from "./Said";
 import { Steps } from "./Steps";
-import { lastAnswer, lastTrouble, type Talk } from "./talk";
+import { lastAnswer, lastItem, lastTrouble, type Talk } from "./talk";
 import { Trouble } from "./Trouble";
 import { workOf } from "./work";
 import { HeldUp, Working } from "./Working";
@@ -195,13 +195,13 @@ export function Conversation({
   // Another page is not as high.
   const order = [...asking.map(({ id }) => id), chosen?.page ?? 0].join();
   const parts = useMemo(() => partsOf(talk.items), [talk.items]);
-  const finishedOf = (worker: number) => talk.finished.find(({ number }) => number === worker);
+  const workerOf = (worker: number) => talk.known.find(({ number }) => number === worker);
   const goOn = () => {
     onGoOn();
     onBack();
   };
   // What came last is what the user can do something about.
-  const last = talk.state.type === "idle" ? talk.items[talk.items.length - 1]?.id : undefined;
+  const last = talk.state.type === "idle" ? lastItem(talk.items)?.id : undefined;
   return (
     <div
       className="conversation"
@@ -214,10 +214,12 @@ export function Conversation({
     >
       <div className="column" ref={column} style={{ "--covered": `${covered}px` } as CSSProperties}>
         {parts.map((part) =>
-          part.type === "item" && part.item.what.type === "finished" ? (
+          part.type === "item" &&
+          part.item.what.type === "worker" &&
+          part.item.what.did === "finished" ? (
             <Finished
               key={part.id}
-              worker={finishedOf(part.item.what.worker)}
+              worker={workerOf(part.item.what.worker)}
               onOpen={onOpenWorker}
             />
           ) : part.type === "item" ? (
@@ -375,7 +377,7 @@ const Shown = memo(function Shown({
           <Markdown text={what.text} />
         </div>
       );
-    case "finished":
+    case "worker":
       return null;
     case "cleared":
       return <p className="cleared">会話をリセットしました</p>;

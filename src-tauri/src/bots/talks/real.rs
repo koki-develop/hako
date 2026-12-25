@@ -184,7 +184,7 @@ struct Hako {
     is_writing: bool,
     is_compacting: bool,
     asking: Vec<WorkerAsks>,
-    finished: Vec<Finished>,
+    known: Vec<Known>,
     queue: Vec<Text>,
     returned: Vec<String>,
     runs: Runs,
@@ -266,7 +266,7 @@ fn hako(folder: &Folder, bot: &str, claude_code: &Path) -> Hako {
         is_writing: false,
         is_compacting: false,
         asking: Vec::new(),
-        finished: Vec::new(),
+        known: Vec::new(),
         queue: Vec::new(),
         returned: Vec::new(),
         runs: Runs::default(),
@@ -323,7 +323,7 @@ impl Hako {
         match self.told.recv_timeout(LIMIT).unwrap() {
             Told::Row(_) | Told::Gone => {}
             Told::Asking(asking) => self.asking = asking,
-            Told::Finished(finished) => self.finished = finished,
+            Told::Known(known) => self.known = known,
             Told::Opened {
                 items, compacting, ..
             } => (self.items, self.is_compacting) = (items, compacting.is_some()),
@@ -410,7 +410,7 @@ impl Hako {
                 "shorter".into()
             }
             Shown::Cleared => "---".into(),
-            Shown::Finished { worker } => format!("finished {worker}"),
+            Shown::Worker { worker, did, .. } => format!("w{worker} {did:?}"),
             other => panic!("{other:?}"),
         };
         self.items.iter().map(words).collect()
@@ -793,17 +793,50 @@ fn has_a_worker_work_and_is_told_what_it_said() {
     }
 
     // It says something to that too.
-    first.until(|hako| hako.shown().len() == 3 && hako.state == State::Idle);
+    let is_after = |last: &'static str| {
+        move |hako: &Hako| {
+            let shown = hako.shown();
+            hako.state == State::Idle && shown.ends_with(&[last.into(), "fine".into()])
+        }
+    };
+    first.until(is_after("w1 Done"));
+    let more = json!({"worker": "w1", "message": "more"});
+    first.send(&format!("use mcp__hako__message_worker {more}"));
+    first.until(|hako| hako.shown().iter().any(|it| it == "w1 Messaged"));
+    first.until(is_after("w1 Done"));
+    assert_eq!(
+        first.shown()[1..],
+        [
+            "w1 Started",
+            "fine",
+            "w1 Done",
+            "fine",
+            &format!("use mcp__hako__message_worker {more}"),
+            "w1 Messaged",
+            "fine",
+            "w1 Done",
+            "fine",
+        ]
+    );
+    // All of it is there to be read.
+    let output = |hako: &Hako, did: &str| {
+        let at = hako.shown().iter().rposition(|it| it == did).unwrap();
+        hako.talks.output(&bot, &hako.items[at].id)
+    };
+    let text = |text: &str| Some(Output::Text(text.into()));
+    assert_eq!(output(&first, "w1 Started"), text("work"));
+    assert_eq!(output(&first, "w1 Messaged"), text("more"));
+    assert_eq!(output(&first, "w1 Done"), text("fine"));
     first.say(r#"use mcp__hako__stop_worker {"worker":"w9"}"#);
     first.send(r#"use mcp__hako__stop_worker {"worker":"w1 "}"#);
-    first.until(|hako| hako.shown().last().unwrap() == "finished 1");
-    let is_done = |it: &&String| it.starts_with("finished");
+    first.until(|hako| hako.shown().iter().any(|it| it == "w1 Finished"));
+    let is_done = |it: &&String| it.ends_with("Finished");
     assert_eq!(first.shown().iter().filter(is_done).count(), 1);
-    let [finished] = &first.finished[..] else {
-        panic!("{:?}", first.finished);
+    let [known] = &first.known[..] else {
+        panic!("{:?}", first.known);
     };
-    assert_eq!((finished.number, finished.title.as_str()), (1, "題名"));
-    assert!(finished.worked > 0);
+    assert_eq!((known.number, known.title.as_str()), (1, "題名"));
+    assert!(known.worked > 0);
     first.until(|hako| hako.shown().last().unwrap() == "fine" && hako.state == State::Idle);
     let shown = first.shown();
     first.quit();

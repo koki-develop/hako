@@ -1,3 +1,5 @@
+use hako_runner::reports::{self, DONE};
+
 use super::*;
 
 const IDLE: &str = "idle";
@@ -1162,26 +1164,25 @@ fn needs_one_sign_in_for_the_bot_and_its_workers() {
 }
 
 #[test]
-fn tells_which_workers_the_bot_is_done_with_and_opens_them() {
+fn tells_what_the_workers_are_that_the_bot_ever_had_and_opens_them() {
     let (hako, hear) = running();
     let is = |stopped: bool, worked: u64| Worker {
         stopped,
         worked,
         ..first()
     };
-    let finished = |worked: u64| Finished {
+    let known = |worked: u64| Known {
         number: 1,
         worker: hako.worker(),
         title: "ログイン".into(),
         worked,
     };
     hako.happens(&hear, Event::Workers(vec![is(false, 1)]));
-    hako.settle(&hear);
-    hako.happens(&hear, Event::Workers(vec![is(true, 1)]));
-    assert_eq!(hako.told(), Told::Finished(vec![finished(1)]));
+    assert_eq!(hako.told(), Told::Known(vec![known(1)]));
     // The last of it ended.
+    hako.happens(&hear, Event::Workers(vec![is(true, 1)]));
     hako.happens(&hear, Event::Workers(vec![is(true, 2)]));
-    assert_eq!(hako.told(), Told::Finished(vec![finished(2)]));
+    assert_eq!(hako.told(), Told::Known(vec![known(2)]));
 
     hako.log("s1", &format!("{}\n", answer("a1", "直しました")));
     hako.open_worker();
@@ -1190,9 +1191,68 @@ fn tells_which_workers_the_bot_is_done_with_and_opens_them() {
     // Also when Hako starts.
     let stopped = with(&[is(true, 3)]);
     stopped.open();
-    let Told::Opened { finished, .. } = stopped.told() else {
+    let Told::Opened { known, .. } = stopped.told() else {
         panic!("not opened");
     };
-    assert_eq!(finished.len(), 1);
-    assert_eq!((finished[0].number, finished[0].worked), (1, 3));
+    assert_eq!(known.len(), 1);
+    assert_eq!((known[0].number, known[0].worked), (1, 3));
+}
+
+/// What Hako Bots tells the Bot of its worker.
+fn done(text: &str) -> String {
+    reports::write(&first(), DONE, &[], &[], text)
+}
+
+/// Claude Code does not say what it was, when the Bot was at rest.
+#[test]
+fn shows_what_a_bot_is_told_of_its_workers_when_it_gets_to_it() {
+    let (hako, hear) = running();
+    let tells = |id: &str| {
+        let (id, text) = (id.into(), done("直しました"));
+        hako.happens(&hear, Event::Said { id, text });
+    };
+    let begins = |id: &str| began(id).replace('}', r#","written_at":"9"}"#);
+    let shown = || {
+        let all = hako.talks.lock();
+        let conversation = all.talks[&hako.bot.id].conversation.as_ref();
+        let items = conversation.unwrap().items(None, PAGE).iter();
+        items
+            .map(|item| (item.id.clone(), item.at.clone()))
+            .collect::<Vec<_>>()
+    };
+    let row = |id: &str| (id.to_string(), Some("9".to_string()));
+    tells("t1");
+    assert_eq!(shown(), []);
+    // Not all of it has the Bot answer.
+    assert!(!hako.the_row().at_work);
+    // It was stopped before it got to it, and is told again.
+    hako.line(&hear, &began("t1").replace("started", "cancelled"));
+    tells("t2");
+    hako.line(&hear, &begins("t1"));
+    assert_eq!(shown(), []);
+    hako.line(&hear, &begins("t2"));
+    hako.line(&hear, &begins("t2"));
+    assert_eq!(shown(), [row("t2/0")]);
+    // Claude Code says it itself in the middle of an answer.
+    let text = done("テストも");
+    let echo = serde_json::json!({"type": "user", "uuid": "t4", "isReplay": true,
+        "timestamp": "9", "origin": {"kind": "unclassified"}, "message": {"content": text}});
+    hako.happens(
+        &hear,
+        Event::Said {
+            id: "t4".into(),
+            text,
+        },
+    );
+    hako.line(&hear, &echo.to_string());
+    hako.line(&hear, &begins("t4"));
+    assert_eq!(shown(), [row("t2/0"), row("t4/0")]);
+    // It is the answer of the Bot that is new.
+    assert!(!hako.the_row().unread);
+
+    // The next Claude Code gets none of it.
+    tells("t3");
+    hako.happens(&hear, ENDED);
+    hako.line(&hear, &begins("t3"));
+    assert_eq!(shown(), [row("t2/0"), row("t4/0")]);
 }

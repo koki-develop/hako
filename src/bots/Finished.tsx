@@ -1,8 +1,8 @@
-import type { Finished as Worker } from "./backend";
+import type { Known } from "./backend";
 import { DoneMark } from "./marks";
 import { workedFor } from "./work";
 
-type FinishedProps = { worker: Worker | undefined; onOpen: (id: string) => void };
+type FinishedProps = { worker: Known | undefined; onOpen: (id: string) => void };
 
 // Says that the Bot is done with a worker, and opens the conversation with it.
 export function Finished({ worker, onOpen }: FinishedProps) {

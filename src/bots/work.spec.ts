@@ -33,7 +33,7 @@ function work(
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       offers: 0,
       asking: [],
-      finished: [],
+      known: [],
       whole: true,
       wentOn,
     },
