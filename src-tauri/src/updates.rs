@@ -25,7 +25,7 @@ use crate::apps::uninstall;
 #[cfg(feature = "bots")]
 use crate::bots;
 use crate::dialog::{self, Choice, Dialog};
-use crate::{bundle, clipboard, launcher, switcher, tray, windows};
+use crate::{bundle, clipboard, extensions, launcher, switcher, tray, windows};
 use in_use::Signs;
 use status::{Answer, Look, Release};
 
@@ -150,6 +150,7 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
         switching: switcher::is_in_use(app),
         window_open: windows::is_any_open(app),
         uninstalling: uninstall::is_busy(app),
+        installing: extensions::install::is_busy(app),
         untouched: platform::untouched(),
         desktop_on_screen: platform::is_desktop_on_screen(),
         writing: clipboard::screen::is_writing(app),
@@ -235,13 +236,13 @@ fn tell(app: &AppHandle, answer: Answer) {
         },
         Answer::Latest => Dialog {
             title: "Hako は最新です".to_owned(),
-            message: format!("バージョン {} を使っています。", app.package_info().version),
+            message: format!("現在のバージョンは {} です。", app.package_info().version),
             accept: "OK",
             decline: None,
         },
         Answer::Failed => Dialog {
             title: "アップデートを確認できません".to_owned(),
-            message: "少し時間をおいてもう一度試してください。".to_owned(),
+            message: "しばらく待ってから再度試してください。".to_owned(),
             accept: "OK",
             decline: None,
         },
@@ -341,8 +342,8 @@ fn failed_to_update(version: &str, error: &str) -> Dialog {
 fn failed_to_open(error: &str) -> Dialog {
     log::error!("failed to open the newer Hako: {error}");
     Dialog {
-        title: "Hako を開き直せませんでした".to_owned(),
-        message: "メニューバーの Hako からもう一度「アップデート」を選んでください。".to_owned(),
+        title: "Hako を再起動できませんでした".to_owned(),
+        message: "メニューバーの Hako からもう一度「アップデート」を選択してください。".to_owned(),
         accept: "OK",
         decline: None,
     }

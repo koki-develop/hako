@@ -44,7 +44,7 @@ test.each<[string, Hit, string[]]>([
   ["an app", notes, ["開く ↵", "アクション ⌘K"]],
   ["a setting", displays, ["開く ↵"]],
   ["what is done at once", log, ["実行 ↵"]],
-  ["what lacks a permission", { ...displays, lacksPermission: true }, ["許可を設定 ↵"]],
+  ["what lacks a permission", { ...displays, lacksPermission: true }, ["権限を設定 ↵"]],
 ])("shows the keys of %s", async (_, hit, shown) => {
   rust.answer = () => [hit];
   await start();

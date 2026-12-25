@@ -136,7 +136,14 @@ pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload) {
         PageLoadEvent::Started => Step::Loading,
         PageLoadEvent::Finished => Step::Loaded,
     };
-    reached(webview.app_handle(), step);
+    let app = webview.app_handle();
+    reached(app, step);
+    if step == Step::Loading
+        && readiness(app).needs_page_running()
+        && let Err(error) = windows::keep_running(webview)
+    {
+        log::error!("failed to keep the launcher's page running: {error}");
+    }
 }
 
 /// The page asked for the items.
@@ -225,7 +232,9 @@ fn ask_to_turn(app: &AppHandle, turn: Turn) {
     match turn.to {
         Screen::Items => clipboard::screen::turn_away(app),
         Screen::Clipboard => clipboard::screen::turn_to(app, turn.round),
-        Screen::Uninstall | Screen::Extension => clipboard::screen::turn_away(app),
+        Screen::Uninstall | Screen::Extension | Screen::UninstallExtension => {
+            clipboard::screen::turn_away(app);
+        }
     }
     extensions::turned(app, turn.to, turn.round);
     if turn.to != Screen::Uninstall {
@@ -584,7 +593,7 @@ pub fn launcher_drawn(app: AppHandle) {
 /// Hides the panel the page drew in out of sight, and shows the launcher
 /// when it was asked to show meanwhile. Then the notice is made, which would have
 /// kept the launcher waiting. Once: after the page drew, or after the wait for it
-/// ran out, whichever comes first.
+/// ran out, whichever comes first. Either way the page needs no keeping any more.
 fn drawn(app: &AppHandle, by_the_page: bool) {
     let Some(wanted) = readiness(app).drawn() else {
         return;
@@ -608,6 +617,9 @@ fn drawn(app: &AppHandle, by_the_page: bool) {
     }
     toast::make(app);
     clipboard::over::make_later(app);
+    if let Err(error) = windows::let_go(&window(app)) {
+        log::error!("failed to let the launcher's page go: {error}");
+    }
 }
 
 /// Hides the launcher when the webview asks, which it does on Escape.

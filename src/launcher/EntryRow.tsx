@@ -35,7 +35,7 @@ function Item({ hit, selected }: { hit: Hit; selected: boolean }) {
         <>
           {/* Drawn as nothing, and read as the space between the two. */}{" "}
           <span className="hit-lacks">
-            許可が必要
+            権限が必要
             <svg viewBox="0 0 8 12" aria-hidden="true">
               <path d="M2 2l4 4-4 4" />
             </svg>

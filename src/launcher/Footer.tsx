@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-import { ENTER, OPEN_ACTIONS } from "./keys";
-import { ShortcutKey } from "./ShortcutKey";
+import { ShortcutKey } from "../ShortcutKey";
+import { ENTER } from "../shortcuts";
+import { OPEN_ACTIONS } from "./keys";
 
 import "./footer.css";
 

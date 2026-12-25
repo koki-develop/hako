@@ -8,7 +8,6 @@ Read the `AGENTS.md` of a folder before changing anything in it: not every agent
 
 - `src-tauri/`: the Rust code, the database, the record, the licenses. `src-tauri/AGENTS.md`, for the icon `src-tauri/icons/AGENTS.md`, for signing `src-tauri/signing/AGENTS.md` and for the casks `src-tauri/casks/AGENTS.md`
 - `src/`: the pages. `src/AGENTS.md`
-- `extensions/`: extensions for Hako, a folder each, with its spec beside the folder and not in it: the folder is what a user adds
 - `checks/`: Swift tests that drive the built app on a Mac. `checks/AGENTS.md`
 - `.github/`: CI, signing and releases, with the steps for a release that failed. `.github/AGENTS.md`
 
@@ -16,7 +15,7 @@ Read the `AGENTS.md` of a folder before changing anything in it: not every agent
 
 - The launcher takes the keyboard without bringing Hako to the front, and hiding it gives the keyboard back to the app that had it.
 - A window shows once its page has drawn what it has to show, and the launcher never shows the text it was hidden with. When a page never draws, each window has its own way: one shows after some seconds, another never. The launcher waits for its page to be ready, and for each source of items that does not say otherwise (`is_waited_for`), however long that takes: one that never gets ready keeps it from ever showing.
-- The text Hako shows is short, plain Japanese, in the pages, the menu and the dialogs. Do not add sentences that explain, and put a 「、」 only where the sentence needs it.
+- The text Hako shows, in the pages, the menu and the dialogs, is short Japanese in the words of `src/AGENTS.md`. Read them before you write or change any.
 - Neither the record nor `hako.db` holds what the user typed or the content they work with. The clipboard history holds what was copied, passwords too, so it is encrypted.
 - What a new feature can do is found in the launcher too. Quitting Hako and starting it at login are not.
 - No fallback, setting or option that nobody asked for.
@@ -47,7 +46,7 @@ CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo clippy --target 
 ## Commits and pull requests
 
 - Run `mise trust && mise bootstrap` in a new clone before the first commit (`npm i -g @jdxcode/mise` where there is no mise). It installs the tools, the dependencies and the git hooks. The hooks lint for macOS too, so add its target first (see Commands), and without the hooks git commits unchecked and says nothing.
-- Never go around the hooks (`lefthook.yml`). Where mise is not activated in the shell, go through it: `mise exec -- git commit …`, `mise exec -- git push …`.
+- Never go around the hooks (`lefthook.yml`). Where mise is not activated in the shell, go through it: `mise exec -- git commit …`, `mise exec -- git push …`, and `mise exec -- rustup target add …`, which otherwise adds to another Rust.
 - Commits and the titles of pull requests follow Conventional Commits. The title becomes the commit on main, which release-please makes the version and `CHANGELOG.md` from: do not edit either by hand.
 - The repository is public. Put no number or link of a private tracker in the code, a commit, the name of a branch or a pull request.
 - Open a pull request as a draft, and mark it ready once its review is done and the commands above pass, or sooner when the work needs what only all of CI shows. CI checks a draft on Linux alone, where no Rust test runs: one that changes Rust passes `check-rust.yml` before it is ready (`.github/AGENTS.md`).

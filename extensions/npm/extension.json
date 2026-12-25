@@ -1,6 +1,0 @@
-{
-  "name": "npm",
-  "title": "npm パッケージを検索",
-  "icon": "icon.svg",
-  "run": "search.sh"
-}
