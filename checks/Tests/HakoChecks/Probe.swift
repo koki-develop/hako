@@ -518,7 +518,8 @@ private func turnAiOn(_ hako: Hako) async throws {
     try await AiWindow.waitClosed(hako, "the question is gone")
     try await waitBot("Hako", hako)
     try await waitBot(botName, hako)
-    try await waitText(saidBefore, hako, "the conversation from before is there")
+    try await openHako(hako)
+    try await keepPicture("on")
     try await closeBots(hako)
     try await WayIn.menuBar.open(hako)
     try await waitSwitch(on: true, hako)
@@ -527,14 +528,32 @@ private func turnAiOn(_ hako: Hako) async throws {
     say("ok: the Bots and the conversation are there once the AI features are on")
 }
 
+/// The one that was open last is open first, which is the second Bot.
+private func openHako(_ hako: Hako) async throws {
+    try await waitBot("Hako", hako)
+    let row = try BotsWindow.buttonFrame(starting: "Hako", in: hako)
+    try await Pointer.click(at: CGPoint(x: row.midX, y: row.midY))
+    try await Pointer.park()
+    try await waitText(saidBefore, hako, "the conversation from before is there")
+}
+
+/// The workflow shows it.
+private func keepPicture(_ name: String) async throws {
+    try await pause(.seconds(1), while: "the window settles")
+    try FileManager.default.createDirectory(
+        atPath: evidenceFolder, withIntermediateDirectories: true)
+    try run("/usr/sbin/screencapture", ["-x", "\(evidenceFolder)/\(name).png"])
+}
+
 /// The conversation from before goes on. Claude Code is downloaded first.
 private func checkBotAnswers(_ hako: Hako) async throws {
     try await openBots(hako)
-    try await waitText(saidBefore, hako, "the conversation from before is open")
+    try await openHako(hako)
     try await Keyboard.type("how are you")
     try await Keyboard.press(.enter)
     try await waitText(
         "Fine, thanks.", hako, "the Bot answers", timeout: .seconds(120))
+    try await keepPicture("answered")
     try await closeBots(hako)
     say("ok: the Bot from before answers")
 }
