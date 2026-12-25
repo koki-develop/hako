@@ -1,6 +1,6 @@
-import { inWords } from "../hotkey";
-import { Spoken } from "../Spoken";
-import { shownKeys, type Shortcut } from "./keys";
+import { inWords } from "./hotkey";
+import { shownKeys, type Shortcut } from "./shortcuts";
+import { Spoken } from "./Spoken";
 
 // The key that does something, beside what it does. It is shown in the signs of macOS and
 // read in words.

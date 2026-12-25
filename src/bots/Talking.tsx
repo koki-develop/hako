@@ -84,7 +84,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           key={`${who.id}-to`}
           ref={box}
           name={who.name}
-          hint={isRevised ? "修正してほしいことを入力" : null}
+          hint={isRevised ? "修正内容を入力" : null}
           draft={drafts[who.id] ?? NOTHING}
           onDraft={(draft, took) => {
             // It also empties itself, once what was in it is sent.

@@ -7,11 +7,11 @@ export function Steps({ at, all }: { at: number; all: number }) {
     <div
       className="steps"
       role="progressbar"
-      aria-label="進み具合"
+      aria-label="進行状況"
       aria-valuemin={0}
       aria-valuemax={all}
       aria-valuenow={now}
-      aria-valuetext={`${all}つ中${now}つ目`}
+      aria-valuetext={`ステップ ${now} / ${all}`}
     >
       {Array.from({ length: all }, (_, part) => (
         <i key={part} data-is={part < at ? "done" : part === at ? "now" : "left"} />

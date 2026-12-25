@@ -5,7 +5,7 @@ use super::conversation::question::About;
 pub fn sentence(about: &About) -> String {
     match about {
         About::Run => "このコマンドの実行を許可しますか？".into(),
-        About::Edit => "このファイルの書き換えを許可しますか？".into(),
+        About::Edit => "このファイルの編集を許可しますか？".into(),
         About::Plan => "この計画で進めますか？".into(),
         About::Use(tool) => format!("{}の使用を許可しますか？", named(tool)),
         About::Ask(question) => question.clone(),
@@ -16,7 +16,7 @@ pub fn sentence(about: &About) -> String {
 pub fn wish(about: &About) -> String {
     let what = match about {
         About::Run => "コマンドの実行の許可".into(),
-        About::Edit => "ファイルの書き換えの許可".into(),
+        About::Edit => "ファイルの編集の許可".into(),
         About::Plan => "計画の確認".into(),
         About::Use(tool) => format!("{}の使用の許可", named(tool)),
         About::Ask(_) => "質問への回答".into(),
@@ -43,7 +43,7 @@ mod tests {
         let uses = |tool: &str| About::Use(tool.into());
         for (about, expected) in [
             (About::Run, "このコマンドの実行を許可しますか？"),
-            (About::Edit, "このファイルの書き換えを許可しますか？"),
+            (About::Edit, "このファイルの編集を許可しますか？"),
             (About::Plan, "この計画で進めますか？"),
             (uses("WebFetch"), "WebFetch の使用を許可しますか？"),
             (uses("検索"), "検索の使用を許可しますか？"),
@@ -59,7 +59,7 @@ mod tests {
             (About::Run, "のワーカーがコマンドの実行の許可を求めています"),
             (
                 About::Edit,
-                "のワーカーがファイルの書き換えの許可を求めています",
+                "のワーカーがファイルの編集の許可を求めています",
             ),
             (About::Plan, "のワーカーが計画の確認を求めています"),
             (

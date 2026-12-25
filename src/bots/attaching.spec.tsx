@@ -372,7 +372,7 @@ test("keeps in the draft what was there only once the user went to another Bot",
   inData = value;
   await write("これ");
   await paste("image.png");
-  fireEvent.click(screen.getByRole("button", { name: /ghasec/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
   await settle();
   give(image("1"));
   await settle();

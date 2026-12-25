@@ -52,6 +52,13 @@ impl Readiness {
         self.stage == Stage::Ready
     }
 
+    /// Whether a page that begins to load is to be kept running although nobody sees it:
+    /// until it has drawn. Tauri loads a page anew when its process has ended, also while
+    /// it draws, and a page that has drawn is let go for good.
+    pub fn needs_page_running(&self) -> bool {
+        self.stage != Stage::Ready
+    }
+
     /// A request to show the launcher: at once when it is ready, otherwise
     /// kept, however many times it comes, as nothing is on the screen to hide.
     pub fn show(&mut self, screen: Screen) -> Show {
@@ -172,6 +179,17 @@ mod tests {
         assert!(!readiness.page_ready());
         assert_eq!(readiness.drawn(), Some(None));
         assert!(!readiness.page_ready());
+    }
+
+    #[test]
+    fn needs_a_page_running_until_it_has_drawn() {
+        let mut readiness = Readiness::default();
+        assert!(readiness.needs_page_running());
+        assert!(readiness.page_ready());
+        assert!(readiness.needs_page_running());
+        assert_eq!(readiness.drawn(), Some(None));
+        // One that loads anew then would never be let go.
+        assert!(!readiness.needs_page_running());
     }
 
     #[test]

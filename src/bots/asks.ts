@@ -38,7 +38,7 @@ export function decided(what: What): Decided | null {
     }
     case "edit":
     case "write": {
-      const words = [{ code: fileName(tool.path) }, { text: "の書き換えを拒否しました" }];
+      const words = [{ code: fileName(tool.path) }, { text: "の編集を拒否しました" }];
       return { words, more: null };
     }
     default:
