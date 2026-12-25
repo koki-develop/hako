@@ -86,12 +86,15 @@ public enum Permission: String, CaseIterable, Sendable {
     private static func startReaderAnew() throws {
         let limit = 10.0
         let start = Date.now
-        try run("/usr/bin/sudo", ["/usr/bin/pkill", "-9", "-u", "0", "-x", "tccd"])
+        // It fails when none runs, and macOS starts one when it is asked.
+        _ = try? run("/usr/bin/sudo", ["/usr/bin/pkill", "-9", "-u", "0", "-x", "tccd"])
         while try !isCounted() {
             guard Date.now.timeIntervalSince(start) < limit else {
-                throw CheckFailure(
+                let failure =
                     "macOS counts no permission, not even \(limit) seconds after tccd was started anew"
-                )
+                // What tidies up after a check lets it pass, and the next checks fail of it.
+                say(failure)
+                throw CheckFailure(failure)
             }
             Thread.sleep(forTimeInterval: 0.1)
         }

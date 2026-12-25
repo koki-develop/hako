@@ -32,19 +32,20 @@ extension Film where Shot == Still {
     /// Keeps no more frames once those of the window as it is now have come. A Mac that
     /// is busy hands them over seconds after the screen showed them, and a film that
     /// ends before that lacks the window, or ends with one that is not whole yet. When
-    /// they never come, it ends all the same, for the verdict to say so.
+    /// they never come, it says no: the film has not what there is to judge.
     public func end(showing window: CGRect) async throws {
         if hasEnded { return }
         let settled = ShowLook.measure(try await Self.asItIs(), in: window)
         let asked = Frame.now()
         let limit = 10.0
-        while !ShowLook.hasCaughtUp(
-            shots.last.map { ShowLook.measure($0, in: window) }, with: settled, since: asked,
-            now: Frame.now())
-        {
-            if Frame.now() - asked >= limit {
-                say("the film has not come to the window as it is after \(limit) seconds")
-                break
+        while true {
+            let last = shots.last.map { ShowLook.measure($0, in: window) }
+            if ShowLook.hasCaughtUp(last, with: settled, since: asked, now: Frame.now()) { break }
+            guard Frame.now() - asked < limit else {
+                throw CheckFailure(
+                    "the film has not come to the window as it is after \(limit) seconds:"
+                        + " its last frame is \(last.map(\.description) ?? "none"),"
+                        + " and the window is \(settled)\n\(last?.picture.sketch ?? "")")
             }
             try await pause(.milliseconds(50), while: "the film comes to the window as it is")
         }
