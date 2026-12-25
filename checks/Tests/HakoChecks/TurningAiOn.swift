@@ -35,7 +35,9 @@ extension Checks {
                 try await SettingsWindow.pressAiFeatures(in: hako)
                 try await waitSwitch(on: false, hako)
                 try await BotsWindow.waitClosed(hako, "the window of the Bots closes")
-                try await waitNothingRuns(hako)
+                try await holds("Hako gets no more of it", in: hako, for: .seconds(5)) {
+                    try !AiFeatures.isClaudeCodeOnItsWay() && AiFeatures.processes().isEmpty
+                }
             }
         }
 
@@ -123,7 +125,7 @@ private func pressSwitch(_ hako: Hako) async throws {
     }
 }
 
-private func waitSwitch(on: Bool, _ hako: Hako) async throws {
+func waitSwitch(on: Bool, _ hako: Hako) async throws {
     try await wait(
         for: "the switch is \(on ? "on" : "off")", in: hako,
         seen: "\(String(describing: SettingsWindow.aiFeatures(in: hako)))"

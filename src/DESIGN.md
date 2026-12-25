@@ -25,7 +25,7 @@ Older parts differ here and there: take a part, a size or a shade from your own 
 ## Colour and depth
 
 - Every window is near white in light and near black in dark, and none is light in one part and dark in another. Choose each shade for light and for dark apart, and look at both.
-- Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter, such as a button that cannot be pressed yet or a feature that lacks a permission.
+- Text reads at 4.5:1, quiet text (`--quiet`) too, on glass over any desktop and on a selected row. Only what cannot be used now may be fainter, such as a button that cannot be pressed yet or a feature that lacks a permission or is not turned on.
 - The font is that of macOS, and bold is 600, in an `h1` too.
 - Red is for the name or button of what deletes or forces, before anyone presses it, for what failed, and for the lines a change removed. A sentence is red as a whole or not at all. The × of a row stays grey. The logo has a red of its own. Colour never says a thing alone.
 - At most one button of a group is filled and strong. The others are faint.

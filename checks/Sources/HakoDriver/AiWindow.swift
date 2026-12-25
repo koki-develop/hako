@@ -38,4 +38,10 @@ public enum AiFeatures {
         let copies = try Remembered.folder().appending(path: "claude-code")
         return FileManager.default.fileExists(atPath: copies.path)
     }
+
+    /// Whether it is being downloaded, or was until just now.
+    public static func isClaudeCodeOnItsWay() throws -> Bool {
+        let new = try Remembered.folder().appending(path: "claude-code/new")
+        return FileManager.default.fileExists(atPath: new.path)
+    }
 }

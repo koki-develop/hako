@@ -74,8 +74,8 @@ const STOPPED: &str = "nobody wants it any more";
 /// from several threads at once, one gets it and the others wait.
 ///
 /// `data` is Hako's data folder. `got` is told how much of a download is there, and how
-/// much there will be, in bytes. It fails soon after `goes_on` says no, and starts nothing
-/// that it got then, also not to ask for its version.
+/// much there will be, in bytes. It fails soon after `goes_on` says no. What it
+/// starts itself, to ask for the version, is over in a moment.
 pub fn executable(
     data: &Path,
     got: &dyn Fn(u64, u64),

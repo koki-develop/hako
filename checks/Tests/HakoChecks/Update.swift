@@ -109,7 +109,11 @@ extension Checks {
         /// are on.
         @Test("nothing of the Bots runs after an update until the user turned them on")
         func leavesNoBotRunning() async throws {
-            let server = try ModelServer(saying: "Fine, thanks.")
+            let asked = FileManager.default.temporaryDirectory.appending(path: "asked-\(UUID())")
+            let input = #"{"command":"touch \#(asked.path)","description":"Make a file"}"#
+            let server = try ModelServer(
+                saying: "Fine, thanks.",
+                uses: [.init(when: "make a file", tool: "Bash", input: input)])
             try await server.start()
             defer { server.stop() }
             var talked: TalkedBefore?
@@ -123,11 +127,11 @@ extension Checks {
                     for: "Hako listens for Option+Space", in: hako,
                     lines: "registered the global hotkeys")
                 try await openBots(hako)
-                try await Keyboard.type("hello")
+                try await Keyboard.type("make a file")
                 try await Keyboard.press(.enter)
-                // Claude Code is downloaded first.
+                // Claude Code is downloaded first. It runs, and waits for the answer.
                 try await waitText(
-                    "Fine, thanks.", hako, "the Bot answers", timeout: .seconds(100))
+                    "このコマンドの実行を許可しますか？", hako, "the Bot asks", timeout: .seconds(100))
                 try check(!(try AiFeatures.processes().isEmpty), "Claude Code does not run")
                 try BotsWindow.close(hako)
                 try AiFeatures.forget()
@@ -137,6 +141,8 @@ extension Checks {
                     for: "the new Hako listens for Option+Space", in: hako,
                     lines: "registered the global hotkeys", count: 2)
                 try await waitNothingRuns(hako)
+                try check(
+                    !FileManager.default.fileExists(atPath: asked.path), "the command ran")
                 try await holds("nothing starts by itself", in: hako, for: .seconds(10)) {
                     try AiFeatures.processes().isEmpty
                 }
