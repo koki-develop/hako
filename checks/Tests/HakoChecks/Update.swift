@@ -451,6 +451,8 @@ private func chooseInLauncher(_ name: String, typing typed: String? = nil, _ hak
     async throws
 {
     let typed = typed ?? name
+    try await Record.wait(
+        for: "Hako listens for Option+Space", in: hako, lines: "registered the global hotkeys")
     try await Keyboard.optionSpace()
     try await Launcher.waitShown(hako, "Option+Space shows the launcher")
     try await Keyboard.paste(typed, into: hako)

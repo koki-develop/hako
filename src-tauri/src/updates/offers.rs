@@ -258,7 +258,8 @@ mod tests {
 
     #[test]
     fn is_found_before_the_updates_of_the_mac() {
-        for query in ["アップデート", "あっぷでーと", "ｱｯﾌﾟﾃﾞｰﾄ"] {
+        for query in ["アップデート", "あっぷでーと", "ｱｯﾌﾟﾃﾞｰﾄ", "あっぷ"]
+        {
             assert_eq!(
                 found(None, query),
                 [
@@ -268,6 +269,12 @@ mod tests {
                 ],
                 "{query}"
             );
+        }
+    }
+
+    #[test]
+    fn puts_the_update_there_is_before_looking_for_one() {
+        for query in ["アップデート", "あっぷでーと"] {
             assert_eq!(
                 found(NEWER, query)[..3],
                 [
@@ -303,29 +310,26 @@ mod tests {
 
     #[test]
     fn comes_after_an_app_whose_name_is_being_typed() {
-        for app in [
-            "Calendar",
-            "Google Chrome",
-            "Slack",
-            "Safari",
-            "Notion",
-            "Docker",
+        for (app, typed) in [
+            ("カレンダー", "Calendar"),
+            ("Google Chrome", "Google Chrome"),
+            ("Google Chrome", "Chrome"),
+            ("Slack", "Slack"),
+            ("Safari", "Safari"),
+            ("Notion", "Notion"),
+            ("Docker", "Docker"),
         ] {
-            for typed in 2..=app.len() {
-                let query = &app[..typed];
+            for letters in 2..=typed.len() {
+                let query = &typed[..letters];
                 let found = found(NEWER, query);
                 let place = |name: &str| found.iter().position(|item| item == name);
-                let name = if app == "Calendar" {
-                    "カレンダー"
-                } else {
-                    app
-                };
+                assert!(place(app).is_some(), "{query}");
                 for ours in ["アップデートを確認", "アップデート（v0.22.0）"] {
-                    if let Some(ours) = place(ours) {
-                        assert!(place(name) < Some(ours), "{query}: {found:?}");
-                    }
+                    assert!(
+                        place(ours).is_none_or(|ours| place(app) < Some(ours)),
+                        "{query}: {found:?}"
+                    );
                 }
-                assert!(place(name).is_some(), "{query}");
             }
         }
     }
