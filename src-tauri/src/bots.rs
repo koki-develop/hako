@@ -15,6 +15,7 @@ pub mod holdup;
 mod instructions;
 pub mod login_shell;
 mod markdown;
+mod memories;
 mod news;
 mod notices;
 pub mod picture;

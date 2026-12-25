@@ -124,7 +124,8 @@ aside {
 }
 
 /* Makes another one. */
-.new {
+.new,
+.close {
   position: absolute;
   top: 12px;
   right: 16px;
@@ -140,7 +141,8 @@ aside {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
-.new svg {
+.new svg,
+.close svg {
   width: 16px;
   height: 16px;
 }
@@ -1789,14 +1791,168 @@ main[data-empty="true"] .composer::before {
   content: none;
 }
 
-/* Where a Bot is made, in the place of the box to write in. */
-.make {
+/* What the user gives a Bot. */
+.bot-form {
+  position: relative;
+  padding: 20px 20px 70px;
+}
+
+/* Where one is made, it is in the place of the box to write in. */
+main > .bot-form {
   position: absolute;
   top: calc(50% - 35px);
   left: 50%;
   width: min(720px, 100% - 40px);
-  padding: 20px 20px 70px;
   transform: translate(-50%, -50%);
+}
+
+/* What a Bot is, in the place of the conversation. */
+.setup {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 44px 20px 40px;
+  scrollbar-width: thin;
+  overflow-y: auto;
+}
+
+.setup > :not(.close) {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* It scrolls along, as what is below would show through it. */
+.close {
+  top: 14px;
+  right: 18px;
+}
+
+.setup > .memories {
+  outline: 0;
+  box-sizing: border-box;
+  margin-top: 34px;
+  padding: 0 20px;
+}
+
+.memories h2 {
+  margin: 0 0 6px;
+  padding: 0 10px;
+  color: var(--quiet);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.memories > p {
+  margin: 8px 10px 0;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.memories > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memories > ul > li {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+/* What is lit goes from line to line, and as far as they do. */
+.memories .head {
+  position: relative;
+}
+
+.memories .head:is(:hover, :has(:focus-visible)) {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.memory {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 42px 0 10px;
+}
+
+/* Below it, the line would cover it. */
+.memory:focus-visible {
+  outline-offset: -2px;
+}
+
+.memory > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--quiet);
+  transform: rotate(-90deg);
+}
+
+.memory[aria-expanded="true"] > svg {
+  margin-top: 16px;
+  transform: none;
+}
+
+.memory > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* All of it, with the rest beside its first line. */
+.memory[aria-expanded="true"] {
+  align-items: flex-start;
+}
+
+.memory[aria-expanded="true"] > span {
+  padding: 10px 0;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.memory > time {
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.forget {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+  color: var(--quiet);
+}
+
+/* There for VoiceOver. */
+.head:not(:hover, :has(:focus-visible)) > .forget {
+  opacity: 0;
+}
+
+.forget:hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--ink);
+}
+
+.forget > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.memories .answer {
+  margin: 0 10px 14px 32px;
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+  font-size: 14px;
+  line-height: 1.75;
+  user-select: text;
 }
 
 .named {
@@ -1852,6 +2008,10 @@ main[data-empty="true"] .composer::before {
   margin-top: 14px;
   overflow-y: auto;
   cursor: text;
+}
+
+.setup .task {
+  min-height: 54px;
 }
 
 .do {

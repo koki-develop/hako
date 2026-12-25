@@ -62,6 +62,25 @@ export function remarkText() {
   return (tree: Root) => within(tree);
 }
 
+// Has each line of the text on a line of its own.
+export function remarkLines() {
+  return (tree: Root) => apart(tree);
+}
+
+function apart(node: Nodes) {
+  if (!("children" in node)) return;
+  const children = (node.children as Nodes[]).flatMap((child): Nodes[] => {
+    if (child.type !== "text") return [child];
+    const lines = child.value.split("\n");
+    return lines.flatMap((value, at): Nodes[] => {
+      const line: Nodes = { type: "text", value };
+      return at === 0 ? [line] : [{ type: "break" }, line];
+    });
+  });
+  children.forEach(apart);
+  (node as { children: Nodes[] }).children = children;
+}
+
 function within(node: Nodes) {
   if (!("children" in node) || node.type === "link" || node.type === "linkReference") return;
   const children = (node.children as Nodes[]).flatMap((child): Nodes[] => {
