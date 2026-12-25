@@ -204,6 +204,14 @@ fn read_one(
         (reading.process.take(), reading.newest != Some(found.count))
     };
     let status = process.and_then(|mut process| process.wait().ok());
+    log::info!(
+        "probe: read {} -> {:?} stopped {stopped} {status:?} {} forms in {} ms, notes {:?}",
+        found.count,
+        received.end,
+        received.contents.len(),
+        started.elapsed().as_millis(),
+        received.notes
+    );
     if let Some((level, trouble)) = trouble(&received, status, stopped, started.elapsed()) {
         log::log!(level, "{trouble}");
     }
