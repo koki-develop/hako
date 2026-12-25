@@ -238,7 +238,8 @@ private func asksFirst(_ hako: Hako, _ file: URL) async throws {
 private func talksToWorker(_ hako: Hako) async throws {
     try await click(try await waitButton("Hakoのワーカーを表示", hako))
     try await waitText("ワーカーはありません", hako, "it says that there are no workers")
-    // The press left the keyboard in the box.
+    // The press left the keyboard in the box, and so does one on what is no button.
+    try await click(try BotsWindow.textFrame("ワーカーはありません", in: hako))
     try await Keyboard.type("ask a worker")
     try await Keyboard.press(.enter)
     let bot = try BotsWindow.buttonFrame(starting: "Hako", in: hako)

@@ -116,6 +116,7 @@ pub fn run() {
     let extensions = extensions::Extensions::default();
     let listed = (apps.clone(), system_settings.clone(), extensions.clone());
     let drawn = Arc::clone(&icons);
+    let offers = updates::Offers::new();
     // What was used is remembered in memory from the start, and kept once the
     // database is open, in setup.
     let usage = Arc::new(usage::Usage::default());
@@ -137,6 +138,7 @@ pub fn run() {
                 Box::new(apps),
                 Box::new(system_settings),
                 Box::new(commands::Commands::new()),
+                Box::new(offers.clone()),
                 Box::new(window_management::Actions::new()),
                 Box::new(extensions),
             ],
@@ -150,6 +152,7 @@ pub fn run() {
         .manage(extensions::State::default())
         .manage(hotkey::State::new())
         .manage(launcher::State::new())
+        .manage(offers)
         .manage(permissions::AfterClosing::default())
         .manage(permissions::Needed::default())
         .manage(permissions::steps::State::default())

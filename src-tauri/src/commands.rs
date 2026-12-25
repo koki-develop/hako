@@ -1,5 +1,5 @@
 //! What Hako itself can do from the launcher, as the source of items of kind
-//! `command`. They are found by typing: with nothing typed, only the ones used
+//! `command`, besides updating (`updates/offers.rs`). They are found by typing: with nothing typed, only the ones used
 //! lately are listed.
 
 use std::sync::Arc;
@@ -20,7 +20,7 @@ pub const CLIPBOARD_HISTORY: &str = "clipboard-history";
 pub const SWITCH_WINDOWS: &str = "switch-windows";
 
 /// Where each of them is, which the launcher shows after its name.
-const PLACE: &str = "Hako";
+pub const PLACE: &str = "Hako";
 
 /// A thing Hako can do. One is added to [`COMMANDS`].
 struct Command {

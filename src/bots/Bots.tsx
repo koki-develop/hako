@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { droppedFiles } from "./backend";
 import type { Box } from "./Composer";
+import { useKeepKeyboard } from "./keyboard";
 import { Make } from "./Make";
 import { loaded } from "./parts";
 import { Setup } from "./Setup";
@@ -19,6 +20,7 @@ export function Bots() {
   const who = whoIs(rows, open);
   const asked = useQuestion(talk);
   const box = useRef<Box>(null);
+  useKeepKeyboard();
 
   // Before who the conversation is with, as the user can go to another one before what
   // they attached is there.
