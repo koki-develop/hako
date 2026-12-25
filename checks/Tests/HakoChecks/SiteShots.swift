@@ -490,6 +490,56 @@ extension Checks {
             _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
         }
 
+        /// The history on each ground that the page may get.
+        @Test(arguments: [MacLook.Mode.light, .dark]) func grounds(_ mode: MacLook.Mode)
+            async throws
+        {
+            try speakJapanese()
+            try hideDock()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            let trip = try Trip()
+            defer { try? FileManager.default.removeItem(at: trip.folder) }
+            try Permission.control.give()
+            defer { try? Permission.control.forget() }
+            try await withHako(
+                japanese + ["--login"], look: MacLook(mode, .white), start: .opened
+            ) { hako in
+                try await Record.wait(
+                    for: "Hako listens for its hotkeys", in: hako,
+                    lines: "registered the global hotkeys")
+                for text in ["軽食、水 2リットル、雨具", "https://www.nps.gov/yose/"] {
+                    try await copy(text)
+                }
+                try await copy { [trip.map as NSURL] }
+                try await copy("Happy Isles Loop Road")
+                try await copy("5.4マイル")
+                try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
+                try await copy("滝の手前で雨具を着る")
+                let part = CGRect(x: 245, y: 150, width: 950, height: 620)
+                let light = [
+                    0x3E5A50, 0xDDE4E8, 0x41566B, 0xE9ECEE, 0xC9D8CF, 0xB9C7D3, 0x5B6B62, 0xD5DBD3,
+                ]
+                let dark = [
+                    0x22332C, 0x262C31, 0x243140, 0x2A2D30, 0x2B3A33, 0x2C3843, 0x303A35, 0x2F332E,
+                ]
+                for color in mode == .light ? light : dark {
+                    try ground(color)
+                    try await pause(.seconds(2))
+                    try await Pointer.park()
+                    try await pressHistory()
+                    try await Launcher.waitShown(hako, "the history shows")
+                    try await Keyboard.press(.down)
+                    try await pause(.milliseconds(1500))
+                    try shot("g-\(String(color, radix: 16))-\(mode.rawValue)", part, as: "png")
+                    try await Keyboard.press(.escape)
+                    try await pause(.milliseconds(500))
+                    try await Keyboard.press(.escape)
+                    try await pause(.milliseconds(500))
+                }
+            }
+        }
+
         /// The halves on a small screen, with the photo as wide as its window.
         @Test(arguments: [MacLook.Mode.light, .dark]) func filled(_ mode: MacLook.Mode) async throws
         {
