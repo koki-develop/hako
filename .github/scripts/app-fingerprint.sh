@@ -39,6 +39,7 @@ files="$(git ls-files --stage -- . "${without_documents[@]}" \
   ':(exclude).github/workflows/ci.yml' \
   ':(exclude).github/workflows/daily.yml' \
   ':(exclude).github/workflows/delete-stale-branches.yml' \
+  ':(exclude).github/workflows/pages.yml' \
   ':(exclude).github/workflows/release.yml' \
   ':(exclude).github/workflows/stop-older-ci.yml')"
 git hash-object --stdin <<<"$files"
