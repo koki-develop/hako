@@ -1,0 +1,19 @@
+# Throwaway, for this branch alone: how WebKit draws a mask over text.
+name: Trial
+permissions: {}
+on:
+  push:
+    branches: [claude/project-thread-w3ns6v]
+    paths: [trial/**]
+jobs:
+  trial:
+    permissions: {}
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: git clone --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" hako
+      - run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false || true
+          gunzip trial/*.gz
+          swiftc -swift-version 5 trial/trial.swift -o /tmp/trial && /tmp/trial
+        working-directory: hako
