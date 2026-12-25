@@ -2,7 +2,8 @@
 //! the extension. It is one of the launcher's items, and has a screen of its own there. It
 //! has a script that is started with what was typed on that screen and answers with what to
 //! show. Which extensions there are is in `listing`, what the folder of one says is read in
-//! `manifest`, the script is run in `running`, and what it answers is read in `answer`.
+//! `manifest`, the script is run in `running`, what it answers is read in `answer`, and one
+//! goes to the Trash in `uninstall`.
 //!
 //! A search is stopped once nobody waits for it: when something else is typed, when its
 //! screen is left and when Hako quits. What an action runs is not, as it could be left half
@@ -15,6 +16,7 @@ mod listing;
 mod manifest;
 mod platform;
 mod running;
+pub mod uninstall;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -35,6 +37,7 @@ pub use listing::{Extensions, serve_icon};
 use manifest::Extension;
 use platform::Stays;
 use running::{Failure, Stop};
+use uninstall::Uninstalling;
 
 /// Where the extensions are, in the home folder.
 const FOLDER: &str = ".hako/extensions";
@@ -48,6 +51,8 @@ pub struct State {
     opened: Mutex<Option<Extension>>,
     searching: Mutex<Searching>,
     acting: Acting,
+    /// The one the user is asked whether to uninstall.
+    uninstalling: Mutex<Option<Uninstalling>>,
 }
 
 /// Which search it is: the number of the turn to its screen, and the number the page gives
@@ -126,21 +131,32 @@ pub fn become_script_if_asked(arguments: impl Iterator<Item = OsString>) {
     }
 }
 
-/// The user chose the extension in the launcher, which turns to its screen. They go back
-/// from it to what they typed. Nothing shows when they have left the items since.
+/// The user chose the extension in the launcher, which turns to its screen.
 fn open(app: &AppHandle, extension: Extension) -> Outcome {
+    turn_to(app, launcher::Screen::Extension, move |app| {
+        *opened(app) = Some(extension);
+    })
+}
+
+/// Turns the launcher to a screen for one of the items, which `have` puts in place. The user
+/// goes back from it to what they typed. Nothing shows when they have left the items since.
+fn turn_to(
+    app: &AppHandle,
+    screen: launcher::Screen,
+    have: impl FnOnce(&AppHandle) + Send + 'static,
+) -> Outcome {
     let (outcome, report) = Outcome::later();
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
         if !launcher::shows(&handle, launcher::Screen::Items) {
             return report.send_nothing();
         }
-        *opened(&handle) = Some(extension);
-        launcher::show_from_items(&handle, launcher::Screen::Extension);
+        have(&handle);
+        launcher::show_from_items(&handle, screen);
         report.send(Ok(()));
     });
     if let Err(error) = asked {
-        let error = format!("failed to open an extension: {error}");
+        let error = format!("failed to turn to an extension: {error}");
         log::error!("{error}");
         return Outcome::now(Err(error));
     }
@@ -151,11 +167,14 @@ fn opened(app: &AppHandle) -> MutexGuard<'_, Option<Extension>> {
     lock(&app.state::<State>().inner().opened)
 }
 
-/// The page is to turn to a screen, as the turn `round`: that of the extension that was
-/// opened, or another.
+/// The page is to turn to a screen, as the turn `round`: one of the extension that was
+/// chosen, or another.
 pub fn turned(app: &AppHandle, to: launcher::Screen, round: u64) {
     if to != launcher::Screen::Extension {
         *opened(app) = None;
+    }
+    if to != launcher::Screen::UninstallExtension {
+        uninstall::turn_away(app);
     }
     next_search(app, (round, 0));
 }

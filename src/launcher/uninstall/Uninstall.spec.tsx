@@ -421,6 +421,17 @@ test("offers no way to call it off once the files go", async () => {
   expect(buttons()).toEqual(["ゴミ箱に入れる"]);
 });
 
+test("has VoiceOver say how far it is each time that changes", async () => {
+  await open();
+  expect(callsOf("announce")).toEqual([]);
+  await changeTo({ stage: "quitting" });
+  await changeTo({ stage: "asking" });
+  expect(callsOf("announce").map(({ text }) => text)).toEqual([
+    "Slack を終了しています…",
+    "Slack を終了してアンインストールしますか？",
+  ]);
+});
+
 test("offers to force an app to quit that does not", async () => {
   await open();
   await press({ key: "Enter" });

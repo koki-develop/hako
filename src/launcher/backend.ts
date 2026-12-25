@@ -56,7 +56,7 @@ export function runItem(id: string): Promise<void> {
 }
 
 // What can be done with an item besides running it.
-export type ItemAction = "quit" | "forceQuit" | "uninstall";
+export type ItemAction = "quit" | "forceQuit" | "uninstall" | "uninstallExtension";
 
 // An action, and whether the user gave Hako the permissions it needs.
 export type Offer = { action: ItemAction; permitted: boolean };
@@ -119,7 +119,7 @@ export function launcherDrawn(): Promise<void> {
 // The screen the page is to show, and the number to say back once it does. The user goes
 // `back` from it to the items when they chose it there.
 export type Turn = {
-  to: "items" | "clipboard" | "uninstall" | "extension";
+  to: "items" | "clipboard" | "uninstall" | "extension" | "uninstallExtension";
   round: number;
   back: boolean;
 };
@@ -289,6 +289,25 @@ export function leaveUninstall(): Promise<void> {
 // Rust says so when what it gives has changed.
 export function onUninstallChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("uninstall-changed", handler);
+}
+
+// The extension that the user is asked whether to uninstall.
+export type ExtensionToGo = { title: string; icon: string };
+
+// Gives null when the page is not to ask any more.
+export function readExtensionUninstall(): Promise<ExtensionToGo | null> {
+  return invoke<ExtensionToGo | null>("read_extension_uninstall");
+}
+
+// Moves the extension to the Trash and turns back to the items, or fails with the
+// extension where it was.
+export function uninstallExtension(): Promise<void> {
+  return invoke("uninstall_extension");
+}
+
+// Turns back to the items.
+export function leaveExtensionUninstall(): Promise<void> {
+  return invoke("leave_extension_uninstall");
 }
 
 // The extension whose screen the page shows.
