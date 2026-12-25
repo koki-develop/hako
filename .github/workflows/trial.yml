@@ -1,0 +1,53 @@
+# A trial, never merged: a release that leaves out the checks, without notarizing.
+name: Trial
+permissions: {}
+defaults:
+  run:
+    shell: bash
+on:
+  push:
+    branches: [claude/release-skips-checked-app-vmwoyr]
+jobs:
+  decide:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+      caches-made: ${{ steps.caches.outputs.made }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: passed
+        run: |
+          if .github/scripts/passed-before-release.sh "$RELEASE" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "passed=true" >>"$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: a4f94620c7c75463b35ebecc7037499c1458bd77
+      - id: caches
+        uses: $/.github/actions/rust-caches-made
+  verify:
+    needs: decide
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_verify.yml
+    with:
+      check-app: ${{ needs.decide.outputs.passed != 'true' }}
+      caches: ${{ needs.decide.outputs.passed != 'true' || needs.decide.outputs.caches-made != 'true' }}
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+  after:
+    needs: verify
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "what comes after verify runs"
