@@ -724,6 +724,37 @@ fn is_talked_to_again_after_its_claude_code_was_killed_at_the_first_words() {
     assert_eq!(next.shown(), ["text-2", "fine"]);
 }
 
+/// With what it reads only when it starts, also right after a `/clear`, which leaves
+/// nothing said to go on with.
+#[test]
+#[ignore = "needs Claude Code"]
+fn has_its_new_name_and_instructions_for_what_is_said_next() {
+    let (folder, questions, bots, bot, claude_code) = ready();
+    let file = bots.folder(&bot).join("CLAUDE.md");
+    fs::write(&file, "first rule").unwrap();
+    let last = || questions.lock().unwrap().last().unwrap().clone();
+    let mut hako = hako(&folder, &bot, &claude_code);
+    hako.say("いち");
+    assert!(last().contains("first rule"));
+
+    fs::write(&file, "second rule").unwrap();
+    hako.talks.rename(&bot, "新").unwrap();
+    hako.say("に回目");
+    let question = last();
+    for part in ["second rule", "いち", r#"You are \"新\""#] {
+        assert!(question.contains(part), "no {part}");
+    }
+    assert_eq!(hako.shown(), ["いち", "fine", "に回目", "fine"]);
+
+    hako.say("/clear");
+    fs::write(&file, "third rule").unwrap();
+    hako.talks.rename(&bot, "次").unwrap();
+    hako.say("よん");
+    let question = last();
+    assert!(question.contains("third rule") && question.contains("よん"));
+    assert!(!question.contains("に回目") && !question.contains("second rule"));
+}
+
 /// Which wakes it up once the worker is done.
 #[test]
 #[ignore = "needs Claude Code"]
