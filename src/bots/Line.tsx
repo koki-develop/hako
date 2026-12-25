@@ -19,16 +19,22 @@ export function useInSight(place: RefObject<Element | null>, isOpen: boolean, mo
   }, [place, isOpen, more]);
 }
 
+export function Did({ words }: { words: Words }) {
+  return (
+    <span className="did">
+      {words.map((part, at) =>
+        "code" in part ? <code key={at}>{part.code}</code> : <span key={at}>{part.text}</span>,
+      )}
+    </span>
+  );
+}
+
 // The quiet line that says what was done, and opens what is below it.
 export function Line({ words, isOpen, onToggle, children }: LineProps) {
   const inside = (
     <>
       <span className="mark">{onToggle && <Chevron />}</span>
-      <span className="did">
-        {words.map((part, at) =>
-          "code" in part ? <code key={at}>{part.code}</code> : <span key={at}>{part.text}</span>,
-        )}
-      </span>
+      <Did words={words} />
       {children}
     </>
   );

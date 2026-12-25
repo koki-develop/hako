@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { Did } from "./backend";
 import { Line, useInSight } from "./Line";
 import { Markdown } from "./Markdown";
+import { ofWorker } from "./past";
 import { useText } from "./useText";
 
 const SAYS: Partial<Record<Did, string>> = {
@@ -31,7 +32,7 @@ export function WorkerLine({ bot, id, title, did, output, onOpened }: WorkerLine
   return (
     <div className="steps of-worker" ref={place}>
       <Line
-        words={[{ text: "「" }, { text: title }, { text: `」のワーカー${says}` }]}
+        words={ofWorker(title, says)}
         isOpen={text !== null}
         onToggle={output ? toggle : undefined}
       />

@@ -1086,12 +1086,6 @@ button.line {
   transform: none;
 }
 
-.finished .title {
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .line .did {
   display: flex;
   flex: 0 1 auto;

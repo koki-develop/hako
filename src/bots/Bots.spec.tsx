@@ -2686,10 +2686,10 @@ test("a line says that the Bot is done with a worker, and opens it", async () =>
   });
   news.onmessage(finished(38_000));
   await settle();
-  expect(line()!.textContent).toBe("ログインを直す 38秒");
+  expect(line()!.textContent).toBe("「ログインを直す」のワーカーを終了しました 38秒");
   news.onmessage(finished(72_000));
   await settle();
-  expect(line()!.textContent).toBe("ログインを直す 1分");
+  expect(line()!.textContent).toBe("「ログインを直す」のワーカーを終了しました 1分");
 
   fireEvent.click(line()!);
   await settle();
