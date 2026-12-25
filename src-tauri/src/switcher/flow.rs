@@ -85,6 +85,9 @@ struct Going {
     layout: Layout,
     shows_at: Option<Instant>,
     repeat: Repeat,
+    /// The key that began the list, when it is held with the modifiers and until the tap is
+    /// open.
+    began_with: Option<Key>,
     /// The key last pressed, when it is one that repeats, and when it does.
     down: Option<(Key, Instant)>,
     counted: Counted,
@@ -136,7 +139,6 @@ impl Flow {
         let Some(session) = Session::new(&of_session, in_none, held) else {
             return Pressed::Came(Vec::new());
         };
-        let repeats = held.then_some((key, now + repeat.after));
         self.going = Some(Going {
             session,
             keys: Keys::new(),
@@ -146,7 +148,8 @@ impl Flow {
             display,
             shows_at: held.then_some(now + SHOWS_AFTER),
             repeat,
-            down: repeats,
+            began_with: held.then_some(key),
+            down: None,
             counted: Counted {
                 given: 1,
                 pressed: 1,
@@ -197,11 +200,11 @@ impl Flow {
             Heard::Given(_) => going.counted.given += 1,
             Heard::Tapped(_) => going.counted.tapped += 1,
             // What the list took to begin is no time the key was held. While it began,
-            // macOS can have stood still too, and then says that a key is down which was let
-            // go long before.
+            // macOS can have stood still too, and then says that a key is down for as long
+            // after it was let go.
             Heard::Opened => {
-                if let Some((_, at)) = &mut going.down {
-                    *at = now + going.repeat.after;
+                if let Some(key) = going.began_with.take() {
+                    going.down = Some((key, now + going.repeat.after));
                 }
             }
             Heard::LetGo { .. } | Heard::Time => {}
@@ -350,6 +353,7 @@ impl Going {
             Did::LetGo => Input::LetGo,
             Did::Press(key) => {
                 self.counted.pressed += 1;
+                self.began_with = None;
                 self.down = matches!(key, Key::Tab { .. } | Key::Arrow(_))
                     .then_some((key, now + self.repeat.after));
                 input(key, false)
@@ -548,20 +552,41 @@ mod tests {
         assert_eq!(came, [Do::Choose(6)]);
     }
 
-    /// As it was on a Mac of CI that stood still while the first list began. The key was
-    /// let go after a tenth of a second.
     #[test]
     fn what_a_list_takes_to_begin_is_no_time_the_key_is_held() {
         let start = Instant::now();
-        let mut flow = flow(3, start);
-        let _ = flow.press(TAB, || begin(3, 10), start);
-        let _ = flow.heard(Heard::Opened, start + ms(253));
-        let macos_says_it_is_down = |at| at < start + ms(574);
-        while let Some(at) = flow.wakes_at() {
-            let _ = flow.time(at, |_| macos_says_it_is_down(at));
+        // The first is as it was on a Mac of CI that stood still while the list began, and
+        // in the second the time a held key goes on is over before the tap is open.
+        for (opened, up) in [(253, 574), (700, 900)] {
+            let mut flow = flow(3, start);
+            let _ = flow.press(TAB, || begin(3, 10), start);
+            let is_down = |at| move |_| at < start + ms(up);
+            while let Some(at) = flow.wakes_at().filter(|at| *at < start + ms(opened)) {
+                let _ = flow.time(at, is_down(at));
+            }
+            let _ = flow.heard(Heard::Opened, start + ms(opened));
+            while let Some(at) = flow.wakes_at() {
+                let _ = flow.time(at, is_down(at));
+            }
+            assert_eq!(flow.heard(LET_GO, start + ms(1500)), [Do::SwitchTo(2)]);
+            assert_eq!(flow.counted().unwrap().repeated, 0);
         }
-        assert_eq!(flow.heard(LET_GO, start + ms(800)), [Do::SwitchTo(2)]);
-        assert_eq!(flow.counted().unwrap().repeated, 0);
+    }
+
+    /// Hako can be given it before it hears that the tap is open.
+    #[test]
+    fn a_second_press_goes_on_by_its_own_time() {
+        let start = Instant::now();
+        let mut flow = flow(9, start);
+        let _ = flow.press(TAB, || begin(9, 10), start);
+        let _ = flow.heard(Heard::Given(TAB), start + ms(10));
+        // It counts once the tap could have told of it too.
+        let _ = until(&mut flow, start + ms(40), true);
+        let _ = flow.heard(Heard::Opened, start + ms(200));
+        let _ = until(&mut flow, start + ms(539), true);
+        assert_eq!(flow.list().unwrap().chosen, 3);
+        let _ = until(&mut flow, start + ms(540), true);
+        assert_eq!(flow.list().unwrap().chosen, 4);
     }
 
     #[test]
@@ -569,6 +594,7 @@ mod tests {
         let start = Instant::now();
         let mut flow = flow(4, start);
         let _ = flow.press(TAB, || begin(4, 10), start);
+        let _ = flow.heard(Heard::Opened, start);
         let came = until(&mut flow, start + ms(2000), true);
         assert_eq!(came, [Do::Choose(3), Do::Choose(4)]);
         // Let go of, and pressed again.
