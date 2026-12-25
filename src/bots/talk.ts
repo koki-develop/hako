@@ -70,7 +70,12 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
 function withChanges(talk: Talk, changes: Change[]): Talk {
   return changes.reduce((talk, change, at) => {
     const now = changed(talk, change);
-    if (change.type !== "add" || changes[at - 1]?.type !== "written") return now;
+    // What the user had to do goes in between, as when they had to sign in.
+    const before = changes
+      .slice(0, at)
+      .filter(({ type }) => type !== "remove")
+      .pop();
+    if (change.type !== "add" || before?.type !== "written") return now;
     // One that was stopped does not go on to come in sight.
     const { id, what } = change.value.item;
     return what.type === "answer" && !what.cut ? { ...now, arrived: id } : now;

@@ -38,7 +38,10 @@ func to(_ x: Int) { "日本語" }
 
 |x| は絶対値、2 ** 3 は 8、配列[0] と配列[1](仮) です。それは https://a.example/x_y?z=1 と
 a | b です。1998 年。
-Typed values are checked, too. 終わり`;
+Typed values are checked, too. 次は [確認済みの項目] で、配列 [1, 2, 3] と区間 [0, 10) です。
+- [修正] ⌘K と A→B、x≥3、25℃、￥500、数は３０％
+
+終わり`;
 
 // Each letter that shows, with all it is in.
 function lettersOf(text: string, unfinished: boolean): string[] {
@@ -91,6 +94,11 @@ const SENTENCES: [string, string][] = [
   ],
   ["値は `true", "値は "],
   ["値は true ", "値は true "],
+  // A line can break at none of these.
+  ["押すのは ⌘K", "押すのは "],
+  ["これは A→B", "これは "],
+  ["気温は 25℃", "気温は "],
+  ["割合は３０％", "割合は３"],
 ];
 
 test("waits for no more than it has to", () => {

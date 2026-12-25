@@ -123,10 +123,14 @@ extension Checks {
                     newest.minY < box.minY, "its end at \(newest) is behind the box at \(box)")
 
                 let place = CGPoint(x: box.midX, y: box.minY - 150)
-                try await Pointer.wheel(at: place, pixels: 60)
+                try await Pointer.wheel(at: place, pixels: 2)
                 let line = lines[20]
                 var before = CGRect.null
-                try await wait(for: "it has moved up", in: hako, seen: "\(line) is at \(before)") {
+                // The answer goes on all the time, so that it stands still only once it stopped.
+                try await wait(
+                    for: "it no longer goes down", in: hako, every: .milliseconds(400),
+                    seen: "\(line) is at \(before)"
+                ) {
                     let now = try BotsWindow.textFrame(line, in: hako)
                     defer { before = now }
                     return now == before

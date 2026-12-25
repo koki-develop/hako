@@ -197,8 +197,13 @@ test("sees that the user went up before the page hears of it", () => {
   const { view, changes } = start();
   changes(writes(LINES));
   pass(500);
-  view.scrollTop -= 30;
+  view.scrollTop -= 2;
   const { scrollTop } = view;
+  pass(16);
+  // Something is drawn, and only then the page hears of it.
+  changes(writes("あ"));
+  view.dispatchEvent(new Event("scroll", { bubbles: true }));
+  changes(writes(LINES));
   pass(500);
   expect(view.scrollTop).toBe(scrollTop);
 });

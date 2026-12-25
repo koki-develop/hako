@@ -68,6 +68,8 @@ test("counts the answers, and knows what the last one became", () => {
   expect(wrote).toMatchObject({ answers: 1, arrived: null });
   const arrived = now(wrote, { type: "written" }, add(item("3")));
   expect(arrived).toMatchObject({ answers: 1, arrived: "3" });
+  const removed = now(wrote, { type: "written" }, { type: "remove", value: "1" }, add(item("3")));
+  expect(removed.arrived).toBe("3");
   expect(now(arrived, { type: "writes", value: "う" })).toMatchObject({
     answers: 2,
     arrived: null,

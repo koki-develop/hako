@@ -14,7 +14,8 @@ import remend from "remend";
 // The parts that are drawn on their own, so that only the last one is drawn again while
 // Claude writes. With `unfinished`, what is not closed yet at its end is taken as closed.
 export function blocksOf(text: string, unfinished: boolean): string[] {
-  const whole = unfinished ? remend(text, { katex: false }) : text;
+  // A link comes whole (`placeOf`), so that a bracket without its end is one.
+  const whole = unfinished ? remend(text, { katex: false, links: false, images: false }) : text;
   const tokens = marked.lexer(whole);
   // What the links are for that name it elsewhere: [so][1].
   const named = tokens.filter(({ type }) => type === "def").map(({ raw }) => raw);

@@ -72,6 +72,8 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     }
     return to - scrollTop;
   }, [frames, own]);
+  // Without how far it is pulled past its end, which it comes back from by itself.
+  const topOf = useCallback(() => view.current!.scrollTop + Math.min(0, restOf()), [restOf]);
   // Whether the user went up since. Less than there was leaves it at the bottom.
   const wentUp = useCallback(
     () => view.current!.scrollTop < seen.current.top && restOf() > behind.current + 0.5,
@@ -86,8 +88,8 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     const box = view.current!;
     const rest = restOf() - behind.current;
     if (rest > 0) box.scrollTop += rest;
-    seen.current.top = box.scrollTop;
-  }, [restOf, wentUp]);
+    seen.current.top = topOf();
+  }, [restOf, wentUp, topOf]);
 
   useLayoutEffect(() => {
     follows.current = true;
@@ -139,7 +141,7 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     else if (first !== seen.current.first) {
       box.scrollTop += box.scrollHeight - seen.current.height;
     }
-    seen.current = { first, height: box.scrollHeight, top: box.scrollTop, rest: restOf() };
+    seen.current = { first, height: box.scrollHeight, top: topOf(), rest: restOf() };
     // Also when there is too little to scroll, as not everything is shown.
     if (box.scrollTop < ABOVE) onNearTop();
   });
@@ -167,8 +169,8 @@ export function useFollowing({ talk, coming, toEnd, question, frames, onNearTop 
     if (wentUp()) {
       follows.current = false;
       isOpened.current = false;
-    } else if (rest <= NEAR) follows.current = true;
-    Object.assign(seen.current, { top: scrollTop, rest });
+    } else if (rest <= (scrollTop > seen.current.top ? NEAR : 0)) follows.current = true;
+    Object.assign(seen.current, { top: topOf(), rest });
     if (scrollTop < ABOVE) onNearTop();
   };
 

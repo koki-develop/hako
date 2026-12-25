@@ -142,7 +142,7 @@ function inLine(text: string, start: number, from: number, to: number): Place {
   let before = "";
   let isCode = false;
   for (let at = from; at < text.length;) {
-    const left = text.slice(at, at + 1000);
+    const left = text.slice(at, at + 40);
     if (!isCode && /^!?\[/.test(left)) {
       const newline = text.indexOf("\n", at);
       const rest = text.slice(at, newline < 0 ? undefined : newline);
@@ -191,25 +191,29 @@ function trimmed(text: string, end: number): number {
   return end - (/[*_~`]+$/.exec(text.slice(0, end))?.[0].length ?? 0);
 }
 
-const LATIN = /[!-~\u00a0-\u024f\u2010-\u2027\u2030-\u205e]/;
-const OPENING = /[([{「『（［｛〈《【〔“‘]/;
+// Japanese and the like, where a line can break between most letters.
+const WIDE = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud87f]/;
+const OPENING = /[([{「『（［｛〈《【〔“‘￥＄]/;
 const CLOSING =
-  /[)\]}」』）］｝〉》】〕”’、。，．,.:;!?：；！？・…‥ー〜～々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ％%]/;
+  /[)\]}」』）］｝〉》】〕”’、。，．,.:;!?：；！？・…‥ー〜～々〻ゝゞヽヾ゛゜‼⁇⁈⁉ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ％%]/;
 
 // Whether a line can break between the two. Where that is not clear, it cannot.
 function breaks(before: string, letter: string): boolean {
   if (before === "" || /\s/.test(letter)) return false;
   if (/\s/.test(before)) return true;
   if (OPENING.test(before) || CLOSING.test(letter)) return false;
-  return !(LATIN.test(before) && LATIN.test(letter));
+  return WIDE.test(before) || WIDE.test(letter);
 }
 
+const ALONE =
+  /^[ -~\n\u3000-\u3029\u3040-\u3098\u309b-\u9fff\uff00-\uffef](?:[ -~\n\u3000-\u3029\u3040-\u3098\u309b-\u9fff\uff00-\uffef]|$)/;
 const segments = new Intl.Segmenter("ja", { granularity: "grapheme" });
 
 // A letter as it is drawn, which can be made of several.
 function firstOf(text: string): string {
   const near = text.slice(0, 40);
-  if (/^[ -~\n][ -~\n]/.test(near)) return near[0];
+  // Most letters are one alone, and to ask takes long.
+  if (ALONE.test(near)) return near[0];
   return segments.segment(near).containing(0)!.segment;
 }
 
