@@ -49,7 +49,8 @@ extension Checks {
         /// Dark, on a white desktop, as an empty window stands out there, and with
         /// motion, as the words of the next screens fade in. That has macOS open the
         /// window from a smaller picture of it, which a busy Mac holds for seconds: Hako is
-        /// started without that, to be judged by what its page shows.
+        /// started without that, to be judged by what its page shows. With it, the window
+        /// was once without anything on it after that too, which this does not look for.
         @Test("the window shows with all of it from the first frame")
         func firstShown() async throws {
             let look = MacLook(.dark, .white, reduceMotion: false)
