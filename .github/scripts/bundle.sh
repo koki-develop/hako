@@ -17,7 +17,8 @@ trap 'rm -f "$output"' EXIT
 
 for ((try = 1; ; try++)); do
   if bun run tauri bundle --no-sign "$@" 2>&1 | tee "$output"; then exit 0; fi
-  grep -q "hdiutil: .*Resource busy" "$output" || exit 1
+  # Not when it could not take away a disk image, which Tauri tries again itself.
+  grep -q "hdiutil: create failed - Resource busy" "$output" || exit 1
   if ((try == tries)); then
     echo "hdiutil was busy $tries times" >&2
     exit 1

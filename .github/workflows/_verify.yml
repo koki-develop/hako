@@ -303,7 +303,8 @@ jobs:
           retention-days: 7
 
   # Updates an old Hako to the one this run built, from the archive a release
-  # would carry, and checks what it does when that fails.
+  # would carry, and checks what it does when that fails, or runs the checks the
+  # caller names alone.
   check-update:
     # It waits for test as check does, for what it builds.
     if: ${{ !cancelled() && inputs.check-package && needs.app.result == 'success' }}

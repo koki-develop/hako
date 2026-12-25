@@ -74,8 +74,8 @@ jobs:
           PULL: ${{ needs.release-please.outputs.pull }}
 
   # Whether what is released passed already, so that verify leaves out the checks
-  # that drive the app and the Rust tests. The build is new even so: the version
-  # is in it, and it is notarized. A job of its own, as the one above can write to
+  # that drive the app, the Rust tests and most checks of the update. The build is
+  # new even so: the version is in it, and it is notarized. A job of its own, as the one above can write to
   # the repository. Running the failed jobs again keeps what it said.
   decide:
     needs: release-please
