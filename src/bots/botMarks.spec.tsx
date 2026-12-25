@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 
+import icon from "../../public/bots.svg?raw";
 import { BotMark } from "./marks";
 
 const drawn = (mark: number, small = false) =>
@@ -50,4 +51,16 @@ test("has other colours in the dark in three of them", () => {
   ]);
   expect(inDark(11)).toEqual(["light-dark(rgb(251, 244, 227), rgb(241, 232, 212))"]);
   for (const mark of [0, 2, 3, 5, 6, 7, 8, 9, 10]) expect(inDark(mark)).toEqual([]);
+});
+
+// The launcher shows the Bots with it, and nobody is to wonder who that is.
+test("draws the first one as the icon of the Bots in the launcher", () => {
+  const shapes = (svg: Element) =>
+    [...svg.children].map((shape) => [
+      shape.tagName,
+      Object.fromEntries([...shape.attributes].map(({ name, value }) => [name, value])),
+    ]);
+  const { documentElement } = new DOMParser().parseFromString(icon, "image/svg+xml");
+  expect(documentElement.getAttribute("viewBox")).toBe(drawn(0).getAttribute("viewBox"));
+  expect(shapes(documentElement)).toEqual(shapes(drawn(0)));
 });
