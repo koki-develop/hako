@@ -11,6 +11,7 @@ const item = (id: string, text = id): Item => ({
 const RUNS: Runs = { chosen: { model: null, effort: null }, now: null, models: [] };
 const talk: Talk = {
   bot: "a",
+  title: null,
   items: [item("1"), item("2")],
   writing: "",
   state: { type: "idle" },
@@ -62,6 +63,7 @@ test("takes nothing of a Bot that is not open, or not told of yet", () => {
   expect(told(talk, "a", now)).toBe(talk);
   expect(told(null, "b", now)).toBeNull();
   const value: Omit<Talk, "bot" | "offers" | "whole" | "wentOn"> = {
+    title: "ログイン",
     items: [item("9")],
     writing: "い",
     compacting: null,

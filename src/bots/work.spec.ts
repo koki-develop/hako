@@ -25,6 +25,7 @@ function work(
   return workOf(
     {
       bot: "a",
+      title: null,
       items,
       writing,
       compacting,

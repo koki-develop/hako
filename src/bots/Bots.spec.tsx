@@ -163,6 +163,7 @@ function tell(bot: string, type: "opened", items: Item[]) {
     bot,
     type,
     value: {
+      title: [LOGIN, TESTS].find(({ id }) => id === bot)?.title ?? null,
       items,
       writing: "",
       compacting: null,
@@ -2720,6 +2721,29 @@ test("a line says that the Bot is done with a worker, and opens it", async () =>
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "ワーカー" }));
   // The user did not go there with the keys.
   expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ focusVisible: false }));
+});
+
+test("says above the conversation with a worker whose it is, and goes back", async () => {
+  await start();
+  await has([LOGIN, TESTS]);
+  const above = () => screen.queryByRole("banner");
+  expect(above()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^テストを足す/ }));
+  await settle();
+  expect(above()!.textContent).toBe("Hakoテストを足す");
+  fireEvent.click(screen.getByRole("button", { name: "Hako に戻る" }));
+  await settle();
+  expect(callsOf("open_bot").pop()).toEqual({ id: "a" });
+  expect(above()).toBeNull();
+  expect(document.activeElement).toBe(box());
+
+  // The list does not have one that the Bot is done with.
+  await has([]);
+  states["a/w1"] = { type: "stopped" };
+  await act(async () => news.onmessage({ bot: "a/w1", type: "goTo" }));
+  await settle();
+  expect(above()!.textContent).toBe("Hakoログインを直す");
+  expect(writesToWorker()).toBeNull();
 });
 
 test("goes to a worker from what it waits for", async () => {

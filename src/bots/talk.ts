@@ -15,6 +15,8 @@ import type {
 
 export type Talk = {
   bot: string;
+  // Of a worker, and none for a Bot.
+  title: string | null;
   items: Item[];
   // What came so far of the answer that is on its way, which is below all items.
   writing: string;

@@ -100,6 +100,7 @@ function tellOfTalk(bot: string) {
     bot,
     type: "opened",
     value: {
+      title: null,
       items: [],
       writing: "",
       compacting: null,

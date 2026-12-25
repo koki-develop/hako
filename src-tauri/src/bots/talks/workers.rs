@@ -62,6 +62,13 @@ fn name(bot: &str, worker: &Worker) -> String {
     format!("{bot}/w{}", worker.number)
 }
 
+/// The title of the worker with this name, as the file of its Bot has it.
+pub fn title(bot: &Bot, id: &str) -> Option<String> {
+    let mut workers = bot.workers.iter();
+    let worker = workers.find(|worker| name(&bot.id, worker) == id)?;
+    Some(worker.title.clone())
+}
+
 /// The Bot whose worker has this name, or that has it itself.
 pub fn bot_of(id: &str) -> &str {
     id.split_once('/').map_or(id, |(bot, _)| bot)

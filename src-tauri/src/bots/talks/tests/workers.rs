@@ -934,7 +934,11 @@ fn says_so_when_the_conversation_of_a_worker_cannot_be_read_and_tries_again() {
     fs::rename(&hako.logs, &away).unwrap();
     fs::write(&hako.logs, "").unwrap();
     hako.open_worker();
-    assert!(matches!(hako.opened().1, State::Failed(why) if why.goes_on.is_some()));
+    let Told::Opened { title, state, .. } = hako.told() else {
+        panic!("not opened");
+    };
+    assert_eq!(title.as_deref(), Some("ログイン"));
+    assert!(matches!(state, State::Failed(why) if why.goes_on.is_some()));
     // It could not be shown.
     assert!(
         !hako
@@ -1196,6 +1200,33 @@ fn tells_what_the_workers_are_that_the_bot_ever_had_and_opens_them() {
     };
     assert_eq!(known.len(), 1);
     assert_eq!((known[0].number, known[0].worked), (1, 3));
+}
+
+/// The list does not have one that was stopped.
+#[test]
+fn says_the_title_of_a_worker_as_its_conversation_is_opened() {
+    let title = |hako: &Outside| loop {
+        if let Told::Opened { title, state, .. } = hako.told() {
+            break (title, matches!(state, State::Failed(_)));
+        }
+    };
+    let hako = with(&[Worker {
+        stopped: true,
+        ..first()
+    }]);
+    let away = hako.folder.join("away");
+    fs::rename(&hako.logs, &away).unwrap();
+    fs::write(&hako.logs, "").unwrap();
+    // Neither the Bot nor the worker can be read.
+    hako.open_worker();
+    assert_eq!(title(&hako), (Some("ログイン".into()), true));
+
+    fs::remove_file(&hako.logs).unwrap();
+    fs::rename(&away, &hako.logs).unwrap();
+    hako.open();
+    assert_eq!(title(&hako), (None, false));
+    hako.open_worker();
+    assert_eq!(title(&hako), (Some("ログイン".into()), false));
 }
 
 /// What Hako Bots tells the Bot of its worker.
