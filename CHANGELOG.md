@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/koki-develop/hako/compare/v0.17.0...v0.18.0) (2026-12-25)
+
+
+### Features
+
+* make the conversation the darkest part of the Bots window in dark mode ([#300](https://github.com/koki-develop/hako/issues/300)) ([e83d789](https://github.com/koki-develop/hako/commit/e83d789e1666bd761e213025496cf6e8b83dabb3))
+
 ## [0.17.0](https://github.com/koki-develop/hako/compare/v0.16.0...v0.17.0) (2026-12-25)
 
 

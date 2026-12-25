@@ -76,6 +76,8 @@ pub enum Told {
     Gone,
     /// All that there is to show at first, in the place of what was there.
     Opened {
+        /// The title of a worker, and nothing for a Bot.
+        title: Option<String>,
         /// The last ones.
         items: Vec<Item>,
         /// What came so far of the answer that is on its way.
@@ -518,10 +520,12 @@ impl Talks {
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(error);
             }
+            let title = self.bot(bot).ok();
+            let title = title.and_then(|bot| workers::title(&bot, id));
             let mut all = self.lock();
             let left = all.view.open.replace(id.into());
             self.leave(&mut all, left);
-            self.cannot_read(id, &error);
+            self.cannot_read(id, title, &error);
             return Ok(());
         }
         let mut all = self.lock();
@@ -544,10 +548,11 @@ impl Talks {
             if let Err(error) = self.load(id) {
                 let mut all = self.lock();
                 let hand = all.talks.get_mut(id).and_then(|talk| talk.worker.as_mut());
-                if let Some(hand) = hand {
+                let title = hand.map(|hand| {
                     hand.is_unread = true;
-                }
-                self.cannot_read(id, &error);
+                    hand.is.title.clone()
+                });
+                self.cannot_read(id, title, &error);
             }
         }
         // The user is to see what went wrong, and says when it goes on.
@@ -558,9 +563,10 @@ impl Talks {
     }
 
     /// There is why in the place of the conversation.
-    fn cannot_read(&self, id: &str, error: &io::Error) {
+    fn cannot_read(&self, id: &str, title: Option<String>, error: &io::Error) {
         log::error!("failed to read a conversation: {error}");
         let opened = Told::Opened {
+            title,
             items: Vec::new(),
             writing: String::new(),
             state: State::Failed(Trouble::no_conversation(error.to_string())),
@@ -583,6 +589,7 @@ impl Talks {
         let of_workers = listed.map(|listed| (listed.asking.clone(), listed.known.clone()));
         let (asking, known) = of_workers.unwrap_or_default();
         let opened = Told::Opened {
+            title: talk.worker.as_ref().map(|hand| hand.is.title.clone()),
             items: conversation.items(None, PAGE).to_vec(),
             writing: conversation.writing().into(),
             compacting: conversation.compacting().map(String::from),
@@ -2613,6 +2620,7 @@ mod tests {
         let hako = ready(&[]);
         hako.open();
         let empty = |state| Told::Opened {
+            title: None,
             items: vec![],
             writing: String::new(),
             compacting: None,

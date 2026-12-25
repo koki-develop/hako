@@ -169,7 +169,8 @@ export function Conversation({
 
   useEffect(() => {
     if (isAlone && document.activeElement === document.body) {
-      view.current!.focus({ preventScroll: true });
+      // WebKit draws a ring otherwise, also for who uses the mouse alone.
+      view.current!.focus({ preventScroll: true, focusVisible: false });
     }
   }, [isAlone]);
 

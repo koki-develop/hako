@@ -226,6 +226,8 @@ export type News = { bot: string } &
     | {
         type: "opened";
         value: {
+          // Of a worker, and none for a Bot.
+          title: string | null;
           items: Item[];
           writing: string;
           compacting: string | null;
