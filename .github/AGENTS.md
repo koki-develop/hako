@@ -12,7 +12,7 @@
 - The account runs five macOS jobs at once, and one run of CI takes all five, so another macOS job makes every pull request wait.
 - A pull request runs the macOS jobs only when it is ready for review and changes something other than an `AGENTS.md`, a `CLAUDE.md`, `src/DESIGN.md` or the `README.md` of the root (`scripts/documents.sh`). Of a stack, the top alone does. A push to main of those documents alone has no disk image: take it from the last commit that changed anything else.
 - For a draft, start `check-rust.yml` by hand to run the Rust tests on one Mac, or `check-named.yml` for checks of the app (`checks/AGENTS.md`). Before a pull request that changes Rust is marked ready, the first has passed once on it, or on the top of its stack.
-- The results for a commit of main are often elsewhere. When the same files passed in its pull request, they are there. When a release stopped its CI, they and the disk image are in the Release run, whose page says which run has those it left out. When a newer commit did (`scripts/stop-ci.sh`), the disk image is in the run of that commit, and the results are where that commit has its own. Until a Release run that failed passes, nothing has checked its disk image. What fails only now and then shows in `daily.yml`, which checks main every morning.
+- The results for a commit of main are often elsewhere. When the same files passed in its pull request, they are there. When a release stopped its CI, they and the disk image are in the Release run, or where its page says. When a newer commit did (`scripts/stop-ci.sh`), the disk image is in the run of that commit, and the results are where that commit has its own. Until a Release run that failed passes, nothing has checked its disk image. What fails only now and then shows in `daily.yml`, which checks main every morning.
 - Merge a pull request into main only once the status `mac` of its last commit is a success. A job that is green says less, as a skipped one looks the same.
 - Pull requests that build on each other go in one stack, which takes one run on macOS for all of them:
   1. Open each as a draft into the branch of the one below it, the lowest into main, and put them in a stack: `gh api repos/{owner}/{repo}/stacks -F 'pull_requests[]=1' -F 'pull_requests[]=2'`. `stacks/<number>/add` adds to its top.
@@ -22,7 +22,7 @@
 
 ## Releases
 
-release-please keeps a pull request open with the next version. Merging it makes the release: the Release workflow builds and notarizes that commit, checks it but for what passed before (`scripts/passed-before-release.sh`), publishes it, updates the Homebrew tap, and marks it as the latest, which offers it to the installed Hako. The Release workflow puts the status `mac` on that pull request, as CI does not run on it. When it lacks the status, close and reopen it, and CI runs.
+release-please keeps a pull request open with the next version. Merging it makes the release: the Release workflow builds and notarizes that commit, checks what has not passed yet (`scripts/passed-before-release.sh`), publishes it, updates the Homebrew tap, and marks it as the latest, which offers it to the installed Hako. The Release workflow puts the status `mac` on that pull request, as CI does not run on it. When it lacks the status, close and reopen it, and CI runs.
 
 When a run fails:
 
