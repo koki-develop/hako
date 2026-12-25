@@ -46,12 +46,12 @@ expect() {
   if [[ "$(fingerprint)" != "$base" ]]; then seen=other; fi
   [[ "$seen" == "$expected" ]] || fail "after a change to $*, the app counts as the $seen one, not the $expected one"
 }
-expect same checks/Tests/HakoChecks/Hotkey.swift checks/New.swift README.md AGENTS.md src/AGENTS.md src-tauri/CLAUDE.md
+expect same checks/Tests/HakoChecks/Hotkey.swift checks/New.swift README.md AGENTS.md src/AGENTS.md src/DESIGN.md src-tauri/CLAUDE.md
 expect same .github/scripts/check-app.sh .github/scripts/swift-checks.sh .github/scripts/find-app.sh
 expect same .github/workflows/_verify.yml .github/workflows/ci.yml .github/workflows/check-named.yml .github/workflows/check-rust.yml
 for path in src/main.tsx launcher.html public/settings.svg vite.config.ts bun.lock mise.toml new-file \
   src-tauri/src/lib.rs src-tauri/Cargo.lock src-tauri/signing/Hako.entitlements src-tauri/signing/Hako.provisionprofile \
-  src/README.md src/checks/new.ts src/check-new.sh .github/scripts/new.sh .github/workflows/new.yml .github/workflows/_app.yml .github/workflows/actions.lock; do
+  src/README.md src/bots/DESIGN.md src/checks/new.ts src/check-new.sh .github/scripts/new.sh .github/workflows/new.yml .github/workflows/_app.yml .github/workflows/actions.lock; do
   expect other "$path"
 done
 reset
