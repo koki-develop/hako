@@ -122,6 +122,21 @@
         "hiddenTitle": true
       },
       {
+        "label": "install",
+        "create": false,
+        "url": "install.html",
+        "title": "拡張機能をインストール",
+        "width": 520,
+        "height": 296,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      },
+      {
         "label": "steps",
         "create": false,
         "url": "steps.html",
@@ -178,6 +193,20 @@
   },
   "bundle": {
     "active": true,
+    "fileAssociations": [
+      {
+        "ext": ["hakoext"],
+        "contentTypes": ["me.koki.hako.extension"],
+        "name": "Hako の拡張機能",
+        "description": "Hako の拡張機能",
+        "role": "Viewer",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "me.koki.hako.extension",
+          "conformsTo": ["public.data"]
+        }
+      }
+    ],
     "targets": ["app", "dmg"],
     "icon": ["icons/Hako.icon", "icons/icon.icns", "icons/icon.png"],
     "macOS": {

@@ -8,7 +8,7 @@ use std::sync::MutexGuard;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-use super::listing::Extensions;
+use super::listing::{Extensions, icon_of};
 use super::manifest::Extension;
 use super::{State, folder, lock, turn_to};
 use crate::items::Outcome;
@@ -32,14 +32,14 @@ pub struct Asked {
 }
 
 /// Turns the launcher to the question whether to uninstall the extension.
-pub fn ask(app: &AppHandle, extension: Extension, icon: String, listed: Extensions) -> Outcome {
+pub fn ask(app: &AppHandle, extension: Extension, listed: Extensions) -> Outcome {
     turn_to(app, Screen::UninstallExtension, move |app| {
         *uninstalling(app) = Some(Uninstalling {
-            name: extension.name,
             asked: Asked {
+                icon: icon_of(&extension),
                 title: extension.title,
-                icon,
             },
+            name: extension.name,
             listed,
         });
     })

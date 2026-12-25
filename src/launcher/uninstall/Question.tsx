@@ -1,25 +1,15 @@
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import { selectionStep } from "../../keys";
+import { ShortcutKey } from "../../ShortcutKey";
+import { ENTER, ESCAPE } from "../../shortcuts";
+import { useSeen } from "../../useSeen";
 import { onLauncherShown, resizeLauncher } from "../backend";
-import { ENTER, ESCAPE } from "../keys";
-import { ShortcutKey } from "../ShortcutKey";
 import { useAnnounceChanges } from "../useAnnounce";
 import { useKeepFocus } from "../useKeepFocus";
 import { sizeOf } from "../windowSize";
 
 import "./uninstall.css";
-
-// A key pressed as something new shows was not for it: the screen comes a moment after the
-// user asked for it, and can show by itself. Chrome gives its prompts the same half a second.
-const UNSEEN = 500;
 
 type Props = {
   icon: string;
@@ -59,12 +49,7 @@ export function Question({
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // When the user could first see what it is about.
-  const seenAt = useRef(0);
-  const see = useCallback(() => {
-    seenAt.current = performance.now();
-  }, []);
-  useEffect(see, [see, about]);
+  const { see, isSeen } = useSeen(about);
 
   useKeepFocus(rootRef, true);
   useEffect(() => {
@@ -89,7 +74,7 @@ export function Question({
   });
 
   function goOn() {
-    if (go.isReady && performance.now() - seenAt.current >= UNSEEN) go.run();
+    if (go.isReady && isSeen()) go.run();
   }
 
   function handleKeyDown(event: KeyboardEvent) {

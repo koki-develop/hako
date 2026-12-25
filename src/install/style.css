@@ -1,0 +1,169 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  --ink: light-dark(#17181a, #f4f4f5);
+  --paper: light-dark(#fcfcfd, #2c2c2e);
+  --quiet: light-dark(rgb(23 24 26 / 78%), rgb(244 244 245 / 78%));
+  --soft: light-dark(rgb(23 24 26 / 9%), rgb(255 255 255 / 12%));
+  --soft-hover: light-dark(rgb(23 24 26 / 14%), rgb(255 255 255 / 18%));
+  --main-hover: light-dark(#35373b, #d6d6da);
+  --on-ink: light-dark(#fff, #17181a);
+  --focus: light-dark(#ff3b1f, #ff4a2e);
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Over the top of the window, to drag it by. */
+.title-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40px;
+}
+
+/* A piece of the launcher, as it will be with the extension. */
+.preview {
+  display: grid;
+  align-items: center;
+  box-sizing: border-box;
+  height: 148px;
+  padding: 0 64px;
+  background: linear-gradient(light-dark(#ececf0, #4a4a4f), light-dark(#d8d8de, #3b3b40));
+}
+
+.preview-launcher {
+  min-width: 0;
+  padding-bottom: 6px;
+  overflow: hidden;
+  border-radius: 13px;
+  background: light-dark(#fdfdfe, #1f1f21);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 50%),
+    inset 0 0 0 0.5px light-dark(#fff, rgb(255 255 255 / 25%)),
+    0 12px 30px rgb(0 0 0 / 35%);
+}
+
+.preview-input {
+  height: 40px;
+  margin-bottom: 6px;
+  padding: 0 16px;
+  overflow: hidden;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  font-size: 16px;
+  line-height: 40px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  margin: 0 7px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  font-size: 14px;
+}
+
+.preview-row img {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.preview-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.words {
+  padding: 22px 24px 0;
+}
+
+/* With nothing above it. */
+[data-failed] .words {
+  padding-top: 28px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+
+/* It starts with 「, which has half a letter of room before it. */
+h1[data-quotes] {
+  text-indent: -0.45em;
+}
+
+h1:focus {
+  outline: none;
+}
+
+p {
+  margin: 4px 0 0;
+  color: var(--quiet);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 22px 20px 20px;
+}
+
+button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+button:hover {
+  background: var(--soft-hover);
+}
+
+button.main {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+
+button.main:hover {
+  background: var(--main-hover);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.action-key {
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font-size: 13px;
+  font-weight: 400;
+}

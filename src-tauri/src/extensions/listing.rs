@@ -142,8 +142,7 @@ impl Source for Extensions {
             log::error!("failed to act on an extension, as it is not listed");
             return Outcome::now(Err("no such extension".to_owned()));
         };
-        let icon = item(&extension).icon().to_owned();
-        super::uninstall::ask(app, extension, icon, self.clone())
+        super::uninstall::ask(app, extension, self.clone())
     }
 }
 
@@ -222,19 +221,24 @@ fn places(folder: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(places)
 }
 
-/// It is found by its title, and by its name, which can be in other letters.
-fn item(extension: &Extension) -> Item {
+/// The address a page asks for the icon at.
+pub fn icon_of(extension: &Extension) -> String {
     let modified = fs::metadata(&extension.icon).and_then(|icon| icon.modified());
     let changed = Changed {
         folder: modified.unwrap_or(SystemTime::UNIX_EPOCH),
         ..Changed::NEVER
     };
+    icons::address(&Subject::File(extension.icon.clone()), changed, 0)
+}
+
+/// It is found by its title, and by its name, which can be in other letters.
+fn item(extension: &Extension) -> Item {
     Item::new(
         KIND,
         &extension.name,
         extension.title.clone(),
         std::slice::from_ref(&extension.name),
-        icons::address(&Subject::File(extension.icon.clone()), changed, 0),
+        icon_of(extension),
     )
 }
 

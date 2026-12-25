@@ -1,9 +1,9 @@
-//! What only macOS can do for the windows: tell when a page has drawn, and keep a page
-//! running before anyone has seen it.
+//! What only macOS can do for the windows: tell when a page has drawn, keep a page running
+//! before anyone has seen it, and hide the buttons it draws.
 
 use tauri::WebviewWindow;
 
-pub use imp::{keep_running, once_drawn};
+pub use imp::{hide_buttons, keep_running, once_drawn};
 
 /// The event that a page kept running is let go with.
 const LET_GO: &str = "hako-let-go";
@@ -27,6 +27,7 @@ pub mod imp {
     use block2::RcBlock;
     use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
     use objc2::{MainThreadOnly, msg_send, sel};
+    use objc2_app_kit::{NSWindow, NSWindowButton};
     use objc2_foundation::{NSError, NSString};
     use objc2_web_kit::{WKContentWorld, WKWebView};
     use tauri::{Webview, WebviewWindow};
@@ -62,6 +63,22 @@ pub mod imp {
             // and returns nothing.
             let () = unsafe { msg_send![webview, _doAfterNextPresentationUpdate: &*block] };
         })
+    }
+
+    /// On the main thread.
+    pub fn hide_buttons(window: &WebviewWindow) -> tauri::Result<()> {
+        // SAFETY: Tauri hands out its NSWindow, which is there as long as the window.
+        let window: &NSWindow = unsafe { &*window.ns_window()?.cast() };
+        for button in [
+            NSWindowButton::CloseButton,
+            NSWindowButton::MiniaturizeButton,
+            NSWindowButton::ZoomButton,
+        ] {
+            if let Some(button) = window.standardWindowButton(button) {
+                button.setHidden(true);
+            }
+        }
+        Ok(())
     }
 
     /// Keeps the page that has just begun to load running until `let_go`, or until it
@@ -132,6 +149,10 @@ mod imp {
         then: impl FnOnce() + Send + 'static,
     ) -> tauri::Result<()> {
         then();
+        Ok(())
+    }
+
+    pub fn hide_buttons(_window: &WebviewWindow) -> tauri::Result<()> {
         Ok(())
     }
 }

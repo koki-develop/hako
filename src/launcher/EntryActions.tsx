@@ -1,7 +1,8 @@
+import { ENTER, type Shortcut } from "../shortcuts";
 import { type Action, Actions } from "./Actions";
 import type { Hit, ItemAction, Offer, TakeAnswer } from "./backend";
 import { HotkeyActions } from "./HotkeyActions";
-import { ENTER, type Shortcut, WITH_COMMAND } from "./keys";
+import { WITH_COMMAND } from "./keys";
 import { enterOn } from "./results";
 import type { OpenActions } from "./useEntryActions";
 
