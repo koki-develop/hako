@@ -83,6 +83,12 @@ export function useBots() {
   const shown = asks === "make" || making ? null : asks;
   const row = now.rows.find(({ id }) => id === shown?.bot);
   const setup = shown && row ? { ...shown, row } : null;
+  // What the user asked for last, as the answer can come after they went on.
+  const turn = useRef(0);
+  const askFor = useCallback((asks: Asks) => {
+    turn.current += 1;
+    setAsks(asks);
+  }, []);
 
   const show = useCallback(async (id: string) => {
     // What comes of the one before is of no use from here on.
@@ -91,10 +97,10 @@ export function useBots() {
   }, []);
   const open = useCallback(
     (id: string) => {
-      setAsks(null);
+      askFor(null);
       return show(id);
     },
-    [show],
+    [askFor, show],
   );
   const goTo = useEffectEvent((id: string) => {
     setNow((now) => ({ ...now, came: now.came + 1 }));
@@ -179,17 +185,19 @@ export function useBots() {
     void setUpBot(id, { name });
   }, []);
 
-  const askMake = useCallback(() => setAsks("make"), []);
-  const back = useCallback(() => setAsks(null), []);
+  const askMake = useCallback(() => askFor("make"), [askFor]);
+  const back = useCallback(() => askFor(null), [askFor]);
   const askSetup = useCallback(async (id: string) => {
+    const mine = ++turn.current;
     const setup = await setupOfBot(id);
-    setAsks({ bot: id, ...setup });
+    if (turn.current === mine) setAsks({ bot: id, ...setup });
   }, []);
   const setUp = useCallback(async (id: string, changes: Changes) => {
     const row = await setUpBot(id, changes).catch(() => null);
     if (row === null) return false;
     setNow((now) => withLook(now, id, { name: row.name, mark: row.mark }));
-    const { task } = changes;
+    // Without a text, there is no file.
+    const task = changes.task?.trim() === "" ? "" : changes.task;
     if (task !== undefined) setAsks((asks) => withSetup(asks, id, () => ({ task })));
     return true;
   }, []);

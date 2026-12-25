@@ -74,6 +74,8 @@ let takes: boolean | Promise<boolean>;
 let tasks: Record<string, string>;
 let keeps: boolean;
 let memories: Memory[];
+// When what there is to change is there.
+let answers: Promise<void> | undefined;
 let opens: Promise<void> | undefined;
 let earlier: Item[][];
 let news: Channel<News>;
@@ -99,6 +101,7 @@ beforeEach(() => {
   tasks = { b: "短く。" };
   keeps = true;
   memories = [];
+  answers = undefined;
   opens = undefined;
   outputs = {};
   earlier = [];
@@ -138,7 +141,10 @@ beforeEach(() => {
       kept.c = [];
       return name === "\u200b" ? null : row("c", name, { mark });
     }
-    if (command === "setup_of_bot") return { task: tasks[id] ?? "", memories };
+    if (command === "setup_of_bot") {
+      const setup = { task: tasks[id] ?? "", memories };
+      return answers ? answers.then(() => setup) : setup;
+    }
     if (command === "forget_memory" && !keeps) throw new Error("no permission");
     if (command === "set_up_bot") {
       if (!keeps) throw new Error("no room");
@@ -1804,6 +1810,70 @@ test("does not give a Bot the name back that it had when its setup was opened", 
   expect(callsOf("set_up_bot")).toEqual([{ id: "b", changes: { task: "長く。" } }]);
 });
 
+test("takes a name that is as it was for none that the user changed", async () => {
+  await start();
+  await menuOf(/ghasec/, "設定");
+  fireEvent.change(nameField(), { target: { value: "ghasec2" } });
+  fireEvent.change(nameField(), { target: { value: "ghasec" } });
+  news.onmessage({ bot: "b", type: "row", value: row("b", "箱") });
+  await settle();
+  expect(nameField().value).toBe("箱");
+  expect(save().disabled).toBe(true);
+  // No file is left of that.
+  fireEvent.change(taskField(), { target: { value: " \n" } });
+  fireEvent.click(save());
+  await settle();
+  expect(callsOf("set_up_bot")).toEqual([{ id: "b", changes: { task: " \n" } }]);
+  expect(taskField().value).toBe("");
+});
+
+test("gives the keyboard back to where the user wrote in the setup of a Bot", async () => {
+  await start();
+  await menuOf(/ghasec/, "設定");
+  taskField().focus();
+  fireEvent.contextMenu(screen.getByRole("button", { name: /Hako/ }), { button: 2 });
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.activeElement).toBe(taskField());
+  // A button that is dimmed would keep it.
+  fireEvent.change(taskField(), { target: { value: "x" } });
+  save().focus();
+  fireEvent.click(save());
+  await settle();
+  expect(document.activeElement).toBe(taskField());
+
+  // It ends a conversion as it takes the keyboard.
+  fireEvent.change(taskField(), { target: { value: "y" } });
+  expect(fireEvent.mouseDown(save())).toBe(false);
+  fireEvent.compositionStart(taskField());
+  expect(fireEvent.mouseDown(save())).toBe(true);
+  fireEvent.compositionEnd(taskField());
+  expect(fireEvent.mouseDown(save())).toBe(false);
+});
+
+test("does not open the setup of a Bot when the user went on before it is there", async () => {
+  await start();
+  let answer = () => {};
+  const late = async () => {
+    answers = new Promise((resolve) => (answer = resolve));
+    await menuOf(/ghasec/, "設定");
+  };
+  await late();
+  fireEvent.click(plus());
+  fireEvent.change(nameField(), { target: { value: "新" } });
+  answer();
+  await settle();
+  expect(nameField().value).toBe("新");
+  await late();
+  fireEvent.click(screen.getByRole("button", { name: /Hako/ }));
+  answer();
+  await settle();
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+  await late();
+  answer();
+  await settle();
+  expect(save()).toBeTruthy();
+});
+
 test("keeps no Bot without a name, and what is written when it could not be kept", async () => {
   await start();
   await menuOf(/ghasec/, "設定");
@@ -1954,6 +2024,8 @@ test("asks before it deletes something that a Bot remembers", async () => {
 test("opens the menu of a Bot with the keyboard too", async () => {
   await start();
   fireEvent.contextMenu(screen.getByRole("button", { name: "Hako" }));
+  const items = screen.getAllByRole("menuitem").map(({ textContent }) => textContent);
+  expect(items).toEqual(["名前を変更", "設定", "削除…"]);
   fireEvent.keyDown(document.activeElement!, { key: "Enter" });
   await settle();
   expect(document.activeElement).toBe(nameField());

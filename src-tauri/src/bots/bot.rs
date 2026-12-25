@@ -168,7 +168,7 @@ impl Bots {
     pub fn set_task(&self, id: &str, task: &str) -> io::Result<()> {
         let file = self.task_file(id);
         if !task.trim().is_empty() {
-            return fs::write(file, task);
+            return write_whole(&file, task.as_bytes());
         }
         match fs::remove_file(file) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -200,15 +200,18 @@ impl Bots {
         self.folder.join(format!("{id}.json"))
     }
 
-    /// The file is always whole: the old one, or the new one.
     fn write(&self, bot: &Bot) -> io::Result<()> {
-        let path = self.file(&bot.id);
-        let new = path.with_extension("new");
-        let mut file = File::create(&new)?;
-        file.write_all(&serde_json::to_vec_pretty(bot)?)?;
-        file.sync_all()?;
-        fs::rename(new, path)
+        write_whole(&self.file(&bot.id), &serde_json::to_vec_pretty(bot)?)
     }
+}
+
+/// The file is always whole: the old one, or the new one.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let new = path.with_extension("new");
+    let mut file = File::create(&new)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(new, path)
 }
 
 /// The error says where, and not what is there, which can be the name of the Bot.

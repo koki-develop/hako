@@ -1,4 +1,4 @@
-import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from "react";
+import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 import { isComposing } from "../keys";
 import type { Box } from "./Composer";
@@ -30,14 +30,18 @@ type BotFormProps = {
 export function BotForm(props: BotFormProps) {
   const { ref, name, mark, task, onName, onMark, onTask, action, isReady, onAct, onClose } = props;
   const form = useRef<HTMLFormElement>(null);
-  const focus = () => form.current!.querySelector("input")!.focus();
+  // Where the user wrote last, which is in the name at first.
+  const field = useRef<HTMLElement>(null);
+  const focus = () => field.current!.focus();
   useImperativeHandle(ref, () => ({ focus }), []);
   useEffect(() => {
+    const input = form.current!.querySelector("input")!;
+    field.current = input;
     focus();
     // To write on after the name that is there.
-    const field = form.current!.querySelector("input")!;
-    field.setSelectionRange(field.value.length, field.value.length);
+    input.setSelectionRange(input.value.length, input.value.length);
   }, []);
+  const [composing, setComposing] = useState(false);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || isComposing(event)) return;
@@ -57,8 +61,16 @@ export function BotForm(props: BotFormProps) {
       className="bot-form box"
       onSubmit={(event) => {
         event.preventDefault();
-        if (acts) onAct();
+        if (!acts) return;
+        onAct();
+        // The button can be dimmed now, and would keep the keyboard from everything.
+        focus();
       }}
+      onFocus={({ target }) => {
+        if (target.matches("input, textarea")) field.current = target;
+      }}
+      onCompositionStart={() => setComposing(true)}
+      onCompositionEnd={() => setComposing(false)}
     >
       <div className="named">
         <MarkPicker mark={mark} onMark={onMark} onLeave={focus} />
@@ -80,7 +92,13 @@ export function BotForm(props: BotFormProps) {
           onChange={({ target }) => onTask(target.value)}
         />
       </label>
-      <button type="submit" className="do" disabled={!acts} onMouseDown={keepKeyboard}>
+      <button
+        type="submit"
+        className="do"
+        disabled={!acts}
+        // A conversion ends as the field loses the keyboard, and is part of it then.
+        onMouseDown={composing ? undefined : keepKeyboard}
+      >
         {action}
       </button>
     </form>
