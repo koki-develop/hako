@@ -39,7 +39,8 @@ use super::picture::{About as Size, Pictures};
 use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
-use super::{claude_code, hako_bots, instructions, login_shell, markdown, sign_in};
+use super::{hako_bots, instructions, login_shell, markdown};
+use crate::ai::{claude_code, sign_in};
 use crate::trash::trash;
 use workers::{Hand, Heard, WorkerRow};
 
