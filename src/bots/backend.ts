@@ -20,8 +20,12 @@ export type Row = {
   expanded: boolean;
 };
 
-// `task` is what the user has the Bot do.
-export type Setup = { task: string };
+// `task` is what the user has the Bot do, and `memories` what it remembers, the newest
+// first.
+export type Setup = { task: string; memories: Memory[] };
+
+// `about` is one line, and `text` Markdown. `at` is when it was last written.
+export type Memory = { file: string; about: string; text: string; at: number };
 
 // What the user changes about a Bot. What is not there stays as it is.
 export type Changes = { name?: string; mark?: number; task?: string };
@@ -274,6 +278,10 @@ export function setupOfBot(id: string): Promise<Setup> {
 // Answers with the row, with the name that the Bot has then.
 export function setUpBot(id: string, changes: Changes): Promise<Row> {
   return inTurn("set_up_bot", { id, changes });
+}
+
+export function forgetMemory(id: string, file: string): Promise<void> {
+  return inTurn("forget_memory", { id, file });
 }
 
 // The Bot is gone with the news of that, and its conversations a moment later.

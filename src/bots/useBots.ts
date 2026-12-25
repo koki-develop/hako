@@ -12,6 +12,7 @@ import {
   earlierWithBot,
   expandBot,
   followBots,
+  forgetMemory,
   goOnWithBot,
   keepChoosing,
   keepDraft,
@@ -69,17 +70,19 @@ const NOTHING: BotsNow = {
   took: {},
 };
 
+type Asks = "make" | ({ bot: string } & Setup) | null;
+
 // The Bots as Rust tells of them, and what the user does with them.
 export function useBots() {
   const [now, setNow] = useState(NOTHING);
 
   // What the user asked for in the place of the conversation: to make a Bot, or to see
   // what one is.
-  const [asks, setAsks] = useState<"make" | ({ bot: string } & Setup) | null>(null);
+  const [asks, setAsks] = useState<Asks>(null);
   const making = asks === "make" || (now.begun && now.open === null);
-  const shown = asks === null || making ? null : (asks as { bot: string } & Setup);
+  const shown = asks === "make" || making ? null : asks;
   const row = now.rows.find(({ id }) => id === shown?.bot);
-  const setup = shown && row ? { row, task: shown.task } : null;
+  const setup = shown && row ? { ...shown, row } : null;
 
   const show = useCallback(async (id: string) => {
     // What comes of the one before is of no use from here on.
@@ -187,9 +190,17 @@ export function useBots() {
     if (row === null) return false;
     setNow((now) => withLook(now, id, { name: row.name, mark: row.mark }));
     const { task } = changes;
-    if (task !== undefined)
-      setAsks((asks) => (asks !== "make" && asks?.bot === id ? { ...asks, task } : asks));
+    if (task !== undefined) setAsks((asks) => withSetup(asks, id, () => ({ task })));
     return true;
+  }, []);
+  const forget = useCallback(async (id: string, file: string) => {
+    const forgot = await forgetMemory(id, file).then(
+      () => true,
+      () => false,
+    );
+    if (!forgot) return;
+    const left = ({ memories }: Setup) => memories.filter((memory) => memory.file !== file);
+    setAsks((asks) => withSetup(asks, id, (setup) => ({ memories: left(setup) })));
   }, []);
 
   const expand = useCallback((id: string, expanded: boolean) => {
@@ -266,6 +277,7 @@ export function useBots() {
     // To the conversation that was open.
     onBack: back,
     onSetUp: setUp,
+    onForget: forget,
     onMake: make,
     onRename: rename,
     onDelete: remove,
@@ -292,6 +304,10 @@ function onlyWrites(news: News): boolean {
 function withRow(rows: Row[], row: Row): Row[] {
   if (rows.some(({ id }) => id === row.id)) return rows.map((is) => (is.id === row.id ? row : is));
   return [...rows, row].sort((one, other) => (one.id < other.id ? -1 : 1));
+}
+
+function withSetup(asks: Asks, id: string, change: (setup: Setup) => Partial<Setup>): Asks {
+  return asks !== "make" && asks?.bot === id ? { ...asks, ...change(asks) } : asks;
 }
 
 function withLook(now: BotsNow, id: string, look: Partial<Pick<Row, "name" | "mark">>): BotsNow {
