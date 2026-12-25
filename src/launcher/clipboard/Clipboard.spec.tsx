@@ -417,14 +417,14 @@ test("offers to paste the text alone only of a text with styles", async () => {
 
   expect(actions()).toEqual([
     "貼り付け ↵",
-    "文字だけ貼り付け ⇧↵",
+    "書式なしで貼り付け ⇧↵",
     "コピー ⌘↵",
     "削除 ⌘X",
     "すべて削除…",
   ]);
   expect(screen.queryAllByRole("menuitem").map(heard)).toEqual([
     "貼り付け リターン",
-    "文字だけ貼り付け シフト リターン",
+    "書式なしで貼り付け シフト リターン",
     "コピー コマンド リターン",
     "削除 コマンド X",
     "すべて削除…",

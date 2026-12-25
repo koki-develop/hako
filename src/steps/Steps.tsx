@@ -16,7 +16,7 @@ const add: Step[] = [
       <>
         <Sign of="plus" />
         を押して
-        <Hako /> を選ぶ
+        <Hako /> を選択
       </>
     ),
   },
@@ -55,7 +55,7 @@ const remove: Step = {
   key: "remove",
   shows: (
     <>
-      <Hako /> を選んで
+      <Hako /> を選択して
       <Sign of="minus" />
       を押す
     </>
@@ -103,7 +103,7 @@ const finder: Step[] = [
 const says: Record<StepsTo, Said> = {
   add: { heading: "システム設定で Hako を許可", steps: add },
   addAgain: {
-    heading: "Hako を追加し直す",
+    heading: "Hako を再追加",
     line: "一部のアプリしか許可されていません。",
     steps: [remove, ...add],
   },

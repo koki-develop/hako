@@ -35,6 +35,7 @@ mod system_settings;
 #[cfg(test)]
 mod testing;
 mod toast;
+mod trash;
 mod tray;
 mod updates;
 mod usage;
@@ -161,7 +162,11 @@ pub fn run() {
                 launcher::asked_for_icon(app, &page);
                 let given = move || launcher::given_icon(&asker, &page);
                 // Those of the extensions are files that macOS draws nothing for.
-                match extensions.icon(request.uri().path()) {
+                let path = request.uri().path();
+                let of_an_extension = extensions
+                    .icon(path)
+                    .or_else(|| extensions::install::icon(app, path));
+                match of_an_extension {
                     Some(icon) => extensions::serve_icon(icon, responder, given),
                     None => icons::serve(&drawn, &request, responder, find, given),
                 }
@@ -219,6 +224,13 @@ pub fn run() {
             extensions::stop_extension_search,
             extensions::open_from_extension,
             extensions::leave_extension,
+            extensions::uninstall::read_extension_uninstall,
+            extensions::uninstall::uninstall_extension,
+            extensions::uninstall::leave_extension_uninstall,
+            extensions::install::read_install,
+            extensions::install::fit_install,
+            extensions::install::install_extension,
+            extensions::install::leave_install,
             items::search_items,
             items::run_item,
             items::item_actions,
@@ -257,7 +269,11 @@ pub fn run() {
             #[cfg(feature = "bots")]
             bots::screen::make_bot,
             #[cfg(feature = "bots")]
-            bots::screen::rename_bot,
+            bots::screen::setup_of_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::set_up_bot,
+            #[cfg(feature = "bots")]
+            bots::screen::forget_memory,
             #[cfg(feature = "bots")]
             bots::screen::delete_bot,
             #[cfg(feature = "bots")]
@@ -313,6 +329,7 @@ pub fn run() {
             windows::on_window_event(window, event);
             welcome::on_window_event(window, event);
             permissions::on_window_event(window, event);
+            extensions::install::on_window_event(window, event);
             switcher::on_window_event(window, event);
             #[cfg(feature = "bots")]
             bots::screen::on_window_event(window, event);
@@ -362,7 +379,9 @@ pub fn run() {
             if !welcomed {
                 hotkey::listen(app);
             }
-            if shown == Shown::Launcher {
+            // A file the user opened comes first, but after the welcome.
+            let installs = !welcomed && extensions::install::start(app);
+            if shown == Shown::Launcher && !installs {
                 launcher::show(app, launcher::Screen::Items);
             }
             Ok(())
@@ -390,6 +409,10 @@ pub fn run() {
             bots::screen::end(app);
         }
         quit::on_event(app, &event);
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &event {
+            extensions::install::opened(app, urls);
+        }
         // Opening Hako while it is already running brings its windows forward,
         // which macOS does itself, or shows the launcher when none is open or about to.
         #[cfg(target_os = "macos")]

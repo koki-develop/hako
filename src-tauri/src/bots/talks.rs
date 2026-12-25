@@ -23,7 +23,7 @@ use hako_runner::messages::{
     Ask, Choice, Event, INITIALIZED, Keep, Message, NotStarted, Numbered, Request, Session, Start,
     What, Workers,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::attach::Found;
@@ -32,13 +32,15 @@ use super::commands::Commands;
 use super::conversation::question::{Answer, Question};
 use super::conversation::{Change, Conversation, Item, Output};
 use super::holdup::Holdup;
+use super::memories::{self, Memory};
 use super::news::{self, Came, News};
 use super::notices::{self, Notice};
 use super::picture::{About as Size, Pictures};
 use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
-use super::{claude_code, hako_bots, instructions, login_shell, markdown, sign_in, trash};
+use super::{claude_code, hako_bots, instructions, login_shell, markdown, sign_in};
+use crate::trash::trash;
 use workers::{Hand, WorkerRow};
 
 pub use workers::bot_of;
@@ -248,6 +250,16 @@ struct All {
     sign_ins: u64,
 }
 
+impl All {
+    /// What the Claude Code of a Bot reads when it starts is another one now. One that is
+    /// on its way reads it.
+    fn outdate(&mut self, bot: &str) {
+        if let Some(talk) = self.talks.get_mut(bot) {
+            talk.is_outdated = talk.stage == Stage::On;
+        }
+    }
+}
+
 /// The user signs in to Claude in their browser.
 struct SignIn {
     number: u64,
@@ -303,6 +315,9 @@ struct Talk {
     is_needed: bool,
     /// Whether the user signed in to Claude since it was last at work.
     is_signed_in: bool,
+    /// Whether its Claude Code goes by something that is not so any more: it reads the
+    /// name of the Bot, its `CLAUDE.md` and what it remembers only when it starts.
+    is_outdated: bool,
     /// Whether its Claude Code was asked to stop, so that the next one gets what waits.
     makes_way: bool,
     /// What it waits for an answer to, the oldest first. Another agent that Claude
@@ -332,6 +347,23 @@ enum Stage {
     On,
 }
 
+/// What there is to change about a Bot, besides what its row shows.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Setup {
+    /// What the user has it do.
+    task: String,
+    /// What it remembers, the newest first.
+    memories: Vec<Memory>,
+}
+
+/// What the user changed about a Bot. The rest can have changed since they saw it.
+#[derive(Default, Deserialize)]
+pub struct Changes {
+    name: Option<String>,
+    mark: Option<usize>,
+    task: Option<String>,
+}
+
 impl Talks {
     /// `data` is Hako's data folder, and `home` the one of the user. `tell` gets
     /// what there is to tell of the Bot with an ID, and `notify` what is new where the
@@ -350,7 +382,7 @@ impl Talks {
                 let hako_bots = hako_bots::start(&bots_in, hear)?;
                 Ok(Box::new(move |request| hako_bots.ask(request)))
             }),
-            trash: Box::new(trash::trash),
+            trash: Box::new(trash),
             sign_in: Box::new(|claude_code| {
                 let (going, child) = sign_in::start(claude_code)?;
                 Ok((Box::new(going), Box::new(|| sign_in::is_signed_in(child))))
@@ -401,27 +433,71 @@ impl Talks {
         Ok(Some(row(&self.0.bots.make(name, mark, task)?)))
     }
 
-    /// Gives a Bot another name, unless there is nothing to see in it. Its Claude Code
-    /// hears of it when it starts the next time. The row is told either way, as the
-    /// name can be another one than the user wrote.
-    pub fn rename(&self, id: &str, name: &str) -> io::Result<()> {
-        let name = bot::name(name);
-        let changed = if name.is_empty() {
+    /// What there is to change about a Bot, besides what its row shows.
+    pub fn setup(&self, id: &str) -> io::Result<Setup> {
+        self.bot(id)?;
+        Ok(Setup {
+            task: self.0.bots.task(id)?,
+            memories: memories::all(&self.memory_of(id))?,
+        })
+    }
+
+    /// Deletes what a Bot remembers in the file with this name.
+    pub fn forget(&self, id: &str, file: &str) -> io::Result<()> {
+        self.is_there(id)?;
+        memories::forget(&self.memory_of(id), file)?;
+        self.lock().outdate(id);
+        Ok(())
+    }
+
+    /// Fails for a Bot that nothing can be asked of any more.
+    fn is_there(&self, id: &str) -> io::Result<()> {
+        if self.lock().deleting.contains_key(id) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        self.bot(id).map(|_| ())
+    }
+
+    /// Changes what the user changed about a Bot. A name with nothing to see in it stays
+    /// what it was. The row is told either way, as the name can be another one than the
+    /// user wrote.
+    pub fn set_up(&self, id: &str, changes: Changes) -> io::Result<Row> {
+        self.is_there(id)?;
+        let mut is_outdated = false;
+        let write = || {
+            let name = changes.name.map(|name| bot::name(&name));
+            let name = name.filter(|name| !name.is_empty());
+            if name.is_some() || changes.mark.is_some() {
+                self.0.bots.change(id, |bot| {
+                    if let Some(name) = name {
+                        is_outdated = bot.name != name;
+                        bot.name = name;
+                    }
+                    bot.mark = changes.mark.unwrap_or(bot.mark);
+                })?;
+            }
+            if let Some(task) = changes.task {
+                self.0.bots.set_task(id, &task)?;
+                is_outdated = true;
+            }
             Ok(())
-        } else {
-            self.0.bots.change(id, |bot| bot.name = name)
         };
+        let changed: io::Result<()> = write();
         let bot = self.bot(id)?;
         let mut all = self.lock();
+        if is_outdated {
+            all.outdate(id);
+        }
         let row = match all.list.get_mut(id) {
             Some(listed) => {
                 listed.row.name = bot.name;
+                listed.row.mark = bot.mark;
                 listed.row.clone()
             }
             None => row(&bot),
         };
-        (self.0.tell)(id, Told::Row(row));
-        changed
+        (self.0.tell)(id, Told::Row(row.clone()));
+        changed.map(|()| row)
     }
 
     /// Has Claude Code not delete the conversations of the Bots that nobody talked to
@@ -754,7 +830,9 @@ impl Talks {
             } else {
                 Vec::new()
             };
-            if talk.is_signed_out(talk.conversation.as_ref()) {
+            // What is said in the middle of something is for the one that is at it.
+            let is_outdated = talk.is_outdated && !talk.has_next() && answered.is_empty();
+            if is_outdated || talk.is_signed_out(talk.conversation.as_ref()) {
                 talk.make_way(ask);
             }
             let waits = talk.is_at_work() && answered.is_empty();
@@ -782,6 +860,11 @@ impl Talks {
     fn kept_of(&self, id: &str) -> PathBuf {
         let folder = self.0.bots.folder(id);
         self.0.means.logs.join(keep::project_of(&folder))
+    }
+
+    /// Where it keeps what the Bot remembers.
+    fn memory_of(&self, id: &str) -> PathBuf {
+        self.kept_of(id).join("memory")
     }
 
     /// Has the Bot read all of the queue at once, and leave what it does for that.
@@ -1337,7 +1420,7 @@ impl Talks {
                         // Else it can be the one of a git repository above the folder, and
                         // what the Bot remembers mixes with what is the user's.
                         json!({
-                            "autoMemoryDirectory": self.kept_of(id).join("memory"),
+                            "autoMemoryDirectory": self.memory_of(id),
                             KEEPS_ALL.0: KEEPS_ALL.1,
                         })
                         .to_string(),
@@ -1675,6 +1758,7 @@ impl Talk {
             unheard: Vec::new(),
             is_needed: false,
             is_signed_in: false,
+            is_outdated: false,
             makes_way: false,
             stopped: false,
             waiting: Waiting::default(),
@@ -1736,9 +1820,10 @@ impl Talk {
         !self.is_at_work() && trouble.is_some_and(Trouble::is_signed_out)
     }
 
-    /// Has the Claude Code of one that waits for the user to sign in stop, for the next one
-    /// to get what waits. On macOS, one that runs goes on for half a minute with what it
-    /// read of the Keychain last. A command that it left running would stop with it.
+    /// Has the Claude Code of one that does nothing stop, for the next one to get what
+    /// waits: the user signed in, or changed what it reads when it starts. On macOS, one
+    /// that runs goes on for half a minute with what it read of the Keychain last. A
+    /// command that it left running would stop with it.
     fn make_way(&mut self, ask: &dyn Fn(Ask)) {
         if self.is_running() && !self.background {
             ask(Ask::StopOne);
@@ -1782,6 +1867,7 @@ impl Talk {
         self.busy = false;
         self.held_up = None;
         self.background = false;
+        self.is_outdated = false;
         self.unanswered = self.unanswered();
         self.asks.clear();
         let back = self.waiting.ended();
@@ -2159,13 +2245,61 @@ mod tests {
         };
         assert_eq!(row(), made);
 
-        hako.talks.rename(&made.id, "調べもの").unwrap();
+        hako.rename(&made.id, "調べもの");
         assert_eq!(hako.row().name, "調べもの");
         hako.talks.open(&made.id).unwrap();
         for (name, is) in [("a\nb", "a b"), (" ", "a b")] {
-            hako.talks.rename(&made.id, name).unwrap();
+            hako.rename(&made.id, name);
             while hako.row().name != is {}
             assert_eq!(row().name, is);
+        }
+    }
+
+    #[test]
+    fn changes_only_what_the_user_changed_about_a_bot() {
+        let hako = ready(&[]);
+        let id = &hako.bot.id;
+        let setup = |task: &str| Setup {
+            task: task.into(),
+            memories: vec![],
+        };
+        assert_eq!(hako.talks.setup(id).unwrap(), setup(""));
+        let set_up = |changes| {
+            let row = hako.talks.set_up(id, changes).unwrap();
+            assert_eq!(hako.row(), row);
+            (row.name, row.mark)
+        };
+        let task = |task: &str| Changes {
+            task: Some(task.into()),
+            ..Changes::default()
+        };
+        assert_eq!(set_up(task("a\n")), ("Hako".into(), 0));
+        assert_eq!(hako.talks.setup(id).unwrap(), setup("a\n"));
+
+        hako.open();
+        let changes = Changes {
+            name: Some(" 箱 ".into()),
+            mark: Some(3),
+            task: None,
+        };
+        assert_eq!(set_up(changes), ("箱".into(), 3));
+        assert_eq!(hako.talks.setup(id).unwrap(), setup("a\n"));
+        // Nothing to see in the name.
+        let changes = Changes {
+            name: Some("\u{200b}".into()),
+            mark: None,
+            task: Some(String::new()),
+        };
+        assert_eq!(set_up(changes), ("箱".into(), 3));
+        let bot = &hako.bots.all().unwrap().unwrap()[0];
+        assert_eq!((bot.name.as_str(), bot.mark), ("箱", 3));
+        assert_eq!(hako.talks.setup(id).unwrap(), setup(""));
+
+        for id in ["none", "../bots"] {
+            let is = |error: io::Error| error.kind() == io::ErrorKind::NotFound;
+            assert!(hako.talks.setup(id).is_err_and(is));
+            assert!(hako.talks.forget(id, "a.md").is_err_and(is));
+            assert!(hako.talks.set_up(id, task("a")).is_err_and(is));
         }
     }
 
@@ -2195,6 +2329,12 @@ mod tests {
         for id in [hako.bot.id.clone(), worker_of(&hako)] {
             assert!(hako.talks.open(&id).is_err());
         }
+        let changes = Changes {
+            task: Some("a".into()),
+            ..Changes::default()
+        };
+        assert!(hako.talks.set_up(&hako.bot.id, changes).is_err());
+        assert_eq!(hako.bots.task(&hako.bot.id).unwrap(), "");
         // It started one just before.
         hako.happens(&hear, Event::Workers(vec![first, worker(2, "二つ目")]));
         hako.happens(&hear, ENDED);
@@ -2312,6 +2452,15 @@ mod tests {
             names.map(|offer| offer.name.clone()).collect()
         }
 
+        fn rename(&self, id: &str, name: &str) {
+            let name = Some(name.into());
+            let changes = Changes {
+                name,
+                ..Changes::default()
+            };
+            self.talks.set_up(id, changes).unwrap();
+        }
+
         /// In the place of an answer to what the Bot asks.
         fn reply(&self, text: &str) -> bool {
             self.talks.say(&self.bot.id, &[text.into()], true).unwrap()
@@ -2366,7 +2515,7 @@ mod tests {
             }
         }
 
-        /// It is to run again, as the user signed in, and has ended for that.
+        /// It is to run again, and has ended for that.
         fn make_way(&self, hear: &Hear, conversation: &str) {
             loop {
                 let asked = self.asked.recv_timeout(LIMIT).unwrap();
@@ -3218,6 +3367,206 @@ mod tests {
         let signs_in = hako.sign_ins.recv_timeout(LIMIT).unwrap();
         signs_in.send(true).unwrap();
         assert_eq!(hako.sent().1, "a");
+    }
+
+    /// The Claude Code that runs was told the name when it started.
+    #[test]
+    fn is_started_again_with_its_new_name_for_what_the_user_says_next() {
+        let hako = ready(&[]);
+        hako.open();
+        let hear = hako.hears.recv().unwrap();
+        let start = hako.start();
+        assert!(start.arguments.concat().contains("\"Hako\""));
+        let answers = |said: &str| {
+            hako.state(&hear, "running", "s");
+            hako.line(&hear, &began(said));
+            hako.state(&hear, "idle", "s");
+        };
+        let rename = |name: &str| hako.rename(&hako.bot.id, name);
+
+        // Nothing that it does not know.
+        for name in ["Hako", " Hako\n", " "] {
+            rename(name);
+        }
+        hako.say("a");
+        let (said, text) = hako.sent();
+        assert_eq!(text, "a");
+        answers(&said);
+
+        // Not before there is something to say, and once for all of it.
+        rename("一");
+        rename("二");
+        hako.asks_nothing();
+        hako.say("b");
+        hako.say("c");
+        hako.make_way(&hear, &hako.bot.id);
+        assert!(hako.start().arguments.concat().contains("\"二\""));
+        assert_eq!([hako.sent().1, hako.sent().1], ["b", "c"]);
+        hako.asks_nothing();
+        let ids: Vec<_> = {
+            let all = hako.talks.lock();
+            let items = all.talks[&hako.bot.id].conversation.as_ref().unwrap();
+            let items = items.items(None, PAGE).iter();
+            items.map(|item| item.id.clone()).collect()
+        };
+        answers(ids.last().unwrap());
+        hako.say("d");
+        assert_eq!(hako.sent().1, "d");
+        hako.asks_nothing();
+    }
+
+    /// What it is to do and what it remembers. The mark is only for the user to see.
+    #[test]
+    fn is_started_again_for_all_that_it_reads_then_but_not_for_a_mark() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["a"]);
+        hako.state(&hear, "idle", "s");
+        let set_up = |changes| hako.talks.set_up(&hako.bot.id, changes).unwrap();
+        set_up(Changes {
+            mark: Some(3),
+            ..Changes::default()
+        });
+        hako.say("b");
+        let (said, text) = hako.sent();
+        assert_eq!(text, "b");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&said));
+        hako.state(&hear, "idle", "s");
+
+        set_up(Changes {
+            task: Some("短く。".into()),
+            ..Changes::default()
+        });
+        hako.say("c");
+        hako.make_way(&hear, &hako.bot.id);
+        hako.start();
+        let (said, text) = hako.sent();
+        assert_eq!(text, "c");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&said));
+        hako.state(&hear, "idle", "s");
+
+        let memories = hako.talks.memory_of(&hako.bot.id);
+        fs::create_dir_all(&memories).unwrap();
+        fs::write(memories.join("a.md"), "").unwrap();
+        let remembered = || hako.talks.setup(&hako.bot.id).unwrap().memories.len();
+        assert_eq!(remembered(), 1);
+        hako.talks.forget(&hako.bot.id, "a.md").unwrap();
+        assert_eq!(remembered(), 0);
+        hako.say("d");
+        hako.make_way(&hear, &hako.bot.id);
+        hako.start();
+        assert_eq!(hako.sent().1, "d");
+        hako.asks_nothing();
+    }
+
+    #[test]
+    fn is_not_started_again_in_the_middle_of_something() {
+        let hako = ready(&[]);
+        let (hear, ids) = busy(&hako, &["a", "b"]);
+        let rename = |name: &str| hako.rename(&hako.bot.id, name);
+        rename("一");
+        // While it is at work, also in the moment before it gets to the next one.
+        let says = |text: &str| {
+            hako.say(text);
+            assert_eq!(hako.sent().1, text);
+        };
+        says("c");
+        hako.state(&hear, "idle", "s");
+        says("d");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&ids[1]));
+
+        // What it asks is answered by the one that asks.
+        hako.line(&hear, r#"{"type":"control_request","request_id":"1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}"#);
+        hako.reply("e");
+        assert_eq!(hako.sent().1, "e");
+        assert!(matches!(hako.asked(), Ask::Send { .. }));
+
+        // A command that it left running would end with it.
+        let tasks = |tasks: &str| {
+            hako.line(
+                &hear,
+                &format!(
+                    r#"{{"type":"system","subtype":"background_tasks_changed","tasks":[{tasks}]}}"#
+                ),
+            );
+        };
+        tasks(r#"{"task_type":"local_bash"}"#);
+        while hako.talks.lock().talks[&hako.bot.id].waiting.is_any() {
+            let next = hako.talks.lock().talks[&hako.bot.id].waiting.queue()[0]
+                .id
+                .clone();
+            hako.line(&hear, &began(&next));
+        }
+        hako.state(&hear, "idle", "s");
+        hako.say("f");
+        let (last, text) = hako.sent();
+        assert_eq!(text, "f");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&last));
+        tasks("");
+        hako.state(&hear, "idle", "s");
+
+        // It still does not know.
+        hako.say("g");
+        hako.make_way(&hear, &hako.bot.id);
+        assert!(hako.start().arguments.concat().contains("\"一\""));
+        assert_eq!(hako.sent().1, "g");
+    }
+
+    #[test]
+    fn is_not_started_again_when_it_was_since() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["a"]);
+        hako.state(&hear, "idle", "s");
+        hako.rename(&hako.bot.id, "一");
+        hako.happens(&hear, ENDED);
+        // While none runs, there is none to end.
+        hako.rename(&hako.bot.id, "二");
+        hako.say("b");
+        assert!(hako.start().arguments.concat().contains("\"二\""));
+        let (said, text) = hako.sent();
+        assert_eq!(text, "b");
+        hako.state(&hear, "running", "s");
+        hako.line(&hear, &began(&said));
+        hako.state(&hear, "idle", "s");
+        hako.say("c");
+        assert_eq!(hako.sent().1, "c");
+        hako.asks_nothing();
+    }
+
+    #[test]
+    fn is_not_started_again_when_it_had_yet_to_start() {
+        let (go_on, wait) = channel();
+        let wait = Mutex::new(wait);
+        let hako = outside_that(&[], move |_| {
+            let _ = wait.lock().unwrap().recv();
+            Ok("/claude".into())
+        });
+        hako.open();
+        while hako.told() != Told::Now(State::Preparing) {}
+        hako.rename(&hako.bot.id, "一");
+        hako.say("a");
+        go_on.send(()).unwrap();
+        assert!(hako.start().arguments.concat().contains("\"一\""));
+        assert_eq!(hako.sent().1, "a");
+        hako.asks_nothing();
+    }
+
+    /// The user signed in too, which has it started again as well.
+    #[test]
+    fn is_started_again_once_for_two_reasons() {
+        let hako = ready(&[]);
+        let (hear, _) = busy(&hako, &["a"]);
+        hako.line(&hear, SIGNED_OUT);
+        hako.state(&hear, "idle", "s");
+        hako.rename(&hako.bot.id, "一");
+        hako.say("b");
+        hako.make_way(&hear, &hako.bot.id);
+        assert!(hako.start().arguments.concat().contains("\"一\""));
+        assert_eq!(hako.sent().1, "b");
+        hako.asks_nothing();
     }
 
     #[test]

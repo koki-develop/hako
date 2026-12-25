@@ -54,6 +54,15 @@ button {
   text-align: inherit;
 }
 
+/* The hand over all that a press does something with: the buttons, the links, the rows of a
+   menu and of the commands, and the large image, which a click closes. The other windows of
+   Hako have it over links alone, as macOS does. */
+:is(button, a[href], [role="menuitem"], [role="menuitemradio"], [role="option"], .large):not(
+  :disabled
+) {
+  cursor: pointer;
+}
+
 input[type="text"],
 textarea {
   -webkit-user-select: text;
@@ -115,7 +124,8 @@ aside {
 }
 
 /* Makes another one. */
-.new {
+.new,
+.close {
   position: absolute;
   top: 12px;
   right: 16px;
@@ -123,7 +133,7 @@ aside {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 74%, transparent);
 }
 
@@ -131,7 +141,8 @@ aside {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
-.new svg {
+.new svg,
+.close svg {
   width: 16px;
   height: 16px;
 }
@@ -145,7 +156,7 @@ aside {
   height: 54px;
   margin-bottom: 4px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
 }
 
 .bot[data-menu="true"] {
@@ -177,15 +188,13 @@ aside {
 
 .bot strong {
   display: block;
+  /* For the button after it, which shows the workers. */
+  margin-right: 20px;
   overflow: hidden;
   font-weight: 600;
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.bot[data-workers="true"] strong {
-  margin-right: 20px;
 }
 
 .bots > li {
@@ -225,7 +234,7 @@ aside {
   place-items: center;
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
   color: color-mix(in srgb, var(--ink) 60%, transparent);
   pointer-events: auto;
 }
@@ -253,7 +262,7 @@ aside {
   width: 100%;
   height: 32px;
   padding: 0 10px 0 56px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 74%, transparent);
   font-size: 13px;
 }
@@ -268,6 +277,16 @@ aside {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* In the place of the workers. As high as one of them, so that nothing below moves as the
+   last one goes, but nearer to its Bot than to the next one. */
+.no-workers {
+  margin: -4px 0 0;
+  padding: 0 10px 14px 56px;
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 32px;
 }
 
 .bot small {
@@ -295,7 +314,7 @@ aside {
   width: 100%;
   height: 30px;
   padding: 0 6px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--box);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent);
   font-weight: 600;
@@ -312,7 +331,7 @@ aside {
 .dot {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--ink);
 }
 
@@ -359,7 +378,7 @@ aside {
   box-sizing: border-box;
   width: 420px;
   padding: 28px 24px 20px;
-  border-radius: 20px;
+  border-radius: var(--radius-float);
   outline: 0;
   background: var(--box);
   box-shadow:
@@ -392,7 +411,7 @@ aside {
 .question .answers button {
   flex: 1;
   height: 40px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   font-size: 14px;
   font-weight: 600;
@@ -415,7 +434,7 @@ main {
   min-width: 0;
   margin: 8px 8px 8px 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius-frame);
   background: var(--paper);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
 }
@@ -444,7 +463,7 @@ main::before {
 }
 
 .conversation:focus-visible {
-  border-radius: 12px;
+  border-radius: var(--radius-frame);
   outline: 2px solid color-mix(in srgb, var(--ink) 55%, transparent);
   outline-offset: -2px;
 }
@@ -483,7 +502,7 @@ main::before {
   max-width: 540px;
   margin: 26px 0 20px auto;
   padding: 11px 17px;
-  border-radius: 14px;
+  border-radius: var(--radius-frame);
   background: var(--bubble);
   line-height: 1.75;
   overflow-wrap: anywhere;
@@ -526,12 +545,12 @@ main::before {
 
 .images button {
   display: block;
-  border-radius: 14px;
+  border-radius: var(--radius-frame);
 }
 
 .images .picture {
   display: block;
-  border-radius: 14px;
+  border-radius: var(--radius-frame);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
   object-fit: cover;
@@ -548,7 +567,7 @@ main::before {
   height: 26px;
   margin: 0 2px;
   padding: 0 9px 0 3px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   font-size: 13px;
   line-height: 26px;
@@ -565,7 +584,7 @@ button.chip:hover {
   width: 32px;
   height: 20px;
   margin-right: 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   -webkit-user-drag: none;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
   object-fit: cover;
@@ -610,7 +629,7 @@ button.chip:hover {
   -webkit-user-drag: none;
   max-width: 88vw;
   max-height: 84vh;
-  border-radius: 12px;
+  border-radius: var(--radius-small);
 }
 
 .answer {
@@ -717,7 +736,7 @@ button.chip:hover {
 
 :where(.answer :not(pre), .said, .working, .did) > code {
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   font: 500 12.5px/1.5 var(--mono);
 }
@@ -751,7 +770,7 @@ th {
   position: relative;
   margin: 8px 0 18px;
   border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
-  border-radius: 10px;
+  border-radius: var(--radius-frame);
   background: color-mix(in srgb, var(--ink) 3.5%, transparent);
 }
 
@@ -771,7 +790,7 @@ th {
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 3.5%, var(--paper));
   color: var(--quiet);
 }
@@ -944,7 +963,7 @@ th {
   height: 36px;
   padding: 0 20px;
   border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--ink);
   font-size: 14px;
@@ -1228,7 +1247,7 @@ button.line:hover {
   min-width: 0;
   padding: 16px 11px 11px;
   border: 1px solid var(--edge);
-  border-radius: 20px;
+  border-radius: var(--radius-float);
   background: var(--face);
 }
 
@@ -1356,7 +1375,7 @@ button.line:hover {
   grid-template-columns: 16px minmax(0, 1fr);
   column-gap: 12px;
   padding: 8px 8px 9px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   font-size: 14px;
   line-height: 24px;
   overflow-wrap: anywhere;
@@ -1385,12 +1404,12 @@ button.line:hover {
   height: 16px;
   margin-top: 4px;
   border: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent);
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   color: transparent;
 }
 
 .option .mark[data-role="checkbox"] {
-  border-radius: 5px;
+  border-radius: var(--radius-small);
 }
 
 .option .mark svg {
@@ -1463,7 +1482,7 @@ button.line:hover {
   width: 28px;
   height: 28px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--ink);
 }
@@ -1518,7 +1537,7 @@ button.line:hover {
 .choices button {
   height: 36px;
   padding: 0 20px;
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   font-size: 14px;
   font-weight: 600;
@@ -1558,7 +1577,7 @@ button.line:hover {
   inset: 0 -1px -1px;
   border: 1px solid var(--edge);
   border-top: 0;
-  border-radius: 0 0 20px 20px;
+  border-radius: 0 0 var(--radius-float) var(--radius-float);
   background: var(--face);
   content: "";
 }
@@ -1613,7 +1632,7 @@ button.line:hover {
 
 .composer::after,
 .box {
-  border-radius: 20px;
+  border-radius: var(--radius-float);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent),
     0 1px 3px rgb(0 0 0 / 5%),
@@ -1666,7 +1685,7 @@ button.line:hover {
 .queue-head button {
   height: 30px;
   padding: 0 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   color: var(--ink);
   font-weight: 600;
@@ -1691,7 +1710,7 @@ button.line:hover {
   align-items: center;
   height: 32px;
   padding: 0 4px 0 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   outline: 0;
   color: var(--quiet);
 }
@@ -1715,7 +1734,8 @@ button.line:hover {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  /* It fills the row but for 2px, and follows its corners. */
+  border-radius: var(--radius-small);
   color: color-mix(in srgb, var(--ink) 66%, transparent);
 }
 
@@ -1742,7 +1762,7 @@ button.line:hover {
   z-index: 1;
   bottom: 32px;
   padding: 6px 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-small);
   background: var(--strong);
   color: var(--on-strong);
   font-size: 11.5px;
@@ -1771,20 +1791,201 @@ main[data-empty="true"] .composer::before {
   content: none;
 }
 
-/* Where a Bot is made, in the place of the box to write in. */
-.make {
+/* What the user gives a Bot. */
+.bot-form {
+  position: relative;
+  padding: 20px 20px 70px;
+}
+
+/* Where one is made, it is in the place of the box to write in. */
+main > .bot-form {
   position: absolute;
   top: calc(50% - 35px);
   left: 50%;
   width: min(720px, 100% - 40px);
-  padding: 20px 20px 70px;
   transform: translate(-50%, -50%);
+}
+
+/* What a Bot is, in the place of the conversation. */
+.setup {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 44px 20px 40px;
+  scrollbar-width: thin;
+  overflow-y: auto;
+}
+
+.setup > :not(.close) {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* It scrolls along, as what is below would show through it. */
+.close {
+  top: 14px;
+  right: 18px;
+}
+
+.setup > .memories {
+  outline: 0;
+  box-sizing: border-box;
+  margin-top: 34px;
+  padding: 0 20px;
+}
+
+.memories h2 {
+  margin: 0 0 6px;
+  padding: 0 10px;
+  color: var(--quiet);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.memories > p {
+  margin: 8px 10px 0;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.memories > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memories > ul > li {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+/* What is lit goes from line to line, and as far as they do. */
+.memories .head {
+  position: relative;
+}
+
+.memories .head:is(:hover, :has(:focus-visible)) {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.memory {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 42px 0 10px;
+}
+
+/* Below it, the line would cover it. */
+.memory:focus-visible {
+  outline-offset: -2px;
+}
+
+.memory > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--quiet);
+  transform: rotate(-90deg);
+}
+
+.memory[aria-expanded="true"] > svg {
+  margin-top: 16px;
+  transform: none;
+}
+
+.memory > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* All of it, with the rest beside its first line. */
+.memory[aria-expanded="true"] {
+  align-items: flex-start;
+}
+
+.memory[aria-expanded="true"] > span {
+  padding: 10px 0;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.memory > time {
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.forget {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+  color: var(--quiet);
+}
+
+/* There for VoiceOver. */
+.head:not(:hover, :has(:focus-visible)) > .forget {
+  opacity: 0;
+}
+
+.forget:hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--ink);
+}
+
+.forget > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.memories .answer {
+  margin: 0 10px 14px 32px;
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+  font-size: 14px;
+  line-height: 1.75;
+  user-select: text;
 }
 
 .named {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+/* The mark is a button, and stays where one that is none would be. */
+.named > .marks {
+  margin: -6px -5px -6px -6px;
+}
+
+.marks {
+  position: relative;
+}
+
+.marks > button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 6px 8px 6px 6px;
+  border-radius: var(--radius-control);
+  color: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+
+.marks > button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.marks > button > svg:not(.bot-mark) {
+  width: 10px;
+  height: 10px;
 }
 
 .named input {
@@ -1809,13 +2010,17 @@ main[data-empty="true"] .composer::before {
   cursor: text;
 }
 
+.setup .task {
+  min-height: 54px;
+}
+
 .do {
   position: absolute;
   right: 12px;
   bottom: 12px;
   height: 36px;
   padding: 0 20px;
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: var(--strong);
   color: var(--on-strong);
   font-size: 14px;
@@ -1865,7 +2070,7 @@ main[data-empty="true"] .composer::before {
 .peek {
   position: absolute;
   z-index: 2;
-  border-radius: 12px;
+  border-radius: var(--radius-small);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent),
     0 12px 32px -4px rgb(0 0 0 / 30%);
@@ -1928,7 +2133,7 @@ main[data-empty="true"] .composer::before {
   max-height: min(262px, var(--room, 262px));
   margin: 0;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: var(--radius-float);
   background: var(--menu);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
@@ -1942,7 +2147,7 @@ main[data-empty="true"] .composer::before {
 
 .offers li {
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   color: light-dark(var(--quiet), color-mix(in srgb, var(--ink) 74%, transparent));
   font-size: 13px;
   line-height: 34px;
@@ -1979,7 +2184,7 @@ main[data-empty="true"] .composer::before {
   width: 32px;
   height: 32px;
   margin-right: -2px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 82%, transparent);
 }
 
@@ -1998,7 +2203,7 @@ main[data-empty="true"] .composer::before {
   align-items: center;
   height: 32px;
   padding: 0 9px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   color: color-mix(in srgb, var(--ink) 82%, transparent);
   font-size: 13px;
   line-height: 1;
@@ -2023,7 +2228,7 @@ main[data-empty="true"] .composer::before {
   box-sizing: border-box;
   width: 150px;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: var(--radius-float);
   outline: 0;
   background: var(--menu);
   box-shadow:
@@ -2038,7 +2243,7 @@ main[data-empty="true"] .composer::before {
   justify-content: space-between;
   height: 31px;
   padding: 0 11px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   outline: 0;
   color: color-mix(in srgb, var(--ink) 77%, transparent);
   font-size: 14px;
@@ -2075,6 +2280,40 @@ main[data-empty="true"] .composer::before {
   );
 }
 
+/* One with columns is below its button, and shows a picture in each place. */
+.menu[data-columns] {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 42px);
+  row-gap: 2px;
+  width: auto;
+  padding: 8px;
+  box-shadow:
+    0 0 0 1px
+      light-dark(
+        color-mix(in srgb, var(--ink) 12%, transparent),
+        color-mix(in srgb, var(--ink) 18%, transparent)
+      ),
+    0 12px 32px -4px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 50%));
+}
+.menu[data-columns] > div {
+  display: grid;
+  place-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+}
+.menu[data-columns] > div[aria-checked="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.menu[data-columns] .bot-mark {
+  width: 34px;
+  height: 34px;
+}
+
 .menu span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2092,7 +2331,7 @@ main[data-empty="true"] .composer::before {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: var(--strong);
   color: var(--on-strong);
 }

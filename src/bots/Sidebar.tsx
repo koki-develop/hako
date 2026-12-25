@@ -10,7 +10,7 @@ import { NameField } from "./NameField";
 import { Fold, Runs, Workers } from "./Workers";
 
 // How much room a menu needs at the pointer.
-const MENU = { width: 158, height: 95 };
+const MENU = { width: 158, height: 126 };
 
 type SidebarProps = {
   rows: Row[];
@@ -22,13 +22,15 @@ type SidebarProps = {
   onExpand: (id: string, expanded: boolean) => void;
   onMake: () => void;
   onRename: (id: string, name: string) => void;
+  onSetup: (id: string) => void;
   onDelete: (id: string) => void;
   // Gives the keyboard back to what the user writes in.
   onLeave: () => void;
 };
 
 export function Sidebar(props: SidebarProps) {
-  const { rows, open, making, onOpen, onExpand, onMake, onRename, onDelete, onLeave } = props;
+  const { rows, open, making, onOpen, onExpand, onMake, onRename, onSetup, onDelete, onLeave } =
+    props;
   const [menu, setMenu] = useState<{
     id: string;
     byKey: boolean;
@@ -53,7 +55,7 @@ export function Sidebar(props: SidebarProps) {
       <button
         type="button"
         className="new"
-        aria-label="Bot を作る"
+        aria-label="Bot を作成"
         aria-pressed={making}
         onMouseDown={keepKeyboard}
         onClick={onMake}
@@ -80,7 +82,6 @@ export function Sidebar(props: SidebarProps) {
                 type="button"
                 className="bot"
                 data-unread={row.unread}
-                data-workers={row.workers.length > 0}
                 data-menu={row.id === (menu?.id ?? asked)}
                 aria-current={isIn(row, open)}
                 onClick={() => onOpen(row.id)}
@@ -96,10 +97,10 @@ export function Sidebar(props: SidebarProps) {
                 </span>
               </button>
             )}
-            {row.workers.length > 0 && row.id !== renamed && (
+            {row.id !== renamed && (
               <Fold row={row} onExpand={(expanded) => onExpand(row.id, expanded)} />
             )}
-            {row.expanded && row.workers.length > 0 && (
+            {row.expanded && (
               <Workers name={row.name} workers={row.workers} open={open} onOpen={onOpen} />
             )}
           </li>
@@ -109,7 +110,7 @@ export function Sidebar(props: SidebarProps) {
         <Menu
           key={menu.id}
           label="Bot"
-          rows={[{ name: "名前を変える" }, { name: "削除…", danger: true }]}
+          rows={[{ name: "名前を変更" }, { name: "設定" }, { name: "削除…", danger: true }]}
           byKey={menu.byKey}
           place={{ left: menu.left, top: menu.top }}
           onClose={() => {
@@ -119,6 +120,7 @@ export function Sidebar(props: SidebarProps) {
           onChoose={(at) => {
             setMenu(null);
             if (at === 0) setRenamed(menu.id);
+            else if (at === 1) onSetup(menu.id);
             else setAsked(menu.id);
           }}
         />
@@ -126,9 +128,9 @@ export function Sidebar(props: SidebarProps) {
       {deleted && (
         <Question
           fact={`「${deleted.name}」を削除しますか？`}
-          question={`会話と記憶が消えます。元に戻せません。${
+          question={`会話とメモリーが削除されます。\nこの操作は取り消せません。${
             deleted.workers.some(({ runs, asks }) => runs || asks)
-              ? "\n動いているワーカーも止まります。"
+              ? "\n実行中のワーカーも停止します。"
               : ""
           }`}
           action="削除"
@@ -155,7 +157,7 @@ function isIn({ id, workers, expanded }: Row, open: string | null): boolean {
 
 function Sign({ row: { unread, atWork, workers, expanded } }: { row: Row }) {
   if (unread) return <i className="dot" role="img" aria-label="未読" />;
-  if (atWork) return <Spinner label="動作中" />;
+  if (atWork) return <Spinner label="実行中" />;
   // Of the ones that do not show.
   if (expanded || workers.length === 0) return null;
   return <Runs runs={workers.some(({ runs }) => runs)} />;

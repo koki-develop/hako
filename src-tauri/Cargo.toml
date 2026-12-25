@@ -31,6 +31,10 @@ harness = false
 name = "panels"
 harness = false
 
+[[test]]
+name = "kept_running"
+harness = false
+
 # Whether Hako has the Bots, which run on Claude Code. Without this, Hako has
 # nothing of them. When it may not have them, take it out of the default, and
 # with it the app Hako Bots, which it comes with:
@@ -53,6 +57,7 @@ bots = [
   "dep:objc2-user-notifications",
   "dep:reqwest",
   "dep:rustls",
+  "dep:serde-saphyr",
   "dep:unicode-segmentation",
 ]
 
@@ -74,6 +79,8 @@ tauri-plugin-log = "=2.10.2"
 tauri-plugin-updater = "=2.14.1"
 log = "=0.4.35"
 getrandom = "=0.4.4"
+# What an extension comes in. The updater brings it too.
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ring = "=0.17.14"
 # SQLite is built into the app, so Hako has the same SQLite, with full-text
 # search, whichever macOS it runs on. It is SQLCipher, which is SQLite that can
@@ -99,6 +106,10 @@ rustls = { version = "=0.23.49", default-features = false, features = ["ring"], 
 comrak = { version = "=1.4.0", default-features = false, optional = true }
 # The length of the name of a Bot.
 unicode-segmentation = { version = "=1.14.0", optional = true }
+# What a file of the memory of a Bot begins with.
+serde-saphyr = { version = "=3.1.0", default-features = false, features = [
+  "deserialize",
+], optional = true }
 # The images that go to a Bot, which Claude Code takes and keeps in base64.
 base64 = { version = "=0.23.1", optional = true }
 # How wide and high they are, without looking at what is in them.
@@ -147,8 +158,10 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSAppearance",
   "NSApplication",
   "NSBitmapImageRep",
+  "NSButton",
   "NSColor",
   "NSColorList",
+  "NSControl",
   "NSEvent",
   "NSGlassEffectView",
   "NSGraphics",
@@ -156,6 +169,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSImage",
   "NSImageRep",
   "NSMenu",
+  "NSMenuItem",
   "NSOpenPanel",
   "NSPanel",
   "NSPasteboard",
@@ -263,6 +277,15 @@ objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false,
   "UTCoreTypes",
   "UTType",
 ] }
+# The pages, which Tauri makes with it too.
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "WKContentWorld",
+  "WKFrameInfo",
+  "WKWebView",
+  "block2",
+  "objc2-app-kit",
+] }
 # Whether the Mac has a battery.
 objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["std", "ps"] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
@@ -304,7 +327,7 @@ objc2-user-notifications = { version = "=0.3.2", default-features = false, featu
   "block2",
 ], optional = true }
 
-# What only the tests on macOS draw and press keys with.
+# What only the tests on macOS draw, press keys and load pages with.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSColor",
@@ -312,6 +335,10 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
 ] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
   "CGRemoteOperation",
+] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = [
+  "WKNavigation",
+  "WKWebViewConfiguration",
 ] }
 
 # Failures go to Hako's record (logging.rs) through `log`, not straight to

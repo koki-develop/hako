@@ -414,7 +414,7 @@ test("keys that are in use are said until it ended, and nothing is offered that 
   expect(hotkey().textContent).toBe("キーを入力");
   expect(screen.queryByRole("button", { name: "置き換える" })).toBeNull();
   // The launcher always has a hotkey.
-  expect(screen.queryByRole("button", { name: "なしにする" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ホットキーを解除" })).toBeNull();
 
   await answer("⌃ ⌥ K");
   expect(screen.queryByRole("alert")).toBeNull();

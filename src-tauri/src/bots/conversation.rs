@@ -2218,6 +2218,7 @@ mod tests {
             call("mcp__hako__stop_worker", ""),
             call("Write", &plan),
             call("Edit", &plan),
+            call("Edit", "~/.claude/plans/b.md"),
             call("Write", "/a/.claude/plans/b.md"),
             call("mcp__other__start_worker", ""),
         ];
@@ -2227,6 +2228,53 @@ mod tests {
             ids,
             ["Write /a/.claude/plans/b.md", "mcp__other__start_worker "]
         );
+    }
+
+    #[test]
+    fn tells_what_is_written_to_a_memory_from_other_files() {
+        let home = std::env::home_dir().unwrap().display().to_string();
+        let tool = |name: &str, path: &str| {
+            let line = format!(
+                r#"{{"type":"assistant","uuid":"1","message":{{"content":[{{"type":"tool_use","id":"1","name":"{name}","input":{{"file_path":"{path}"}}}}]}}}}"#
+            );
+            let (_, page) = followed([line.as_str()]);
+            match &page[0].what {
+                What::Step { tool, .. } => tool.clone(),
+                what => panic!("{what:?}"),
+            }
+        };
+        let memories = [
+            format!("{home}/.claude/projects/-a-b/memory/rule.md"),
+            format!("{home}/.claude/projects/-a/memory/deep/rule.md"),
+            "~/.claude/projects/-a/memory/MEMORY.md".into(),
+        ];
+        for path in memories {
+            for name in ["Write", "Edit"] {
+                assert_eq!(tool(name, &path), Tool::Memory { path: path.clone() });
+            }
+            assert_eq!(tool("Read", &path), Tool::Read { path });
+        }
+        for path in [
+            format!("{home}/.claude/projects/-a/memory"),
+            format!("{home}/.claude/projects/memory/rule.md"),
+            format!("{home}/memory/rule.md"),
+            "/a/.claude/projects/-a/memory/rule.md".into(),
+        ] {
+            assert_eq!(tool("Edit", &path), Tool::Edit { path });
+        }
+    }
+
+    /// As Claude Code 2.1.352 says it.
+    #[test]
+    fn shows_what_was_written_to_a_memory() {
+        let (conversation, _) = followed([
+            r#"{"type":"assistant","uuid":"1","message":{"content":[{"type":"tool_use","id":"2","name":"Write","input":{"file_path":"~/.claude/projects/-a/memory/rule.md","content":"a"}}]}}"#,
+            r#"{"type":"user","uuid":"3","message":{"content":[{"type":"tool_result","tool_use_id":"2","content":"File created successfully"}]},"tool_use_result":{"type":"create","filePath":"/a/rule.md","content":"---\nname: a\n---\n","structuredPatch":[],"originalFile":null,"userModified":false,"memdirStamped":true}}"#,
+        ]);
+        let What::Step { end: Some(end), .. } = &conversation.items(None, 9)[0].what else {
+            panic!();
+        };
+        assert_eq!((end.created, end.added, end.output), (true, 3, true));
     }
 
     #[test]

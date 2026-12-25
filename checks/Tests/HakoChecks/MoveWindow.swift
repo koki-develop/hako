@@ -226,7 +226,7 @@ extension Checks {
             try await withPermission(given: false) { hako in
                 try await TextEdit.typeInEmptyDocument("1")
                 let before = try TextEdit.frame()
-                try await find(.leftHalf, hako, says: " 許可が必要")
+                try await find(.leftHalf, hako, says: " 権限が必要")
                 // The rest of a long press would go to TextEdit.
                 try await Keyboard.chord(.enter, [], repeats: 5)
                 try await PermissionsWindow.waitInFront(hako, "Enter shows the permissions")
