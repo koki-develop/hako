@@ -34,16 +34,9 @@ extension Checks {
                     "tell application \"System Events\" to tell every desktop"
                         + " to set picture to \"\(trip.wallpaper.path)\"")
 
-                try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
-                try await pause(.seconds(4))
-                try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.empty.path])
-                try await pause(.seconds(3))
-                try await pause(.seconds(1))
-                try await Keyboard.press(.left, [.maskControl, .maskAlternate])
-                try await pause(.seconds(1))
                 try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
-                try await pause(.seconds(2))
-                try await Keyboard.press(.right, [.maskControl, .maskAlternate])
+                try await pause(.seconds(5))
+                try await TextEdit.place(CGRect(x: 800, y: 190, width: 560, height: 620))
                 try await pause(.seconds(1))
                 try await Keyboard.press(.down, .maskCommand)
                 try await pause(.seconds(1))
@@ -57,6 +50,16 @@ extension Checks {
                 try await copy("5.4マイル")
                 try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
                 try await copy("滝のそばは濡れるので雨具を持っていく")
+
+                func type(_ what: String, _ text: String) async throws {
+                    try await Keyboard.optionSpace()
+                    try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                    if !text.isEmpty { try await Keyboard.paste(text, into: hako) }
+                    try await pause(.seconds(1))
+                    try shot(name("launcher-\(what)"))
+                    try await Keyboard.press(.escape)
+                    try await Launcher.waitHidden(hako, "Escape hides it")
+                }
                 try await pressHistory()
                 try await Launcher.waitShown(hako, "the history shows")
                 try await Keyboard.press(.down)
@@ -65,23 +68,23 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await pause(.seconds(2))
                 try shot(name("pasted"))
-
                 for (what, text) in [
-                    ("list", ""), ("half", "はんぶん"), ("left", "ひだり"), ("calendar", "かれんだー"),
+                    ("left", "ひだり"), ("calendar", "かれんだー"), ("clip", "くりっぷ"),
                     ("miles", "5.4マイルは何km"),
                 ] {
-                    try await Keyboard.optionSpace()
-                    try await Launcher.waitShown(hako, "Option+Space shows the launcher")
-                    if !text.isEmpty { try await Keyboard.paste(text, into: hako) }
-                    try await pause(.seconds(1))
-                    try shot(
-                        name("launcher-\(what)"), CGRect(x: 245, y: 60, width: 950, height: 640))
-                    try await Keyboard.press(.escape)
-                    try await pause(.seconds(1))
-                    if Launcher.window(of: hako) != nil { try await Keyboard.press(.escape) }
-                    try await Launcher.waitHidden(hako, "Escape hides it")
+                    try await type(what, text)
                 }
 
+                try run("/usr/bin/open", ["-a", "Preview", trip.photo.path])
+                try await pause(.seconds(4))
+                try alone(name("window-preview"), of: ["プレビュー", "Preview"])
+                try await Keyboard.press(.right, [.maskControl, .maskAlternate])
+                try await pause(.seconds(1))
+                try run("/usr/bin/open", ["-b", "com.apple.TextEdit", trip.note.path])
+                try await pause(.seconds(2))
+                try await Keyboard.press(.left, [.maskControl, .maskAlternate])
+                try await pause(.seconds(1))
+                try shot(name("halves"))
                 try run("/usr/bin/open", [trip.folder.path])
                 try await pause(.seconds(3))
                 try await Keyboard.hold(.maskAlternate) {
@@ -90,13 +93,48 @@ extension Checks {
                     try shot(name("switcher"))
                     try await Keyboard.press(.escape, .maskAlternate)
                 }
-                _ = try? run("/usr/bin/open", ["-a", "Calendar"])
-                try await pause(.seconds(5))
-                try shot(name("calendar"))
             }
-            for app in ["Calendar", "Preview"] {
-                _ = try? run("/usr/bin/pkill", ["-x", app])
-            }
+            _ = try? run("/usr/bin/pkill", ["-x", "Preview"])
+        }
+
+        @Test(arguments: [MacLook.Mode.light, .dark]) func calendar(_ mode: MacLook.Mode)
+            async throws
+        {
+            try speakJapanese()
+            let display = try await SharpDisplay.start()
+            defer { display.terminate() }
+            try await Appearance.setMode(mode)
+            _ = try? run("/usr/bin/open", ["-a", "Calendar"])
+            try await pause(.seconds(8))
+            let script = """
+                with timeout of 15 seconds
+                tell application "Calendar"
+                    set theirs to calendar 1
+                    repeat with c in calendars
+                        if writable of c then set theirs to c
+                    end repeat
+                    set d to current date
+                    set hours of d to 0
+                    set minutes of d to 0
+                    set seconds of d to 0
+                    make new event at end of events of theirs with properties ¬
+                        {summary:"荷造り", start date:d - 3 * days + 20 * hours, end date:d - 3 * days + 21 * hours}
+                    make new event at end of events of theirs with properties ¬
+                        {summary:"ヨセミテ", start date:d + 3 * days, end date:d + 6 * days, allday event:true}
+                    try
+                        repeat with c in calendars
+                            say name of c
+                        end repeat
+                    end try
+                end tell
+                end timeout
+                """.replacing("say name of c", with: "log (name of c as text)")
+            do { say(try osascript(script)) } catch { say("no events: \(error)") }
+            try await pause(.seconds(3))
+            try shot("calendar-desk-\(mode.rawValue)")
+            try alone("window-calendar-\(mode.rawValue)", of: ["カレンダー", "Calendar"])
+            _ = try? run("/usr/bin/pkill", ["-x", "Calendar"])
+            try await Appearance.restore()
         }
 
         @Test func icons() async throws {
@@ -136,7 +174,7 @@ private func speakJapanese() throws {
     for setting in [
         ["-g", "AppleLanguages", "-array", "ja", "en"], ["-g", "AppleLocale", "ja_JP"],
         ["-g", "AppleShowScrollBars", "WhenScrolling"],
-        ["com.apple.dock", "autohide", "-bool", "true"],
+        ["com.apple.TextEdit", "ShowRuler", "-bool", "false"],
         ["com.apple.finder", "CreateDesktop", "-bool", "false"],
     ] {
         try run("/usr/bin/defaults", ["write"] + setting)
@@ -145,6 +183,9 @@ private func speakJapanese() throws {
     for app in ["Dock", "Finder", "ControlCenter", "SystemUIServer"] {
         _ = try? run("/usr/bin/killall", [app])
     }
+    Thread.sleep(forTimeInterval: 3)
+    try osascript(
+        "tell application \"System Events\" to set autohide of dock preferences to true")
 }
 
 /// What someone has of a trip they get ready for.
@@ -161,20 +202,25 @@ private struct Trip {
         let files = FileManager.default
         try? files.removeItem(at: folder)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        wallpaper = try SiteFiles.photo("003", width: 2880)
+        wallpaper = try SiteFiles.photo("005", width: 2880)
         let river = try SiteFiles.photo("012", width: 1280)
         try files.copyItem(at: river, to: photo)
-        for (number, name) in [("016", "草原"), ("013", "橋の上"), ("005", "北の壁")] {
+        for (number, name) in [("016", "草原"), ("013", "橋の上"), ("018", "エルキャピタン")] {
             try files.copyItem(
                 at: try SiteFiles.photo(number, width: 1280),
                 to: folder.appending(path: "\(name).jpg"))
         }
-        try run("/usr/bin/sips", ["-s", "format", "png", river.path, "--out", png.path])
+        try run(
+            "/usr/bin/sips",
+            [
+                "-s", "format", "png", "-s", "dpiWidth", "230", "-s", "dpiHeight", "230",
+                river.path, "--out", png.path,
+            ])
         try run("/usr/bin/sips", ["-s", "format", "pdf", river.path, "--out", map.path])
         try Data().write(to: empty)
         let html = """
             <meta charset="utf-8"><style>body { font: 17px "Hiragino Sans" }
-            p { margin: 0 0 7px } b { font-size: 24px }</style>
+            p { margin: 0 0 7px 22px } b { font-size: 24px }</style>
             <p><b>ヨセミテ 2日目</b></p><p><br></p>
             <p>7:00 ハッピーアイルズから歩く</p>
             <p>往復 5.4マイル、登り 2,000フィート</p><p>昼はネバダ滝の上で</p><p><br></p>
@@ -299,6 +345,18 @@ enum SiteFiles {
             ])
         return file
     }
+}
+
+/// Prints a picture of the largest window of an app, on nothing, with its shadow.
+func alone(_ name: String, of owners: [String]) throws {
+    let windows = ScreenWindow.onScreen().filter { owners.contains($0.owner) && $0.layer == 0 }
+    guard let window = windows.max(by: { $0.frame.width < $1.frame.width }) else {
+        throw CheckFailure("no window of \(owners): \(ScreenWindow.onScreen().map(\.owner))")
+    }
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
+    try run("/usr/sbin/screencapture", ["-x", "-l", "\(window.id)", file.path])
+    say("WINDOW \(name) \(window.frame)")
+    try log(name, try Data(contentsOf: file))
 }
 
 /// Prints a file to the log, in lines short enough for it.
