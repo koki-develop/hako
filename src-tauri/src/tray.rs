@@ -79,6 +79,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    platform::record_choices();
     app.manage(State {
         icon,
         menu,

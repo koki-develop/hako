@@ -50,6 +50,7 @@ pub fn open(app: &AppHandle, label: &str) -> bool {
     launcher::hide(app);
     // The lock is let go before a window is touched, which can come back here.
     let ask = with_opening(app, label, Opening::ask);
+    log::info!("the window of {label} is asked for: {ask:?}");
     match ask {
         Ask::Make(window) => return make_and_wait(app, label, window),
         Ask::Wait => {}
@@ -90,6 +91,7 @@ fn make_and_wait(app: &AppHandle, label: &str, window: u64) -> bool {
         with_opening(app, label, Opening::closed);
         return false;
     }
+    log::info!("made the window of {label}");
     let handle = app.clone();
     let label = label.to_owned();
     std::thread::spawn(move || {
