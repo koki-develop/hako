@@ -16,7 +16,7 @@ const add: Step[] = [
       <>
         <Sign of="plus" />
         を押して
-        <Hako /> を選ぶ
+        <Hako /> を選択
       </>
     ),
   },
@@ -55,7 +55,7 @@ const remove: Step = {
   key: "remove",
   shows: (
     <>
-      <Hako /> を選んで
+      <Hako /> を選択して
       <Sign of="minus" />
       を押す
     </>

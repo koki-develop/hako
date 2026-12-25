@@ -93,6 +93,45 @@ extension Checks {
             }
         }
 
+        @Test("an extension goes to the Trash once the user agrees, and is not listed any more")
+        func uninstalls() async throws {
+            try await withExtension { hako, made in
+                try await Keyboard.optionSpace()
+                try await Launcher.waitShown(hako, "Option+Space shows the launcher")
+                try await Keyboard.type(typed)
+                try await waitView(hako, "the extension is found", isAtItems)
+
+                let action = "アンインストール…"
+                let question = "「\(TestExtension.title)」をアンインストールしますか？"
+                func isAsked() -> Bool { Accessibility.words(in: hako).contains(question) }
+                try await chooseAction(action, hako)
+                try await wait(for: "the launcher asks first", in: hako, until: isAsked)
+                try await Keyboard.press(.escape)
+                try await waitView(hako, "Escape goes back to the text typed", isAtItems)
+                try check(made.isThere(), "the extension is there still")
+
+                let trashed = try countInTrash()
+                try await chooseAction(action, hako)
+                try await wait(for: "the launcher asks again", in: hako, until: isAsked)
+                // A key pressed as the question shows does nothing.
+                try await pause(.seconds(1))
+                try await Keyboard.press(.enter)
+                try await waitView(hako, "the text typed finds it no more") {
+                    $0.input == typed && $0.placeholder != TestExtension.title && $0.drawn == 0
+                }
+                try check(!made.isThere(), "the extension is gone from its folder")
+                try await wait(
+                    for: "it is in the Trash, which had \(trashed) things", in: hako,
+                    seen: "\((try? countInTrash()) ?? -1) things"
+                ) {
+                    try countInTrash() == trashed + 1
+                }
+                try await Record.wait(
+                    for: "the record says that it went", in: hako,
+                    lines: "moved the extension \(TestExtension.name) to the Trash")
+            }
+        }
+
         @Test("the clipboard history opens over it, and what is taken is searched for")
         func pastes() async throws {
             let made = try TestExtension()

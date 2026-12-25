@@ -6,8 +6,6 @@ import { keepKeyboard } from "./keyboard";
 import { MarkPicker } from "./MarkPicker";
 import { NameField } from "./NameField";
 
-const TASK = "この Bot の役割、ルール、返答のスタイルなど";
-
 type BotFormProps = {
   ref: Ref<Box>;
   name: string;
@@ -86,8 +84,8 @@ export function BotForm(props: BotFormProps) {
       </div>
       <label className="task grows" data-text={task}>
         <textarea
-          placeholder={TASK}
-          aria-label={TASK}
+          placeholder="この Bot の役割、ルール、返答のスタイルなど"
+          aria-label="役割とルール"
           value={task}
           onChange={({ target }) => onTask(target.value)}
         />

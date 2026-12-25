@@ -50,7 +50,7 @@ export function saidOf({ came, composed }: Listed): string | undefined {
     case "screen":
       return came.screen.rows.length > 0 || composed ? undefined : "見つかりません";
     case "failed":
-      return came.said ?? "エラーが起きました";
+      return came.said ?? "エラーが発生しました";
     case "timedOut":
       return "タイムアウトしました";
     default:

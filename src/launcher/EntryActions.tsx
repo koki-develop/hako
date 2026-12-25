@@ -1,20 +1,22 @@
+import { ENTER, type Shortcut } from "../shortcuts";
 import { type Action, Actions } from "./Actions";
 import type { Hit, ItemAction, Offer, TakeAnswer } from "./backend";
 import { HotkeyActions } from "./HotkeyActions";
-import { ENTER, type Shortcut, WITH_COMMAND } from "./keys";
+import { WITH_COMMAND } from "./keys";
 import { enterOn } from "./results";
 import type { OpenActions } from "./useEntryActions";
 
 // What can be done with an answer, in the order the actions list it.
 const ANSWER_ACTIONS: { how: TakeAnswer; name: string; shortcut: Shortcut }[] = [
   { how: "copy", name: "コピー", shortcut: ENTER },
-  { how: "paste", name: "貼り付け", shortcut: WITH_COMMAND },
+  { how: "paste", name: "ペースト", shortcut: WITH_COMMAND },
 ];
 
 const ITEM_ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger" | "apart">> = {
   quit: { name: "終了" },
   forceQuit: { name: "強制終了", danger: true },
   uninstall: { name: "アンインストール…", danger: true, apart: true },
+  uninstallExtension: { name: "アンインストール…", danger: true, apart: true },
 };
 
 type Props = {

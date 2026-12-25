@@ -489,7 +489,7 @@ test("says that an action failed where a search does", async () => {
   await opened();
   await press("Enter");
   expect(rows()).toEqual([]);
-  expect(said()).toBe("エラーが起きました");
+  expect(said()).toBe("エラーが発生しました");
   expect(isBusy()).toBe(false);
 });
 

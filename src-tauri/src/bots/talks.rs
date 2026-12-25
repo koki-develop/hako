@@ -38,7 +38,8 @@ use super::picture::{About as Size, Pictures};
 use super::said::{self, Image, Part};
 use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
-use super::{claude_code, hako_bots, instructions, login_shell, markdown, sign_in, trash};
+use super::{claude_code, hako_bots, instructions, login_shell, markdown, sign_in};
+use crate::trash::trash;
 use workers::{Hand, WorkerRow};
 
 pub use workers::bot_of;
@@ -378,7 +379,7 @@ impl Talks {
                 let hako_bots = hako_bots::start(&bots_in, hear)?;
                 Ok(Box::new(move |request| hako_bots.ask(request)))
             }),
-            trash: Box::new(trash::trash),
+            trash: Box::new(trash),
             sign_in: Box::new(|claude_code| {
                 let (going, child) = sign_in::start(claude_code)?;
                 Ok((Box::new(going), Box::new(|| sign_in::is_signed_in(child))))
