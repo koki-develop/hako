@@ -6,4 +6,4 @@
 - `icon.png`: the 256 px picture of it, which the `README.md` of the root shows. Tauri cannot be built without a PNG, and shows it nowhere.
 - `tray.png` and `tray-update.png`, the H in the menu bar without and with the mark of an update, are drawn apart: 22 pt at 2x, of which macOS uses the alpha channel alone.
 
-`HakoBots.icon` is that of Hako Bots, which macOS shows where it asks for a permission of the Bots and lists them. `bots/make.sh` makes all the pictures of it with each build. It is the first Bot of `src/bots/botMarks.tsx`, as is `public/bots.svg` in the launcher, not somebody else: change them together.
+`HakoBots.icon` is that of Hako Bots, which macOS shows where it lists what the Bots may use. `bots/make.sh` makes all the pictures of it with each build. It is the first Bot of `src/bots/botMarks.tsx`, as is `public/bots.svg` in the launcher, not somebody else: change them together.
