@@ -130,6 +130,8 @@ start
 daily none=none success=success
 bump && commit release
 passes "a release while the checks of the morning go on"
+daily success=success failure=failure
+passes "a release after a morning that passed again"
 
 start
 bump && echo more >>src/main.ts && commit release
@@ -179,6 +181,7 @@ failed="the checks of the morning failed on main, in https://github.com/run/99"
 morning "a morning that failed" "$failed" failure=failure success=success
 morning "a morning that ran out of its time" "$failed" cancelled=cancelled success=success
 morning "a morning that passed when it was run again" "$failed" success=failure,success success=success
+morning "a morning that ran out of its time and passed when it was run again" "$failed" success=cancelled,success success=success
 morning "a morning that failed and is run again" "$failed" none=failure,none success=success
 morning "a morning without a job" "$failed" startup_failure= success=success
 morning "mornings that all go on" "the checks of the morning have not passed on main" none=none none=none
