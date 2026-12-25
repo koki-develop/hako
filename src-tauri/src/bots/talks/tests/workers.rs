@@ -1214,19 +1214,22 @@ fn says_the_title_of_a_worker_as_its_conversation_is_opened() {
         stopped: true,
         ..first()
     }]);
+    let change = |bot: &mut Bot| bot.sessions = vec!["s1".into()];
+    hako.bots.change(&hako.bot.id, change).unwrap();
     let away = hako.folder.join("away");
     fs::rename(&hako.logs, &away).unwrap();
     fs::write(&hako.logs, "").unwrap();
-    // Neither the Bot nor the worker can be read.
+    // Not even the Bot can be read.
     hako.open_worker();
     assert_eq!(title(&hako), (Some("ログイン".into()), true));
 
     fs::remove_file(&hako.logs).unwrap();
     fs::rename(&away, &hako.logs).unwrap();
-    hako.open();
-    assert_eq!(title(&hako), (None, false));
+    // Before Hako Bots runs, which would be asked for what it kept.
     hako.open_worker();
     assert_eq!(title(&hako), (Some("ログイン".into()), false));
+    hako.open();
+    assert_eq!(title(&hako), (None, false));
 }
 
 /// What Hako Bots tells the Bot of its worker.

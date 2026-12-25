@@ -496,16 +496,19 @@ main::before {
 .worker-of {
   position: absolute;
   z-index: 2;
-  inset: 0 var(--scroller) auto 0;
+  /* What Tab draws around the conversation shows. */
+  inset: 0 var(--scroller) auto 2px;
   box-sizing: border-box;
   display: flex;
   gap: 4px;
   align-items: center;
   height: 44px;
-  padding: 0 16px 0 10px;
+  padding: 0 16px 0 8px;
   background: var(--paper);
   font-size: 13px;
   white-space: nowrap;
+  /* The conversation is scrolled from here too. */
+  pointer-events: none;
 }
 
 /* What goes on behind it fades out right below it. */
@@ -515,7 +518,12 @@ main::before {
   height: 14px;
   background: linear-gradient(var(--paper), transparent);
   content: "";
-  pointer-events: none;
+}
+
+/* What the keys go to shows below what is above it. */
+.worker-of + .conversation {
+  --above: 6px;
+  scroll-padding-top: 58px;
 }
 
 .worker-of button {
@@ -526,6 +534,7 @@ main::before {
   max-width: 45%;
   height: 28px;
   padding: 0 8px;
+  pointer-events: auto;
   border-radius: var(--radius-control);
   color: var(--quiet);
 }
@@ -1097,7 +1106,7 @@ th {
 /* What is opened shows above the box to write in. */
 .steps,
 .steps li {
-  scroll-margin: 64px 0 var(--covered);
+  scroll-margin: var(--above, 64px) 0 var(--covered);
 }
 
 .answer + .steps {
@@ -1399,7 +1408,7 @@ button.line {
 /* The part that shows ends above the box to write in. */
 .asking,
 .asking :is(.yes, textarea) {
-  scroll-margin: 64px 0 var(--covered);
+  scroll-margin: var(--above, 64px) 0 var(--covered);
 }
 
 /* What a plan covers below its answers is above this one, and not this. */
