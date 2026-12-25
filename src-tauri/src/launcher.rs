@@ -368,7 +368,7 @@ pub fn leave(app: &AppHandle, then: impl FnOnce() + 'static) {
         let asked = asked.run_on_main_thread(move || {
             if platform::stop_leaving(wait) {
                 log::error!(
-                    "no app had the keyboard within {} ms after the launcher",
+                    "no other window had the keyboard within {} ms after the launcher",
                     LEAVE_WAIT.as_millis()
                 );
             }

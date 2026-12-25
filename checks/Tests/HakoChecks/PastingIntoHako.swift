@@ -93,11 +93,11 @@ private func composes(_ hako: Hako) async throws {
     // n i h o n
     try await Keyboard.type(codes: [45, 34, 4, 31, 45])
     try await wait(for: "it is composed in the box", in: hako) {
-        BotsWindow.written(in: hako)?.hasPrefix("に") == true
+        BotsWindow.written(in: hako).map { $0.hasPrefix("にほ") && $0.count == 3 } == true
     }
-    let composed = try #require(BotsWindow.written(in: hako))
 
     try await showLauncher(hako)
+    let composed = try #require(BotsWindow.written(in: hako))
     try await Keyboard.press(.escape)
     try await Launcher.waitHidden(hako, "Escape hides the launcher again")
     try await holdsWritten(hako, composed)
@@ -105,7 +105,9 @@ private func composes(_ hako: Hako) async throws {
     // k a, composed in the box as the history shows.
     try await Keyboard.type(codes: [40, 0])
     try await waitWritten(hako, composed + "か")
-    try await openHistory(hako) { $0.names.first == "text-copied" }
+    // The files and the image were taken after the text.
+    try await openHistory(hako, count: 3)
+    try await Keyboard.press(.down, times: 2)
     try await Keyboard.press(.enter)
     try await waitWritten(hako, composed + "かtext-copied")
     try await holdsWritten(hako, composed + "かtext-copied")
