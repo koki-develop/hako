@@ -9,7 +9,7 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hako_runner::messages::{Choice, Worker};
@@ -93,6 +93,16 @@ fn is_variation(char: char) -> bool {
     matches!(char, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
 }
 
+/// How many marks there are, which the page draws (`botMarks.tsx`). A higher number has the
+/// picture of what is left when it is divided by this.
+const MARKS: usize = 12;
+
+/// The first of the marks that the fewest of the Bots with the marks `taken` have.
+pub fn free_mark(taken: &[usize]) -> usize {
+    let count = |mark: &usize| taken.iter().filter(|one| *one % MARKS == *mark).count();
+    (0..MARKS).min_by_key(count).unwrap_or_default()
+}
+
 /// The Bots in the folder `bots` of Hako's data folder.
 pub struct Bots {
     folder: PathBuf,
@@ -138,6 +148,7 @@ impl Bots {
 
     /// Makes a Bot, and the folder it works in. `task` is what the user has it do.
     pub fn make(&self, name: &str, mark: usize, task: &str) -> io::Result<Bot> {
+        let _changes = self.changes();
         let bot = Bot {
             id: new_id()?,
             name: self::name(name),
@@ -165,7 +176,7 @@ impl Bots {
     }
 
     /// There is no file when there is nothing to do.
-    pub fn set_task(&self, id: &str, task: &str) -> io::Result<()> {
+    fn set_task(&self, id: &str, task: &str) -> io::Result<()> {
         let file = self.task_file(id);
         if !task.trim().is_empty() {
             return write_whole(&file, task.as_bytes());
@@ -184,15 +195,40 @@ impl Bots {
     /// Changes something of the Bot with this ID, and nothing that changed since
     /// it was last read.
     pub fn change(&self, id: &str, change: impl FnOnce(&mut Bot)) -> io::Result<()> {
-        let _changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        let _changes = self.changes();
         let mut bot = read(&self.file(id)).map_err(io::Error::other)?;
         change(&mut bot);
         self.write(&bot)
     }
 
+    /// Changes something of the Bot with this ID and what it is to do. Nobody else changes
+    /// that from when `change` gets it until it is written.
+    pub fn set_up<T>(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Bot, &mut String) -> T,
+    ) -> io::Result<T> {
+        let _changes = self.changes();
+        let mut bot = read(&self.file(id)).map_err(io::Error::other)?;
+        let mut task = self.task(id)?;
+        let before = (bot.clone(), task.clone());
+        let done = change(&mut bot, &mut task);
+        if bot != before.0 {
+            self.write(&bot)?;
+        }
+        if task != before.1 {
+            self.set_task(id, &task)?;
+        }
+        Ok(done)
+    }
+
+    fn changes(&self) -> MutexGuard<'_, ()> {
+        self.changes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Forgets the Bot with this ID. Its folder stays.
     pub fn remove(&self, id: &str) -> io::Result<()> {
-        let _changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        let _changes = self.changes();
         fs::remove_file(self.file(id))
     }
 
@@ -288,10 +324,14 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), "ライブラリを比べる。\n");
         assert_eq!(bots.task(&bot.id).unwrap(), "ライブラリを比べる。\n");
 
-        bots.set_task(&bot.id, "短く。").unwrap();
+        let set = |to: &str| {
+            let change = |_: &mut Bot, task: &mut String| std::mem::replace(task, to.into());
+            bots.set_up(&bot.id, change).unwrap()
+        };
+        assert_eq!(set("短く。"), "ライブラリを比べる。\n");
         assert_eq!(bots.task(&bot.id).unwrap(), "短く。");
         for _ in 0..2 {
-            bots.set_task(&bot.id, " \n").unwrap();
+            set(" \n");
             assert!(!file.exists());
             assert_eq!(bots.task(&bot.id).unwrap(), "");
         }
@@ -314,6 +354,50 @@ mod tests {
                     .all(|char| matches!(char, '0'..='9' | 'a'..='z'))
             );
         }
+    }
+
+    #[test]
+    fn has_as_many_marks_as_the_page() {
+        let page = include_str!("../../../src/bots/botMarks.tsx");
+        assert_eq!(page.matches("    name: \"").count(), MARKS);
+    }
+
+    #[test]
+    fn gives_a_new_bot_the_first_mark_that_the_fewest_have() {
+        let each: Vec<usize> = (0..MARKS).collect();
+        for (taken, mark) in [
+            (&[][..], 0),
+            (&[0, 1, 2], 3),
+            // The Bot that had it is gone.
+            (&[0, 2, 3], 1),
+            (&each, 0),
+            (&[&each[..], &[0, 1, 3]].concat(), 2),
+            // From before there were twelve.
+            (&[12, 13], 2),
+        ] {
+            assert_eq!(free_mark(taken), mark, "{taken:?}");
+        }
+    }
+
+    /// The user saves it while a Bot does.
+    #[test]
+    fn loses_nothing_that_is_changed_at_once() {
+        let data = Folder::new();
+        let bots = Bots::new(data.path());
+        let id = bots.make("a", 0, "").unwrap().id;
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let add = |bot: &mut Bot, task: &mut String| {
+                        bot.name.push('b');
+                        task.push('c');
+                    };
+                    bots.set_up(&id, add).unwrap();
+                });
+            }
+        });
+        assert_eq!(names(&bots), ["abbbbbbbb"]);
+        assert_eq!(bots.task(&id).unwrap(), "cccccccc");
     }
 
     #[test]

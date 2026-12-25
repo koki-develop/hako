@@ -2,6 +2,7 @@
 //! copy, and gets and says messages alone.
 
 mod app;
+mod bots;
 mod fake;
 mod host;
 mod real;

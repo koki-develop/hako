@@ -57,6 +57,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
       <Conversation
         key={who.id}
         talk={talk}
+        bots={bots.rows}
         bot={who.bot}
         name={who.name}
         atWork={who.atWork}
@@ -79,6 +80,7 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
           else void bots.onOpen(id);
         }}
         onOpenWorker={(id) => void bots.onOpen(id)}
+        onSetup={(id) => void bots.onAskSetup(id)}
         onOpenFile={() => void bots.onOpenFile(who.id)}
         onGoOn={() => void bots.onGoOn(who.id)}
         onBack={() => box.current?.focus()}

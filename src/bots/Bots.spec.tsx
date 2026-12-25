@@ -13,6 +13,7 @@ import type {
   Item,
   Memory,
   News,
+  OfBot,
   Output,
   Part,
   Question,
@@ -70,6 +71,8 @@ let outputs: Record<string, Output>;
 const scrollIntoView = vi.fn();
 let begin: Begin;
 let kept: Record<string, Item[]>;
+// The mark that the next Bot gets.
+let nextMark: number;
 let takes: boolean | Promise<boolean>;
 // What the Bots are to do, and whether changes to them are kept.
 let tasks: Record<string, string>;
@@ -98,6 +101,7 @@ beforeEach(() => {
     returned: {},
   };
   kept = { a: [], b: [answer("b1", "**二つ目**です")] };
+  nextMark = 2;
   takes = true;
   tasks = { b: "短く。" };
   keeps = true;
@@ -137,6 +141,7 @@ beforeEach(() => {
       const { typed, first } = args as { typed: string; first: boolean };
       return commands(typed, first);
     }
+    if (command === "free_mark_for_bot") return nextMark;
     if (command === "make_bot") {
       const { name, mark } = args as { name: string; mark: number };
       kept.c = [];
@@ -290,8 +295,7 @@ test("a notice closes what was open in the list, and the place to make a Bot", a
   expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
   expect(document.activeElement).toBe(box());
 
-  fireEvent.click(plus());
-  await settle();
+  await asksToMake();
   nameField();
   await goTo("b");
   expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
@@ -1493,11 +1497,14 @@ function question(question: string) {
 }
 
 const nameField = () => screen.getByRole<HTMLInputElement>("textbox", { name: "名前" });
-const plus = () => screen.getByRole("button", { name: "Bot を作成", pressed: false });
+async function asksToMake() {
+  fireEvent.click(screen.getByRole("button", { name: "Bot を作成", pressed: false }));
+  await settle();
+}
 
 test("makes a Bot, and goes to it", async () => {
   await start();
-  fireEvent.click(plus());
+  await asksToMake();
   expect(screen.queryByRole("button", { current: true })).toBeNull();
   expect(document.activeElement).toBe(nameField());
   await settle();
@@ -1527,7 +1534,7 @@ const markButton = () => screen.getByRole("button", { name: /^アイコン/ });
 
 test("makes a Bot with the mark that the user chose", async () => {
   await start();
-  fireEvent.click(plus());
+  await asksToMake();
   // The first that neither of the two has, until another is chosen.
   expect(markButton().getAttribute("aria-label")).toBe("アイコン 宝箱");
   fireEvent.click(markButton());
@@ -1546,7 +1553,7 @@ test("makes a Bot with the mark that the user chose", async () => {
 
 test("closes the marks alone with Escape, and the place to make a Bot with the next", async () => {
   await start();
-  fireEvent.click(plus());
+  await asksToMake();
   fireEvent.click(markButton());
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.queryByRole("menu")).toBeNull();
@@ -1560,7 +1567,7 @@ test("closes the marks alone with Escape, and the place to make a Bot with the n
 test("goes back with Escape or to another Bot, and makes nothing", async () => {
   await start();
   await write("書きかけ");
-  fireEvent.click(plus());
+  await asksToMake();
   fireEvent.keyDown(nameField(), { key: "Escape", isComposing: true });
   fireEvent.keyDown(nameField(), { key: "Escape", repeat: true });
   expect(nameField()).toBeTruthy();
@@ -1568,7 +1575,7 @@ test("goes back with Escape or to another Bot, and makes nothing", async () => {
   await settle();
   expect(lines()).toEqual(["書きかけ"]);
   expect(callsOf("stop_bot")).toEqual([]);
-  fireEvent.click(plus());
+  await asksToMake();
   fireEvent.click(screen.getByRole("button", { name: "ghasec" }));
   await settle();
   expect(box("ghasec")).toBeTruthy();
@@ -1586,7 +1593,7 @@ test("has only the place to make a Bot when there is none", async () => {
 
 test("stays when there is nothing to see in the name", async () => {
   await start();
-  fireEvent.click(plus());
+  await asksToMake();
   fireEvent.change(nameField(), { target: { value: "\u200b" } });
   fireEvent.submit(nameField().form!);
   await settle();
@@ -1595,7 +1602,7 @@ test("stays when there is nothing to see in the name", async () => {
 
 test("cuts a long name, but not in the middle of a conversion", async () => {
   await start();
-  fireEvent.click(plus());
+  await asksToMake();
   const long = "あ".repeat(50);
   fireEvent.compositionStart(nameField());
   fireEvent.input(nameField(), { target: { value: long } });
@@ -1656,21 +1663,6 @@ test("asks before it deletes a Bot, and opens the one below or above", async () 
   expect(box("Hako")).toBeTruthy();
 });
 
-test("gives the mark of a Bot that was deleted again", async () => {
-  await start();
-  const had = screen.getByRole("button", { name: "ghasec" }).querySelector(".bot-mark")!.innerHTML;
-  await menuOf(/^ghasec$/, "削除…");
-  fireEvent.click(screen.getByRole("button", { name: "削除" }));
-  await gone("b");
-  fireEvent.click(plus());
-  const form = nameField().form!;
-  expect(form.querySelector(".bot-mark")!.innerHTML).toBe(had);
-  fireEvent.change(nameField(), { target: { value: "調べもの" } });
-  fireEvent.submit(form);
-  await settle();
-  expect(callsOf("make_bot")).toEqual([{ name: "調べもの", mark: 1, task: "" }]);
-});
-
 test("deletes several, and keeps the question, while the next one is not there yet", async () => {
   begin.rows = [row("a", "Hako"), row("b", "ghasec"), row("d", "ブログ")];
   kept.d = [];
@@ -1695,7 +1687,7 @@ test("deletes several, and keeps the question, while the next one is not there y
 
 test("goes to the next Bot from the place to make one when the open one is deleted", async () => {
   await start();
-  fireEvent.click(plus());
+  await asksToMake();
   await menuOf(/^Hako$/, "削除…");
   fireEvent.click(screen.getByRole("button", { name: "削除" }));
   await gone("a");
@@ -1860,7 +1852,7 @@ test("does not open the setup of a Bot when the user went on before it is there"
     await menuOf(/^ghasec$/, "設定");
   };
   await late();
-  fireEvent.click(plus());
+  await asksToMake();
   fireEvent.change(nameField(), { target: { value: "新" } });
   answer();
   await settle();
@@ -1922,7 +1914,7 @@ test("goes from the setup of a Bot back to the conversation that was open", asyn
   expect(taskField().value).toBe("短く。");
   await menuOf(/^Hako$/, "設定");
   expect(nameField().value).toBe("Hako");
-  fireEvent.click(plus());
+  await asksToMake();
   expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   expect(nameField().value).toBe("");
 });
@@ -2848,4 +2840,131 @@ test("has the user sign in from the line that says so, as long as that came last
   await now({ type: "idle" }, false);
   await changes({ type: "add", value: { item: answer("2", "はい"), before: null } });
   expect(signIn()).toBeNull();
+});
+
+const ofBot = (id: string, more: Partial<OfBot>): Item => ({
+  id,
+  at: null,
+  what: {
+    type: "bot",
+    bot: "b",
+    name: "ghasec",
+    before: null,
+    created: false,
+    added: 0,
+    removed: 0,
+    output: false,
+    ...more,
+  },
+});
+
+const hunk = (...lines: string[]) => ({ oldStart: 1, newStart: 1, lines });
+
+test("says which Bots a Bot made and changed, and shows what they are to do", async () => {
+  kept.a = [
+    ofBot("1", { created: true, added: 2, output: true }),
+    ofBot("2", { added: 1, removed: 1, output: true }),
+    ofBot("3", { before: "調べもの", added: 1, output: true }),
+    ofBot("4", { before: "調べもの" }),
+  ];
+  const changes = (created: boolean, ...hunks: ReturnType<typeof hunk>[]): Output => ({
+    type: "changes",
+    value: { created, hunks },
+  });
+  outputs = {
+    1: changes(true, hunk("+短く。", "+")),
+    2: changes(false, hunk(" 一", "-二", "+三"), hunk("-四")),
+  };
+  await start();
+  const lines = [...document.querySelectorAll<HTMLElement>(".of-bot .line")];
+  expect(lines.map(({ textContent }) => textContent)).toEqual([
+    "Bot「ghasec」を作成しました",
+    "Bot「ghasec」を更新しました+1 −1",
+    "Bot「調べもの」の名前を「ghasec」に変更しました+1 ",
+    "Bot「調べもの」の名前を「ghasec」に変更しました",
+  ]);
+  expect(lines.map(({ tagName }) => tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "DIV"]);
+
+  const shown = () =>
+    [...document.querySelectorAll(".task-lines .hunk")].map((hunk) =>
+      [...hunk.children].map(({ textContent }) => textContent),
+    );
+  fireEvent.click(lines[0]);
+  await settle();
+  expect(shown()).toEqual([["短く。", "\n"]]);
+  fireEvent.click(lines[0]);
+  await settle();
+  expect(shown()).toEqual([]);
+  fireEvent.click(lines[1]);
+  await settle();
+  expect(shown()).toEqual([[" 一", "−二", "+三"], ["−四"]]);
+});
+
+test("goes from there to the setup of the Bot, as long as there is one", async () => {
+  kept.a = [ofBot("1", { created: true, name: "レビュー" })];
+  await start();
+  const gear = () => screen.queryByRole("button", { name: "「レビュー」の設定" });
+  fireEvent.click(gear()!);
+  await settle();
+  expect(nameField().value).toBe("ghasec");
+  expect(taskField().value).toBe("短く。");
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await settle();
+  expect(document.activeElement).toBe(box());
+  await act(async () => news.onmessage({ bot: "b", type: "gone" }));
+  expect(gear()).toBeNull();
+  expect(screen.getByText("レビュー")).toBeTruthy();
+});
+
+// A Bot does that, also while the user is in the middle of it.
+test("has what a Bot is to do in its setup as it is now, and what the user wrote", async () => {
+  await start();
+  const tellTask = (value: string) =>
+    act(async () => news.onmessage({ bot: "b", type: "task", value }));
+  let answer = () => {};
+  answers = new Promise((resolve) => (answer = resolve));
+  await menuOf(/^ghasec$/, "設定");
+  // What was read before that comes after it.
+  await tellTask("二");
+  answer();
+  await settle();
+  expect(taskField().value).toBe("二");
+  expect(save().disabled).toBe(true);
+  await tellTask("三");
+  expect(taskField().value).toBe("三");
+
+  fireEvent.change(taskField(), { target: { value: "三、四" } });
+  await tellTask("五");
+  expect(taskField().value).toBe("三、四");
+  expect(save().disabled).toBe(false);
+});
+
+test("asks whether a Bot may change another one with the lines that change", async () => {
+  await start();
+  const question: Question = {
+    id: "q",
+    item: "i",
+    sentence: "Bot「ghasec」の更新を許可しますか？",
+    description: null,
+    shown: { type: "change", path: null, renamed: null, lines: [" 一", "+二"] },
+  };
+  await now({ type: "asks", value: question }, false);
+  const form = screen.getByRole("form", { name: question.sentence });
+  expect(form.textContent).toContain("+二");
+  expect(form.querySelector("code")).toBeNull();
+});
+
+test("asks whether a Bot may get another name with both of them", async () => {
+  await start();
+  const question: Question = {
+    id: "q",
+    item: "i",
+    sentence: "Bot「ghasec」の名前の変更を許可しますか？",
+    description: null,
+    shown: { type: "change", path: null, renamed: ["ghasec", "調べもの"], lines: [] },
+  };
+  await now({ type: "asks", value: question }, false);
+  const form = screen.getByRole("form", { name: question.sentence });
+  expect(form.textContent).toContain("ghasec → 調べもの");
+  expect(form.querySelector("figure")).toBeNull();
 });
