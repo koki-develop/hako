@@ -39,7 +39,10 @@ public struct TalkedBefore {
     /// `answers` are what Claude said, each to a "question", in Markdown, and `did` what it
     /// did before the last one, which the user asked with an image. Called before Hako
     /// starts.
-    public init(_ answers: [String], did: [Did], server: ModelServer, asked: [String] = []) throws {
+    public init(
+        _ answers: [String], did: [Did], server: ModelServer, asked: [String] = [],
+        others: [(id: String, name: String, mark: Int, said: String)] = []
+    ) throws {
         let files = FileManager.default
         let bots = try Remembered.folder().appending(path: "bots")
         let folder = bots.appending(path: Self.bot)
@@ -63,7 +66,10 @@ public struct TalkedBefore {
 
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         try write(
-            ["name": "Hako", "mark": 0, "sessions": [Self.session]],
+            [
+                "name": others.isEmpty ? "Hako" : "経理", "mark": others.isEmpty ? 0 : 2,
+                "sessions": [Self.session],
+            ],
             to: bots.appending(path: "\(Self.bot).json"))
 
         var lines: [[String: Any]] = []
@@ -87,7 +93,7 @@ public struct TalkedBefore {
             add(
                 "user", isLast && asked.isEmpty ? withImage : question,
                 ["origin": ["kind": "human"]])
-            for (index, did) in did.enumerated() where isLast {
+            for (index, did) in did.enumerated() where asked.isEmpty ? isLast : number == 0 {
                 let id = "toolu_\(index)"
                 add(
                     "assistant",
@@ -105,6 +111,27 @@ public struct TalkedBefore {
             String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) + "\n"
         }
         try Data(text.joined().utf8).write(to: kept)
+        for other in others {
+            let place = bots.appending(path: other.id)
+            try files.createDirectory(at: place, withIntermediateDirectories: true)
+            let session = UUID().uuidString.lowercased()
+            try write(
+                ["name": other.name, "mark": other.mark, "sessions": [session]],
+                to: bots.appending(path: "\(other.id).json"))
+            lines = []
+            add("user", "お願いします", ["origin": ["kind": "human"], "sessionId": session])
+            add(
+                "assistant", [["type": "text", "text": other.said]],
+                ["sessionId": session, "cwd": place.path])
+            let folder = conversations.deletingLastPathComponent().appending(
+                path: named.replacing(Self.bot, with: other.id))
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let text = try lines.map {
+                String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self)
+                    + "\n"
+            }
+            try Data(text.joined().utf8).write(to: folder.appending(path: "\(session).jsonl"))
+        }
     }
 
     /// What there still is of the Bot, by the names.
