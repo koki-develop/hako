@@ -5,6 +5,7 @@
       "release-type": "node",
       "include-component-in-tag": false,
       "initial-version": "0.1.0",
+      "exclude-paths": ["site"],
       "bump-minor-pre-major": true,
       "draft": true,
       "force-tag-creation": true
