@@ -64,7 +64,12 @@ impl Tap {
                     heard: Box::new(heard),
                     port: OnceCell::new(),
                 };
+                let began = std::time::Instant::now();
                 let port = listening.start();
+                log::info!(
+                    "PROBE the tap was made in {} ms",
+                    began.elapsed().as_millis()
+                );
                 let _ = ready.send(port.as_ref().and_then(|_| Waiting::this()));
                 let Some(port) = port else { return };
                 (listening.heard)(Heard::Opened);
@@ -89,6 +94,42 @@ impl Tap {
             thread: opened.recv().ok()??,
         })
     }
+}
+
+/// For the probe: how many seconds ago the last key went down and up.
+pub fn ages() -> (f64, f64) {
+    let ago = |kind| {
+        CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::HIDSystemState, kind)
+    };
+    (ago(CGEventType::KeyDown), ago(CGEventType::KeyUp))
+}
+
+/// For the probe: how long macOS says the key is down, by each of its two tables.
+pub fn sample(key: u16, since: std::time::Instant) {
+    std::thread::spawn(move || {
+        let ms = |at: std::time::Instant| at.duration_since(since).as_millis();
+        let (mut session, mut hardware) = (None, None);
+        let (mut slowest, mut slow_at) = (0, 0);
+        while since.elapsed().as_millis() < 1500 && (session.is_none() || hardware.is_none()) {
+            let before = std::time::Instant::now();
+            if session.is_none() && !is_down(key) {
+                session = Some(ms(std::time::Instant::now()));
+            }
+            if hardware.is_none()
+                && !CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, key)
+            {
+                hardware = Some(ms(std::time::Instant::now()));
+            }
+            let took = before.elapsed().as_millis();
+            if took > slowest {
+                (slowest, slow_at) = (took, ms(before));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        log::info!(
+            "PROBE key up after: session {session:?} ms, hardware {hardware:?} ms; the slowest look took {slowest} ms, at {slow_at} ms"
+        );
+    });
 }
 
 /// Whether the key is held down, which macOS does not tell of twice.

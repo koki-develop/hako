@@ -59,6 +59,12 @@ pub fn repeat() -> Repeat {
     }
 }
 
+pub fn ages() -> (f64, f64) {
+    (0.0, 0.0)
+}
+
+pub fn sample(_key: u16, _since: std::time::Instant) {}
+
 pub fn is_down(_key: u16) -> bool {
     false
 }

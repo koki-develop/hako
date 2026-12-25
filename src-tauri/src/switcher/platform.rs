@@ -44,7 +44,7 @@ pub use seen::{front_to_back, seen};
 #[cfg(target_os = "macos")]
 pub use take::{Takeable, are_being_taken, takeable, try_taking};
 #[cfg(target_os = "macos")]
-pub use tap::{Tap, is_down};
+pub use tap::{Tap, ages, is_down, sample};
 #[cfg(target_os = "macos")]
 pub use watch::{Watching, watch};
 

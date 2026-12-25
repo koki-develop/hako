@@ -314,8 +314,15 @@ fn press_key(app: &AppHandle, hotkey: Hotkey, key: Key) {
         return;
     };
     let mut begun = false;
+    let start = Instant::now();
+    let given = platform::ages();
+    platform::sample(key.code(hotkey), start);
     act_on(app, |now, at| {
         let pressed = now.switching.flow.press(key, || begin(display, hotkey), at);
+        log::info!(
+            "PROBE the windows were read in {} ms, the last key went down and up {given:?} s ago",
+            at.elapsed().as_millis()
+        );
         match pressed {
             Pressed::Came(what) => now.follow(what),
             Pressed::Begins => {
@@ -324,9 +331,14 @@ fn press_key(app: &AppHandle, hotkey: Hotkey, key: Key) {
             }
         }
     });
+    let shown = start.elapsed().as_millis();
     if begun {
         listen(app, hotkey);
     }
+    log::info!(
+        "PROBE the press took {shown} ms and {} ms with the tap",
+        start.elapsed().as_millis()
+    );
 }
 
 fn begin(display: Display, hotkey: Hotkey) -> Begin {
@@ -415,7 +427,14 @@ fn end(app: &AppHandle, left: Left) {
 fn on_time(app: &AppHandle) {
     act_on(app, |now, at| {
         let hotkey = now.switching.hotkey;
-        let is_down = |key: Key| platform::is_down(key.code(hotkey));
+        let is_down = |key: Key| {
+            let down = platform::is_down(key.code(hotkey));
+            log::info!(
+                "PROBE looked whether the key is down: {down}, the last key went down and up {:?} s ago",
+                platform::ages()
+            );
+            down
+        };
         let open = || {
             let open = windows::windows(platform::seen());
             open.iter().map(|window| window.id).collect()
