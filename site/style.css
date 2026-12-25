@@ -9,11 +9,12 @@
   --window: #fff;
   --pane: #f1f2f3;
 
-  /* The ground of each feature. That of the history is also in its picture. */
+  /* The ground of each feature. --background and --history are also in the pictures on them. */
   --history: #dee4e9;
   --history-text: #111;
   --windows: #aebdc9;
   --windows-text: #111;
+  --screen: #dbe1e7;
   --bots: #41566b;
 
   --width: min(1200px, 100vw - 48px);
@@ -34,6 +35,7 @@
     --history-text: #fff;
     --windows: #344350;
     --windows-text: #fff;
+    --screen: #222930;
     --bots: #15212c;
   }
 }
@@ -150,6 +152,10 @@ h2 {
   color: var(--button-text);
 }
 
+.download:focus-visible {
+  outline-color: var(--button);
+}
+
 .github {
   padding: 17px 0;
   text-decoration: underline;
@@ -194,7 +200,7 @@ h2 {
 }
 
 .screen {
-  fill: color-mix(in srgb, var(--window) 55%, var(--windows));
+  fill: var(--screen);
 }
 
 .window {
@@ -222,7 +228,7 @@ h2 {
 }
 
 .bots .text {
-  height: 476px;
+  height: min(476px, calc((var(--width) - 390px) * 0.65));
 }
 
 .bots .lead {
@@ -356,8 +362,7 @@ nav a:hover {
   }
 
   .history figure {
-    --window-width: 520px;
-    height: 214px;
+    --window-width: max(520px, 100vw);
   }
 
   .keys path {
@@ -365,7 +370,7 @@ nav a:hover {
   }
 
   .bots figure {
-    height: 372px;
+    height: min(372px, calc(var(--width) * 1.07));
     margin-top: 32px;
   }
 
