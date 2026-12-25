@@ -272,7 +272,7 @@ extension Checks {
                         input: #"{"command":"echo 12","description":"請求書を探す"}"#),
                     .init(
                         when: ask, tool: "mcp__hako__start_worker",
-                        input: #"{"title":"日付のない2件を読む","prompt":"\#(task)"}"#),
+                        input: #"{"title":"日付のない2件を読む","folder":"/tmp","prompt":"\#(task)"}"#),
                 ], after: 2.5,
                 says: { body in
                     let isBot = body.contains(ask)
