@@ -261,7 +261,7 @@ extension Checks {
             try speakJapanese()
             let display = try await SharpDisplay.start()
             defer { display.terminate() }
-            let ask = "ダウンロードにある請求書を、月ごとに分けて合計を出して"
+            let ask = "請求書を月ごとに分けて、合計を出して"
             let task = "日付のない請求書を2件読んで、発行日を教えて"
             let found = "2件とも12月の発行でした。"
             let server = try ModelServer(
@@ -269,7 +269,7 @@ extension Checks {
                 uses: [
                     .init(
                         when: ask, tool: "Bash",
-                        input: #"{"command":"ls 請求書*.pdf","description":"請求書を探す"}"#),
+                        input: #"{"command":"ls","description":"請求書を探す"}"#),
                     .init(
                         when: ask, tool: "mcp__hako__start_worker",
                         input: #"{"title":"日付のない2件を読む","folder":"/tmp","prompt":"\#(task)"}"#),
@@ -316,7 +316,11 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await pause(.seconds(40))
                 let bots = ["Hako", "Hako Bots", "hako"]
-                try BotsWindow.place(CGRect(x: 100, y: 100, width: 780, height: 600), in: hako)
+                try BotsWindow.place(CGRect(x: 100, y: 100, width: 780, height: 660), in: hako)
+                try await pause(.seconds(1))
+                let arrow = try BotsWindow.buttonFrame(starting: "経理のワーカーを表示", in: hako)
+                try await Pointer.click(at: CGPoint(x: arrow.midX, y: arrow.midY))
+                try await Pointer.park()
                 try await pause(.seconds(1))
                 try alone("work-00-\(mode.rawValue)", of: bots, shadow: false)
                 try await Keyboard.paste(ask, into: hako)
