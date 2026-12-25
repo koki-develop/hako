@@ -49,7 +49,7 @@ extension Checks {
                 try await copy("Happy Isles Loop Road")
                 try await copy("5.4マイル")
                 try await copy { [NSPasteboardItem.of(.png, try Data(contentsOf: trip.png))] }
-                try await copy("滝のそばは濡れるので雨具を持っていく")
+                try await copy("滝の手前で雨具を着る")
 
                 func type(_ what: String, _ text: String) async throws {
                     try await Keyboard.optionSpace()
@@ -319,17 +319,18 @@ private struct Trip {
         try run(
             "/usr/bin/sips",
             [
-                "-s", "format", "png", "-s", "dpiWidth", "341", "-s", "dpiHeight", "341",
+                "-c", "960", "1280", "--cropOffset", "180", "0", "-s", "format", "png",
+                "-s", "dpiWidth", "368", "-s", "dpiHeight", "368",
                 river.path, "--out", png.path,
             ])
         try run("/usr/bin/sips", ["-s", "format", "pdf", river.path, "--out", map.path])
         let html = """
             <meta charset="utf-8"><style>body { font: 17px "Hiragino Sans" }
             p { margin: 0 0 7px 22px } b { font-size: 24px }</style>
-            <p><b>ヨセミテ 2日目</b></p><p><br></p>
+            <p><b>ヨセミテ 2日目</b></p>
             <p>7:00 ハッピーアイルズから歩く</p>
-            <p>往復 5.4マイル、登り 2,000フィート</p><p>昼はネバダ滝の上で</p><p><br></p>
-            <p>・雨具</p><p>・水 2リットル</p><p><br></p>
+            <p>往復 5.4マイル、登り 2,000フィート</p>
+            <p>雨具、水 2リットル、軽食</p><p><br></p>
             """
         let source = files.temporaryDirectory.appending(path: "note.html")
         try Data(html.utf8).write(to: source)
