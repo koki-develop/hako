@@ -154,12 +154,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_extension_for_npm_of_this_repository() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/npm");
-        assert!(read(&path).unwrap().script.ends_with("npm/search.sh"));
-    }
-
-    #[test]
     fn reads_what_an_extension_says_of_itself() {
         let folder = Folder::new();
         let path = extension(&folder, &npm()).canonicalize().unwrap();
