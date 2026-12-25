@@ -316,7 +316,7 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await pause(.seconds(40))
                 let bots = ["Hako", "Hako Bots", "hako"]
-                try await BotsWindow.press("経理のワーカーを表示", in: hako)
+                try BotsWindow.place(CGRect(x: 100, y: 100, width: 780, height: 600), in: hako)
                 try await pause(.seconds(1))
                 try alone("work-00-\(mode.rawValue)", of: bots, shadow: false)
                 try await Keyboard.paste(ask, into: hako)

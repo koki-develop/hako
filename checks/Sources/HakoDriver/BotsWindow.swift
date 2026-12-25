@@ -10,6 +10,18 @@ public enum BotsWindow: OrdinaryWindow {
         box(in: hako) != nil
     }
 
+    public static func place(_ frame: CGRect, in hako: Hako) throws {
+        guard let window = window(of: hako) else { throw CheckFailure("no window of the Bots") }
+        var origin = frame.origin
+        var size = frame.size
+        if let position = AXValueCreate(.cgPoint, &origin),
+            let extent = AXValueCreate(.cgSize, &size)
+        {
+            AXUIElementSetAttributeValue(window, "AXSize" as CFString, extent)
+            AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position)
+        }
+    }
+
     /// The texts in it, from the top.
     public static func texts(in hako: Hako) -> [String] {
         window(of: hako).map { all("AXStaticText", in: $0).map(words) } ?? []
