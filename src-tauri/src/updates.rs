@@ -1,14 +1,16 @@
 //! Updating Hako: looking for a newer version, at the start, every few hours
 //! and when the user asks, downloading it, putting it in the place of this one
 //! and opening it, once Hako is not in use or the user wants it. What to do and
-//! show when is decided in `updates/status.rs`, and whether Hako is in use in
-//! `updates/in_use.rs`.
+//! show when is decided in `updates/status.rs`, whether Hako is in use in
+//! `updates/in_use.rs`, and what the launcher offers of it is in
+//! `updates/offers.rs`.
 //!
 //! The official updater plugin looks, downloads and replaces the app. It takes
 //! only what is signed with the key whose public half is in `tauri.conf.json`,
 //! which also says where it looks.
 
 mod in_use;
+mod offers;
 mod platform;
 mod status;
 
@@ -27,6 +29,7 @@ use crate::{ai, bundle, clipboard, extensions, launcher, switcher, tray, windows
 use in_use::Signs;
 use status::{Answer, Look, Release};
 
+pub use offers::Offers;
 pub use status::{Icon, Shown};
 
 /// What Hako is started with when it takes the place of an older one.
@@ -73,6 +76,7 @@ pub fn started_by_update(mut args: impl Iterator<Item = String>) -> bool {
 /// not in use. The menu bar icon is there by then.
 pub fn start(app: &AppHandle) {
     app.manage(State(Mutex::new(Status::new(SystemTime::now()))));
+    refresh(app);
     let app = app.clone();
     thread::spawn(move || {
         loop {
@@ -165,7 +169,7 @@ fn step_by_itself(app: &AppHandle) -> Option<Step> {
     step
 }
 
-/// Has the menu bar show what is known now.
+/// Has the menu bar and the launcher show what is known now.
 fn refresh(app: &AppHandle) {
     let handle = app.clone();
     // Read on the main thread, so that the last thing shown is the last thing
@@ -173,9 +177,10 @@ fn refresh(app: &AppHandle) {
     let shown = app.run_on_main_thread(move || {
         let shown = handle.state::<State>().lock().shown();
         tray::show(&handle, &shown);
+        offers::show(&handle, &shown);
     });
     if let Err(error) = shown {
-        log::error!("failed to show the update in the menu bar: {error}");
+        log::error!("failed to show what is known of an update: {error}");
     }
 }
 
