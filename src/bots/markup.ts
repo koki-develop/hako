@@ -1,5 +1,6 @@
 // What the page does with Markdown besides drawing it.
 
+import type { Element, ElementContent, Root as Html, RootContent } from "hast";
 import { marked } from "marked";
 import type { Link, Nodes, PhrasingContent, Root } from "mdast";
 import { gfmStrikethroughFromMarkdown } from "mdast-util-gfm-strikethrough";
@@ -65,6 +66,34 @@ export function remarkText() {
 // Has each line of the text on a line of its own.
 export function remarkLines() {
   return (tree: Root) => apart(tree);
+}
+
+// Puts each run of text in an element that `Ink` can fade. Code is in one already.
+export function rehypeRuns() {
+  return (tree: Html) => inRuns(tree);
+}
+
+// White space in them is only between their elements.
+const HOLDS = new Set(["table", "thead", "tbody", "tr", "ul", "ol", "li", "blockquote"]);
+
+function inRuns(node: Html | Element) {
+  if (node.type === "element" && node.tagName === "code") {
+    node.properties.dataRun = "";
+    return;
+  }
+  const holds = node.type === "root" || HOLDS.has(node.tagName);
+  const children = (node.children as RootContent[]).map((child) => {
+    if (child.type === "element") inRuns(child);
+    if (child.type !== "text" || (holds && child.value.trim() === "")) return child;
+    const run: Element = {
+      type: "element",
+      tagName: "span",
+      properties: { dataRun: "" },
+      children: [child],
+    };
+    return run;
+  });
+  node.children = children as ElementContent[];
 }
 
 function apart(node: Nodes) {

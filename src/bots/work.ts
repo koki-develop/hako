@@ -13,9 +13,9 @@ type Doing = Tool | { type: "compact" };
 // tool, it thinks. `asked` is right after the user said something.
 export type Work = { id: string; since: number | null; tool: Doing | null; asked: boolean };
 
-export function workOf(talk: Talk, atWork: boolean): Work | null {
-  const { items, writing, compacting, wentOn } = talk;
-  if (writing !== "" || !atWork) return null;
+export function workOf(talk: Talk, atWork: boolean, writes: boolean): Work | null {
+  const { items, compacting, wentOn } = talk;
+  if (writes || !atWork) return null;
   if (compacting !== null) {
     const id = `compacts-${compacting}`;
     return { id, since: time(compacting), tool: { type: "compact" }, asked: false };

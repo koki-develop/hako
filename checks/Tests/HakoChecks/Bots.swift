@@ -87,6 +87,65 @@ extension Checks {
                 try await deletes(hako, try #require(talked))
             }
         }
+
+        /// An answer comes in sight as it arrives, and the window goes down with it until the
+        /// user looks at what is above. Then nothing moves by itself.
+        @Test func followsAnAnswer() async throws {
+            let lines = (1...60).map { "Line \($0) of it." }
+            let server = try ModelServer(saying: lines.joined(separator: "\n\n"), pace: 0.07)
+            try await server.start()
+            defer { server.stop() }
+            var talked: TalkedBefore?
+            defer { try? talked?.restore() }
+            let start: () async throws -> Void = {
+                try AiFeatures.write(on: true)
+                talked = try TalkedBefore(["Before."], did: [], server: server)
+            }
+            // Without motion, all that arrived shows at once.
+            let look = MacLook(reduceMotion: false)
+            try await withHako(["--login"], look: look, before: start) { hako in
+                try await Record.wait(
+                    for: "Hako listens for Option+Space", in: hako,
+                    lines: "registered the global hotkeys")
+                try await openBots(hako)
+                try await waitText("Before.", hako, "it shows what was said before")
+                let box = try BotsWindow.boxFrame(in: hako)
+                let shown = { BotsWindow.texts(in: hako).filter(lines.contains) }
+                try await Keyboard.type("go on")
+                try await Keyboard.press(.enter)
+                try await wait(
+                    for: "a part of the answer shows", in: hako, timeout: .seconds(120),
+                    seen: "\(shown().count) lines"
+                ) { shown().count >= 25 }
+                try check(shown().count < 50, "it shows \(shown().count) lines at once")
+                let newest = try BotsWindow.textFrame(shown().last!, in: hako)
+                try check(
+                    newest.minY < box.minY, "its end at \(newest) is behind the box at \(box)")
+
+                let place = CGPoint(x: box.midX, y: box.minY - 150)
+                try await Pointer.wheel(at: place, pixels: 60)
+                let line = lines[20]
+                var before = CGRect.null
+                try await wait(for: "it has moved up", in: hako, seen: "\(line) is at \(before)") {
+                    let now = try BotsWindow.textFrame(line, in: hako)
+                    defer { before = now }
+                    return now == before
+                }
+                try await holds("it stays there", in: hako, for: .seconds(1)) {
+                    try BotsWindow.textFrame(line, in: hako) == before
+                }
+                try await waitText(lines[59], hako, "all of it arrives", timeout: .seconds(60))
+                try check(
+                    try BotsWindow.textFrame(line, in: hako) == before,
+                    "\(line) moved from \(before) as more came")
+
+                try await Pointer.wheel(at: place, pixels: -5000)
+                try await wait(for: "its end is above the box at \(box)", in: hako) {
+                    let last = try BotsWindow.textFrame(lines[59], in: hako)
+                    return last.maxY < box.minY && last.maxY > box.minY - 120
+                }
+            }
+        }
     }
 }
 

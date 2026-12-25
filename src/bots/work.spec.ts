@@ -16,18 +16,20 @@ const step = (id: string, ended: string | null) =>
       : null,
   });
 
-type Now = { writing: string; atWork: boolean; compacting: string | null; wentOn: number };
+type Now = { writes: boolean; atWork: boolean; compacting: string | null; wentOn: number };
 
 function work(
   items: Item[],
-  { writing = "", atWork = true, compacting = null, wentOn = 0 }: Partial<Now> = {},
+  { writes = false, atWork = true, compacting = null, wentOn = 0 }: Partial<Now> = {},
 ) {
   return workOf(
     {
       bot: "a",
       title: null,
       items,
-      writing,
+      writing: "",
+      answers: 0,
+      arrived: null,
       compacting,
       state: { type: "idle" },
       queue: [],
@@ -39,6 +41,7 @@ function work(
       wentOn,
     },
     atWork,
+    writes,
   );
 }
 
@@ -114,8 +117,8 @@ test("edits a file that is there already", () => {
   );
 });
 
-test("is nothing while Claude writes, or when there is nothing to do", () => {
-  expect(work([said], { writing: "こん" })).toBeNull();
+test("is nothing while an answer comes in sight, or when there is nothing to do", () => {
+  expect(work([said], { writes: true })).toBeNull();
   expect(work([said], { atWork: false })).toBeNull();
 });
 
