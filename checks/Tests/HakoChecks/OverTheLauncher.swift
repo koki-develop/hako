@@ -291,7 +291,7 @@ extension Checks {
                 try await pressOver(hako, listing: ["two-copied", "one-copied"])
                 let paste = try #require(
                     Accessibility.keys(in: hako, panel: Over.panel).first {
-                        $0.name.hasPrefix("ペースト")
+                        $0.name.hasPrefix("貼り付け")
                     }?.frame)
                 try await Pointer.click(at: CGPoint(x: paste.midX, y: paste.midY))
                 try await Pointer.park()
@@ -304,7 +304,7 @@ extension Checks {
                     seen: "\(Accessibility.actions(in: hako, panel: Over.panel) as Any)"
                 ) {
                     Accessibility.actions(in: hako, panel: Over.panel)?.contains {
-                        $0.hasPrefix("ペースト")
+                        $0.hasPrefix("貼り付け")
                     } == true
                 }
                 let copyAction = try #require(
