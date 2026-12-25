@@ -101,9 +101,12 @@ export type What =
   // Claude knows a summary of what is above it. `took` is in milliseconds.
   | { type: "compacted"; took: number | null }
   | { type: "cleared" }
-  // The Bot is done with the worker with this number.
-  | { type: "finished"; worker: number }
+  // Something between the Bot and the worker with this number. `output` is whether there is
+  // a text to it.
+  | { type: "worker"; worker: number; did: Did; output: boolean }
   | ({ type: "trouble" } & Trouble);
+
+export type Did = "started" | "messaged" | "done" | "failed" | "notAllowed" | "finished";
 
 // `at` is when it was said or began.
 export type Item = { id: string; at: string | null; what: What };
@@ -158,8 +161,8 @@ export type Question = {
 // wants, after its title.
 export type WorkerAsks = { worker: string; title: string; wish: string; question: Question };
 
-// A worker that its Bot is done with, `worker` being its ID. `worked` is in milliseconds.
-export type Finished = { number: number; worker: string; title: string; worked: number };
+// A worker, `worker` being its ID. `worked` is in milliseconds.
+export type Known = { number: number; worker: string; title: string; worked: number };
 
 export type Answer =
   | { type: "yes" }
@@ -209,6 +212,8 @@ export type News = { bot: string } &
     | {
         type: "opened";
         value: {
+          // Of a worker, and none for a Bot.
+          title: string | null;
           items: Item[];
           writing: string;
           compacting: string | null;
@@ -216,7 +221,7 @@ export type News = { bot: string } &
           queue: Waiting[];
           runs: Runs;
           asking: WorkerAsks[];
-          finished: Finished[];
+          known: Known[];
         };
       }
     | { type: "changed"; value: Change[] }
@@ -230,7 +235,7 @@ export type News = { bot: string } &
     | { type: "asking"; value: WorkerAsks[] }
     // The user pressed something outside the window that is of it, as a notice.
     | { type: "goTo" }
-    | { type: "finished"; value: Finished[] }
+    | { type: "known"; value: Known[] }
   );
 
 export type Begin = {

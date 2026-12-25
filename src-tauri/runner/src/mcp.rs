@@ -65,13 +65,11 @@ pub fn is_tool(name: &str) -> bool {
     names().split(',').any(|tool| tool == name)
 }
 
-/// The number of the worker that a Bot stops with this, if it is for that.
-pub fn stops(name: &str, input: &str) -> Option<u64> {
-    if name != format!("mcp__{NAME}__{STOP}") {
-        return None;
-    }
-    let input = serde_json::from_str::<Value>(input).ok()?;
-    number(input["worker"].as_str()?)
+/// What a Bot has done with this, if it is one of them.
+pub fn tool(name: &str, input: &str) -> Option<Tool> {
+    let name = name.strip_prefix(&format!("mcp__{NAME}__"))?;
+    let input: Value = serde_json::from_str(input).ok()?;
+    Tool::deserialize(json!({ "name": name, "arguments": input })).ok()
 }
 
 /// The number in what a Bot calls a worker by.

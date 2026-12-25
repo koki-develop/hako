@@ -238,8 +238,8 @@ pub enum Event {
     /// In the conversation of a Bot: its workers, whenever something of them
     /// changes.
     Workers(Vec<Worker>),
-    /// In the conversation of a worker: what the Bot said to it. It can come
-    /// from Claude Code too, with the same ID.
+    /// What no person said: to a worker by its Bot, and to a Bot of its workers. It
+    /// can come from Claude Code too, with the same ID.
     Said {
         id: String,
         text: String,

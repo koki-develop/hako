@@ -10,6 +10,7 @@ import type { useAttaching } from "./useAttaching";
 import type { BotsNow, useBots } from "./useBots";
 import type { useQuestion } from "./useQuestion";
 import type { Who } from "./who";
+import { WorkerOf } from "./WorkerOf";
 
 // How much room there is between the conversation and the box to write in, and below it.
 const AROUND = 36 + 16;
@@ -50,6 +51,9 @@ export function Talking({ bots, who, talk, asked, box, attaching, isOver }: Talk
 
   return (
     <>
+      {talk.title !== null && (
+        <WorkerOf bot={who.bot} title={talk.title} onBack={() => void bots.onOpen(who.bot.id)} />
+      )}
       <Conversation
         key={who.id}
         talk={talk}

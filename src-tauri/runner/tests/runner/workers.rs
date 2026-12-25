@@ -703,6 +703,30 @@ fn says_again_what_the_bot_dropped() {
     assert!(text.contains("answer 1") && !wakes, "{text}");
 }
 
+/// Claude Code does not always say what it was told. What the Bot never got to comes
+/// again, as something else.
+#[test]
+fn tells_hako_what_the_bot_is_told_of_its_workers() {
+    let host = Hako::with(
+        &[("a", ECHO)],
+        &format!(
+            r#"answers ok; read -r line; id=${{line#*'"uuid":"'}}; id=${{id%%'"'*}}; say "$line"; lifecycle "$id" cancelled
+            {LISTENS}"#
+        ),
+    );
+    let ids = [(); 2].map(|()| {
+        let (id, text) = host.event("said", "bot", |event| match event {
+            Event::Said { id, text } => Some((id.clone(), text.clone())),
+            _ => None,
+        });
+        assert_eq!(text, host.letter().0);
+        assert!(text.contains("answer 1"), "{text}");
+        id
+    });
+    assert_ne!(ids[0], ids[1]);
+    host.line("bot", &format!(r#""uuid":"{}""#, ids[1]));
+}
+
 #[test]
 fn hands_on_what_waits_with_the_answer_of_a_tool_once() {
     let host = Hako::with(

@@ -3,8 +3,8 @@
 
 import type {
   Change,
-  Finished,
   Item,
+  Known,
   News,
   Runs,
   State,
@@ -15,6 +15,8 @@ import type {
 
 export type Talk = {
   bot: string;
+  // Of a worker, and none for a Bot.
+  title: string | null;
   items: Item[];
   // What came so far of the answer that is on its way, which is below all items.
   writing: string;
@@ -27,8 +29,8 @@ export type Talk = {
   offers: number;
   // What its workers wait for, the newest first.
   asking: WorkerAsks[];
-  // Its workers that it is done with.
-  finished: Finished[];
+  // The workers that it ever had.
+  known: Known[];
   // Whether there is nothing before the first item.
   whole: boolean;
   // When it last went on, in milliseconds, after it waited for an answer or the
@@ -51,7 +53,7 @@ export function told(talk: Talk | null, open: string | null, news: News): Talk |
   if (news.type === "runs") return { ...talk, runs: news.value };
   if (news.type === "commands") return { ...talk, offers: talk.offers + 1 };
   if (news.type === "asking") return { ...talk, asking: news.value };
-  if (news.type === "finished") return { ...talk, finished: news.value };
+  if (news.type === "known") return { ...talk, known: news.value };
   if (news.type === "changed") return news.value.reduce(changed, talk);
   return talk;
 }
@@ -102,8 +104,19 @@ export function lastAnswer(items: Item[]): string {
   return "";
 }
 
+// The last one but for what came from the workers, which can be at any time.
+export function lastItem(items: Item[]): Item | undefined {
+  let at = items.length - 1;
+  while (at >= 0 && isFromWorker(items[at])) at--;
+  return items[at];
+}
+
+function isFromWorker({ what }: Item): boolean {
+  return what.type === "worker" && ["done", "failed", "notAllowed"].includes(what.did);
+}
+
 // What came in the place of an answer, when that is the last thing there is.
 export function lastTrouble(items: Item[]): Trouble | null {
-  const what = items[items.length - 1]?.what;
+  const what = lastItem(items)?.what;
   return what?.type === "trouble" ? what : null;
 }

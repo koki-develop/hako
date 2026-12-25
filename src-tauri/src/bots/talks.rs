@@ -30,7 +30,7 @@ use super::attach::Found;
 use super::bot::{self, Bot, Bots};
 use super::commands::Commands;
 use super::conversation::question::{Answer, Question};
-use super::conversation::{Change, Conversation, Item, Output};
+use super::conversation::{Change, Conversation, Item, Output, said_at};
 use super::holdup::Holdup;
 use super::memories::{self, Memory};
 use super::news::{self, Came, News};
@@ -41,7 +41,7 @@ use super::trouble::Trouble;
 use super::waiting::{self, Back, Text, Waiting};
 use super::{claude_code, hako_bots, instructions, login_shell, markdown, sign_in};
 use crate::trash::trash;
-use workers::{Hand, WorkerRow};
+use workers::{Hand, Heard, WorkerRow};
 
 pub use workers::bot_of;
 
@@ -75,6 +75,8 @@ pub enum Told {
     Gone,
     /// All that there is to show at first, in the place of what was there.
     Opened {
+        /// The title of a worker, and nothing for a Bot.
+        title: Option<String>,
         /// The last ones.
         items: Vec<Item>,
         /// What came so far of the answer that is on its way.
@@ -85,7 +87,7 @@ pub enum Told {
         queue: Vec<Text>,
         runs: Box<Runs>,
         asking: Vec<WorkerAsks>,
-        finished: Vec<Finished>,
+        known: Vec<Known>,
     },
     Changed(Vec<Change>),
     Now(State),
@@ -101,8 +103,8 @@ pub enum Told {
     Asking(Vec<WorkerAsks>),
     /// The page is to open this one ([`Talks::go_to`]).
     GoTo,
-    /// The workers that it is done with are now these.
-    Finished(Vec<Finished>),
+    /// The workers that it ever had are now these.
+    Known(Vec<Known>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -140,9 +142,9 @@ pub struct WorkerAsks {
     pub question: Question,
 }
 
-/// A worker that its Bot is done with.
+/// A worker, for what the conversation of its Bot says of it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Finished {
+pub struct Known {
     pub number: u64,
     /// The ID of its conversation.
     pub worker: String,
@@ -291,7 +293,7 @@ struct Listed {
     news: News,
     /// What its workers wait for answers to, the newest first.
     asking: Vec<WorkerAsks>,
-    finished: Vec<Finished>,
+    known: Vec<Known>,
 }
 
 /// The conversation with a Bot or a worker.
@@ -311,6 +313,9 @@ struct Talk {
     background: bool,
     /// The workers of a Bot that said something, or broke off, which it did not hear of yet.
     unheard: Vec<u64>,
+    /// What Hako Bots said to it and Claude Code may not have kept yet. What it never gets
+    /// to is not in here.
+    heard: Vec<Heard>,
     /// Whether a Bot is to run again, as there is something that it did not get.
     is_needed: bool,
     /// Whether the user signed in to Claude since it was last at work.
@@ -531,10 +536,12 @@ impl Talks {
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(error);
             }
+            let title = self.bot(bot).ok();
+            let title = title.and_then(|bot| workers::title(&bot, id));
             let mut all = self.lock();
             let left = all.view.open.replace(id.into());
             self.leave(&mut all, left);
-            self.cannot_read(id, &error);
+            self.cannot_read(id, title, &error);
             return Ok(());
         }
         let mut all = self.lock();
@@ -557,10 +564,11 @@ impl Talks {
             if let Err(error) = self.load(id) {
                 let mut all = self.lock();
                 let hand = all.talks.get_mut(id).and_then(|talk| talk.worker.as_mut());
-                if let Some(hand) = hand {
+                let title = hand.map(|hand| {
                     hand.is_unread = true;
-                }
-                self.cannot_read(id, &error);
+                    hand.is.title.clone()
+                });
+                self.cannot_read(id, title, &error);
             }
         }
         // The user is to see what went wrong, and says when it goes on.
@@ -571,16 +579,17 @@ impl Talks {
     }
 
     /// There is why in the place of the conversation.
-    fn cannot_read(&self, id: &str, error: &io::Error) {
+    fn cannot_read(&self, id: &str, title: Option<String>, error: &io::Error) {
         log::error!("failed to read a conversation: {error}");
         let opened = Told::Opened {
+            title,
             items: Vec::new(),
             writing: String::new(),
             state: State::Failed(Trouble::no_conversation(error.to_string())),
             queue: Vec::new(),
             runs: Box::default(),
             asking: Vec::new(),
-            finished: Vec::new(),
+            known: Vec::new(),
             compacting: None,
         };
         (self.0.tell)(id, opened);
@@ -593,9 +602,10 @@ impl Talks {
             return;
         };
         let listed = all.list.get(id);
-        let of_workers = listed.map(|listed| (listed.asking.clone(), listed.finished.clone()));
-        let (asking, finished) = of_workers.unwrap_or_default();
+        let of_workers = listed.map(|listed| (listed.asking.clone(), listed.known.clone()));
+        let (asking, known) = of_workers.unwrap_or_default();
         let opened = Told::Opened {
+            title: talk.worker.as_ref().map(|hand| hand.is.title.clone()),
             items: conversation.items(None, PAGE).to_vec(),
             writing: conversation.writing().into(),
             compacting: conversation.compacting().map(String::from),
@@ -603,7 +613,7 @@ impl Talks {
             queue: talk.waiting.queue().to_vec(),
             runs: Box::new(talk.runs.clone()),
             asking,
-            finished,
+            known,
         };
         (self.0.tell)(id, opened);
     }
@@ -1113,7 +1123,7 @@ impl Talks {
                 row: row(&self.bot(id)?),
                 news: News::new(words, bot.unread),
                 asking: Vec::new(),
-                finished: Vec::new(),
+                known: Vec::new(),
             });
             all.talks.insert(id.into(), talk);
             for worker in bot.workers {
@@ -1227,11 +1237,11 @@ impl Talks {
         if workers::ask(&workers, &mut listed.asking) && view.shows(bot) {
             (self.0.tell)(bot, Told::Asking(listed.asking.clone()));
         }
-        let finished = workers::finished(&workers);
-        if listed.finished != finished {
-            listed.finished = finished;
+        let known = workers::known(&workers);
+        if listed.known != known {
+            listed.known = known;
             if view.shows(bot) {
-                (self.0.tell)(bot, Told::Finished(listed.finished.clone()));
+                (self.0.tell)(bot, Told::Known(listed.known.clone()));
             }
         }
 
@@ -1476,6 +1486,7 @@ impl Talks {
                     self.change(&mut all, &id, |talk, _| {
                         talk.unheard.clear();
                         let was_at_work = talk.is_at_work();
+                        talk.forget();
                         let of_worker = talk.worker.as_mut().is_some_and(Hand::over);
                         let is_new = any_worker && talk.failure.is_none();
                         if talk.stage == Stage::On || talk.stage == Stage::Off && is_new {
@@ -1540,11 +1551,11 @@ impl Talks {
             let changes = self.take(id, talk, happened.event, ask);
             has_models = !had_models && !talk.runs.models.is_empty();
             let is_loading = is_open && talk.conversation.is_none();
-            let is_here = match &mut talk.worker {
-                Some(hand) if is_kept && !is_loading => {
-                    hand.forget();
-                    true
-                }
+            if is_kept && !is_loading {
+                talk.forget();
+            }
+            let is_here = match &talk.worker {
+                Some(_) if is_kept && !is_loading => true,
                 Some(_) => false,
                 // Not after each line, as an answer comes in a great many.
                 None => !talk.busy,
@@ -1633,7 +1644,7 @@ impl Talks {
                         talk.is_signed_in = false;
                         changes = match talk.waiting.began(&said) {
                             Some(text) => talk.says(&text.id, &text.parts),
-                            None => talk.began(&said),
+                            None => talk.began(&said, said_at(&line)),
                         };
                     }
                     Some(Says::Dropped(said)) => changes = talk.never_began(Some(&said)),
@@ -1756,6 +1767,7 @@ impl Talk {
             asks: Vec::new(),
             unanswered: Vec::new(),
             unheard: Vec::new(),
+            heard: Vec::new(),
             is_needed: false,
             is_signed_in: false,
             is_outdated: false,
@@ -2594,6 +2606,7 @@ mod tests {
         let hako = ready(&[]);
         hako.open();
         let empty = |state| Told::Opened {
+            title: None,
             items: vec![],
             writing: String::new(),
             compacting: None,
@@ -2601,7 +2614,7 @@ mod tests {
             queue: vec![],
             runs: Box::default(),
             asking: vec![],
-            finished: vec![],
+            known: vec![],
         };
         assert_eq!(hako.told(), empty(State::Idle));
         assert_eq!(hako.told(), Told::Now(State::Preparing));
@@ -2766,6 +2779,7 @@ mod tests {
             &hear,
             Event::Workers(vec![worker(1, "一つ目"), worker(2, "二つ目")]),
         );
+        while !matches!(hako.told(), Told::Known(known) if known.len() == 2) {}
         let id = |number: u64| format!("{}/w{number}", hako.bot.id);
         let says = |number: u64, line: &str| {
             let line = line.into();
@@ -3619,8 +3633,8 @@ mod tests {
             Event::Workers(workers)
         };
         hako.happens(&hear, workers(false));
+        while !matches!(hako.told(), Told::Known(known) if known.len() == 2) {}
         hako.happens(&hear, ENDED);
-        while hako.told() != Told::Now(State::Idle) {}
         hako.happens(&hear, workers(false));
         hako.asks_nothing();
         hako.happens(&hear, workers(true));

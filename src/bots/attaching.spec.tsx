@@ -100,6 +100,7 @@ function tellOfTalk(bot: string) {
     bot,
     type: "opened",
     value: {
+      title: null,
       items: [],
       writing: "",
       compacting: null,
@@ -107,7 +108,7 @@ function tellOfTalk(bot: string) {
       queue: [],
       runs: { chosen: { model: null, effort: null }, now: null, models: [] },
       asking: [],
-      finished: [],
+      known: [],
     },
   });
 }

@@ -26,20 +26,13 @@ use crate::conversations::Conversations;
 use crate::keep;
 use crate::mcp::{self, Asks, Task, Tool};
 use crate::messages::{Choice, Ended, Event, NotStarted, Session, Start, Worker, Workers};
+use crate::reports::{self, CUT_OFF, DONE, FAILED, NOT_ALLOWED, NOT_STARTED, REFUSED, STOPPED};
 use crate::worktree;
 
 /// What a worker does without. The first two would have it go on by itself later,
 /// which nobody can see, and which is lost when Hako updates. It asks in its last
 /// answer instead of with the third, as the Bot is to hear of it.
 const NOT_FOR_WORKERS: &str = "ScheduleWakeup,CronCreate,AskUserQuestion";
-
-/// How a worker is that was in the middle of its work, or ran into what the Bot
-/// would run into too. Neither goes on before the user says so.
-const CUT_OFF: &str = "cut off";
-const REFUSED: &str = "usage limit or signed out";
-const STOPPED: &str = "stopped by the user";
-/// Of something it asked for. It does nothing until it is told what else to do.
-const NOT_ALLOWED: &str = "not allowed by the user";
 
 /// How much may go with the answer of a tool, in characters. Claude Code cuts the
 /// answer when it is too long, at some tens of thousands.
@@ -144,6 +137,14 @@ struct Call {
     /// The ID of the question of Claude Code, and the one in it.
     question: String,
     id: Value,
+}
+
+/// What a Bot is told of a worker that it started, after its number.
+const STARTED: &str = " was started. Its reply comes to you as a message after your turn.";
+
+/// The number of the worker that was started, by the answer of the tool for it.
+pub fn started(answer: &str) -> Option<u64> {
+    mcp::number(answer.split_once(STARTED)?.0)
 }
 
 /// What a folder is looked at for.
@@ -487,8 +488,13 @@ impl Team {
         if text.is_empty() {
             return;
         }
-        let id = uuid();
-        conversations.send(&self.bot, claude::say(&id, &text.join("\n\n"), wakes));
+        let (id, text) = (uuid(), text.join("\n\n"));
+        conversations.send(&self.bot, claude::say(&id, &text, wakes));
+        let said = Event::Said {
+            id: id.clone(),
+            text,
+        };
+        conversations.happened(&self.bot, said);
         self.letters.push(Letter {
             id,
             replies,
@@ -498,30 +504,9 @@ impl Team {
 
     /// Who there is, for a Bot whose conversation was cleared.
     fn roster(&self) -> Option<String> {
-        let mut text = String::from(
-            "<workers>\nThe user cleared the conversation. You still have these workers:\n",
-        );
-        let mut any = false;
-        for Hand { is, .. } in self.workers.iter().filter(|hand| !hand.is.stopped) {
-            any = true;
-            let _ = write!(
-                text,
-                "\nw{} \"{}\", in {}, {}. You had it do this:\n{}\n",
-                is.number,
-                is.title,
-                is.works_in.display(),
-                if is.working {
-                    "at work"
-                } else if is.begun {
-                    "not at work"
-                } else {
-                    "which never started"
-                },
-                inside(&is.prompt),
-            );
-        }
-        text.push_str("</workers>");
-        any.then_some(text)
+        let workers = self.workers.iter().map(|hand| &hand.is);
+        let mut there = workers.filter(|is| !is.stopped).peekable();
+        there.peek().is_some().then(|| reports::roster(there))
     }
 
     fn tool(&mut self, conversations: &mut Conversations, call: Call, tool: Tool) {
@@ -725,9 +710,7 @@ impl Team {
                 self.workers[at].is.working = true;
                 self.tell(conversations);
                 self.say(conversations, at, words);
-                format!(
-                    "w{number} was started. Its reply comes to you as a message after your turn."
-                )
+                format!("w{number}{STARTED}")
             }
             // Why goes with it.
             Err(event) => {
@@ -915,8 +898,8 @@ impl Team {
             .partition(|answered| matches!(answered, Answered::Not(_)));
         let mut text = words(&answers);
         let (state, wakes) = match answers.last() {
-            Some(Answered::Done(_)) => ("done", true),
-            Some(Answered::Failed(_)) => ("failed", true),
+            Some(Answered::Done(_)) => (DONE, true),
+            Some(Answered::Failed(_)) => (FAILED, true),
             Some(Answered::Refused(_)) => (REFUSED, false),
             Some(Answered::Stopped) if !hand.not_allowed.is_empty() => {
                 text = mem::take(&mut hand.not_allowed).join("\n");
@@ -929,7 +912,7 @@ impl Team {
             _ if hand.said.iter().any(|words| words.of_bot) => (STOPPED, false),
             _ => {
                 text = words(&not);
-                ("failed", true)
+                (FAILED, true)
             }
         };
         let number = hand.is.number;
@@ -969,7 +952,7 @@ impl Team {
                 }
                 let mut text = words(&answers);
                 if !asked {
-                    let _ = write!(text, "\nClaude Code ended by itself: {status}\n{error}");
+                    let _ = write!(text, "\n{}", reports::by_itself(&status, &error));
                 }
                 self.reply(number, CUT_OFF, text.trim(), !asked, false);
             }
@@ -983,7 +966,7 @@ impl Team {
                     self.answer(conversations, call, Err(why));
                 }
                 if owes {
-                    self.reply(number, "not started", &why, true, false);
+                    self.reply(number, NOT_STARTED, &why, true, false);
                 }
             }
         }
@@ -1026,20 +1009,7 @@ impl Team {
     /// What a Bot is told of a worker.
     fn element(&self, at: usize, state: &str, notes: &[String], text: &str) -> String {
         let is = &self.workers[at].is;
-        let mut whole = format!(
-            "<worker id=\"w{}\" title=\"{}\" state=\"{state}\" folder=\"{}\">\n",
-            is.number,
-            attribute(&is.title),
-            attribute(&is.works_in.to_string_lossy()),
-        );
-        for log in self.logs_of(is) {
-            let _ = writeln!(whole, "<log>{}</log>", inside(&log.to_string_lossy()));
-        }
-        for note in notes {
-            let _ = writeln!(whole, "<note>{}</note>", inside(note));
-        }
-        let _ = write!(whole, "{}\n</worker>", inside(text));
-        whole
+        reports::write(is, state, &self.logs_of(is), notes, text)
     }
 
     /// A question of a worker was answered or taken back, or all of them.
@@ -1212,19 +1182,6 @@ fn reason(why: NotStarted) -> String {
             text
         }
     }
-}
-
-/// Text that cannot end the tag it is in.
-fn inside(text: &str) -> String {
-    text.replace("</worker", "<\\/worker")
-        .replace("</note", "<\\/note")
-}
-
-fn attribute(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('\n', " ")
 }
 
 /// A random UUID, which Claude Code wants for what is said and for each

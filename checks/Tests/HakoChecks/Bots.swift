@@ -256,7 +256,8 @@ private func talksToWorker(_ hako: Hako) async throws {
         guard let said = texts.firstIndex(of: "go on") else { return false }
         return texts[said...].contains("thanks")
     }
-    try await click(bot)
+    // It is above the conversation, also while what was said goes on behind it.
+    try await click(try await waitButton("Hakoに戻る", hako))
     try await waitText("ask a worker", hako, "the Bot is there again")
 }
 

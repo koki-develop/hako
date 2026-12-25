@@ -14,10 +14,10 @@ use hako_runner::claude::{Says, State as Doing};
 use hako_runner::messages::{Ask, Choice, Event, Numbered, Worker};
 use serde::Serialize;
 
-use super::super::conversation::{Change, Conversation};
+use super::super::conversation::{Change, Conversation, said_at};
 use super::super::waiting::Text;
 use super::super::words;
-use super::{All, Bot, Finished, Now, Runs, Stage, Talk, Talks, WorkerAsks};
+use super::{All, Bot, Known, Now, Runs, Stage, Talk, Talks, WorkerAsks};
 
 /// What the list shows of a worker.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -40,9 +40,6 @@ pub struct Hand {
     pub is: Worker,
     /// Whether its Claude Code runs. It is only started to say something to it.
     pub running: bool,
-    /// What the Bot said to it and Claude Code may not have kept yet. What it never gets
-    /// to is not in here: Hako Bots tells the Bot so.
-    heard: Vec<Heard>,
     /// Whether what Claude Code keeps could not be read, so that there is no conversation
     /// to say something in.
     pub is_unread: bool,
@@ -50,10 +47,12 @@ pub struct Hand {
     loading: Option<Conversation>,
 }
 
-struct Heard {
+/// What was said to a Bot or a worker that Claude Code does not always say: by its Bot, or
+/// of its workers.
+pub struct Heard {
     id: String,
     text: String,
-    /// Whether it is in the conversation before the worker gets to it.
+    /// Whether it is in the conversation before that gets to it.
     shown: bool,
     begun: bool,
 }
@@ -61,6 +60,13 @@ struct Heard {
 /// The name of a worker in Hako Bots.
 fn name(bot: &str, worker: &Worker) -> String {
     format!("{bot}/w{}", worker.number)
+}
+
+/// The title of the worker with this name, as the file of its Bot has it.
+pub fn title(bot: &Bot, id: &str) -> Option<String> {
+    let mut workers = bot.workers.iter();
+    let worker = workers.find(|worker| name(&bot.id, worker) == id)?;
+    Some(worker.title.clone())
 }
 
 /// The Bot whose worker has this name, or that has it itself.
@@ -111,11 +117,11 @@ pub fn ask(workers: &[(&str, &Hand, &Talk)], asking: &mut Vec<WorkerAsks>) -> bo
     is_other
 }
 
-/// The ones that the Bot is done with.
-pub fn finished(workers: &[(&str, &Hand, &Talk)]) -> Vec<Finished> {
-    let stopped = workers.iter().filter(|(_, hand, _)| hand.is.stopped);
-    stopped
-        .map(|(id, hand, _)| Finished {
+/// All that there ever were, for what the conversation of their Bot says of each.
+pub fn known(workers: &[(&str, &Hand, &Talk)]) -> Vec<Known> {
+    let workers = workers.iter();
+    workers
+        .map(|(id, hand, _)| Known {
             number: hand.is.number,
             worker: (*id).into(),
             title: hand.is.title.clone(),
@@ -154,13 +160,7 @@ pub fn rows_before(bot: &str, workers: &[Worker]) -> Vec<WorkerRow> {
 impl Hand {
     /// Hako Bots is gone, and all workers with it. Whether this one was at work.
     pub fn over(&mut self) -> bool {
-        self.forget();
         mem::replace(&mut self.is.working, false)
-    }
-
-    /// Claude Code has kept all that the worker began to read.
-    pub fn forget(&mut self) {
-        self.heard.retain(|heard| !heard.begun);
     }
 
     /// Notes down what the user chose for it.
@@ -189,7 +189,6 @@ impl Talk {
                 ..is
             },
             running: false,
-            heard: Vec::new(),
             is_unread: false,
             loading: None,
         });
@@ -221,51 +220,50 @@ impl Talk {
         }
     }
 
-    /// Whether it is to get to something that the Bot said.
-    pub fn is_told(&self) -> bool {
-        let mut heard = self.worker.iter().flat_map(|hand| &hand.heard);
-        heard.any(|heard| !heard.begun)
+    /// Claude Code has kept all that it began to read.
+    pub fn forget(&mut self) {
+        self.heard.retain(|heard| !heard.begun);
     }
 
-    /// The Bot said something to its worker. It is shown once the worker gets to it.
+    /// Whether a worker is to get to something that its Bot said. A Bot is not always to
+    /// answer to what it is told.
+    pub fn is_told(&self) -> bool {
+        self.worker.is_some() && self.heard.iter().any(|heard| !heard.begun)
+    }
+
+    /// The Bot said something to its worker, or is told of its workers. It is shown once
+    /// that gets to it.
     pub fn told(&mut self, id: String, text: String) -> Vec<Change> {
-        let is_next = !self.has_next();
-        let Some(hand) = &mut self.worker else {
-            return Vec::new();
-        };
-        let conversation = self.conversation.as_mut().filter(|_| is_next);
-        let changes = conversation.map(|conversation| conversation.tell(&id, &text));
-        hand.heard.push(Heard {
+        let shown = self.worker.is_some() && !self.has_next();
+        let conversation = self.conversation.as_mut().filter(|_| shown);
+        let changes = conversation.map(|conversation| conversation.tell(&id, None, &text));
+        self.heard.push(Heard {
             id,
             text,
-            shown: is_next,
+            shown,
             begun: false,
         });
         changes.unwrap_or_default()
     }
 
-    /// The worker gets to what was said with this ID, and that was not by the user.
-    /// Claude Code does not always say what it was.
-    pub fn began(&mut self, id: &str) -> Vec<Change> {
-        let mut heard = self.worker.iter_mut().flat_map(|hand| &mut hand.heard);
-        let Some(heard) = heard.find(|heard| heard.id == id) else {
+    /// It gets to what was said with this ID, and that was not by the user. Claude Code
+    /// does not always say what it was.
+    pub fn began(&mut self, id: &str, at: Option<String>) -> Vec<Change> {
+        let Some(heard) = self.heard.iter_mut().find(|heard| heard.id == id) else {
             return Vec::new();
         };
         heard.begun = true;
         let conversation = self.conversation.as_mut();
         conversation.map_or(Vec::new(), |conversation| {
-            conversation.tell(id, &heard.text)
+            conversation.tell(id, at, &heard.text)
         })
     }
 
-    /// It never gets to what the Bot said to it, but for what it began to read: to the one
-    /// with this ID, or to nothing of it.
+    /// It never gets to what Hako Bots said to it, but for what it began to read: to the
+    /// one with this ID, or to nothing of it. Hako Bots has it, and tells the Bot.
     pub fn never_began(&mut self, id: Option<&str>) -> Vec<Change> {
-        let Some(hand) = &mut self.worker else {
-            return Vec::new();
-        };
         let is_it = |heard: &mut Heard| !heard.begun && id.is_none_or(|id| heard.id == id);
-        let heard = hand.heard.extract_if(.., is_it);
+        let heard = self.heard.extract_if(.., is_it);
         let ids: Vec<_> = heard.map(|heard| heard.id).collect();
         let conversation = self.conversation.as_mut();
         conversation.map_or(Vec::new(), |conversation| conversation.unsay(&ids))
@@ -299,8 +297,8 @@ impl Talk {
                 continue;
             };
             if let Some(Says::Began(id)) = Says::read(&line) {
-                if let Some(heard) = hand.heard.iter().find(|heard| heard.id == id) {
-                    conversation.tell(&id, &heard.text);
+                if let Some(heard) = self.heard.iter().find(|heard| heard.id == id) {
+                    conversation.tell(&id, said_at(&line), &heard.text);
                 } else if let Some(text) = self.waiting.at_work_on(&id) {
                     conversation.say(&id, &text.parts);
                 }
@@ -310,19 +308,19 @@ impl Talk {
         for text in self.waiting.shown() {
             conversation.say(&text.id, &text.parts);
         }
-        for heard in hand
+        for heard in self
             .heard
             .iter()
             .filter(|heard| heard.shown && !heard.begun)
         {
-            conversation.tell(&heard.id, &heard.text);
+            conversation.tell(&heard.id, None, &heard.text);
         }
         if !self.busy {
             conversation.end_all(&self.unanswered);
         }
         // Claude Code deletes it after a month.
         if conversation.items(None, 1).is_empty() {
-            conversation.tell("prompt", &hand.is.prompt);
+            conversation.tell("prompt", None, &hand.is.prompt);
         }
         self.conversation = Some(conversation);
         true
