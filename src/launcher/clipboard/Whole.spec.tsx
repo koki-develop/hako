@@ -312,8 +312,8 @@ test("says that a file is gone, and makes its row faint", async () => {
   expect(document.querySelectorAll(".hit .gone, .hit-others")).toHaveLength(0);
 
   await pass(REST);
-  expect(whole()).toBe("ファイルがありません~/Desktop");
-  expect(rows()).toEqual(["議事録.pdfファイルがありません", "text"]);
+  expect(whole()).toBe("ファイルが見つかりません~/Desktop");
+  expect(rows()).toEqual(["議事録.pdfファイルが見つかりません", "text"]);
 
   // It stays so once another is selected.
   await press({ key: "ArrowDown" });
@@ -332,8 +332,8 @@ test("lists the files copied at once, and makes the ones that are gone faint", a
   expect(rows()).toEqual(["a.pdf ほか 2 件"]);
   expect(whole()).toBe("a.pdfb.pdfc.pdf");
   await pass(REST);
-  expect(whole()).toBe("a.pdfb.pdfファイルがありませんd.pdf");
-  expect(rows()).toEqual(["a.pdf ほか 2 件ないファイルがあります"]);
+  expect(whole()).toBe("a.pdfb.pdfファイルが見つかりませんd.pdf");
+  expect(rows()).toEqual(["a.pdf ほか 2 件一部のファイルが見つかりません"]);
   expect(document.querySelectorAll(".file.gone")).toHaveLength(1);
 });
 
@@ -347,7 +347,7 @@ test("looks for the files of a clip the selection rests on, and of no other", as
   await press({ key: "ArrowDown" });
 
   await pass(REST);
-  expect(whole()).toContain("ファイルがありません");
+  expect(whole()).toContain("ファイルが見つかりません");
 
   expect(callsOf("find_files")).toEqual([{ id: 3 }]);
 });

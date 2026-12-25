@@ -9,7 +9,7 @@ import type { OpenActions } from "./useEntryActions";
 // What can be done with an answer, in the order the actions list it.
 const ANSWER_ACTIONS: { how: TakeAnswer; name: string; shortcut: Shortcut }[] = [
   { how: "copy", name: "コピー", shortcut: ENTER },
-  { how: "paste", name: "貼り付け", shortcut: WITH_COMMAND },
+  { how: "paste", name: "ペースト", shortcut: WITH_COMMAND },
 ];
 
 const ITEM_ACTIONS: Record<ItemAction, Pick<Action, "name" | "danger" | "apart">> = {

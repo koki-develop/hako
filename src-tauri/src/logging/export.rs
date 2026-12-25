@@ -59,7 +59,7 @@ fn hand_on(app: &AppHandle, then: impl FnOnce(&AppHandle, Result<(), String>) + 
         });
         if failed {
             dialog::show(&Dialog {
-                title: "ログのファイルを作れませんでした".to_owned(),
+                title: "ログファイルを作成できませんでした".to_owned(),
                 message: "元のログは ~/Library/Logs/me.koki.hako にあります。".to_owned(),
                 accept: "OK",
                 decline: None,

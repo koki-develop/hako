@@ -174,7 +174,7 @@ test("says that it needs a permission, which Rust leads to as it is chosen", asy
     "開く ↵",
     "終了",
     "強制終了",
-    "アンインストール…許可が必要",
+    "アンインストール…権限が必要",
   ]);
 
   for (let step = 0; step < 3; step++) await press({ key: "ArrowDown" });

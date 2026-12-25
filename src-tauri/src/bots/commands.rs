@@ -28,12 +28,12 @@ const HIDDEN: [&str; 10] = [
 /// Code describes them.
 const JAPANESE: [(&str, &str); 9] = [
     ("clear", "会話をリセット"),
-    ("compact", "会話を要約してコンテキストを空ける"),
-    ("context", "コンテキストの使用量を見る"),
-    ("usage", "使用量を見る"),
-    ("code-review", "変更をレビューする"),
-    ("security-review", "変更の安全性を確認する"),
-    ("simplify", "変更したコードを整理する"),
+    ("compact", "会話を要約してコンテキストを圧縮"),
+    ("context", "コンテキストの使用量を表示"),
+    ("usage", "使用量を表示"),
+    ("code-review", "変更をレビュー"),
+    ("security-review", "変更をセキュリティレビュー"),
+    ("simplify", "変更したコードを整理"),
     ("init", "CLAUDE.md を作成"),
     ("reload-skills", "スキルを再読み込み"),
 ];
@@ -319,6 +319,9 @@ mod tests {
             ("れびゅ", "code-review"),
             ("整理", "simplify"),
             ("使用量", "context"),
+            ("表示", "context"),
+            ("圧縮", "compact"),
+            ("セキュリティ", "security-review"),
             ("ＣＬＡＵＤＥ．ＭＤ", "init"),
         ] {
             assert_eq!(names(&commands, typed, true)[0], expected, "{typed}");
