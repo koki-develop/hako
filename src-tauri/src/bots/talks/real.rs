@@ -1285,18 +1285,24 @@ fn makes_the_conversation_shorter_and_says_so_or_why_not() {
 }
 
 /// Claude Code does it on its own once there is too much for Claude, before the answer.
-/// What is said meanwhile waits for that answer.
+/// What is said meanwhile gets the same answer.
 #[test]
 #[ignore = "needs Claude Code"]
 fn makes_the_conversation_shorter_on_its_own() {
-    let (folder, _, _, bot, claude_code) = ready();
+    let (folder, questions, _, bot, claude_code) = ready();
     let mut hako = hako(&folder, &bot, &claude_code);
-    hako.say("much");
-    hako.send("slowly");
+    hako.say("slowly\nmuch");
+    hako.send("one");
     hako.until(|hako| hako.is_compacting);
     hako.send("two");
     hako.until_idle();
-    let shown = ["much", "fine", "slowly", "shorter", "fine", "two", "fine"];
+    let mut shown = vec!["slowly\nmuch", "fine", "one", "shorter", "two", "fine"];
+    assert_eq!(hako.shown(), shown);
+    let question = questions.lock().unwrap().last().unwrap().clone();
+    assert!(question.contains(r#""one\n""#) && question.contains(r"\ntwo\n"));
+    assert!(hako.queue.is_empty() && hako.returned.is_empty());
+    hako.say("three");
+    shown.extend(["three", "fine"]);
     assert_eq!(hako.shown(), shown);
 
     let items = hako.quit();
