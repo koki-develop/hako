@@ -94,7 +94,7 @@ button {
     [aria-pressed="true"],
     [aria-expanded="true"]
   ),
-#root :is(.fold button, .queue li button, .forget, button.line):hover {
+#root :is(.fold button, .queue li button, .forget, button.line, .worker-of button):hover {
   color: var(--ink);
 }
 
@@ -489,6 +489,72 @@ main::before {
   background: linear-gradient(var(--paper) 10%, transparent);
   content: "";
   pointer-events: none;
+}
+
+/* Over what scrolls, and in the room that a conversation has above it, so that all is where it
+   is with the Bot. */
+.worker-of {
+  position: absolute;
+  z-index: 2;
+  /* What Tab draws around the conversation shows. */
+  inset: 0 var(--scroller) auto 2px;
+  box-sizing: border-box;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px 0 8px;
+  background: var(--paper);
+  font-size: 13px;
+  white-space: nowrap;
+  /* The conversation is scrolled from here too. */
+  pointer-events: none;
+}
+
+/* What goes on behind it fades out right below it. */
+.worker-of::after {
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 14px;
+  background: linear-gradient(var(--paper), transparent);
+  content: "";
+}
+
+/* What the keys go to shows below what is above it. */
+.worker-of + .conversation {
+  --above: 6px;
+  scroll-padding-top: 58px;
+}
+
+.worker-of button {
+  display: flex;
+  flex: none;
+  gap: 7px;
+  align-items: center;
+  max-width: 45%;
+  height: 28px;
+  padding: 0 8px;
+  pointer-events: auto;
+  border-radius: var(--radius-control);
+  color: var(--quiet);
+}
+
+.worker-of > svg {
+  width: 10px;
+  height: 10px;
+  color: var(--quiet);
+  transform: rotate(-90deg);
+}
+
+.worker-of .title {
+  min-width: 0;
+  margin-left: 6px;
+  font-weight: 600;
+}
+
+.worker-of span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* macOS before 15.2 shows a scroll bar of the usual width. */
@@ -1040,7 +1106,7 @@ th {
 /* What is opened shows above the box to write in. */
 .steps,
 .steps li {
-  scroll-margin: 64px 0 var(--covered);
+  scroll-margin: var(--above, 64px) 0 var(--covered);
 }
 
 .answer + .steps {
@@ -1342,7 +1408,7 @@ button.line {
 /* The part that shows ends above the box to write in. */
 .asking,
 .asking :is(.yes, textarea) {
-  scroll-margin: 64px 0 var(--covered);
+  scroll-margin: var(--above, 64px) 0 var(--covered);
 }
 
 /* What a plan covers below its answers is above this one, and not this. */
