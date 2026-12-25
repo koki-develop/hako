@@ -185,11 +185,20 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
     try put(named("PROBE_LAST"))
     try FinderPermission.give()
     defer { try? FinderPermission.forget() }
+    // The user talked to the Bot Hako before.
+    let server = try ModelServer(saying: "Fine, thanks.", uses: [])
+    try await server.start()
+    defer { server.stop() }
+    var talked: TalkedBefore?
+    defer { try? talked?.restore() }
+    let talk: () throws -> Void = {
+        talked = try TalkedBefore([saidBefore], did: [], server: server)
+    }
     try await withTestApps(TestApps.init) { apps in
         try apps.make("Obsidian", identifier: "md.obsidian")
         try apps.register("Obsidian")
         try library.make(filesOfObsidian)
-        try await withFirst(named("PROBE_LAST"), seesScreen: true) { hako in
+        try await withFirst(named("PROBE_LAST"), seesScreen: true, before: talk) { hako in
             try await waitReady(hako, count: 1)
             try await WayIn.menuBar.open(hako)
             try await SettingsWindow.show(.windows, in: hako)
@@ -205,7 +214,10 @@ private func worksWithWindows(replacedBy replace: Replace) async throws {
             try await checkSearchMoves(new)
             try await checkSaysHotkeyAndCopy(new)
             try await checkUninstalls(new, apps, library)
+            try await checkAiIsOff(new)
+            try await turnAiOn(new)
             try await checkBotStays(new)
+            try await checkBotAnswers(new)
             try checkNobodyIsAsked("after an app is uninstalled")
             try await quit(new)
             let again = try await start(count: 3)
@@ -293,7 +305,8 @@ private func put(_ app: String) throws {
 }
 
 private func withFirst(
-    _ app: String, seesScreen: Bool = false, _ body: (Hako) async throws -> Void
+    _ app: String, seesScreen: Bool = false, before talk: () throws -> Void = {},
+    _ body: (Hako) async throws -> Void
 ) async throws {
     try HakoApp.requireCI()
     try? Hako.killAll()
@@ -308,6 +321,7 @@ private func withFirst(
     }
     func before() throws {
         if seesScreen { try Remembered.forgetAskedAboutPictures() }
+        try talk()
     }
     try await withHako(["--login"], start: .opened, before: before) { hako in
         if seesScreen {
@@ -484,22 +498,53 @@ private func checkSaysHotkeyAndCopy(_ hako: Hako) async throws {
     say("ok: the row says its hotkey, and a copy is said to be one")
 }
 
-/// As `openBots`, also in the last release, where the row had another name.
-private func openAnyBots(_ hako: Hako) async throws {
-    try await showLauncher(hako)
-    try await Keyboard.type("hako bots")
-    try await waitView(hako, "the launcher finds the Bots") {
-        $0.input == "hako bots" && ["Bots Hako", "Hako Bots Hako"].contains($0.selected)
-    }
+/// The update leaves the AI features off, as the user was not asked yet.
+private func checkAiIsOff(_ hako: Hako) async throws {
+    try await WayIn.menuBar.open(hako)
+    try await waitSwitch(on: false, hako)
+    try await Keyboard.press(.w, .maskCommand)
+    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+    try await waitNothingRuns(hako)
+    say("ok: the AI features are off after the update, and nothing of them runs")
+}
+
+/// The Bots lead to the question, and open once the user agreed.
+private func turnAiOn(_ hako: Hako) async throws {
+    try await pressBots(hako, "Bots Hako 有効化が必要")
+    try await AiWindow.waitAsks(hako)
+    say("--- it asks, with \(AiWindow.buttons(in: hako))")
     try await Keyboard.press(.enter)
-    try await BotsWindow.waitInFront(hako, "the window of the Bots shows, with the keyboard")
+    try await BotsWindow.waitInFront(hako, "the Bots open once they are on")
+    try await AiWindow.waitClosed(hako, "the question is gone")
+    try await waitBot("Hako", hako)
+    try await waitBot(botName, hako)
+    try await waitText(saidBefore, hako, "the conversation from before is there")
+    try await closeBots(hako)
+    try await WayIn.menuBar.open(hako)
+    try await waitSwitch(on: true, hako)
+    try await Keyboard.press(.w, .maskCommand)
+    try await SettingsWindow.waitClosed(hako, "Command+W closes the settings")
+    say("ok: the Bots and the conversation are there once the AI features are on")
+}
+
+/// The conversation from before goes on. Claude Code is downloaded first.
+private func checkBotAnswers(_ hako: Hako) async throws {
+    try await openBots(hako)
+    try await waitText(saidBefore, hako, "the conversation from before is open")
+    try await Keyboard.type("how are you")
+    try await Keyboard.press(.enter)
+    try await waitText(
+        "Fine, thanks.", hako, "the Bot answers", timeout: .seconds(120))
+    try await closeBots(hako)
+    say("ok: the Bot from before answers")
 }
 
 /// The user makes a second Bot in the last release, without a sign-in to Claude. The first
 /// one is there from the start.
 private func makeBot(_ hako: Hako) async throws {
-    try await openAnyBots(hako)
+    try await openBots(hako)
     try await waitBot("Hako", hako)
+    try await waitText(saidBefore, hako, "the conversation is there in the last release")
     try await BotsWindow.press("Bot を作成", in: hako)
     try await wait(
         for: "the keyboard is on the name of the new Bot", in: hako,
@@ -513,7 +558,7 @@ private func makeBot(_ hako: Hako) async throws {
 
 /// The Bots from before are there and can be written to, and macOS asks nothing.
 private func checkBotStays(_ hako: Hako) async throws {
-    try await openAnyBots(hako)
+    try await openBots(hako)
     try await waitBot("Hako", hako)
     try await waitBot(botName, hako)
     try await wait(for: "the Bot has the box to write in", in: hako) {
@@ -528,6 +573,7 @@ private func checkBotStays(_ hako: Hako) async throws {
 }
 
 private let botName = "notes"
+private let saidBefore = "Said before."
 
 private func waitBot(_ name: String, _ hako: Hako) async throws {
     try await wait(for: "the list has the Bot \(name)", in: hako) {
