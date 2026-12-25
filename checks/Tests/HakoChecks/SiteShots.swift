@@ -90,7 +90,7 @@ extension Checks {
                     try shot(name("switcher"))
                     try await Keyboard.press(.escape, .maskAlternate)
                 }
-                try? run("/usr/bin/open", ["-a", "Calendar"])
+                _ = try? run("/usr/bin/open", ["-a", "Calendar"])
                 try await pause(.seconds(5))
                 try shot(name("calendar"))
             }
