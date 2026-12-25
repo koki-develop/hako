@@ -111,6 +111,11 @@ public struct TalkedBefore {
             String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) + "\n"
         }
         try Data(text.joined().utf8).write(to: kept)
+        if !others.isEmpty {
+            for number in 1...12 {
+                try Data().write(to: folder.appending(path: "請求書_\(number).pdf"))
+            }
+        }
         for other in others {
             let place = bots.appending(path: other.id)
             try files.createDirectory(at: place, withIntermediateDirectories: true)

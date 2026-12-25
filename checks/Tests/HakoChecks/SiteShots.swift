@@ -269,7 +269,7 @@ extension Checks {
                 uses: [
                     .init(
                         when: ask, tool: "Bash",
-                        input: #"{"command":"echo 12","description":"請求書を探す"}"#),
+                        input: #"{"command":"ls 請求書*.pdf","description":"請求書を探す"}"#),
                     .init(
                         when: ask, tool: "mcp__hako__start_worker",
                         input: #"{"title":"日付のない2件を読む","folder":"/tmp","prompt":"\#(task)"}"#),
@@ -316,6 +316,8 @@ extension Checks {
                 try await Keyboard.press(.enter)
                 try await pause(.seconds(40))
                 let bots = ["Hako", "Hako Bots", "hako"]
+                try await BotsWindow.press("経理のワーカーを表示", in: hako)
+                try await pause(.seconds(1))
                 try alone("work-00-\(mode.rawValue)", of: bots, shadow: false)
                 try await Keyboard.paste(ask, into: hako)
                 try await pause(.seconds(1))
